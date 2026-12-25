@@ -71,10 +71,21 @@ func strictPlace(function: *const StrictFunction, at: u32)->ErrorPlace
 // Reuses its memory from one function to the next.
 private struct StrictWorker
 {
-    memory:   MemoryChecker
-    threads:  ThreadChecker
-    values:   ValueChecker
-    findings: Array!{StrictFinding}
+    memory:  MemoryChecker
+    threads: ThreadChecker
+    values:  ValueChecker
+    order:   Array!{u32}     // Functions of a source, each one after those that it calls and that have no clause
+    visits:  MarkTable       // Functions that are in the order, or 0 for those that wait for one
+}
+
+// Holds the strict functions of a source, and what the checkers say of them.
+private struct StrictUnit
+{
+    functions: Array!{u32}
+    findings:  Array!{StrictFinding}
+    stores:    Array!{SelfStore}
+    relied:    Array!{SelfPlace}     // Fields that the source takes as showing nothing of their object
+    isDone:    bool
 }
 
 // Tells whether a body comes from a source, and not from the compiler or from another library.
@@ -87,20 +98,57 @@ private func isWritten(kind: FunctionKind)->bool
     }
 }
 
+// Tells whether each parameter of a function has a type: one with an error there has no code to read.
+private func isTyped(program: *const Program, info: *const FunctionInfo)->bool
+{
+    for i in info.paramCount where program.params[info.firstParam + i].type == Native.Invalid
+    {
+        return false
+    }
+
+    return true
+}
+
+// Tells whether a function is a `#run` block whose value is known: the compiler ran it, and the program has a trap in its place.
+private func isRunBefore(program: *const Program, info: *const FunctionInfo)->bool
+{
+    let code = ref program.module.functions[info.target].code
+    return (info.kind == .Run or info.kind == .Compute) and code.count == 1 and code[0].op == .Trap
+}
+
 // Checks the strict functions of a program, which has a cost for these only.
 func checkStrict(program: *Program, workers = 0_u32)
 {
-    var list: Array!{u32}
+    // A source is checked by one thread: what one of its functions does tells what another one needs.
+    var list:  Array!{u32}
+    var units: Array!{StrictUnit}
+    var known: HashTable!{u32, u32}
     for ref info, i in program.functions where info.bodyState == .Done and
                                                info.attributes.foreign == 0 and
+                                               info.shared == 0 and
                                                isWritten(info.kind) and
+                                               isTyped(program, info) and
                                                info.target < program.module.functions.count and
+                                               not isRunBefore(program, info) and
                                                program.units[info.unit].isStrict
     {
         list.add(cast(u32, i))
     }
 
-    if list.isEmpty()
+    orderFunctions(program, ref list)
+    for index in list
+    {
+        let entry = known.findOrAdd(program.functions[index].unit)
+        if entry.value == 0
+        {
+            units.add(StrictUnit{})
+            entry.value = cast(u32, units.count)
+        }
+
+        units[entry.value - 1].functions.add(index)
+    }
+
+    if units.isEmpty() and not program.isStrict
     {
         return
     }
@@ -108,39 +156,276 @@ func checkStrict(program: *Program, workers = 0_u32)
     var signatures: StrictSignatures
     var effects:    ThreadEffects
     signatures.read(program)
-    effects.read(program, ref list)
-    readLends(program, ref signatures, ref effects)
+    if program.checksClauses
+    {
+        // What each function does beside its clauses goes to those that call it, whatever their source.
+        for index in list
+        {
+            signatures.change(index).isInferred = true
+        }
 
-    // Each thread takes the functions that have its number in turn.
-    let threads = Math.min(cast(u32, list.count), workers ? workers : Hardware.processorCount())
+        units.clear()
+        units.add(StrictUnit{})
+        units[0].functions = list
+    }
+    else
+    {
+        signatures.leaveCalled(program, ref list)
+    }
+
+    effects.read(program, ref signatures, ref list)
+    readLends(program, ref signatures, ref effects)
+    signatures.completeStructs(program)
+
+    // Each thread takes the sources that have its number in turn.
+    let threads = Math.max(Math.min(cast(u32, units.count), workers ? workers : Hardware.processorCount()), 1)
     var states: Array!{StrictWorker}
     discard states.emplaceInitAddress(threads)
 
-    let shared = cast(*const Program, program)
-    Driver.forEachIndex(threads, threads, func|shared, ref states, ref list, ref signatures, ref effects|(number: u64)
+    checkUnits(program, ref states, ref units, ref signatures, ref effects)
+
+    if program.checksClauses
+    {
+        var check = ClauseCheck{program: program, signatures: ref signatures}
+        check.run(ref list)
+        return
+    }
+
+    // A source that relied on a field that shows its own object is judged again, now that all of these are known.
+    var stores: Array!{SelfStore}
+    for ref unit in units
+    {
+        for ref store in unit.stores
+        {
+            stores.add(#move store)
+        }
+    }
+
+    signatures.selves.add(ref program.types, ref stores)
+    var isAgain: bool
+    for ref unit in units
+    {
+        for ref place in unit.relied where signatures.selves.has(ref program.types, place)
+        {
+            unit.isDone = false
+        }
+
+        isAgain = isAgain or not unit.isDone
+    }
+
+    if isAgain
+    {
+        checkUnits(program, ref states, ref units, ref signatures, ref effects)
+    }
+
+    var findings: Array!{StrictFinding}
+    for ref unit in units
+    {
+        for ref item in unit.findings
+        {
+            findings.add(#move item)
+        }
+    }
+
+    // A field that already shows its own object by the source of its type learns nothing from another source.
+    for ref store in stores where store.isApart and
+                                  store.finding.length != 0 and
+                                  not signatures.selves.has(ref program.types, ref store.place) and
+                                  (store.from.type == Native.Invalid or signatures.selves.has(ref program.types, ref store.from))
+    {
+        findings.add(#move store.finding)
+    }
+
+    checkGlobals(program, ref signatures, ref effects, ref findings)
+    checkFields(program, ref signatures.structs, ref findings)
+    let errors = program.errors
+    report(program, #move findings)
+    if program.errors == errors
+    {
+        leaveProven(program, ref list)
+    }
+}
+
+// Orders functions as the sources do, and the instances of one by their arguments.
+//
+// The program has them in the order in which its threads found them. What is said of functions that call each other in a circle depends on
+// the one that comes first.
+private func orderFunctions(program: *const Program, list: *Array!{u32})
+{
+    struct Ordered
+    {
+        place:    u64     // Source and position in it
+        function: u32
+    }
+
+    var items: Array!{Ordered}
+    for index in list
+    {
+        let info = ref program.functions[index]
+        items.add({cast(u64, info.unit) << 32 | program.placeOf(info.unit, info.node).start, index})
+    }
+
+    items.sort(func|program|(left, right)
+    {
+        let first  = ref program.functions[left.function]
+        let second = ref program.functions[right.function]
+        if left.place != right.place or first.kind != second.kind
+        {
+            return left.place != right.place ? left.place <=> right.place : cast(s32, first.kind) <=> cast(s32, second.kind)
+        }
+
+        var one   = first.bindings
+        var other = second.bindings
+        while one != 0 and other != 0 and one != other
+        {
+            let from  = ref program.instances[one - 1]
+            let into  = ref program.instances[other - 1]
+            let order = Utf8.compare(program.names.get(from.text), program.names.get(into.text))
+            if order != 0
+            {
+                return order
+            }
+
+            one   = from.outer
+            other = into.outer
+        }
+
+        return left.function <=> right.function
+    })
+
+    for ref item, i in items
+    {
+        list[i] = item.function
+    }
+}
+
+// Runs the checkers on the sources that are not done, each one by one thread.
+private func checkUnits(program: *const Program, states: *Array!{StrictWorker}, units: *Array!{StrictUnit}, signatures: *StrictSignatures, effects: *const ThreadEffects)
+{
+    let threads = cast(u32, states.count)
+    Driver.forEachIndex(threads, threads, func|program, states, units, signatures, effects|(number: u64)
     {
         let state = ref states[number]
         var at    = number
-        while at < list.count
+        while at < units.count
         {
-            let info     = shared.functions.opIndexPtr(list[at])
-            let function = StrictFunction{
-                program: shared,
-                signatures: ref signatures,
-                index: list[at],
-                info: info,
-                code: ref shared.module.functions[info.target],
-                marks: ref shared.marks[info.target],
-                effects: ref effects}
-            state.memory.check(ref function, ref state.findings)
-            state.threads.check(ref function, ref state.findings)
-            state.values.check(ref function, ref state.findings)
+            let unit = ref units[at]
             at += states.count
+            if unit.isDone
+            {
+                continue
+            }
+
+            unit.findings.clear()
+            state.memory.startUnit()
+            state.sort(program, signatures, ref unit.functions)
+            for index in state.order
+            {
+                let info     = program.functions.opIndexPtr(index)
+                let function = StrictFunction{
+                    program: program,
+                    signatures: signatures,
+                    index: index,
+                    info: info,
+                    code: ref program.module.functions[info.target],
+                    marks: ref program.marks[info.target],
+                    effects: effects}
+                if program.checksClauses
+                {
+                    // Nothing was known of those that call each other in a circle.
+                    signatures.change(index).isInferred = true
+                    state.memory.check(ref function, ref unit.findings)
+                    state.memory.tell(signatures.change(index))
+                    continue
+                }
+
+                state.memory.check(ref function, ref unit.findings)
+                state.threads.check(ref function, ref unit.findings)
+                state.values.check(ref function, ref unit.findings)
+                state.memory.tell(signatures.change(index))
+            }
+
+            unit.isDone = true
+            unit.stores = #move state.memory.selfStores
+            unit.relied = #move state.memory.relied
         }
     })
+}
 
-    checkGlobals(program, ref signatures, ref effects, ref states[0].findings)
-    report(program, ref states)
+// Takes the conditions out of the strict functions, whose callers have proven them all.
+private func leaveProven(program: *Program, list: *const Array!{u32})
+{
+    for index in list
+    {
+        let target = program.functions[index].target
+        let marks  = ref program.marks[target]
+        let code   = ref program.module.functions[target]
+        for ref mark in marks.conditions
+        {
+            var stop = NoValue
+            for ref block, i in code.blocks where block.first <= mark.at and mark.at < block.first + block.count
+            {
+                stop = cast(u32, i)
+            }
+
+            for i in code.blocks.count where code.blocks[i].count != 0
+            {
+                let last = code.terminatorOf(cast(u32, i))
+                if last.op == .Branch and (last.a == stop or last.b == stop)
+                {
+                    deref last = {op: .Jump, dst: NoValue, a: last.a == stop ? last.b : last.a, b: NoValue, position: last.position}
+                }
+            }
+        }
+    }
+}
+
+impl StrictWorker
+{
+    // Orders the functions of a source.
+    //
+    // When some without clause call each other in a circle, the first one is taken as if nothing was left to say about it: what it
+    // does beside is then an error, and its clause ends the circle.
+    private mtd sort(program: *const Program, signatures: *StrictSignatures, list: *const Array!{u32})
+    {
+        .order.clear()
+        .visits.clear()
+        for function in list
+        {
+            .visit(program, signatures, function)
+        }
+    }
+
+    private mtd visit(program: *const Program, signatures: *StrictSignatures, function: u32)
+    {
+        let known = .visits.find(function)
+        if known != Swag.U64.Max
+        {
+            if known == 0
+            {
+                signatures.change(function).isInferred = false
+            }
+
+            return
+        }
+
+        .visits.set(function, 0)
+        let info = ref program.functions[function]
+        for ref inst in program.module.functions[info.target].code
+        {
+            let callee = signatures.namedBy(inst)
+            if callee != NoValue and
+               signatures.of(callee).isInferred and
+               program.functions[callee].bodyState == .Done and
+               (program.functions[callee].unit == info.unit or program.checksClauses)
+            {
+                .visit(program, signatures, callee)
+            }
+        }
+
+        .visits.set(function, 1)
+        .order.add(function)
+    }
 }
 
 // Finds what the functions that only their source can call leave to tasks, for their callers.
@@ -171,6 +456,7 @@ private func readLends(program: *const Program, signatures: *const StrictSignatu
             effects: effects}
         checker.readLends(ref function, ref lends)
         effects.setLends(index, ref lends)
+        effects.leaveOwnLocks(program, index, ref checker)
         if info.isClosure
         {
             writes.clear()
@@ -182,6 +468,7 @@ private func readLends(program: *const Program, signatures: *const StrictSignatu
 
 // Adds a mistake at a position of the sources, which is shown up to the end of its word.
 func addFinding(findings: *Array!{StrictFinding}, function: *const StrictFunction, id: DiagnosticId, position: u32, args: StrictArgument...)
+    where ends findings
 {
     let program = function.program
     let unit    = unitAt(program, position, function.info.unit)
@@ -212,17 +499,8 @@ func addFinding(findings: *Array!{StrictFinding}, function: *const StrictFunctio
 }
 
 // Reports the findings in the order of the sources, each one once: the instances of a generic function have the same.
-private func report(program: *Program, states: *Array!{StrictWorker})
+private func report(program: *Program, all: #move Array!{StrictFinding})
 {
-    var all: Array!{StrictFinding}
-    for ref state in states
-    {
-        for ref item in state.findings
-        {
-            all.add(#move item)
-        }
-    }
-
     var order: Array!{u32}
     for i in all.count
     {
@@ -235,7 +513,23 @@ private func report(program: *Program, states: *Array!{StrictWorker})
         let second  = ref all[right]
         let byUnit  = first.unit <=> second.unit
         let byStart = byUnit != 0 ? byUnit : first.start <=> second.start
-        return byStart != 0 ? byStart : cast(s32, first.id) <=> cast(s32, second.id)
+        if byStart != 0 or first.id != second.id
+        {
+            return byStart != 0 ? byStart : cast(s32, first.id) <=> cast(s32, second.id)
+        }
+
+        // One of them is shown, which must be the same one each time.
+        for i in first.args.count
+        {
+            let byName = Utf8.compare(first.args[i].name, second.args[i].name)
+            let order  = byName != 0 ? byName : Utf8.compare(first.args[i].value.toString(), second.args[i].value.toString())
+            if order != 0
+            {
+                return order
+            }
+        }
+
+        return 0
     })
 
     var trusted: TrustedCode

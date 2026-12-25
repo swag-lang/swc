@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 // Each version-1 key slot has 132 unused trailing bytes. Its last 128 bytes are reserved for

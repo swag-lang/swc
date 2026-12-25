@@ -110,7 +110,7 @@ public impl NameMatcher
         where .borrowedExpression keeps candidate
         where .expression keeps candidate
         where ends .expression
-        where ends any Parser.RegExp
+        where ends .borrowedExpression
     {
         if .query.isEmpty()
         {
@@ -136,7 +136,7 @@ public impl NameMatcher
         where .borrowedExpression keeps candidate
         where .expression keeps candidate
         where ends .expression
-        where ends any Parser.RegExp
+        where ends .borrowedExpression
     {
         var result: #returntype
         if .query.isEmpty()

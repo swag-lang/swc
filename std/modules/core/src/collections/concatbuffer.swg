@@ -5,7 +5,9 @@ struct ConcatBufferBucket
 {
     public readonly
     {
+        #[Swag.Owns]
         data:        maybe [*] u8     // Pointer to the raw memory of the bucket.
+        #[Swag.Owns]
         next:        maybe *ConcatBufferBucket     // Pointer to the next bucket in the chain.
         count:       u64     // Number of bytes used in this bucket.
         size:        u64     // Total allocated size of this bucket in bytes.
@@ -43,6 +45,7 @@ struct ConcatBuffer
 
     private
     {
+        #[Swag.Owns]
         firstBucket:         maybe *ConcatBufferBucket     // The first bucket in the chain.
         curBucket:           maybe *ConcatBufferBucket     // The bucket the cursor is located in.
         lastBucket:          maybe *ConcatBufferBucket     // The last bucket in the chain.
@@ -142,6 +145,7 @@ impl ConcatBuffer
 
     // Ensures all allocated memory is freed when the buffer goes out of scope.
     mtd opDrop()
+        where never writes
     {
         .release()
     }
@@ -285,7 +289,7 @@ impl ConcatBuffer
     // Leaves an empty, reusable buffer with the same allocator and bucket size.
     // Every borrowed bucket, position, and byte pointer is invalidated. Repeated calls are safe.
     mtd release()
-        where ends any ConcatBufferBucket
+        where ends .firstBucket
     {
         if not .firstBucket
         {
@@ -332,6 +336,7 @@ impl ConcatBuffer
 
     // Writes the bytes of the native value `val` at the cursor, overwriting or extending the buffer as needed.
     mtd addNative!{T}(val: T)
+        where ends .firstBucket
     {
         if not .isAtEnd
         {
@@ -393,6 +398,7 @@ impl ConcatBuffer
     // invalidates its borrowed positions and pointers. With `contiguous` false, bytes may span
     // buckets. Input borrowed from this buffer is copied before an overwrite can invalidate it.
     mtd addBytes(bytes: maybe [..] const u8, contiguous = true)
+        where ends .firstBucket
     {
         var num = bytes.count
         if not num
@@ -492,6 +498,7 @@ impl ConcatBuffer
     // existing bucket boundary merges the buffer and invalidates earlier borrowed positions and
     // pointers. A zero-byte reservation does not move the cursor but may allocate on an empty buffer.
     mtd reserveInPlace(count: u64)->[*] u8
+        where ends .firstBucket
     {
         if .isAtEnd
         {
@@ -739,7 +746,7 @@ impl ConcatBuffer
     // Multiple active buckets or an embedded first bucket are copied, leaving the buffer intact.
     // A buffer without allocated storage returns an empty string.
     mtd moveToString()->String
-        where ends any ConcatBufferBucket
+        where ends .firstBucket
     {
         if not .firstBucket
         {
@@ -775,7 +782,7 @@ impl ConcatBuffer
     // buffer and invalidates its borrows. Multiple buckets, embedded storage, or a
     // different allocator require a copy and leave the source unchanged.
     mtd moveToArray(alloc: maybe Swag.IAllocator = null)->Array!{u8}
-        where ends any ConcatBufferBucket
+        where ends .firstBucket
     {
         let target = alloc ? alloc : Swag.getContext().allocator
         if not .count() or .lastBucket != .firstBucket or .usesEmbeddedBucket or .allocator != target
@@ -792,7 +799,7 @@ impl ConcatBuffer
     // Merging invalidates all borrowed buckets, positions, and pointers and moves the cursor
     // to the end. An already linear or unallocated buffer is unchanged.
     mtd makeLinear()
-        where ends any ConcatBufferBucket
+        where ends .firstBucket
     {
         // Already linear (and only one single bucket)
         if .lastBucket == .firstBucket

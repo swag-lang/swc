@@ -141,6 +141,26 @@ others and have most of the trusted code. Tasks, groups, locks, channels, collec
 signatures here. The defects of threads already known (language.parallelism.003, 014, 015, 016) close here or say what
 is left.
 
+It starts with the operations that only a trusted block can make. On 2026-12-25 the checker finds 1,987 of them in 729 functions of
+`core`. A function can be in several lines:
+
+| Operation | Functions |
+| --- | --- |
+| The element of a `[*] T` that is a parameter | 167 |
+| A slice or a text made from an address and a count | 141 |
+| The call of a foreign function | 137 |
+| An address read as one of another type | 111 |
+| The element of a `[*] T` that a call returned | 89 |
+| The element of a `[*] T` that comes from a slice or a fixed array | 67 |
+| The element of a `[*] T` from elsewhere | 86 |
+| The element of a `[*] T` in a field, mostly the block of a collection | 45 |
+| A write that `#unconst` opens | 16 |
+| An address made from a number | 10 |
+
+An address with its length beside it becomes a slice first, in `core` itself, with a measure of the speed, since these functions are the
+kernels. A collection reads its own block in one trusted block for each operation. Following the block back to a slice in the same function
+would settle 39 functions at most, and is not done. About 650 functions keep a trusted block before the parameters change.
+
 **Gate:** another agent has read each trusted block, and the Attacker has used the public interface of both modules.
 
 ### Step 4: the libraries

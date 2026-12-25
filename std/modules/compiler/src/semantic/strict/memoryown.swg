@@ -1,0 +1,411 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// The views that an object has of itself, as the address of a cursor in the storage of the same object.
+//
+// A function that ends a part of an object of its caller leaves no view that ended in the fields of this object, at each way out and
+// before a call that can reach the object. Its callers rely on it. A function without a signature of its own is not held to it: its
+// callers learn which objects it leaves so.
+
+// Holds an address in a field of a parameter that an event of the function can end.
+struct OwnView
+{
+    word:   u32     // Its number in the words of the regions
+    event:  u32
+    param:  u32
+    type:   TypeId     // Of the object
+    isTold: bool
+}
+
+// Returns whether an address can show a part of the object that has it. The compiler alone writes the one of a parent, which is outside.
+private func canShowItself(use: AddressUse)->bool => use == .View or use == .Unknown
+
+impl MemoryChecker
+{
+    // Tells which object an event belongs to, when the function that does it renews the views that this object has of itself.
+    private mtd setObject(event: *MemoryEvent, callee, param: u32, place: *const MemoryPlace)
+    {
+        let signature = .signatures!.of(callee)
+        let kind      = .program!.types.kindOf(place.type)
+        if place.isHeld or
+           place.first == AnyOffset or
+           place.size == WholeSize or
+           kind != .Struct and
+           kind != .Record or
+           signature.isInferred and
+           (not signature.isFound or signature.leaves & 1_u64 << Math.min(param, 63))
+        {
+            return
+        }
+
+        event.object      = place.region
+        event.objectFirst = place.first
+        event.objectSize  = place.size
+    }
+
+    // Returns whether an address that an event ends is one that the function called renews.
+    private mtd isRenewed(event: *const MemoryEvent, holder: u32)->bool
+    {
+        if event.object == NoValue or holder < .flow.firstWord
+        {
+            return false
+        }
+
+        let region = .graph.find(event.object)
+        let word   = holder - cast(u32, .flow.firstWord)
+        let offset = .graph.words[word].offset
+        return offset != AnyOffset and
+               offset >= event.objectFirst and
+               offset - event.objectFirst < event.objectSize and
+               .graph.isOne(region) and
+               not .flow.indexed.contains(region) and
+               not .isShared(region, event.objectFirst, event.objectSize) and
+               .ownerOf(word) == region
+    }
+
+    // Gives a region to what a field of a parameter can show of this parameter, when the function only writes the field.
+    private mtd nameOwnViews()
+    {
+        if .events.isEmpty()
+        {
+            return
+        }
+
+        let types = ref .program!.types
+        for i in .paramPlace.count
+        {
+            let place = .paramPlace[i]
+            let kind  = types.kindOf(place.type)
+            if place.isHeld or kind != .Struct and kind != .Record
+            {
+                continue
+            }
+
+            var words: Array!{AddressWord}
+            .listWords(place.type, 0, ref words)
+            var isOwner: bool
+            for ref word in words
+            {
+                isOwner = isOwner or word.use == .Owned or word.use == .Unknown
+            }
+
+            for ref word in words where isOwner and
+                                        canShowItself(word.use) and
+                                        word.offset != AnyOffset and
+                                        .isWritten(ref place, word.offset)
+            {
+                if word.target == Native.Invalid or
+                   word.target == Native.Void or
+                   .types.ownsInside(place.type, word.target)
+                {
+                    discard .graph.wordAt(place.region, word.offset, ref .types)
+                }
+            }
+        }
+    }
+
+    // Returns whether the function gives a value to a field of a parameter, alone or with the ones around it.
+    private mtd isWritten(place: *const MemoryPlace, offset: u64)->bool
+    {
+        let region = .graph.find(place.region)
+        for ref inst in .code!.code where inst.op == .Store or inst.op == .MemZero or inst.op == .MemCopy
+        {
+            if .isAddress(inst.a) and .graph.find(.regionOf[inst.a]) == region
+            {
+                let size    = inst.op == .Store ? cast(u64, widthOf(inst.type)) : inst.imm
+                let written = .placeAt(inst.a, inst.op == .Store ? inst.imm : 0_u64, size)
+                if meets(offset, 8, written.first, written.size)
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    // Finds the addresses that the function must renew.
+    private mtd findOwnViews()
+    {
+        .ownViews.clear()
+        .leaves = 0
+        for i in .events.count
+        {
+            let event = ref .events[i]
+            if event.isGiven or event.kind == .Class or .isTrusted[event.at]
+            {
+                continue
+            }
+
+            .climb(event.place.region, event.place.first, event.place.size, [], event.place.base)
+            for ref root in .climbed where root.flags & .Param and
+                                           not (root.flags & .Given) and
+                                           root.shown == NoValue and
+                                           root.index < .info!.paramCount
+            {
+                .addOwnViews(cast(u32, i), root)
+            }
+        }
+    }
+
+    private mtd addOwnViews(index: u32, root: *const MemoryRoot)
+    {
+        let param = root.index
+        let place = .paramPlace[param]
+        let kind  = .program!.types.kindOf(place.type)
+        if place.isHeld or kind != .Struct and kind != .Record
+        {
+            return
+        }
+
+        let event  = ref .events[index]
+        let region = .graph.find(place.region)
+        .judgeUnnamed(event, root, ref place)
+        if .graph.regions[region].outline != NoValue
+        {
+            return
+        }
+
+        var word = .graph.regions[region].firstWord
+        while word != NoValue
+        {
+            let item = ref .graph.words[word]
+            let at   = word
+            word         = item.next
+            .graph.steps += 1
+            if canShowItself(item.use) and
+               item.offset != AnyOffset and
+               item.offset != HeadOffset and
+               Slice.contains(.endedBy(event), .graph.find(item.target)) and
+               not .isRenewed(event, cast(u32, .flow.firstWord) + at) and
+               .canStayTogether(place.type, item.offset, root.first, root.size)
+            {
+                .ownViews.add({at, index, param, place.type, false})
+            }
+        }
+    }
+
+    // Does the same for the addresses that the function never names, and so never renews: their types tell what they can show.
+    private mtd judgeUnnamed(event: *const MemoryEvent, root: *const MemoryRoot, place: *const MemoryPlace)
+    {
+        let isDone = event.object != NoValue and .graph.find(event.object) == .graph.find(place.region)
+        var words: Array!{AddressWord}
+        .listWords(place.type, 0, ref words)
+        for ref word in words where canShowItself(word.use) and word.offset != AnyOffset
+        {
+            let isNamed  = .isNamed(.graph.find(place.region), word.offset)
+            let isCalled = isNamed or isDone and word.offset >= event.objectFirst and word.offset - event.objectFirst < event.objectSize
+            let isApart  = not isCalled and .factOf(place.type, word.offset) == .Elsewhere
+            if isCalled or
+               isApart or
+               not .canStayTogether(place.type, word.offset, root.first, root.size) or
+               not .endsType(event, word.target)
+            {
+                continue
+            }
+
+            if .isInferred()
+            {
+                .leaves |= 1_u64 << Math.min(root.index, 63)
+                return
+            }
+
+            .reportOwnView(event, place.type, word.offset, word.size)
+        }
+    }
+
+    // Returns whether a region has an address of its own at an offset.
+    private mtd const isNamed(region: u32, offset: u64)->bool
+    {
+        var word = .graph.regions[region].outline == NoValue ? .graph.regions[region].firstWord : NoValue
+        while word != NoValue
+        {
+            if .graph.words[word].offset == offset
+            {
+                return true
+            }
+
+            word = .graph.words[word].next
+        }
+
+        return false
+    }
+
+    // Returns whether an event ends an object that an address can show, by its type.
+    private mtd endsType(event: *const MemoryEvent, target: TypeId)->bool
+    {
+        for region in .endedBy(event)
+        {
+            let type = .graph.regions[region].type
+            if .types.isOpaque(target) or
+               type == .program!.types.plainOf(target) or
+               .types.endsWith(type, target)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    private mtd reportOwnView(event: *const MemoryEvent, type: TypeId, offset, size: u64)
+    {
+        .report(.StrictErrEndedView, event.at, {"field", .fieldText(type, offset, size)}, {"what", String.from(.eventName(event))})
+    }
+
+    // Returns whether an object can have an address at an offset and a part at a place at the same time. Two cases of a union cannot.
+    private mtd canStayTogether(type: TypeId, offset, first, size: u64)->bool
+    {
+        let types  = ref .program!.types
+        let item   = types.plainOf(type)
+        let record = types.get(item)
+        if first == AnyOffset or size == WholeSize or record.kind != .Struct and record.kind != .Record or not .types.hasUnion(item)
+        {
+            return true
+        }
+
+        let isUnion = record.flags & .Union and types.structOf(item).tag != Native.Invalid
+        let layout  = types.structOf(item)
+        for i in layout.firstField until layout.firstField + layout.fieldCount
+        {
+            let start = types.fields[i].offset
+            let end   = start + types.sizeOf(types.fields[i].type)
+            let isIn  = start <= offset and offset < end and start <= first and first + size <= end
+            if not isIn
+            {
+                continue
+            }
+
+            if not isUnion
+            {
+                return .canStayTogether(types.fields[i].type, offset - start, first - start, size)
+            }
+
+            let use = .types.wordAt(types.fields[i].type, offset - start).use
+            if canShowItself(use) and .canStayTogether(types.fields[i].type, offset - start, first - start, size)
+            {
+                return true
+            }
+        }
+
+        return not isUnion or first <= 0 and size >= types.sizeOf(item)
+    }
+
+    // Looks at the views of an object that the function leaves, or that a call can read.
+    private mtd readOwnViews(at: u32, inst: *const IrInst)
+    {
+        for i in .ownViews.count
+        {
+            let view = .ownViews[i]
+            if view.isTold or not .flow.isSet(.flow.firstWord + view.word) or inst.op != .Return and not .canReach(at, inst, ref view)
+            {
+                continue
+            }
+
+            .ownViews.opIndexPtr(i).isTold = true
+            if .isInferred()
+            {
+                .leaves |= 1_u64 << Math.min(view.param, 63)
+                continue
+            }
+
+            // One message for each field.
+            for ref other in .ownViews where other.word == view.word
+            {
+                other.isTold = true
+            }
+
+            let item  = .graph.words[view.word]
+            let event = ref .events[view.event]
+            .reportOwnView(event, view.type, item.offset, item.size)
+        }
+    }
+
+    // Returns whether a closure, or an interface, is one of the caller, or a copy of one.
+    private mtd bringsOthers(region: u32)->bool
+    {
+        if .outside[region] != OnlyLocal or .graph.regions[region].flags & .Param
+        {
+            return true
+        }
+
+        var word = .graph.regions[region].firstWord
+        while word != NoValue
+        {
+            let item  = ref .graph.words[word]
+            let shown = .graph.find(item.target)
+            if item.offset != HeadOffset and (.outside[shown] != OnlyLocal or .graph.regions[shown].flags & .Param)
+            {
+                return true
+            }
+
+            word = item.next
+        }
+
+        return false
+    }
+
+    // Returns whether a value brings code that a call can run, with what this code captured.
+    private mtd const runsCode(type: TypeId)->bool
+    {
+        let types = ref .program!.types
+        let kind  = types.kindOf(types.plainOf(type))
+        return kind == .Closure or kind == .Interface or kind == .Any
+    }
+
+    // Returns whether a call can read an object of the caller that it does not receive.
+    private mtd canReach(at: u32, inst: *const IrInst, view: *const OwnView)->bool
+    {
+        let callee = .callees[at]
+        if .isEnd[at] or inst.op == .CallHost
+        {
+            return false
+        }
+
+        if callee == NoValue
+        {
+            return inst.op == .CallIndirect and .called.tryFind(at) == null
+        }
+
+        if .signatures!.of(callee).isRuntime
+        {
+            return false
+        }
+
+        for type in .signatures.structs.globals where .types.reaches(type, view.type)
+        {
+            return true
+        }
+
+        // A callback, or an object behind an interface, can have the object without any type that says it.
+        let info = ref .program!.functions[callee]
+        let args = rangeOf(ref .code!.arguments, inst.b, inst.imm)
+        var next = returnsInMemory(.program, info.returnType) ? 1_u64 : 0
+        for ref param in rangeOf(ref .program.params, info.firstParam, info.paramCount)
+        {
+            if .runsCode(param.type) and
+               next < args.count and
+               .isAddress(args[next]) and
+               .bringsOthers(.graph.find(.regionOf[args[next]]))
+            {
+                return true
+            }
+
+            next += TypeTable.isPair(.program.types.storageKind(param.type)) ? 2_u64 : 1
+        }
+
+        let object = .graph.find(.paramPlace[view.param].region)
+        for value in args where .isAddress(value) and not .isError(value)
+        {
+            let region = .graph.find(.regionOf[value])
+            if region != object and .isOther(region, view.type)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+}

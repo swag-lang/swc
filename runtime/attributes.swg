@@ -219,8 +219,10 @@ namespace Swag
     //     mtd opDrop() { Core.Memory.delete(.root) }
     // }
     // ```
-    // The field must be a pointer, and the struct must declare an `opDrop`: that is where
-    // what the field owns is released.
+    // The field must be a pointer, or a list of pointers as `Array!{*Node}`, whose objects then
+    // belong to the struct. The struct must declare an `opDrop`: that is where
+    // what the field owns is released. A node that points to others of its type needs none: what
+    // holds the first one of the chain releases them all.
     #[AttrUsage(AttributeUsage.StructVariable)]
     attr Owns()
 
@@ -264,12 +266,37 @@ namespace Swag
     #[AttrUsage(AttributeUsage.StructVariable | AttributeUsage.GlobalVariable)]
     attr GuardedBy(lock: string)
 
-    // Names the level of a lock.
+    // Binds a variable to an [[Swag.Executor]], which alone uses it.
+    //
+    // `executor` is a variable of the program, in the same module or in an imported one. In a source with
+    // [[Swag.StrictSafety]], the variable is only reached by work submitted to this executor, or in a function `where on` it.
+    // ```swag
+    // var g_Ui: Swag.Executor
+    //
+    // #[Swag.BoundTo("g_Ui")]
+    // var g_Title: String
+    //
+    // func setTitle(text: string)
+    //     where on g_Ui
+    // {
+    //     g_Title = String.from(text)
+    // }
+    // ```
+    #[AttrUsage(AttributeUsage.StructVariable | AttributeUsage.GlobalVariable)]
+    attr BoundTo(executor: string)
+
+    // Names the level of a lock, of an executor or of a channel.
     //
     // A task that holds a lock only takes one of a higher level, so that tasks cannot wait for each other in a circle.
     // All the locks with the same name have the same level: only [[Swag.lockAll]] takes two of them. A lock without a
     // level is taken alone, or under a lock of a module that imports this one.
-    #[AttrUsage(AttributeUsage.StructVariable | AttributeUsage.GlobalVariable)]
+    //
+    // On what holds an end of a [[Swag.channel]], it gives the level of the channel. A task that receives from one and sends to another
+    // needs the second one above the first one. Both ends of a channel have the same level wherever they go.
+    #[AttrUsage(AttributeUsage.StructVariable |
+                AttributeUsage.GlobalVariable |
+                AttributeUsage.Variable |
+                AttributeUsage.FunctionParameter)]
     attr Level(name: string)
 
     // Orders the levels of a module, the lowest one first. A module has one order.
@@ -571,6 +598,16 @@ namespace Swag
     // The compiler checks today the use of the locks and what tasks reach: see [[Swag.GuardedBy]] and [[Swag.Level]].
     #[AttrUsage(AttributeUsage.File)]
     attr StrictSafety()
+
+    // Gives the clause `never locks` to each function of the file that has no clause `locks`, `waits` or `never` about them.
+    //
+    // It is checked as the clause is: in a file with [[Swag.StrictSafety]], a function that takes a lock says so. A closure has
+    // no clause: what it takes counts for the function that calls it.
+    // ```swag
+    // #global #[Swag.StrictSafety, Swag.NeverLocks]
+    // ```
+    #[AttrUsage(AttributeUsage.File)]
+    attr NeverLocks()
 
     // Marks a function or a block whose safety somebody read instead of the compiler.
     //

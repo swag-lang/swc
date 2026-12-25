@@ -195,6 +195,7 @@ impl CodePart
 //
 // The code of a function is cut in parts that threads write, then joined.
 func emitFunctions(emitter: *Emitter, workers: u32)
+    where ends emitter
 {
     // Instructions of a part: enough to be worth a turn of a thread.
     const PartSize = 2000_u64

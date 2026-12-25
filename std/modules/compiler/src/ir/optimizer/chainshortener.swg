@@ -1,0 +1,354 @@
+#global internal
+
+using Core
+
+// Makes the turns of a short loop wait less for each other.
+//
+// ```text
+// t = h + mix(e) + keys[i] + w[i]         t = h + keys[i] + w[i] + mix(e)
+// e = d + t                               e = d + t
+// ```
+//
+// The result of an addition of integers does not depend on the order of its terms. The processor runs several turns at
+// once, and each one only needs `e` from the turn before: what depends on it is added last. This is only done in a loop
+// of one block, when a turn can then start sooner after another one.
+struct ChainShortener
+{
+    private
+    {
+        homes:   Array!{u32}     // Instruction that writes each value, `NoValue` for none, or `Several`
+        uses:    Array!{u32}
+        times:   Array!{u64}            // When each value is ready, in cycles
+        starts:  Array!{ChainStart}     // Of each instruction, at the last turn
+        isInner: Array!{bool}           // Instructions of the block that another one of a chain replaces
+        terms:   Array!{ChainTerm}
+        code:    Array!{IrInst}     // New instructions of the block
+        added:   Array!{IrInst}
+        all:     Array!{IrInst}
+    }
+}
+
+// Tells when the two operands of an instruction are ready.
+private struct ChainStart
+{
+    a, b: u64
+}
+
+private struct ChainTerm
+{
+    value: u32
+    time:  u64
+}
+
+private const MaxBlock = 512_u32
+private const MaxTerms = 16_u64
+
+impl ChainShortener
+{
+    // Changes the loops of `function`, and tells whether there was one.
+    mtd run(function: *IrFunction)->bool
+        where .all keeps function
+        where function.code keeps me
+        where ends .added
+        where ends .all
+        where ends .code
+        where ends .homes
+        where ends .isInner
+        where ends .starts
+        where ends .terms
+        where ends .times
+        where ends .uses
+        where ends function.values
+        where ends function.code
+    {
+        var isReady, isChanged: bool
+        for i in cast(u32, function.blocks.count) where isShortLoop(function, i)
+        {
+            if not isReady
+            {
+                isReady = true
+                .describe(function)
+            }
+
+            if .shorten(function, function.blocks[i])
+            {
+                .replace(function, i)
+                .describe(function)
+                isChanged = true
+            }
+        }
+
+        return isChanged
+    }
+}
+
+private impl ChainShortener
+{
+    // Tells whether block `index` is a whole loop, with a chain that is worth a look.
+    func isShortLoop(function: *const IrFunction, index: u32)->bool
+    {
+        let block = function.blocks[index]
+        let last  = ref function.code[block.first + block.count - 1]
+        if last.op != .Branch or (last.a != index and last.b != index) or block.count > MaxBlock
+        {
+            return false
+        }
+
+        var links = 0_u32
+        for ref inst in function.code[block.first until block.first + block.count]
+        {
+            links += isLink(inst) ? 1 : 0
+            if traitsOf(inst.op) & .ReadsList
+            {
+                return false
+            }
+        }
+
+        return links > 2
+    }
+
+    // Tells whether `inst` gives the same result whatever the order of the operations of its kind around it.
+    func isLink(inst: *const IrInst)->bool
+    {
+        return (inst.type == .I32 or inst.type == .I64) and (inst.op == .Add or inst.op == .Xor or inst.op == .And or inst.op == .Or)
+    }
+
+    mtd describe(function: *IrFunction)
+    {
+        reset(ref .homes, function.values.count, NoValue)
+        reset(ref .uses, function.values.count, 0_u32)
+        reset(ref .times, function.values.count, 0_u64)
+        for i in function.paramCount
+        {
+            .homes[i] = Several
+        }
+
+        // One written several times has no home.
+        for ref inst, i in function.code
+        {
+            visitReads(function, inst)
+            {
+                .uses[deref operand] += 1
+            }
+
+            if writesValue(inst)
+            {
+                .homes[inst.dst] = .homes[inst.dst] == NoValue ? cast(u32, i) : Several
+            }
+        }
+    }
+
+    // Writes in `code` a shorter form of `block`. Returns false when there is none.
+    mtd shorten(function: *IrFunction, block: IrBlock)->bool
+    {
+        let before = .growthOf(function, function.code[block.first until block.first + block.count])
+        reset(ref .isInner, block.count, false)
+
+        // The end of a chain comes last. The new code is made in reverse.
+        .code.clear()
+        var isChanged = false
+        var at        = block.first + block.count
+        while at > block.first
+        {
+            at -= 1
+            if .isInner[at - block.first]
+            {
+                continue
+            }
+
+            let inst = function.code[at]
+            if isLink(ref inst)
+            {
+                .terms.clear()
+                .findTerms(function, block.first, at, at)
+                if .terms.count > 2
+                {
+                    isChanged = true
+                    .join(function, ref inst)
+                    continue
+                }
+            }
+
+            .code.add(inst)
+        }
+
+        if not isChanged
+        {
+            return false
+        }
+
+        .added.clear()
+        while .code.count
+        {
+            .added.add(.code.popBack())
+        }
+
+        swap(ref .code, ref .added)
+        .times.resize(function.values.count)
+        return .growthOf(function, .code.toSlice()) < before
+    }
+
+    // Finds what the chain that ends at `at` joins, from the operands of instruction `from`.
+    mtd findTerms(function: *const IrFunction, first, at, from: u32)
+    {
+        let inst  = ref function.code[from]
+        let start = .starts[from - first]
+        for value, side in [inst.a, inst.b]
+        {
+            let home = .homes[value]
+            if home != NoValue and
+               home != Several and
+               home >= first and
+               home < at and
+               .uses[value] == 1 and
+               .terms.count < MaxTerms and
+               .isSame(function, inst, home, at)
+            {
+                .isInner[home - first] = true
+                .findTerms(function, first, at, home)
+                continue
+            }
+
+            .terms.add(ChainTerm{value, side ? start.b : start.a})
+        }
+    }
+
+    // Tells whether the instruction at `home` belongs to the chain of `inst`, and could be at `at`.
+    mtd isSame(function: *const IrFunction, inst: *const IrInst, home, at: u32)->bool
+    {
+        let inner = ref function.code[home]
+        if inner.op != inst.op or inner.type != inst.type
+        {
+            return false
+        }
+
+        for i in home + 1 until at where writesValue(ref function.code[i])
+        {
+            let dst = function.code[i].dst
+            if dst == inner.a or dst == inner.b
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // Writes the operations that join the terms, those that are ready first before the others.
+    mtd join(function: *IrFunction, inst: *const IrInst)
+    {
+        .added.clear()
+        while .terms.count > 1
+        {
+            let one   = .takeFirst()
+            let other = .takeFirst()
+            let isEnd = .terms.isEmpty()
+            var link  = deref inst
+            link.a   = one.value
+            link.b   = other.value
+            link.dst = isEnd ? inst.dst : function.addValue(inst.type)
+            .added.add(link)
+            if isEnd
+            {
+                break
+            }
+
+            .terms.add(ChainTerm{link.dst, Math.max(one.time, other.time) + 1})
+        }
+
+        while .added.count
+        {
+            .code.add(.added.popBack())
+        }
+    }
+
+    // Takes the term that is ready first.
+    mtd takeFirst()->ChainTerm
+    {
+        var best = 0_u64
+        for term, i in .terms where term.time < .terms[best].time
+        {
+            best = i
+        }
+
+        let result = .terms[best]
+        .terms.removeAtOrdered(best)
+        return result
+    }
+
+    // Returns how many cycles some turns of the loop take, when each operation starts as soon as it can.
+    mtd growthOf(function: *IrFunction, code: [..] IrInst)->u64
+    {
+        const Warmup = 8
+        const Turns  = 8
+        .times.fill(0)
+        .starts.clear()
+        .starts.resize(code.count)
+        var start = 0_u64
+        var end   = 0_u64
+        for turn in Warmup + Turns
+        {
+            start = turn == Warmup ? end : start
+            for ref inst, i in code
+            {
+                var time = 0_u64
+                if isLink(inst)
+                {
+                    .starts[i] = ChainStart{.times[inst.a], .times[inst.b]}
+                }
+
+                visitReads(function, inst)
+                {
+                    time = Math.max(time, .times[deref operand])
+                }
+
+                time += latencyOf(inst)
+                end  = Math.max(end, time)
+                if writesValue(inst)
+                {
+                    .times[inst.dst] = time
+                }
+            }
+        }
+
+        return end - start
+    }
+
+    // Returns the cycles that an operation takes, more or less.
+    func latencyOf(inst: *const IrInst)->u64
+    {
+        switch inst.op
+        {
+        case .Copy, .Const, .ExtendU, .Truncate, .BitCast: return 0
+        case .Mul, .MulHigh:                               return 3
+        case .Load:                                        return 5
+        case .AddF, .SubF, .MulF, .MulAddF:                return 4
+        case .DivS, .DivU, .RemS, .RemU, .DivF, .SqrtF:    return 15
+        default:                                           return 1
+        }
+    }
+
+    // Puts `code` in place of block `index`.
+    mtd replace(function: *IrFunction, index: u32)
+    {
+        .all.clear()
+        for ref block, i in function.blocks
+        {
+            let first = cast(u32, .all.count)
+            if i == index
+            {
+                .all.add(.code.toSlice())
+            }
+            else
+            {
+                .all.add(function.code[block.first until block.first + block.count])
+            }
+
+            deref block = IrBlock{first, cast(u32, .all.count) - first}
+        }
+
+        swap(ref function.code, ref .all)
+    }
+}
+
+private const Several = NoValue - 1     // Home of a value that is written more than once

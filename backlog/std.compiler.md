@@ -4,14 +4,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 `tools/compiler/swc`. Its design and its contracts are in
 [docs/design/compiler/README.md](../docs/design/compiler/README.md).
 
-### std.compiler.003 — Report where a syntax error came from
-
-- Evidence: `parser_err_expected_token` and its family can say what was being parsed, in their `{because}` part.
-  This module never fills it. The 91 sources of `tests/errors/{lexer,parser}` pass without it.
-- Next: find the places of the parser where that fact helps, such as an argument list or a generic argument
-  opened many lines above, and give it there.
-- Done when: a source of `tests/errors/parser` checks the fact for each of these places.
-
 ### std.compiler.009 — Pass every module of the test workspace, and hold all native libraries
 
 - Evidence: `python3 tools/tool.py linux-tests workspace --build-cfg release` passes the 40 modules of
@@ -120,17 +112,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: the semantic pass of `std/modules/core` takes less than half the time with eight workers, and builds
   with 1 and 8 workers give identical files.
 
-### std.compiler.016 — Bound the recursion that a source can ask for
-
-- Evidence: the parser of this module stops at `ParseOptions.maxNesting` with `parser_err_nesting_too_deep`,
-  and its default fits a 512 KiB stack. A chain such as `a + a + a` is read by a loop but still makes a
-  tree as deep as it is long, which a later pass walks. A declaration with a `#fwd` parameter is
-  parsed twice, so nesting them doubles the work at each level.
-- Next: bound the depth of the passes that walk the tree, and parse a nested `#fwd` declaration a
-  bounded number of times.
-- Done when: sources with a million nested or chained constructs of each kind end with a diagnostic
-  in every layer, on a thread with a 512 KiB stack.
-
 ### std.compiler.017 — Finish the validation of the x64 JIT on Windows
 
 - Evidence: on Windows 11, the tests of the module pass in release and in `devmode`, and the suites of
@@ -158,15 +139,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: an endless `#run` and an access out of the program are still reported at their place, and the
   semantic pass of `core` spends less than 20 ms in its evaluations.
 - Related: std.compiler.012
-
-### std.compiler.025 — Keep the semantic pass linear on large bodies and large overload sets
-
-- Evidence: 4000 functions of one name take 5 to 7 s, because each call tests every candidate. A chain such as
-  `p != null and q != null` copies the array of proven facts at each step: 1500 pointers took 0.67 s. The other
-  shapes tried, up to 4000 items in one body, take about 100 ms or less in this pass.
-- Next: index the candidates by the type of their first parameter, without losing the ones that a conversion
-  accepts. Then store the proven facts as a list that branches share, with the place where each one starts.
-- Done when: both programs cost twice as much for twice as many items, with the same overloads and messages.
 
 ### std.compiler.029 — Bring the analysis of the views under a tenth of the semantic pass
 
@@ -226,6 +198,11 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   allocator needs in release. Windows has not run them since the last sources were corrected.
 - Evidence: an executable for Windows whose constants replace more than the two low bytes of an address asks to stay at
   its base address, without `.reloc`. No such program has run on Windows: `union_constant_relocations` is one.
+- Evidence: the JIT registers the unwind tables of its functions on Windows, for the test at `allocator.swg:672`.
+  It was written and tested on Linux only: run the tests of `core` and of the compiler on Windows.
+- Evidence: three more parts were checked for Windows by `swc sema --os windows` only: the line that a program writes
+  before a wrong pointer or too much stack ends it, the reservation of 8 MiB for a thread, and the stack limit
+  of the JIT for a function that is called on another stack.
 - Next: run the suites on Windows with `-e native` too.
 - Done when: the suites of `tests` pass on both systems, or each source left has its reason in the design document.
 - Related: std.compiler.009
@@ -301,22 +278,27 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   `if a.count != b.count { return 0 }`. The first two are copied without their guards by `loopguardmover.swg`, and the loop that
   was written runs, with its guards, when one of them would fail.
 - Evidence: `swc build --module std/modules/core -bc release-safe --show-checks --export-api-dir <dir>` counts what stays in
-  `core`: 12910 tests, 5959 of them in loops, for 17787 and 9270 before. 7172 look for an overflow (10275 before), 1191 for an
-  index (2681), 1913 for null (1894), and 428 are checks that `core` writes itself (523). The loops that were copied still count.
-- Evidence: time added to `release` by the guards of indices and integers only, before and after, on a shared machine with about
-  10% of noise. On the 18 measures of the codecs, the video and `sema`, the median goes from 16 to 14% and the worst from
-  48 to 35%: `h264` 25 and 35%, `h265` 25 and 28%, `mpeg2` 45 and 19%, `vp9` 48 and 11%, `sema` on `core` 10 and 15%. This is still
-  far over the limit of 3%.
-- Evidence: the kernels `matmul`, `saxpy`, `cmul` and `particles`, which took 5 to 33 times their time, are within the noise of
-  `release`. `spectral` (+142%), `collatz` (+141%), `fib` (+121%), `trialdiv` (+103%) and `imix` (+583%) keep theirs, mostly
-  sums and products that can overflow.
+  `core`: 12771 tests, 5954 of them in loops, for 17787 and 9270 before. 6980 look for an overflow (10275 before), 1191 for an
+  index (2681). The loops that were copied still count.
+- Evidence: an overflow is told by the flags of the operation (`overflowflags.swg`), and a product of 64 bits looks at its high
+  half in place of a division. In the code of `swc` in `release-safe`, 29 of the 265 tests of signs stay as written.
+- Evidence: time added to `release` by the guards of indices and integers only, on a shared machine where two runs differ by 10%.
+  On the video, without and with the flags: `h264` 37 and 14%, `h265` 10 and 12%, `mpeg2` 25 and 24%, `mpeg4` 22 and 4%,
+  `vp8` 13 and -4%, `vp9` 21 and 6%. `mpeg2` runs 55 then 20% more instructions than `release`. The median of the codecs is near
+  10%. This is still over the limit of 3%.
+- Evidence: the kernels `matmul`, `saxpy`, `cmul`, `nbody`, `spectral`, `trialdiv` and `mandel` are within the noise of
+  `release`; `spectral` took three times its time and `trialdiv` twice before the flags. `collatz` and `fib` take twice their
+  time: the choice of a turn becomes a jump, and the sum of two calls no longer becomes a loop. `imix` takes seven to ten times
+  its time, because a loop whose sums can overflow is not written with vectors.
+- Evidence: `indexsimplifier.swg` alone, which folds the tests that the bounds of a counter decide, leaves 17169 tests in `core`.
+  With `guardprover.swg` the total is the same as before it, so the prover already removed these. It finds them with the ranges
+  that its other proofs need, so nothing was taken out of it. The other pass also folds tests that lead to no trap, and both stay.
 - Evidence: 12 of the 13 kernels that end in `release-safe` take 2 to 74 times their time. Without the guard of borrowed values
   (`Swag.SafetyWhat.ValueBorrow`) alone, they take about the times above, so most of the rest is this guard.
 - Evidence: what stays compares mostly values read from memory, or sums without a known bound. `i < n / 4` then `a[i * 4 + 3]`
   is not proven either.
-- Next: measure again after the changes of `indexsimplifier.swg` that fold the tests decided by the bounds of a counter, and take out
-  of `guardprover.swg` what they do too. Then read which guards stay in the loops of `h264`, `h265` and `zstd`, and try the overflow
-  flag of the processor for the sums.
+- Next: read which guards stay in the loops of `mpeg2`, `h265` and `zstd`. Then look at a loop on arrays whose sums can overflow:
+  the vectors can compute all the turns and tell whether one overflowed, before the loop that was written finds the place.
 - Done when: these four loops have no guard inside, the errors keep their place, a report counts what stays in
   `core` for each kind of guard, and the last measures are here.
 - Related: std.compiler.074, language.design.067
@@ -769,36 +751,19 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: the three applications compile on the interfaces of the standard modules and pass their smoke tests.
 - Related: std.compiler.009, std.compiler.072
 
-### std.compiler.097 — Say that a native program used too much stack
-
-- Evidence: on 2026-12-24, on Linux in devmode and in release, a built program whose calls never end stops with SIGSEGV,
-  status 139, and prints nothing. The main thread, a thread of `Core.Threading` and one frame of 16 MB
-  do the same. `swc test -e native` reports that the executable exited with code 139: only the last `event=start` line tells
-  which test it was. `swc run` on the JIT says `the program uses too much stack`, since its code compares `rsp` with a
-  limit. Windows was not run.
-- Evidence: a null pointer that a native program follows is also a bare SIGSEGV outside of tests. In tests the handler of
-  `runtime/os.linux.exception.swg` reports it, on an alternate stack that only the thread of the tests has.
-- Choice: a handler on an alternate stack costs nothing in the generated code, and also covers the null pointer. Each
-  thread needs its own stack of 64 KB, made in the start of the threads of the runtime and of core. In C, making and
-  ending a thread took 7.5 us without this stack and 10 us with it, the best of 3 runs on a loaded machine. The threads
-  of other languages stay without a message, and the handler must leave those of a C library alone.
-- Choice: the check of the JIT, `Emitter.checkStack`, needs no signal and works on both systems. It adds a load, a
-  comparison and a branch to each function that makes calls or has a frame of 4096 bytes, and a limit for each thread in
-  its context. Its cost in time and size was not measured. Code in C that goes too deep still gives SIGSEGV.
-- Next: choose with the owner. The handler is enough for a message; the check is only needed to go on after the fault.
-- Done when: a native program that uses too much stack prints one error line, on the main thread and on another one, or
-  the reference says that the system ends it. `swc test -e native` gives the test in its error in the first case.
-
 ### std.compiler.098 — Run a checked compiler before each release
 
 - Evidence: a compiler built with `-bc devmode` checks each index, and stops where the release one reads other memory.
   It found two faults of the compiler, in `leaveFailed` and `withoutModule`.
 - Evidence: the crashes of 04:50 and 04:54 are unexplained: nothing shows that one of these two faults caused them.
-- Evidence: `sema -bc devmode -j 2` with the checked compiler took 1 min 48 s for std, 2 min 6 s for apps and 2 min 35 s
-  for examples on Linux, and 2 min, 2 min 27 s and 2 min 24 s with `--os windows`, on a loaded machine.
-- Next: build the compiler with `-bc devmode`, then run `sema` and `build` with it over `std`, `apps` and `examples`,
-  with `--os linux` and `--os windows`, in both configurations, and the suite `tests/errors`. Add this step to what
-  publishes a release.
+- Evidence: on 2026-12-24 the checked compiler ran `sema` and `build` over std, apps and examples, for both systems and
+  in both configurations, without a stop. With `-j 2`, `sema` took from 1 min 39 s to 4 min 39 s for one workspace and
+  `build` from 2 min 43 s to 11 min 14 s, on a loaded machine. `tests/errors/lexer`, `parser` and `sema` passed in both
+  configurations with their namespaces, as did `tests/errors/native`. The
+  whole takes about two hours.
+- Next: add this run to what publishes a release: build the compiler with `-bc devmode`, then run `sema` and `build`
+  with it over `std`, `apps` and `examples`, with `--os linux` and `--os windows`, in both configurations, and the
+  suites of `tests/errors`.
 - Done when: the publication refuses a release for which this run did not pass.
 
 ### std.compiler.099 — Run on Windows the start of an object that a C program holds
@@ -834,24 +799,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   programs on Windows.
 - Done when: the four runs with `/MT` give both lines, and the reference says what `/MD` does with `#drop`.
 
-### std.compiler.100 — Start a module once when a program and its library both hold it
-
-- Evidence: `consumer` imports `provider` through its interface, and both import `base` from its sources. The `#init` and
-  the `#drop` functions of `base` run twice, once in each file, on the same variables. The variables themselves end once,
-  in the file that owns them.
-- Next: let the program tell its libraries which modules it starts, as `Swag.__linkVariables` does for the variables. A
-  library then starts and ends only the modules that no file before it holds.
-- Done when: a test in `driver.ends.linux.swg` counts one `#init` and one `#drop` of the third module, for a shared and a
-  static library.
-
-### std.compiler.101 — Remove what a stopped build leaves beside the kept imports
-
-- Evidence: `HeldMemory.save` writes `<name>.held.<process>` and renames it. A build of `swagscope` killed during the
-  write left this file of 824 MB. `HeldImports.limit` only counts and removes the `.held` files, so it stays until
-  `swc clean --cache`.
-- Next: remove in `limit` the temporary files whose process is gone.
-- Done when: a test leaves such a file, and the next build that writes a memory removes it.
-
 ### std.compiler.102 — Accept the sort of values that hold an array of owners
 
 - Evidence: `Array!{Item}.sort(...)` where `Item` has a field `[3] String` is refused with `sanity_err_borrow_escape` in
@@ -859,22 +806,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   same `Item` with one `String` instead of the array is accepted and sorts well. `StrictFinding` sorts numbers instead.
 - Next: see what the marks of `#relocate` say of the elements of an array field, which seem to be missing.
 - Done when: a case of `tests/sema` sorts such values, and nothing of `tests/sanity` is lost.
-
-### std.compiler.103 — `mtd g(me)` crashes the compiler
-
-- Evidence: `impl S { mtd g(me) {} }` ends `swc test` with a segmentation fault. `mtd g(const me)`,
-  `mtd const g(me)` and `mtd g(me, x: s32)` do too. A devmode build reports `index out of range` in
-  `collections/array.swg`.
-- Next: report that `mtd` already declares `me`.
-- Done when: a source of `tests/errors` holds the four forms.
-
-### std.compiler.104 — A block comment removes the blank or line break before the next token
-
-- Evidence: `f /* c */(1)` is a call while `f (1)` is refused, and a line `/* pick */[1]` under
-  `var x = arr` makes `x` the element `arr[1]`. The lexer clears `BlankBefore` after a comment
-  ([lexer.swg](../std/modules/compiler/src/syntax/lexer.swg)), and `(`, `[` and `{` only test that flag.
-- Next: count a comment as a blank, and keep a line break that comes before it.
-- Done when: a test of `tests/lexer` holds the two cases.
 
 ### std.compiler.105 — Name the fix for the habits of other languages
 
@@ -886,7 +817,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: give each one its message and its edit, and consume the foreign token so that nothing follows.
   Start with `->`, the blank before a postfix, and `to` or `until`.
 - Done when: each form has one report in `tests/errors/parser` that shows what to write.
-- Related: std.compiler.003.
 
 ### std.compiler.106 — `catch ... as` reads across a line break
 
@@ -896,7 +826,37 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: stop the name at the end of its line.
 - Done when: a test of `tests/parser` holds the two lines.
 
-### std.compiler.107 — Stop a Windows test on a fault of the processor
+### std.compiler.108 — Format long lines in linear time
+
+- Evidence: `swc format` of n statements `a += 1;` on one line takes 0.7 s for 10,000 and 12.6 s for 40,000. A chain of 2,500
+  calls `.f()` takes 0.6 s, and one of 1,250 takes 0.2 s.
+- Evidence: an enum takes a linear time, but not a `switch` with a case for each of its values: `swc sema` takes 0.14 s for
+  5,000 values and 0.9 s for 20,000.
+- Next: measure where the formatter reads the whole line again.
+- Done when: twice as many statements take about twice the time, up to 100,000.
+
+### std.compiler.109 — Bring the last quadratic shapes of the semantic pass to a linear time
+
+- Evidence: `overloadset.swg` finds the functions of a long list by the type of their first parameter. A name where it
+  does not help still has each call look at each function. On 2026-12-24, `swc sema -j 1` on a loaded machine, for n
+  functions and n calls:
+
+  | Functions | 1,000 | 2,000 | 4,000 | 8,000 |
+  | --- | --- | --- | --- | --- |
+  | Told apart by the first parameter | 0.08 s | 0.11 s | 0.10 s | 0.35 s |
+  | Told apart by the second parameter | 0.8 s | 3.4 s | 7.7 s | 50 s |
+  | Methods | 0.3 s | 1.2 s | 5.5 s | 26 s |
+  | Calls that only a conversion accepts | 0.3 s | 0.8 s | 3.6 s | 12 s |
+
+- Evidence: with 400 functions, the second and third lines take less than 0.2 s. In the sources of `runtime`, `std`,
+  `apps`, `examples` and `reference`, no file declares more than 30 functions of one name.
+- Evidence: a body where n statements such as `if h.p0 == null { return 0; }` each prove a fact takes 0.4 to 0.6 s for
+  6,000, 1.1 to 1.9 s for 12,000 and 6 to 8 s for 24,000: each branch copies the set of facts.
+- Next: nothing until a real program has such a shape. Then choose the argument that tells most functions apart, and skip
+  the receiver of a method.
+- Done when: each of these shapes takes about twice the time for twice as many items.
+
+### std.compiler.110 — Stop a Windows test on a fault of the processor
 
 - Evidence: a test program that `swc` builds for Windows ends with `0xC0000005` on a read of address 16, inside
   `Swag.catchPanic` or not: no handler runs. `native/runtime/allocator_stale_access.swg`, in `devmode`, ends the
@@ -907,7 +867,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: `python tools/tool.py unittests native -bc devmode` passes on Windows.
 - Related: std.compiler.017, std.compiler.036
 
-### std.compiler.108 — See that a function of another module always fails
+### std.compiler.111 — See that a function of another module always fails
 
 - Evidence: `python tools/tool.py unittests workspace` fails on
   `verify_expectations/tests/cases/functional/lifecycle_summary.swg:125`: `unittest_err_not_raised`. The helper
@@ -916,7 +876,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: compare what the summary of the callee says about its success path inside its module and in an importer.
 - Done when: the workspace suite passes.
 
-### std.compiler.109 — Refuse every time a constant made from the digits of an address
+### std.compiler.112 — Refuse every time a constant made from the digits of an address
 
 - Evidence: the test of `semantic.partial.swg` near line 109 failed once under load and passed thirty times alone. The
   refusal of `cast #wrap (u16, Alone >> 6)` was missing: the two evaluations can place the data at addresses that give
@@ -924,7 +884,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: place the data of the second evaluation at a chosen distance from that of the first in its low bits.
 - Done when: the two evaluations cannot give the same digits, and the test passes in a thousand runs.
 
-### std.compiler.110 — End the two panics of the compiler tests in devmode
+### std.compiler.113 — End the two panics of the compiler tests in devmode
 
 - Evidence: on Windows, on 2026-12-24, `python tools/tool.py batches -bc devmode` fails on `driver.levels.swg:85` and
   `strictwatch.swg:296`, both with `panic: lower bound out of range` in `core/src/collections/array.swg`. Release does

@@ -1,5 +1,6 @@
 #global public
 #global namespace File
+#global #[Swag.StrictSafety]
 
 // A live mount's retention policy. An empty root has no published policy.
 //
@@ -33,6 +34,7 @@ struct MountPrivacyPublisher
     {
         channel: String
         handle:  maybe [*] const void
+        #[Swag.Owns]
         data:    maybe *MountPrivacyData
         mutex:   Swag.Mutex
     }
@@ -43,6 +45,7 @@ struct MountPrivacyPublisher
 internal struct MountPrivacyReader
 {
     handle: maybe [*] const void
+    #[Swag.Owns]
     data:   maybe *MountPrivacyData
 }
 
@@ -145,6 +148,7 @@ impl MountPrivacy
     //
     // Retains the final state after unmount, preventing late saves from losing provenance.
     mtd refresh()->bool
+        where ends .reader
     {
         if .root.isEmpty()
         {
@@ -173,6 +177,7 @@ impl MountPrivacyPublisher
     //
     // The publication starts private until its initial state has been committed atomically.
     mtd open(root: string, privateMode = true) fail
+        where ends .channel
     {
         Swag.assert(.data == null)
         let resolved = mountPrivacyPathNative(root)
@@ -193,8 +198,7 @@ impl MountPrivacyPublisher
     // Applies the owner's current mode to this live mount.
     mtd setPrivateMode(privateMode: bool)
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         if not .data
         {
             return
@@ -220,8 +224,7 @@ impl MountPrivacyPublisher
     // Withdraws the publication. Existing snapshots retain its final policy and activation.
     mtd close()
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         if not .data
         {
             return

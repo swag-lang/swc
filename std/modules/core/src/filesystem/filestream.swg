@@ -48,6 +48,7 @@ impl FileStream
     // sets is fixed for the life of the stream.
     internal mtd open(name: string, handle: FileHandle, canRead, canWrite, canSeek: bool)
         where .handle keeps handle
+        where ends .name
     {
         .name     = name
         .handle   = handle
@@ -57,9 +58,11 @@ impl FileStream
     }
 
     // Returns whether the stream is open; a live stream's path is checked by its next operation.
-    mtd const isOpen()->bool => .handle != null or .liveRead or .isMemory()
+    mtd const isOpen()->bool
+        where never writes => .handle != null or .liveRead or .isMemory()
 
-    internal mtd const isMemory()->bool => .memoryOpen
+    internal mtd const isMemory()->bool
+        where never writes => .memoryOpen
 
     // Reads at most `length` bytes into `buffer` and returns the number of bytes read.
     //
@@ -151,6 +154,7 @@ impl FileStream
 
     // Closes the stream; repeated calls do nothing.
     mtd close()
+        where ends .memoryBytes
     {
         let owned = .takeHandle()
         if owned
@@ -161,6 +165,7 @@ impl FileStream
 
     // Completes a write operation, surfacing a native close failure after releasing the handle.
     internal mtd closeChecked() fail
+        where ends .memoryBytes
     {
         let owned = .takeHandle()
         if owned

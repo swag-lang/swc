@@ -68,9 +68,15 @@ private const Many = Swag.U32.Max
 impl ThreadPlaces
 {
     // Reads a function and what it captured.
-    mtd readClosure(program: *const Program, code: *const IrFunction, info: *const FunctionInfo)
+    mtd readClosure(program: *const Program, code: *const IrFunction, info: *const FunctionInfo, tests: [..] const u32)
+        where .code keeps code
+        where .info keeps info
+        where .program keeps program
+        where ends .contents
+        where ends .defined
+        where ends .firsts
     {
-        .read(code)
+        .read(code, tests)
         if info.isClosure and code.paramCount != 0
         {
             .program = program
@@ -78,8 +84,12 @@ impl ThreadPlaces
         }
     }
 
-    // Reads a function, forgetting the previous one.
-    mtd read(code: *const IrFunction)
+    // Reads a function, forgetting the previous one. `tests` are the functions that a configuration calls to test the code.
+    mtd read(code: *const IrFunction, tests: [..] const u32)
+        where .code keeps code
+        where ends .contents
+        where ends .defined
+        where ends .firsts
     {
         .code = code
         .info = null
@@ -94,7 +104,7 @@ impl ThreadPlaces
             deref known = deref known != 0 or inst.dst < code.paramCount ? Many : cast(u32, i) + 1
         }
 
-        for ref inst in code.code
+        for ref inst in code.code where inst.op != .Call or not Slice.contains(tests, inst.a)
         {
             .readUse(inst)
         }
@@ -172,6 +182,21 @@ impl ThreadPlaces
 
         return {}
     }
+
+    // Returns the place that a value was read from, when one instruction gives it.
+    mtd const loadedFrom(value: IrValue)->ThreadPlace
+    {
+        if value >= .defined.count or .defined[value] == 0 or .defined[value] == Many
+        {
+            return {}
+        }
+
+        let inst = .code!.code.opIndexPtr(.defined[value] - 1)
+        return inst.op == .Load ? .placeOf(inst.a).at(inst.imm) : ThreadPlace{}
+    }
+
+    // Returns whether the code only reads a place of the stack back, once it is written.
+    mtd const isRead(place: ThreadPlace)->bool => place.root == .Slot and .contentOf(place) != NoValue
 
     // Returns an argument of a call.
     mtd const argumentOf(inst: *const IrInst, index: u32)->IrValue => index < inst.imm ? .code!.arguments[inst.b + index] : NoValue
@@ -323,6 +348,32 @@ impl ThreadPlaces
         }
 
         return false
+    }
+
+    // Returns the only value that a place of the stack receives once it was cleared, or `NoValue`.
+    mtd const valueIn(place: ThreadPlace)->IrValue
+    {
+        var result = NoValue
+        for ref inst in .code!.code where inst.op == .Store or inst.op == .MemCopy
+        {
+            let target  = .placeOf(inst.a)
+            let isThere = inst.op == .Store
+                          ? target.at(inst.imm).isSame(place)
+                          : target.offset <= place.offset and place.offset < target.offset + inst.imm
+            if target.root != .Slot or target.index != place.index or not isThere
+            {
+                continue
+            }
+
+            if inst.op == .MemCopy or result != NoValue
+            {
+                return NoValue
+            }
+
+            result = inst.b
+        }
+
+        return result
     }
 
     // Returns the only value that a place of the stack receives, or `NoValue`.

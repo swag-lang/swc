@@ -164,6 +164,8 @@ impl Track
     // Reads a box that every kind of track has, or that describes sound. The children of a container
     // go to `reader`, and a container counts only inside the parent that the format gives it.
     mtd readBox(source: *ByteSource, parent: u32, box: Box, reader: ITrackReader) fail
+        where ends me
+        where ends source.window
     {
         switch parent
         {
@@ -233,6 +235,7 @@ impl Track
     }
 
     mtd parseEdits(source: *ByteSource, end: u64) fail
+        where ends source.window
     {
         while source.position() + BoxHeaderSize <= end
         {
@@ -278,6 +281,7 @@ impl Track
     }
 
     mtd parseMediaHeader(source: *ByteSource, end: u64) fail
+        where ends source.window
     {
         if FullBoxSize > end - source.position()
         {
@@ -319,6 +323,7 @@ impl Track
 
     #[Swag.Propagate]
     mtd parseHandler(source: *ByteSource, end: u64) fail
+        where ends source.window
     {
         if 12 > end - source.position()
         {
@@ -333,6 +338,7 @@ impl Track
     // Reads the sync sample table, converting indices to zero-based sample numbers.
     mtd parseSyncSamples(source: *ByteSource, end: u64) fail
         where ends .syncSamples
+        where ends source.window
     {
         if 8 > end - source.position()
         {
@@ -388,6 +394,7 @@ impl Track
 
     mtd parseCompositionOffsets(source: *ByteSource, end: u64) fail
         where ends .ctsEntries
+        where ends source.window
     {
         if 8 > end - source.position()
         {
@@ -419,6 +426,7 @@ impl Track
 
     mtd parseTimeToSample(source: *ByteSource, end: u64) fail
         where ends .times
+        where ends source.window
     {
         if 8 > end - source.position()
         {
@@ -441,6 +449,7 @@ impl Track
 
     mtd parseSampleToChunk(source: *ByteSource, end: u64) fail
         where ends .chunks
+        where ends source.window
     {
         if 8 > end - source.position()
         {
@@ -473,6 +482,7 @@ impl Track
     #[Swag.Propagate]
     mtd parseSampleSizes(source: *ByteSource, end: u64) fail
         where ends .sizes
+        where ends source.window
     {
         if 12 > end - source.position()
         {
@@ -512,7 +522,7 @@ impl Track
     //
     // A sound track with too many samples is marked and stays empty, since that only matters when it is played.
     mtd completeTables(sourceSize: u64) fail
-        where ends .sizes
+        where ends me
     {
         .foldNegativeOffsets()
         if .fixedCount
@@ -553,6 +563,7 @@ impl Track
 
     mtd parseChunkOffsets(source: *ByteSource, end: u64, wide: bool) fail
         where ends .offsets
+        where ends source.window
     {
         if 8 > end - source.position()
         {
@@ -610,6 +621,7 @@ impl Track
 
     // Removes the fragment samples decoded at or after `decodeTime`, unless all of them are.
     mtd dropFragmentSamplesFrom(decodeTime: u64)
+        where ends me
     {
         if .fragments.isEmpty() or decodeTime <= .fragments[0].decodeTime
         {
@@ -631,8 +643,7 @@ impl Track
 
     // Turns the classic sample tables of the track into the samples of a first fragment.
     mtd moveSamplesToFragments(source: *ByteSource) fail
-        where ends .fragments
-        where ends .sizes
+        where ends me
     {
         if .sizes.isEmpty()
         {
@@ -737,9 +748,7 @@ impl Track
 
     // Shortens the sample tables to what comes before the first sample `sourceSize` cuts.
     mtd trimToSource(sourceSize: u64) fail
-        where ends .ctsEntries
-        where ends .sizes
-        where ends .times
+        where ends me
     {
         var kept       = 0_u64
         var tableIndex = 0_u64

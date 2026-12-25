@@ -18,6 +18,7 @@ struct SourceUnit
     messages: maybe *DiagnosticList     // Receives the messages instead of the syntax, or nothing
     isStrict: bool                      // Has `Swag.StrictSafety`
     isCalm:   bool                      // Strict, and a function says that it never panics
+    neverLocks: bool                  // Has `Swag.NeverLocks`
     isLoaded: bool                      // The setup of the module loads it, so it can import too
 }
 
@@ -131,6 +132,7 @@ struct Program
     namesAttribute:  bool                                // The name looked for is the one of an attribute
     postponed:       Array!{Postponed}                   // Declarations that need the others to be known
     named:           Array!{NamedFunction}               // Functions, linked by name
+    signatures:      Array!{NamedFunction}               // Functions whose parameters are known, linked by a hash of what they have in common
     receivers:       HashTable!{u32, bool}               // Whether each function read for it writes its receiver
     usings:          Array!{Using}                       // Scopes whose names can be used from another one
     firstShared:     Array!{u32}                         // For each scope, the first one that the other sources of its module can use too plus one, or zero
@@ -172,16 +174,24 @@ struct Program
     spare:           SpareNames                          // Names declared for nothing, whose report a wrong view takes back
     module:          IrModule                            // Result
     printed:         String                              // What `#print` and the code that ran at compile time printed, until someone takes it
+    printedRuns:     String                              // The part of it that the `#run` functions of the program printed
     included:        Array!{String}                      // Paths of the files that `#include` read
     linked:          Array!{String}                      // Names that `#foreignlib` gives
     asksSystem:      bool                                // What ran at compile time asked the system for what can change, such as a file
     facts:           maybe *SourceFacts                  // Receives what the sources do not say, or null when nobody asks
     proposal:        maybe *ClauseProposal               // Receives the clauses that the signatures lack, or null when nobody asks
+    checksClauses:   bool                                // Compare the public functions with their clauses, and check no other rule of the strict sources
     needs:           Array!{SymbolId}                    // Declarations that are being checked, each one needed by the one before
     evaluated:       Array!{bool}                        // Functions of the module that ran at compile time
     runs:            Array!{u32}                         // Functions that [[runAtBuild]] runs, while it does
     unstarted:       Array!{u32}                         // Those of them that start a module, but need a library that is not on this machine
+    starts:          Array!{ModuleStart}                 // Functions that start the imported modules, in the order of their runs
+    seenStarts:      u64                                 // Functions that were looked at for this list
+    observed:        maybe *HashSet!{u64} = null         // Receives what the functions of `runs` change, when they only run for that
+    isObserved:      bool                                // They ended well
+    ranImports:      bool                                // The `#run` of the imported modules ran, and their variables hold what these wrote
     unset:           HashSet!{u64}                       // Variables that these would give a value, by their place in the data
+    unsetUses:       Array!{UnsetUse}                    // Whether each function of the module uses one of them
     changingRuns:    Array!{ChangingRun}                 // Those with a value that changed variables
     changeCount:     u32                                 // Number of them
     variables:       HashTable!{u64, SymbolId}           // Variable of the program at each place of its data
@@ -195,6 +205,7 @@ struct Program
     steps:           s64                                 // Instructions that compile-time evaluations can still run
     depth:           u32                                 // Weight of the expressions and declarations under way
     isTooDeep:       bool                                // An expression that nests too deeply was reported
+    isTooLong:       bool                                // A chain of declarations that need each other was reported
     isPartial:       bool                                // Something unsupported was reported, and left out
     withheld:        HashTable!{u64, DiagnosticId}       // Errors not reported since then, by the place of each
     errors:          u32                                 // Number of errors reported by the analysis
@@ -204,6 +215,7 @@ struct Program
     interfaces:      InterfaceTable                      // Implementations of the interfaces
     infos:           TypeInfoTable                       // Descriptions of the types that the program can look at
     viewed:          HashTable!{u32, ViewCandidates}     // Types that each function of `views` looks at
+    overloadSets:    HashTable!{u64, OverloadSet}        // Functions of the names that have many, by the first one and the source of the call
     lifetimes:       HashTable!{u32, LifetimeFlags}      // What the lifetime of the values of a type involves
     hooks:           HashTable!{u64, u32}                // Function that runs a part of the lifetime of the values of a type
     openStructs:     u32                                 // Number of structs being laid out, whose instances wait to declare what depends on a condition
@@ -276,15 +288,16 @@ struct Program
         operands:    Array!{Array!{Operand}}          // The same for operands
         arguments:   Array!{Array!{CallArgument}}     // The same for the arguments of a call
         nameHeads:   HashTable!{NameId, u32}          // Last function of each name, in `named` plus one
+        sameHeads:   HashTable!{u64, u32}             // Last function of each signature, in `signatures` plus one
     }
 }
 
 // The most the expressions and the declarations under way can weigh, which bounds the native stack.
 //
-// The parser bounds what nests inside delimiters, but neither a long sum nor a chain of
+// The parser bounds what nests inside delimiters, but neither a long chain of operators and accesses nor one of
 // declarations that need each other. A thread has 8 MB: written by the `devmode` compiler, the worst
-// sum needs 7.6 MB for a limit of 4096, and this one leaves a quarter of the stack free.
-const DepthLimit = 3072_u32
+// chain, one of calls, needs 3.6 KB for each unit, and this limit leaves a fifth of the stack free.
+const DepthLimit = 1792_u32
 
 // What a declaration weighs beside an expression.
 const DeclarationWeight = 8_u32
@@ -324,13 +337,22 @@ impl Program
         .provided.clear()
         .linked.clear()
         .evaluated.clear()
+        .starts.clear()
+        .seenStarts = 0
+        .ranImports = false
+        .unstarted.clear()
+        .unset.clear()
+        .unsetUses.clear()
         .included.clear()
         .asksSystem = false
         .printed.clear()
+        .printedRuns.clear()
         .lookup.clear()
         .nameHeads.clear()
+        .sameHeads.clear()
         .optimized.clear()
         .named.clear()
+        .signatures.clear()
         .receivers.clear()
         .relocated.clear()
         .equalities.clear()
@@ -338,6 +360,7 @@ impl Program
         .views.clear()
         .infos.clear()
         .viewed.clear()
+        .overloadSets.clear()
         .interfaces.clear()
         .lifetimes.clear()
         .hooks.clear()
@@ -416,6 +439,7 @@ impl Program
         .withheld.clear()
         .isPartial = false
         .isTooDeep = false
+        .isTooLong = false
         for ref known in .runtimeHosts
         {
             deref known = 0
@@ -495,7 +519,8 @@ impl Program
 
     // Returns the syntax tree of a source.
     #[Swag.Inline]
-    mtd const treeOf(unit: u32)->*const SyntaxTree => ref .units[unit].syntax.tree
+    mtd const treeOf(unit: u32)->*const SyntaxTree
+        where never writes => ref .units[unit].syntax.tree
 
     // Returns the kind of a token.
     mtd const tokenKind(unit: u32, token: TokenId)->TokenKind
@@ -505,6 +530,7 @@ impl Program
 
     // Returns the text of a token.
     mtd const tokenText(unit: u32, token: TokenId)->string
+        where never writes
     {
         if token == NoToken
         {
@@ -832,6 +858,16 @@ impl Program
         .reportAt(unit, id, tokens.items[token].start, tokens.lengthOf(token), args)
     }
 
+    // Reports a declaration reached through too many others. The ones that follow in the same chain would only repeat it.
+    mtd reportTooLong(unit: u32, token: TokenId)
+    {
+        if not .isTooLong
+        {
+            .isTooLong = .quiet == 0
+            .reportToken(unit, .SemaErrNotSupported, token, {"what", "a declaration that depends on so many others"})
+        }
+    }
+
     // Returns the source of a node.
     mtd const placeOf(unit: u32, node: NodeId, id = DiagnosticId.SemaErrNotSupported)->ErrorPlace
     {
@@ -958,8 +994,21 @@ impl Program
 
         let first = ref .symbols[entry.value]
         .symbols[first.last].next = id
-        first.last = id
+        first.last    = id
+        first.isMixed = first.isMixed or first.kind != .Function or symbol.kind != .Function
         return id
+    }
+
+    // Links a function to the others whose signature has the same hash. Returns the place of the last one of them in
+    // `signatures` plus one, or zero.
+    mtd linkSignature(symbol: SymbolId, hash: u64)->u32
+        where ends .signatures
+    {
+        let head  = .sameHeads.tryFind(hash)
+        let known = head ? head.value : 0_u32
+        .signatures.add({symbol, known})
+        .sameHeads[hash] = cast(u32, .signatures.count)
+        return known
     }
 
     // Returns the first declaration of `name` in `parent`, or zero.
@@ -984,7 +1033,8 @@ impl Program
 
     // Returns a function record.
     #[Swag.Inline]
-    mtd function(index: u32)->*FunctionInfo => ref .functions[index]
+    mtd function(index: u32)->*FunctionInfo
+        where never writes => ref .functions[index]
 
     // Returns the parameters of a function.
     mtd const paramsOf(index: u32)->[..] const Parameter

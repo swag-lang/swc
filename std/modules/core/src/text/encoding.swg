@@ -766,6 +766,7 @@ internal func completeEncodedPrefix(bytes: [..] const u8, encoding: Encoding)->u
 
 // Appends complete non-UTF-8 code units into owned UTF-8 storage.
 internal func appendEncodedUnits(result: *String, bytes: [..] const u8, encoding: Encoding)
+    where ends result
 {
     if not bytes.count
     {

@@ -141,6 +141,12 @@ func instanceOf(program: *const Program, place: SymbolId)->u32
     while parent != 0
     {
         let symbol = ref program.symbols[parent]
+        if symbol.kind == .Namespace
+        {
+            // Nothing but other namespaces holds it, and a source can nest a great many.
+            break
+        }
+
         if symbol.index != 0 and (symbol.kind == .Block or symbol.kind == .Struct)
         {
             return symbol.index
@@ -424,6 +430,52 @@ func bareStruct(body: *Body, symbol: SymbolId, node: NodeId)->TypeId
     }
 
     return structInstance(body, index, ref binding, node)
+}
+
+// Returns whether a type is an instance of `Swag.MovedFunc`, which holds a closure that owns something.
+func isMovedFunc(program: *const Program, type: TypeId)->bool
+    where never writes
+{
+    if program.types.kindOf(type) != .Struct
+    {
+        return false
+    }
+
+    let instance = instanceOfType(program, type)
+    if instance == 0
+    {
+        return false
+    }
+
+    let symbol = ref program.symbols[program.generics[program.instances[instance - 1].generic].symbol]
+    return program.names.get(symbol.name) == "MovedFunc" and program.names.get(program.symbols[symbol.parent].name) == "Swag"
+}
+
+// Returns the `Swag.MovedFunc` that holds a closure of a type, or `Invalid` after an error.
+func movedFuncOf(body: *Body, closure: TypeId, node: NodeId)->TypeId
+{
+    let program = body.program
+    let space   = program.find(RootSymbol, program.names.intern("Swag"))
+    let name    = program.names.intern("MovedFunc")
+    var id      = program.find(space, name)
+    if id == 0 and loadMissing(program, space, "MovedFunc")
+    {
+        id = program.find(space, name)
+    }
+
+    if id == 0
+    {
+        discard body.unsupported(node, "a closure that owns something without the runtime")
+        return Native.Invalid
+    }
+
+    let index   = program.symbols[id].index
+    var binding = openBinding(program, index)
+    binding.values[0] = Operand{kind: .Type, type: closure}
+    binding.nodes[0]  = node
+    let type = structInstance(body, index, ref binding, node)
+    completeType(program, type)
+    return type
 }
 
 // Gives the missing arguments of a declaration those of the instances around `place`.
@@ -1277,6 +1329,12 @@ func acceptsConstraints(body: *Body, index: u32, node: NodeId)->bool
     for child in tree.childList(info.node, Slot.FunctionDecl.Constraints) where tree.kindOf(child) != .ClauseDecl
     {
         let verdict = judge(program, decl, info.container, index, child)
+        if verdict.answer == .NotConst and isOnArguments(program, index, child)
+        {
+            program.function(index).hasConditions = true
+            continue
+        }
+
         if verdict.answer != .Satisfied
         {
             program.function(index).verdict = .Failed
@@ -1287,6 +1345,57 @@ func acceptsConstraints(body: *Body, index: u32, node: NodeId)->bool
 
     program.function(index).verdict = .Done
     return true
+}
+
+// Returns whether a function that accepts its constraints tests some of them at each call.
+func hasConditions(program: *Program, index: u32)->bool
+{
+    let info = deref program.function(index)
+    if info.hasConstraints and info.verdict != .Done and info.generic == 0
+    {
+        let tried = beginAttempt(program)
+        var body  = Body.forConstants(program, info.unit, info.container)
+        discard acceptsConstraints(ref body, index, info.node)
+        endAttempt(program, tried)
+    }
+
+    return program.function(index).hasConditions
+}
+
+// Returns whether a constraint is about a parameter, or about a field of the receiver.
+private func isOnArguments(program: *Program, index: u32, node: NodeId)->bool
+{
+    let info = deref program.function(index)
+    let tree = program.treeOf(info.unit)
+    if tree.kindOf(node) == .AutoMemberAccessExpr
+    {
+        return info.isMethod
+    }
+
+    if tree.kindOf(node) == .Identifier
+    {
+        let name = program.nameOf(info.unit, tree.node(node).token)
+        for ref param in program.paramsOf(index) where param.name == name
+        {
+            return true
+        }
+
+        return false
+    }
+
+    if tree.kindOf(node) == .CompilerRunBlock
+    {
+        return false
+    }
+
+    var children: Array!{NodeId}
+    tree.children(node, ref children)
+    for child in children where isOnArguments(program, index, child)
+    {
+        return true
+    }
+
+    return false
 }
 
 private func instanceText(program: *const Program, place: SymbolId)->NameId

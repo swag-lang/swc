@@ -70,6 +70,7 @@ func fileReference(version: File.Version)->u64 => version.host == .Windows ? ver
 // Replaces `paths` with the full NTFS hard-link names of a file in its local volume.
 // Returns false without changing `paths` when enumeration is unavailable.
 func hardLinkPaths(path: string, paths: *Array!{String})->bool
+    where ends paths
 {
     if Env.isSandboxed()
     {

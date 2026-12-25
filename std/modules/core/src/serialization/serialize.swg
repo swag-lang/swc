@@ -54,15 +54,21 @@ interface ISerialize
 {
     // Reads the whole value from `decoder` and returns true, or returns false to have the decoder read it field by field.
     mtd read(decoder: IDecoder)->bool fail
+        where ends decoder
 
     // Writes the whole value to `encoder` and returns true, or returns false to have the encoder write it field by field.
     mtd write(encoder: IEncoder)->bool fail
+        where ends encoder
+        where ends any ConcatBuffer.firstBucket
 
     // Reads the field `type` into `data` and returns true, or returns false to have the decoder read it.
     mtd readElement(type: TypeValue, data: maybe *void, decoder: IDecoder)->bool fail
+        where ends data
+        where ends decoder
 
     // Writes the field `type` from `data` and returns true, or returns false to have the encoder write it.
     mtd writeElement(type: TypeValue, data: maybe *const void, encoder: IEncoder)->bool fail
+        where ends encoder
 
     // Runs after the decoder has read every field of the value at `data`, so derived state can be rebuilt.
     mtd postRead(data: maybe *void, decoder: IDecoder) fail
@@ -111,6 +117,9 @@ impl Serializer
     // Starts writing to `output` through `encoder`.
     mtd startWrite(encoder: IEncoder, output: *ConcatBuffer) fail
         where .encode keeps encoder
+        where encoder keeps output
+        where ends encoder
+        where ends .encode
     {
         .named   = null
         .encode  = encoder
@@ -121,6 +130,9 @@ impl Serializer
     // Starts reading the borrowed `input` through `decoder`.
     mtd startRead(decoder: IDecoder, input: [..] const u8) fail
         where .decode keeps decoder
+        where decoder keeps input
+        where ends decoder
+        where ends .decode
     {
         .named   = null
         .decode  = decoder
@@ -136,6 +148,7 @@ impl Serializer
         where .named keeps fields
         where .namedDecode keeps decode
         where .namedEncode keeps encode
+        where ends fields
     {
         if writing
         {
@@ -155,6 +168,8 @@ impl Serializer
 
     // Finishes the write or the read.
     mtd end() fail
+        where ends .encode
+        where ends any ConcatBuffer.firstBucket
     {
         if .named
         {
@@ -181,6 +196,9 @@ impl Serializer
 
     // Opens a section of kind `kind`.
     mtd beginSection(kind = SectionKind.Unordered) fail
+        where ends .decode
+        where ends .encode
+        where ends any ConcatBuffer.firstBucket
     {
         if .named
         {
@@ -205,6 +223,9 @@ impl Serializer
 
     // Closes the current section.
     mtd endSection() fail
+        where ends .decode
+        where ends .encode
+        where ends any ConcatBuffer.firstBucket
     {
         if .named
         {

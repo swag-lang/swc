@@ -48,6 +48,7 @@ struct SourceProgram
         printed:     Printed
         warnings:    WarningNames          // What the options say about them
         hasPrinted:  bool                  // What ran at compile time printed something
+        hasRun:      bool                  // The text of the `#run` functions was written
         early:       maybe *EarlyStart     // Set when the program runs before all of it is compiled
         watch:       Time.Stopwatch        // Time of the two parts of the command
         isReady:     bool                  // The second part has something to do
@@ -56,7 +57,6 @@ struct SourceProgram
         madeLibrary: Array!{u8}            // Bytes of the archive that goes with it, or nothing
         madeDebug:   Array!{u8}            // Bytes of the debug information that goes with it, or nothing
         madeCount:   u64                   // Number of functions of the program it holds
-        madeTests:   u32                   // Number of tests of the program it holds
         making:      Time.Stopwatch        // Time that this file takes
         linked:      Array!{String}        // Files that the linker looked for
         written:     Array!{String}        // Files that `build` wrote
@@ -229,7 +229,7 @@ impl SourceProgram
         if isTest
         {
             // One module of a workspace can have no test with the tag.
-            if options.isFiltered() and passed + refused == 0 and options.workspace.isEmpty()
+            if options.needsTests() and passed + refused == 0 and options.workspace.isEmpty()
             {
                 reportNoTest(.writer)
             }
@@ -465,7 +465,7 @@ impl SourceProgram
         let isBuild = .options.command == .Build
         let isTest  = .options.command == .Test or isBuild and .artifact == .Test
         return {
-            safety: .safety(isTest),
+            safety: .proposal != null ? {} : .safety(isTest),     // The clauses are the same for all the configurations
             otherSafety: safetyOf(.options.configuration, false),
             hasTests: isTest,
             testTags: .options.testTags.toSlice(),
@@ -487,6 +487,7 @@ impl SourceProgram
             isRuntime: .isRuntime,
             facts: .facts,
             proposal: .proposal,
+            checksClauses: .options.checksClauses,
             system: .options.os,
             tellsAdded: true,
             isFile: isBuild,
@@ -909,7 +910,14 @@ impl SourceProgram
             return
         }
 
+        // The program starts with its `#run` functions.
+        .hasRun = true
         let isTest = .options.command == .Test
+        if isTest and choosesTests(ref .options.arguments) and not .chooseEntries()
+        {
+            return
+        }
+
         if not isTest and not .hasEntry(.Main)
         {
             .reportNoMain()
@@ -1025,6 +1033,20 @@ impl SourceProgram
         {
             .stage("run", [name], watch.elapsedMicroseconds(), errors)
         }
+    }
+
+    // Keeps the tests that the arguments of the program ask for. Returns false when one of these matches none.
+    private mtd chooseEntries()->bool
+    {
+        var list: String
+        let missed = chooseTests(ref .lowered, .sources.toSlice(), ref .options.arguments, ref list)
+        .writer.write(list)
+        if missed.length
+        {
+            .writer.error("cmd_err_test_filter_no_match", Format.toString("no '#test' function ran: none matches %", missed))
+        }
+
+        return missed.length == 0
     }
 
     // Returns whether other processes can run the tests that follow one that was stopped.
@@ -1369,9 +1391,14 @@ impl SourceProgram
             .writer.error("cmd_err_native_artifact_failed", Format.toString("generated executable '%' exited with code % (0x%{X08})", shown, process.exitCode(), process.exitCode()))
             deref refused += isTest ? 1 : 0
         }
+        else if isTest and not tally.isWritten
+        {
+            .writer.error("cmd_err_native_artifact_failed", Format.toString("generated executable '%' ended before the last of its tests", shown))
+            deref refused += 1
+        }
         else if isTest
         {
-            deref passed += .madeTests
+            deref passed += tally.executed
         }
 
         .stage("run", ["native"], watch.elapsedMicroseconds(), errors)
@@ -1526,6 +1553,13 @@ impl SourceProgram
             var lowering = choices.lowering
             lowering.isFile = true
             again = lowerSources(.sources.toSlice(), lowering)
+            if not .hasRun
+            {
+                // The rest of what it printed was written when the sources were checked.
+                .writer.write(again.printedRuns)
+                .hasRun = true
+            }
+
             if again.errorCount != 0 and not .keepExpected(ref again)
             {
                 return false
@@ -1534,11 +1568,6 @@ impl SourceProgram
 
         let whole = .options.command == .Build ? ref .lowered : ref again
         .madeCount = whole.module.functions.count
-        .madeTests = 0
-        for entry in whole.entries where entry.kind == .Test
-        {
-            .madeTests += 1
-        }
 
         // A linker finds the functions of an archive in its list.
         var shared: Array!{String}
@@ -1930,6 +1959,7 @@ func placeOfStop(sources: [..] const LoweringSource, stop: *const ProgramStop)->
 private struct TestTally
 {
     executed, failed: u32
+    isWritten:        bool     // The line is there, whole
 }
 
 // Reads the last line of the tests in what an executable printed.
@@ -1963,7 +1993,7 @@ private func tallyOf(output: string)->TestTally
         place += i == 0 ? Middle.count : 0
     }
 
-    return values[1] <= values[0] ? {values[0], values[1]} : {}
+    return values[1] <= values[0] ? {values[0], values[1], true} : {}
 }
 
 // Returns the counts of a line about tests.

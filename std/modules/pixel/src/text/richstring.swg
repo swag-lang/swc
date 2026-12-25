@@ -351,6 +351,7 @@ impl RichString
 
     // Invalidates the copied chunks, whose slices still point into the source text.
     mtd opPostCopy()
+        where ends .chunks
     {
         .chunks.clear()
         .layoutRect.clear()
@@ -364,7 +365,8 @@ impl RichString
     // Replaces the content with the literal text `str`, as [[Pixel.RichString.set]] does.
     #[Swag.Inline]
     mtd opSet(str: string)
-        where ends .spans => .set(str)
+        where ends .spans
+        where ends .text => .set(str)
 
     // Returns whether the text is empty.
     #[Swag.Inline]
@@ -401,6 +403,7 @@ impl RichString
     // ```
     mtd set(text: maybe string, style: RichStyle = {})
         where ends .spans
+        where ends .text
     {
         let value = text orelse ""
         if style.isPlain() and .spans.isEmpty() and .text == value
@@ -426,6 +429,7 @@ impl RichString
     // ```
     mtd append(text: maybe string, style: RichStyle = {})
         where ends .spans
+        where ends .text
     {
         let value = text orelse ""
         if not value.count
@@ -448,6 +452,7 @@ impl RichString
     // text is its own target. The link is drawn in the link colors of the format, in `style`.
     mtd appendLink(text: string, target: maybe string = null, style: RichStyle = {})
         where ends .spans
+        where ends .text
     {
         if not text.count
         {
@@ -488,6 +493,7 @@ impl RichString
     // ```
     mtd setMarkup(markup: maybe string)
         where ends .spans
+        where ends .text
     {
         .text.clear()
         .spans.clear()
@@ -563,6 +569,7 @@ impl RichString
     // A link can contain several styled runs or wrapped words. Returns empty for an unknown
     // offset.
     mtd urlText(start: u64)->String
+        where ends .chunks
     {
         .compute()
         var result: #returntype
@@ -579,6 +586,7 @@ impl RichString
     // The target is the one the link names, or its visible text when it names none. An unknown
     // offset returns empty.
     mtd urlTarget(start: u64)->String
+        where ends .chunks
     {
         for ref span in .spans where span.linkStart == start and not span.target.isEmpty()
         {
@@ -637,6 +645,7 @@ impl RichString
     // chunks are rebuilt only when the content changed or when `force` is true, and the last
     // layout is discarded with them.
     mtd compute(force = false)
+        where ends .chunks
     {
         if not .dirty and not force
         {

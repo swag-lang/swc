@@ -179,7 +179,8 @@ impl RecentView
     // floating ground, which reads over any picture, with a play glyph and the length in the
     // fixed-width family.
     func paintDurationBadge(parent: *Wnd, painter: *Painter, rect: Math.Rectangle, infos: RecentInfos, corner: f32)
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         if not infos.duration
@@ -500,7 +501,7 @@ impl IWnd for RecentWnd
             return
         }
 
-        if .returnToEditor and .main.libraryMode and not g_UpdatingLib
+        if .returnToEditor and .main.libraryMode and g_UpdatingLib.load() == 0
         {
             .main.libWnd.view.imgSpin.hide()
         }
@@ -597,7 +598,7 @@ impl RecentWnd
     {
         .loadJob?.task.cancel()
         .discardReadyCapture()
-        if .returnToEditor and .main.libraryMode and not g_UpdatingLib
+        if .returnToEditor and .main.libraryMode and g_UpdatingLib.load() == 0
         {
             .main.libWnd.view.imgSpin.hide()
         }

@@ -7,7 +7,7 @@ using Core
 private const ErrorCapacity = 496_u64
 
 // Offset of the value in `Swag.Error`, after the word that tells its type.
-private const ErrorContent = 16_u64
+internal const ErrorContent = 16_u64
 
 // Offset in `Swag.Error` of the address its texts were written for, or zero.
 private const ErrorOrigin = 8_u64
@@ -393,11 +393,11 @@ func lowerFail(body: *Body, node: NodeId)
     let isBoxed = body.kindOf(value.type) == .Any
     if value.kind == .Place
     {
-        body.builder.markLeave(value.first, value.bits, body.sizeOf(value.type), isBoxed)
+        body.builder.markLeave(value.first, value.type, value.bits, body.sizeOf(value.type), isBoxed)
     }
     else if value.kind == .Value
     {
-        body.builder.markLeave(value.first, 0, 0, isBoxed)
+        body.builder.markLeave(value.first, value.type, 0, 0, isBoxed)
     }
 
     let state = outerState(body)
@@ -438,6 +438,12 @@ func lowerFail(body: *Body, node: NodeId)
             else
             {
                 body.store(target, value)
+                if value.isKnown() and lifetime & .Drop
+                {
+                    // Its end runs too, and the value is only there now.
+                    body.builder.markLeave(state, value.type, ErrorContent, body.sizeOf(value.type), isBoxed: false)
+                }
+
                 emitHook(body, .PostCopy, target)
             }
 
@@ -558,6 +564,15 @@ func lowerTexts(program: *Program, index: u32)
 
 // Returns the type that holds an error in flight, which is `Swag.Error` without the sources of the runtime.
 private func errorType(program: *Program)->TypeId => libraryType(program, program.hasRuntime ? "__Failure" : "Error")
+
+// Returns the type of the place that an error leaves in, or `Invalid` when no code of the program has one.
+func knownErrorType(program: *Program)->TypeId
+    where ends program.names
+{
+    let space = program.find(RootSymbol, program.names.intern("Swag"))
+    let known = ref program.symbols[program.find(space, program.names.intern(program.hasRuntime ? "__Failure" : "Error"))]
+    return known.state == .Done ? known.type : Native.Invalid
+}
 
 // Returns a type the compiler declares in the `Swag` namespace.
 func libraryType(program: *Program, name: string)->TypeId
@@ -945,7 +960,7 @@ private func lowerHandler(body: *Body, handler: NodeId, state: IrValue)
 }
 
 // Goes on after a handler, with what is known on both paths.
-private func joinPaths(body: *Body, after: u32, passed: Array!{u32})
+private func joinPaths(body: *Body, after: u32, passed: FactSet)
 {
     if body.builder.isDead
     {

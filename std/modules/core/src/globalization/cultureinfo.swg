@@ -456,7 +456,7 @@ public func currentCulture()->*CultureInfo
 {
     if not g_CultureInfoInitialized
     {
-        g_CultureInfo = CultureInfo.fromName("en-US")
+        g_CultureInfo = #nodrop CultureInfo.fromName("en-US")
         g_CultureInfoInitialized = true
     }
 

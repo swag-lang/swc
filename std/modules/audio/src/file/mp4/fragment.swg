@@ -162,6 +162,7 @@ impl Movie
     // Reads the sample defaults the movie declares for each of its fragmented tracks.
     mtd parseFragmentDefaults(source: *ByteSource, end: u64) fail
         where ends .fragmentDefaults
+        where ends source.window
     {
         while source.position() + BoxHeaderSize <= end
         {
@@ -186,6 +187,7 @@ impl Movie
 
     // Reads the samples of the only track of a movie fragment.
     mtd parseFragment(source: *ByteSource, start, end: u64, tracks: IMovieTracks)->FragmentTrackSamples fail
+        where ends source.window
     {
         var parts = try .parseFragments(source, start, end, tracks)
         if parts.count > 1
@@ -204,6 +206,7 @@ impl Movie
 
     // Reads the samples a movie fragment adds to its tracks. A track it leaves empty is left out.
     mtd parseFragments(source: *ByteSource, start, end: u64, tracks: IMovieTracks)->Array!{FragmentTrackSamples} fail
+        where ends source.window
     {
         var result: #returntype
         var found = false
@@ -241,6 +244,7 @@ impl Movie
 
     // Reads the runs of one track, and moves `origin` past the last of them.
     mtd parseFragmentTrack(source: *ByteSource, start, end: u64, origin: *u64, tracks: IMovieTracks)->FragmentTrackSamples fail
+        where ends source.window
     {
         var hasHeader = false
         var hasTime   = false
@@ -408,6 +412,7 @@ impl Movie
     // Takes the samples of one movie fragment, all stored in `mediaData`.
     mtd addFragments(fragments: *Array!{FragmentTrackSamples}, mediaData: Box, tracks: IMovieTracks) fail
         where ends fragments
+        where ends tracks
     {
         for ref fragment in deref fragments
         {
@@ -418,6 +423,7 @@ impl Movie
     }
 
     mtd addFragment(fragment: *const FragmentTrackSamples, mediaData: Box, tracks: IMovieTracks) fail
+        where ends tracks
     {
         for sample in fragment.samples
         {

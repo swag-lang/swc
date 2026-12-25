@@ -8,28 +8,38 @@ using Core
 // Each function is named `Attack.work`, then its number, and takes the seed of its own choices.
 struct StrictWriter
 {
-    dice:   IrDice
-    text:   String     // The functions
-    places: Array!{StrictPlace}
-    indent: u32
-    names:  u32        // Numbers given to the variables of this function
-    budget: u32        // Statements left
-    group:  String     // The group of tasks that can be used here, or nothing
-    isTask: bool       // Writes the body of a task, which starts no other one
+    dice:    IrDice
+    text:    String     // The functions
+    places:  Array!{StrictPlace}
+    indent:  u32
+    names:   u32        // Numbers given to the variables of this function
+    budget:  u32        // Statements left
+    group:   String     // The group of tasks that can be used here, or nothing
+    isTask:  bool       // Writes the body of a task, which starts no other one
+    isPlain: bool       // This function has no lock and no task, so a fault about them hides no other one
+    isWide:  bool       // Also writes what the checkers are known to miss: closures as values, and what they give or keep (design.safety.004)
+    held:    String     // The structure whose own lock is held here, or nothing
 }
 
 enum StrictKind: u8
 {
-    Number      // `u32`
-    Name        // `String`
-    Numbers     // `Array!{u32}`
-    Names       // `Array!{String}`
-    Box         // An owner with one field of each kind of owner
-    Text        // A view: `string`
-    One         // A view: `*u32`
-    Row         // A view: `*String`
-    Some        // A view: `[..] u32`
-    Shown       // A structure with a view
+    Number       // `u32`
+    Name         // `String`
+    Numbers      // `Array!{u32}`
+    Names        // `Array!{String}`
+    Box          // An owner with one field of each kind of owner
+    Item         // An owner that an interface can show
+    Registry     // An owner of objects, which gives handles to them. Its variable has one, named with an `h` after it
+    Shared       // An owner whose fields are guarded by its lock
+    Text         // A view: `string`
+    One          // A view: `*u32`
+    Row          // A view: `*String`
+    Some         // A view: `[..] u32`
+    Shown        // A structure with a view
+    Found        // A view: `*Item`, that a handle found
+    Seen         // A view: `IText`
+    Link         // A structure whose field shows a `Box`
+    Fork         // A structure with two fields that lead to a `Box`, the same one or not
 }
 
 // What a function can name.
@@ -38,13 +48,14 @@ struct StrictPlace
     text: String     // How it is written
     kind: StrictKind
     base: String     // The variable that holds it
+    lock: String     // The variable whose lock guards it, or nothing
 }
 
 // What each source starts with.
 const StrictHeader = """#global #[Swag.StrictSafety]
 #global namespace Attack
 #global public
-#global #[Swag.LevelOrder("Low", "High", "Leaf")]
+#global #[Swag.LevelOrder("Low", "Shared", "High", "Leaf")]
 using Core
 
 struct Locks
@@ -67,6 +78,107 @@ struct Shown
     text: string
 }
 
+struct Shared
+{
+    #[Swag.Level("Shared")]
+    lock: Swag.Mutex
+    #[Swag.GuardedBy("lock")]
+    name: String
+    #[Swag.GuardedBy("lock")]
+    numbers: Array!{u32}
+}
+
+struct Item
+{
+    name: String
+}
+
+struct Link
+{
+    #[Swag.View]
+    box: *Box
+}
+
+struct Fork
+{
+    #[Swag.View]
+    left: *Link
+    #[Swag.View]
+    right: *Link
+}
+
+interface IText
+{
+    mtd const size()->u64
+        where never locks;
+    mtd text()->string
+        where never locks
+        where result from me;
+    mtd empty()
+        where locks Leaf
+        where ends me;
+}
+
+impl IText for Item
+{
+    mtd const impl size()->u64
+        where never locks => .name.length
+
+    mtd impl text()->string
+        where never locks
+        where result from me => .name.toString()
+
+    mtd impl empty()
+        where locks Leaf
+        where ends me
+    {
+        .name.clear()
+    }
+}
+
+struct Button
+{
+    #[Swag.View]
+    onClick: func||()
+}
+
+struct Registry
+{
+    owners: Array!{Own!{Item}}
+    table:  HandleTable!{Item}
+}
+
+impl Registry
+{
+    mtd create(name: string)->Handle!{Item}
+        where ends me
+    {
+        var own    = Own!{Item}.create(Item{String.from(name)})
+        let handle = .table.add(own.getMutable())
+        .owners.add(#move own)
+        return handle
+    }
+
+    mtd const find(handle: Handle!{Item})->maybe *Item
+        where never locks => .table.find(handle)
+
+    mtd release(handle: Handle!{Item})
+        where ends me
+        where ends any Item
+    {
+        let found = .table.find(handle)
+        discard .table.remove(handle)
+        for i in .owners.count
+        {
+            if .owners[i].get() == found
+            {
+                .owners.removeAt(i)
+                return
+            }
+        }
+    }
+}
+
 var g_Sum:  Swag.AtomicValue!{u32}
 var g_Dice: Swag.AtomicValue!{u32}
 
@@ -82,6 +194,13 @@ func flips()->bool
 func textOf(name: *const String)->string
     where result from name
     where never locks => name.toString()
+
+func firstOfAll(texts: string...)->string
+    where result from texts
+    where never locks => texts[0]
+
+func textIn(value: any)->string
+    where never locks => assume cast(string, value)
 
 func same(text: string)->string
     where result from text
@@ -109,6 +228,18 @@ func choose(left, right: string)->string
     where result from left or right
     where never locks => flips() ? left : right
 
+func linkOf(fork: *Fork)->*Link
+    where result from fork
+    where never locks => flips() ? fork.left : fork.right
+
+func boxOf(fork: *Fork)->*Box
+    where result from fork
+    where never locks => flips() ? fork.left.box : fork.right.box
+
+func boxIn(link: *Link)->*Box
+    where result from link
+    where never locks => link.box
+
 func shows(shown: *Shown, text: string)
     where shown keeps text
     where never locks
@@ -118,8 +249,10 @@ func shows(shown: *Shown, text: string)
 
 """
 
-private const Owners: [4] StrictKind = [.Name, .Numbers, .Names, .Box]
-private const Views:  [5] StrictKind = [.Text, .One, .Row, .Some, .Shown]
+private const Owners: [8] StrictKind = [.Name, .Numbers, .Names, .Box, .Item, .Registry, .Shared, .Shared]
+private const LinkWays: [..] const string = ["%.box", "boxIn(ref %)"]
+private const ForkWays: [..] const string = ["%.left.box", "%.right.box", "linkOf(ref %).box", "boxOf(ref %)"]
+private const Views:  [6] StrictKind = [.Text, .One, .Row, .Some, .Shown, .Seen]
 
 impl StrictWriter
 {
@@ -127,16 +260,33 @@ impl StrictWriter
     mtd write(number: u32)
     {
         .places.clear()
-        .group  = ""
-        .names  = 0
-        .indent = 0
-        .budget = 6 + .dice.below(14)
+        .group   = ""
+        .held    = ""
+        .names   = 0
+        .indent  = 0
+        .budget  = 6 + .dice.below(14)
+        .isPlain = .dice.chance(50)
         .line(Format.toString("func work%(seed: u32) fail", number))
+        .line("    where ends any Item")
         .open()
         .line("g_Dice.store(seed)")
         .line("var locks: Locks")
         .line("discard locks")
-        .declare(.dice.pick(Owners))
+        if .dice.chance(30)
+        {
+            // Nearly all that such a function does is about the box, by one way or by another.
+            .isPlain = true
+            .budget  = 6 + .dice.below(6)
+            for 5
+            {
+                .fork()
+            }
+        }
+        else
+        {
+            .declare(.dice.pick(Owners))
+        }
+
         while .budget != 0
         {
             .statement()
@@ -175,11 +325,38 @@ impl StrictWriter
         return Format.toString("v%", .names)
     }
 
+    // Tells whether a place is guarded by nothing, or by the lock that is held. Some functions forget the lock.
+    private mtd reaches(place: *const StrictPlace)->bool => place.lock.isEmpty() or place.lock == .held or .dice.chance(4)
+
+    // Returns what a variable holds.
+    private mtd const kindOf(name: string)->StrictKind
+    {
+        for ref place in .places where place.text == name
+        {
+            return place.kind
+        }
+
+        return .Number
+    }
+
+    // Returns a place at random. There is always one, since a structure with a lock is not guarded itself.
+    private mtd pick()->StrictPlace
+    {
+        for
+        {
+            let place = .places.opIndexPtr(.dice.below(.places.count))
+            if .reaches(place)
+            {
+                return deref place
+            }
+        }
+    }
+
     // Returns a place of this kind, or nothing.
     private mtd find(kind: StrictKind)->String
     {
         var found: Array!{u32}
-        for ref place, i in .places where place.kind == kind
+        for ref place, i in .places where place.kind == kind and .reaches(place)
         {
             found.add(cast(u32, i))
         }
@@ -190,10 +367,24 @@ impl StrictWriter
     private mtd add(text: String, kind: StrictKind)
     {
         .places.add(StrictPlace{text: text, kind: kind, base: text})
-        if kind == .Box
+        let lock = kind == .Shared ? text : ""
+        if kind == .Box or kind == .Shared or kind == .Item or kind == .Found
         {
-            .places.add(StrictPlace{text: Format.toString("%.name", text), kind: .Name, base: text})
-            .places.add(StrictPlace{text: Format.toString("%.numbers", text), kind: .Numbers, base: text})
+            .places.add(StrictPlace{text: Format.toString("%.name", text), kind: .Name, base: text, lock: lock})
+        }
+
+        if kind == .Box or kind == .Shared
+        {
+            .places.add(StrictPlace{text: Format.toString("%.numbers", text), kind: .Numbers, base: text, lock: lock})
+        }
+
+        // The box is behind one field or two, and a call gives a part of the way.
+        let ways: [..] const string = kind == .Link ? LinkWays : kind == .Fork ? ForkWays : []
+        for way in ways where .dice.chance(50)
+        {
+            let box = Format.toString(way, text)
+            .places.add(StrictPlace{text: Format.toString("%.name", box), kind: .Name, base: text})
+            .places.add(StrictPlace{text: Format.toString("%.numbers", box), kind: .Numbers, base: text})
         }
     }
 
@@ -209,12 +400,20 @@ impl StrictWriter
             if not text.isEmpty() and .dice.chance(25)
             {
                 let other = .find(.Text)
-                switch .dice.below(3)
+                switch .dice.below(5)
                 {
                 case 0:  return text
                 case 1:  return Format.toString("same(%)", text)
+                case 2:  return Format.toString("firstOfAll(%, %)", text, other)
+                case 3:  return Format.toString("textIn(%)", text)
                 default: return Format.toString("choose(%, %)", text, other)
                 }
+            }
+
+            let seen = .find(.Seen)
+            if not seen.isEmpty() and .dice.chance(25)
+            {
+                return Format.toString("%.text()", seen)
             }
 
             let shown = .find(.Shown)
@@ -247,6 +446,10 @@ impl StrictWriter
         case .Some:
             let numbers = .find(.Numbers)
             return numbers.isEmpty() ? "" : Format.toString("%.toSlice()", numbers)
+
+        case .Seen:
+            let item = .find(.Item)
+            return item.isEmpty() ? "" : Format.toString("cast(IText, ref %)", item)
 
         default:
             let text = .view(.Text)
@@ -286,6 +489,35 @@ impl StrictWriter
             .line(Format.toString("var % = Box{name: String.from(\"ef\")}", name))
             .line(Format.toString("%.numbers.add(1)", name))
 
+        case .Item:
+            .line(Format.toString("var % = Item{String.from(\"mn\")}", name))
+
+        case .Registry:
+            .line(Format.toString("var %: Registry", name))
+            .line(Format.toString("let %h = %.create(\"op\")", name, name))
+
+        case .Shared:
+            .line(Format.toString("var %: Shared", name))
+
+        case .Link:
+            let box = .find(.Box)
+            if box.isEmpty()
+            {
+                return
+            }
+
+            .line(Format.toString("var % = Link{ref %}", name, box))
+
+        case .Fork:
+            let left  = .find(.Link)
+            let right = .find(.Link)
+            if left.isEmpty()
+            {
+                return
+            }
+
+            .line(Format.toString("var % = Fork{ref %, ref %}", name, left, right))
+
         default:
             let value = .view(kind)
             if value.isEmpty()
@@ -313,6 +545,13 @@ impl StrictWriter
         case .Text:           .line(Format.toString("if %.count { use(%[0]); }", place, place))
         case .One:            .line(Format.toString("use(deref %)", place))
         case .Row:            .line(Format.toString("use(cast(u32, %.length))", place))
+        case .Item:           .line(Format.toString("if %.name.length { use(%.name.toString()[0]); }", place, place))
+        case .Seen:           .line(Format.toString("use(cast(u32, %.size()))", place))
+        case .Found:          .line(Format.toString("use(cast(u32, %.name.length))", place))
+        case .Registry:       .line(Format.toString("if let found = %.find(%h) { use(cast(u32, found.name.length)); }", place, place))
+        case .Shared:         .guarded(place)
+        case .Link:           .line(Format.toString("use(cast(u32, %.box.numbers.count))", place))
+        case .Fork:           .line(Format.toString("use(cast(u32, %.left.box.name.length + %.right.box.name.length))", place, place))
         case .Shown:          .line(Format.toString("if %.text.count { use(%.text[0]); }", place, place))
         }
     }
@@ -357,11 +596,40 @@ impl StrictWriter
         case .Box:
             .line(Format.toString("% = Box{name: String.from(\"kl\")}", place))
 
+        case .Item:
+            .line(Format.toString("% = Item{String.from(\"qr\")}", place))
+
+        case .Registry:
+            .line(Format.toString(.dice.chance(50) ? "%.release(%h)" : "discard %.create(\"st\"); discard %h", place, place))
+
+        case .Shared:
+            .guarded(place)
+
+        case .Found:
+            .line(Format.toString("%.name.clear()", place))
+
+        case .Seen:
+            .line(Format.toString("%.empty()", place))
+
         case .One:
             .line(Format.toString("deref % += 1", place))
 
         case .Some:
             .line(Format.toString("if %.count { %[0] += 1; }", place, place))
+
+        case .Link:
+            let box = .find(.Box)
+            if not box.isEmpty()
+            {
+                .line(Format.toString("%.box = ref %", place, box))
+            }
+
+        case .Fork:
+            let link = .find(.Link)
+            if not link.isEmpty()
+            {
+                .line(Format.toString(.dice.chance(50) ? "%.left = ref %" : "%.right = ref %", place, link))
+            }
 
         case .Text, .Shown:
             let value = .view(kind)
@@ -380,12 +648,80 @@ impl StrictWriter
         }
     }
 
+    // Uses the fields of a structure under its own lock, or only its lock when another one of these is held.
+    private mtd guarded(place: string)
+    {
+        let held = .held
+        .line("scope")
+        .open()
+        .line(Format.toString("Swag.scopedLock(ref %.lock)", place))
+        .held = String.from(place)
+        let count = .places.count
+        for 1 + .dice.below(3)
+        {
+            let name    = Format.toString("%.name", place)
+            let numbers = Format.toString("%.numbers", place)
+            switch .dice.below(.isTask ? 4 : 6)
+            {
+            case 0:
+                .read(name, .Name)
+
+            case 1:
+                .change(name, .Name)
+
+            case 2:
+                .read(numbers, .Numbers)
+
+            case 3:
+                .change(numbers, .Numbers)
+
+            case 4:
+                .declare(.dice.pick(Views))
+
+            default:
+                let text = .find(.Text)
+                if not text.isEmpty()
+                {
+                    .change(text, .Text)
+                }
+            }
+        }
+
+        .close()
+        .held = held
+        .places.resize(count)
+    }
+
+    // Looks for the object of a handle, and does something with it.
+    private mtd look()
+    {
+        let registry = .find(.Registry)
+        if registry.isEmpty()
+        {
+            return
+        }
+
+        let name  = .newName()
+        let count = .places.count
+        .line(Format.toString("if let %h = %.find(%h)", name, registry, registry))
+        .add(name, .Found)
+        .block(name, .Found)
+        .places.resize(count)
+    }
+
     // Writes some statements between braces, after the read of `place` when there is one.
     private mtd block(place: string = "", kind = StrictKind.Number)
     {
         let count = .places.count
         let group = .group
         .open()
+
+        // A closure does not keep what the test of the handle showed.
+        if kind == .Found
+        {
+            .line(Format.toString("let %: *Item = %h", place, place))
+        }
+
         if place.count
         {
             .read(place, kind)
@@ -411,16 +747,23 @@ impl StrictWriter
         }
         else if choice < 32
         {
-            .declare(.dice.pick(Views))
+            if .dice.chance(30)
+            {
+                .fork()
+            }
+            else
+            {
+                .declare(.dice.pick(Views))
+            }
         }
         else if choice < 52
         {
-            let place = .places[.dice.below(.places.count)]
+            let place = .pick()
             .change(place.text, place.kind)
         }
         else if choice < 70
         {
-            let place = .places[.dice.below(.places.count)]
+            let place = .pick()
             .read(place.text, place.kind)
         }
         else if .indent > 4
@@ -444,20 +787,41 @@ impl StrictWriter
         }
         else if choice < 85
         {
-            .visit()
+            if .dice.chance(50)
+            {
+                .visit()
+            }
+            else
+            {
+                .look()
+            }
         }
-        else if choice < 91
+        else if choice < 91 and not .isPlain
         {
             .lock()
         }
-        else if choice < 93
+        else if choice < 93 or .isPlain
         {
-            .closure()
+            if .dice.chance(60) or not .isWide
+            {
+                .closure()
+            }
+            else
+            {
+                .capture()
+            }
         }
         else
         {
             .tasks()
         }
+    }
+
+    // Declares one more step of a way to a box, from the box to the structure that has two of them.
+    private mtd fork()
+    {
+        let kind: StrictKind = .find(.Box).isEmpty() ? .Box : .find(.Link).isEmpty() ? .Link : .dice.chance(70) ? .Fork : .Link
+        .declare(kind)
     }
 
     // Walks a list, by address.
@@ -484,7 +848,7 @@ impl StrictWriter
         .line("scope")
         .open()
         .line(Format.toString("Swag.scopedLock(ref %)", .dice.chance(50) ? "locks.first" : "locks.second"))
-        let place = .places[.dice.below(.places.count)]
+        let place = .pick()
         .change(place.text, place.kind)
         if .dice.chance(70)
         {
@@ -501,14 +865,15 @@ impl StrictWriter
     // Changes something in a closure, which runs later in the same task.
     private mtd closure()
     {
-        let place = .places[.dice.below(.places.count)]
-        if place.kind == .Text or place.kind == .Shown
+        let place = .pick()
+        let kind  = .kindOf(place.base)
+        if kind == .Text or kind == .Shown or kind == .Registry or kind == .Shared or kind >= .Link
         {
             return
         }
 
         let name = .newName()
-        .line(Format.toString(place.kind >= .Text ? "let % = func|%|()" : "let % = func|ref %|()", name, place.base))
+        .line(Format.toString(kind >= .Text ? "let % = func|%|()" : "let % = func|ref %|()", name, place.base))
         .open()
         .line(Format.toString("discard %", place.base))
         .change(place.text, place.kind)
@@ -518,7 +883,60 @@ impl StrictWriter
             .statement()
         }
 
-        .line(Format.toString("%()", name))
+        switch .isWide ? .dice.below(4) : 3
+        {
+        case 0:
+            let copy = .newName()
+            .line(Format.toString("let % = %", copy, name))
+            .line(Format.toString("%()", copy))
+
+        case 1:
+            let button = .newName()
+            .line(Format.toString("let % = Button{%}", button, name))
+            .line(Format.toString("%.onClick()", button))
+
+        default:
+            .line(Format.toString("%()", name))
+        }
+    }
+
+    // Takes a view in a closure, which gives it or leaves it in a variable.
+    private mtd capture()
+    {
+        let owner = .find(.Name)
+        let text  = .find(.Text)
+        if owner.isEmpty()
+        {
+            return
+        }
+
+        var base = String.from(owner)
+        for ref place in .places where place.text == owner
+        {
+            base = place.base
+        }
+
+        // The object that a handle found is a pointer.
+        let kind = .kindOf(base)
+        if kind == .Found or kind == .Shared
+        {
+            return
+        }
+
+        let name = .newName()
+        if not text.isEmpty() and .kindOf(text) == .Text and .dice.chance(50)
+        {
+            .line(Format.toString("let % = func|ref %, ref %|() { % = %.toString(); }", name, text, base, text, owner))
+            .line(Format.toString("%()", name))
+            .read(text, .Text)
+            return
+        }
+
+        let given = .newName()
+        .line(Format.toString("let % = func|ref %|()->string { return %.toString(); }", name, base, owner))
+        .line(Format.toString("var % = %()", given, name))
+        .add(given, .Text)
+        .read(given, .Text)
     }
 
     // Declares a group, starts a task or waits for them.
@@ -541,11 +959,17 @@ impl StrictWriter
             return
         }
 
-        let place = .places[.dice.below(.places.count)]
+        let place = .pick()
+
+        let kind = .kindOf(place.base)
+        if kind == .Registry or not .held.isEmpty()
+        {
+            return
+        }
 
         // A view is copied into the task, and an owner is shown to it.
-        let isCopied  = place.kind == .Text or place.kind == .Shown
-        let isPointer = place.kind == .One or place.kind == .Row or place.kind == .Some
+        let isCopied  = kind == .Text or kind == .Shown or kind >= .Link
+        let isPointer = kind >= .Text and not isCopied
         .line(Format.toString("%.spawn(func|% %, ref locks|()", .group, isCopied ? "var" : isPointer ? "" : "ref", place.base))
         let held = #move .places
         .places = Array!{StrictPlace}{}

@@ -154,6 +154,13 @@ func isAllowed(body: *Body, type, goal: TypeId, node: NodeId)->bool
         {
             return false
         }
+
+        if hasConditions(program, index)
+        {
+            let name = program.names.get(program.symbols[info.symbol].name)
+            body.report(.SemaErrFunctionConditionUse, node, {"sym", name}, {"what", "a call through its interface"})
+            return false
+        }
     }
 
     return true
@@ -969,6 +976,11 @@ func lowerMakeInterface(body: *Body, object, type, goal: Operand, list: [..] con
 
     let isConst = record.flags & .Const
     let known   = typeOfInfo(program, info)
+    if record.kind != .Null and (known == Native.Invalid or program.types.plainOf(record.element) != program.types.plainOf(known))
+    {
+        markRaw(body, .Type, list[0])
+    }
+
     if known != Native.Invalid and program.types.kindOf(known) == .Struct
     {
         completeType(program, known)

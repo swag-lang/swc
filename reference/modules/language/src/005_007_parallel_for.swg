@@ -242,6 +242,91 @@ An accumulator every index writes is shared storage, so it goes through
 }
 
 /**
+# Reductions
+
+'reduce name with operator' in the captures gives each partition its own part of an integer
+variable. At the end of a partition, its part is joined to the variable, with '+', '&', '|' or '^'.
+The body only writes 'name operator= value': a part has the values of some of the indices, and
+reading it would show how the runtime shares the range. The order of the parts changes nothing.
+A partition that fails joins nothing.
+
+Write 'with | |' to join with '|' in the last capture.
+*/
+#test
+{
+    var sum = 0_u64
+    var set = 0_u32
+
+    parallel for |reduce sum with +, reduce set with | | index in 100
+    {
+        sum += index
+        set |= cast(u32, 1) << cast(u32, index % 4)
+    }
+
+    Swag.require(sum == 4950 and set == 0b1111)
+}
+
+/**
+# Parts and Orders
+
+'Swag.partsOf' splits a slice into parts of the same size, one for each index.
+'Swag.Partition' copies a table of indices and panics when one of them comes
+twice, so that each index of the loop has an element of its own in any order.
+In a file with 'Swag.StrictSafety', the compiler accepts both, where it refuses
+an index that it cannot tell from the one of another partition.
+*/
+#test
+{
+    var pixels: [12] u32
+    let rows = Swag.partsOf(pixels, 4)
+    parallel for |rows| index in rows.count()
+    {
+        for ref pixel in rows[index]
+        {
+            deref pixel = cast(u32, index)
+        }
+    }
+
+    Swag.require(pixels[3] == 0 and pixels[4] == 1 and pixels[11] == 2)
+
+    var places: [3] u32
+    let order = Swag.Partition.from([2, 0, 1])
+    parallel for |ref places, const order| index in order.count()
+    {
+        places[order[index]] = cast(u32, index)
+    }
+
+    Swag.require(places[2] == 0 and places[0] == 1)
+}
+
+/**
+# A Value Made Once
+
+'Swag.Once' holds a value that a closure makes at its first use. The other threads that ask for it meanwhile
+wait, and nothing changes it after, so that each thread reads it without a lock.
+*/
+#test
+{
+    var squares: Swag.Once!{[16] u64}
+    var sum:     u64
+    parallel for |ref squares, reduce sum with +| index in 16_u64
+    {
+        let table = squares.get(func()->[16] u64 {
+            var result: [16] u64
+            for i in result.count
+            {
+                result[i] = i * i
+            }
+
+            return result
+        })
+        sum += (deref table)[index]
+    }
+
+    Swag.require(sum == 1240)
+}
+
+/**
 # What Is Worth Distributing
 
 Submitting a partition is not free: the runtime publishes it, a worker claims

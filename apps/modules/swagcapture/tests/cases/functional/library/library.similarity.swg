@@ -156,7 +156,7 @@ func addShades(view: *LibraryView, count: u64)
     view.selModel.select(7)
 
     // Only the end of the worker asks for the refresh this test paints.
-    g_DirtyList = false
+    g_DirtyList.store(0)
     lib.setSortMethod(.Similar)
     Swag.require(view.rankThread.isValid() and view.isBusy())
     Swag.require(view.items[0] == before[0] and view.items[1] == before[1])

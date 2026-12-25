@@ -136,7 +136,8 @@ func hasByte(value: u64, byte: u8)->bool => hasZeroByte(value ^ makeRepeat64(byt
     func min(x, y: u8)  => Swag.min(x, y)
     func min(x, y: u16) => Swag.min(x, y)
     func min(x, y: u32) => Swag.min(x, y)
-    func min(x, y: u64) => Swag.min(x, y)
+    func min(x, y: u64)
+        where never writes => Swag.min(x, y)
 
     func max(x, y: u8)  => Swag.max(x, y)
     func max(x, y: u16) => Swag.max(x, y)

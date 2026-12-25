@@ -98,8 +98,8 @@ impl FormDlg
     // The form is docked into the body, so the width it wraps at is the width it already has;
     // measuring at any other one answers for a wrapping that will not happen.
     internal mtd adaptSizeToForm()
-        where ends any Application
         where ends any Theme
+        where ends any ThemeStyleRef
     {
         .applyLayout()
         .fitHeightToContent(.form.measure(Math.Point{.form.position.width, 0}).preferred.y)

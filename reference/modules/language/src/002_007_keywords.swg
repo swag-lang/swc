@@ -28,7 +28,8 @@ scope  switch  to  unreachable  until  where  while  _
 ```
 
 The words of a signature clause, after `where`, are not keywords: `drops`, `ends`, `holds`, `keeps`,
-`lends`, `locks`, `never`, `on`, `result` and `waits` are ordinary names anywhere else.
+`lends`, `locks`, `never`, `on`, `result` and `waits` are ordinary names anywhere else. So is `reduce`, which
+starts a capture of a `parallel for`.
 
 # Values, Errors, and Conversion
 
@@ -115,7 +116,7 @@ Type, value, lifecycle, and control intrinsics:
 Swag.assert  Swag.breakpoint  Swag.check  Swag.compilerError  Swag.compilerWarning
 .count  .buffer  Swag.drop  Swag.getContext  Swag.init
 Swag.kindOf  Swag.makeAny  Swag.makeInterface  Swag.makeSlice  Swag.makeString  Swag.panic
-Swag.postCopy  Swag.postMove  Swag.print  Swag.require  Swag.safetyPanic  Swag.setContext
+Swag.postCopy  Swag.postMove  Swag.print  Swag.prove  Swag.require  Swag.safetyPanic  Swag.setContext
 Swag.stringCmp  Swag.tableOf  Swag.typeCmp
 ```
 

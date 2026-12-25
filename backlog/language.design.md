@@ -643,21 +643,6 @@ propose language declarations where they can express facts that the compiler can
 - Done when: the two compilers refuse a write to any part of a read-only capture, with a message that
   proposes `var`, and a test covers a field, an element and a method that changes its receiver.
 
-### language.design.083 — A call through a dot can drop its receiver
-
-- Evidence: with `func clearAll()` and `var list: List`, `list.clearAll()` compiles and calls the function
-  without the list. `a.record(3)` calls `func record(n: s32)`, and `get().foo()` calls `get`, drops its
-  result and calls `func foo()`. A mistyped or invented method name can so become a call to something
-  unrelated, without a message. The source is
-  [call.swg](../std/modules/compiler/src/semantic/call.swg), "A plain function that has no parameter for
-  the value is called without it".
-- Proposed contract: `x.f(a)` calls a member of the type of `x`, or a function whose first parameter takes
-  `x`. It never drops `x`. A function of a type without a receiver is called `T.f()`.
-- Next: refuse the dropped receiver, build the Swag workspaces and classify the calls that fail.
-- Done when: a receiver is passed or the call is reported, with a test for a variable, a temporary and a
-  method body.
-- Related: language.design.050, std.compiler.056.
-
 ### language.design.084 — The written order of the arguments chooses between two overloads
 
 - Evidence: with `f(a: s64, b: s32)` and `f(a: s32, b: s64)` and `v: s32`, `f(v, v)` calls the second one
@@ -681,7 +666,7 @@ propose language declarations where they can express facts that the compiler can
 - Next: add each report alone, in this order: two `using` fields, lent against declared, outer overload.
   Count what each one refuses in the workspaces.
 - Done when: the three programs above are refused, and the reference states the lookup in one place.
-- Related: language.design.083, language.design.086, std.compiler.056.
+- Related: language.design.086, std.compiler.056.
 
 ### language.design.086 — Keep a `using` to the file that writes it
 

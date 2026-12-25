@@ -9,7 +9,7 @@ private struct Loop
     test:    u32             // Decides whether to go on
     step:    u32             // Prepares the next iteration
     after:   u32             // Follows the loop
-    facts:   Array!{u32}     // What is known before every iteration
+    facts:   FactSet         // What is known before every iteration
     doubted: Array!{u32}     // Facts that could be asserted again around the loop
 }
 
@@ -145,7 +145,11 @@ func lowerForStyle(body: *Body, node: NodeId)
     lowerStatement(body, inner)
     confirmProofs(body, body.jumps.count - 1)
     restoreFacts(body, ref loop.facts)
-    body.checked.add(body.jumps.back().assumed.toSlice())
+    for path in body.jumps.back().assumed
+    {
+        body.checked.add(path)
+    }
+
     beginStep(builder, loop.step)
     lowerStatement(body, step)
     confirmProofs(body, body.jumps.count - 1)

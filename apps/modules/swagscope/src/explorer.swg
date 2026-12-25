@@ -5962,7 +5962,8 @@ impl ExplorerGrid
     }
 
     mtd paintArchiveReading(painter: *Painter, rect: Math.Rectangle, column: u32, text: string, font: *Font, ink: Color, right = false)
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         let header = .explorer.archiveHeader

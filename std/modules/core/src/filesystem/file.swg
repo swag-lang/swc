@@ -465,6 +465,7 @@ private func readWholeFile!{Buffer}(fullName: string, output: *Buffer, count: *u
 
 // Reads a buffered prefix and then the physical stream tail into the same owned output.
 internal func readRemainingFile!{Buffer}(stream: *FileStream, output: *Buffer, count: *u64, prefix: [..] const u8, length, maxBytes: u64, extraBytes = 0_u64) fail
+    where ends output
 {
     let reserved = extraBytes + (Buffer == String ? 1_u64 : 0_u64)
     let limit    = Math.min(maxBytes, Swag.U64.Max - reserved)

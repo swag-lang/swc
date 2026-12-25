@@ -30,6 +30,7 @@ public func encodeNamed(data: *const void, type: typeinfo, schema: Guid128, subs
 // The caller owns any decoded interface objects. A failed read can mutate the destination.
 // `substitute` can restore the values that an encoding callback replaced.
 public func decodeNamed(bytes: [..] const u8, data: *void, type: typeinfo, schema: Guid128, substitute: maybe NamedValueDecoder = null) fail
+    where ends data
 {
     var record = try decode(bytes)
     if try record.getTypeId() != schema or try record.getSchemaVersion() != NamedVersion

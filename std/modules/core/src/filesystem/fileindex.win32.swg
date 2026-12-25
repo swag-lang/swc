@@ -551,6 +551,7 @@ func appendJournalChanges(bytes: [..] const u8, changes: *Array!{JournalChange},
 }
 
 func appendNameChanges(bytes: [..] const u8, changes: *VolumeChanges)->bool
+    where ends changes
 {
     if bytes.count < 8
     {

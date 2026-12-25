@@ -6,7 +6,8 @@ using Core
 // Writes the clauses of the signatures from what the analyses found in the bodies.
 //
 // A clause says more than its default only: what these functions do without saying it is described in `docs/design/safety`. The
-// locks, the tasks and the effects are not looked at, and neither are the functions that only their source can call.
+// locks, the tasks and the effects are not looked at, except `never writes` where a caller needs it to prove a test, and neither are
+// the functions that only their source can call.
 
 // Holds the clauses that one declaration lacks.
 struct ProposedClauses
@@ -33,6 +34,7 @@ private struct ClauseDraft
     hasResult: bool     // This is not what callers expect without a clause
     isUnknown: bool
     isUnnamed: bool
+    isQuiet:   bool     // It writes nothing, and callers need to know it
     keeps:     Array!{String}
     ends:      Array!{String}
 }
@@ -54,6 +56,7 @@ func proposeClauses(program: *Program, summaries: *BorrowSummaries, result: *Cla
 {
     var writer = ClauseWriter{program, summaries}
     writer.read()
+    writer.readWrites()
     writer.write(result)
 }
 
@@ -96,11 +99,22 @@ private impl ClauseWriter
         }
     }
 
+    // Notes the functions that write nothing and have to say it.
+    mtd readWrites()
+    {
+        var proposal = WritesProposal{program: .program}
+        proposal.run()
+        for function in proposal.needed
+        {
+            .draftOf(function).isQuiet = true
+        }
+    }
+
     // Returns the draft of the declaration of a function.
     mtd draftOf(function: u32)->*ClauseDraft
     {
         let info  = deref .program.function(function)
-        let key   = cast(u64, info.unit) << 32 | info.node
+        let key   = declarationKey(ref info)
         let known = .known.tryFind(key)
         if known != null
         {
@@ -425,7 +439,7 @@ private impl ClauseWriter
             result.unnamed += draft.isUnnamed ? 1 : 0
             let info  = deref program.function(draft.function)
             let place = signatureEnd(program, ref info)
-            if draft.isUnknown or place == NoToken
+            if draft.isUnknown and not draft.isQuiet or place == NoToken
             {
                 continue
             }
@@ -438,21 +452,26 @@ private impl ClauseWriter
                 hasOwn = hasOwn or Utf8.startsWith(text.toString(), "resultfrom")
             }
 
-            if draft.hasResult and not hasOwn
+            if draft.hasResult and not hasOwn and not draft.isUnknown
             {
                 item.texts.add(.resultText(draft))
             }
 
             Slice.sort(draft.keeps.toSlice())
             Slice.sort(draft.ends.toSlice())
-            for ref text in draft.keeps where not hasClause(ref written, text.toString())
+            for ref text in draft.keeps where not draft.isUnknown and not hasClause(ref written, text.toString())
             {
                 item.texts.add(text.toString())
             }
 
-            for ref text, i in draft.ends where not isIncluded(ref draft.ends, i) and not hasClause(ref written, text.toString())
+            for ref text, i in draft.ends where not draft.isUnknown and not isIncluded(ref draft.ends, i) and not hasClause(ref written, text.toString())
             {
                 item.texts.add(text.toString())
+            }
+
+            if draft.isQuiet and not hasClause(ref written, "never writes")
+            {
+                item.texts.add("never writes")
             }
 
             if item.texts.isEmpty()
@@ -504,7 +523,8 @@ private func hasCallers(program: *const Program, info: *const FunctionInfo)->boo
     while at != 0
     {
         let symbol = ref program.symbols[at]
-        if symbol.isPrivate or symbol.kind == .Block
+        let isInstance = symbol.kind == .Block and symbol.index != 0
+        if symbol.isPrivate or symbol.kind == .Block and not isInstance
         {
             return false
         }
@@ -582,7 +602,8 @@ private func addName(program: *Program, info: *const FunctionInfo, type: TypeId,
 {
     var item = type
     var rest = offset
-    place.target = Native.Invalid
+    place.isClosed = place.isClosed or type != Native.Invalid and isArgument(program, info, type)
+    place.target   = Native.Invalid
     while item != Native.Invalid
     {
         let record = deref program.types.get(item)

@@ -40,6 +40,8 @@ impl Own
     }
 
     mtd opDrop()
+        where drops T
+        where never writes
     {
         let object = .object
         .object = null

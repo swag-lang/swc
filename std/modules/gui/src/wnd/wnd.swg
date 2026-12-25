@@ -262,7 +262,8 @@ interface IWnd
     // [[Gui.Wnd.measure]] uses the answer only on an axis the author left unsized, so an
     // explicit size always wins.
     mtd measureContent(available: Math.Point)->Math.Point
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
 }
 
 // Configures window state, clipping, paint order, sibling ordering, and keyboard role.

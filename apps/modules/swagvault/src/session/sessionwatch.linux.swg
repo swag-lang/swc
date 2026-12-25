@@ -139,6 +139,7 @@ namespace SessionWatch
     impl Monitor
     {
         mtd openBus() fail
+            where ends .sessionPath
         {
             .systemd = Linux.dlopen("libsystemd.so.0".buffer, Linux.RTLD_NOW | Linux.RTLD_LOCAL)
             if not .systemd
@@ -243,6 +244,7 @@ namespace SessionWatch
         }
 
         mtd start()
+            where ends .sessionPath
         {
             .stop()
 

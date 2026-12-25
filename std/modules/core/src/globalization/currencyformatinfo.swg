@@ -34,6 +34,7 @@ public struct CurrencyFormatInfo
 public impl CurrencyFormatInfo
 {
     internal mtd const appendPositive(result: *String, number: string)
+        where ends result
     {
         switch #complete .positivePattern
         {

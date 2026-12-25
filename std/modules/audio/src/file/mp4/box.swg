@@ -108,6 +108,7 @@ impl Box
 // Skips the version and flags shared by every full box and returns the version.
 #[Swag.NoDoc]
 func readFullBox(source: *ByteSource)->u8 fail
+    where ends source.window
 {
     let version = try source.readByte()
     try source.skip(3)

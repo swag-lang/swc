@@ -3,6 +3,19 @@
 
 using Core
 
+// Reports an expression that nests more than [[DepthLimit]] allows.
+func rejectDepth(body: *Body, node: NodeId)->Operand
+{
+    // The operands left at this level would only repeat it.
+    if not body.program.isTooDeep
+    {
+        body.program.isTooDeep = body.program.quiet == 0
+        discard body.rejectToken(.SemaErrNotSupported, node, {"what", "an expression that nests so deeply"})
+    }
+
+    return Operand.error()
+}
+
 // Checks an expression, writes the code that computes it, and returns where its value is.
 //
 // `expected` is the type its context asks for, or zero. It guides the parts of the language that
@@ -15,14 +28,7 @@ func evaluate(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
     defer program.depth -= 1
     if program.depth > DepthLimit
     {
-        // The operands left at this level would only repeat it.
-        if not program.isTooDeep
-        {
-            program.isTooDeep = true
-            discard body.rejectToken(.SemaErrNotSupported, node, {"what", "an expression that nests so deeply"})
-        }
-
-        return Operand.error()
+        return rejectDepth(body, node)
     }
 
     if expected != 0 and program.types.storageKind(expected) == .Struct
@@ -203,7 +209,13 @@ func evaluatePlace(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 // Checks an expression whose value is needed.
 func evaluateValue(body: *Body, node: NodeId, expected: TypeId = 0)->Operand
 {
-    var value = evaluate(body, node, expected)
+    return settleValue(body, evaluate(body, node, expected), node, expected)
+}
+
+// Returns what [[evaluateValue]] gives for the operand that [[evaluate]] gave.
+func settleValue(body: *Body, operand: Operand, node: NodeId, expected: TypeId)->Operand
+{
+    var value = operand
     if (value.kind == .Type or value.kind == .Generic) and
        expected != Native.Invalid and
        acceptsInfo(body.program, expected)
@@ -574,6 +586,13 @@ func useLocal(body: *Body, index: u32, node: NodeId = 0)->Operand
         return rejectOuter(body, index, node)
     }
 
+    if local.reduction != .Invalid and not body.isJoining and node != 0
+    {
+        // Its value depends on how the runtime shares the range.
+        let sign = local.reduction
+        return body.reject(.SemaErrReductionRead, node, {"sym", body.program.names.get(local.name)}, {"tok", sign.spelling()})
+    }
+
     var result = local.value
     result.local = index
     if result.kind == .Constant
@@ -582,7 +601,7 @@ func useLocal(body: *Body, index: u32, node: NodeId = 0)->Operand
         result.flags &= ~OperandFlags.Suffixed
     }
 
-    return body.checked.count == 0 ? result : withPath(body, result, findPath(body, 0, index))
+    return body.checked.isEmpty() ? result : withPath(body, result, findPath(body, 0, index))
 }
 
 // Returns the first declaration of `name` visible from the scopes around the code, or zero.
@@ -605,7 +624,8 @@ func findVisible(program: *const Program, unit: u32, parent: SymbolId, name: Nam
     // What the source keeps for itself comes before what the others declare. The functions of one name are all
     // candidates of a call, which starts at the first one.
     var result = 0_u32
-    var item   = program.find(parent, name)
+    let first  = program.find(parent, name)
+    var item   = first
     while item != 0
     {
         let symbol = ref program.symbols[item]
@@ -618,6 +638,10 @@ func findVisible(program: *const Program, unit: u32, parent: SymbolId, name: Nam
         if result == 0 and isReachable(program, unit, item)
         {
             result = item
+            if symbol.kind == .Function and not program.symbols[first].isMixed
+            {
+                return result
+            }
         }
 
         item = symbol.next
@@ -713,7 +737,13 @@ func symbolOperand(body: *Body, id: SymbolId, node: NodeId)->Operand
         body.locate(node)
         if symbol.value.count != 0
         {
-            return threadLocalPlace(body, symbol.value, node)
+            let place = threadLocalPlace(body, symbol.value, node)
+            if body.builder.isStrict
+            {
+                body.builder.marks.strict.add(StrictMark{.Thread, place.first, 0, id, 0})
+            }
+
+            return place
         }
 
         let address = body.builder.compute(.GlobalAddress, .I64, imm: symbol.value.bits)
@@ -1207,6 +1237,11 @@ func pointedBy(body: *Body, value: Operand, node: NodeId)->Operand
 
     body.locate(node)
     var result = Operand.place(record.element, body.scalar(value), flags: flags)
+    if record.kind == .BlockPointer
+    {
+        markRaw(body, .Index, node, result.first)
+    }
+
     result.path = value.path
     return result
 }
@@ -1385,6 +1420,11 @@ func placeOfField(body: *Body, subject: Operand, field: *const Field)->Operand
     }
 
     nameField(body, subject, field)
+    if body.builder.isStrict
+    {
+        markAllocator(body, subject)
+    }
+
     let flags = subject.flags & ~(OperandFlags.Checked | .Owned | .Moved | .Guarded | .Lending)
     return Operand.place(type, subject.first, subject.bits + field.offset, flags | mark)
 }
@@ -1490,17 +1530,10 @@ func memberValue(type: TypeId, member: *const EnumMember)->Operand
 // Returns a value of an enum, or `Nothing` when it has none of this name.
 func enumValue(program: *const Program, type: TypeId, name: NameId)->Operand
 {
-    let layout = program.types.enumOf(type)
-    for i in layout.memberCount
-    {
-        let member = ref program.types.members[layout.firstMember + i]
-        if member.name == name
-        {
-            return memberValue(type, member)
-        }
-    }
-
-    return Operand.nothing()
+    let types = ref program.types
+    let index = types.get(type).index
+    let place = types.findMember(index, name)
+    return place == NoValue ? Operand.nothing() : memberValue(type, ref types.members[types.enums[index].firstMember + place])
 }
 
 // Returns whether `.name` is a member of a value around it, which needs no expected type.
@@ -2193,6 +2226,11 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
             count = parts.second
         }
 
+        if isPointer or record.kind == .CString
+        {
+            markRaw(body, .Index, node, base.first)
+        }
+
         flags = record.kind == .String or record.kind == .Variadic or record.flags & .Const ? .Zero : .Mutable
     }
 
@@ -2567,6 +2605,11 @@ private func evaluateCast(body: *Body, node: NodeId)->Operand
         wraps: modifiers & NodeModifier.Wrap != 0,
         bits: modifiers & NodeModifier.Bit != 0,
         unconst: modifiers & NodeModifier.UnConst != 0})
+
+    if not result.isError()
+    {
+        markRawCast(body, value.type, type, modifiers & NodeModifier.UnConst != 0, node)
+    }
 
     // The result of a cast is a value: it cannot be assigned.
     result.flags &= ~(OperandFlags.Mutable | .Checked)

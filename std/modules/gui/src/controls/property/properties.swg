@@ -336,7 +336,8 @@ internal impl Properties
         where .fontSection.light keeps theme
         where .fontSection.regular keeps theme
         where .fontSection.semiBold keeps theme
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         // Every kind titles a structure in bold one step above the body, and labels its
         // sections in the small spaced semibold capitals of a section label.
@@ -494,7 +495,8 @@ impl Properties
     func create(parent: *Wnd, position: Math.Rectangle = {}, kind = PropertiesKind.List, id: maybe WndId = null)->*Properties
         where result from nothing
         where ends any Font
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends parent
     {
         with let ed = Wnd.create!{Properties}(parent, "", position, id)
@@ -539,7 +541,8 @@ impl Properties
     // over. A host that keeps its own rows beside the
     // generated ones adds them again.
     mtd setKind(kind: PropertiesKind)
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         if .kind == kind
         {

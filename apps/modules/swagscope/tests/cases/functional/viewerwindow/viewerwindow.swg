@@ -985,7 +985,7 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
     window.lens.runChosen()
     host.pump()
 
-    Swag.require(host.app.language() == "fr")
+    Swag.require(Application.language() == "fr")
     Swag.require(window.language == "fr")
 
     // Headless surfaces stay outside Application.surfaces, so deliver the broadcast they would

@@ -136,6 +136,7 @@ struct Options
         projectName:     String                          // Path of the script or name of the module that `new` writes
         editsFile:       String                          // Saved output of the compiler, whose `edit` records `fix` applies
         writesClauses:   bool                            // Write in the sources of `module` the clauses that its signatures lack, for `fix`
+        checksClauses:   bool                            // Report the public functions that do more than their clauses say, for `sema`
         isSilent:        bool                            // Leave out the lines of the stages
         hasDurations:    bool             = true         // End these lines with a duration
     }
@@ -153,7 +154,10 @@ impl Options
     }
 
     // Returns whether the command leaves tests out.
-    internal mtd const isFiltered()->bool => not .testTags.isEmpty() or not .testFiles.isEmpty()
+    internal mtd const isFiltered()->bool => not .testTags.isEmpty() or not .testFiles.isEmpty() or choosesTests(ref .arguments)
+
+    // Returns whether it is a mistake that no test runs.
+    internal mtd const needsTests()->bool => .isFiltered() and not listsTests(ref .arguments)
 
     // Returns whether an argument of the program can be a request for the sandbox of the library.
     internal mtd const asksSandbox()->bool
@@ -198,6 +202,7 @@ private enum OptionKind: u8
     VerifyFilter
     Edits
     Clauses
+    CheckClauses
     Cpu
     OptimLevel
     WarnAsError
@@ -259,63 +264,64 @@ private const CommandHelps = [
     "List the trusted blocks of the sources, and count what they say for the strict safety rules"]
 
 private const Specs: [?] OptionSpec = [
-    {"--directory",             "-d",   .Directory,       "",                                                                 "!clean, new, fix, info",                    "Take every source of a directory and of the directories inside, from the directory of the module if there is one; repeat the option to add more"},
-    {"--file",                  "-f",   .File,            "",                                                                 "!clean, new, fix, info",                    "Take one source, from the directory of the module if there is one; repeat the option to add more"},
-    {"--file-filter",           "-ff",  .FileFilter,      "",                                                                 "!clean, new, fix, info",                    "Keep the sources of the directories whose path contains this text"},
-    {"--module",                "-mf",  .Module,          "",                                                                 "!new",                                      "Take the sources of this module directory: module.swg, src, and tests for the test command"},
-    {"--workspace",             "-w",   .Workspace,       "",                                                                 "!fix",                                      "Take the modules of this workspace directory, each one after those it imports; new makes it when it does not exist"},
-    {"--workspace-module",      "-m",   .WorkspaceModule, "",                                                                 "!new, fix",                                 "With --workspace, take this module and those that it imports from the workspace"},
-    {"--module-file",           "",     .ModuleFile,      "",                                                                 "!clean, new, fix, info",                    "Set up the module with this file; its directory is the one of the module, and only the sources of --file and --directory are taken"},
-    {"--import-api-module",     "",     .ImportModule,    "",                                                                 "sema, doc, build, run, test, smoke",        "Use a module of the standard library through its interface, in std/.output/<module>/<kind>/<configuration>/x86_64; repeat the option to add more"},
-    {"--import-api-dir",        "",     .ImportDir,       "",                                                                 "sema, doc, build, run, test, smoke",        "Look for the interface of the imports in <module>/<kind>/<configuration>/x86_64 of this directory, before their sources; repeat the option to add more"},
-    {"--import-api-file",       "",     .ImportFile,      "",                                                                 "sema, doc, build, run, test, smoke",        "Add one source of an interface that --export-api-dir wrote; repeat the option to add more"},
-    {"--export-api-dir",        "",     .ExportDir,       "",                                                                 "sema, build",                               "Write the interface of the module in this directory: its sources, without the code that its library gives"},
-    {"--config-file",           "-cf",  .ConfigFile,      "",                                                                 "!new",                                      "Read options from a file of 'name = value' lines before those of the command line; its paths start from its own directory"},
-    {"--show-config",           "",     .ShowConfig,      "",                                                                 "!suite, clean, new, fix, info",             "Show the value of the options, and do nothing else"},
-    {"--show-checks",           "",     .ShowChecks,      "",                                                                 "build",                                     "Show how many tests of each kind the written code makes while it runs, such as those of the indices, and how many of them are in a loop"},
-    {"--dump-config",           "",     .DumpConfig,      "",                                                                 "format",                                    "Show the layout that the first source or directory gets, as a complete '.swc-format' file, and do nothing else"},
-    {"--verbose-verify",        "-vv",  .VerboseVerify,   "",                                                                 "test",                                      "Write the messages that the sources expect too, which are no failure"},
-    {"--verbose-verify-filter", "-vvf", .VerifyFilter,    "",                                                                 "test",                                      "Only write those whose name or text holds this one"},
-    {"--edits",                 "",     .Edits,           "",                                                                 "fix",                                       "Read the 'edit' records of this saved output, and apply them to the files that they name"},
-    {"--clauses",               "",     .Clauses,         "",                                                                 "fix",                                       "Write in the sources of --module the clauses that its signatures lack, as far as the analyses of today know what the functions do"},
-    {"--cpu",                   "-cpu", .Cpu,             "",                                                                 "sema, doc, test, build, run",               "Set the value of #cpu, which changes no generated code"},
-    {"--optim-level",           "-O",   .OptimLevel,      "0, 1, 2",                                                          "sema, doc, test, build, run, suite",        "Set the work of the optimizer, whatever the configuration and the setup say: 0 for none, 1 for what is quick, 2 for everything"},
-    {"--warn-as-error",         "-we",  .WarnAsError,     "",                                                                 "!clean, new, fix, info, format",            "Report these warnings as errors; separate the names with '|', use 'all' for every warning, or repeat the option"},
-    {"--warn-as-warning",       "-ww",  .WarnAsWarning,   "",                                                                 "!clean, new, fix, info, format",            "Report these warnings as warnings, even when another option names 'all'"},
-    {"--warn-disable",          "-wo",  .WarnDisable,     "",                                                                 "!clean, new, fix, info, format",            "Do not report these warnings"},
+    {"--directory",             "-d",   .Directory,       "",                                         "!clean, new, fix, info",                    "Take every source of a directory and of the directories inside, from the directory of the module if there is one; repeat the option to add more"},
+    {"--file",                  "-f",   .File,            "",                                         "!clean, new, fix, info",                    "Take one source, from the directory of the module if there is one; repeat the option to add more"},
+    {"--file-filter",           "-ff",  .FileFilter,      "",                                         "!clean, new, fix, info",                    "Keep the sources of the directories whose path contains this text"},
+    {"--module",                "-mf",  .Module,          "",                                         "!new",                                      "Take the sources of this module directory: module.swg, src, and tests for the test command"},
+    {"--workspace",             "-w",   .Workspace,       "",                                         "!fix",                                      "Take the modules of this workspace directory, each one after those it imports; new makes it when it does not exist"},
+    {"--workspace-module",      "-m",   .WorkspaceModule, "",                                         "!new, fix",                                 "With --workspace, take this module and those that it imports from the workspace"},
+    {"--module-file",           "",     .ModuleFile,      "",                                         "!clean, new, fix, info",                    "Set up the module with this file; its directory is the one of the module, and only the sources of --file and --directory are taken"},
+    {"--import-api-module",     "",     .ImportModule,    "",                                         "sema, doc, build, run, test, smoke",        "Use a module of the standard library through its interface, in std/.output/<module>/<kind>/<configuration>/x86_64; repeat the option to add more"},
+    {"--import-api-dir",        "",     .ImportDir,       "",                                         "sema, doc, build, run, test, smoke",        "Look for the interface of the imports in <module>/<kind>/<configuration>/x86_64 of this directory, before their sources; repeat the option to add more"},
+    {"--import-api-file",       "",     .ImportFile,      "",                                         "sema, doc, build, run, test, smoke",        "Add one source of an interface that --export-api-dir wrote; repeat the option to add more"},
+    {"--export-api-dir",        "",     .ExportDir,       "",                                         "sema, build",                               "Write the interface of the module in this directory: its sources, without the code that its library gives"},
+    {"--config-file",           "-cf",  .ConfigFile,      "",                                         "!new",                                      "Read options from a file of 'name = value' lines before those of the command line; its paths start from its own directory"},
+    {"--show-config",           "",     .ShowConfig,      "",                                         "!suite, clean, new, fix, info",             "Show the value of the options, and do nothing else"},
+    {"--show-checks",           "",     .ShowChecks,      "",                                         "build",                                     "Show how many tests of each kind the written code makes while it runs, such as those of the indices, and how many of them are in a loop"},
+    {"--dump-config",           "",     .DumpConfig,      "",                                         "format",                                    "Show the layout that the first source or directory gets, as a complete '.swc-format' file, and do nothing else"},
+    {"--verbose-verify",        "-vv",  .VerboseVerify,   "",                                         "test",                                      "Write the messages that the sources expect too, which are no failure"},
+    {"--verbose-verify-filter", "-vvf", .VerifyFilter,    "",                                         "test",                                      "Only write those whose name or text holds this one"},
+    {"--edits",                 "",     .Edits,           "",                                         "fix",                                       "Read the 'edit' records of this saved output, and apply them to the files that they name"},
+    {"--clauses",               "",     .Clauses,         "",                                         "fix",                                       "Write in the sources of --module the clauses that its signatures lack, as far as the analyses of today know what the functions do"},
+    {"--check-clauses",         "",     .CheckClauses,    "",                                                                 "sema",                                      "Report the public functions of the module that do more than their clauses say, for the strict sources that call them"},
+    {"--cpu",                   "-cpu", .Cpu,             "",                                         "sema, doc, test, build, run",               "Set the value of #cpu, which changes no generated code"},
+    {"--optim-level",           "-O",   .OptimLevel,      "0, 1, 2",                                  "sema, doc, test, build, run, suite",        "Set the work of the optimizer, whatever the configuration and the setup say: 0 for none, 1 for what is quick, 2 for everything"},
+    {"--warn-as-error",         "-we",  .WarnAsError,     "",                                         "!clean, new, fix, info, format",            "Report these warnings as errors; separate the names with '|', use 'all' for every warning, or repeat the option"},
+    {"--warn-as-warning",       "-ww",  .WarnAsWarning,   "",                                         "!clean, new, fix, info, format",            "Report these warnings as warnings, even when another option names 'all'"},
+    {"--warn-disable",          "-wo",  .WarnDisable,     "",                                         "!clean, new, fix, info, format",            "Do not report these warnings"},
     {"--artifact-kind",         "-ak",  .ArtifactKind,    "executable, shared-library, static-library, object, export, test", "sema, doc, test, build, run",               "Set the kind of file to write; the tests of an executable also run as a file"},
-    {"--artifact-name",         "-n",   .ArtifactName,    "",                                                                 "sema, doc, test, build, run",               "Set the name of the file, without its extension"},
-    {"--module-namespace",      "",     .ModuleNamespace, "",                                                                 "sema, doc, test, build, run, suite",        "Set the name of the module of the sources, which holds their declarations"},
-    {"--build-cfg",             "-bc",  .BuildCfg,        "devmode, release-safe, release",                                   "!clean, new, fix, info",                    "Set the checks and the optimizations of the generated code"},
-    {"--debug",                 "",     .Debug,           "",                                                                 "test, build, run, suite",                   "Let a debugger show the lines and the variables of the written files, kept under '<config>-debug' directories"},
-    {"--arch",                  "-a",   .Arch,            "x86_64",                                                           "!clean, new, fix, info",                    "Set the processor that the program is made for"},
-    {"--out-dir",               "-od",  .OutDir,          "",                                                                 "sema, doc, build, run, test, suite, clean", "Set the directory of the written files"},
-    {"--work-dir",              "-wd",  .WorkDir,         "",                                                                 "!new, fix, info",                           "Set the work directory that the setup of a module reads; this compiler writes no intermediate file"},
-    {"--num-cores",             "-j",   .NumCores,        "",                                                                 "!clean, new, fix, info",                    "Set the largest number of threads; use 0 for one per processor"},
-    {"--engine",                "-e",   .Engine,          "jit, interpreter, native",                                         "run, test, suite",                          "Execute the program with this engine; repeat the option to use several"},
-    {"--test-file",             "",     .TestFile,        "",                                                                 "test",                                      "Run the tests of the sources whose path contains this text; repeat the option to accept more"},
-    {"--test-tag",              "",     .TestTag,         "",                                                                 "test",                                      "Select the tests by tag; repeat the option to include more tags, or write ! before a tag to exclude it"},
-    {"--tag",                   "",     .Tag,             "",                                                                 "sema, doc, test, build, run, suite",        "Give a value to the sources, as Name, Name=value or Name:type=value; repeat the option to give more"},
-    {"--style",                 "",     .FormatStyle,     "preserve, swag",                                                   "format",                                    "Set the layout that the .swc-format files change; preserve rewrites nothing"},
-    {"--os",                    "",     .TargetOs,        "windows, linux",                                                   "doc, sema, build, fix",                     "Set the system that the program is made for, or that the documentation describes"},
-    {"--doc-output-dir",        "",     .PageDir,         "",                                                                 "doc",                                       "Write the documentation to this directory"},
-    {"--css",                   "",     .StyleSheet,      "",                                                                 "doc",                                       "Set the path of the style sheet in the directory of the documentation"},
-    {"--output-doc",            "",     .PageOutput,      "",                                                                 "doc",                                       "Write the documentation, which is the default; use --no-output-doc to only check that it can be made"},
-    {"--dry-run",               "-dr",  .DryRun,          "",                                                                 "!suite, new, info",                         "Show the sources, the stages and the files of the command, or count what format, clean and fix would change, and change nothing"},
-    {"--cache",                 "",     .Cache,           "",                                                                 "clean",                                     "Remove the code that is kept for the next run of the scripts, and what is kept of the builds"},
-    {"--cache-days",            "",     .CacheDays,       "",                                                                 "clean",                                     "Restrict --cache to what no run has used for at least this many days"},
-    {"--rebuild",               "",     .Rebuild,         "",                                                                 "sema, doc, test, build, run",               "Compile everything again, even when nothing changed, and replace what is kept for the scripts and the builds"},
-    {"--rebuild-module",        "",     .RebuildModule,   "",                                                                 "sema, doc, test, build, run",               "Compile the module of --workspace-module again, even when nothing changed, with those that it imports from the workspace"},
-    {"--run-timeout",           "",     .RunTimeout,      "",                                                                 "test, smoke",                               "Stop a program that runs as a file after this many seconds, and report it as failed; 300 by default"},
-    {"--frames",                "",     .Frames,          "",                                                                 "smoke",                                     "Stop the program after this many frames; 50 by default"},
-    {"--test-jit",              "-tj",  .TestJit,         "",                                                                 "test",                                      "Run the tests in memory, which is the default; use --no-test-jit to leave it out"},
-    {"--test-native",           "-tn",  .TestNative,      "",                                                                 "test",                                      "Run the tests of an executable as a file, which is the default; use --no-test-native to leave it out"},
-    {"--output",                "",     .Output,          "",                                                                 "test",                                      "Let the tests run as a file, which is the default; use --no-output to write no file and run them in memory only"},
-    {"--run-arg",               "",     .RunArg,          "",                                                                 "run, test",                                 "Append one argument to those of the program; repeat the option to append more"},
-    {"--silent",                "-s",   .Silent,          "",                                                                 "!new",                                      "Leave out the lines of the stages"},
-    {"--lex-only",              "",     .LexOnly,         "",                                                                 "test, suite",                               "Stop after the lexer"},
-    {"--syntax-only",           "",     .SyntaxOnly,      "",                                                                 "test, suite",                               "Stop after the parser"},
-    {"--sema-only",             "",     .SemaOnly,        "",                                                                 "test, suite",                               "Stop after the semantic checks"}]
+    {"--artifact-name",         "-n",   .ArtifactName,    "",                                         "sema, doc, test, build, run",               "Set the name of the file, without its extension"},
+    {"--module-namespace",      "",     .ModuleNamespace, "",                                         "sema, doc, test, build, run, suite",        "Set the name of the module of the sources, which holds their declarations"},
+    {"--build-cfg",             "-bc",  .BuildCfg,        "devmode, release-safe, release",           "!clean, new, fix, info",                    "Set the checks and the optimizations of the generated code"},
+    {"--debug",                 "",     .Debug,           "",                                         "test, build, run, suite",                   "Let a debugger show the lines and the variables of the written files, kept under '<config>-debug' directories"},
+    {"--arch",                  "-a",   .Arch,            "x86_64",                                   "!clean, new, fix, info",                    "Set the processor that the program is made for"},
+    {"--out-dir",               "-od",  .OutDir,          "",                                         "sema, doc, build, run, test, suite, clean", "Set the directory of the written files"},
+    {"--work-dir",              "-wd",  .WorkDir,         "",                                         "!new, fix, info",                           "Set the work directory that the setup of a module reads; this compiler writes no intermediate file"},
+    {"--num-cores",             "-j",   .NumCores,        "",                                         "!clean, new, fix, info",                    "Set the largest number of threads; use 0 for one per processor"},
+    {"--engine",                "-e",   .Engine,          "jit, interpreter, native",                 "run, test, suite",                          "Execute the program with this engine; repeat the option to use several"},
+    {"--test-file",             "",     .TestFile,        "",                                         "test",                                      "Run the tests of the sources whose path contains this text; repeat the option to accept more"},
+    {"--test-tag",              "",     .TestTag,         "",                                         "test",                                      "Select the tests by tag; repeat the option to include more tags, or write ! before a tag to exclude it"},
+    {"--tag",                   "",     .Tag,             "",                                         "sema, doc, test, build, run, suite",        "Give a value to the sources, as Name, Name=value or Name:type=value; repeat the option to give more"},
+    {"--style",                 "",     .FormatStyle,     "preserve, swag",                           "format",                                    "Set the layout that the .swc-format files change; preserve rewrites nothing"},
+    {"--os",                    "",     .TargetOs,        "windows, linux",                           "doc, sema, build, fix",                     "Set the system that the program is made for, or that the documentation describes"},
+    {"--doc-output-dir",        "",     .PageDir,         "",                                         "doc",                                       "Write the documentation to this directory"},
+    {"--css",                   "",     .StyleSheet,      "",                                         "doc",                                       "Set the path of the style sheet in the directory of the documentation"},
+    {"--output-doc",            "",     .PageOutput,      "",                                         "doc",                                       "Write the documentation, which is the default; use --no-output-doc to only check that it can be made"},
+    {"--dry-run",               "-dr",  .DryRun,          "",                                         "!suite, new, info",                         "Show the sources, the stages and the files of the command, or count what format, clean and fix would change, and change nothing"},
+    {"--cache",                 "",     .Cache,           "",                                         "clean",                                     "Remove the code that is kept for the next run of the scripts, and what is kept of the builds"},
+    {"--cache-days",            "",     .CacheDays,       "",                                         "clean",                                     "Restrict --cache to what no run has used for at least this many days"},
+    {"--rebuild",               "",     .Rebuild,         "",                                         "sema, doc, test, build, run",               "Compile everything again, even when nothing changed, and replace what is kept for the scripts and the builds"},
+    {"--rebuild-module",        "",     .RebuildModule,   "",                                         "sema, doc, test, build, run",               "Compile the module of --workspace-module again, even when nothing changed, with those that it imports from the workspace"},
+    {"--run-timeout",           "",     .RunTimeout,      "",                                         "test, smoke",                               "Stop a program that runs as a file after this many seconds, and report it as failed; 300 by default"},
+    {"--frames",                "",     .Frames,          "",                                         "smoke",                                     "Stop the program after this many frames; 50 by default"},
+    {"--test-jit",              "-tj",  .TestJit,         "",                                         "test",                                      "Run the tests in memory, which is the default; use --no-test-jit to leave it out"},
+    {"--test-native",           "-tn",  .TestNative,      "",                                         "test",                                      "Run the tests of an executable as a file, which is the default; use --no-test-native to leave it out"},
+    {"--output",                "",     .Output,          "",                                         "test",                                      "Let the tests run as a file, which is the default; use --no-output to write no file and run them in memory only"},
+    {"--run-arg",               "",     .RunArg,          "",                                         "run, test",                                 "Append one argument to those of the program; repeat the option to append more"},
+    {"--silent",                "-s",   .Silent,          "",                                         "!new",                                      "Leave out the lines of the stages"},
+    {"--lex-only",              "",     .LexOnly,         "",                                         "test, suite",                               "Stop after the lexer"},
+    {"--syntax-only",           "",     .SyntaxOnly,      "",                                         "test, suite",                               "Stop after the parser"},
+    {"--sema-only",             "",     .SemaOnly,        "",                                         "test, suite",                               "Stop after the semantic checks"}]
 
 // Reads the arguments of a command line, without the name of the program.
 //
@@ -782,6 +788,7 @@ private impl ArgumentReader
         case .Cache:         .options.cleansCache = isOn
         case .Rebuild:       .options.isRebuild = isOn
         case .Clauses:       .options.writesClauses = isOn
+        case .CheckClauses:  .options.checksClauses = isOn
         case .RebuildModule: .isPartial = isOn
         case .TestJit:       .options.testsInMemory = isOn
         case .TestNative:    .options.testsAsFile = isOn
@@ -1018,7 +1025,7 @@ private func isFlag(kind: OptionKind)->bool
 {
     switch kind
     {
-    case .PageOutput, .DryRun, .Cache, .Rebuild, .Clauses, .RebuildModule,
+    case .PageOutput, .DryRun, .Cache, .Rebuild, .Clauses, .CheckClauses, .RebuildModule,
          .Silent, .LexOnly, .SyntaxOnly, .SemaOnly, .TestJit, .TestNative,
          .Output, .ShowConfig, .ShowChecks, .DumpConfig, .VerboseVerify, .Debug:
         return true
@@ -1032,8 +1039,8 @@ private func isPath(kind: OptionKind)->bool
 {
     switch kind
     {
-    case .File, .Directory, .Module, .ModuleFile, .Workspace, .OutDir,
-         .WorkDir, .PageDir, .Edits, .ImportDir, .ImportFile, .ExportDir:
+    case .File, .Directory, .Module, .ModuleFile,
+         .Workspace, .OutDir, .WorkDir, .PageDir, .Edits, .ImportDir, .ImportFile, .ExportDir:
         return true
 
     default: return false

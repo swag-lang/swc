@@ -887,7 +887,7 @@ internal impl PdfView
     // composed on top of where the movement in flight was heading, so a fast run of them is one
     // continuous glide.
     mtd scrollByWheel(notches: f32, modifiers: Input.KeyModifiers)
-        where ends any Application
+        where ends any Application.animator.animations
     {
         let target = .scroll.scrollTarget()
         let step   = notches * WheelScrollStep

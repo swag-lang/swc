@@ -29,9 +29,9 @@ impl IAllocator for LibraryRejectAllocator
         discard testAddLibraryItem(lib.view, Format.toString("capture-%", index), 10, 1)
     }
 
-    let wasDirty = g_DirtyList
-    defer g_DirtyList = wasDirty
-    g_DirtyList = false
+    let wasDirty = g_DirtyList.load()
+    defer g_DirtyList.store(wasDirty)
+    g_DirtyList.store(0)
     f.gui.paint(lib)
 
     let scroll = lib.captureHost
@@ -283,12 +283,12 @@ impl IAllocator for LibraryRejectAllocator
     Swag.require(view.items[2] == old)
 
     old.capture!.capturedAt = testDate(4)
-    let wasUpdating = g_UpdatingLib
-    defer g_UpdatingLib = wasUpdating
-    g_UpdatingLib = true
+    let wasUpdating = g_UpdatingLib.load()
+    defer g_UpdatingLib.store(wasUpdating)
+    g_UpdatingLib.store(1)
     view.sort()
     Swag.require(view.items[0] == big)
-    g_UpdatingLib = false
+    g_UpdatingLib.store(0)
     view.sort()
     Swag.require(view.items[0] == old)
 
@@ -1323,7 +1323,7 @@ impl IAllocator for LibraryRejectAllocator
     f.setup()
     defer
     {
-        g_UpdatingLib = false
+        g_UpdatingLib.store(0)
         f.shutdown()
     }
 
@@ -1347,11 +1347,11 @@ impl IAllocator for LibraryRejectAllocator
     nearly.haar    = features(gray, Argb.White, gray, Argb.White)
     lib.sortMethod = .Similar
 
-    g_UpdatingLib = true
+    g_UpdatingLib.store(1)
     view.sort()
     Swag.require(view.items[0] == across and view.items[1] == down and view.items[2] == nearly)
 
-    g_UpdatingLib = false
+    g_UpdatingLib.store(0)
     view.sort()
     Swag.require(view.items[0] == across and view.items[1] == nearly and view.items[2] == down)
 
@@ -1505,9 +1505,9 @@ func testLibraryKey(lib: *Wnd, id: WndId)
         discard testAddLibraryItem(lib.view, Format.toString("capture-%", index), 10, 1)
     }
 
-    let wasDirty = g_DirtyList
-    defer g_DirtyList = wasDirty
-    g_DirtyList = false
+    let wasDirty = g_DirtyList.load()
+    defer g_DirtyList.store(wasDirty)
+    g_DirtyList.store(0)
     f.gui.paint(lib)
 
     let view   = lib.view

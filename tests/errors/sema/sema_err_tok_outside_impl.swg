@@ -2,9 +2,11 @@
 
 struct A {}
 
+func show(me) {}    // swc-expected-error {{sema_err_tok_outside_impl}}
+
 interface I
 {
-    mtd print(me)     // swc-expected-error {{sema_err_tok_outside_impl}}
+    mtd print()
 }
 
 impl I for A

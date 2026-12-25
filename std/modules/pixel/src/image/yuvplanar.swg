@@ -117,6 +117,7 @@ impl YuvPlanarView
     // A caller drawing through a renderer should not need this at all: converting a large picture
     // costs more processor time than decoding it, and a renderer converts where it draws.
     mtd const convertToRgb(target: *Image)
+        where ends target
     {
         Swag.assert(.isValidLayout(), "YUV planar view has an invalid layout")
         if target.width != .width or target.height != .height or target.pixelFormat != .RGB8
@@ -139,6 +140,7 @@ impl YuvPlanarView
     // Converts the picture into `target`, with its opacity. The target is created or reused as straight
     // RGBA8 for a picture that has one, and as RGB8 for an opaque picture.
     mtd const convertToImage(target: *Image)
+        where ends target
     {
         let alpha = .alpha
         if not alpha

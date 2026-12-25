@@ -65,8 +65,12 @@ The base is, in this order:
 
 1. The file of `--base`, or of the `SWC_BASE` environment variable.
 2. The release that `tools/compiler/swc-base.json` pins, with the SHA-256 of its compilers. The archive is downloaded once,
-   and only `swc` is kept. When the file has a `step`, the release first builds the sources of that commit, once, and the
-   result is the base. `swc published` removes it.
+   and only `swc` is kept. When the file has a `step`, the release first builds the sources of that commit, and the result
+   is the base. With a list of commits, each result builds the next one. `swc published` removes them.
+
+A commit goes at the end of `step` only when the compiler, or a module that it needs, starts to use syntax that the last
+step cannot read. It is a commit of `master` that reads this syntax and does not use it yet. The compiler of each step stays
+in `tools/compiler/swc/.output`, so that only the first build pays for it.
 
 Each release has its own version, such as `0.1.1200`, which `#swcversion`, `#swcrevision` and `#swcbuildnum` give to a
 program. An ordinary build or commit keeps the number.
@@ -216,6 +220,21 @@ replacing a native archive used by a workspace executable.
 Run `python tools/compiler/test-native-link.py` to verify C calls, C++ static
 initialization and destruction, and C++ exception handling through the integrated linker. Run
 the tool from an x64 Visual Studio developer prompt on Windows so it can compile the test archive.
+
+## Clauses of the public functions
+
+A strict source believes the clauses of what it calls, in a module that is not strict too. `clauses` finds the public
+functions whose body ends, keeps or shows something that their signature does not say, when another module can reach it:
+
+```sh
+python3 tools/tool.py clauses
+python3 tools/tool.py clauses core
+```
+
+Without a name it takes the modules listed at the top of `tools/clauses.py`, whose clauses are complete. It runs
+`swc sema --check-clauses` for Linux and for Windows. The findings that stay are in `tools/clauses.txt`, each one with its
+reason; a line that no finding needs any more is an error too. A generic function is checked for the types that its module
+uses it with.
 
 ## Isolated Linux test campaigns
 

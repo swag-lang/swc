@@ -923,6 +923,8 @@ impl Writer
     // Initializes this writer as an empty container for `containerKind`.
     mtd initialize(containerKind: Guid128, limits: WriteLimits = {})
         where ends .chunks
+        where ends .chunkIndices
+        where ends .header
     {
         Swag.assert(not containerKind.isNull())
         .header = {}
@@ -1115,6 +1117,7 @@ impl Writer
     // completes; a changed source fails the save and leaves the destination untouched.
     mtd addChunkFromFile(fileName: string, options: ChunkOptions)->Guid128 fail
         where ends .chunks
+        where ends .chunkIndices
     {
         if options.flags.has(.Mutable)
         {
@@ -1172,6 +1175,7 @@ impl Writer
     // including an unknown codec identifier, is preserved.
     mtd addStoredChunk(source: [..] const u8, info: *const ChunkInfo) fail
         where ends .chunks
+        where ends .chunkIndices
     {
         if info.id.isNull()
         {
@@ -1207,6 +1211,7 @@ impl Writer
     // verified while copying, and all chunk metadata including an unknown codec is preserved.
     mtd addStoredChunkFrom(reader: *Reader, id: Guid128) fail
         where ends .chunks
+        where ends .chunkIndices
     {
         let info = try .openSource(reader, id)
         try .checkStoredSize(info)
@@ -1248,6 +1253,7 @@ impl Writer
     // verifies the patched bytes against the new checksum before publishing the container.
     mtd addPatchedChunkFrom(reader: *Reader, id: Guid128, offset: u64, replacement: [..] const u8) fail
         where ends .chunks
+        where ends .chunkIndices
     {
         let info = try .openSource(reader, id)
         if not info.codecId.isNull() or info.decodedSize != info.storedSize
@@ -1321,6 +1327,7 @@ impl Writer
     //
     // Fails if the container identity is null or its generation is zero.
     mtd saveAtomic(fileName: string) fail
+        where ends .header.chunks
     {
         if .header.containerId.isNull() or not .header.generation
         {
@@ -1587,6 +1594,9 @@ impl Reader
     //
     // A failed initialization leaves the previous file and metadata available.
     mtd initialize(fileName: string, limits: ReadLimits = {}) fail
+        where ends .chunkIndices
+        where ends .header
+        where ends .stream
     {
         var stream = try File.openRead(fileName)
 
@@ -1674,6 +1684,7 @@ impl Reader
 
     // Closes the underlying file while keeping the decoded header available.
     mtd close()
+        where ends .stream
     {
         .stream.close()
     }
@@ -1910,6 +1921,9 @@ impl Writer
     // Copies decoded metadata for a read/edit/write operation. The writer emits an SCC v2 header.
     // Payload chunks must still be supplied with addStoredChunk or addChunk.
     mtd copyHeaderFrom(reader: *const Reader)
+        where ends .chunkIndices
+        where ends .chunks
+        where ends .header
     {
         .header = reader.header
         .chunks.clear()

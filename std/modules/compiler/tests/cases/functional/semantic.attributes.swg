@@ -273,10 +273,19 @@
         """struct A { #[Swag.Owns] x: s32 }
            struct B { #[Swag.Owns] y: maybe *s32 }
            struct C { #[Swag.Owns] z: maybe *s32 }
-           impl C { mtd opDrop() {} }"""
+           impl C { mtd opDrop() {} }
+           struct List { block: maybe [*] *s32 }
+           struct D { #[Swag.Owns] w: List }
+           impl D { mtd opDrop() {} }
+           struct E { #[Swag.Owns] v: [4] *s32 }
+           impl E { mtd opDrop() {} }
+           struct Bytes { block: maybe [*] u8 }
+           struct F { #[Swag.Owns] u: Bytes }
+           impl F { mtd opDrop() {} }"""
     let expected =
-        """1:25 sema_err_owns_needs_pointer: 'Swag.Owns' needs a pointer field, but 'x' has type 's32'; [help] remove the attribute: a value field already lives and dies with its struct
-           2:25 sema_err_owns_needs_drop: 'Swag.Owns' on 'y' needs an 'opDrop' in 'B' to release what the field owns; [help] declare 'opDrop' and release the pointee there, or remove the attribute"""
+        """1:25 sema_err_owns_needs_pointer: 'Swag.Owns' needs a pointer, or a list of pointers, but 'x' has type 's32'; [help] remove the attribute: a value field already lives and dies with its struct
+           2:25 sema_err_owns_needs_drop: 'Swag.Owns' on 'y' needs an 'opDrop' in 'B' to release what the field owns; [help] declare 'opDrop' and release the pointee there, or remove the attribute
+           11:25 sema_err_owns_needs_pointer: 'Swag.Owns' needs a pointer, or a list of pointers, but 'u' has type 'Bytes'; [help] remove the attribute: a value field already lives and dies with its struct"""
     expectMessages(source, expected)
 }
 

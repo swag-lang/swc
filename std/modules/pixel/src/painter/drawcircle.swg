@@ -9,6 +9,8 @@ impl Painter
     // Angles run clockwise from the top of the circle, and `endAngle` must be greater than
     // `startAngle`. The center and radius are snapped to the pixel grid.
     mtd drawArc(centerX, centerY: f32, radius: f32, startAngle, endAngle: Math.Angle, color: Color, penSize: f32 = 1)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if radius == 0 or .isInvisible(color)
         {
@@ -28,6 +30,8 @@ impl Painter
     }
 
     mtd drawArc(centerX, centerY: f32, radius: f32, startAngle, endAngle: Math.Angle, pen: Pen)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if radius == 0 or .isInvisible(pen.brush)
         {
@@ -46,6 +50,8 @@ impl Painter
 
     // Strokes the outline of a circle.
     mtd drawCircle(centerX, centerY: f32, radius: f32, color: Color, penSize: f32 = 1)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if radius == 0 or .isInvisible(color)
         {
@@ -57,6 +63,8 @@ impl Painter
     }
 
     mtd drawCircle(centerX, centerY: f32, radius: f32, pen: Pen)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         .drawEllipse(centerX, centerY, radius, radius, pen)
     }
@@ -66,6 +74,8 @@ impl Painter
     // The center is snapped to whole pixels and the radius to half pixels.
     mtd fillCircle(centerX, centerY: f32, radius: f32, brush: Brush)
         where ends .sharedLinePath
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if radius == 0 or .isInvisible(brush)
         {
@@ -78,6 +88,8 @@ impl Painter
 
     mtd fillCircle(centerX, centerY: f32, radius: f32, color: Color)
         where ends .sharedLinePath
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if radius == 0 or .isInvisible(color)
         {
@@ -91,6 +103,8 @@ impl Painter
     //
     // With [[Pixel.BorderPos.Inside]], the stroke stays inside the radii.
     mtd drawEllipse(centerX, centerY: f32, radiusX, radiusY: f32, color: Color, penSize: f32 = 1)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if radiusX == 0 or radiusY == 0 or .isInvisible(color) or penSize == 0
         {
@@ -102,6 +116,8 @@ impl Painter
     }
 
     mtd drawEllipse(centerX, centerY: f32, radiusX, radiusY: f32, pen: Pen)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if radiusX == 0 or radiusY == 0 or .isInvisible(pen.brush)
         {
@@ -126,11 +142,15 @@ impl Painter
     }
 
     mtd drawEllipse(rect: Math.Rectangle, color: Color, penSize: f32 = 1)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         .drawEllipse(rect.horzCenter(), rect.vertCenter(), rect.width * 0.5, rect.height * 0.5, color, penSize)
     }
 
     mtd drawEllipse(rect: Math.Rectangle, pen: Pen)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         .drawEllipse(rect.horzCenter(), rect.vertCenter(), rect.width * 0.5, rect.height * 0.5, pen)
     }
@@ -141,6 +161,8 @@ impl Painter
     // [[Pixel.Painter.drawEllipse]] strokes with the same center and radii.
     mtd fillEllipse(centerX, centerY: f32, radiusX, radiusY: f32, brush: Brush)
         where ends .sharedLinePath
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if radiusX == 0 or radiusY == 0 or .isInvisible(brush)
         {
@@ -153,6 +175,8 @@ impl Painter
 
     mtd fillEllipse(centerX, centerY: f32, radiusX, radiusY: f32, color: Color)
         where ends .sharedLinePath
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if radiusX == 0 or radiusY == 0 or .isInvisible(color)
         {
@@ -164,12 +188,16 @@ impl Painter
 
     mtd fillEllipse(rect: Math.Rectangle, brush: Brush)
         where ends .sharedLinePath
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         .fillEllipse(rect.horzCenter(), rect.vertCenter(), rect.width * 0.5, rect.height * 0.5, brush)
     }
 
     mtd fillEllipse(rect: Math.Rectangle, color: Color)
         where ends .sharedLinePath
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         .fillEllipse(rect.horzCenter(), rect.vertCenter(), rect.width * 0.5, rect.height * 0.5, color)
     }

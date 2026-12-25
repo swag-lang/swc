@@ -8,6 +8,10 @@ using Core
 // still be the same ones everywhere: the first file that has one owns it, and the others reach it through a slot, which
 // their start fills. The variables of a library belong to it. The program comes before its libraries, then each library
 // before those that need it, so the program owns the state of the runtime and pays nothing to reach it.
+//
+// A module that several files hold starts and ends once too. A mark that they share, as they do a variable, tells whether
+// it started. The libraries start before the modules of the program, so the first of them that has the module starts it.
+// The file that owns the mark ends it: it ends after all the others.
 struct ProgramLinks
 {
     libraries: [..] const string = []          // Libraries of other programs that this one starts, each one after those it needs
@@ -30,6 +34,14 @@ private struct LinkedSlot
     offset: u64     // What to add to the address of the variable
 }
 
+// Holds the mark of a module that other programs can hold too.
+private struct ModuleMark
+{
+    module: u32     // Its index
+    place:  u64     // Where the mark of this program is
+    claim:  u64     // In a library, where it keeps whether it starts the module
+}
+
 private struct ProgramLinker
 {
     program:   *LoweredProgram
@@ -37,7 +49,9 @@ private struct ProgramLinker
     variables: Array!{LinkedVariable}     // In the order of their places
     known:     HashTable!{u64, u64}       // Slot of each variable that another program owns, by the place of the variable
     slots:     Array!{LinkedSlot}
-    copies:    Array!{u32}     // Relocations that stay the address of the copy here
+    copies:    Array!{u32}            // Relocations that stay the address of the copy here
+    marks:     Array!{ModuleMark}     // One for each module that starts or ends here, unless only this program can hold it
+    claim:     u32 = NoValue          // In a library, function that sets the marks
 }
 
 // Makes a program share its variables with its libraries, or a library with the programs that use it.
@@ -46,9 +60,11 @@ private struct ProgramLinker
 func linkProgram(program: *LoweredProgram, links: ProgramLinks, runtime: *NativeRuntime, exports: *Array!{NativeExport}, names: *Array!{String})
 {
     var linker = ProgramLinker{program: program, links: links, variables: program.variables}
+    linker.addMarks()
     linker.variables.sort(func(a, b) => a.offset <=> b.offset)
     let functions = ref program.module.functions
     linker.keepOwnEnds()
+    linker.guardModules()
     for i in functions.count
     {
         linker.redirect(ref functions[i])
@@ -72,7 +88,7 @@ func linkProgram(program: *LoweredProgram, links: ProgramLinks, runtime: *Native
         names.add(String.join(links.name, suffix))
     }
 
-    exports.add(NativeExport{addStart(program, table, finder), names[0].toString()})
+    exports.add(NativeExport{addStart(program, table, finder, linker.claim), names[0].toString()})
     exports.add(NativeExport{addStop(program), names[1].toString()})
 }
 
@@ -108,6 +124,117 @@ private impl ProgramLinker
     mtd const isForeign(module: u32)->bool
     {
         return .links.own != NoValue ? module != .links.own : Slice.findLinear(.links.modules, module) != Swag.U64.Max
+    }
+
+    // Gives a mark to each module that starts or ends here and that another program can hold.
+    mtd addMarks()
+    {
+        let program = .program
+        for ref entry in program.entries where entry.module < program.moduleKeys.count
+        {
+            let key = program.moduleKeys[entry.module]
+            if key == 0 or
+               Slice.findLinear(.links.modules, entry.module) != Swag.U64.Max or
+               .markOf(entry.module) != null
+            {
+                continue
+            }
+
+            let place = addVariable(ref program.module, 8, 8)
+            .marks.add({entry.module, place, 0})
+            .variables.add(LinkedVariable{key, place, 8, entry.module})
+        }
+    }
+
+    mtd const markOf(module: u32)->maybe *const ModuleMark
+    {
+        for ref mark in .marks where mark.module == module
+        {
+            return mark
+        }
+
+        return null
+    }
+
+    // Makes the code that starts or ends such a module depend on its mark.
+    //
+    // A program owns the marks of its modules, and starts those that no library started. A library starts those that
+    // [[claimModules]] gives it, and ends those whose mark it owns.
+    mtd guardModules()
+    {
+        let program   = .program
+        let isLibrary = .links.own != NoValue
+        if isLibrary
+        {
+            .claimModules()
+        }
+
+        for ref entry in program.entries where entry.kind == .Need or entry.kind == .Init or entry.kind == .Drop
+        {
+            let mark = .markOf(entry.module)
+            if mark == null or entry.kind == .Drop and (not isLibrary or .isEnd(entry.function))
+            {
+                continue
+            }
+
+            var guarded: IrFunction
+            guarded.name = "guardModule"
+            let first = guarded.addBlock()
+            guarded.beginBlock(first)
+            let isMet = entry.kind == .Drop ? .isOwned(ref guarded, mark) : isLibrary ? readData(ref guarded, .I8, mark.claim) : isNotSet(ref guarded, mark)
+            let work  = guarded.addBlock()
+            let next  = guarded.addBlock()
+            guarded.emit(first, IrInst{op: .Branch, type: .I8, dst: isMet, a: work, b: next, position: NoValue})
+            guarded.beginBlock(work)
+            addCall(ref guarded, work, .Call, entry.function, [])
+            guarded.emit(work, IrInst{op: .Jump, type: .Void, dst: NoValue, a: next, b: NoValue, position: NoValue})
+            guarded.beginBlock(next)
+            endFunction(ref guarded, next)
+            entry.function = cast(u32, program.module.functions.count)
+            program.module.functions.add(#move guarded)
+        }
+    }
+
+    // Adds the function that sets every mark at once, before any module starts, and keeps which ones were not set: a
+    // module can start in several times.
+    mtd claimModules()
+    {
+        let module = ref .program.module
+        var claim: IrFunction
+        claim.name = "claimModules"
+        claim.beginBlock(claim.addBlock())
+        for ref mark in .marks
+        {
+            mark.claim = addVariable(module, 1, 1)
+            writeData(ref claim, .I8, mark.claim, isNotSet(ref claim, mark))
+            writeData(ref claim, .I64, mark.place, addNumber(ref claim, 1))
+        }
+
+        endFunction(ref claim, 0)
+        .claim = cast(u32, module.functions.count)
+        module.functions.add(#move claim)
+    }
+
+    // Returns whether a function ends the variables of a module: it looks at the owner of each one.
+    mtd const isEnd(function: u32)->bool
+    {
+        for ref end in .program.ends where end.function == function
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Adds the test of a mark that no program before this one has.
+    mtd isOwned(function: *IrFunction, mark: *const ModuleMark)->IrValue
+    {
+        let own   = .addressOfCopy(function, 0, mark.place)
+        let place = function.addValue(.I64)
+        let isMet = function.addValue(.I8)
+        function.emit(0, IrInst{op: .GlobalAddress, type: .I64, dst: place, a: NoValue, b: NoValue, position: NoValue, imm: mark.place})
+        function.emit(0, IrInst{op: .Eq, type: .I64, dst: isMet, a: place, b: own, position: NoValue})
+        return isMet
     }
 
     // Returns the place of the slot that holds the address of a variable, which starts with that of the copy here.
@@ -389,7 +516,7 @@ private impl ProgramLinker
 }
 
 // Adds the function that a program calls to start this library, before the `#init` of the library.
-private func addStart(program: *LoweredProgram, table: u64, finder: u32)->u32
+private func addStart(program: *LoweredProgram, table: u64, finder, claim: u32)->u32
 {
     var function: IrFunction
     function.name = "startLibrary"
@@ -400,6 +527,7 @@ private func addStart(program: *LoweredProgram, table: u64, finder: u32)->u32
     let own = function.addValue(.I64)
     function.emit(block, IrInst{op: .GlobalAddress, type: .I64, dst: own, a: NoValue, b: NoValue, position: NoValue, imm: table})
     addCall(ref function, block, .Call, finder, [own, chain])
+    addCall(ref function, block, .Call, claim, [])
     for kind in [EntryKind.Need, .Run, .Init]
     {
         for entry in program.entries where entry.kind == kind
@@ -428,6 +556,41 @@ private func addStop(program: *LoweredProgram)->u32
     endFunction(ref function, block)
     program.module.functions.add(#move function)
     return cast(u32, program.module.functions.count - 1)
+}
+
+// Adds the test of a mark that no program set yet, in the first block.
+private func isNotSet(function: *IrFunction, mark: *const ModuleMark)->IrValue
+{
+    let state = readData(function, .I64, mark.place)
+    let zero  = addNumber(function, 0)
+    let isMet = function.addValue(.I8)
+    function.emit(0, IrInst{op: .Eq, type: .I64, dst: isMet, a: state, b: zero, position: NoValue})
+    return isMet
+}
+
+// Reads a value of the data, in the first block.
+private func readData(function: *IrFunction, type: IrType, place: u64)->IrValue
+{
+    let address = function.addValue(.I64)
+    let result  = function.addValue(type)
+    function.emit(0, IrInst{op: .GlobalAddress, type: .I64, dst: address, a: NoValue, b: NoValue, position: NoValue, imm: place})
+    function.emit(0, IrInst{op: .Load, type: type, dst: result, a: address, b: NoValue, position: NoValue})
+    return result
+}
+
+// Writes a value in the data, in the first block.
+private func writeData(function: *IrFunction, type: IrType, place: u64, value: IrValue)
+{
+    let address = function.addValue(.I64)
+    function.emit(0, IrInst{op: .GlobalAddress, type: .I64, dst: address, a: NoValue, b: NoValue, position: NoValue, imm: place})
+    function.emit(0, IrInst{op: .Store, type: type, dst: NoValue, a: address, b: value, position: NoValue})
+}
+
+private func addNumber(function: *IrFunction, value: u64)->IrValue
+{
+    let result = function.addValue(.I64)
+    function.emit(0, IrInst{op: .Const, type: .I64, dst: result, a: NoValue, b: NoValue, position: NoValue, imm: value})
+    return result
 }
 
 private func addCall(function: *IrFunction, block: u32, op: IrOp, callee: u32, arguments: [..] const IrValue)

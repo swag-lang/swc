@@ -151,7 +151,8 @@ modifier requires explicit case coverage without a 'default' arm.
 | 'View()' | State that a field refers to something that the struct does not own |
 | 'Up()' | State that a 'maybe *T' field refers to the owner of the object |
 | 'GuardedBy(lock: string)' | Name the lock that a field or a global is used with |
-| 'Level(name: string)' | Name the level of a lock, a field or a global |
+| 'BoundTo(executor: string)' | Name the executor that alone uses a field or a global |
+| 'Level(name: string)' | Name the level of a lock, of an executor, or of a channel on what holds one of its ends |
 | 'LevelOrder(names: string...)' | Order the levels of the module, the lowest one first |
 
 'Swag.ExportWhat' currently provides '.Methods' and '.NoZero' flags, plus
@@ -221,6 +222,7 @@ struct AttrCounterWidget
 | 'Warning(what: string, level: WarningLevel)' | Disable, restore, or promote named warnings |
 | 'Trusted(reason: string)' | Say why a function or a block is right, where the compiler cannot know it |
 | 'StrictSafety()' | Ask for the strict safety rules in a file |
+| 'NeverLocks()' | Give 'never locks' to each function of a file that says nothing about locks |
 | 'BorrowSummary(returns, stores = 0, into = 0, frees = 0, reallocates = 0, returnsPayload = 0, ..., returnsFields = "", freesFields = "", resetsFields = "", writesFields = "", writesFieldsComplete = false)' | Describe pointer escape, payload borrowing, and invalidation behavior |
 
 'View', 'Up' and 'Trusted' prepare the strict safety rules, and 'swc audit' counts them. In a file with
@@ -229,7 +231,13 @@ lock is only taken under one of a lower 'Level', and the clauses 'holds', 'locks
 'never locks' are right. A lock is taken by 'Swag.scopedLock', and by hand only under 'Trusted'.
 It also checks the tasks: what a task can write is for it alone until its 'join', a turn of
 'parallel for' writes the element of its own index, and a global that changes is atomic, 'tls', or
-guarded by a lock.
+guarded by a lock. What 'BoundTo' names is only used by the work submitted to this executor, and by the
+functions 'where on' it, and none of these waits for its own executor. What a lock guards is not written from a value that an earlier scope of this lock
+showed, unless the code says 'Swag.stale(value)', nor an atomic from its own 'load'.
+
+'NeverLocks' is for a file whose functions take no lock, or few of them: it writes the clause 'never locks' for
+each function that has neither 'locks', 'waits' nor 'never waits'. The clause is checked as if the function had it,
+so a function that takes a lock says so.
 
 'SafetyWhat' is shared by runtime safety and static sanity, although not every
 flag has meaningful behavior in both systems. See the dedicated safety and

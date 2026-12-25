@@ -135,8 +135,8 @@ internal impl Image
 
         registerEncoder!{RegistryEncoder}()
         registerDecoder!{RegistryDecoder}()
-        let encoderStorage = customEncoders.buffer
-        let decoderStorage = customDecoders.buffer
+        let encoderEntry = customEncoders.at(0)
+        let decoderEntry = customDecoders.at(0)
         registryEncoderDrops, registryDecoderDrops = 0
 
         if decoding
@@ -171,9 +171,10 @@ internal impl Image
             Swag.require(registryEncoderDrops == 1)
         }
 
-        Swag.require(customEncoders.buffer != encoderStorage)
-        Swag.require(customDecoders.buffer != decoderStorage)
-        Swag.require(customEncoders.count == 33 and customDecoders.count == 33)
+        // What a reader has stays in its place while the registry grows.
+        Swag.require(customEncoders.at(0) == encoderEntry and encoderEntry.type == #typeof(RegistryEncoder))
+        Swag.require(customDecoders.at(0) == decoderEntry and decoderEntry.type == #typeof(RegistryDecoder))
+        Swag.require(customEncoders.count() == 33 and customDecoders.count() == 33)
     }
 }
 
@@ -216,3 +217,38 @@ internal impl Image
     Swag.require(not aliases.matches("scan.tif;"))
     Swag.require(not aliases.matches("scan"))
 }
+
+// Threads can register decoders while others decode and list the formats.
+#test
+{
+    let before = Image.decodableFormats().count
+    let encoded = expect Image.create(1, 1, .RGBA8).encode("image.png")
+    let text    = encoded.toString()
+    let bytes: [..] const u8 = text
+    var isWrong: AtomicFlag
+    parallel for |bytes, ref isWrong| index in 64_u64
+    {
+        if index % 4 == 0
+        {
+            registerPaddingCodecs!{47}()
+        }
+
+        let known = Image.canLoad("image.registrypadding") or index % 4 != 0
+        let image = catch Image.decode("image.png", bytes) orelse {}
+        if not known or image.width != 1 or Image.decodableFormats().count < BuiltinCount
+        {
+            isWrong.raise()
+        }
+    }
+
+    Swag.require(not isWrong.isRaised() and Image.decodableFormats().count >= before)
+    var count: u64
+    for format in Image.decodableFormats() where format.matches("image.registrypadding")
+    {
+        count += 1
+    }
+
+    Swag.require(count == 48)
+}
+
+private const BuiltinCount = 40_u64

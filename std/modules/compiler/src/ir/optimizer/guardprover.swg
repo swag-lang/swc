@@ -97,8 +97,9 @@ private struct Fact
 // Holds a value that a test tells to have lost a part of its number.
 private struct Result
 {
-    name:     u32 = NoValue
+    name:     u32     = NoValue
     isSigned: bool
+    positive: [2] u32 = [NoValue, NoValue]     // Factors of the product that the test takes for numbers that are not negative
 }
 
 // Holds the result of `rangeOf` for the same arguments.
@@ -235,6 +236,13 @@ impl GuardProver
 
     // Reads `function` for [[Compiler.GuardProver.passesInLoop]].
     mtd start(function: *IrFunction, graph: *FlowGraph)
+        where .definitions keeps graph
+        where .function keeps function
+        where .graph keeps graph
+        where ends .code
+        where ends .derived
+        where ends .facts
+        where ends .names
     {
         .function    = function
         .graph       = graph
@@ -245,6 +253,7 @@ impl GuardProver
 
     // Returns whether the test that ends `block` always passes in `loop`, once `needs`, which it adds to, holds before it.
     mtd passesInLoop(function: *IrFunction, block, loop: u32)->bool
+        where ends .needs
     {
         const MaxLoopSteps = 2 * MaxSteps
         let first = .needs.count
@@ -679,6 +688,14 @@ private impl GuardProver
             return zero.isKnown and zero.bits == 0 ? Result{.resultOf(def.a), true} : Result{}
 
         case .Ne:
+            let product = .productTestedBy(def)
+            if product.name != NoValue and
+               product.positive[0] == NoValue and
+               product.positive[1] == NoValue
+            {
+                return product
+            }
+
             for i in 2_u32
             {
                 let wide   = i == 0 ? left : right
@@ -695,6 +712,160 @@ private impl GuardProver
         default:
             return {}
         }
+    }
+
+    // Returns the product of 64 bits whose high half `def` compares with what it is when nothing is lost.
+    //
+    // This is zero for unsigned numbers. For signed ones, it is the sign of the low half, and `b` is taken from the high half when
+    // `a` is negative, then `a` when `b` is.
+    mtd productTestedBy(def: *const IrInst)->Result
+    {
+        let zero = .constantOf(def.b)
+        if zero.isKnown and zero.bits == 0
+        {
+            return Result{.lowOf(def.a), false}
+        }
+
+        for i in 2_u32
+        {
+            let sign = .definitionOf(i == 0 ? def.b : def.a)
+            if not sign or sign.op != .ShrS or sign.type != .I64 or .constantOf(sign.b).bits != 63
+            {
+                continue
+            }
+
+            // What is taken away is above the high half.
+            let whole = i == 0 ? def.a : def.b
+            var top   = whole
+            for 2
+            {
+                let step = .definitionOf(top)
+                if not step or step.op != .Sub
+                {
+                    break
+                }
+
+                top = step.a
+            }
+
+            let high = .definitionOf(top)
+            let low  = .definitionOf(sign.a)
+            if not high or high.op != .MulHigh or not low or not .isLowHalf(low, high)
+            {
+                continue
+            }
+
+            // It is gone when the optimizer knows the sign of a factor.
+            let factors: [2] u32  = [high.a, high.b]
+            var left:    [2] bool = [not .isKnownPositive(high.a), not .isKnownPositive(high.b)]
+            var name = whole
+            while true
+            {
+                let step = .definitionOf(name)
+                if not step or step.op != .Sub
+                {
+                    break
+                }
+
+                var isFound = false
+                for side in 2_u32 where left[side] and not isFound
+                {
+                    if .isTakenWhen(step.b, factors[side], factors[1 - side])
+                    {
+                        left[side] = false
+                        isFound    = true
+                    }
+                }
+
+                if not isFound
+                {
+                    return {}
+                }
+
+                name = step.a
+            }
+
+            return Result{sign.a, true, [left[0] ? high.a : NoValue, left[1] ? high.b : NoValue]}
+        }
+
+        return {}
+    }
+
+    // Tells whether `low` is the other half of the product, which is a shift when a factor is a power of two.
+    mtd isLowHalf(low, high: *const IrInst)->bool
+    {
+        if low.op == .Mul
+        {
+            return isPair(low, high.a, high.b)
+        }
+
+        let count = .constantOf(low.b)
+        if low.op != .Shl or not count.isKnown or count.bits >= 63
+        {
+            return false
+        }
+
+        let isFirst = low.a == high.a
+        let factor  = .constantOf(isFirst ? high.b : high.a)
+        return (isFirst or low.a == high.b) and
+               factor.isKnown and
+               factor.bits == 1_u64 << cast(u32, count.bits)
+    }
+
+    mtd isKnownPositive(name: u32)->bool
+    {
+        let bits = .constantOf(name)
+        return bits.isKnown and signedOf(bits.bits, .I64) >= 0
+    }
+
+    // Tells whether a name is `other` when `number` is negative, and zero when it is not.
+    mtd isTakenWhen(name, number, other: u32)->bool
+    {
+        let bits = .constantOf(number)
+        if bits.isKnown and signedOf(bits.bits, .I64) < 0 and name == other
+        {
+            return true
+        }
+
+        let both = .definitionOf(name)
+        if not both or both.op != .And or both.a != other and both.b != other
+        {
+            return false
+        }
+
+        let sign = .definitionOf(both.a == other ? both.b : both.a)
+        return sign != null and
+               sign.op == .ShrS and
+               sign.a == number and
+               .constantOf(sign.b).isKnown and
+               .constantOf(sign.b).bits == 63
+    }
+
+    // Returns the low half of the product whose high half is `name`, which comes just after it, or [[Compiler.NoValue]].
+    mtd lowOf(name: u32)->u32
+    {
+        const MaxDistance = 4_u32
+        let high = .definitionOf(name)
+        if not high or high.op != .MulHigh
+        {
+            return NoValue
+        }
+
+        for i in 1 until MaxDistance
+        {
+            let next = ref .code[.names[name].at + i]
+            if traitsOf(next.op) & .Ends
+            {
+                break
+            }
+
+            if next.op == .Mul and next.type == .I64 and isPair(next, high.a, high.b)
+            {
+                return next.dst
+            }
+        }
+
+        return NoValue
     }
 
     // Tells whether adding a name takes a number away, which is how a constant whose highest bit is set is read.
@@ -745,19 +916,41 @@ private impl GuardProver
     mtd addShifted(name: u32, relation: Relation, limit: Folded, block, from: u32)
     {
         let def = .definitionOf(name)
-        if not limit.isKnown or not def or def.op != .Add or relation != .BelowU and relation != .AtMostU
+        if not limit.isKnown or not def or def.op != .Add
         {
             return
         }
 
         let added = .constantOf(def.b)
-        let most  = relation == .AtMostU ? limit.bits : limit.bits - #wrap 1
-        if not added.isKnown or limit.bits == 0
+        let mask  = maskOf(def.type)
+        if not added.isKnown
         {
             return
         }
 
-        let first = (0 - #wrap added.bits) & maskOf(def.type)
+        // The sum is between `least` and `least + most`.
+        var least, most: u64
+        switch relation
+        {
+        case .AtMostU:
+            most = limit.bits
+
+        case .BelowU where limit.bits != 0:
+            most = limit.bits - 1
+
+        case .AtLeastU:
+            least = limit.bits
+            most  = mask - least
+
+        case .AboveU where limit.bits != mask:
+            least = limit.bits + 1
+            most  = mask - least
+
+        default:
+            return
+        }
+
+        let first = (least - #wrap added.bits) & mask
         if first <= maskOf(def.type) - most
         {
             .addFact(def.a, .AtLeastU, NoValue, first, block, from)
@@ -959,6 +1152,17 @@ private impl GuardProver
         if .undoes(def.a, def.b, moment) or .undoes(def.b, def.a, moment)
         {
             return true
+        }
+
+        let product = .productTestedBy(def)
+        if product.name != NoValue
+        {
+            for name in product.positive where name != NoValue and not .isPositive(name, moment, MaxDepth)
+            {
+                return false
+            }
+
+            return .isExact(product.name, product.isSigned, moment, MaxDepth)
         }
 
         return .isBelow(def.a, def.b, false, 0, moment) and .isBelow(def.b, def.a, false, 0, moment)
@@ -1748,6 +1952,21 @@ private impl GuardProver
             return .fitsSum(def, true, isSigned, moment) or
                    not isSigned and
                    .proveFrom(Question{def.b, def.a, false, false, false, {}}, moment)
+
+        case .Shl:
+            let count = .constantOf(def.b)
+            let mask  = maskOf(def.type) >> (isSigned ? 1 : 0)
+            if not count.isKnown or
+               count.bits == 0 or
+               count.bits >= 63 or
+               mask >> cast(u32, count.bits) == 0
+            {
+                return false
+            }
+
+            let end = cast(s64, mask >> cast(u32, count.bits))
+            return .prove(Question{def.a, NoValue, isSigned, false, false, Wide.of(end)}, moment, depth) and
+                   (not isSigned or .prove(Question{def.a, NoValue, true, false, true, Wide.of(-end - 1)}, moment, depth))
 
         case .Mul:
             let limits = .rangeOfProduct(def, isSigned, moment, MaxRange)

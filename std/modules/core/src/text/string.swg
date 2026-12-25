@@ -94,6 +94,7 @@ impl String
     // A null `value` empties the string.
     #[Implicit]
     mtd opSet(value: maybe string)
+        where ends .buffer
     {
         if value.buffer == null
         {
@@ -194,6 +195,7 @@ impl String
 
     mtd opAssign!{op: Swag.Operator}(value: [..] const u8)
         where op == .AddAssign
+        where ends .buffer
     {
         for v in value
         {
@@ -209,12 +211,14 @@ impl String
 
     mtd opAssign!{op: Swag.Operator}(value: rune)
         where op == .AddAssign
+        where ends .buffer
     {
         .append(value)
     }
 
     mtd opAssign!{op: Swag.Operator}(value: u8)
         where op == .AddAssign
+        where ends .buffer
     {
         .append(value)
     }
@@ -230,6 +234,7 @@ impl String
 
     // Gives a copied string storage of its own.
     mtd opPostCopy()
+        where ends .buffer
     {
         if not .buffer
         {
@@ -252,6 +257,7 @@ impl String
 
     // Releases the allocated storage, if any.
     mtd opDrop()
+        where never writes
     {
         if not .buffer
         {
@@ -377,6 +383,7 @@ impl String
 
     // Replaces every occurrence of the rune `what` with `by`.
     mtd replace(what: rune, by: string)
+        where ends .buffer
     {
         // A rune UTF-8 cannot encode never occurs, and would be encoded as the replacement character.
         if not Utf8.isValidRune(what)
@@ -393,6 +400,7 @@ impl String
     //
     // An empty `what` changes nothing, and a null `by` removes each occurrence.
     mtd replace(what: string, by: maybe string, comparisonType = Utf8.ComparisonType.Latin1)
+        where ends .buffer
     {
         let whatLength = what.count
         if not whatLength or (comparisonType != .UnicodeNoCase and whatLength > .length)
@@ -522,6 +530,7 @@ impl String
 
     // Inserts the byte `value` at `byteIndex`, which may be the length to append it.
     mtd insert(byteIndex: u64, value: u8)
+        where ends .buffer
     {
         if byteIndex == .length
         {
@@ -542,6 +551,7 @@ impl String
     //
     // `value` may view this string's own storage.
     mtd insert(byteIndex: u64, value: string)
+        where ends .buffer
     {
         if byteIndex == .length
         {
@@ -571,6 +581,7 @@ impl String
 
     // Appends `format` formatted with `values`, following the rules of [[Core.Format.toString]].
     mtd appendFormat(format: string, values: ...)
+        where ends .buffer
     {
         .append(Format.toString(format, values))
     }
@@ -578,6 +589,7 @@ impl String
     // Appends the byte `value`.
     #[Inline]
     mtd append(value: u8)
+        where ends .buffer
     {
         .grow(.length + 2)
 
@@ -589,6 +601,7 @@ impl String
 
     // Appends the UTF-8 encoding of `value`, which must be a valid rune.
     mtd append(value: rune)
+        where ends .buffer
     {
         Swag.assert(Utf8.isValidRune(value), "invalid rune")
         var encoded: [4] u8
@@ -606,6 +619,7 @@ impl String
 
     // Appends `value`, which may view this string's own storage.
     mtd append(value: maybe string)
+        where ends .buffer
     {
         let concatLength = value.count
         if concatLength == 0
@@ -662,6 +676,7 @@ impl String
     // Ensures room for `wantedCapacity` bytes, at least doubling the capacity when it grows.
     #[Inline]
     mtd grow(wantedCapacity: u64)
+        where ends .buffer
     {
         if wantedCapacity <= .capacity
         {
@@ -675,6 +690,7 @@ impl String
     //
     // A capacity up to [[Core.StringSmallSize]] uses the inline storage and releases any allocation.
     mtd reserve(newCapacity: u64)
+        where ends .buffer
     {
         // Capacity includes the trailing zero byte.
         .length = Math.min(.length, newCapacity ? newCapacity - 1 : 0)
@@ -819,6 +835,7 @@ impl String
     //
     // `.Latin1` keeps the byte count; `.Unicode` re-encodes the whole text.
     mtd makeUpper(set = CharacterSet.Latin1)
+        where ends .buffer
     {
         switch set
         {
@@ -836,6 +853,7 @@ impl String
     //
     // `.Latin1` keeps the byte count; `.Unicode` re-encodes the whole text.
     mtd makeLower(set = CharacterSet.Latin1)
+        where ends .buffer
     {
         switch set
         {

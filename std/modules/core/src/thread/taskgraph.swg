@@ -45,6 +45,7 @@ try graph.run()
 #[Swag.NoCopy]
 struct TaskGraph
 {
+    #[Swag.Owns]
     blocks:      Array!{*TaskGraphBlock}     // Node storage, kept from one build to the next.
     used:        u32                         // Nodes taken from the blocks.
     roots:       u32                         // Nodes added to the graph rather than spawned by a job.
@@ -131,7 +132,7 @@ impl TaskJob
     // raises cancels the graph and is raised by [[Core.Threading.TaskGraph.run]] or
     // [[Core.Threading.TaskGraph.join]].
     mtd const spawn(body: func||(TaskJob) fail)->TaskNode
-        where me keeps body
+        where .node keeps body
         where ends any TaskGraph.blocks
     {
         let node = .graph().reserve(.node)
@@ -146,7 +147,7 @@ impl TaskJob
     // of its work to jobs ordered among themselves without waiting for a graph of its own. The
     // graph must have a caller job, so that the thread that started it runs the ones it spawns.
     mtd const spawnCaller(body: func||(TaskJob) fail)->TaskNode
-        where me keeps body
+        where .node keeps body
         where ends any TaskGraph.blocks
     {
         let graph = .graph()
@@ -210,6 +211,7 @@ impl TaskGraph
     // already completed, the edge is satisfied. A cycle among jobs that have not started is
     // reported when they are released.
     mtd precede(before, after: TaskNode)
+        where before.node keeps after
         where ends any TaskGraphNode.successors
     {
         let first  = unwrap before.node
@@ -238,6 +240,7 @@ impl TaskGraph
     // Runs `node` on `executor` instead of the pool: for a job that must stay on one thread,
     // such as one that submits to a graphics device.
     mtd pin(node: TaskNode, executor: *Swag.Executor)
+        where node.node keeps executor
     {
         let target = unwrap node.node
         Swag.assert(target.held, "a job is pinned before it starts")
@@ -396,6 +399,7 @@ impl TaskGraph
 
     // Waits for the graph, then forgets its jobs, keeping their storage for the next build.
     mtd reset()
+        where ends any TaskGraphBlock
     {
         .wait()
         .clearNodes()

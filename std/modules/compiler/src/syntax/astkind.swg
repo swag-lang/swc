@@ -452,6 +452,7 @@ impl AstKind
         func layoutPtr(me)->*const AstLayout => ref AstLayouts.values[cast(u64, me)]
 
         // Returns whether the nodes of this kind have more slots than a node holds.
-        func isWide(me)->bool => AstLayouts.values[cast(u64, me)].count > 2
+        func isWide(me)->bool
+            where never writes => AstLayouts.values[cast(u64, me)].count > 2
     }
 }

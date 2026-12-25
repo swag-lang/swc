@@ -81,6 +81,59 @@ const Expected = [
     Swag.require(work.text("m/src/a.swg") == after)
 }
 
+// Only the functions that make a caller forget what proves a test have to say that they never write, with what they call.
+#test
+{
+    const Row = """using Core
+
+                   struct Row { count: u64; values: [8] u64 }
+
+                   func isFull(row: *const Row)->bool => countOf(row) == 8
+                   func countOf(row: *const Row)->u64 => row.count
+                   func isEmpty(row: *const Row)->bool => row.count == 0
+                   func empty(row: *Row) { row.count = 0 }
+
+                   func first(row: *Row)->u64
+                   {
+                       if row.count < 8
+                       {
+                           let isLast = isFull(row)
+                           return isLast ? 0 : row.values[row.count]
+                       }
+
+                       return isEmpty(row) ? 1 : 2
+                   }
+
+                   func second(row: *Row)->u64
+                   {
+                       if row.count < 8
+                       {
+                           empty(row)
+                           return row.values[row.count]
+                       }
+
+                       return 0
+                   }
+
+                   #main
+                   {
+                       var row: Row
+                       discard first(ref row) + second(ref row)
+                   }
+                   """
+
+    var work = DriverWorkspace{root: rootOfSources()}
+    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
+    work.add("m/src/a.swg", Row)
+    let done  = work.run("fix --clauses --module m")
+    let after = work.text("m/src/a.swg")
+    Swag.require(Utf8.contains(cast([..] const u8, done), "Clauses: 2 in 1 file"), done.toString())
+    Swag.require(Utf8.contains(cast([..] const u8, after), "func isFull(row: *const Row)->bool\n    where never writes => countOf(row) == 8"), after.toString())
+    Swag.require(Utf8.contains(cast([..] const u8, after), "func countOf(row: *const Row)->u64\n    where never writes => row.count"), after.toString())
+    let again = work.run("fix --clauses --module m")
+    Swag.require(Utf8.contains(cast([..] const u8, again), "Clauses: 0 in 0 files"), again.toString())
+}
+
 // A module with an error stays as it is, and the clauses need a module.
 #test
 {

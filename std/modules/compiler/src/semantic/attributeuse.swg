@@ -126,7 +126,7 @@ func isSelected(program: *const Program, info: *const FunctionInfo)->bool
 }
 
 // Returns the text given to `#[Swag.TestTag]`, or nothing.
-private func tagOfTest(program: *const Program, uses: u32)->string
+func tagOfTest(program: *const Program, uses: u32)->string
 {
     var item = uses
     while item != 0
@@ -177,7 +177,8 @@ func checkAttributes(program: *Program)->bool
 
 // Checks that a field can be what its mark says.
 //
-// One that owns what it points to is a pointer, in a struct that releases it.
+// One that owns what it points to is a pointer or a list of pointers, in a struct that releases it, or in the node of a chain: what holds the first one
+// releases them all.
 private func checkMark(program: *Program, number: u32, mark: string)
 {
     let use  = program.attributeUses[number - 1]
@@ -220,15 +221,61 @@ private func checkMark(program: *Program, number: u32, mark: string)
                 program.reportToken(use.unit, .SemaErrUpNeedsMaybePointer, field.token, {"sym", name}, {"type", program.typeName(field.type)})
             }
         }
-        else if not isPointer
+        else if not isPointer and not isPointerList(program, field.type)
         {
             program.reportToken(use.unit, .SemaErrOwnsNeedsPointer, field.token, {"sym", name}, {"type", program.typeName(field.type)})
         }
-        else if program.find(use.place, drop) == 0
+        else if program.find(use.place, drop) == 0 and not isLinked(program, type)
         {
             program.reportToken(use.unit, .SemaErrOwnsNeedsDrop, field.token, {"sym", name}, {"type", program.typeName(type)})
         }
     }
+}
+
+// Returns whether a type is a list of pointers: an array of them, or a struct that has a block of them.
+private func isPointerList(program: *const Program, type: TypeId)->bool
+{
+    let types = ref program.types
+    let item  = types.plainOf(type)
+    let kind  = types.kindOf(item)
+    if kind == .Array
+    {
+        return types.kindOf(types.plainOf(types.get(item).element)) == .Pointer
+    }
+
+    if kind != .Struct
+    {
+        return false
+    }
+
+    let layout = types.structOf(item)
+    for i in layout.fieldCount
+    {
+        let field   = types.plainOf(types.fields[layout.firstField + i].type)
+        let isBlock = types.kindOf(field) == .BlockPointer and types.kindOf(types.plainOf(types.get(field).element)) == .Pointer
+        if isBlock or i == 0 and isPointerList(program, field)
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+// Returns whether a struct is the node of a chain or of a tree: one of its fields points to another one.
+private func isLinked(program: *const Program, type: TypeId)->bool
+{
+    let layout = program.types.structOf(type)
+    for i in layout.fieldCount
+    {
+        let field = program.types.plainOf(program.types.fields[layout.firstField + i].type)
+        if program.types.kindOf(field) == .Pointer and program.types.plainOf(program.types.get(field).element) == program.types.plainOf(type)
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 // Tells that an attribute is one of the runtime when the namespace before its name uses those of `Swag`, as in

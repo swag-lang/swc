@@ -702,6 +702,8 @@ impl FastWriter
 
     // Encodes `data` as a complete document of the record described by `root`.
     mtd encode(root: *const FastRecord, data: [*] const u8)->Array!{u8} fail
+        where ends .bytes
+        where ends .hints
     {
         .hints.resize(root.hintCount + 1)
         for index in .hints.count

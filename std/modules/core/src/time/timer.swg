@@ -24,6 +24,7 @@ struct Timer
 }
 
 internal func timerEntry(param: maybe *void)
+    where ends param
 {
     let timer = cast(*Timer, unwrap param)
 

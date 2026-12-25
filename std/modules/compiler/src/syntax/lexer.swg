@@ -32,6 +32,7 @@ impl TokenList
 {
     // Returns the byte length of token `index`.
     mtd const lengthOf(index: u32)->u32
+        where never writes
     {
         let length = .items[index].shortLength
         if length != Token.LongLength
@@ -207,7 +208,8 @@ private impl Lexer
                 }
                 else if class == .Slash and (at[1] == '/' or at[1] == '*')
                 {
-                    flags &= ~TokenFlags.BlankBefore
+                    // A comment parts two tokens as a blank does, and keeps the line breaks found before it.
+                    flags |= .BlankBefore
                     at    = at[1] == '/' ? .skipLineComment(at) : .skipBlockComment(at, ref flags)
                 }
                 else

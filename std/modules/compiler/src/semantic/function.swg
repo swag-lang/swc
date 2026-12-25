@@ -301,7 +301,7 @@ func lowerFunction(program: *Program, index: u32)
     if program.depth > DepthLimit
     {
         program.function(index).bodyState = .Failed
-        program.reportToken(info.unit, .SemaErrNotSupported, program.symbols[info.symbol].token, {"what", "a declaration that depends on so many others"})
+        program.reportTooLong(info.unit, program.symbols[info.symbol].token)
         return
     }
 
@@ -513,6 +513,11 @@ private func lowerCode(body: *Body, info: FunctionInfo, node: NodeId, isShort, i
     program.around = body
     defer program.around = before
     openFunction(body, info, node)
+    if info.hasConstraints and body.function != NoValue and hasConditions(program, body.function)
+    {
+        takeConditions(body, info)
+    }
+
     if isWrong and info.isInferred
     {
         body.locals.resize(body.captured)
@@ -526,6 +531,37 @@ private func lowerCode(body: *Body, info: FunctionInfo, node: NodeId, isShort, i
     else
     {
         lowerStatement(body, node)
+    }
+}
+
+// Starts a function with what its callers have shown. Only the checkers of a strict source look at this code.
+private func takeConditions(body: *Body, info: FunctionInfo)
+{
+    let program = body.program
+    let builder = ref body.builder
+    let symbol  = deref ref program.symbols[info.symbol]
+    if info.receiver != Native.Invalid and isLifetimeName(program.names.get(symbol.name))
+    {
+        program.reportToken(info.unit, .SemaErrFunctionConditionUse, symbol.token, {"sym", program.names.get(symbol.name)}, {"what", "the end or the copy of a value"})
+        return
+    }
+
+    let tree = body.tree()
+    for child in tree.childList(info.node, Slot.FunctionDecl.Constraints) where tree.kindOf(child) == .ConstraintExpr
+    {
+        let condition = tree.child(child, Slot.ConstraintExpr.Condition)
+        let mark      = builder.mark()
+        let first     = builder.target.code.count
+        let passed    = builder.addBlock()
+        let failed    = builder.addBlock()
+        discard lowerCondition(body, condition, passed, failed)
+        lowerRefusal(body, condition, passed, failed, first, ConditionMark{function: body.function, node: condition, unit: body.unit, isGiven: true})
+        if not builder.isStrict
+        {
+            builder.rewind(mark)
+        }
+
+        applyFacts(body, condition, true)
     }
 }
 
@@ -673,6 +709,7 @@ func openFunction(body: *Body, info: FunctionInfo, content: NodeId)
 // Declares what a closure captured, which is at `address`.
 private func openCaptures(body: *Body, info: FunctionInfo, address: IrValue)
 {
+    body.reductions.clear()
     for i in info.captureCount
     {
         let item  = body.program.closureCaptures[info.firstCapture + i]
@@ -680,10 +717,37 @@ private func openCaptures(body: *Body, info: FunctionInfo, address: IrValue)
                     ? Operand.place(item.type, body.builder.load(.I64, address, item.offset))
                     : Operand.place(item.type, address, item.offset)
         value.flags = item.flags
+        if item.reduction != .Invalid
+        {
+            // Nothing changes when it is joined to what a part does not have.
+            let address = value.first
+            value = body.addStorage(item.type)
+            body.store(value, Operand.constant(item.type, item.reduction == .SymAmpersand ? Swag.U64.Max >> (64 - 8 * body.program.types.sizeOf(item.type)) : 0))
+            value.flags = .Mutable
+            body.reductions.add({operator: item.reduction, address: address, part: value})
+        }
+
         let local = body.declareLocal(item.name, item.token, value)
+        local.reduction = item.reduction
         local.isCapture = true
         local.isFixed   = item.isFixed
         local.isUsed    = item.name == 0
+    }
+}
+
+// Joins the part of a partition to the variable around the loop, while other ones do the same.
+private func join(body: *Body, item: *const Reduction, node: NodeId)
+{
+    let builder = ref body.builder
+    let type    = item.part.type
+    let width   = body.irType(type)
+    let part    = Operand.value(type, body.scalar(item.part))
+    let op      = item.operator == .SymPlus ? IrOp.AtomicAdd : item.operator == .SymAmpersand ? .AtomicAnd : item.operator == .SymPipe ? .AtomicOr : .AtomicXor
+    let before  = Operand.value(type, builder.compute(op, width, item.address, body.scalar(part)))
+    if item.operator == .SymPlus
+    {
+        // The sum has the checks of the operator.
+        discard applyBinary(body, .SymPlus, 0, before, part, node, node, node)
     }
 }
 
@@ -699,6 +763,11 @@ private func closeFunction(body: *Body, info: FunctionInfo)
     if body.builder.isDead
     {
         return
+    }
+
+    for ref item in body.reductions
+    {
+        join(body, item, info.node)
     }
 
     if info.attributes.flags & .NoReturn

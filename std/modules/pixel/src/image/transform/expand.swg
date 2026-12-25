@@ -50,6 +50,7 @@ impl Image
     // coordinates like [[Pixel.Image.crop]]. A negative margin removes that many pixels from its
     // side instead. The resulting width and height must each be positive and fit in `s32`.
     public mtd expand(l, t, r, b: s32, color: Color = Color.fromArgb(Argb.White))
+        where ends .pixels
     {
         let {w: cw, h: ch} = .expandedSize(l, t, r, b)
         .allocWorkingBuffer(cw, ch, .pixelFormat)

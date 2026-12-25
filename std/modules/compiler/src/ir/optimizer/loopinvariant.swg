@@ -453,6 +453,7 @@ private impl LoopInvariantMover
 
 // Tells whether `inner` is `loop` or one of the loops inside of it.
 func isInside(graph: *const FlowGraph, inner, loop: u32)->bool
+    where never writes
 {
     // A loop comes after the ones it contains, so the search can stop early.
     var at = inner

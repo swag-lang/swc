@@ -43,6 +43,7 @@ impl Json
     mtd typeCrcOf(type: maybe typeinfo)->u32 => type ? type.crc : 0
 
     internal mtd writeIndent()
+        where ends .output.firstBucket
     {
         if not .options.saveBlanks
         {
@@ -94,6 +95,7 @@ impl Json
     }
 
     internal mtd writeString(value: maybe string)
+        where ends .output.firstBucket
     {
         .output.addNative('"'_u8)
         if value
@@ -266,6 +268,7 @@ impl Json
 
     // Begins a JSON array and writes its values at once when they are native.
     mtd beginSequence(type: maybe typeinfo, data: maybe *const void, count: u64)->bool
+        where ends .output.firstBucket
     {
         .openContainer("[")
         if not data
@@ -296,24 +299,28 @@ impl Json
 
     // Ends a JSON array.
     mtd endSequence()
+        where ends .output.firstBucket
     {
         .closeContainer("]")
     }
 
     // Begins a JSON object section.
     mtd beginSection(_: SectionKind)
+        where ends .output.firstBucket
     {
         .openContainer("{")
     }
 
     // Ends a JSON object section.
     mtd endSection()
+        where ends .output.firstBucket
     {
         .closeContainer("}")
     }
 
     // Opens a struct as a JSON object and returns false, so the encoder writes its fields.
     mtd beginStruct(_: maybe typeinfo, _: maybe *const u8)->bool
+        where ends .output.firstBucket
     {
         .beginSection(.Ordered)
         return false
@@ -321,12 +328,14 @@ impl Json
 
     // Closes the JSON object of the current struct.
     mtd endStruct()
+        where ends .output.firstBucket
     {
         .endSection()
     }
 
     // Writes the key of the property `val`.
     mtd beginElement(val: TypeValue)
+        where ends .output.firstBucket
     {
         .writeString(wireFieldKey(val))
         .output.addNative(':'_u8)
@@ -344,6 +353,7 @@ impl Json
 
     // Appends the separator that follows a value inside an array or an object.
     mtd endValue()
+        where ends .output.firstBucket
     {
         if .containerDepth == 0
         {
@@ -366,6 +376,7 @@ impl Json
 
     // Writes a Boolean, a number, or a string as a JSON value.
     mtd writeNative!{NT}(value: NT)
+        where ends .output.firstBucket
     {
         #static if NT == bool
         {

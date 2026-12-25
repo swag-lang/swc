@@ -12,7 +12,8 @@ struct Context
     pending:    u32     // Index of the trap that stopped the program plus one, or zero
     running:    u32     // Number of calls that other threads make
     owner:      u64     // Thread that calls the program, or zero
-    padding:    [24] u8
+    stackBase:  u64     // Lowest address of the stack of the outermost call, where a nested call can start
+    padding:    [16] u8
     threads:    [128] u64     // Stack pointers of the calls that other threads make, or zero
 }
 
@@ -45,6 +46,7 @@ enum Routine: u8
     Equal      // Tells by the zero flag whether `rcx` bytes at `rsi` and `rdi` are the same
     Copy       // Copies `rcx` bytes, [[MaxInlineBytes]] or more, from `rsi` to `rdi`
     Clear      // Clears them at `rdi`
+    Forget     // Forgets the calls from the host that a jump to an earlier place abandons
 }
 
 // The entry of a function for a caller of unknown origin takes this many bytes before its body.
@@ -154,7 +156,7 @@ struct Emitter
     sizes:        Array!{u32}                       // Bytes of the body of each function
     split:        maybe *const JitSplit  = null     // How the program finds the functions that come later
     outer:        maybe *const JitPlaces = null     // Where the first part of the program is, for the second one
-    routines:     [8] u32                           // Offset of each [[Routine]]
+    routines:     [9] u32                           // Offset of each [[Routine]]
     byteRoutines: u32                               // Offset of the ones that work on bytes, which end where the functions start
     checkStack:   bool
     isNative:     bool
@@ -265,6 +267,9 @@ impl Emitter
 
     // Writes function `index` of the module.
     mtd emit(index: u32)
+        where ends .asm.fixups
+        where ends .map.shownPlaces
+        where ends .reach
     {
         .prepare(index)
         .write()
@@ -425,12 +430,41 @@ impl Emitter
 // Program entry and exit.
 private impl Emitter
 {
+    // What the host can use past the limit before it calls the program again.
+    const StackMargin = 0x1_0000_s32
+
     func contextMem(offset: s32)->Mem => Mem{fix: .Context, disp: offset}
+
+    // Sets the limit for the call from the host whose stack pointer is in `stack`. A handler of signals can run on a
+    // stack of its own, which has no limit: the one of the outermost call says nothing about it. Changes `rbx` and `r12`,
+    // which the entry has already saved.
+    mtd emitStackLimit(stack: Reg)
+    {
+        let asm = ref .asm
+        if not .checkStack
+        {
+            return
+        }
+
+        let base  = contextMem(cast(s32, #offsetof(Context.stackBase)))
+        let limit = contextMem(cast(s32, #offsetof(Context.stackLimit)))
+        asm.mov(true, R12, stack)
+        asm.alu(.Sub, true, R12, memOperand(base))
+        asm.loadZero(3, Rbx, contextMem(cast(s32, #offsetof(Context.stackSize))))
+        asm.aluImm(.Add, true, regOperand(Rbx), StackMargin)
+        asm.alu(.Cmp, true, R12, regOperand(Rbx))
+        asm.movImm(Rbx, Swag.U64.Max)     // The sum below is then under any stack
+        let isOther = asm.skipIf(.Above)
+        asm.loadZero(3, Rbx, base)
+        asm.bind(isOther)
+        asm.aluImm(.Add, true, regOperand(Rbx), StackMargin)
+        asm.store(3, limit, Rbx)
+    }
 
     mtd emitRoutines()
     {
         const EntryAt   = cast(s32, #offsetof(Context.entry))
-        const LimitAt   = cast(s32, #offsetof(Context.stackLimit))
+        const BaseAt    = cast(s32, #offsetof(Context.stackBase))
         const SizeAt    = cast(s32, #offsetof(Context.stackSize))
         const PendingAt = cast(s32, #offsetof(Context.pending))
 
@@ -438,10 +472,11 @@ private impl Emitter
         let savedInts   = .abi.calleeSaved & 0xFFFF
         let savedFloats = .abi.calleeSaved >> 16
         let vectorBytes = cast(s32, Math.countOnes(savedFloats)) * 16
-        asm.need(2048)
+        asm.need(3072)
 
         // Save what the host expects to find unchanged, and link this call to the enclosing one.
         .routines[cast(u8, Routine.Enter)] = asm.size()
+        let resumption = .abi.shadow ? 0_u32 : .emitRepeatedFault()
         for i in 16 where savedInts & (1_u32 << i)
         {
             asm.push(cast(u8, i))
@@ -464,9 +499,11 @@ private impl Emitter
         let nested = asm.skipIf(.NotEqual)
         asm.mov(true, R10, Rsp)
         asm.alu(.Sub, true, R10, memOperand(contextMem(SizeAt)))
-        asm.store(3, contextMem(LimitAt), R10)
+        asm.aluImm(.Sub, true, regOperand(R10), StackMargin)
+        asm.store(3, contextMem(BaseAt), R10)
         asm.storeImm(2, contextMem(PendingAt), 0)
         asm.bind(nested)
+        .emitStackLimit(Rsp)
         .moveVectors(savedFloats, vectorBytes, true)
         asm.store(3, contextMem(EntryAt), Rsp)
         let saves = cast(s32, Math.countOnes(savedInts) + (Math.countOnes(savedInts) & 1)) * 8
@@ -477,6 +514,7 @@ private impl Emitter
         .moveVectors(savedFloats, vectorBytes, false)
         asm.pop(R10)
         asm.store(3, contextMem(EntryAt), R10)
+        .emitStackLimit(R10)
         if .isOpen
         {
             .emitRelease()
@@ -516,11 +554,17 @@ private impl Emitter
         asm.store(2, contextMem(PendingAt), Rax)
         asm.bind(known)
         .routines[cast(u8, Routine.Unwind)] = asm.size()
+        if resumption != 0
+        {
+            asm.bindFar(resumption)
+        }
+
         let isAway = .isOpen ? .skipOtherThread(R10) : 0_u32
         asm.movImm(Rax, 0)
         asm.clearFloat(Xmm0)
         asm.byte(0xE9)
         asm.dword(leave - #wrap (asm.size() + 4))
+        .emitForget(vectorBytes)
         if .split != null
         {
             .emitAwait()
@@ -2072,7 +2116,7 @@ private impl Emitter
     // Returns whether [[emitAlu]] writes the sum `inst` as an address, which leaves the flags alone.
     mtd const isLea(inst: *const Inst)->bool
     {
-        if inst.op != .Add or not (inst.flags & .ImmB)
+        if inst.op != .Add or not (inst.flags & .ImmB) or inst.form == .Checked
         {
             return false
         }
@@ -2597,7 +2641,7 @@ private impl Emitter
                 return
             }
 
-            if what == .Add and dst != NoReg and left != NoReg and not .wantsCarry(inst, .current)
+            if what == .Add and dst != NoReg and left != NoReg and inst.form != .Checked and not .wantsCarry(inst, .current)
             {
                 .isSum = false
                 .asm.lea(wide, dst, Mem{base: left, disp: imm})
@@ -2639,6 +2683,7 @@ private impl Emitter
            left != NoReg and
            right.reg != NoReg and
            not same and
+           inst.form != .Checked and
            not .wantsCarry(inst, .current)
         {
             .isSum = false
@@ -2695,6 +2740,7 @@ private impl Emitter
         {
             let next      = ref .body.insts[at + 1]
             let isProduct = next.op == .Mul and
+                            next.form == .None and
                             next.type == .I64 and
                             next.flags == inst.flags and
                             next.dst != NoValue
@@ -2730,7 +2776,7 @@ private impl Emitter
             let imm    = cast(s32, cast #bit(s64, inst.imm))
             let target = .intTarget(inst.dst)
             let left   = .source(inst.a, R11)
-            if left.reg != NoReg and (imm == 3 or imm == 5 or imm == 9)
+            if inst.form != .Checked and left.reg != NoReg and (imm == 3 or imm == 5 or imm == 9)
             {
                 .asm.lea(wide, target, Mem{base: left.reg, index: left.reg, scale: imm == 3 ? 1 : imm == 5 ? 2 : 3})
             }
@@ -3225,6 +3271,11 @@ private impl Emitter
         if inst.form == .Carry
         {
             return FlagTest{inst.op == .Ne ? .Below : .AboveEqual, .Ignored}
+        }
+
+        if inst.form == .Overflow
+        {
+            return FlagTest{inst.op == .Ne ? .Overflow : .NoOverflow, .Ignored}
         }
 
         if inst.form == .Bit
@@ -4873,6 +4924,11 @@ private impl Emitter
             // The address of a function that only the program knows waits before that of the result.
             let isIndirect = .module.hosts[inst.a].isIndirect
             let target     = isIndirect ? .lastWord(inst, count) : Mem{}
+            if not .isNative and jumpsBack(.module.hosts[inst.a].name.toString())
+            {
+                asm.callTo(.Label, cast(u8, Routine.Forget))
+            }
+
             asm.callOperand(memOperand(isIndirect ? Mem{base: Rsp, disp: target.disp - 8} : .hostMem(inst.a)))
             .storeWords(inst, count)
             .checkPending()

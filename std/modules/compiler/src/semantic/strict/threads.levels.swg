@@ -44,6 +44,9 @@ impl ThreadLevels
 {
     // Reads the levels and the orders that the sources declare, and reports what is wrong in them.
     mtd read(program: *Program)
+        where ends .items
+        where ends .reached
+        where ends program.names
     {
         .readModules(program)
         for module in .count
@@ -82,6 +85,13 @@ impl ThreadLevels
     // Returns the level that the attributes of a lock give it, or the one of a lock without a level in `module`.
     mtd const levelOf(program: *const Program, uses, module: u32)->u32
     {
+        let level = .statedIn(program, uses)
+        return level == NoLevel ? .bottomOf(module) : level
+    }
+
+    // Returns the level that some attributes name, or `NoLevel`.
+    mtd const statedIn(program: *const Program, uses: u32)->u32
+    {
         var item = uses
         while item != 0
         {
@@ -93,7 +103,7 @@ impl ThreadLevels
             item = program.attributeUses[item - 1].previous
         }
 
-        return .bottomOf(module)
+        return NoLevel
     }
 
     // Returns the name of the lock that guards a variable with these attributes, or zero.
@@ -111,6 +121,23 @@ impl ThreadLevels
         }
 
         return 0
+    }
+
+    // Returns whether a level has a name.
+    mtd const isNamed(level: u32)->bool
+    {
+        return level != NoLevel and level != AnyLevel and .items[level - FirstLevel].name != 0
+    }
+
+    // Returns whether a module names levels.
+    mtd const hasNames(module: u32)->bool
+    {
+        for ref item in .items where item.module == module and item.name != 0
+        {
+            return true
+        }
+
+        return false
     }
 
     // Returns the level below all those of a module.
@@ -229,7 +256,8 @@ impl ThreadLevels
         return program.names.get(program.symbols[program.modules[module].space].name)
     }
 
-    private mtd const imports(module, other: u32)->bool
+    // Returns whether a module imports another one, itself or through others.
+    mtd const imports(module, other: u32)->bool
     {
         if module == RuntimeModule or module == other
         {
@@ -316,7 +344,7 @@ private func countGiven(program: *const Program, use: AttributeUse)->u32
 }
 
 // Returns the name that a text given to an attribute spells, or zero.
-private func nameGiven(program: *Program, use: AttributeUse, index: u32)->NameId
+func nameGiven(program: *Program, use: AttributeUse, index: u32)->NameId
 {
     if index >= countGiven(program, use)
     {

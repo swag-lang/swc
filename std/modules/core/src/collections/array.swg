@@ -41,6 +41,8 @@ impl Array
     // Many arrays end without one, and only the others are worth a call.
     #[Inline]
     mtd opDrop()
+        where drops T
+        where never writes
     {
         if .buffer
         {
@@ -60,6 +62,7 @@ impl Array
         // An element that owns a release states no copy of its own, and nothing here can duplicate
         // what it owns: the array then states none either, and is handed over with '#move'.
         mtd opPostCopy()
+            where ends .buffer
         {
             if not .buffer
             {
@@ -123,6 +126,7 @@ impl Array
     // Returns the address of the element at `index`.
     #[Inline]
     mtd const opIndexPtr(index: u64)->*const T
+        where never writes
     {
         Debug.safetyBoundCheck(cast(u64, index) < .count, "index out of range")
         return unwrap .buffer + index
@@ -131,6 +135,7 @@ impl Array
     // Returns the mutable address of the element at `index`.
     #[Inline]
     mtd opIndexPtr(index: u64)->*T
+        where never writes
     {
         Debug.safetyBoundCheck(index < .count, "index out of range")
         return unwrap .buffer + index
@@ -140,6 +145,7 @@ impl Array
     #[Inline]
     mtd opIndexSet(index: u64, value: T)
         where Reflection.canCopy(T)
+        where drops T
     {
         Debug.safetyBoundCheck(cast(u64, index) < .count, "index out of range")
         .buffer![index] = value
@@ -298,6 +304,8 @@ impl Array
 
     // Drops every element, releases the buffer, and leaves the array empty.
     mtd free()
+        where ends .buffer
+        where drops T
     {
         if not .buffer
         {
@@ -342,7 +350,8 @@ impl Array
     // The pointer is mutable whatever the receiver, exactly like reading the field was: a
     // container that hands out its storage hands out the storage itself.
     #[Inline]
-    mtd const storage()->[*] T => .buffer orelse cast([*] T, cast(u64, #alignof(T)))
+    mtd const storage()->[*] T
+        where never writes => .buffer orelse cast([*] T, cast(u64, #alignof(T)))
 
     #[Inline]
     private mtd initNewSlots(index, num: u64)
@@ -367,6 +376,8 @@ impl Array
     // keeps the amortized cost of [[Array.add]] this way. See also [[reserve]].
     #[Swag.Inline]
     mtd grow(newCount: u64)
+        where ends .buffer
+        where drops T
     {
         if newCount <= .capacity
         {
@@ -382,6 +393,8 @@ impl Array
     // Asking for a capacity of zero is the one exception: it releases the buffer and empties the
     // array, which is what 'free' does. A request that cannot fit in an addressable allocation panics.
     mtd reserve(newCapacity: u64)
+        where ends .buffer
+        where drops T
     {
         if not newCapacity
         {
@@ -417,6 +430,8 @@ impl Array
     //
     // New elements are default-initialized, and elements past `newCount` are dropped.
     mtd resize(newCount: u64)
+        where ends .buffer
+        where drops T
     {
         if newCount == .count
         {
@@ -438,6 +453,8 @@ impl Array
 
     // Drops every element and leaves the array empty, keeping its buffer for reuse.
     mtd clear()
+        where ends .buffer
+        where drops T
     {
         #static if Reflection.hasDrop(T)
         {
@@ -452,6 +469,7 @@ impl Array
 
     // Assigns a copy of `value` to every element.
     mtd fill(value: T)
+        where drops T
     {
         if not .count
         {
@@ -470,6 +488,8 @@ impl Array
     // The containment check is a linear search. The value is copied; pass it with `#move` to move
     // it instead. Use [[Core.Array.addOnceBorrowed]] for an element of this array.
     mtd addOnce(value: #fwd T)
+        where .buffer keeps value
+        where ends .buffer
     {
         if .contains(value)
         {
@@ -496,6 +516,9 @@ impl Array
     // The value is copied; pass it with `#move` to move it instead. Use [[Core.Array.addBorrowed]]
     // to borrow an element of this array.
     mtd add(value: #fwd T)
+        where .buffer keeps value
+        where ends .buffer
+        where drops T
     {
         // Growing releases the storage `value` may live in, so take it out first.
         if .count == .capacity
@@ -542,6 +565,8 @@ impl Array
     //
     // The caller must initialize every new element before the array reads, copies, or drops it.
     mtd emplaceAddress(num: u32 = 1)->[*] T
+        where ends .buffer
+        where drops T
     {
         if not num
         {
@@ -555,6 +580,8 @@ impl Array
 
     // Appends `num` default-initialized elements and returns the address of the first one.
     mtd emplaceInitAddress(num: u32 = 1)->[*] T
+        where ends .buffer
+        where drops T
     {
         if not num
         {
@@ -573,6 +600,7 @@ impl Array
     // The value is copied; pass it with `#move` to move it instead. Use [[Core.Array.insertBorrowedAt]]
     // to borrow an element of this array.
     mtd insertAt(index: u64, value: #fwd T)
+        where ends .buffer
     {
         Debug.safetyBoundCheck(index <= .count, "index out of range")
         if index == .count
@@ -716,6 +744,8 @@ impl Array
     // `values` can be null or borrow from this array.
     mtd add(values: maybe [..] const T)
         where Reflection.canCopy(T)
+        where ends .buffer
+        where drops T
     {
         let sourceCount = values.count
         if not sourceCount
@@ -756,6 +786,7 @@ impl Array
     #[Swag.Inline]
     mtd addLittleEndian!{V}(value: V)
         where T == u8
+        where ends .buffer
     {
         Math.writeLittleEndian!{V}(.emplaceAddress(#sizeof(V)), value)
     }
@@ -770,6 +801,7 @@ impl Array
 
     // Swaps the elements at `idx0` and `idx1`.
     mtd swap(idx0, idx1: u64)
+        where drops T
     {
         if idx0 == idx1
         {
@@ -808,6 +840,8 @@ impl Array
     //
     // This takes constant time, but does not preserve the order of the remaining elements.
     mtd removeAt(index: u64)
+        where ends .buffer
+        where drops T
     {
         Debug.safetyBoundCheck(index < .count, "index out of range")
         .count -= 1
@@ -827,6 +861,8 @@ impl Array
     //
     // This is slower than [[Core.Array.removeAt]], but preserves the order of the remaining elements.
     mtd removeAtOrdered(index: u64, numValues: u64 = 1)
+        where ends .buffer
+        where drops T
     {
         if not numValues
         {
@@ -884,6 +920,7 @@ impl Array
     // The sort is not stable. See [[Core.Slice.sort]].
     mtd sort()
         where Reflection.canCompare(T)
+        where drops T
     {
         Slice.sort(.toSlice())
     }
@@ -893,6 +930,7 @@ impl Array
     // The sort is not stable.
     mtd sortReverse()
         where Reflection.canCompare(T)
+        where drops T
     {
         Slice.sort(.toSlice(), descending: true)
     }
@@ -901,6 +939,7 @@ impl Array
     //
     // `compare` returns a negative value when its first argument must come first. The sort is not stable.
     mtd sort(compare: func||(T, T)->s32)
+        where drops T
     {
         Slice.sort(.toSlice(), compare)
     }
@@ -967,6 +1006,8 @@ impl Array
     //
     // Asserts if the array is empty.
     mtd popBack()->T
+        where result from nothing
+        where ends .buffer
     {
         Swag.assert(.count > 0, "array is empty")
         var result: #returntype
@@ -979,6 +1020,8 @@ impl Array
     //
     // Asserts if the array is empty.
     mtd removeBack()
+        where ends .buffer
+        where drops T
     {
         Swag.assert(.count > 0, "array is empty")
         Swag.drop(.buffer + .count - 1)
@@ -989,6 +1032,7 @@ impl Array
 impl StrConv.IConvert for Array
 {
     mtd const impl convert(buf: *ConcatBuffer, convFmt: StrConv.ConvertFormat, strFormat: maybe string)
+        where ends buf.firstBucket
     {
         buf.addBytes("[")
         if .count

@@ -25,6 +25,14 @@ struct EarlyUse
     expansion: u32              // Macro that uses it
 }
 
+// Holds a part of a variable captured with `reduce`.
+struct Reduction
+{
+    operator: TokenKind     // It joins the part to the variable
+    address:  IrValue       // Address of the variable
+    part:     Operand       // The part of this partition
+}
+
 // Holds one name declared inside a function body.
 struct Local
 {
@@ -37,6 +45,7 @@ struct Local
     isTaken:    bool                         // Such a parameter, which `#move` lets the function take
     isCapture:  bool                         // Captured by the closure
     isShared:   bool                         // A closure holds its address
+    reduction:  TokenKind                    // Captured with `reduce`: the operator that joins its parts, or `Invalid`
     isFixed:    bool                         // Captured by value: its name cannot be written, although its fields can
     isUsed:     bool                         // Read somewhere
     isConstant: bool                         // Made of the elements of a constant, for a slice declared by `let`
@@ -58,6 +67,7 @@ struct Local
     hasEnd:     IrValue        = NoValue     // Whether it received a value, when only the execution tells
     shown:      u32                          // Place in the shown variables of the function plus one, or zero
     shownAt:    u32                          // Number of instructions before it was shown
+    uses:       u32                          // Attributes of its declaration, for a variable of a strict source
 }
 
 // Names what `break` and `continue` can leave.
@@ -79,7 +89,7 @@ struct JumpScope
     site:       u32               // Place of what replaces them, whose statements stand for the blocks
     onNext:     u32 = NoValue     // Block of the next section of a `switch`, or `NoValue`
     defers:     u64               // Number of `defer` statements active outside
-    merged:     Array!{u32}       // What every way out of a `switch` agrees on
+    merged:     FactSet           // What every way out of a `switch` agrees on
     isMerged:   bool              // `merged` is set
     node:       NodeId            // The loop, for `assumed`, or the `scope`
     assumed:    Array!{u32}       // Proofs that every turn of a loop must make again
@@ -155,6 +165,8 @@ struct Body
     openNode:       NodeId                       // Array type whose initial value gives the size, or zero
     isConstant:     bool                         // Only compile-time values are accepted
     isAssumed:      bool                         // An `unreachable` that is not checked tells that a path is never taken
+    isJoining:      bool                         // The left side of an assignment that joins a value to a reduction
+    reductions:     Array!{Reduction}            // What the function joins at its end
     isLooking:      bool                         // The value of the expression is not needed, only its type
     isPattern:      bool                         // The signature is that of a generic function, whose types are not known
     isPure:         bool                         // The code run at compile time cannot use the functions of the host
@@ -176,6 +188,7 @@ struct Body
     isWindows:      bool                         // They follow the one of Windows, for a program of another system
     warnings:       WarningLevels                // Levels that the attributes around give to the warnings
     isStrictFloat:  bool                         // `Swag.StrictFloat` holds around, which the declarations inherit
+    localUses:      u32                          // Attributes of the variables being declared, as `uses` of [[Compiler.Semantic.Attributes]]
     resultAddress:  IrValue        = NoValue     // Where to write a result that lives in memory
     errorAddress:   IrValue        = NoValue     // Where to write the error of a function that can fail
     errors:         Array!{ErrorTarget}          // What handles errors around the current position, the innermost one last
@@ -204,10 +217,11 @@ struct Body
     paths:          Array!{AccessPath}           // Places about which something was proven
     variablePaths:  Array!{u32}                  // Path of each variable by its number, or zero
     caseTests:      Array!{CaseTest}             // What was told about tagged unions, in the order of the code
-    plain:          PlainCondition               // Left part of the last `and` or `or` lowered, when it proves nothing
+    part:           PartFacts                    // What the left part of the last `and` or `or` lowered proves
+    noted:          maybe *PartFacts             // Receives what a condition proves and changes, or null
     nullTested:     NodeId                       // Call whose result is only compared
     asserted:       AssertedMember               // Member of a tagged union that `!` or `unwrap` applies to
-    checked:        Array!{u32}                  // Paths that are proven not to be null here
+    checked:        FactSet                      // Paths that are proven not to be null here
     slotNode:       NodeId                       // Expression whose place is asked for, whether it has a value or not
     keepsParts:     bool                         // The values built by the next condition live until the end of the statement
     framed:         Array!{NameId}               // Those that were in `boxed`, which only has their value then
@@ -264,7 +278,8 @@ impl Body
     #[Swag.Inline]
     {
         // Returns the syntax of the source.
-        mtd const tree()->*const SyntaxTree => .program.treeOf(.unit)
+        mtd const tree()->*const SyntaxTree
+            where never writes => .program.treeOf(.unit)
 
         // Returns whether the code detects a mistake.
         mtd const has(check: SafetyChecks)->bool => .checks & check != .Zero
@@ -505,11 +520,11 @@ impl Body
         }
 
         .locals.resize(count)
-        for i in reversed(.checked.count)
+        for var path = .checked.after(0); path != 0; path = .checked.after(path)
         {
-            if rootOf(me, .checked[i]) > count
+            if rootOf(me, path) > count
             {
-                .checked.removeAt(i)
+                .checked.remove(path)
             }
         }
     }
@@ -734,6 +749,7 @@ impl Body
     {
         let record  = .typeOf(type)
         let address = .builder.addSlot(record.size, Math.max(cast(u32, record.align), 1))
+        .builder.markType(address, type)
         return Operand.place(type, address, flags: .Temporary)
     }
 

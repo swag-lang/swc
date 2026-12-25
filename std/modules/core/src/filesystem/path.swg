@@ -500,6 +500,7 @@ func equals(path1, path2: string)->bool
 
 // Replaces the target's alternate separator with its preferred separator, except in verbatim Windows paths.
 func normalize(path: *String)
+    where ends path
 {
     if AltDirectorySeparator and not isVerbatim(path.toString())
     {

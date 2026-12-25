@@ -13,25 +13,27 @@ using Core
 //
 // [[Compiler.ValueNumbering]] does it when one access comes before the load on every way. Here several of them can, one
 // for each way, such as the turns of a loop and what comes before it. Each access of a place also writes a value of
-// this place, and the loads that come after them read the value. No store goes away, and no load is added, so
-// another function or another thread finds the same thing in memory.
+// this place, and the loads that come after them read the value. No store goes away, so another function or
+// another thread finds the same thing in memory. The only load that is added comes before a loop that always starts by it.
 //
 // A place is a variable, or what a value that did not change since is the address or the index of.
 struct PlaceReuser
 {
     private
     {
-        finder:  PlaceFinder
-        keys:    Array!{PlaceKey}
-        events:  Array!{PlaceEvent}
-        flows:   Array!{PlaceFlow}
-        indexed: Array!{u64}     // Keys whose index is each value
-        same:    Array!{u32}     // Name of each value in the block: a variable that has the same content, or `NoValue`
-        written: Array!{u32}     // Last instruction that writes each value in the block, plus one
-        touched: Array!{u32}     // Values that `same` or `written` know
-        copies:  Array!{SameValue}
-        change:  Array!{u32}     // Event of each instruction, or `NoValue`
-        code:    Array!{IrInst}
+        finder:    PlaceFinder
+        keys:      Array!{PlaceKey}
+        events:    Array!{PlaceEvent}
+        flows:     Array!{PlaceFlow}
+        indexed:   Array!{u64}     // Keys whose index is each value
+        same:      Array!{u32}     // Name of each value in the block: a variable that has the same content, or `NoValue`
+        written:   Array!{u32}     // Last instruction that writes each value in the block, plus one
+        touched:   Array!{u32}     // Values that `same` or `written` know
+        copies:    Array!{SameValue}
+        change:    Array!{u32}     // Event of each instruction, or `NoValue`
+        code:      Array!{IrInst}
+        loads:     Array!{EarlyLoad}
+        loopSizes: Array!{u32}
     }
 }
 
@@ -76,6 +78,16 @@ private struct PlaceFlow
     made:  u64     // Keys known at the end whatever was before
     known: u64     // Keys known at the start
     asked: u64     // Keys that the loop which starts there accesses, or all of them
+    early: u64     // Keys that a load at the end makes known, for the loop that comes next
+}
+
+// Names the load that a loop always starts by, which can come before the loop.
+private struct EarlyLoad
+{
+    before: u32     // Block that goes to the loop
+    header: u32
+    key:    u32
+    at:     u32
 }
 
 private struct SameValue
@@ -86,6 +98,7 @@ private struct SameValue
 
 private const MaxKeys   = 64_u32
 private const MaxEvents = 4096_u64
+private const MaxBytes  = 1_u64 << 20     // Of a copy whose place matters
 
 impl PlaceReuser
 {
@@ -97,6 +110,8 @@ impl PlaceReuser
         where ends .change
         where ends .code
         where ends function.values
+        where ends .loads
+        where ends .loopSizes
     {
         if function.blocks.count < 3 or not .findEvents(function, places)
         {
@@ -104,6 +119,18 @@ impl PlaceReuser
         }
 
         .propagate(function, graph)
+        if .findEarly(function, graph)
+        {
+            const MaxRounds = 8_u32
+            var round = 0_u32
+            .spread(function, graph)
+            while .dropEarly(round == MaxRounds)
+            {
+                round += 1
+                .spread(function, graph)
+            }
+        }
+
         if not .findKnown(function)
         {
             return false
@@ -175,6 +202,14 @@ private impl PlaceReuser
                 {
                     .events.add(event)
                 }
+            }
+            else if (inst.op == .MemCopy or inst.op == .MemZero) and inst.imm <= MaxBytes
+            {
+                // It only writes to its variable, as a store does.
+                let start = IrInst{op: .Store, a: inst.a}
+                var event = PlaceEvent{kind: .Store, at: at, key: NoValue, value: NoValue}
+                event.place = .finder.placeOf(function, places, ref start)
+                .events.add(event)
             }
             else if traits & .Effect and not (traits & .Ends) and inst.op != .Prefetch
             {
@@ -355,10 +390,9 @@ private impl PlaceReuser
     // Finds the keys that every way knows at the start of each block.
     mtd propagate(function: *IrFunction, graph: *const FlowGraph)
     {
-        for ref flow, b in .flows
+        for ref flow in .flows
         {
-            flow.kept  = Swag.U64.Max
-            flow.known = b ? Swag.U64.Max : 0
+            flow.kept = Swag.U64.Max
             for i in flow.first until flow.end
             {
                 let event = ref .events[i]
@@ -368,7 +402,18 @@ private impl PlaceReuser
             }
         }
 
-        .findAsked(graph)
+        .findAsked(function, graph)
+        .spread(function, graph)
+    }
+
+    // Finds the keys known at the start of each block, from what the blocks do.
+    mtd spread(function: *IrFunction, graph: *const FlowGraph)
+    {
+        for ref flow, b in .flows
+        {
+            flow.known = b ? Swag.U64.Max : 0
+        }
+
         var isChanged = true
         while isChanged
         {
@@ -379,7 +424,7 @@ private impl PlaceReuser
                 for from in graph.predecessorsOf(b)
                 {
                     let flow = ref .flows[from]
-                    known &= (flow.known & flow.kept) | flow.made
+                    known &= knownAfter(flow)
                 }
 
                 known &= .flows[b].asked
@@ -392,10 +437,92 @@ private impl PlaceReuser
         }
     }
 
-    // Finds the keys that each loop accesses. A register would be taken for nothing during the other ones, where it is the
-    // most useful.
-    mtd findAsked(graph: *const FlowGraph)
+    func knownAfter(flow: *const PlaceFlow)->u64 => (flow.known & flow.kept) | flow.made | flow.early
+
+    // Finds the variables that a loop always loads first, and that nothing knows before it. Loading them before the
+    // loop instead leaves the value of the turn before to all the other ones.
+    mtd findEarly(function: *IrFunction, graph: *const FlowGraph)->bool
     {
+        var result: bool
+        .loads.clear()
+        for ref loop in graph.loops
+        {
+            let before = .entryOf(function, graph, loop.header)
+            if before == NoValue
+            {
+                continue
+            }
+
+            let flow  = ref .flows[loop.header]
+            let block = function.blocks[loop.header]
+            var seen  = 0_u64
+            for i in flow.first until flow.end
+            {
+                let event = ref .events[i]
+                let key   = .madeBy(event)
+                if event.kind == .Load and
+                   key & ~seen & ~flow.known and
+                   event.place.isFixed and
+                   event.place.object == .Variable
+                {
+                    let home = .finder.homes[function.code[event.at].a]
+                    if home != NoValue and (home < block.first or home >= block.first + block.count)
+                    {
+                        .flows[before].early |= key
+                        .loads.add(EarlyLoad{before, loop.header, event.key, event.at})
+                        result = true
+                    }
+                }
+
+                seen |= key | .lostBy(event)
+            }
+        }
+
+        return result
+    }
+
+    // Returns the only block outside of a loop that goes to its header, when it goes nowhere else, or `NoValue`.
+    mtd entryOf(function: *IrFunction, graph: *const FlowGraph, header: u32)->u32
+    {
+        var result = NoValue
+        for from in graph.predecessorsOf(header) where not graph.dominates(header, from)
+        {
+            if result != NoValue
+            {
+                return NoValue
+            }
+
+            result = from
+        }
+
+        let block = function.blocks[result]
+        return function.code[block.first + block.count - 1].op == .Jump ? result : NoValue
+    }
+
+    // Leaves out the early loads whose value some turn does not know at its end, or all of them. Tells whether there was
+    // one.
+    mtd dropEarly(isAll: bool)->bool
+    {
+        var result: bool
+        for load in .loads
+        {
+            let key   = 1_u64 << load.key
+            let early = ref .flows[load.before].early
+            if (deref early & key) and (isAll or not (.flows[load.header].known & key))
+            {
+                deref early &= ~key
+                result      = true
+            }
+        }
+
+        return result
+    }
+
+    // Finds the keys that each loop accesses. A register would be taken for nothing during the other ones, where it is the
+    // most useful. A very short loop, such as the search of a free place, leaves enough of them.
+    mtd findAsked(function: *const IrFunction, graph: *const FlowGraph)
+    {
+        const MaxShort = 24_u32
         for ref flow in .flows
         {
             flow.asked = Swag.U64.Max
@@ -406,6 +533,8 @@ private impl PlaceReuser
             .flows[loop.header].asked = 0
         }
 
+        .loopSizes.clear()
+        .loopSizes.resize(graph.loops.count)
         for flow, b in .flows
         {
             var keys = 0_u64
@@ -417,9 +546,15 @@ private impl PlaceReuser
             var loop = graph.loopOf[b]
             while loop != NoValue
             {
+                .loopSizes[loop] += function.blocks[b].count
                 .flows[graph.loops[loop].header].asked |= keys
                 loop = graph.loops[loop].parent
             }
+        }
+
+        for ref loop, i in graph.loops where .loopSizes[i] <= MaxShort
+        {
+            .flows[loop.header].asked = Swag.U64.Max
         }
     }
 
@@ -522,12 +657,17 @@ private impl PlaceReuser
 
         .code.clear()
         .code.reserve(function.code.count + 64)
-        for ref block in function.blocks
+        for ref block, b in function.blocks
         {
             let first = cast(u32, .code.count)
             for at in block.first until block.first + block.count
             {
                 let inst = function.code[at]
+                if at == block.first + block.count - 1
+                {
+                    .loadEarly(function, cast(u32, b))
+                }
+
                 .code.add(inst)
                 if .change[at] == NoValue
                 {
@@ -550,5 +690,16 @@ private impl PlaceReuser
         }
 
         swap(ref function.code, ref .code)
+    }
+
+    // Loads at the end of `block` the variables that the loop which comes next loaded first.
+    mtd loadEarly(function: *const IrFunction, block: u32)
+    {
+        for load in .loads where load.before == block and .flows[block].early & (1_u64 << load.key)
+        {
+            var inst = function.code[load.at]
+            inst.dst = .keys[load.key].value
+            .code.add(inst)
+        }
     }
 }

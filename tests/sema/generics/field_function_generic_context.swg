@@ -159,7 +159,6 @@ impl MethodConstShadowHolder
 
 func semaTest001()
 {
-    let typeShadowHolder:  MethodTypeShadowHolder!{u16}
     let constShadowHolder: MethodConstShadowHolder!{u16, 9}
 
     #assert(functionLocalImplicitBox!{u16}())
@@ -171,6 +170,6 @@ func semaTest001()
     #assert(functionLocalRenamedPartialBox!{bool, f32}())
     #assert(functionLocalRenamedExplicitPrefixValue!{s64}())
     #assert(functionReturnOnlyForward!{u16}(12))
-    #assert(typeShadowHolder.localUsesMethodType!{bool}(true))
+    #assert(MethodTypeShadowHolder!{u16}.localUsesMethodType!{bool}(true))
     #assert(constShadowHolder.localUsesMethodConst!{4}())
 }

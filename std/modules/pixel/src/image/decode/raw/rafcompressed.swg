@@ -2,6 +2,8 @@
 //! Supported: Lossless vertical strips of 12- to 16-bit samples in the standard 6×6 filter arrangement.
 //! Role: Reconstructs the stored samples from adaptive codes of their spatial prediction differences.
 
+#global #[Swag.StrictSafety]
+
 #global namespace Raw
 
 using Swag, Core, Core.Errors
@@ -116,12 +118,13 @@ private struct RafContext
 
 private struct RafStrip
 {
-    bytes:    [..] const u8
-    next:     u64     // Input position. It passes the end when the reader supplies zero bytes.
-    buffer:   u64     // Available bits occupy the high end. Lower bits can already hold the input that follows them.
-    count:    u32
-    bits:     u32
-    maximum:  s32
+    bytes:   [..] const u8
+    next:    u64     // Input position. It passes the end when the reader supplies zero bytes.
+    buffer:  u64     // Available bits occupy the high end. Lower bits can already hold the input that follows them.
+    count:   u32
+    bits:    u32
+    maximum: s32
+    #[Swag.View]
     levels:   [*] const s8     // Quantized gradient, indexed from the zero difference.
     contexts: [6 * RafGradientLevels] RafContext     // Three row kinds of early entries, then of in-between entries.
     lines:    [RafLines * RafLineStride] u16
@@ -214,6 +217,7 @@ private impl RafStrip
         return result
     }
 
+    #[Swag.Trusted("'levels' shows the middle of '2 * maximum + 1' entries, and two samples differ by 'maximum' at most. The gradient is 40 at most, below 'RafGradientLevels'")]
     #[Swag.Inline]
     mtd readSample(contexts: [*] RafContext, prediction, first, second: s32)->u16 fail
     {
@@ -226,6 +230,7 @@ private impl RafStrip
     }
 
     // Reconstructs an entry from the lines above, before its two neighbors are known.
+    #[Swag.Trusted("'readGroup' gives a cell of a line of 'RafSchedule', which are all 2 or more: two lines are above, and each line has a border on both sides")]
     #[Swag.Inline]
     mtd readEven(cell: [*] u16, contexts: [*] RafContext, coded: bool) fail
     {
@@ -255,6 +260,7 @@ private impl RafStrip
     }
 
     // Reconstructs an entry between two known neighbors.
+    #[Swag.Trusted("'readGroup' gives a cell of a line of 'RafSchedule', which are all 2 or more: a line is above, and each line has a border on both sides")]
     #[Swag.Inline]
     mtd readOdd(cell: [*] u16, contexts: [*] RafContext) fail
     {
@@ -272,11 +278,11 @@ private impl RafStrip
     mtd openLine(line: u32)->[*] u16
     {
         // The border entries continue the line above.
-        let cells = .lines.buffer + line * RafLineStride
-        let above = cells - RafLineStride
-        cells[0] = above[1]
-        cells[RafLineSamples + 1] = above[RafLineSamples]
-        return cells + 1
+        let above = (line - 1) * RafLineStride
+        let first = line * RafLineStride
+        .lines[first] = .lines[above + 1]
+        .lines[first + RafLineSamples + 1] = .lines[above + RafLineSamples]
+        return .lines.buffer + first + 1
     }
 
     mtd readGroup() fail
@@ -317,6 +323,7 @@ private impl RafStrip
     }
 
     // Scatters the dense lines to the mosaic, then keeps the last two lines of each color.
+    #[Swag.Trusted("'decodeStrip' gives a group of rows of the sensor, whose height is a multiple of 'RafGroupRows', and the 'columns' that are left in it")]
     mtd storeGroup(output: [*] u16, columns, stride: u32)
     {
         for row in RafGroupRows
@@ -349,6 +356,7 @@ private impl RafStrip
 
 private struct RafDecodeWork
 {
+    #[Swag.View]
     samples:       [*] u16
     bytes:         [..] const u8
     width, height: u32

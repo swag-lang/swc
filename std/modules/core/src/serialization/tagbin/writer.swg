@@ -174,12 +174,14 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd writeSigned(value: s64)
+        where ends .bytes
     {
         .writeInteger(3, Serialization.TagBin.PackedSigned, Serialization.TagBin.zigzag(value))
     }
 
     #[Swag.NoDoc]
     mtd writeUnsigned(value: u64)
+        where ends .bytes
     {
         .writeInteger(4, Serialization.TagBin.PackedUnsigned, value)
     }
@@ -214,6 +216,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd writeRune(value: rune)
+        where ends .bytes
     {
         if not Utf8.isValidRune(value)
         {
@@ -225,6 +228,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd writeText(value: string)
+        where ends .bytes
     {
         let bytes = cast([..] const u8, value)
         if bytes.count > Serialization.TagBin.MaxStringBytes or not Utf8.isValid(bytes)
@@ -266,6 +270,8 @@ impl TagBin
     mtd startWrite(output: *ConcatBuffer)
         where .output keeps output
         where ends .records
+        where ends .bytes
+        where ends .frames
     {
         .output = output
         .bytes.clear()
@@ -293,6 +299,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd endRoot() fail
+        where ends .output.firstBucket
     {
         if .frames.count or .records.count or .rootPending
         {
@@ -319,6 +326,8 @@ impl TagBin
     #[Swag.NoDoc]
     mtd beginStruct(type: *const Swag.TypeInfoStruct, data: maybe [*] const u8)->bool fail
         where .cachedPlanType keeps type
+        where ends .bytes
+        where ends .frames
     {
         let plan = try .planFor(type)
         return try .beginStructWithPlan(data, plan)
@@ -328,6 +337,9 @@ impl TagBin
     // entering the global plan cache a second time for every nested record.
     #[Swag.NoDoc]
     mtd beginStructWithPlan(data: maybe [*] const u8, plan: *const Serialization.TagBinPlan)->bool fail
+        where .records keeps data
+        where ends .bytes
+        where ends .frames
     {
         let isRoot = .rootPending and .records.isEmpty()
         var record: TagBinWriteRecord
@@ -432,6 +444,9 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd endStruct()
+        where ends .frames
+        where ends .records
+        where ends .bytes
     {
         if .records.isEmpty()
         {
@@ -451,6 +466,7 @@ impl TagBin
     #[Swag.NoDoc]
     mtd beginElement(value: Swag.TypeValue) fail
         where ends .frames
+        where ends .bytes
     {
         let idValue = Reflection.attributeValue(value, Serialization.TagBinFieldId, "value")
         if idValue == null
@@ -476,6 +492,7 @@ impl TagBin
     #[Swag.NoDoc]
     mtd beginElementId(id: u32) fail
         where ends .frames
+        where ends .bytes
     {
         if not id
         {
@@ -489,12 +506,14 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd endElement(_: Swag.TypeValue)
+        where ends .frames
     {
         .endElementId()
     }
 
     #[Swag.NoDoc]
     mtd endElementId()
+        where ends .frames
     {
         .closeFrame()
     }
@@ -529,6 +548,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd preparePlannedField(id: u32, kind: Serialization.TagBinPlanWriteKind)->bool fail
+        where ends .bytes
     {
         if kind == .Unsupported
         {
@@ -546,6 +566,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd writePlannedField(id: u32, kind: Serialization.TagBinPlanWriteKind, data: maybe [*] const u8)->bool fail
+        where ends .bytes
     {
         if kind == .Unsupported
         {
@@ -606,6 +627,7 @@ impl TagBin
     #[Swag.NoDoc]
     mtd beginSequence(typeElem: maybe typeinfo, data: maybe *const void, count: u64)->bool fail
         where ends .frames
+        where ends .bytes
     {
         if count > Serialization.TagBin.MaxItems
         {
@@ -681,6 +703,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd endSequence()
+        where ends .frames
     {
         let frame = .frames.back()
         if frame.packedCode != Serialization.TagBin.PackedUnsupported and frame.packedIndex != frame.packedCount
@@ -737,6 +760,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd writeNative!{NT}(value: NT)
+        where ends .bytes
     {
         #static switch NT
         {
@@ -759,6 +783,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd writeBufferU8(data: maybe [*] const u8, count: u64) fail
+        where ends .bytes
     {
         if count > Serialization.TagBin.MaxValueBytes or (not data and count)
         {
@@ -775,6 +800,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd writeBool(value: bool)
+        where ends .bytes
     {
         let frame = .packedFrame(Serialization.TagBin.PackedBool)
         if not frame
@@ -798,36 +824,47 @@ impl TagBin
     }
 
     #[Swag.NoDoc]
-    mtd writeS8(value: s8) => .writeSigned(value)
+    mtd writeS8(value: s8)
+        where ends .bytes => .writeSigned(value)
     #[Swag.NoDoc]
-    mtd writeS16(value: s16) => .writeSigned(value)
+    mtd writeS16(value: s16)
+        where ends .bytes => .writeSigned(value)
     #[Swag.NoDoc]
-    mtd writeS32(value: s32) => .writeSigned(value)
+    mtd writeS32(value: s32)
+        where ends .bytes => .writeSigned(value)
     #[Swag.NoDoc]
-    mtd writeS64(value: s64) => .writeSigned(value)
+    mtd writeS64(value: s64)
+        where ends .bytes => .writeSigned(value)
     #[Swag.NoDoc]
-    mtd writeU8(value: u8) => .writeUnsigned(value)
+    mtd writeU8(value: u8)
+        where ends .bytes => .writeUnsigned(value)
     #[Swag.NoDoc]
-    mtd writeU16(value: u16) => .writeUnsigned(value)
+    mtd writeU16(value: u16)
+        where ends .bytes => .writeUnsigned(value)
     #[Swag.NoDoc]
-    mtd writeU32(value: u32) => .writeUnsigned(value)
+    mtd writeU32(value: u32)
+        where ends .bytes => .writeUnsigned(value)
     #[Swag.NoDoc]
-    mtd writeU64(value: u64) => .writeUnsigned(value)
+    mtd writeU64(value: u64)
+        where ends .bytes => .writeUnsigned(value)
 
     #[Swag.NoDoc]
     mtd writeF32(value: f32)
+        where ends .bytes
     {
         .writeBits(5, Serialization.TagBin.PackedFloat32, cast #bit (u32, value))
     }
 
     #[Swag.NoDoc]
     mtd writeF64(value: f64)
+        where ends .bytes
     {
         .writeBits(6, Serialization.TagBin.PackedFloat64, cast #bit (u64, value))
     }
 
     #[Swag.NoDoc]
     mtd writeString(value: maybe string)
+        where ends .bytes
     {
         if not value
         {

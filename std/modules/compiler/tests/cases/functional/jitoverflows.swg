@@ -1,0 +1,164 @@
+#global private
+#global #[Swag.Safety(.Math | .Overflow | .NaN, false)]     // The IR defines these results
+
+using Core
+
+// Writes functions that test the overflow of sums, differences and products the way that the semantic pass does.
+struct OverflowWriter
+{
+    dice:   IrDice
+    b:      IrWriter
+    values: [6] u32     // Variables of 64 bits
+    lost:   u32         // Variable that counts the operations that lose a part of their result
+    tests:  u32
+}
+
+impl OverflowWriter
+{
+    mtd write()
+    {
+        let b = ref .b
+        .lost = b.value(.I64)
+        b.copy(.lost, b.integer(.I64, 0))
+        for i in .values.count
+        {
+            .values[i] = b.value(.I64)
+            b.copy(.values[i], i < 4 ? cast(u32, i) : b.integer(.I64, .dice.pick([1_s64, -1, 100, Swag.S64.Min])))
+        }
+
+        for 2 + .dice.below(10)
+        {
+            .test()
+        }
+
+        var hash = .lost
+        for value in .values
+        {
+            hash = b.op(.Xor, .I64, b.op(.Mul, .I64, hash, b.integer(.I64, 31)), value)
+        }
+
+        b.ret(hash)
+    }
+
+    // Returns a variable as a value of `type`, sometimes a small one.
+    mtd operand(type: IrType)->u32
+    {
+        let b     = ref .b
+        let value = .dice.pick(.values)
+        let kind  = .dice.below(4)
+        let whole = kind == 0 ? b.op(.And, .I64, value, b.integer(.I64, 255)) : kind == 1 ? b.op(.ShrS, .I64, value, b.integer(.I64, 32)) : value
+        return type == .I64 ? whole : b.op(.Truncate, type, whole)
+    }
+
+    mtd test()
+    {
+        let b     = ref .b
+        let type  = .dice.pick([IrType.I32, .I64])
+        let op    = .dice.pick([IrOp.Add, .Sub, .Mul])
+        let isS   = .dice.chance(70)
+        let ext   = isS ? IrOp.ExtendS : .ExtendU
+        let isK   = .dice.chance(30)
+        let k     = .dice.pick([1_s64, -1, 3, 8, 10, -7, 0x7FFF_FFFF])
+        let left  = .operand(type)
+        let right = isK ? b.integer(type, k) : .dice.chance(10) ? left : .operand(type)
+        let zero  = b.integer(type, 0)
+        var result, failed: u32
+        if op == .Mul and type == .I32
+        {
+            let whole = b.op(.Mul, .I64, b.op(ext, .I64, left), b.op(ext, .I64, right))
+            result = b.op(.Truncate, .I32, whole)
+            failed = b.op(.Ne, .I64, b.op(ext, .I64, result), whole)
+        }
+        else if op == .Mul
+        {
+            let high = b.op(.MulHigh, .I64, left, right)
+            let last = b.integer(.I64, 63)
+            result = b.op(.Mul, .I64, left, right)
+            if isS
+            {
+                let first  = b.op(.And, .I64, b.op(.ShrS, .I64, left, last), right)
+                let second = b.op(.And, .I64, b.op(.ShrS, .I64, right, last), left)
+                failed = b.op(.Ne, .I64, b.op(.Sub, .I64, b.op(.Sub, .I64, high, first), second), b.op(.ShrS, .I64, result, last))
+            }
+            else
+            {
+                failed = b.op(.Ne, .I64, high, zero)
+            }
+        }
+        else
+        {
+            let isSum = op == .Add
+            result = b.op(op, type, left, right)
+            if not isS
+            {
+                failed = isSum ? b.op(.LtU, type, result, left) : b.op(.LtU, type, left, right)
+            }
+            else if isK
+            {
+                failed = (k < 0) != isSum ? b.op(.LtS, type, result, left) : b.op(.LtS, type, left, result)
+            }
+            else
+            {
+                let first  = b.op(.Xor, type, left, isSum ? result : right)
+                let second = b.op(.Xor, type, isSum ? right : left, result)
+                failed = b.op(.LtS, type, b.op(.And, type, first, second), zero)
+            }
+        }
+
+        // Something that changes the flags can come between the operation and the jump, or change a variable.
+        let target = .dice.pick(.values)
+        if .dice.chance(25)
+        {
+            b.copy(target, b.op(.Add, .I64, target, b.integer(.I64, 5)))
+        }
+
+        let over = b.addBlock()
+        let next = b.addBlock()
+        b.branch(failed, over, next)
+        b.begin(over)
+        b.copy(.lost, b.op(.Add, .I64, b.op(.Mul, .I64, .lost, b.integer(.I64, 7)), b.integer(.I64, 1)))
+        b.jump(next)
+        b.begin(next)
+        if .dice.chance(80)
+        {
+            b.copy(target, type == .I64 ? result : b.op(ext, .I64, result))
+        }
+
+        .tests += 1
+    }
+}
+
+func countChecked(module: *const IrModule)->u32
+{
+    var body: X64.Body
+    body.build(module, 0)
+    var count: u32
+    for ref inst in body.insts where inst.form == .Checked
+    {
+        count += 1
+    }
+
+    return count
+}
+
+// Most tests read the flags of the operation, and none changes what the function computes.
+#test
+{
+    let seeds = seedCount(400)
+    var tests, checked: u32
+    for seed in seeds
+    {
+        var module: IrModule
+        var writer = OverflowWriter{dice: IrDice{seed}, b: IrWriter.start(ref module, "main", .I64, [.I64, .I64, .I64, .I64]), lost: 0, tests: 0}
+        writer.write()
+        let source = module
+        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        Swag.require(checkModule(ref module), Format.toString("seed %", seed).toString())
+        tests   += writer.tests
+        checked += countChecked(ref module)
+        optimizeModule(ref module, .Full)
+        Swag.require(checkModule(ref module, ref source), Format.toString("optimized seed %", seed).toString())
+    }
+
+    Swag.require(checked > tests / 2, Format.toString("% of %", checked, tests).toString())
+}

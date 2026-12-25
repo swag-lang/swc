@@ -299,6 +299,7 @@ impl DeclReader
 
     // Returns the type that a variable declares, or zero.
     mtd const typeOf(node: NodeId)->NodeId
+        where never writes
     {
         switch .tree.kindOf(node)
         {

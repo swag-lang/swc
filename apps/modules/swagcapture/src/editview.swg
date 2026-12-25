@@ -320,7 +320,8 @@ impl EditView
     // Dims the desktop around the zone the in-place editor shows, rings the zone with a white
     // hairline and writes its size, in desktop pixels, in a mono chip on its top edge.
     mtd paintInPlaceZone(painter: *Painter, zone: Math.Rectangle)
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         let view = .clientRect()
@@ -356,7 +357,8 @@ impl EditView
     // the size of the capture: where it stands, the size it writes, in what font, and its inner
     // padding. The painting of the chip and the placing of its buttons share it.
     mtd inPlaceSizeChip(zone: Math.Rectangle)->InPlaceSizeChip
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         var result: #returntype
         let metrics = .themeMetrics()

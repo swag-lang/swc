@@ -10,6 +10,7 @@ struct ThreadOrigin
     isExact:     bool            // It is this place itself, and not something that is reached from there
     isThread:    bool            // It belongs to the variables `tls`
     isHandle:    bool            // A table of handles gave it
+    isMade:      bool            // A `Swag.Once` made it: nothing changes it after
 }
 
 // Holds an instruction that writes in a variable of the stack.
@@ -44,9 +45,9 @@ struct ThreadOrigins
 impl ThreadOrigins
 {
     // Reads a function, forgetting the previous one.
-    mtd read(code: *const IrFunction, info: *const FunctionInfo)
+    mtd read(code: *const IrFunction, info: *const FunctionInfo, tests: [..] const u32)
     {
-        .places.read(code)
+        .places.read(code, tests)
         .captures = info.isClosure and code.paramCount != 0 ? code.paramCount - 1 : NoValue
         .function = code
         .first.clear()
@@ -75,11 +76,16 @@ impl ThreadOrigins
             case .MemCopy:
                 .noteWrite(cast(u32, i), inst.a, 0, inst.imm)
 
-            case .Call:
+            case .Call where not Slice.contains(tests, inst.a):
                 for j in cast(u32, inst.imm)
                 {
                     .noteWrite(cast(u32, i), code.arguments[inst.b + j], 0, Swag.U64.Max)
                 }
+
+            case .CallIndirect where inst.type == .Void and inst.imm != 0:
+
+                // The first argument can be the place of the result.
+                .noteWrite(cast(u32, i), code.arguments[inst.b], 0, Swag.U64.Max)
 
             default:
                 break
@@ -89,6 +95,7 @@ impl ThreadOrigins
 
     // Adds to `result` what a value leads to, each thing once.
     mtd find(program: *const Program, signatures: *const StrictSignatures, value: IrValue, result: *Array!{ThreadOrigin})
+        where ends result
     {
         .question += 1
         .follow(program, signatures, value, result)
@@ -96,6 +103,7 @@ impl ThreadOrigins
 
     // Adds to `result` what the values at a place in the memory lead to.
     mtd findContent(program: *const Program, signatures: *const StrictSignatures, address: IrValue, offset, size: u64, result: *Array!{ThreadOrigin})
+        where ends result
     {
         .question += 1
         .followContent(program, signatures, address, offset, size, result)
@@ -103,6 +111,7 @@ impl ThreadOrigins
 
     // Adds to `result` what the variables of the stack in it show, and what this shows in turn.
     mtd findShown(program: *const Program, signatures: *const StrictSignatures, result: *Array!{ThreadOrigin})
+        where ends result
     {
         // A variable is never larger than that.
         const Whole = cast(u64, Swag.U32.Max)
@@ -132,6 +141,12 @@ impl ThreadOrigins
         return isOne ? .first[value] - 1 : NoValue
     }
 
+    // Returns whether several instructions give a value, or one and the caller.
+    mtd const isAssigned(value: IrValue)->bool
+    {
+        return .first[value] != 0 and (value < .function!.paramCount or .next[.first[value] - 1] != 0)
+    }
+
     // Returns the last instruction before `at` that writes a place of the stack, or `NoValue`.
     mtd const writeBefore(at, slot: u32, offset: u64)->u32
     {
@@ -144,6 +159,7 @@ impl ThreadOrigins
                write.offset <= offset and
                offset - write.offset < write.size and
                .function!.code[write.at].op != .Call and
+               .function!.code[write.at].op != .CallIndirect and
                (result == NoValue or write.at > result)
             {
                 result = write.at
@@ -244,7 +260,15 @@ private impl ThreadOrigins
         case .Call:
             .followResult(program, signatures, inst, result)
 
-        case .CallIndirect, .CallHost:
+        case .CallIndirect:
+            let from = result.count
+            .followUnknownResult(program, signatures, inst, 0, result)
+            if result.count == from
+            {
+                add(result, {})
+            }
+
+        case .CallHost:
             add(result, {})
 
         default:
@@ -267,7 +291,7 @@ private impl ThreadOrigins
 
             if holder.root != .Slot or not holder.isExact
             {
-                add(result, {place: holder.place, isThread: holder.isThread, isHandle: holder.isHandle})
+                add(result, {place: holder.place, isThread: holder.isThread, isHandle: holder.isHandle, isMade: holder.isMade})
                 continue
             }
 
@@ -305,24 +329,30 @@ private impl ThreadOrigins
                 isWritten = true
                 .followContent(program, signatures, inst.b, place.offset > write.offset ? place.offset - write.offset : 0, size, result)
 
+            case .CallIndirect:
+                .followUnknownResult(program, signatures, inst, 1, result)
+
             default:
-                .followKept(program, signatures, inst, place, result)
+                isWritten = .followKept(program, signatures, inst, place, result) or isWritten
             }
         }
 
         return isWritten
     }
 
-    // Adds what a call puts in a variable of the stack: its result there, or what a clause says that a parameter keeps.
-    mtd followKept(program: *const Program, signatures: *const StrictSignatures, inst: *const IrInst, place: ThreadPlace, result: *Array!{ThreadOrigin})
+    // Adds what a call puts in a variable of the stack: its result there, or what a clause says that a parameter keeps. Returns
+    // whether it is its result.
+    mtd followKept(program: *const Program, signatures: *const StrictSignatures, inst: *const IrInst, place: ThreadPlace, result: *Array!{ThreadOrigin})->bool
     {
-        let callee = program.owners[inst.a]
-        let info   = ref program.functions[callee]
+        var isResult = false
+        let callee   = program.owners[inst.a]
+        let info     = ref program.functions[callee]
         if returnsInMemory(program, info.returnType)
         {
             let target = .places.placeOf(.places.argumentOf(inst, 0))
             if target.root == .Slot and target.index == place.index
             {
+                isResult = true
                 .followResult(program, signatures, inst, result)
             }
         }
@@ -335,9 +365,36 @@ private impl ThreadOrigins
                 continue
             }
 
-            for ref kept in program.clausePlaces[clause.firstPlace until clause.firstPlace + clause.placeCount] where kept.root == .Param
+            for ref kept in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount) where kept.root == .Param
             {
                 .follow(program, signatures, .places.argumentOf(inst, argumentOf(program, info, kept.index)), result)
+            }
+        }
+
+        return isResult
+    }
+
+    // Adds what the result of a call through a value can show, from the argument `first`: everything that the function receives, with
+    // what a closure captured.
+    mtd followUnknownResult(program: *const Program, signatures: *const StrictSignatures, inst: *const IrInst, first: u32, result: *Array!{ThreadOrigin})
+    {
+        const Whole = cast(u64, Swag.U32.Max)
+        let code = unwrap .function
+        for i in first until cast(u32, inst.imm)
+        {
+            let value = code.arguments[inst.b + i]
+            let from  = result.count
+            .follow(program, signatures, value, result)
+            for j in from until result.count
+            {
+                result[j].isExact = false
+            }
+
+            var place = .places.placeOf(value)
+            if place.root == .Slot
+            {
+                place.offset = 0
+                discard .followSlot(program, signatures, place, Whole, result)
             }
         }
     }
@@ -366,6 +423,7 @@ private impl ThreadOrigins
         {
             result[i].isExact  = false
             result[i].isHandle = result[i].isHandle or holder == "HandleTable"
+            result[i].isMade   = result[i].isMade or holder == "Once"
         }
     }
 }
@@ -380,6 +438,7 @@ private func add(result: *Array!{ThreadOrigin}, origin: ThreadOrigin)
         // The rest of the storage covers the place.
         item.isExact  = item.isExact and origin.isExact
         item.isHandle = item.isHandle or origin.isHandle
+        item.isMade   = item.isMade and origin.isMade
         return
     }
 

@@ -294,7 +294,7 @@ impl Index
     //
     // With `allocations`, reads file allocation and hard-link metadata as well.
     mtd begin(root: string, allocations = false) fail
-        where ends .entries
+        where ends me
     {
         let info = try File.info(root)
         if not info.isDirectory() or info.attributes.has(.ReparsePoint)
@@ -313,7 +313,8 @@ impl Index
     //
     // When supplied, `visitDirectory` can exclude a directory's contents from the scan.
     mtd advance(visitDirectory: maybe func||(string)->bool = null)->bool
-        where ends .entries
+        where ends me
+        where lends me
     {
         .failure.clear()
         if not .active
@@ -386,7 +387,8 @@ impl Index
     // When supplied, `onFailure` receives each failed directory identifier and message.
     mtd advanceBatch(visitDirectory: maybe func||(string)->bool = null,
                      onFailure: maybe func||(u32, string) = null)->bool
-        where ends .entries
+        where ends me
+        where lends me
     {
         const DirectoryLimit = 32
         .failure.clear()
@@ -503,6 +505,7 @@ impl Index
     // current index is unchanged on failure. NTFS enumeration can omit additional
     // hard-link names. Unreachable branches are counted by [[Core.FileIndex.Index.failures]].
     mtd tryVolumeNames(root: string)->bool
+        where ends me
     {
         return .tryVolumeNames(root, null)
     }
@@ -512,6 +515,7 @@ impl Index
     // A false checkpoint result stops the scan and leaves this index unchanged.
     // The returned index omits sizes and may omit additional hard-link names.
     mtd tryVolumeNames(root: string, checkpoint: maybe Checkpoint)->bool
+        where ends me
     {
         return .tryVolumeNames(root, checkpoint, "")
     }
@@ -523,6 +527,7 @@ impl Index
     // starts from the beginning. Changes since the initial batch are reconciled before publication.
     // If supplied, `denied` reports whether Windows refused access to a local NTFS volume.
     mtd tryVolumeNames(root: string, checkpoint: maybe Checkpoint, progressPath: string, denied: maybe *bool = null)->bool
+        where ends me
     {
         if denied
         {
@@ -547,6 +552,7 @@ impl Index
     // change cannot be resolved, or the checkpoint stops the operation. The caller can then
     // request a full rebuild. This operation does not enumerate the MFT again.
     mtd tryRefreshVolumeNames(checkpoint: maybe Checkpoint = null)->bool
+        where ends me
     {
         var stamp  = .journal
         var refreshed: Index
@@ -577,6 +583,7 @@ impl Index
     // after Updated; continue with the source after Current. The stamp and replacement
     // are left unchanged on Rebuild.
     mtd const replayVolumeNames(stamp: *JournalStamp, replacement: *Index, checkpoint: maybe Checkpoint = null)->NameReplay
+        where ends replacement
     {
         if not .namesOnly or
            .entries.isEmpty() or
@@ -720,6 +727,7 @@ impl Index
 
     internal mtd buildVolumeNames(absolute: string, records: *Array!{VolumeName}, stamp: JournalStamp, checkpoint: maybe Checkpoint = null)->bool
         where ends records
+        where ends me
     {
         // An entry identifier has 32 bits, and one value stands for a missing parent.
         if records.count >= NoParent - 1
@@ -809,6 +817,7 @@ impl Index
     // Inaccessible entries are omitted and their parent directories are counted as
     // failures. Returns false without changing this index if the volume cannot be read.
     mtd tryVolumeMetadata(root: string)->bool
+        where ends me
     {
         return .tryVolumeMetadata(root, "")
     }
@@ -816,6 +825,7 @@ impl Index
     // Reads metadata for a volume and retains completed MFT packets in `progressPath`
     // so that a later attempt can resume the name enumeration.
     mtd tryVolumeMetadata(root, progressPath: string)->bool
+        where ends me
     {
         var staged: Index
         if not staged.tryVolumeNames(root, null, progressPath)
@@ -832,6 +842,7 @@ impl Index
     // be verified, returns false and leaves this index unchanged. Pass the original stamp from
     // [[Core.FileIndex.Index.journalStamp]] when there have been no subsequent replays.
     mtd tryVolumeMetadata(names: *const Index, stamp: JournalStamp)->bool
+        where ends me
     {
         var current = stamp
         var refreshed: Index
@@ -844,6 +855,7 @@ impl Index
     }
 
     internal mtd hydrateVolumeNames(staged: *const Index, stamp: JournalStamp)->bool
+        where ends me
     {
         let count = staged.entries.count
 
@@ -1069,6 +1081,8 @@ impl Index
     //
     // Returns false if cancelled. Calling it again after cancellation retries the observations.
     mtd readAllocations()->bool
+        where ends .entries
+        where lends me
     {
         if .namesOnly
         {
@@ -1329,6 +1343,7 @@ impl Index
     //
     // A malformed snapshot leaves the current index unchanged.
     mtd load(fileName: string) fail
+        where ends me
     {
         try .load(fileName, null)
     }
@@ -1337,6 +1352,7 @@ impl Index
     //
     // A read failure, malformed snapshot, or false checkpoint result leaves this index unchanged.
     mtd load(fileName: string, checkpoint: maybe Checkpoint) fail
+        where ends me
     {
         try checkSnapshotWork(checkpoint)
         var stream = try File.openRead(fileName)
@@ -1359,6 +1375,7 @@ impl Index
     // Decodes an immutable snapshot, for example bytes from a mapped cache file.
     // The index owns its decoded data. Invalid or interrupted input leaves it unchanged.
     mtd loadSnapshot(bytes: [..] const u8, checkpoint: maybe Checkpoint = null) fail
+        where ends me
     {
         try checkSnapshotWork(checkpoint)
         var reader = SnapshotReader{bytes: bytes}

@@ -19,67 +19,107 @@ interface IEncoder
 
     // Starts writing the document to `result`.
     mtd start(result: *ConcatBuffer) fail
+        where me keeps result
+        where ends me
 
     // Finishes writing the document and reports errors detected during finalization.
     //
     // XML rejects unsupported value shapes and XML 1.0 forbidden characters here.
     mtd end() fail
+        where ends me
+        where ends any ConcatBuffer.firstBucket
 
     // Opens the field `val`.
     mtd beginField(val: Swag.TypeValue) fail
+        where ends me
+        where ends any ConcatBuffer.firstBucket
 
     // Closes a field that [[Core.Serialization.IEncoder.beginField]] opened.
     mtd endField(val: Swag.TypeValue) fail
+        where ends me
+        where ends any ConcatBuffer.firstBucket
 
     // Opens a section of kind `kind`.
     mtd beginSection(kind: SectionKind) fail
+        where ends me
+        where ends any ConcatBuffer.firstBucket
 
     // Closes the current section.
     mtd endSection() fail
+        where ends me
+        where ends any ConcatBuffer.firstBucket
 
     // Writes the value of type `type` stored at `data`.
     mtd write(data: [*] const void, type: typeinfo) fail
+        where ends me
+        where ends any ConcatBuffer.firstBucket
 
     // Writes the `count` bytes at `data` as one byte sequence.
     //
     // `data` can be null only when `count` is zero.
     mtd writeBufferU8(data: maybe [*] const u8, count: u64) fail
+        where ends me
+        where ends any ConcatBuffer.firstBucket
 
     // Writes a `bool`.
     mtd writeBool(value: bool)
+        where ends me
+        where ends any ConcatBuffer.firstBucket
 
     // Writes an `s8`.
     mtd writeS8(value: s8)
+        where ends me
+        where ends any ConcatBuffer.firstBucket
 
     // Writes an `s16`.
     mtd writeS16(value: s16)
+        where ends me
+        where ends any ConcatBuffer.firstBucket
 
     // Writes an `s32`.
     mtd writeS32(value: s32)
+        where ends me
+        where ends any ConcatBuffer.firstBucket
 
     // Writes an `s64`.
     mtd writeS64(value: s64)
+        where ends me
+        where ends any ConcatBuffer.firstBucket
 
     // Writes a `u8`.
     mtd writeU8(value: u8)
+        where ends me
+        where ends any ConcatBuffer.firstBucket
 
     // Writes a `u16`.
     mtd writeU16(value: u16)
+        where ends me
+        where ends any ConcatBuffer.firstBucket
 
     // Writes a `u32`.
     mtd writeU32(value: u32)
+        where ends me
+        where ends any ConcatBuffer.firstBucket
 
     // Writes a `u64`.
     mtd writeU64(value: u64)
+        where ends me
+        where ends any ConcatBuffer.firstBucket
 
     // Writes an `f32`.
     mtd writeF32(value: f32)
+        where ends me
+        where ends any ConcatBuffer.firstBucket
 
     // Writes an `f64`.
     mtd writeF64(value: f64)
+        where ends me
+        where ends any ConcatBuffer.firstBucket
 
     // Writes a string.
     mtd writeString(value: maybe string)
+        where ends me
+        where ends any ConcatBuffer.firstBucket
 }
 
 /*
@@ -121,6 +161,8 @@ impl Encoder
 {
     // Starts writing the document to `result`.
     mtd start(result: *ConcatBuffer) fail
+        where .serializer keeps result
+        where ends .serializer
     {
         .serializer.startWrite(result)
         .serializer.beginRoot()
@@ -131,6 +173,8 @@ impl Encoder
     // TagBin takes the stable record identity from `rootType`.
     // JSON ignores the type information; XML uses it to reject unsupported root shapes.
     mtd start(result: *ConcatBuffer, rootType: typeinfo) fail
+        where .serializer keeps result
+        where ends .serializer
     {
         #static if T == Write.TagBin or T == Write.Xml
         {
@@ -144,12 +188,17 @@ impl Encoder
     //
     // JSON rejects invalid UTF-8; XML rejects unsupported value shapes and XML 1.0 forbidden characters here.
     mtd end() fail
+        where ends .serializer
+        where ends .serializer.output
     {
         try .serializer.endRoot()
     }
 
     // Writes the field or element `typeVal`, whose value is stored at `data`.
     mtd writeTypeValue(typeVal: TypeValue, data: maybe [*] const void) fail
+        where ends me
+        where ends .serializer.output
+        where ends any ConcatBuffer.firstBucket
     {
         if not typeVal.pointedType
         {
@@ -198,6 +247,9 @@ impl Encoder
 
     // Writes the value of type `dataType` stored at `data`.
     mtd writeValue(data: [*] const void, dataType: maybe typeinfo) fail
+        where ends me
+        where ends .serializer.output
+        where ends any ConcatBuffer.firstBucket
     {
         if not dataType
         {
@@ -561,6 +613,11 @@ impl Encoder
     // then [[Core.Serialization.Encoder.end]]. When appending, a returned error leaves the
     // existing bytes and cursor intact.
     mtd writeAll(result: *ConcatBuffer, value: any) fail
+        where .serializer keeps result
+        where ends me
+        where ends .serializer.output
+        where ends result
+        where ends any ConcatBuffer.firstBucket
     {
         Swag.assert(Reflection.isStruct(Swag.kindOf(value)))
         let start     = result.position()
@@ -605,17 +662,23 @@ impl IEncoder for Encoder
     mtd impl isTextual()->bool => .serializer.isTextual()
 
     mtd impl start(result: *ConcatBuffer) fail
+        where .serializer keeps result
+        where ends .serializer
     {
         .serializer.startWrite(result)
         .serializer.beginRoot()
     }
 
     mtd impl end() fail
+        where ends .serializer
+        where ends .serializer.output
     {
         try .serializer.endRoot()
     }
 
     mtd impl beginField(val: Swag.TypeValue) fail
+        where ends .serializer
+        where ends .serializer.output
     {
         try .openElement(val)
 
@@ -623,12 +686,16 @@ impl IEncoder for Encoder
     }
 
     mtd impl endField(val: Swag.TypeValue) fail
+        where ends .serializer
+        where ends .serializer.output
     {
         .serializer.endValue()
         .serializer.endElement(val)
     }
 
     mtd impl beginSection(kind: SectionKind) fail
+        where ends .serializer
+        where ends .serializer.output
     {
         #static if T == Write.TagBin
         {
@@ -641,16 +708,23 @@ impl IEncoder for Encoder
     }
 
     mtd impl endSection() fail
+        where ends .serializer
+        where ends .serializer.output
     {
         .serializer.endSection()
     }
 
     mtd impl write(data: [*] const void, type: typeinfo) fail
+        where ends me
+        where ends .serializer.output
+        where ends any ConcatBuffer.firstBucket
     {
         try .writeValue(data, type)
     }
 
     mtd impl writeBufferU8(data: maybe [*] const u8, count: u64) fail
+        where ends .serializer
+        where ends .serializer.output
     {
         #static if T == Write.TagBin
         {
@@ -683,19 +757,43 @@ impl IEncoder for Encoder
         }
     }
 
-    mtd impl writeBool(value: bool) => .serializer.writeNative(value)
-    mtd impl writeS8(value: s8)     => .serializer.writeNative(value)
-    mtd impl writeS16(value: s16)   => .serializer.writeNative(value)
-    mtd impl writeS32(value: s32)   => .serializer.writeNative(value)
-    mtd impl writeS64(value: s64)   => .serializer.writeNative(value)
-    mtd impl writeU8(value: u8)     => .serializer.writeNative(value)
-    mtd impl writeU16(value: u16)   => .serializer.writeNative(value)
-    mtd impl writeU32(value: u32)   => .serializer.writeNative(value)
-    mtd impl writeU64(value: u64)   => .serializer.writeNative(value)
-    mtd impl writeF32(value: f32)   => .serializer.writeNative(value)
-    mtd impl writeF64(value: f64)   => .serializer.writeNative(value)
+    mtd impl writeBool(value: bool)
+        where ends .serializer
+        where ends .serializer.output => .serializer.writeNative(value)
+    mtd impl writeS8(value: s8)
+        where ends .serializer
+        where ends .serializer.output => .serializer.writeNative(value)
+    mtd impl writeS16(value: s16)
+        where ends .serializer
+        where ends .serializer.output => .serializer.writeNative(value)
+    mtd impl writeS32(value: s32)
+        where ends .serializer
+        where ends .serializer.output => .serializer.writeNative(value)
+    mtd impl writeS64(value: s64)
+        where ends .serializer
+        where ends .serializer.output => .serializer.writeNative(value)
+    mtd impl writeU8(value: u8)
+        where ends .serializer
+        where ends .serializer.output => .serializer.writeNative(value)
+    mtd impl writeU16(value: u16)
+        where ends .serializer
+        where ends .serializer.output => .serializer.writeNative(value)
+    mtd impl writeU32(value: u32)
+        where ends .serializer
+        where ends .serializer.output => .serializer.writeNative(value)
+    mtd impl writeU64(value: u64)
+        where ends .serializer
+        where ends .serializer.output => .serializer.writeNative(value)
+    mtd impl writeF32(value: f32)
+        where ends .serializer
+        where ends .serializer.output => .serializer.writeNative(value)
+    mtd impl writeF64(value: f64)
+        where ends .serializer
+        where ends .serializer.output => .serializer.writeNative(value)
 
     mtd impl writeString(value: maybe string)
+        where ends .serializer
+        where ends .serializer.output
     {
         #static if T == Write.TagBin
         {

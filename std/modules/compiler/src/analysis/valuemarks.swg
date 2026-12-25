@@ -81,6 +81,7 @@ struct LeaveMark
     size:     u64
     position: u32      // Byte offset in the source, as in [[Compiler.IrInst]]
     isBoxed:  bool     // It is an `any`, and what it shows is copied
+    type:     u32
 }
 
 // Tells that a call makes a context the one of the thread, until another one takes its place.
@@ -144,6 +145,26 @@ struct MethodMark
     function: u32     // Its declaration in the interface
 }
 
+// Tells that a trap of a strict source stops what a condition refuses.
+struct ConditionMark
+{
+    at:       u32      // Index of the trap
+    first:    u32      // First instruction of the condition
+    function: u32      // Function that asks for it, or `NoValue` for `Swag.prove`
+    node:     u32      // The condition, in the source of the function or in the one of the code
+    unit:     u32      // This source
+    isGiven:  bool     // The function starts with what its callers have shown
+}
+
+// Tells where an object that implements `Swag.IAllocator` is, for a strict source.
+struct AllocatorMark
+{
+    at:     u32         // Index of the instruction that follows
+    value:  IrValue     // Address, before the offset
+    offset: u64
+    size:   u64
+}
+
 // Tells from where on the code comes from another macro, or from none.
 struct ExpansionMark
 {
@@ -163,6 +184,51 @@ struct CheckRange
     at:     u32     // Index of the first instruction
     checks: Semantic.SafetyChecks
     levels: Semantic.WarningLevels     // What the attributes do to each warning
+}
+
+// Names what a [[Compiler.StrictMark]] tells.
+enum StrictMarkKind: u8
+{
+    Scope       // The code of a block or a statement, whose number is `what`
+    Place       // The value `first` is the address of a place of type `what`, or a register of this type
+    Trusted     // The code of a block with `Swag.Trusted`
+    Level       // The variable at the address `first`, plus `position`, has the attributes `what`
+    Thread      // The value `first` is the address of the variable `tls` whose symbol is `what`
+    Use         // The value `first` is read before the instruction `last`, which nothing else tells
+}
+
+// Holds what only the checkers of strict safety read. Other functions have none.
+struct StrictMark
+{
+    kind:     StrictMarkKind
+    first:    u32     // First instruction, or value
+    last:     u32     // Index after the last instruction
+    what:     u32     // Number of the scope, type of the place, or offset read after a value plus one
+    position: u32     // Where the statement is in the sources, or zero
+}
+
+// Names an operation that nothing proves, which only trusted code makes in a strict source.
+enum RawKind: u8
+{
+    Index       // An element of a `[*] T`, which has no bound
+    Number      // An address made from a number
+    Type        // The address of something, taken for the one of something else
+    Const       // `#unconst`
+    Slice       // A slice or a text made from an address and a count
+    Foreign     // The call of a foreign function
+    Memory      // A copy, a clear or a comparison of bytes that no type or no count proves
+    Bare        // The call of a function of a source that is not strict, with an address without a type
+}
+
+// Tells where a strict source has such an operation.
+struct RawMark
+{
+    at:     u32     // Index of the instruction that follows
+    unit:   u32     // Source
+    start:  u32     // Byte offset
+    length: u32     // Byte length
+    kind:   RawKind
+    value:  IrValue     // Address that leads to the element, or `NoValue`
 }
 
 // Holds what the source states about the code of one function, and that the IR does not hold.
@@ -185,11 +251,16 @@ struct FunctionMarks
     requests:       Array!{RequestMark}       // In the order of the instructions
     fields:         Array!{FieldMark}         // In the order of the instructions, for a strict source only
     methods:        Array!{MethodMark}        // The same
+    conditions:     Array!{ConditionMark}     // The same
     failures:       Array!{u32}               // Returns of a call that failed, whose result nobody reads, by index
     counts:         Array!{IrValue}           // Words that are numbers for the program, and never addresses
     numbers:        Array!{u32}               // Stores in the place of a number, by index: nobody reads an address there
     expansions:     Array!{ExpansionMark}     // In the order of the instructions
     scopes:         Array!{u32}               // Scope around each one, which comes before it
+    strict:         Array!{StrictMark}
+    digits:         Array!{u32}               // Instructions that follow an address read as a number, by index, for a strict source only
+    raws:           Array!{RawMark}           // The same, in the order of the source
+    allocators:     Array!{AllocatorMark}     // The same, for the objects whose state no promise covers
     errorValue:     IrValue                   // Parameter that shows where an error goes, or `NoValue`
     changes:        Semantic.ChangeMarks      // What the source changes while views can show it
     keepsViews:     bool                      // What the function returns is copied before its variables end
@@ -218,6 +289,10 @@ impl FunctionMarks
         .requests.clear()
         .fields.clear()
         .methods.clear()
+        .conditions.clear()
+        .digits.clear()
+        .raws.clear()
+        .allocators.clear()
         .failures.clear()
         .counts.clear()
         .numbers.clear()
@@ -225,6 +300,7 @@ impl FunctionMarks
         .scopes.clear()
         .scopes.add(CallerScope)
         .scopes.add(CallerScope)
+        .strict.clear()
         .errorValue = NoValue
         .keepsViews = false
         .encoded.clear()
@@ -295,6 +371,26 @@ impl FunctionMarks
             .methods.removeBack()
         }
 
+        while .conditions.count != 0 and .conditions.back().at >= count
+        {
+            .conditions.removeBack()
+        }
+
+        while .allocators.count != 0 and .allocators.back().at > count
+        {
+            .allocators.removeBack()
+        }
+
+        while .raws.count != 0 and .raws.back().at > count
+        {
+            .raws.removeBack()
+        }
+
+        while .digits.count != 0 and .digits.back() > count
+        {
+            .digits.removeBack()
+        }
+
         while .failures.count != 0 and .failures.back() >= count
         {
             .failures.removeBack()
@@ -331,6 +427,19 @@ impl FunctionMarks
         }
 
         .changes.rewind(count)
+        var kept = 0_u64
+        for i in .strict.count
+        {
+            let mark    = .strict[i]
+            let isValue = mark.kind == .Place or mark.kind == .Use
+            if (not isValue or mark.first < values) and mark.last <= count
+            {
+                .strict[kept] = mark
+                kept += 1
+            }
+        }
+
+        .strict.resize(kept)
     }
 
     // Follows the instructions, once what was added before each one starts at the place that `places` tells.
@@ -375,6 +484,12 @@ impl FunctionMarks
             item.at = places[item.at]
         }
 
+        for ref item in .strict where item.kind != .Place
+        {
+            item.first = item.kind == .Use ? item.first : places[item.first]
+            item.last  = places[item.last]
+        }
+
         for ref item in .contexts
         {
             item.at = places[item.at + 1] - 1
@@ -393,6 +508,22 @@ impl FunctionMarks
         for ref item in .methods
         {
             item.at = places[item.at + 1] - 1
+        }
+
+        for ref item in .conditions
+        {
+            item.at    = places[item.at + 1] - 1
+            item.first = places[item.first]
+        }
+
+        for ref at in .digits
+        {
+            deref at = places[deref at]
+        }
+
+        for ref item in .allocators
+        {
+            item.at = places[item.at]
         }
 
         for list in [ref .renewals, ref .ends, ref .failures, ref .numbers]

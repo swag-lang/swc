@@ -68,6 +68,7 @@ func toUppercase(text: [..] u8)->u64
 
 // Appends word `index` of the words of `length` bytes. The index also selects the transform.
 internal func appendWord(result: *Array!{u8}, length, index: u32) fail
+    where ends result
 {
     let bits   = cast(u32, WordBits[length])
     let change = index >> bits

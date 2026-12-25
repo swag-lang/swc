@@ -1,7 +1,9 @@
 //! Format: Radiance high-dynamic-range image.
 //! Supported: RGBE pixels, planar scanline RLE, legacy runs and all axis orientations.
 //! Role: Decodes linear RGB samples into floating-point Pixel images.
-//
+
+#global #[Swag.StrictSafety]
+
 #global namespace Hdr
 
 using Core, Core.Errors
@@ -129,6 +131,7 @@ private func readAxis(line: string, offset: *u64)->Axis fail
     return {line[start + 1] == 'X', line[start] == '+', length}
 }
 
+#[Swag.Trusted("Each caller gives a pixel of its scanline, which has 3 samples")]
 #[Swag.Inline]
 private func writePixel(dst: [*] f32, red, green, blue, exponent: u8)
 {
@@ -141,6 +144,7 @@ private func writePixel(dst: [*] f32, red, green, blue, exponent: u8)
 
 // Converts four byte planes of `width` samples into adjacent pixels. Returns the number of pixels
 // written, which leaves at least one, because each vector also covers the sample behind its pixel.
+#[Swag.Trusted("'decodeLines' gives 4 rows of 'width' bytes, and 'width' adjacent pixels. More than 16 are left, so the vector of the last one covers the next pixel")]
 private func writePixels(dst: [*] f32, planes: [*] const u8, width: u64)->u64
 {
     using Math
@@ -234,6 +238,7 @@ private func decodePlane(input: *Input, dst: [*] u8, width: u64) fail
     input.offset = cursor
 }
 
+#[Swag.Trusted("'decodeLines' gives a scanline of 'width' pixels, 'step' samples apart. 'index' is below 'width', and a run fits in the pixels that are left")]
 private func decodeScanline(input: *Input, first: [..] const u8, dst: [*] f32, step: s64, width: u64) fail
 {
     var pixel = first
@@ -285,6 +290,7 @@ private func decodeScanline(input: *Input, first: [..] const u8, dst: [*] f32, s
 // Places the scanlines of a file in the image.
 private struct ScanlineTarget
 {
+    #[Swag.View]
     pixels:         [*] f32     // First sample of the first scanline.
     lines:          u64
     width:          u64
@@ -330,12 +336,9 @@ private impl ScanlineTarget
                 try decodePlane(input, packed + channel * .width, .width)
             }
 
-            let green     = packed + .width
-            let blue      = green + .width
-            let exponents = blue + .width
             for index in (.step == 3 ? writePixels(dst, packed, .width) : 0) until .width
             {
-                writePixel(dst + cast(s64, index) * .step, packed[index], green[index], blue[index], exponents[index])
+                writePixel(dst + cast(s64, index) * .step, planes[index], planes[.width + index], planes[2 * .width + index], planes[3 * .width + index])
             }
         }
     }

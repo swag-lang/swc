@@ -483,6 +483,7 @@ impl Catalog
     //
     // A successful call replaces this catalog's previous indexes. Failure preserves them.
     mtd initialize(root: string) fail
+        where ends me
     {
         if not root.count
         {
@@ -714,6 +715,7 @@ impl Catalog
 
     // Applies one item snapshot and durably appends it before changing the lookup indexes.
     mtd upsert(entry: *const CatalogEntry) fail
+        where ends me
     {
         if not .initialized or entry.info.id.isNull()
         {
@@ -749,6 +751,7 @@ impl Catalog
     // The item is first moved to a temporary sibling. If the catalogue transaction fails, the
     // item is moved back so a later reconciliation cannot mistake a failed deletion for success.
     mtd delete(id: Guid128, force: bool = false) fail
+        where ends me
     {
         let incoming = .reverseReferences.tryFind(id)
         if incoming and not incoming.value.isEmpty() and not force
@@ -787,6 +790,7 @@ impl Catalog
 
     // Reindexes one changed item by GUID without scanning its shard or the rest of the store.
     mtd refreshItem(id: Guid128) fail
+        where ends me
     {
         if not .initialized or id.isNull()
         {
@@ -823,18 +827,21 @@ impl Catalog
 
     // Creates an empty folder item whose GUID remains the parent identity for its children.
     mtd createFolder(name: string, parentId: Guid128)->Guid128 fail
+        where ends me
     {
         return try .createItem({name: name, parentId: parentId, isFolder: true})
     }
 
     // Creates an empty file item under a virtual folder and indexes it immediately.
     mtd createFile(name: string, parentId: Guid128)->Guid128 fail
+        where ends me
     {
         return try .createItem({name: name, parentId: parentId})
     }
 
     // Creates an empty file with caller-supplied tags and indexed properties.
     mtd createFile(info: #move UserInfo)->Guid128 fail
+        where ends me
     {
         if info.isFolder
         {
@@ -878,6 +885,7 @@ impl Catalog
 
     // Adds a searchable tag to an item, preserving its other indexed metadata.
     mtd addTag(id: Guid128, tag: string) fail
+        where ends me
     {
         let entry = .entries.tryFind(id)
         if not entry or not tag.count or not Utf8.isValid(tag)
@@ -899,6 +907,7 @@ impl Catalog
 
     // Removes matching tags using the same case comparison as tag queries.
     mtd removeTag(id: Guid128, tag: string) fail
+        where ends me
     {
         let entry = .entries.tryFind(id)
         if not entry
@@ -982,6 +991,7 @@ impl Catalog
 
     // Renames or reparents one item by changing only that item's SCC metadata.
     mtd rename(id: Guid128, name: string, parentId: Guid128) fail
+        where ends me
     {
         try .checkInitialized()
         let item = .entries.tryFind(id)
@@ -1052,6 +1062,7 @@ impl Catalog
 
     // Reindexes the item named by a changed sharded path.
     mtd refreshPath(path: string) fail
+        where ends me
     {
         let id = try .itemOfPath(path)
         if id.isNull()
@@ -1064,6 +1075,7 @@ impl Catalog
 
     // Reconciles filesystem revisions and missing item files against the catalogue.
     mtd refresh() fail
+        where ends me
     {
         try .checkInitialized()
         if .batching
@@ -1119,6 +1131,7 @@ impl Catalog
 
     // Rebuilds the catalogue from SCC files, preserving the open snapshot on failure.
     mtd rebuild() fail
+        where ends me
     {
         try .checkInitialized()
         let temporaryPath = Format.toString("%.rebuild-%", .path, Guid128.random())

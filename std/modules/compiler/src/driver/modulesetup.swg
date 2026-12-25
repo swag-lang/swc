@@ -370,7 +370,8 @@ impl ModuleSetup
 }
 
 // Returns whether a command reads each source without looking for its meaning in a program.
-func isReadOnly(command: Command)->bool => command == .Syntax or command == .Audit or command == .Format or command == .Suite
+func isReadOnly(command: Command)->bool
+    where never writes => command == .Syntax or command == .Audit or command == .Format or command == .Suite
 
 // Returns the text at an offset in a configuration.
 private func textAt(config: *const Swag.Build.Config, offset: u64)->string

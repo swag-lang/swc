@@ -289,6 +289,7 @@ impl Polygon
 
     // Removes every point and resets the derived properties.
     mtd clear()
+        where ends .points
     {
         .area        = 0
         .isClockwise = false
@@ -505,6 +506,7 @@ impl Polygon
     // This is fast but approximate: sharp corners and large offsets can make the contour
     // self-intersect. The overload taking a [[Pixel.JoinStyle]] computes an exact offset.
     mtd offset(value: f32)
+        where ends .points
     {
         if Math.isZeroEpsilon(value)
         {

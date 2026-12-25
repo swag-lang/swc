@@ -167,6 +167,8 @@ impl TweakFile
     // Reads the tweak file `fileName` and fills the registered folders from it.
     mtd parseFile(fileName: string) fail
         where ends .assigned
+        where ends .texts
+        where ends .folders
     {
         let bytes = try File.readAllBytes(fileName)
         try .parse(Tokenize.splitLines(cast(string, bytes.toSlice())))
@@ -175,6 +177,8 @@ impl TweakFile
     // Fills the registered folders from the tweak text `content`.
     mtd parse(content: string) fail
         where ends .assigned
+        where ends .texts
+        where ends .folders
     {
         try .parse(Tokenize.splitLines(content))
     }
@@ -186,6 +190,8 @@ impl TweakFile
     // their new values.
     mtd parse(lines: Array!{string}) fail
         where ends .assigned
+        where ends .texts
+        where ends .folders
     {
         Swag.assert(not .folders.isEmpty())
 

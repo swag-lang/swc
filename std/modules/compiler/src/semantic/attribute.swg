@@ -71,6 +71,8 @@ enum AttributeFlags: u32
     FullInit     = 0x8000000      // `Swag.FullInit`
     Opaque       = 0x10000000     // `Swag.Opaque`
     StrictSafety = 0x20000000     // `Swag.StrictSafety`, which is then in [[Compiler.Semantic.SourceUnit.isStrict]]
+    Trusted      = 0x40000000     // `Swag.Trusted`
+    NeverLocks   = 0x80000000     // `Swag.NeverLocks`, which is then in [[Compiler.Semantic.SourceUnit.neverLocks]]
 }
 
 // Names a calling convention.
@@ -207,10 +209,12 @@ const KnownAttributes: [?] KnownAttribute =
         {"Owns", .Field, .None},
         {"View", .Field, .None},
         {"Up", .Field, .None},
-        {"Level", .Field | .Global, .Text},
+        {"Level", .Field | .Global | .Local | .Parameter, .Text},
         {"LevelOrder", .File, .None},
         {"GuardedBy", .Field | .Global, .Text},
+        {"BoundTo", .Field | .Global, .Text},
         {"StrictSafety", .File, .Flag, .StrictSafety},
+        {"NeverLocks", .File, .Flag, .NeverLocks},
         {"Trusted", .Function | .Block, .Text},
         {"PrintMicro", .Function | .Struct | .File, .Text},
         {"PrintAst", .Function | .Struct | .File, .Text},
@@ -447,6 +451,7 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
 
         if text == "Trusted"
         {
+            result.flags |= .Trusted
             checkReason(program, unit, item, list)
         }
 

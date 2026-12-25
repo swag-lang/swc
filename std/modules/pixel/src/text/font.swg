@@ -254,6 +254,7 @@ public impl FontCache
     // An OpenGL renderer must release the GPU textures of the atlases before this runs; see
     // [[Pixel.RenderOgl.opDrop]].
     mtd clear()
+        where ends me
     {
         .fonts.clear()
         for it in .glyphCaches

@@ -42,26 +42,26 @@ struct NameView
 // The first one is the function itself, whose fields are written when something else is expanded.
 struct Expansion
 {
-    function:     u32             // Function record
-    unit:         u32             // Source that holds the code
-    receiver:     TypeId          // Type whose `impl` holds it
-    returnType:   TypeId          // Type of the result
-    looseFloat:   TypeId          // Type of a choice between float literals
-    returnedName: NameId          // Variable being declared that every `return` gives
-    propagates:   bool            // Every failure goes to the caller
-    instance:     u32             // Generic instance that holds the code
-    number:       u32             // Tells `#uniq0` from the one of the other expansions
-    caller:       u32             // Expansion that holds the call
-    target:       u32             // Expansion that `return` leaves
-    site:         CodeSite        // Where the call is
-    isMixin:      bool            // Shares the names of the caller
-    hasLeft:      bool            // A `return` was met
-    exit:         u32             // Block after the code
-    result:       Operand         // Where `return` writes the value
-    firstParam:   u64             // Index of its first parameter among the names
-    defers:       u64             // Number of `defer` statements active outside
-    jumps:        u64             // Number of statements that can be left outside
-    facts:        Array!{u32}     // What is known at every `return`
+    function:     u32          // Function record
+    unit:         u32          // Source that holds the code
+    receiver:     TypeId       // Type whose `impl` holds it
+    returnType:   TypeId       // Type of the result
+    looseFloat:   TypeId       // Type of a choice between float literals
+    returnedName: NameId       // Variable being declared that every `return` gives
+    propagates:   bool         // Every failure goes to the caller
+    instance:     u32          // Generic instance that holds the code
+    number:       u32          // Tells `#uniq0` from the one of the other expansions
+    caller:       u32          // Expansion that holds the call
+    target:       u32          // Expansion that `return` leaves
+    site:         CodeSite     // Where the call is
+    isMixin:      bool         // Shares the names of the caller
+    hasLeft:      bool         // A `return` was met
+    exit:         u32          // Block after the code
+    result:       Operand      // Where `return` writes the value
+    firstParam:   u64          // Index of its first parameter among the names
+    defers:       u64          // Number of `defer` statements active outside
+    jumps:        u64          // Number of statements that can be left outside
+    facts:        FactSet      // What is known at every `return`
 }
 
 // Holds what a function declared in another one can say about the names around it.
@@ -672,6 +672,86 @@ func expand(body: *Body, index: u32, values: [..] const Operand, destination: Op
     return isOwned ? own(body, result) : result
 }
 
+// Tests what a function asks of its arguments. `values` holds one value per parameter, and `node` is the call.
+//
+// The conditions see what the function sees, and stop the program at the call.
+func testConditions(body: *Body, index: u32, values: [..] const Operand, node: NodeId)
+{
+    let program = body.program
+    let info    = deref program.function(index)
+    let tree    = program.treeOf(info.unit)
+    for child in tree.childList(info.node, Slot.FunctionDecl.Constraints) where tree.kindOf(child) == .ConstraintExpr
+    {
+        testCondition(body, index, tree.child(child, Slot.ConstraintExpr.Condition), values, node)
+    }
+}
+
+private func testCondition(body: *Body, index: u32, condition: NodeId, values: [..] const Operand, node: NodeId)
+{
+    let program = body.program
+    let info    = deref program.function(index)
+    program.depth += DeclarationWeight
+    defer program.depth -= DeclarationWeight
+    if program.depth > DepthLimit
+    {
+        discard body.unsupported(node, "a condition that calls so many functions with their own")
+        return
+    }
+
+    startExpansions(body)
+    program.lastExpansion += 1
+    program.expansionCalls.add({index, body.unit, node, program.expansion})
+    let site      = siteOf(body)
+    let current   = cast(u32, body.expansions.count)
+    let container = instanceOf(program, info.container)
+    let accepts   = body.acceptsFailure
+    let drops     = body.isDiscarding
+    let first     = body.locals.count
+    let views     = body.views.count
+    let start     = body.builder.target.code.count
+    body.expansions.add(Expansion{
+        function: index,
+        unit: info.unit,
+        receiver: info.receiver,
+        returnType: Native.Bool,
+        looseFloat: Native.Invalid,
+        instance: container != 0 ? container : program.instance,
+        number: program.lastExpansion,
+        caller: body.expansion,
+        target: current,
+        site: site,
+        firstParam: first,
+        defers: body.defers.count,
+        jumps: body.jumps.count})
+
+    let mark     = openScope(body)
+    let isInside = isInsideBlock(program, info.container)
+    openView(body, isInside ? first : 0_u64, isInside ? body.view : 0_u32)
+    body.subjects.clear()
+    let view = body.view
+    enterExpansion(body, current)
+    body.view           = view
+    body.acceptsFailure = false
+    body.isDiscarding   = false
+    body.scopeStart     = first
+    body.parent         = info.container
+    body.before         = info.before
+    for i in info.paramCount
+    {
+        bindParam(body, deref ref program.params[info.firstParam + i], values[i], false)
+    }
+
+    let passed = body.builder.addBlock()
+    let failed = body.builder.addBlock()
+    discard lowerCondition(body, condition, passed, failed)
+    closeScope(body, mark)
+    enterSite(body, ref site)
+    body.views.resize(views)
+    body.acceptsFailure = accepts
+    body.isDiscarding   = drops
+    lowerRefusal(body, node, passed, failed, start, ConditionMark{function: index, node: condition, unit: info.unit})
+}
+
 // Declares a parameter, which stands for the argument itself when that one is a variable.
 private func bindParam(body: *Body, param: Parameter, value: Operand, isMixin: bool)
 {
@@ -921,16 +1001,7 @@ func leaveExpansion(body: *Body, node, valueNode: NodeId)
     {
         if left.hasLeft
         {
-            var facts = body.checked
-            for i in reversed(facts.count)
-            {
-                if not left.facts.contains(facts[i])
-                {
-                    facts.removeAt(i)
-                }
-            }
-
-            left.facts = facts
+            left.facts.intersect(ref body.checked)
         }
         else
         {

@@ -34,6 +34,7 @@ public impl Image
     //
     // A derived dimension rounds down and is at least one pixel.
     mtd resize(newWidth, newHeight: s32, mode = ResizeMode.Nearest)
+        where ends .pixels
     {
         Swag.assert(newWidth >= 0 and newHeight >= 0 and (newWidth > 0 or newHeight > 0))
         let nw = newWidth != 0 ? newWidth : resizeAspectDimension(.width, .height, newHeight)
@@ -81,6 +82,7 @@ public impl Image
     // [[Pixel.Image.resize]] to resize in place.
     mtd const resizedInto(target: *Image, newWidth, newHeight: s32, mode = ResizeMode.Nearest)
         where target.metadata keeps me
+        where ends target
     {
         Swag.assert(target != me, "resize an image in place with Image.resize")
         Swag.assert(newWidth >= 0 and newHeight >= 0 and (newWidth > 0 or newHeight > 0))

@@ -13,6 +13,7 @@ struct VolumeProgress
 impl VolumeProgress
 {
     mtd open(path: string, journal: JournalStamp, firstUsn: s64) fail
+        where ends .stream
     {
         .stream = try File.open(path, .OpenOrCreate, .ReadWrite, .Zero)
         var header: [3] u64

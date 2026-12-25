@@ -1,0 +1,474 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Variables that show only a constant, or nothing, at the time of an event: this one ends nothing of what they show.
+//
+// A region says all that a variable can show in the function, whenever that is. `text = ""` before `name.clear()` leaves nothing of `name` in
+// `text`: the few variables that receive such a value, and another one elsewhere, are followed here, once before the walk of the ended views.
+// A bit is set when the variable can show something else than a constant.
+
+private enum FreshKind: u8
+{
+    Fresh     // The variable receives a constant
+    Loose     // It can receive anything
+    Copy      // It receives what another one has
+}
+
+private struct FreshAct
+{
+    at:     u32
+    kind:   FreshKind
+    target: u8
+    source: u8
+}
+
+// Holds the variables of one function that are followed.
+struct MemoryFresh
+{
+    private
+    {
+        numberOf: Array!{u8}           // By bit of the flow, or `NoNumber`, or `OnlyFresh` for a value with one write, by a constant
+        holders:  Array!{u32}          // The reverse
+        regionOf: Array!{u32}          // By number: the region of the field, or `NoValue` for a value
+        acts:     Array!{FreshAct}     // In the order of the instructions
+        actStart: Array!{u32}          // By block
+        entries:  Array!{u64}          // By block
+        waiting:  Array!{u32}
+        now:      u64
+        next:     u64     // Next act
+    }
+}
+
+private const NoNumber  = 0xFF_u8
+private const OnlyFresh = 0xFE_u8
+private const MaxFresh  = 64_u64
+
+impl MemoryFresh
+{
+    private mtd add(holder: u64, region: u32)
+        where ends .holders
+        where ends .regionOf
+    {
+        if .numberOf[holder] == NoNumber and .holders.count < MaxFresh
+        {
+            .numberOf[holder] = cast(u8, .holders.count)
+            .holders.add(cast(u32, holder))
+            .regionOf.add(region)
+        }
+    }
+
+    // Returns whether a holder shows a constant, or nothing.
+    mtd const isFresh(holder: u64)->bool
+    {
+        if holder >= .numberOf.count or .numberOf[holder] == NoNumber
+        {
+            return false
+        }
+
+        return .numberOf[holder] == OnlyFresh or .now >> .numberOf[holder] & 1 == 0
+    }
+
+    private mtd apply(act: *const FreshAct)
+    {
+        let bit = 1_u64 << act.target
+        switch act.kind
+        {
+        case .Fresh: .now &= ~bit
+        case .Loose: .now |= bit
+        case .Copy:  .now = .now >> act.source & 1 != 0 ? .now | bit : .now & ~bit
+        }
+    }
+
+    // Goes to the start of a block.
+    mtd enter(block: u64)
+    {
+        if not .holders.isEmpty()
+        {
+            .now  = .entries[block]
+            .next = .actStart[block]
+        }
+    }
+
+    // Goes past an instruction.
+    mtd pass(at: u32)
+    {
+        while .next < .acts.count and .acts[.next].at <= at
+        {
+            .apply(ref .acts[.next])
+            .next += 1
+        }
+    }
+}
+
+impl MemoryChecker
+{
+    // Finds the variables that receive a constant, and what they can show at the start of each block.
+    private mtd readFresh()
+    {
+        let code  = unwrap .code
+        let fresh = ref .flow.fresh
+        fresh.holders.clear()
+        fresh.regionOf.clear()
+        fresh.acts.clear()
+        fresh.now = 0
+        reset(ref fresh.numberOf, .flow.firstMove, NoNumber)
+        .graph.steps += code.code.count / 4
+        for i in code.code.count
+        {
+            .readFreshAt(cast(u32, i), false)
+        }
+
+        if fresh.holders.isEmpty()
+        {
+            return
+        }
+
+        fresh.actStart.clear()
+        for ref block in code.blocks
+        {
+            fresh.actStart.add(cast(u32, fresh.acts.count))
+            for i in block.first until block.first + block.count
+            {
+                .readFreshAt(i, true)
+            }
+        }
+
+        fresh.actStart.add(cast(u32, fresh.acts.count))
+        .graph.steps += fresh.acts.count
+        .followFresh()
+    }
+
+    private mtd followFresh()
+    {
+        let code  = unwrap .code
+        let fresh = ref .flow.fresh
+        reset(ref fresh.entries, code.blocks.count, 0_u64)
+        for holder, i in fresh.holders
+        {
+            // What a function receives can show anything.
+            let region  = fresh.regionOf[i]
+            let isLocal = region == NoValue ? holder >= code.paramCount : .graph.regions[region].flags == .Local or .graph.regions[region].flags == .Result
+            fresh.entries[0] |= isLocal ? 0_u64 : 1_u64 << i
+        }
+
+        fresh.waiting.clear()
+        for b in reversed(code.blocks.count)
+        {
+            fresh.waiting.add(cast(u32, b))
+        }
+
+        while not fresh.waiting.isEmpty() and not .graph.isOver()
+        {
+            let b     = fresh.waiting.popBack()
+            let block = ref code.blocks[b]
+            if block.count == 0
+            {
+                continue
+            }
+
+            fresh.now = fresh.entries[b]
+            for i in fresh.actStart[b] until fresh.actStart[b + 1]
+            {
+                fresh.apply(ref fresh.acts[i])
+            }
+
+            .graph.steps += 1 + (fresh.actStart[b + 1] - fresh.actStart[b]) / 4
+            let next = successorsOf(ref code.code[block.first + block.count - 1])
+            for goal in [next.first, next.second] where goal != NoValue
+            {
+                if fresh.now & ~fresh.entries[goal]
+                {
+                    fresh.entries[goal] |= fresh.now
+                    fresh.waiting.add(goal)
+                }
+            }
+        }
+    }
+
+    // Reads what an instruction gives to the variables: first which ones can receive a constant, then what each one receives.
+    private mtd readFreshAt(at: u32, isActing: bool)
+    {
+        let code = unwrap .code
+        let inst = ref code.code[at]
+        switch inst.op
+        {
+        case .Const:
+            .giveValue(at, inst.dst, .Fresh, 0, isActing)
+
+        case .GlobalAddress:
+            .giveValue(at, inst.dst, inst.detail == 1 or .signatures!.globalAt(inst.imm) == null ? .Fresh : .Loose, 0, isActing)
+
+        case .Copy:
+            .giveValue(at, inst.dst, .Copy, inst.a, isActing)
+
+        case .Load:
+            let word = inst.type == .I64 ? .soleWord(inst.a, inst.imm) : NoValue
+            .giveValue(at, inst.dst, word != NoValue ? .Copy : .Loose, word != NoValue ? .flow.firstWord + word : 0, isActing)
+
+        case .Store:
+            .giveWords(at, inst.a, inst.imm, cast(u64, widthOf(inst.type)), inst.type == .I64 ? inst.b : NoValue, NoValue, isActing)
+
+        case .AtomicStore, .AtomicExchange, .AtomicCompare:
+            .giveWords(at, inst.a, 0, 8, NoValue, NoValue, isActing)
+            if inst.dst != NoValue
+            {
+                .giveValue(at, inst.dst, .Loose, 0, isActing)
+            }
+
+        case .MemZero:
+            .zeroWords(at, inst.a, inst.imm, isActing)
+
+        case .MemCopy:
+            .giveWords(at, inst.a, 0, inst.imm, NoValue, inst.b, isActing)
+
+        case .Call, .CallHost, .CallIndirect:
+            if isActing
+            {
+                .loosenCall(at, inst)
+            }
+
+            if inst.dst != NoValue
+            {
+                .giveValue(at, inst.dst, .Loose, 0, isActing)
+            }
+
+        default:
+            if inst.dst != NoValue and inst.op != .Branch
+            {
+                .giveValue(at, inst.dst, .Loose, 0, isActing)
+            }
+        }
+    }
+
+    // Tells what a value, or a field, receives.
+    private mtd giveValue(at: u32, target: u64, kind: FreshKind, source: u64, isActing: bool, region = NoValue)
+    {
+        let fresh = ref .flow.fresh
+        let from  = kind == .Copy ? fresh.numberOf[source] : NoNumber
+        if not isActing
+        {
+            if region == NoValue and .writes[target] == 1 and (kind == .Fresh or from == OnlyFresh)
+            {
+                fresh.numberOf[target] = OnlyFresh
+            }
+            else if (kind == .Fresh or from != NoNumber) and (region != NoValue or .regionOf[target] != NoValue)
+            {
+                fresh.add(target, region)
+            }
+        }
+        else if fresh.numberOf[target] < MaxFresh
+        {
+            let act = kind != .Copy or from < MaxFresh ? kind : from == OnlyFresh ? FreshKind.Fresh : FreshKind.Loose
+            fresh.acts.add({at, act, fresh.numberOf[target], from})
+        }
+    }
+
+    // Returns the only field that is at a place of a variable, or `NoValue`.
+    private mtd soleWord(address: IrValue, offset: u64)->u32
+    {
+        if not .isAddress(address)
+        {
+            return NoValue
+        }
+
+        let region = .graph.find(.regionOf[address])
+        let first  = .placeAt(address, offset, 8).first
+        let word   = first != AnyOffset and .graph.isOne(region) and not .isShared(region, first, 8) ? .graph.wordOf(region, first) : NoValue
+        return word != NoValue and .graph.words[word].offset == first and .isFollowed(word) ? word : NoValue
+    }
+
+    private mtd const isFollowed(word: u32)->bool => .graph.words[word].use != .Owned and .graph.words[word].use != .None
+
+    // Tells what a store or a copy gives to the fields at a place: `value`, or what is at `source`.
+    private mtd giveWords(at: u32, address: IrValue, offset, size: u64, value, source: IrValue, isActing: bool)
+    {
+        if not .isAddress(address)
+        {
+            return
+        }
+
+        let region  = .graph.find(.regionOf[address])
+        let place   = .placeAt(address, offset, size)
+        let first   = place.first
+        let isExact = first != AnyOffset and .graph.isOne(region) and not .isShared(region, first, size)
+        var next    = .graph.regions[region].firstWord
+        while next != NoValue
+        {
+            let word = next
+            let item = .graph.words[word]
+            next = item.next
+            if not .isFollowed(word) or not meets(item.offset, 8, first, place.size)
+            {
+                continue
+            }
+
+            // Several places have one field: what one of them receives is not what the others have.
+            var kind = FreshKind.Loose
+            var from = 0_u64
+            if isExact and item.offset != AnyOffset
+            {
+                if value != NoValue and item.offset == first
+                {
+                    kind = .isAddress(value) ? .Copy : .writes[value] == 1 ? .Fresh : .Loose
+                    from = value
+                }
+                else if source != NoValue and .flow.fresh.numberOf[source] == OnlyFresh
+                {
+                    // A constant shows only other ones.
+                    kind = .Fresh
+                }
+                else if source != NoValue and .isAddress(source)
+                {
+                    let held = .soleWord(source, item.offset - first)
+                    if held != NoValue
+                    {
+                        kind = .Copy
+                        from = .flow.firstWord + held
+                    }
+                }
+            }
+
+            .giveValue(at, .flow.firstWord + word, kind, from, isActing, region)
+        }
+    }
+
+    private mtd zeroWords(at: u32, address: IrValue, size: u64, isActing: bool)
+    {
+        if not .isAddress(address)
+        {
+            return
+        }
+
+        let region = .graph.find(.regionOf[address])
+        let first  = .shiftOf[address]
+        var word   = .graph.isOne(region) and first != AnyOffset and not .isShared(region, first, size) ? .graph.regions[region].firstWord : NoValue
+        while word != NoValue
+        {
+            let item = .graph.words[word]
+            if .isFollowed(word) and
+               item.offset != AnyOffset and
+               first <= item.offset and
+               item.offset < first + #wrap size
+            {
+                .giveValue(at, .flow.firstWord + word, .Fresh, 0, isActing, region)
+            }
+
+            word = item.next
+        }
+    }
+
+    // A call can write in the variables that it receives, and in those that something else shows.
+    private mtd loosenCall(at: u32, inst: *const IrInst)
+    {
+        let fresh = ref .flow.fresh
+        let givesView = .canGiveView(.callees[at])
+        for region, i in fresh.regionOf where region != NoValue
+        {
+            if not givesView and not .canGiveOwnView(.callees[at], region)
+            {
+                continue
+            }
+
+            let flags   = .graph.regions[region].flags
+            var isShown = flags != .Local and flags != .Result or .isShownElsewhere(region)
+            for value in rangeOf(ref .code!.arguments, inst.b, inst.imm) where not isShown and .isAddress(value)
+            {
+                isShown = .graph.find(.regionOf[value]) == region
+            }
+
+            if isShown
+            {
+                fresh.acts.add({at, .Loose, cast(u8, i), NoNumber})
+            }
+        }
+    }
+
+    // Returns whether a call can leave a view in what it reaches: its signature says so, or it runs code that no signature tells.
+    private mtd canGiveView(callee: u32)->bool
+    {
+        let signature = callee != NoValue ? .signatures!.of(callee) : null
+        if signature == null or signature.isInferred and not signature.isFound
+        {
+            return true
+        }
+
+        for ref clause in signature.clauses where clause.kind == .Keeps
+        {
+            return true
+        }
+
+        for ref fact in signature.found where fact.kind == .Keeps
+        {
+            return true
+        }
+
+        // A result in memory comes there as an argument does.
+        let info = ref .program!.functions[callee]
+        if returnsInMemory(.program, info.returnType) and .types.hasView(info.returnType)
+        {
+            return true
+        }
+
+        for ref param in rangeOf(ref .program.params, info.firstParam, info.paramCount)
+        {
+            if .types.isOpaque(param.type) or .runsCode(param.type) or (param.isMove or param.isForward) and .types.hasView(param.type)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Returns whether a call can give an object a view of itself, which no signature says: it is a fact of the type.
+    private mtd canGiveOwnView(callee, region: u32)->bool
+    {
+        if not .canHaveOwnViews(region)
+        {
+            return false
+        }
+
+        let isKnown = .listTypes(region)
+        let info = ref .program!.functions[callee]
+        for ref param in rangeOf(ref .program.params, info.firstParam, info.paramCount)
+        {
+            let target = .types.targetOf(param.type)
+            if .types.isOpaque(target)
+            {
+                continue
+            }
+
+            if not isKnown
+            {
+                return true
+            }
+
+            for type in .heldTypes where .types.holds(target, type)
+            {
+                return true
+            }
+        }
+
+        return .graph.regions[region].flags & .Global != .Zero
+    }
+
+    // Returns whether the address of a variable is in another one, where a call can find it.
+    private mtd const isShownElsewhere(region: u32)->bool
+    {
+        var link = .graph.regions[region].firstLink
+        while link != NoValue
+        {
+            let item = .graph.links[link]
+            if item.kind == .Shown or item.kind == .Same
+            {
+                return true
+            }
+
+            link = item.next
+        }
+
+        return false
+    }
+}

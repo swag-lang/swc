@@ -309,3 +309,191 @@ private func runParallelChunk(chunk: *ParallelChunk)->u64
 
     return completed
 }
+
+// Splits a slice into parts of the same size, one for each turn of a `parallel for`.
+//
+// [[Swag.partsOf]] makes one. It refers to the slice, which it does not own. The last part is shorter when the size does not
+// divide the number of elements. In a source with [[Swag.StrictSafety]], a turn can write the part of its own index, since no other turn
+// has it.
+//
+// ```swag
+// var pixels: [6] u32
+// let rows = Swag.partsOf(pixels, 3)
+// parallel for |rows| index in rows.count()
+// {
+//     for ref pixel in rows[index]
+//     {
+//         deref pixel = cast(u32, index)
+//     }
+// }
+// ```
+struct Parts!{T}
+{
+    private
+    {
+        total:  u64     // Number of parts
+        values: [..] T
+        size:   u64
+    }
+}
+
+impl Parts
+{
+    // Returns the number of parts.
+    mtd const count()->u64 => .total
+
+    // Returns the number of parts, for `#countof` and a loop.
+    mtd const opCount()->u64 => .total
+
+    // Returns the part `index`, which panics when there is none.
+    mtd const opIndex(index: u64)->[..] T
+    {
+        if index >= .total
+        {
+            Swag.panic("there is no part with this index", #curlocation)
+        }
+
+        let first = index * .size
+        return Swag.makeSlice(.values.buffer + first, Swag.min(.size, .values.count - first))
+    }
+}
+
+// Returns the parts of `size` elements of `values`, in their order. A `size` of zero panics.
+func partsOf!{T}(values: [..] T, size: u64)->Parts!{T}
+{
+    if size == 0
+    {
+        Swag.panic("a part needs at least one element", #curlocation)
+    }
+
+    let count = values.count / size + (values.count % size == 0 ? 0_u64 : 1_u64)
+    return {total: count, values: values, size: size}
+}
+
+// Gives to each turn of a `parallel for` an index of its own, from a table that decides the order.
+//
+// [[Swag.Partition.from]] copies the table and checks that no index comes twice, so that two turns never reach the same element. In a
+// source with [[Swag.StrictSafety]], a turn can write `values[partition[index]]`.
+//
+// ```swag
+// var values: [3] u32
+// let order = Swag.Partition.from([2, 0, 1])
+// parallel for |ref values, const order| index in order.count()
+// {
+//     values[order[index]] = cast(u32, index)
+// }
+// ```
+#[Swag.NoCopy]
+struct Partition
+{
+    private
+    {
+        total:     u64     // Number of indices
+        items:     maybe [*] u64
+        allocator: maybe IAllocator
+    }
+}
+
+impl Partition
+{
+    // Returns the number of indices.
+    mtd const count()->u64 => .total
+
+    // Returns the number of indices, for `#countof` and a loop.
+    mtd const opCount()->u64 => .total
+
+    // Copies a table of indices. An index that comes twice panics.
+    func from(order: [..] const u64)->Partition
+    {
+        var result: Partition
+        if order.count == 0
+        {
+            return result
+        }
+
+        let allocator = __runtimeAllocator()
+        let items     = allocateIndices(allocator, order.count)
+        result.allocator = allocator
+        result.items     = items
+        result.total     = order.count
+
+        // Each index has its place in a table that is at most half full, and that holds positions from one on.
+        var size = 4_u64
+        while size < order.count * 2
+        {
+            size *= 2
+        }
+
+        let places = allocateIndices(allocator, size)
+        for i in size
+        {
+            places[i] = 0
+        }
+
+        var isTwice = false
+        for value, i in order
+        {
+            items[i] = value
+            var at = ((value ^ (value >> 32)) * #wrap 0x9E3779B97F4A7C15) >> 20 & (size - 1)
+            while places[at] != 0 and items[places[at] - 1] != value
+            {
+                at = (at + 1) & (size - 1)
+            }
+
+            isTwice    = isTwice or places[at] != 0
+            places[at] = i + 1
+        }
+
+        releaseIndices(allocator, places, size)
+        if isTwice
+        {
+            Swag.panic("an index comes twice in a partition", #curlocation)
+        }
+
+        return result
+    }
+
+    // Releases the table.
+    mtd opDrop()
+    {
+        if let items = .items
+        {
+            releaseIndices(unwrap .allocator, items, .total)
+        }
+
+        .items = null
+        .total = 0
+    }
+
+    // Returns the index at the place `index` of the table, which panics when there is none.
+    mtd const opIndex(index: u64)->u64
+    {
+        if index >= .total
+        {
+            Swag.panic("there is no index at this place of the partition", #curlocation)
+        }
+
+        return (unwrap .items)[index]
+    }
+}
+
+private func allocateIndices(allocator: IAllocator, count: u64)->[*] u64
+{
+    var request: AllocatorRequest
+    request.size = count * #sizeof(u64)
+    allocator.alloc(ref request)
+    if not request.address
+    {
+        Swag.panic("cannot allocate the table of a partition", #curlocation)
+    }
+
+    return cast([*] u64, request.address)
+}
+
+private func releaseIndices(allocator: IAllocator, items: [*] u64, count: u64)
+{
+    var request: AllocatorRequest
+    request.address = items
+    request.size    = count * #sizeof(u64)
+    allocator.free(ref request)
+}

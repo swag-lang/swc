@@ -43,7 +43,8 @@ impl SectionLabel
     // such as a count.
     #[Swag.Discardable]
     func paint(wnd: *Wnd, painter: *Painter, rect: Math.Rectangle, label: string)->f32
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         let metrics = wnd.themeMetrics()

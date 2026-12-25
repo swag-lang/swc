@@ -25,8 +25,11 @@ struct ClosureCapture
     offset:    u64              // Place among the captured bytes
     isAddress: bool             // Captured with `ref` or `const`
     isLent:    bool             // Captured with `const`: the closure only reads it
+    isOwned:   bool             // Captured with `#move`: the closure releases it
+    reduction: TokenKind        // Captured with `reduce`: the operator that joins its parts, or `Invalid`
     flags:     OperandFlags     // What the closure can do with it
     isFixed:   bool             // The name itself cannot be written, although its fields can
+    uses:      u32              // Attributes of the captured variable, in a strict source
 }
 
 // Returns the body of a declared function or of a function value.
@@ -59,12 +62,14 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId)->Operand
     var captures: Array!{ClosureCapture}
     var values:   Array!{Operand}
     body.destination = {}
-    if isClosure and not gatherCaptures(body, tree.childList(node, Slot.ClosureExpr.Captures), ref captures, ref values)
+    if isClosure and not gatherCaptures(body, tree.childList(node, Slot.ClosureExpr.Captures), flags & NodeFlag.FuncParallelBody != 0, ref captures, ref values)
     {
         return Operand.error()
     }
 
-    let wanted   = deref body.typeOf(expected)
+    let isMoved  = hasMoved(tree, node)
+    let goal     = closureGoal(program, expected)
+    let wanted   = deref body.typeOf(goal)
     let hasGoal  = wanted.kind == .Function or wanted.kind == .Closure
     let children = tree.childList(node, paramsSlot(tree, node))
     var inner    = openConstant(body)
@@ -83,8 +88,8 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId)->Operand
     {
         let isGiven = hasGoal and i + skipped < wanted.count
         let isOwn   = not isGiven or tree.child(child, Slot.LambdaParam.Type) != 0
-        var param   = readParam(ref inner, child, isOwn ? statedNode(tree, children, i) : 0_u32, isGiven ? program.types.paramOf(expected, i + skipped) : Native.Invalid)
-        param.isMove = param.isMove or not isOwn and program.types.movesParam(expected, i + skipped)
+        var param   = readParam(ref inner, child, isOwn ? statedNode(tree, children, i) : 0_u32, isGiven ? program.types.paramOf(goal, i + skipped) : Native.Invalid)
+        param.isMove = param.isMove or not isOwn and program.types.movesParam(goal, i + skipped)
         isWrong      = isWrong or param.type == Native.Invalid
         params.add(param)
     }
@@ -129,6 +134,11 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId)->Operand
         return closureFrom(body, value, closure)
     }
 
+    if isMoved
+    {
+        return moveClosure(body, node, value, hasGoal and wanted.kind == .Closure ? goal : closure, captures.toSlice(), values.toSlice())
+    }
+
     body.locate(node)
     let canReuse = destination.kind == .Place and body.kindOf(destination.type) == .Closure
     let place    = canReuse ? Operand.place(closure, destination.first, destination.bits, .Temporary) : body.addStorage(closure)
@@ -150,7 +160,7 @@ func evaluateLambda(body: *Body, node: NodeId, expected: TypeId)->Operand
 }
 
 // Evaluates what a closure captures, and gives a place to each value.
-private func gatherCaptures(body: *Body, children: [..] const NodeId, captures: *Array!{ClosureCapture}, values: *Array!{Operand})->bool
+private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartition: bool, captures: *Array!{ClosureCapture}, values: *Array!{Operand})->bool
 {
     let program = body.program
     let tree    = body.tree()
@@ -159,13 +169,15 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, captures: 
     for child in children
     {
         let flags   = tree.node(child).flags
-        let renamed = tree.child(child, Slot.ClosureArgument.Alias)
+        let isPart  = flags & NodeFlag.CaptureReduce != 0
+        let renamed = isPart ? NoToken : tree.child(child, Slot.ClosureArgument.Alias)
         let node    = tree.child(child, Slot.ClosureArgument.Value)
         let last    = tree.kindOf(node) == .MemberAccessExpr ? tree.child(node, Slot.MemberAccessExpr.Name) : node
         let token   = renamed != NoToken ? renamed : tree.node(last).token
         var item    = ClosureCapture{name: program.nameOf(body.unit, token), token: token}
         item.isLent    = flags & NodeFlag.CaptureConst != 0
         item.isAddress = item.isLent or flags & NodeFlag.CaptureAddress != 0
+        item.isOwned   = flags & NodeFlag.CaptureMove != 0
         let text = program.names.get(item.name)
         for ref known in deref captures where known.name == item.name
         {
@@ -188,13 +200,25 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, captures: 
             continue
         }
 
+        if isPart
+        {
+            let sign = tree.child(child, Slot.ClosureArgument.Alias)
+            if not checkReduction(body, value.type, isPartition, tree.node(child).token, sign, text)
+            {
+                isRight = false
+                continue
+            }
+
+            item.reduction = program.tokenKind(body.unit, sign)
+        }
+
         item.type    = value.type
-        item.isFixed = not item.isAddress and flags & NodeFlag.CaptureVar == 0
+        item.isFixed = not item.isAddress and flags & (NodeFlag.CaptureVar | NodeFlag.CaptureMove) == 0
         let isOwn = item.isAddress and
                     not item.isLent and
                     value.flags & .Parameter != .Zero and
                     not body.isAggregate(value.type)
-        item.flags = isOwn or item.isFixed and body.isAggregate(value.type) or flags & NodeFlag.CaptureVar != 0
+        item.flags = isOwn or item.isFixed and body.isAggregate(value.type) or flags & (NodeFlag.CaptureVar | NodeFlag.CaptureMove) != 0
                      ? .Mutable
                      : item.isLent ? .Zero : item.isAddress ? value.flags & (OperandFlags.Mutable | .Parameter) : .Parameter
         let record = deref body.typeOf(value.type)
@@ -212,11 +236,65 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, captures: 
             return not body.unsupported(node, "the capture of a value with this alignment").isError()
         }
 
+        item.uses = body.builder.isStrict and tree.kindOf(node) == .Identifier ? usesOf(body, program.nameOf(body.unit, tree.node(last).token)) : 0
         captures.add(item)
         values.add(value)
     }
 
     return isRight
+}
+
+// Returns the attributes of a variable of the function, or zero.
+private func usesOf(body: *const Body, name: NameId)->u32
+{
+    let program = body.program
+    for i in reversed(body.locals.count) where body.locals[i].name == name
+    {
+        let local = ref body.locals[i]
+        if not local.isParam or body.function >= program.functions.count
+        {
+            return local.uses
+        }
+
+        let info = ref program.functions[body.function]
+        for i in info.firstParam until info.firstParam + info.paramCount where program.params[i].name == name
+        {
+            return program.params[i].uses
+        }
+
+        return local.uses
+    }
+
+    return 0
+}
+
+// Checks a variable captured with `reduce`, whose parts are joined in any order: the result has to be the same in each one.
+private func checkReduction(body: *Body, type: TypeId, isPartition: bool, first, sign: TokenId, name: string)->bool
+{
+    let program = body.program
+    if not isPartition
+    {
+        program.reportToken(body.unit, .SemaErrReductionInvalid, first)
+        return false
+    }
+
+    let operator = program.tokenKind(body.unit, sign)
+    if operator != .SymPlus and
+       operator != .SymAmpersand and
+       operator != .SymPipe and
+       operator != .SymCircumflex
+    {
+        program.reportToken(body.unit, .SemaErrReductionInvalid, sign, {"tok", program.tokenText(body.unit, sign)})
+        return false
+    }
+
+    if not TypeTable.isInteger(body.kindOf(type)) or program.types.sizeOf(type) > #sizeof(u64)
+    {
+        program.reportToken(body.unit, .SemaErrReductionInvalid, first, {"sym", name}, {"type", program.typeName(type)})
+        return false
+    }
+
+    return true
 }
 
 // Returns the copy of a parameter of a macro, which the closure can change without reaching the argument.
@@ -300,6 +378,12 @@ private func readCapture(body: *Body, node: NodeId, isName: bool, item: *Closure
         return value.kind == .Place and (value.local != 0 or not (value.flags & .Temporary)) ? value : body.reject(.SemaErrTakeAddressNotLvalue, node)
     }
 
+    if item.isOwned
+    {
+        completeType(program, value.type)
+        return evaluateMove(body, node, Native.Invalid)
+    }
+
     value = settle(body, valueOfType(body, value), node)
     if not value.isValue()
     {
@@ -307,6 +391,7 @@ private func readCapture(body: *Body, node: NodeId, isName: bool, item: *Closure
     }
 
     completeType(program, value.type)
+
     let life = lifetimeOf(program, value.type)
     if life & .Unique and not (life & (LifetimeFlags.Drop | .PostCopy | .PostMove))
     {
@@ -316,6 +401,98 @@ private func readCapture(body: *Body, node: NodeId, isName: bool, item: *Closure
     return life != .Zero
            ? body.rejectToken(.SemaErrClosureCaptureLifecycle, node, {"type", program.typeName(value.type)})
            : body.detach(value)
+}
+
+// Returns whether a function value takes something for itself.
+func hasMoved(tree: *const SyntaxTree, node: NodeId)->bool
+{
+    if tree.kindOf(node) != .ClosureExpr
+    {
+        return false
+    }
+
+    for child in tree.childList(node, Slot.ClosureExpr.Captures) where tree.node(child).flags & NodeFlag.CaptureMove != 0
+    {
+        return true
+    }
+
+    return false
+}
+
+// Returns the type of the closure in a `Swag.MovedFunc`, or the type itself.
+func closureGoal(program: *Program, type: TypeId)->TypeId
+{
+    if not isMovedFunc(program, type)
+    {
+        return type
+    }
+
+    completeType(program, type)
+    return program.types.withoutFlags(program.types.fields[program.types.structOf(type).firstField].type, .Maybe)
+}
+
+// Makes the `Swag.MovedFunc` of a closure that owns something, with the functions of the lifetime of what it owns.
+private func moveClosure(body: *Body, node: NodeId, function: Operand, closure: TypeId, captures: [..] const ClosureCapture, values: [..] const Operand)->Operand
+{
+    let program = body.program
+    let tree    = body.tree()
+    if tree.node(node).flags & NodeFlag.FuncParallelBody != 0
+    {
+        for ref item in captures where item.isOwned
+        {
+            program.reportToken(body.unit, .SemaErrClosureCaptureMoveParallel, item.token, {"sym", program.names.get(item.name)})
+        }
+
+        return Operand.error()
+    }
+
+    let type = movedFuncOf(body, closure, node)
+    if type == Native.Invalid
+    {
+        return Operand.error()
+    }
+
+    body.locate(node)
+    let place = body.addStorage(type)
+    writeFunctionPart(body, place, function)
+    var shapes: Array!{u32}
+    let nodes = tree.childList(node, Slot.ClosureExpr.Captures)
+    for ref item, i in captures
+    {
+        let offset = place.bits + 8 + item.offset
+        shapes.add(item.name)
+        shapes.add(item.isAddress ? program.types.pointerTo(item.type) : item.type)
+        if item.isAddress
+        {
+            body.builder.store(.I64, place.first, offset, body.addressOf(values[i]))
+            continue
+        }
+
+        let source = tree.child(nodes[i], Slot.ClosureArgument.Value)
+        if not give(body, Operand.place(item.type, place.first, offset), values[i], source)
+        {
+            return Operand.error()
+        }
+    }
+
+    let record = program.types.recordOf(shapes.toSlice())
+    let first  = program.types.structOf(type).firstField
+    completeType(program, record)
+    for hook, i in [LifetimeFlags.Drop, .PostMove]
+    {
+        let field = program.types.fields[first + 1 + i]
+        let goal  = Operand.place(field.type, place.first, place.bits + field.offset)
+        if lifetimeOf(program, record) & hook
+        {
+            body.store(goal, Operand{kind: .Function, type: field.type, first: hookTarget(program, record, hook)})
+        }
+        else
+        {
+            body.builder.clearMemory(goal.first, goal.bits, 8)
+        }
+    }
+
+    return own(body, place)
 }
 
 // Writes the function of a closure, and clears what it captures.
@@ -596,9 +773,16 @@ func fitsLambda(body: *Body, outer: NodeId, type: TypeId)->bool
 {
     let tree      = body.tree()
     let node      = insideParens(tree, outer)
-    let record    = deref body.typeOf(type)
+    let isMoved   = isMovedFunc(body.program, type)
+    let goal      = closureGoal(body.program, type)
+    let record    = deref body.typeOf(goal)
     let children  = tree.childList(node, paramsSlot(tree, node))
     let isClosure = record.kind == .Closure
+    if isMoved != hasMoved(tree, node)
+    {
+        return false
+    }
+
     if record.kind != .Function and not isClosure or children.count != record.count
     {
         return false
@@ -613,7 +797,7 @@ func fitsLambda(body: *Body, outer: NodeId, type: TypeId)->bool
     for child, i in children
     {
         let stated = statedType(body, tree.child(child, Slot.LambdaParam.Type))
-        if stated != Native.Invalid and stated != body.program.types.paramOf(type, i)
+        if stated != Native.Invalid and stated != body.program.types.paramOf(goal, i)
         {
             return false
         }
@@ -634,7 +818,7 @@ func isExactLambda(body: *Body, outer: NodeId, type: TypeId)->bool
     }
 
     let isFallible = body.tree().node(node).flags & NodeFlag.FuncFallible != 0
-    let record     = body.typeOf(type)
+    let record     = body.typeOf(closureGoal(body.program, type))
     return isFallible == cast(bool, record.flags & .Fail) and (record.kind == .Closure) == (kind == .ClosureExpr)
 }
 

@@ -196,6 +196,56 @@ private func repeat(unit: string, count: u64)->String
     Swag.require(errors(repeat("namespace A { ", 20_000)) == "parser_err_nesting_too_deep")
     Swag.require(errors(Format.toString("func f() { %", repeat("scope { ", 20_000))) == "parser_err_nesting_too_deep")
     Swag.require(errors(Format.toString("func f() { %", repeat("if a { } else ", 20_000))) == "parser_err_nesting_too_deep")
+    Swag.require(errors(repeat("struct A { ", 20_000)) == "parser_err_nesting_too_deep")
+}
+
+#test
+{
+    // The tree of a chain is as deep as the chain is long, so its length is bounded too.
+    let links: [?] string = ["a + ", "a and ", "a == ", "a.", "a[0].", "a().", "a is s32 and "]
+    for link in links
+    {
+        Swag.require(errors(Format.toString("var x = %a", repeat(link, 3000))).isEmpty())
+        Swag.require(errors(Format.toString("var x = %a", repeat(link, 20_000))) == "parser_err_chain_too_long")
+    }
+
+    // The chains of the operands do not add up when they are not one in the other.
+    let sum = Format.toString("%a", repeat("a + ", 4000))
+    Swag.require(errors(Format.toString("var x = f(%, %)", sum, sum)).isEmpty())
+    Swag.require(errors(Format.toString("var x = [%, %]", sum, sum)).isEmpty())
+    Swag.require(errors(Format.toString("var x = (%a) * a", repeat("(a + a) + ", 4000))).isEmpty())
+}
+
+#test
+{
+    // Each function with a `#fwd` parameter is in the tree twice, with all that it holds.
+    func nested(count: u64)->String
+    {
+        return Format.toString("% %", repeat("func f(x: #fwd V) { ", count), repeat("} ", count))
+    }
+
+    Swag.require(errors(nested(6)).isEmpty())
+    Swag.require(errors(nested(200)) == "parser_err_nested_forwards")
+}
+
+#test
+{
+    // A host chooses the limits.
+    func errorOf(text: string, options: ParseOptions)->String
+    {
+        let source = SourceFile.fromText("test.swg", text)
+        var unit: SyntaxUnit
+        unit.parse(ref source, parseOptions: options)
+        Swag.require(unit.diagnostics.items.count == 1)
+        return unit.diagnostics.items[0].message
+    }
+
+    let nesting = errorOf("var x = ((((((1))))))", {maxNesting: 8})
+    Swag.require(nesting.startsWith("source nests too deeply here; it accepts 8 levels"))
+    let chain = errorOf("var x = a + b + c + d", {maxLinks: 2})
+    Swag.require(chain.startsWith("expression chain accepts 2 operators, accesses and calls"))
+    let forward = errorOf("func f(x: #fwd V) { func g(x: #fwd V) { } }", {maxForwards: 1})
+    Swag.require(forward.startsWith("functions with a '#fwd' parameter accept a depth of 1"))
 }
 
 #test
@@ -217,7 +267,8 @@ private func repeat(unit: string, count: u64)->String
     Swag.require(shape("func f() where never touches disk where result == 1 where on(1) where locks.x { }").toString() ==
                  "(FunctionDecl (FunctionParamList) (ClauseDecl touches disk) (ConstraintExpr (RelationalExpr result 1)) (ConstraintExpr (CallExpr on 1)) (ConstraintExpr (MemberAccessExpr locks x)) (EmbeddedBlock))")
     Swag.require(errors("func f(v: *T) where result v { }") == "parser_err_clause_needs_word")
-    Swag.require(errors("func f(v: *T) where lends v { }") == "parser_err_clause_needs_word")
+    Swag.require(shape("func f(v: *T) where lends v { }").toString() ==
+                 "(FunctionDecl (FunctionParamList (SingleVarDecl (ValuePointerType (NamedType T)))) (ClauseDecl v) (EmbeddedBlock))")
 
     // Only a function has clauses.
     Swag.require(not errors("struct S where ends any T { x: s32 }").isEmpty())

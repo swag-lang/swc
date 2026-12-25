@@ -88,6 +88,8 @@ private func opusHeader(config: [..] const u8)->Array!{u8}
 impl ITrackReader for Track
 {
     mtd impl readChild(source: *ByteSource, parent: u32, box: Box) fail
+        where ends me
+        where ends source.window
     {
         // Only sound is played, and the tables of the other tracks can be long.
         if box.kind != MediaInfoId or .handler == AudioHandlerId
@@ -114,6 +116,9 @@ impl Track
 
     // Reads the first sample entry of a sound track. The samples that use another one are refused later.
     mtd parseSoundDescription(source: *ByteSource, end: u64) fail
+        where ends .soundConfig
+        where ends source.window
+        where ends .channelOrder
     {
         if 8 > end - source.position()
         {
@@ -152,6 +157,9 @@ impl Track
 
     // Reads an audio sample entry and locates the configuration of its decoder.
     mtd parseAudioDescription(source: *ByteSource, entry: Box) fail
+        where ends .soundConfig
+        where ends .channelOrder
+        where ends source.window
     {
         const AudioSampleEntrySize = 28_u64
         if AudioSampleEntrySize > entry.end - entry.data
@@ -265,6 +273,8 @@ impl Track
     // The entry cannot state a rate above 65,535 Hz, and names 16 bits for any width, so the
     // configuration replaces what it says.
     mtd parseAlacDescription(source: *ByteSource, start, end: u64) fail
+        where ends .soundConfig
+        where ends source.window
     {
         var position = start
         while position + BoxHeaderSize <= end
@@ -374,6 +384,8 @@ impl Track
     // Reads an MPEG-4 systems descriptor, which names the codec and can hold its configuration.
     #[Swag.Propagate]
     mtd parseSoundDescriptor(source: *ByteSource, end: u64) fail
+        where ends .soundConfig
+        where ends source.window
     {
         if FullBoxSize > end - source.position()
         {
@@ -403,6 +415,7 @@ impl Track
     // The sample entry of an HE-AAC track describes the coded channels in some files and the decoded
     // sound in others.
     mtd describeSound(source: *ByteSource)->SoundPackets fail
+        where ends source.window
     {
         if .packetBytes
         {
@@ -690,6 +703,8 @@ impl Track
     //
     // `gapless` is the priming that a tag states. It applies to a track without an edit list.
     mtd tryOpenSound(source: *ByteSource, movieTimescale: u32, movieOrigin: f64, result: *SoundFile, gapless: GaplessTag = {})->bool fail
+        where ends result
+        where ends source.window
     {
         var packets = try .describeSound(source)
         if not .sampleRate
@@ -749,6 +764,7 @@ private func findSoundBox(source: *ByteSource, start, end: u64, kind: u32)->Box 
 // Reads the content of a configuration box, which is empty when the entry has none.
 #[Swag.NoDoc]
 func readSoundConfig(source: *ByteSource, start, end: u64, kind: u32)->Array!{u8} fail
+    where ends source.window
 {
     var result: #returntype
     let box = try findSoundBox(source, start, end, kind)

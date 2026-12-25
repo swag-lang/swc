@@ -1,9 +1,11 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace Input
+#global #[Swag.StrictSafety]
 
 // Kernel effects belong to an open descriptor. Native storage avoids borrowing a caller allocator.
 private struct EvdevRumble
 {
+    #[Swag.View]
     next:          maybe *EvdevRumble
     index:         u32
     descriptor:    s32
@@ -13,19 +15,24 @@ private struct EvdevRumble
     specialDevice: u64
 }
 
-private var g_RumbleMutex:    Swag.Mutex
-private var g_RumbleEffects:  maybe *EvdevRumble
+private var g_RumbleMutex: Swag.Mutex
+
+#[Swag.GuardedBy("g_RumbleMutex")]
+private var g_RumbleEffects: maybe *EvdevRumble
+
+#[Swag.GuardedBy("g_RumbleMutex")]
 private var g_RumbleStopping: bool
 
 #init
 {
-    g_RumbleMutex.lock()
+    Sync.scopedLock(ref g_RumbleMutex)
     g_RumbleStopping = false
-    g_RumbleMutex.unlock()
 }
 
 // Caller holds the mutex. Closing the evdev file removes all effects created through that file.
+#[Swag.Trusted("'setVibration' opened the descriptor and took the storage with 'calloc'. The state left the list under the lock, so each is given back once")]
 private func removeEvdevRumble(index: u32)
+    where holds g_RumbleMutex
 {
     var link = ref g_RumbleEffects
     for
@@ -50,8 +57,7 @@ private func removeEvdevRumble(index: u32)
 
 #drop
 {
-    g_RumbleMutex.lock()
-    defer g_RumbleMutex.unlock()
+    Sync.scopedLock(ref g_RumbleMutex)
     g_RumbleStopping = true
     for
     {
@@ -74,11 +80,11 @@ public impl Gamepad
     // an owned effect. Otherwise the effect remains until updated, stopped, disconnected or Core
     // shutdown. Non-finite speeds fail before device access. A native failure releases that
     // slot's previous effect. Hotplug may renumber slots.
+    #[Swag.Trusted("'calloc' gives zeroed storage of the size of a state, and the type 'FF_RUMBLE' makes 'effect.u' an 'ff_rumble_effect'. The kernel keeps no address after a call")]
     func setVibration(padIndex: u32, left, right: f32) fail
     {
         try validateGamepadVibrationSpeeds(left, right)
-        g_RumbleMutex.lock()
-        defer g_RumbleMutex.unlock()
+        Sync.scopedLock(ref g_RumbleMutex)
         if g_RumbleStopping
         {
             fail Errors.BadParameterError{"gamepad services have shut down"}

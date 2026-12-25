@@ -219,6 +219,9 @@ impl HashTable
 
     // Drops every entry and releases the slots.
     mtd opDrop()
+        where drops K
+        where drops V
+        where never writes
     {
         .free()
     }
@@ -314,6 +317,8 @@ impl HashTable
     // The key and value are copied, so this only exists when both can be copied.
     mtd opIndexSet(key: K, val: V)
         where Reflection.canCopy(#typeof(K)) and Reflection.canCopy(#typeof(V))
+        where ends .table
+        where drops K
     {
         .add(key, val)
     }
@@ -443,6 +448,9 @@ impl HashTable
 
     // Drops every entry, releases the slots, and leaves the table empty.
     mtd free()
+        where ends .table
+        where drops K
+        where drops V
     {
         if not .table
         {
@@ -488,6 +496,9 @@ impl HashTable
     // The slot count is rounded up to a power of two of at least 32. Requests at or below the
     // current capacity do nothing. A request that cannot fit in an addressable allocation panics.
     mtd reserve(newCapacity: u64)
+        where ends .table
+        where drops K
+        where drops V
     {
         let reqCapacity = normalizeCapacity(newCapacity)
         if reqCapacity <= .capacity
@@ -610,6 +621,11 @@ impl HashTable
     #[Discardable]
     mtd add(key: K, value: #fwd V, updateValue = true)->*HashTableEntry
         where Reflection.canCopy(#typeof(K))
+        where .table.key keeps key
+        where .table.value keeps value
+        where ends .table
+        where drops K
+        where drops V
     {
         if not .table
         {
@@ -825,7 +841,11 @@ impl HashTable
     mtd const contains(key: K)->bool => .findSlot(key) != null
 
     // Returns the entry for `key`, or null when the key is absent.
-    mtd tryFind(key: K)->maybe *HashTableEntry => .findSlot(key)
+    mtd tryFind(key: K)->maybe *HashTableEntry
+        where never writes
+    {
+        return .findSlot(key)
+    }
 
     // Returns the entry for `key`, or null when the key is absent.
     mtd const tryFind(key: K)->maybe *const HashTableEntry => .findSlot(key)
@@ -869,6 +889,10 @@ impl HashTable
     // when the key is borrowed from this table.
     mtd findOrAdd(key: K)->*HashTableEntry
         where Reflection.canCopy(#typeof(K))
+        where .table.key keeps key
+        where ends .table
+        where drops K
+        where drops V
     {
         if not .table
         {
@@ -934,6 +958,8 @@ impl HashTable
 
     // Drops every entry and leaves the table empty, keeping its slots for reuse.
     mtd clear()
+        where ends .table
+        where drops K
     {
         // Free every slot, dropping what live and deleted slots still hold.
         if .count or .deleted
@@ -973,6 +999,7 @@ impl HashTable
 impl StrConv.IConvert for HashTable
 {
     mtd const impl convert(buf: *ConcatBuffer, convFmt: StrConv.ConvertFormat, strFormat: maybe string)
+        where ends buf.firstBucket
     {
         buf.addBytes("[")
         var first = true

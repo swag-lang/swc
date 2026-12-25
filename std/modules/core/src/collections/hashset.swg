@@ -156,6 +156,8 @@ impl HashSet
 
     // Drops every key and releases the slots.
     mtd opDrop()
+        where drops K
+        where never writes
     {
         .free()
     }
@@ -304,6 +306,8 @@ impl HashSet
 
     // Drops every key, releases the slots, and leaves the set empty.
     mtd free()
+        where ends .table
+        where drops K
     {
         if not .table
         {
@@ -350,6 +354,8 @@ impl HashSet
     // The slot count is rounded up to a power of two of at least 32. Requests at or below the
     // current capacity do nothing. A request that cannot fit in an addressable allocation panics.
     mtd reserve(newCapacity: u64)
+        where ends .table
+        where drops K
     {
         if newCapacity <= .capacity
         {
@@ -472,6 +478,8 @@ impl HashSet
     // The key is copied; pass it with `#move` to move it instead.
     #[Discardable]
     mtd add(key: #fwd K)->*HashSetEntry
+        where ends .table
+        where drops K
     {
         if not .table
         {
@@ -732,6 +740,7 @@ impl HashSet
 impl StrConv.IConvert for HashSet
 {
     mtd const impl convert(buf: *ConcatBuffer, convFormat: StrConv.ConvertFormat, strFormat: maybe string)
+        where ends buf.firstBucket
     {
         buf.addBytes("[")
         var first = true

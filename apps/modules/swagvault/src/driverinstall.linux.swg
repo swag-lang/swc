@@ -1,4 +1,5 @@
 #global if #os == Swag.TargetOs.Linux
+#global #[Swag.StrictSafety]
 
 const SupportsWinFspInstall = false
 

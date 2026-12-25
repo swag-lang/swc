@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 // First and last child of one directory, in insertion order.
@@ -41,6 +43,10 @@ impl NodeIndex
     // Returns false, and changes nothing, when the identifier is already indexed or the name is
     // already taken in its directory.
     mtd add(node: *Node, index: u64)->bool
+        where ends .byId
+        where ends .byParent
+        where ends .childLists
+        where ends .siblings
     {
         if not node.id
         {
@@ -171,6 +177,11 @@ impl NodeIndex
     //
     // Returns false, and changes nothing, when another node already has that name there.
     mtd changeParent(node: *Node, parentId: u64, name: string)->bool
+        where ends .byId
+        where ends .byParent
+        where ends .childLists
+        where ends .siblings
+        where ends node.name
     {
         let key         = childKey(parentId, name)
         let destination = .byParent.tryFind(key)

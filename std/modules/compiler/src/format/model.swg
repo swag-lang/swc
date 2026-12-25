@@ -169,7 +169,8 @@ struct Piece
 impl Piece
 {
     #[Swag.Inline]
-    mtd const has(role: Roles)->bool => (.roles & role) != .Zero
+    mtd const has(role: Roles)->bool
+        where never writes => (.roles & role) != .Zero
 }
 
 // Holds what stands between two pieces.
@@ -432,6 +433,7 @@ impl Model
 
     // Returns the piece before `piece` that is still there, or `NoPiece`.
     mtd const previous(piece: u32)->u32
+        where never writes
     {
         var i = piece != NoPiece ? piece : 0_u32
         while i != 0

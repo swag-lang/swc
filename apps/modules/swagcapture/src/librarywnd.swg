@@ -553,7 +553,8 @@ impl LibraryWnd
     // The header of the page: the title row and the row of tabs and chips.
     mtd createHeader()
         where ends .children
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         let metrics = .themeMetrics()
         let theme   = .theme()
@@ -658,7 +659,8 @@ impl LibraryWnd
 
     // One quiet menu of the title row: its word and the arrow that says a menu opens.
     mtd createMenuButton(parent: *Wnd, text: string)->*IconButton
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends parent.children
     {
         let button = IconButton.createQuiet(parent)
@@ -1274,7 +1276,7 @@ impl LibraryWnd
             }
         }
 
-        g_DirtyList = true
+        g_DirtyList.store(1)
         .view.invalidate()
     }
 

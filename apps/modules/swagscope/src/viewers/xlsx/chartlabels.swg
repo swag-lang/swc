@@ -59,7 +59,8 @@ impl ChartLabelLook
 
     // Draws `text` around `center`. `ink` stands in for a color that is not saved.
     mtd const paint(painter: *Painter, center: Math.Vector2, text: string, font: *Font, ink: Color, zoom: f32)
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         if (.fill or .line) and text.count

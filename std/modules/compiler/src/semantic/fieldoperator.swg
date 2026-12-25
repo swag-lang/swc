@@ -93,6 +93,7 @@ private func addOperator(program: *Program, type: TypeId, id: SymbolId, text: st
         index: index,
         isPublic: owner.isPublic})
     program.function(index).symbol = symbol
+    reportSameSignature(program, index)
 }
 
 // Returns where `Swag.Operators` names an operator of a struct.

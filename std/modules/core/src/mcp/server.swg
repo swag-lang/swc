@@ -14,6 +14,7 @@ public struct Tool
 
 // Encodes a record as a compact JSON object for a tool result.
 public func encode(value: any)->String fail
+    where ends any ConcatBuffer.firstBucket
 {
     var encoder: Serialization.Encoder!{Serialization.Write.Json}
     var buffer:  ConcatBuffer
@@ -27,6 +28,8 @@ public func encode(value: any)->String fail
 // it with [[Core.Memory.delete]].
 public func decode!{T}(input: string, required: [..] const string = [])->*T fail
     where result from nothing
+    where ends any Array!{Serialization.UnknownField}
+    where drops T
 {
     if required.count
     {

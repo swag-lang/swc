@@ -82,6 +82,7 @@ impl NameTable
 
     // Returns the text of a name, valid until the next one is added.
     mtd const get(id: NameId)->string
+        where never writes
     {
         let start = .starts[id]
         return Swag.makeString(.text.storage() + start, cast(u64, .starts[id + 1] - start))

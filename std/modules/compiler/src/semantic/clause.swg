@@ -15,10 +15,10 @@ enum ClauseKind: u8
     Keeps      // `<place> keeps <parameter>`
     Ends       // `ends <place>`, `ends any <type>.<field>`
     Drops      // `drops <type>`: a value of this type can end
-    Lends      // `lends <place> to <group>`
+    Lends      // `lends <place> to <group>`, or `lends <place>` until the end of the call
     Holds      // `holds <lock>`: the caller has it
     Locks      // `locks <level>`: the lowest level that it takes
-    Waits      // `waits <level>`
+    Waits      // `waits <level>`, or `waits` alone, without a name
     On         // `on <executor>`: where it runs
 }
 
@@ -127,12 +127,16 @@ func deniesPanics(program: *const Program, unit: u32)->bool
 func checksOfBody(program: *const Program, info: *const FunctionInfo)->SafetyChecks
 {
     let checks = info.attributes.checks
-    if not program.units[info.unit].isCalm or not (info.never & .Panics) and not hasFoundClauses(program, info)
-    {
-        return checks
-    }
+    return provesTests(program, info) ? checks | ProvenChecks : checks
+}
 
-    return checks | .All & ~(SafetyChecks.ValueBorrow | .Lifecycle)
+// The tests that a function which never panics proves.
+const ProvenChecks = SafetyChecks.All & ~(SafetyChecks.ValueBorrow | .Lifecycle)
+
+// Returns whether the checker proves the tests of a function, so that only trusted code can leave one out.
+func provesTests(program: *const Program, info: *const FunctionInfo)->bool
+{
+    return program.units[info.unit].isCalm and (info.never & .Panics or hasFoundClauses(program, info))
 }
 
 // Tells whether a function has a condition after `where`, and not only clauses.
@@ -168,6 +172,9 @@ func readClauses(body: *Body, index: u32)
         let nodes  = tree.childList(child, Slot.ClauseDecl.Places)
         switch clause.kind
         {
+        case .Waits where nodes.count == 0:
+            break
+
         case .Locks, .Waits, .On:
             clause.name = tree.kindOf(nodes[0]) == .Identifier ? body.nameOf(nodes[0]) : 0_u32
             if clause.name == 0
@@ -238,6 +245,25 @@ func readClauses(body: *Body, index: u32)
     resolved.clauseCount = cast(u32, clauses.count)
     resolved.never       = never
     program.clauses.add(clauses.toSlice())
+}
+
+// Gives `never locks` to a function without a clause about the locks, as `Swag.NeverLocks` of its source says.
+func addNeverLocks(program: *Program, index: u32)
+{
+    let info = program.function(index)
+    if info.isLambda or
+       info.kind != .Normal and info.kind != .Prototype or
+       info.never & (Effects.Locks | .Waits) != .Zero
+    {
+        return
+    }
+
+    for ref clause in program.clauses[info.firstClause until info.firstClause + info.clauseCount] where clause.kind == .Locks or clause.kind == .Waits
+    {
+        return
+    }
+
+    info.never |= .Locks
 }
 
 private func kindOfWord(word: string)->ClauseKind

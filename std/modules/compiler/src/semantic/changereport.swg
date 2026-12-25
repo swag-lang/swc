@@ -37,6 +37,11 @@ private func reportView(program: *Program, view: *const EndedView)
 // Reports the views that a function reads after a change, and the collections that change while a loop visits them.
 func reportChanges(program: *Program, function: u32, analyzer: *const BorrowAnalyzer)
 {
+    if isStrictCode(program, function)
+    {
+        return
+    }
+
     let marks = ref program.marks[function]
     let code  = ref program.module.functions[function].code
     if analyzer.changes.hasMistakes()

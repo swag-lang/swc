@@ -112,6 +112,7 @@ public impl BitArray
 
     // Releases the storage.
     mtd opDrop()
+        where never writes
     {
         .release()
     }

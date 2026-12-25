@@ -1124,6 +1124,7 @@ impl Deflate
     }
 
     mtd writeStoredBlocks(result: *Array!{u8}, source: [..] const u8, continued: bool)
+        where ends result
     {
         const HeaderBytes = 5
         let blockCount = source.count / StoredBlockBytes + 1
@@ -1754,11 +1755,13 @@ public impl Deflate
     // [[Core.Compress.Deflate.init]] must be called before each call. Fails with
     // [[Core.Errors.UnsupportedFormatError]] when `src` holds more than `Swag.U32.Max` bytes.
     mtd compress(result: *Array!{u8}, src: [..] const u8) fail
+        where ends result
     {
         try .compressFragment(result, src, continued: false)
     }
 
     internal mtd compressFragment(result: *Array!{u8}, src: [..] const u8, continued: bool) fail
+        where ends result
     {
         if src.count > Swag.U32.Max
         {

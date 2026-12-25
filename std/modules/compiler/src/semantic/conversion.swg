@@ -911,7 +911,7 @@ private func planToPointer(program: *Program, value: Operand, target: TypeId, co
 // Tells whether a pointer can point to what holds another pointer, of type `source`, as if it held a `target`.
 //
 // Whether the inner one accepts null does not count. It can become read-only, and never writable.
-private func pointsAlike(program: *Program, source, target: TypeId)->bool
+func pointsAlike(program: *Program, source, target: TypeId)->bool
 {
     let left      = program.types.get(source)
     let right     = program.types.get(target)
@@ -1123,6 +1123,17 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
         return reportCast(body, decided.problem, value, target, node, context)
     }
 
+    let goal = body.typeOf(target)
+    if source.kind == .BlockPointer and goal.kind == .Pointer and goal.element != Native.Void and pointsAlike(body.program, value.type, target)
+    {
+        // The address of one object is trusted by all that receives it. The one of a place that is there, as in `ref state`, is a good one.
+        let isPlace = body.tree().kindOf(node) == .UnaryExpr and body.operatorOf(node) == .KwdRef
+        if not isPlace
+        {
+            markRaw(body, .Index, node, value.kind == .Value ? value.first : NoValue)
+        }
+    }
+
     if decided.step == .Set or decided.step == .Cast
     {
         return convertSpecial(body, value, target, decided, node)
@@ -1154,6 +1165,10 @@ func convert(body: *Body, value: Operand, target: TypeId, node: NodeId, context:
        isNumber(body.program, target)
     {
         body.builder.marks.encoded.add(value.first)
+        if body.builder.isStrict
+        {
+            body.builder.marks.digits.add(cast(u32, body.builder.target.code.count))
+        }
     }
 
     if decided.step == .FromAddress

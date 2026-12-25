@@ -582,6 +582,9 @@ impl Writer
 {
     // Starts a new item with a stable GUID. A null GUID is generated once and retained by the writer.
     mtd initialize(info: #move UserInfo)
+        where ends .info
+        where ends .referenceItems
+        where ends .writer
     {
         .info = #move info
         if .info.id.isNull()
@@ -605,6 +608,7 @@ impl Writer
 
     // Adds an independently stored payload and returns its stable chunk ID.
     mtd addChunk(source: [..] const u8, options: Scc.ChunkOptions)->Guid128 fail
+        where ends me
     {
         if not .initialized
         {
@@ -689,6 +693,7 @@ impl Writer
     //
     // The writer retains its payloads and references for subsequent edits and saves.
     mtd save(root: string)->Guid128 fail
+        where ends .writer
     {
         if not .initialized
         {
@@ -763,6 +768,7 @@ impl Reader
 {
     // Opens an item from its physical path and validates its identity and required index chunks.
     mtd initialize(path: string) fail
+        where ends me
     {
         try .reader.initialize(path)
         if .reader.kind() != storeId(ItemKindId)
@@ -909,7 +915,8 @@ impl Reader
     mtd const referenceCapacity()->u64 => .referenceSlotCapacity
 
     // Returns the next never-used fixed reference slot.
-    mtd const nextReferenceSlot()->u64 => .nextReferenceIndex
+    mtd const nextReferenceSlot()->u64
+        where never writes => .nextReferenceIndex
 
     // Returns the chunk directory borrowed from the underlying SCC reader.
     mtd const chunks()->[..] const Scc.ChunkInfo => .reader.chunks()
@@ -925,7 +932,8 @@ impl Reader
 impl Reader
 {
     // Closes the SCC file while retaining decoded metadata.
-    mtd close() => .reader.close()
+    mtd close()
+        where ends .reader => .reader.close()
 
     // Releases the SCC file when this reader leaves scope.
     mtd opDrop() => .close()

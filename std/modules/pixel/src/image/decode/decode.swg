@@ -422,7 +422,7 @@ private func builtinDecoder(type: *const TypeInfoStruct)->maybe *const ImageDeco
 
 impl Image
 {
-    private var customDecoders: Array!{ImageDecoder}
+    private var customDecoders: SharedList!{ImageDecoder}
 
     // Returns the registered decoder claiming `fileName`, or `null` when none does.
     func getDecoder(fileName: string)->maybe *const ImageDecoder
@@ -439,7 +439,7 @@ impl Image
             return decoder
         }
 
-        for ref decoder in customDecoders where decoder.format.matchesLowercaseExtension(ext)
+        for decoder in customDecoders where decoder.format.matchesLowercaseExtension(ext)
         {
             return decoder
         }
@@ -468,7 +468,6 @@ impl Image
                                        extensionMatch: maybe *const ImageDecoder)->DecoderMatch
     {
         var selected:     maybe *const ImageDecoder
-        var selectedCustomIndex = Swag.U64.Max
         var selectedType: maybe *const TypeInfoStruct
         var matchedCount: u32
         var extensionMatched    = false
@@ -509,9 +508,8 @@ impl Image
             extensionMatched = extensionMatched or (extensionMatch and extensionMatch.type == signature.type)
         }
 
-        for decoderIndex in customDecoders.count
+        for decoder in customDecoders
         {
-            let decoder = ref customDecoders[decoderIndex]
             if not decoder.hasSignatureProbe
             {
                 continue
@@ -523,10 +521,10 @@ impl Image
                 continue
             }
 
-            selectedType        = decoder.type
-            selectedCustomIndex = decoderIndex
-            matchedCount        += 1
-            extensionMatched    = extensionMatched or (extensionMatch and extensionMatch.type == decoder.type)
+            selectedType     = decoder.type
+            selected         = decoder
+            matchedCount     += 1
+            extensionMatched = extensionMatched or (extensionMatch and extensionMatch.type == decoder.type)
         }
 
         if matchedCount > 1
@@ -541,11 +539,6 @@ impl Image
 
         if matchedCount == 1
         {
-            if selectedCustomIndex != Swag.U64.Max
-            {
-                return {decoder: ref customDecoders[selectedCustomIndex]}
-            }
-
             return {decoder: selected}
         }
 
@@ -582,13 +575,8 @@ impl Image
             return
         }
 
-        for ref decoder in customDecoders where decoder.type == type
-        {
-            return
-        }
-
         let itf = unwrap Swag.makeInterface(null, type, IImageDecoder)
-        customDecoders.add(ImageDecoder{itf.format(), type, false, hasSignatureProbe(type)})
+        customDecoders.addOnce({itf.format(), type, false, hasSignatureProbe(type)}, func|type|(decoder) => decoder.type == type)
     }
 
     // Decodes a buffer with one registered decoder type, enforcing the limits of `options`.
@@ -671,8 +659,9 @@ public impl Image
     // Registers a decoder described by reflection, unless that type is already registered.
     //
     // `type` must implement [[Pixel.IImageDecoder]]. Its format method must return static
-    // metadata without reading an instance. Registration updates the module's shared registry;
-    // a decoding already in progress keeps using its selected type, including its metadata probe.
+    // metadata without reading an instance. Registration updates the module's shared registry, while
+    // other threads can decode: a decoding already in progress keeps using its selected type, including
+    // its metadata probe.
     func registerDecoder(type: *const TypeInfoStruct)
     {
         registerCustomDecoder(type)
@@ -685,13 +674,13 @@ public impl Image
     func decodableFormats()->Array!{ImageFormat}
     {
         var result: #returntype
-        result.reserve(BuiltinDecoders.count + customDecoders.count)
+        result.reserve(BuiltinDecoders.count + customDecoders.count())
         for ref decoder in BuiltinDecoders
         {
             result.add(decoder.format)
         }
 
-        for ref decoder in customDecoders
+        for decoder in customDecoders
         {
             result.add(decoder.format)
         }

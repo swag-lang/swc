@@ -977,7 +977,8 @@ impl ViewerHome
     // Returns the stroke under the sentence of a chosen empty cell: an empty cell has no name to
     // outline and nothing to close, so its choice reads as one light rule under its invitation.
     mtd vacantUnderline(place: *const ViewerHomeLayout)->Math.Rectangle
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         let body  = .theme().createDefaultFont(FontSize)
         let room  = Math.max(.clientRect().width - 2 * VacantMargin, 0)
@@ -1012,7 +1013,8 @@ impl ViewerHome
     // scrolled. The places stand beside the reading when the page is wide enough, under it
     // otherwise.
     mtd layout()->ViewerHomeLayout
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         if .explorer
         {
@@ -1118,7 +1120,8 @@ impl ViewerHome
 
     // Returns the picture of row `index`: the card's for the first one, a tile's for the others.
     mtd pictureRect(index: u64)->Math.Rectangle
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         let place = .layout()
         if index == 0
@@ -1134,7 +1137,8 @@ impl ViewerHome
 
     // Returns what the pointer can take of row `index`: the whole card, or a tile with its caption.
     mtd rowRect(index: u64)->Math.Rectangle
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         let picture = .pictureRect(index)
         if index == 0
@@ -1148,7 +1152,8 @@ impl ViewerHome
 
     // Returns the place of the cross that takes row `index` out of the history, in the corner of its picture.
     mtd removeRect(index: u64)->Math.Rectangle
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         let picture = .pictureRect(index)
         let size    = .themeMetrics().control_InspectorHeight
@@ -1158,7 +1163,8 @@ impl ViewerHome
     // Returns the ground of direct action `index`, opening a file then exploring a folder, when
     // the actions head the column of the places; an empty rectangle otherwise.
     mtd actionRect(index: u64)->Math.Rectangle
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         let place = .layout()
         if not place.sideActions or index >= 2
@@ -1234,7 +1240,8 @@ impl ViewerHome
 
     // Returns the ground of the row of place `index`.
     mtd placeRect(index: u64)->Math.Rectangle
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         let place = .layout()
         return .placeRowRect(index, ref place)
@@ -1249,7 +1256,8 @@ impl ViewerHome
 
     // Reports whether place `index` stands whole in the window, as the page is scrolled now.
     mtd placeShown(index: u64)->bool
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         if index >= .places.count
         {
@@ -1324,7 +1332,8 @@ impl ViewerHome
     // Scrolls the page by `delta`, kept within its range.
     mtd scrollBy(delta: f32)
         where ends any Application
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends any Timer
     {
         let before = .scrollY

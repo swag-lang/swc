@@ -206,16 +206,17 @@ of simplicity when every useful helper needs an unchecked contract.
   conflicting accesses and where the involved goroutines started.
 - Related: language.parallelism.015, std.compiler.044, std.compiler.047
 
-### language.parallelism.011 — No channel abstraction
+### language.parallelism.011 — Extend the channel of the runtime
 
-- Evidence: no typed channel defines transfer, capacity, close, cancellation, and selection
-  together. Swag Scope’s video queue coordinates producer and consumer with `Swag.Mutex` and
+- Evidence: `Swag.channel!{T}(places)` has one end that sends and one that receives, which move. It is
+  bounded, drains after a close, and its waits occupy their threads. `send` on a closed channel
+  releases the value. In strict sources `Swag.Level` on what holds an end orders the channels.
+- Evidence: nothing defines cancellation, a limit of time and selection. Swag Scope’s video queue coordinates producer and consumer with `Swag.Mutex` and
   `Swag.Condition`. [Tokio’s bounded channel](https://docs.rs/tokio/latest/tokio/sync/mpsc/index.html)
   documents backpressure, endpoint ownership and draining after closure.
-- Next: define the bounded, rendezvous, and one-shot forms in `runtime`, with their endpoint,
-  selection, and rejected-message types. Settle endpoint clone and drop behavior, draining after
-  close, ownership of a moved message rejected before acceptance, and the single commit point of a
-  selection before adding any Core convenience function.
+- Next: define the rendezvous form, selection and a limit of time. Settle whether an end can be
+  cloned, who gets back a moved message that is rejected, and the single commit point of a selection
+  before adding any Core convenience function.
 - Done when: focused channel and selection tests cover backpressure, closure, cancellation,
   simultaneous readiness, and withdrawal without a lost message or a duplicate consumption.
 - Related: language.parallelism.002, std.core.025
@@ -252,9 +253,13 @@ of simplicity when every useful helper needs an unchecked contract.
   with an atomic compare-exchange before the host thread-storage lookup; the direct slot load of
   `2f353d606` serves only the runtime context. The per-thread block is released at thread exit
   without running `opDrop`, so it can only hold a plain value.
-- Next: design the combining form as part of the statement, stating the identity, the
-  per-partition storage and the combining operation together, and combining at the join rather
-  than in the body. Settle whether the operation must be associative and commutative or only
+- Evidence: `parallel for |reduce sum with +|` gives each partition its own part of an integer, joined
+  once with an atomic at its end, with `+`, `&`, `|` or `^`. The result is the same in any order.
+- Evidence: of the 181 parallel loops of `std` and `apps`, 2 would reduce a minimum or a maximum: the
+  worst distance of `triangledistance.swg` and the changed range of `drawtable.swg`, both in Prism.
+  Each one keeps a result for each index and joins them after the loop.
+- Next: add a maximum, a minimum and operations of the program to this form when a loop needs them, stating
+  the identity and the combining operation together. Settle whether the operation must be associative and commutative or only
   associative -- floating-point addition is not associative -- and say what result the program is entitled
   to when it is not. Decide whether the form is a clause of `parallel for` or a value the
   statement produces.

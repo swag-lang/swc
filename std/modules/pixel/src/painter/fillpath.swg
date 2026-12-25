@@ -546,6 +546,8 @@ public impl Painter
     // fill rule instead, such as PDF or SVG outlines, belongs in the overloads taking a
     // [[Pixel.PathFillRule]].
     mtd fillPath(pathList: *LinePathList, color: Color)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if pathList.paths.isEmpty()
         {
@@ -560,6 +562,9 @@ public impl Painter
     //
     // A self-intersecting contour is cleaned into simple ones before it is tessellated.
     mtd fillPath(path: *LinePath, brush: Brush)
+        where ends .commandBuffer
+        where ends .vertexBuffer
+        where ends path
     {
         path.flatten(.curState.paintQuality, .curFlattenScale)
         if Math.isZeroEpsilon(path.polygon.perimeter)
@@ -656,6 +661,9 @@ public impl Painter
     }
 
     mtd fillPath(path: *LinePath, color: Color)
+        where ends .commandBuffer
+        where ends .vertexBuffer
+        where ends path
     {
         let brush = Brush.createSolid(color)
         .fillPath(path, brush)
@@ -663,6 +671,8 @@ public impl Painter
 
     // Fills a list of contours with a brush, reading each contour's winding direction.
     mtd fillPath(pathList: *LinePathList, brush: Brush)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         // Flatten all paths
         pathList.flatten(.curState.paintQuality, .curFlattenScale)
@@ -694,6 +704,7 @@ public impl Painter
         where ends .commandBuffer
         where ends .scanContourEnds
         where ends .scanPoints
+        where ends .vertexBuffer
     {
         if brush.type == .SolidColor and .recordScanFill(pathList, brush.color, rule)
         {
@@ -714,6 +725,7 @@ public impl Painter
         where ends .commandBuffer
         where ends .scanContourEnds
         where ends .scanPoints
+        where ends .vertexBuffer
     {
         .fillPath(pathList, Brush.createSolid(color), rule)
     }
@@ -755,6 +767,7 @@ public impl Painter
         where ends .scanClipShapes
         where ends .scanContourEnds
         where ends .scanPoints
+        where ends .vertexBuffer
     {
         if not paths.count or
            not .useScanlineFills or
@@ -864,6 +877,8 @@ public impl Painter
     // A non-convex contour is first cleaned into simple contours, each filled on its own.
     mtd fillPolygon(path: *LinePath, color: Color)
         where ends path
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if .isInvisible(color)
         {
@@ -876,6 +891,8 @@ public impl Painter
 
     mtd fillPolygon(path: *LinePath, brush: Brush)
         where ends path
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if .isInvisible(brush)
         {
@@ -901,6 +918,8 @@ public impl Painter
 
     // Fills the closed polygon through `points`; fewer than three points draw nothing.
     mtd fillPolygon(points: [..] const Math.Vector2, brush: Brush)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if points.count < 3
         {

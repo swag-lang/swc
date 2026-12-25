@@ -190,7 +190,8 @@ struct NativeOptions
 // - No page can be both written and executed. The addresses of the imports are
 //   protected once the loader has written them.
 // - The functions of a shared library call each other directly: another library cannot replace them.
-// - Nothing limits the stack. A program that exhausts it receives `SIGSEGV` from the system.
+// - Nothing limits the stack. A program that exhausts it receives `SIGSEGV` from the system. The one of
+//   [[Compiler.compileProgram]] says so before it ends.
 //
 // It fails when an option refers to a function that does not exist or has another signature, when two
 // symbols have the same name, when an executable has no entry or imports a function from no library,

@@ -249,3 +249,47 @@ func outputOf(work: *DriverWorkspace)->String
 
     Swag.require(kept != Time.DateTime{})
 }
+
+// A build that was stopped leaves a file whose name ends with the number of its process. It goes once it is old, and the
+// others stay.
+#test
+{
+    var work: DriverWorkspace
+    let names = ["1.held.42", "1.0.code.42", "1.held", "1.0.code", "1.use", "42", "1.held.4x"]
+    for name in names
+    {
+        work.add(String.join("cache/", name), name)
+    }
+
+    var latest = Time.Timestamp.utcNow()
+    latest.addHours(-1)
+    Driver.deleteUnfinished(Path.combine(work.directory, "cache"), latest.toDateTime())
+    for name in names
+    {
+        Swag.require(work.has(String.join("cache/", name)), name)
+    }
+
+    latest.addHours(2)
+    Driver.deleteUnfinished(Path.combine(work.directory, "cache"), latest.toDateTime())
+    for name, i in names
+    {
+        Swag.require(work.has(String.join("cache/", name)) == (i >= 2), name)
+    }
+}
+
+// A build that writes a memory removes such a file of another one, but not the file that another build writes now.
+#static if #os == Swag.TargetOs.Linux
+{
+    #test
+    {
+        var work = workspaceOf()
+        work.add("cache/imports/1.held.42", "old")
+        work.add("cache/imports/2.held.42", "new")
+        let path    = Path.combine(work.directory, "cache/imports/1.held.42")
+        let touched = expect Env.runProcess("touch", ["-d", "2 hours ago", path.toString()])
+        Swag.require(touched.exitCode() == 0)
+        discard requireSame(ref work, Program)
+        Swag.require(requireSame(ref work, String.join(Program, "\n")) != Time.DateTime{})
+        Swag.require(not work.has("cache/imports/1.held.42") and work.has("cache/imports/2.held.42"))
+    }
+}

@@ -11,7 +11,8 @@
 // Start it before submitting to it. Closing it, or leaving its scope, runs every task already
 // submitted, then stops its thread. Do not submit while it is closing: that submission panics.
 // When no thread is running, including under compile-time execution, a task runs inside its
-// submission. The executor holds a submitted task until it runs, so declare the tasks before the
+// submission; a source with [[Swag.StrictSafety]] panics there when it gives an executor that was not started, since the task
+// would run beside what is bound to it. The executor holds a submitted task until it runs, so declare the tasks before the
 // executor, as a group's borrowed storage is declared before the group. A task that waits for
 // another task of the same executor never finishes: one thread runs them in order. A task running
 // on the executor must not close it, because closing waits for that thread to finish.
@@ -51,6 +52,9 @@ struct Executor
 
     // The thread's own runtime context.
     context: Context
+
+    // Set by start, and cleared by close. Compile-time execution starts no thread.
+    isOpen: bool
 }
 
 impl Executor
@@ -78,6 +82,7 @@ impl Executor
         Swag.assert(not .isStarted(), "the executor is already running")
         .priority = priority
         .stopping = false
+        .isOpen   = true
         if Swag.jit()
         {
             return
@@ -104,6 +109,7 @@ impl Executor
     {
         if not .isStarted()
         {
+            .isOpen = false
             return
         }
 
@@ -121,6 +127,7 @@ impl Executor
 
         .mutex.lock()
         .handle = null
+        .isOpen = false
         .mutex.unlock()
     }
 
@@ -193,9 +200,28 @@ impl Executor
     }
 }
 
+// Panics with `message` when `executor` was not started. The compiler calls it before a submission of a strict source.
+#[Swag.NoDoc]
+internal func __requireStarted(executor: maybe *Executor, message: string, location: SourceCodeLocation)
+{
+    if executor == null
+    {
+        return
+    }
+
+    executor.mutex.lock()
+    let isOpen = executor.isOpen
+    executor.mutex.unlock()
+    if not isOpen
+    {
+        Swag.panic(message, location)
+    }
+}
+
 #[Swag.CallingConvention(.C)]
 private func executorEntry(param: maybe *void)->u32
 {
+    __hostEnterFaultStack()
     let executor = cast(*Executor, unwrap param)
     enterWorkerContext(ref executor.context)
     if executor.priority == .Background
@@ -216,5 +242,6 @@ private func executorEntry(param: maybe *void)->u32
     }
 
     leaveWorkerContext(ref executor.context)
+    __hostLeaveFaultStack()
     return 0
 }

@@ -23,11 +23,16 @@ struct KeptMarks
     requests:       [..] const RequestMark   = []     // In the order of the instructions
     fields:         [..] const FieldMark     = []     // In the order of the instructions, for a strict source only
     methods:        [..] const MethodMark    = []     // The same
+    conditions:     [..] const ConditionMark = []     // The same
+    raws:           [..] const RawMark       = []     // Operations that nothing proves, in the order of the source, for a strict source only
+    digits:         [..] const u32           = []     // Instructions that follow an address read as a number, by index, for a strict source only
+    allocators:     [..] const AllocatorMark = []     // The same
     failures:       [..] const u32           = []     // Returns of a call that failed, whose result nobody reads, by index
     counts:         [..] const IrValue       = []     // Words that are numbers for the program, and never addresses
     numbers:        [..] const u32           = []     // Stores in the place of a number, by index: nobody reads an address there
     expansions:     [..] const ExpansionMark = []     // In the order of the instructions
     scopes:         [..] const u32           = []     // Scope around each one, which comes before it
+    strict:         [..] const StrictMark    = []
     encoded:        [..] const IrValue       = []     // Addresses that the code turns into numbers
     errorValue:     IrValue                           // Parameter that shows where an error goes, or `NoValue`
     changes:        Semantic.KeptChanges              // What the source changes while views can show it
@@ -60,11 +65,16 @@ impl KeptMarks
         size += sizeOf(ref marks.requests)
         size += sizeOf(ref marks.fields)
         size += sizeOf(ref marks.methods)
+        size += sizeOf(ref marks.conditions)
+        size += sizeOf(ref marks.raws)
+        size += sizeOf(ref marks.digits)
+        size += sizeOf(ref marks.allocators)
         size += sizeOf(ref marks.failures)
         size += sizeOf(ref marks.counts)
         size += sizeOf(ref marks.numbers)
         size += sizeOf(ref marks.expansions)
         size += sizeOf(ref marks.scopes)
+        size += sizeOf(ref marks.strict)
         size += sizeOf(ref marks.encoded)
         size += sizeOf(ref marks.changes.changes)
         size += sizeOf(ref marks.changes.visits)
@@ -90,11 +100,16 @@ impl KeptMarks
         result.requests        = result.copy(ref marks.requests)
         result.fields          = result.copy(ref marks.fields)
         result.methods         = result.copy(ref marks.methods)
+        result.conditions      = result.copy(ref marks.conditions)
+        result.raws            = result.copy(ref marks.raws)
+        result.digits          = result.copy(ref marks.digits)
+        result.allocators      = result.copy(ref marks.allocators)
         result.failures        = result.copy(ref marks.failures)
         result.counts          = result.copy(ref marks.counts)
         result.numbers         = result.copy(ref marks.numbers)
         result.expansions      = result.copy(ref marks.expansions)
         result.scopes          = result.copy(ref marks.scopes)
+        result.strict          = result.copy(ref marks.strict)
         result.encoded         = result.copy(ref marks.encoded)
         result.changes.changes = result.copy(ref marks.changes.changes)
         result.changes.visits  = result.copy(ref marks.changes.visits)

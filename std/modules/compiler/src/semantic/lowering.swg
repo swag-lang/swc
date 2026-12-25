@@ -49,6 +49,7 @@ struct LoweringOptions
     public describesLinks:  bool                                      // Fill [[Compiler.LoweredProgram.functions]] and [[Compiler.LoweredProgram.variables]]
     public isLoaded:        bool                                      // The file is a library that a program can load itself: it shares the context of that program
     internal facts:         maybe *Semantic.SourceFacts               // Receives what the sources of the module do not say by themselves
+    public checksClauses:   bool                                      // Report the public functions of the module that do more than their clauses say
     internal proposal:      maybe *Semantic.ClauseProposal            // Receives the clauses that the signatures of the module lack
     public context:         u64                                       // First argument given to the host functions behind `Swag.print`
 }
@@ -99,10 +100,11 @@ enum EntryKind: u8
 // Refers to a function that runs without being called by name.
 struct LoweredEntry
 {
-    public kind:     EntryKind     // When it runs
-    public function: u32           // Index in [[Compiler.IrModule.functions]]
-    public position: u32           // Position of its `#test`, as in [[Compiler.IrInst.position]], or zero
-    public module:   u32           // For what ends a module, its index in [[Compiler.LoweringOptions.modules]], or the largest value outside of any
+    public kind:     EntryKind            // When it runs
+    public function: u32                  // Index in [[Compiler.IrModule.functions]]
+    public position: u32                  // Position of its `#test`, as in [[Compiler.IrInst.position]], or zero
+    public module:   u32    = NoValue     // For what starts or ends a module, its index in [[Compiler.LoweringOptions.modules]], or the largest value outside of any
+    public tag:      string = ""          // Tag of a test, in the text of its source, or nothing
 }
 
 // Refers to the function that ends the variables of a module.
@@ -154,12 +156,14 @@ struct LoweredProgram
     public linked: Array!{String}     // Names that `#foreignlib` gives, for the archives that [[Compiler.IrHostFunction.archive]] names
 
     // What the other programs of the process can use, with [[Compiler.LoweringOptions.describesLinks]].
-    public functions: Array!{LinkedFunction}
-    public variables: Array!{LinkedVariable}
-    public ends:      Array!{LinkedEnd}
+    public functions:  Array!{LinkedFunction}
+    public variables:  Array!{LinkedVariable}
+    public ends:       Array!{LinkedEnd}
+    public moduleKeys: Array!{u64}     // Number that stands for each module of [[Compiler.LoweringOptions.modules]] in every program, or zero
 
-    public printed:  String             // What the code that ran at compile time printed
-    public included: Array!{String}     // Paths of the files that `#include` read
+    public printed:     String             // What the code that ran at compile time printed
+    public printedRuns: String             // The part of it that the `#run` functions of the program printed
+    public included:    Array!{String}     // Paths of the files that `#include` read
 
     // What ran at compile time asked the system for what can change between two builds, such as a file or the environment.
     // Neither the memory, the threads nor the clock count.
@@ -354,6 +358,19 @@ namespace Swag
         deref high = top
         return total
     }
+    // Returns how much of a text goes into `room` bytes without a part of a character at its end. A text that is not UTF-8 is cut
+    // at the byte.
+    func keptLength(text: [*] const u8, count, room: u64)->u64
+    {
+        if count <= room { return count }
+        var start = room
+        for 3
+        {
+            if start == 0 or (text[start] & 0xC0) != 0x80 { break }
+            start -= 1
+        }
+        return text[start] >= 0xC0 ? start : room
+    }
     func keepError(target: *Error, error: any)
     {
         let words  = cast([*] const u64, ref error)
@@ -368,17 +385,14 @@ namespace Swag
         var used = 0_u64
         for i in 62
         {
-            let count = (target.texts >> cast(u32, i)) & 1 != 0 ? fields[i + 1] : 0
-            if count == 0 { continue }
-            let text = cast([*] const u8, fields[i])
-            if count > 760 - used
-            {
-                // A longer text stays where it was made.
-                target.texts &= ~(1_u64 << cast(u32, i))
-                continue
-            }
+            if (target.texts >> cast(u32, i)) & 1 == 0 or fields[i] == 0 { continue }
+            let text  = cast([*] const u8, fields[i])
+            let count = keptLength(text, fields[i + 1], 760 - used)
             for j in count { target.text[used + j] = text[j] }
-            fields[i] = cast(u64, ref target.text[used])
+
+            // An empty text shows no place either, neither where it was made nor here.
+            fields[i]     = count != 0 ? cast(u64, ref target.text[used]) : cast(u64, "".buffer)
+            fields[i + 1] = count
             used += count
         }
         runHook(words[1], 1, ref target.content[0])
@@ -500,6 +514,9 @@ private func hasStart(entries: [..] const LoweredEntry)->bool
 // result is returned. The addresses of the host functions are left empty in the module, for the
 // caller to set by name.
 //
+// It needs a thread with 8 MiB of stack, as the first thread of a program has. With less, a source that nests a lot can
+// use it all.
+//
 // The machine parameters of a function follow those of the source, except that:
 // - a string or a slice is an address, then a count;
 // - a struct or an array is the address of a value the function does not change;
@@ -602,6 +619,7 @@ internal impl Lowering
         program.isLoaded        = options.isLoaded and options.isFile
         program.facts           = options.facts
         program.proposal        = options.proposal
+        program.checksClauses   = options.checksClauses
         program.configuration   = options.configuration
         program.cpu             = options.cpu
         program.warnings        = 0
@@ -667,13 +685,14 @@ internal impl Lowering
 
         // Nothing holds the address of a source between both parts, and nothing moves them after this.
         program.units.reserve(program.units.count + sources.count - first + Semantic.LibrarySources)
-        .sources         = sources
-        .options         = options
-        program.context  = options.context
-        program.config   = cast(u64, options.config)
-        program.facts    = options.facts
+        .sources        = sources
+        .options        = options
+        program.context = options.context
+        program.config  = cast(u64, options.config)
+        program.facts   = options.facts
         program.proposal = options.proposal
-        program.workers  = options.workers
+        program.checksClauses = options.checksClauses
+        program.workers = options.workers
         for i in first
         {
             program.units[i + 1].messages = sources[i].messages
@@ -734,11 +753,12 @@ internal impl Lowering
         }
 
         Semantic.settleEnds(ref .program, ref result, .isSplit())
-        result.included   = #move .program.included
-        result.asksSystem = .program.asksSystem
-        result.linked     = #move .program.linked
-        result.printed    = #move .program.printed
-        result.module     = #move .program.module
+        result.included    = #move .program.included
+        result.asksSystem  = .program.asksSystem
+        result.linked      = #move .program.linked
+        result.printed     = #move .program.printed
+        result.printedRuns = #move .program.printedRuns
+        result.module      = #move .program.module
         return result
     }
 
@@ -882,7 +902,7 @@ internal impl Lowering
                 break
 
             case .Test:
-                result.entries.add(LoweredEntry{.Test, Semantic.entryOfTest(program, cast(u32, i)), Semantic.positionOf(program, info.unit, info.node)})
+                result.entries.add(LoweredEntry{.Test, Semantic.entryOfTest(program, cast(u32, i)), Semantic.positionOf(program, info.unit, info.node), tag: Semantic.tagOfTest(program, info.attributes.uses)})
 
             case .Main:
                 result.entries.add(LoweredEntry{.Main, info.target})
@@ -898,7 +918,7 @@ internal impl Lowering
             case .Init:
                 let first = program.functions[starts[started]]
                 started += 1
-                result.entries.add(LoweredEntry{program.units[first.unit].isLazy ? .Need : .Init, first.target})
+                result.entries.add(LoweredEntry{program.units[first.unit].isLazy ? .Need : .Init, first.target, module: program.units[first.unit].module})
 
             case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset, .View,
                  .Hook, .End, .Judged, .Compute, .Prototype, .Attribute, .Fields, .Entry:
@@ -917,7 +937,7 @@ internal impl Lowering
         for i in Semantic.startOrder(program, .PreMain)
         {
             let info = ref program.functions[i]
-            result.entries.add(LoweredEntry{hasRun and program.units[info.unit].isLazy ? .Need : .Init, info.target})
+            result.entries.add(LoweredEntry{hasRun and program.units[info.unit].isLazy ? .Need : .Init, info.target, module: program.units[info.unit].module})
         }
 
         // What starts first ends last.

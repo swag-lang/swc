@@ -54,15 +54,18 @@ private const Traits: [256] OpTrait = #run {
     return table
 }
 
-func traits(op: IrOp)->OpTrait => Traits[cast(u8, op)]
+func traits(op: IrOp)->OpTrait
+    where never writes => Traits[cast(u8, op)]
 
-func isFloat(type: IrType)->bool => type == .F32 or type == .F64
+func isFloat(type: IrType)->bool
+    where never writes => type == .F32 or type == .F64
 
 // Tells whether a value of type `type` lives in a vector register.
 func isInXmm(type: IrType)->bool => type >= .F32
 
 // Returns the base-two logarithm of the size of `type`.
 func sizeLog2(type: IrType)->u8
+    where never writes
 {
     switch type
     {
@@ -129,6 +132,8 @@ enum InstForm: u8
     Packed        // `Packed`: `a`, `b` and `c` are vector values, or `NoValue` when it does not read them
     Scaled        // `Add`: `a + (b << imm)`
     SwapBytes     // `Load` and `Store`: the first byte is the highest one
+    Checked       // `Add`, `Sub` and `Mul`: a test after it reads its flags
+    Overflow      // `Eq` and `Ne`: compares with zero what a signed `Checked` operation lost; `Carry` does it for an unsigned one
     Table         // `Jump`: goes where table `b` tells for integer `c`, or to `a` when it is not there
 }
 
@@ -257,6 +262,8 @@ struct Body
         splitter:   TestSplitter
         combiner:   Combiner
         zeroJoiner: ZeroJoiner
+        overflows:  OverflowFlags
+        stepper:    IndexStepper
         order:      Array!{u32}     // IR block at each position of the layout
         placed:     Array!{u32}     // Position of each IR block in the layout, plus one
         pending:    Array!{u32}
@@ -330,6 +337,8 @@ impl Body
         .splitter.run(me)
         .combiner.run(me)
         .zeroJoiner.run(me)
+        .stepper.run(me)
+        .overflows.run(me)
         .findInnerLoops()
         .markRecomputed()
         .removeUnused()
@@ -1001,6 +1010,7 @@ private impl Body
     // Returns the only instruction that computes `value`, or null when there are several or none yet.
     #[Swag.Inline]
     internal mtd onlyDef(value: u32)->maybe *Inst
+        where never writes
     {
         let info = ref .values[value]
         return info.defs == 1 and info.lastDef ? ref .insts[info.lastDef - 1] : null

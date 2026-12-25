@@ -143,7 +143,9 @@ struct Jobs
     jobs: Array!{Own!{Swag.Task!{void}}}
 }
 
+// The executor of the task is not known, so that no level covers it.
 func waitsByADrop(cache: *Jobs)
+    where ends cache.jobs where waits Anything
 {
     Swag.scopedLock(ref cache.lock)
     cache.jobs.removeAt(0)     // swc-expected-error {{strict_err_lock_order}}

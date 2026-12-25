@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core
 
 // Owns one host handle and bounds every transfer to a volume's byte range.
@@ -17,7 +19,13 @@ impl VolumeStorage
 {
     // Forwarders to the host stream; a hidden view reports the size of its range, not of the host.
     mtd isOpen()->bool => .stream.isOpen()
-    mtd close() { .stream.close() }
+
+    mtd close()
+        where ends .stream
+    {
+        .stream.close()
+    }
+
     mtd flush() fail { try .stream.flush() }
     mtd size()->u64 fail => .base ? .limit : try .stream.size()
 

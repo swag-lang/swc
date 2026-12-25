@@ -2,43 +2,49 @@
 
 private struct TimerWorker
 {
-    nativeThread:         maybe *const void
-    allocator:            maybe Swag.IAllocator
-    late timer:           *Timer
-    mutex:                Swag.Mutex
-    changed:              Swag.Condition
+    nativeThread: maybe *const void
+    allocator:    maybe Swag.IAllocator
+    late timer:   *Timer
+    mutex:        Swag.Mutex
+    changed:      Swag.Condition
+
+    #[Swag.GuardedBy("mutex")]
+    stopped: bool
+
     elapsed:              Stopwatch
     intervalMilliseconds: u64
     deadlineMilliseconds: u64
     periodic:             bool
-    stopped:              bool
 }
 
 #[Swag.CallingConvention(.C)]
 internal func timerWorkerEntry(param: maybe *void)->u32
 {
+    Threading.enterFaultStack()
+    defer Threading.leaveFaultStack()
     let state = cast(*TimerWorker, unwrap param)
     defer Swag.releaseAllocatorThreadCache()
     for
     {
-        state.mutex.lock()
-        while not state.stopped
+        scope
         {
-            let now = state.elapsed.elapsedMilliseconds()
-            if now >= state.deadlineMilliseconds
+            Sync.scopedLock(ref state.mutex)
+            while not state.stopped
             {
-                break
+                let now = state.elapsed.elapsedMilliseconds()
+                if now >= state.deadlineMilliseconds
+                {
+                    break
+                }
+
+                let remaining = state.deadlineMilliseconds - now
+                discard state.changed.waitFor(ref state.mutex, cast(u32, remaining))
             }
 
-            let remaining = state.deadlineMilliseconds - now
-            discard state.changed.waitFor(ref state.mutex, cast(u32, remaining))
-        }
-
-        let stopped = state.stopped
-        state.mutex.unlock()
-        if stopped
-        {
-            return 0
+            if state.stopped
+            {
+                return 0
+            }
         }
 
         timerEntry(state.timer)
@@ -83,10 +89,13 @@ internal func releaseTimerWorker(handle: TimerHandle)
     where ends handle
 {
     let state = cast #unconst (*TimerWorker, unwrap handle)
-    state.mutex.lock()
-    state.stopped = true
-    state.changed.wake()
-    state.mutex.unlock()
+    scope
+    {
+        Sync.scopedLock(ref state.mutex)
+        state.stopped = true
+        state.changed.wake()
+    }
+
     joinTimerThreadNative(state.nativeThread)
     let allocator = state.allocator
     Swag.drop(state, 1)

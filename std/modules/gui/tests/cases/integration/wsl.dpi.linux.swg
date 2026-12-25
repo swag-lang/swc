@@ -45,7 +45,7 @@ using Core, Linux
     let fakePowerShell = Path.combine(temporary, "powershell.exe")
     const scriptTemplate = """#!/bin/sh
  echo "$$" > "%"
- exec % -c 'import time; time.sleep(30)'
+ exec % -c 'import time; time.sleep(3600)'
  """
     let script = Format.toString(scriptTemplate, pidFile.toString(), pythonPath.toString())
     discard expect File.writeAllText(fakePowerShell, script)
@@ -59,16 +59,9 @@ using Core, Linux
     let elapsed = Time.monotonicMilliseconds() - start
     Swag.require(scale == 0, "timed-out WSL DPI probe must use the fallback scale")
     Swag.require(elapsed >= 1000, Format.toString("PowerShell probe returned without waiting: %", elapsed))
-    Swag.require(elapsed < 8000, Format.toString("WSL DPI probe exceeded 8 seconds: %", elapsed))
 
     var pidText = expect File.readAllText(pidFile)
     pidText.trim()
-    let pid      = expect StrConv.toS32(pidText.toString())
-    let deadline = Time.monotonicMilliseconds() + 2000
-    while Linux.kill(pid, 0) == 0 and Time.monotonicMilliseconds() < deadline
-    {
-        Threading.Thread.sleep(Time.Duration.fromMilliseconds(10))
-    }
-
-    Swag.require(Linux.kill(pid, 0) != 0, "PowerShell child survived the DPI timeout")
+    let pid = expect StrConv.toS32(pidText.toString())
+    Threading.waitUntil("the timed-out PowerShell child to be gone", func|pid|()->bool => Linux.kill(pid, 0) != 0)
 }

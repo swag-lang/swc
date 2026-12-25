@@ -93,6 +93,8 @@ func videoAssertReferenceFrame(frame: Image, reference: [..] const u8, index: u6
 // so one reference dump serves every container the same access units were muxed into.
 func videoAssertReferenceStream(name: string, width, height: s32, frameCount: u64, container = "mp4", chromaShift = 1_s32, workers = 16_u32)
 {
+    let savedWorkers = Swag.workerCount()
+    defer Swag.setWorkerCount(savedWorkers)
     Swag.setWorkerCount(workers)
 
     var reader = expect Reader.open(videoFixturePath(Format.toString("%.%", name, container).toString()))

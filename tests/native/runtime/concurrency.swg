@@ -77,14 +77,12 @@
         published.wakeAll()
     })
 
-    // The wait is bounded: the submitting thread cannot run ready work while it is blocked on a
-    // condition, so a test that waits forever would depend on a worker being free.
+    // The submitting thread cannot run ready work while it is blocked on a condition, so a worker
+    // runs the task. The launcher stops a test that hangs.
     mutex.lock()
-    var rounds = 0
-    while not ready and rounds < 5000
+    while not ready
     {
-        discard published.waitFor(ref mutex, 1)
-        rounds += 1
+        published.wait(ref mutex)
     }
 
     mutex.unlock()
@@ -250,5 +248,8 @@
 
     Swag.require(Swag.workerCount() >= 1)
     Swag.setWorkerCount(2)
-    Swag.require(Swag.workerCount() >= 2)
+
+    // The hardware and SWAG_RUNTIME_THREADS can cap the pool below the request.
+    let capacity = Swag.schedulerInstance().capacity
+    Swag.require(Swag.workerCount() >= (capacity < 2 ? capacity : 2))
 }

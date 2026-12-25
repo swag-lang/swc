@@ -53,6 +53,8 @@ impl Deque
     // Existing elements are preserved. Requests at or below the current capacity, including
     // zero, do nothing. Additional storage is split between both ends.
     mtd reserve(newCapacity: u64)
+        where ends .frontItems.buffer
+        where ends .backItems.buffer
     {
         if newCapacity <= .capacity()
         {
@@ -99,6 +101,10 @@ impl Deque
     // Assigns a copy of `value` to the element at logical `index` from the front.
     mtd opIndexSet(index: u64, value: T)
         where Reflection.canCopy(T)
+        where .frontItems.buffer keeps value
+        where .backItems.buffer keeps value
+        where ends .frontItems.buffer
+        where ends .backItems.buffer
     {
         deref .opIndexPtr(index) = value
     }
@@ -107,6 +113,8 @@ impl Deque
     //
     // The value is copied; pass it with `#move` to transfer it.
     mtd pushFront(value: #fwd T)
+        where .frontItems.buffer keeps value
+        where ends .frontItems.buffer
     {
         .frontItems.add(#fwd value)
         .count += 1
@@ -116,6 +124,8 @@ impl Deque
     //
     // The value is copied; pass it with `#move` to transfer it.
     mtd pushBack(value: #fwd T)
+        where .backItems.buffer keeps value
+        where ends .backItems.buffer
     {
         .backItems.add(#fwd value)
         .count += 1
@@ -234,6 +244,8 @@ impl Deque
 
     // Removes and returns the front element and asserts if the queue is empty.
     mtd popFront()->T
+        where ends .frontItems
+        where ends .backItems
     {
         Swag.assert(.count > 0, "deque is empty")
         .ensureFrontSegment()
@@ -243,6 +255,8 @@ impl Deque
 
     // Removes and returns the back element and asserts if the queue is empty.
     mtd popBack()->T
+        where ends .frontItems
+        where ends .backItems
     {
         Swag.assert(.count > 0, "deque is empty")
         .ensureBackSegment()
@@ -252,6 +266,8 @@ impl Deque
 
     // Removes all elements while retaining allocated storage at both ends.
     mtd clear()
+        where ends .frontItems.buffer
+        where ends .backItems.buffer
     {
         .frontItems.clear()
         .backItems.clear()
@@ -260,6 +276,8 @@ impl Deque
 
     // Removes all elements and releases allocated storage at both ends.
     mtd free()
+        where ends .frontItems.buffer
+        where ends .backItems.buffer
     {
         .frontItems.free()
         .backItems.free()

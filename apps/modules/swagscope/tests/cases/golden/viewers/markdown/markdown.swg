@@ -15,10 +15,7 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     MarkdownText.applyViewerStyle(view, themeIndex, 1)
     view.resize(960, 680)
     view.applyLayout()
-    for 64 where view.hasUnloadedSource()
-    {
-        host.fireTimers()
-    }
+    completeLoading(ref host, "the whole document to load", func|view|()->bool => view.hasUnloadedSource())
 
     Swag.require(not view.hasUnloadedSource())
     Swag.require(view.findText("Before after."))
@@ -73,10 +70,7 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     // Keep the virtual monitor fixed; the desktop monitor belongs to the machine running the test.
     host.surface.showNormalAt(viewport)
     window.applyLayout()
-    for 64 where assume cast(*Markdown.View, window.currentView).isLoading()
-    {
-        host.fireTimers()
-    }
+    completeLoading(ref host, "the document to load", func|window|()->bool => (assume cast(*Markdown.View, window.currentView)).isLoading())
 
     Swag.require(window.documentHost.padding == Math.Vector4{})
     Swag.require(window.documentPanel.backgroundStyle == .View)
@@ -110,10 +104,7 @@ func assertMarkdownImages(themeIndex: u32, dpiScale: f32, golden: string)
     let zoom   = assume cast(*MarkdownText.ZoomButton, result.info!.children[0])
     view.resize(960, 680)
     view.applyLayout()
-    for 64 where view.isLoading()
-    {
-        host.fireTimers()
-    }
+    completeLoading(ref host, "the document to load", func|view|()->bool => view.isLoading())
 
     host.focus(view)
     host.keyPress(.OemPlus, .Control)

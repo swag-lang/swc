@@ -53,7 +53,10 @@ impl Stencils
     }
 
     mtd endRow()
-        where ends .starts { .starts.add(cast(u32, .sources.count)) }
+        where ends .starts
+    {
+        .starts.add(cast(u32, .sources.count))
+    }
 
     // Returns the rows of `values`, which holds `width` numbers per input.
     mtd const apply(values: [..] const f32, width: u64)->Array!{f32}

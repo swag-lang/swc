@@ -184,7 +184,7 @@ impl FragmentedWriter
     // destination file.
     func create(fileName: string, width, height: s32, timescale: u32, avcConfig: [..] const u8, options: FragmentedOptions = {})->FragmentedWriter fail
         where result from nothing
-        => try createConfigured(fileName, width, height, timescale, avcConfig, [], options)
+            => try createConfigured(fileName, width, height, timescale, avcConfig, [], options)
 
     // Creates a fragmented MP4 file with H.264 video and one AAC-LC sound track.
     //

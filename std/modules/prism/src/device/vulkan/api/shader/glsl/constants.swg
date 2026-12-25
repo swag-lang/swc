@@ -79,7 +79,7 @@ impl ConstantTable
 
         mtd boolean(value: bool)->Ref
             where ends .constants
-            where ends .parts    => .scalar(TypeBool, value ? 1 : 0)
+            where ends .parts => .scalar(TypeBool, value ? 1 : 0)
         mtd u32Constant(value: u32)->Ref
             where ends .constants
             where ends .parts => .scalar(TypeUInt, value)
@@ -145,7 +145,7 @@ impl ConstantTable
     // Returns the zero of any type that holds no opaque object.
     mtd zero(type: TypeId)->Ref
         where ends .constants
-        where ends .parts      => .add(Constant{kind: .Null, type: type}, [])
+        where ends .parts => .add(Constant{kind: .Null, type: type}, [])
     mtd undefined(type: TypeId)->Ref
         where ends .constants
         where ends .parts => .add(Constant{kind: .Undefined, type: type}, [])

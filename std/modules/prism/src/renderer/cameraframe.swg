@@ -66,7 +66,7 @@ impl CameraFrame
     {
         .resolution     = state.dynamicResolution
         .measuredFrame  = state.measuredFrame
-        .measured       = FrameMeasure.of(ref state.frameProfiler)
+        .measured       = state.fixedPacing ? FrameMeasure{} : FrameMeasure.of(ref state.frameProfiler)
         .requestedScale = state.requestedScale
         .temporalFrame  = state.temporal.frameIndex
     }

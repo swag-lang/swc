@@ -33,24 +33,15 @@ func waitForFrameProgress(thread: *const Threading.Thread)
     expect fullReader.start()
     expect pixelReader.start()
 
-    var wait: Time.Stopwatch
-    wait.start()
-    while true
+    Threading.waitUntil("the three readers to wait for the progress of the frame", func|ref frame|()->bool
     {
         frame.progressLock.lock()
-        let allWaiting = frame.progressWaiters == 3
-        frame.progressLock.unlock()
-        if allWaiting
-        {
-            break
-        }
-
-        Swag.require(wait.elapsedMilliseconds() < 5_000)
-        Threading.Thread.yield()
-    }
+        defer frame.progressLock.unlock()
+        return frame.progressWaiters == 3
+    })
 
     frame.publishParsedRows(1)
-    Swag.require(expect rowReader.waitFor(Time.Duration.fromSeconds(5)))
+    rowReader.wait()
     Swag.require(row.ready == 1)
     frame.publishParsedRows(2)
     Swag.require(not (expect fullReader.waitFor(Time.Duration.fromMilliseconds(0))))
@@ -58,8 +49,8 @@ func waitForFrameProgress(thread: *const Threading.Thread)
     var decoder: H264.Decoder
     decoder.current = ref frame
     decoder.discardAccessUnit()
-    Swag.require(expect fullReader.waitFor(Time.Duration.fromSeconds(5)))
-    Swag.require(expect pixelReader.waitFor(Time.Duration.fromSeconds(5)))
+    fullReader.wait()
+    pixelReader.wait()
     Swag.require(full.ready == H264.FrameProgressFailed)
     Swag.require(pixels.ready == H264.FrameProgressFailed)
 }
@@ -163,7 +154,8 @@ func waitForFrameProgress(thread: *const Threading.Thread)
 // waiting on a row nobody is filtering.
 #test
 {
-    defer Swag.setWorkerCount(16)
+    let savedWorkers = Swag.workerCount()
+    defer Swag.setWorkerCount(savedWorkers)
     videoAssertReferenceStream("ffmpeg-h264-temporal", 96, 64, 60, workers: 2)
 }
 
@@ -255,6 +247,8 @@ func waitForFrameProgress(thread: *const Threading.Thread)
 // every lane the stream configured, whatever bound selected that width.
 #test
 {
+    let savedWorkers = Swag.workerCount()
+    defer Swag.setWorkerCount(savedWorkers)
     Swag.setWorkerCount(16)
 
     var source = expect ByteSource.openFile(videoFixturePath("ffmpeg-h264-pyramid.mp4").toString())

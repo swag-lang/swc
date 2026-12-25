@@ -53,7 +53,10 @@ func countUseless(code: [..] const u8)->u32
     {
         let size = code[i] == 0x44 ? 5_u64 : 4_u64
         let at   = i + size - 4
-        if i + size * 2 > code.count or code[at] != 0x8B or code[at + 1] & 0xC7 != 0x44 or code[at + 2] != 0x24
+        if i + size * 2 > code.count or
+           code[at] != 0x8B or
+           code[at + 1] & 0xC7 != 0x44 or
+           code[at + 2] != 0x24
         {
             continue
         }

@@ -494,7 +494,7 @@ swc format -mf &lt;workspace&gt;/modules/app --dry-run</span></div>
 <tr><td>'--workspace PATH'</td><td>The <span class="code-inline">.output</span> directory of that workspace</td></tr>
 <tr><td>'--workspace-module NAME'</td><td>That module's artifacts</td></tr>
 <tr><td>'--module PATH'</td><td>The <span class="code-inline">.output</span> directory under that module root, and <span class="code-inline">--out-dir</span> and <span class="code-inline">--work-dir</span> when they are set</td></tr>
-<tr><td><span class="code-inline">--cache</span></td><td>The code that is kept for the next run of the scripts</td></tr>
+<tr><td><span class="code-inline">--cache</span></td><td>The code that is kept for the next run of the scripts, and what is kept of the builds</td></tr>
 <tr><td>'--cache-days N'</td><td>With <span class="code-inline">--cache</span>, only the copies unused for at least N days</td></tr>
 </tbody>
 </table>
@@ -789,7 +789,7 @@ indent-style = spaces</span></div>
 <span class="SItr">#prom</span>  <span class="SItr">#raw</span>  <span class="SItr">#relocate</span>  <span class="SItr">#simd</span>  <span class="SItr">#unconst</span>  <span class="SItr">#wrap</span></span></div>
 <h3 id="_002_007_keywords_swg_Runtime_and_Compiler_Intrinsics">Runtime and Compiler Intrinsics</h3>
 <p>Intrinsic values:</p>
-<div class="code-block"><span class="SCde"><span class="SNsp">Swag</span>.<span class="SFct">args</span>()  <span class="SNsp">Swag</span>.<span class="SFct">compiler</span>()  <span class="SNsp">Swag</span>.<span class="SFct">globalsToDrop</span>()  <span class="SNsp">Swag</span>.<span class="SFct">jit</span>()
+<div class="code-block"><span class="SCde"><span class="SNsp">Swag</span>.<span class="SFct">args</span>()  <span class="SNsp">Swag</span>.<span class="SFct">compiler</span>()  <span class="SNsp">Swag</span>.<span class="SFct">jit</span>()
 <span class="SNsp">Swag</span>.<span class="SFct">modules</span>()  <span class="SNsp">Swag</span>.<span class="SFct">processInfo</span>()  <span class="SNsp">Swag</span>.<span class="SFct">runtimeFlags</span>()</span></div>
 <p>Type, value, lifecycle, and control intrinsics:</p>
 <div class="code-block"><span class="SCde"><span class="SNsp">Swag</span>.assert  <span class="SNsp">Swag</span>.breakpoint  <span class="SNsp">Swag</span>.check  <span class="SNsp">Swag</span>.compilerError  <span class="SNsp">Swag</span>.compilerWarning
@@ -1142,6 +1142,22 @@ indent-style = spaces</span></div>
 <p><span class="code-inline">#premain</span> is useful for application setup that must happen after every imported module has initialized but before <span class="code-inline">#main</span> begins.</p>
 <h3 id="_002_010_module_lifecycle_swg_Shutdown">Shutdown</h3>
 <p><span class="code-inline">#drop</span> hooks run when a module unloads. Use them to release resources acquired by <span class="code-inline">#init</span>. Multiple module drop hooks execute in reverse source-location order. Dependency modules unload after modules that import them.</p>
+<p>After its own <span class="code-inline">#drop</span> hooks, a module drops its global variables: each one whose type has an <span class="code-inline">opDrop</span> runs it, the last one declared first. The variables of the next module end only after that, so an <span class="code-inline">opDrop</span> can still use everything that the imported modules hold, but not what the <span class="code-inline">#drop</span> hooks of its own module have released:</p>
+<ul>
+<li>a <span class="code-inline">global</span> declared in a function ends with those of its module, even when the function never ran,</li>
+<li>a variable whose value was moved holds its default value, and <span class="code-inline">opDrop</span> receives that one,</li>
+<li>a constant never ends, and a <span class="code-inline">tls</span> variable cannot have a type with an <span class="code-inline">opDrop</span>,</li>
+<li>a variable of an imported module that nothing uses is not in the program, so nothing ends it,</li>
+<li>a shared library drops its variables when its last reference is closed.</li>
+</ul>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Journal</span> { lines: <span class="STpe">s32</span> }
+<span class="SKwd">impl</span> <span class="SCst">Journal</span> { <span class="SKwd">mtd</span> <span class="SFct">opDrop</span>() { <span class="SNsp">Swag</span>.<span class="SFct">print</span>(<span class="SStr">"journal closed after "</span>, .lines, <span class="SStr">" lines\n"</span>) } }
+
+<span class="SKwd">var</span> <span class="SCst">Log</span>: <span class="SCst">Journal</span>
+
+<span class="SFct">#main</span> { <span class="SCst">Log</span>.lines += <span class="SNum">1</span> }
+<span class="SFct">#drop</span> { <span class="SCst">Log</span>.lines += <span class="SNum">1</span> }     <span class="SCmt">// Runs before 'Log.opDrop'</span></span></div>
+<p>A thread that still runs when the program ends can find these variables dropped: end it first. A panic, a hardware fault, or a call such as <span class="code-inline">Env.exit</span> ends the process without <span class="code-inline">#drop</span> and without <span class="code-inline">opDrop</span>.</p>
 <p>Loading a Swag shared library dynamically acquires its dependencies first. All dependency and library <span class="code-inline">#init</span> hooks finish before their <span class="code-inline">#premain</span> hooks begin. Closing the last dynamic reference runs the library's <span class="code-inline">#drop</span> hooks before its dependencies' hooks.</p>
 <p>A <span class="code-inline">#run</span> finds the modules that its module imports already started: their <span class="code-inline">#init</span> and <span class="code-inline">#premain</span> hooks have run, but not those of the module that holds the <span class="code-inline">#run</span>.</p>
 <p>A library that a program loads itself shares the <a href="swag.runtime.html#Swag_Context">Swag.Context</a> of that program, in every thread. It keeps its own global variables and its own worker threads:</p>
@@ -4769,7 +4785,7 @@ swc test -w path/to/workspace -m messages</span></div>
 <h3 id="_005_002_for_swg_The__for__Loop">The <span class="code-inline">for</span> Loop</h3>
 <p>The <span class="code-inline">for</span> construct in Swag enables iteration, allowing a block of code to execute repeatedly. This guide explores its features: basic usage, indexing, naming, reverse loops, early exits, range iteration, and advanced filtering using the <span class="code-inline">where</span> clause.</p>
 <h3 id="_005_002_for_swg_Basic_Usage">Basic Usage</h3>
-<p>The <span class="code-inline">for</span> expression specifies the number of iterations and is evaluated <b>once</b> before the loop starts. An integer iteration count must be <b>non-negative</b>. A zero count runs no iterations.</p>
+<p>The <span class="code-inline">for</span> expression specifies the number of iterations and is evaluated <b>once</b> before the loop starts. An integer iteration count must be <b>non-negative</b>. A zero count runs no iterations. A negative constant is a compile-time error, and a negative runtime count panics under <span class="code-inline">.BoundCheck</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">#test</span>
 {
     <span class="SKwd">var</span> cpt = <span class="SNum">0</span>
@@ -10672,6 +10688,20 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SCmt">// var slice = x[0 to idx] // Would panic: out-of-bounds</span>
     <span class="SCmt">// Swag.assert(slice[0] == 's')</span>
 }</span></div>
+<h4 id="_013_002_safety_swg_Safety_on_Loop_Counts">Safety on Loop Counts</h4>
+<p>A loop on a count asks for a number of iterations, which cannot be negative.</p>
+<div class="code-block"><span class="SCde"><span class="SFct">#test</span>
+{
+    <span class="SKwd">var</span> count = <span class="SNum">3</span>
+    <span class="SLgc">for</span> count
+    {
+        count -= <span class="SNum">2</span>
+    }
+
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(count == -<span class="SNum">3</span>)
+
+    <span class="SCmt">// for count {}  // Would panic: loop count is negative</span>
+}</span></div>
 <h4 id="_013_002_safety_swg_Safety_on_Loop_Ranges">Safety on Loop Ranges</h4>
 <p>A <span class="code-inline">for</span> range asks a predicate rather than a length, and the loop lowering answers it before the first iteration: an inverted range is EMPTY, not a fault, and runs zero times. That is why no guard applies here. A range whose bounds are both constant is different — the inversion is certain rather than merely possible — and it is rejected at compile time.</p>
 <p>Slicing keeps its check, because 'x[a to b]' asks for a length: a range that runs off the end of the sliced value panics under <span class="code-inline">.BoundCheck</span>.</p>
@@ -10692,7 +10722,7 @@ swc test -w path/to/workspace -m messages</span></div>
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">sumRange</span>(<span class="SNum">2</span>, <span class="SNum">2</span>) == <span class="SNum">0</span>)
     <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">sumRange</span>(<span class="SNum">0</span>, <span class="SNum">4</span>) == <span class="SNum">0</span> + <span class="SNum">1</span> + <span class="SNum">2</span> + <span class="SNum">3</span>)
 
-    <span class="SCmt">// Swag.assert(sumRange(4, 2) == 0)  // Would panic: lower bound above upper bound</span>
+    <span class="SNsp">Swag</span>.<span class="SFct">require</span>(<span class="SFct">sumRange</span>(<span class="SNum">4</span>, <span class="SNum">2</span>) == <span class="SNum">0</span>)
 }</span></div>
 <h3 id="_013_002_safety_swg_Math_Safety">Math Safety</h3>
 <p>Example:</p>
@@ -12909,6 +12939,7 @@ swc build --module mymodule --build-cfg devmode --tag Swag.AllocatorSafety=false
 "h|Array Bounds Checking|_013_002_safety_swg_Array_Bounds_Checking|",
 "h|Safety When Indexing a Slice|_013_002_safety_swg_Safety_When_Indexing_a_Slice|",
 "h|Safety When Slicing a Sized Value|_013_002_safety_swg_Safety_When_Slicing_a_Sized_Value|",
+"h|Safety on Loop Counts|_013_002_safety_swg_Safety_on_Loop_Counts|",
 "h|Safety on Loop Ranges|_013_002_safety_swg_Safety_on_Loop_Ranges|",
 "h|Math Safety|_013_002_safety_swg_Math_Safety|",
 "h|Checking Invalid Math Intrinsic Arguments|_013_002_safety_swg_Checking_Invalid_Math_Intrinsic_Arguments|",

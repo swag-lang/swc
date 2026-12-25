@@ -617,6 +617,7 @@ impl ViewerWorkspace
 
         let source   = unwrap .scene()!.views[index].document
         let explorer = unwrap source.explorer
+
         // A tree lists no folder of its own to step through.
         if explorer.showingPlaces() or explorer.treeMode
         {

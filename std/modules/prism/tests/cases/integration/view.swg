@@ -87,20 +87,13 @@ func frameEqualitySettings()->Prism.RenderSettings
     Swag.require(second == first + 1)
 
     // The first request may already be drawn: wait for the frame of the second.
-    var serial:    u64
-    var frame:     Pixel.Image
-    var frameWait: Time.Stopwatch
-    frameWait.start()
-    while frameWait.elapsedMilliseconds() < 60_000
+    var serial: u64
+    var frame:  Pixel.Image
+    Threading.waitUntil("the view draws the second request", func|view, ref frame, ref serial|()->bool
     {
         frame = view.takeFrame(ref serial)
-        if frame.width == 24
-        {
-            break
-        }
-
-        Threading.Thread.sleep(5_ms)
-    }
+        return frame.width == 24
+    })
 
     Swag.require(serial == second)
     Swag.require(frame.width == 24 and frame.height == 12)
@@ -371,13 +364,7 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
     const Width  = 64_u32
     const Height = 16_u32
     let serial = view.request(camera, Width, Height, {0, 0, 0, 1}, true)
-    var waiting: Time.Stopwatch
-    waiting.restart()
-    while view.status().completedFrame < serial
-    {
-        Swag.require(waiting.elapsedMilliseconds() < 60_000)
-        Threading.Thread.sleep(1_ms)
-    }
+    Threading.waitUntil("the view completes the requested frame", func|view, serial|()->bool => view.status().completedFrame >= serial)
 
     let failure = view.frameFailure()
     Swag.require(failure.isEmpty(), failure)
@@ -537,27 +524,27 @@ func rowDepth(view: *View, camera: OrbitCamera)->f32
         let width  = index < 4 ? 64_u32 : 48_u32
         let color  = index % 2 ? Vector4{1, 0, 0, 1} : Vector4{0, 0, 1, 1}
         let serial = view.request(camera, width, 48, color)
-        var frame:   SharedViewFrame
-        var waiting: Time.Stopwatch
-        waiting.restart()
-        while waiting.elapsedMilliseconds() < 60_000
+        var frame:    SharedViewFrame
+        var unshared: bool
+        Threading.waitUntil("the view publishes a shared frame", func|view, ref frame, ref unshared|()->bool
         {
             frame = view.takeSharedFrame()
             if frame.slot
             {
-                break
+                return true
             }
 
             let failure = view.frameFailure()
             Swag.require(failure.isEmpty(), failure)
-            if view.takeFrame().width
-            {
-                Console.printf("Vulkan external images unavailable\n")
-                Swag.require(Env.variable("SWAG_TEST_REQUIRE_GPU_SHARING") != "1")
-                return
-            }
+            unshared = view.takeFrame().width != 0
+            return unshared
+        })
 
-            Threading.Thread.sleep(1_ms)
+        if unshared
+        {
+            Console.printf("Vulkan external images unavailable\n")
+            Swag.require(Env.variable("SWAG_TEST_REQUIRE_GPU_SHARING") != "1")
+            return
         }
 
         Swag.require(frame.slot and frame.slot != displayed and frame.slot != held and frame.serial == serial)

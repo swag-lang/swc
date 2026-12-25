@@ -485,6 +485,7 @@ func fold(flat: bool)->Prism.Scene
     let gpu: IDevice = device
     if not TracedReflections.supports(gpu.features()) or not RayScene.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 
@@ -572,6 +573,7 @@ func fold(flat: bool)->Prism.Scene
     let gpu: IDevice = device
     if not TracedReflections.supports(gpu.features()) or not RayScene.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 

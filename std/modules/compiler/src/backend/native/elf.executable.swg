@@ -692,6 +692,10 @@ private impl ImageWriter
             {
             case .Constants:      target = .constants
             case .Data:           target = .data
+            case .FixedData:
+                Math.writeLittleEndian(bytes + .text + it.offset, cast(u32, cast(s64, .base + .data) + it.addend))
+                continue
+
             case .Import:         target = .slots + it.target * 8_u64
             case .Linked:         target = .linked[cast(u8, Native.LinkedPart.Data)] + it.target
             case .Image:          target = 0

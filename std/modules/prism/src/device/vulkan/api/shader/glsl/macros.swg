@@ -403,7 +403,10 @@ impl MacroExpander
 
     #[Swag.Inline]
     mtd push(token: Token)
-        where ends any PreprocessorStorage.inputs { .storage.inputs.add(Input{kind: .Single, token: token}); }
+        where ends any PreprocessorStorage.inputs
+    {
+        .storage.inputs.add(Input{kind: .Single, token: token})
+    }
 }
 
 private impl MacroExpander

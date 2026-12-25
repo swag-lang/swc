@@ -143,9 +143,16 @@ impl ProgramClock
     }
 
     mtd coverPictures(time: ProgramTime, duration: s64)
-        where ends .epochs { .epochAt(time.epoch).pictures.cover(time.ticks, time.ticks + duration) }
+        where ends .epochs
+    {
+        .epochAt(time.epoch).pictures.cover(time.ticks, time.ticks + duration)
+    }
+
     mtd coverSounds(time: ProgramTime, duration: s64)
-        where ends .epochs { .epochAt(time.epoch).sounds.cover(time.ticks, time.ticks + duration) }
+        where ends .epochs
+    {
+        .epochAt(time.epoch).sounds.cover(time.ticks, time.ticks + duration)
+    }
 
     // Lays the parts end to end and moves the first track to start at zero.
     //

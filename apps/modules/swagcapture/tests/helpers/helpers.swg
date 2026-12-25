@@ -125,26 +125,22 @@ impl HeadlessFixture
     // Runs the interface until the recording export has landed: it composes the annotated frames.
     mtd waitMediaExport()
     {
-        let deadline = Time.monotonicMicroseconds() + 60_000_000
-        while .main.mediaExportJob
+        Threading.waitUntil("the recording export to land", func|fixture = me|()->bool
         {
-            Swag.require(Time.monotonicMicroseconds() < deadline, "the recording export must finish")
-            Thread.sleep(1_ms)
-            .gui.pump()
-        }
+            fixture.gui.pump()
+            return not fixture.main.mediaExportJob
+        })
     }
 
     // Exports `files` from `library` and runs the interface until the last one has landed.
     mtd exportLibraryFiles(library: *LibraryWnd, files: Array!{String}, folder: String)
     {
         library.beginExport(files, folder)
-        let deadline = Time.monotonicMicroseconds() + 60_000_000
-        while library.exporting
+        Threading.waitUntil("the library export to land", func|fixture = me, library|()->bool
         {
-            Swag.require(Time.monotonicMicroseconds() < deadline, "the library export must finish")
-            Thread.sleep(1_ms)
-            .gui.pump()
-        }
+            fixture.gui.pump()
+            return not library.exporting
+        })
     }
 
     mtd setupLibraryWnd()->*LibraryWnd
@@ -189,6 +185,11 @@ func testUseScratchLibrary()
     Swag.require(Env.isSandboxed())
     g_Library.rootFolder.clear()
     g_Library.defaultFolder.clear()
+
+    // Empty the library of the sandbox: what earlier tests saved there is not part of this one.
+    let folder = Library.getDefaultFolder()
+    Swag.require(Utf8.startsWith(folder.toString(), Env.sandboxRoot()), folder.toString())
+    discard catch Directory.delete(folder.toString(), recurse: true)
     discard catch Library.init()
 
     g_Library.files.clear()

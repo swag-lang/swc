@@ -31,14 +31,14 @@ func copierKey(cache: *Cook.Cache, path: string)->Cook.Key
         Swag.require(cache.stats().sources.hashed == 1 and cache.stats().sources.hits == 1)
 
         // Touched, the same content: hashed again, once, under the same key.
-        Threading.Thread.sleep(Time.Duration.fromMilliseconds(20))
+        waitForFileClock()
         expect File.touch(source)
         Swag.require(copierKey(ref cache, source) == key)
         Swag.require(copierKey(ref cache, source) == key)
         Swag.require(cache.stats().sources.hashed == 2)
 
         // Changed: another key.
-        Threading.Thread.sleep(Time.Duration.fromMilliseconds(20))
+        waitForFileClock()
         writeCookText(source, "second content")
         let changed = copierKey(ref cache, source)
         Swag.require(changed != key)

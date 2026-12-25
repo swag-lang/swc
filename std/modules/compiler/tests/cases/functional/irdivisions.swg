@@ -9,7 +9,7 @@ private func addDivisions(module: *IrModule, seed: u64)
 {
     var dice = IrDice{seed}
     var b    = IrWriter.start(module, "divisions", .I64, [.I64, .I64, .I64, .I64])
-    let type: IrType = dice.chance(30) ? .I16 : dice.chance(50) ? .I32 : .I64
+    let type:   IrType = dice.chance(30) ? .I16 : dice.chance(50) ? .I32 : .I64
     let slot = b.op(.SlotAddress, .I64, b.slot(8))
     var values: [4] IrValue
     for i in 4_u32
@@ -90,7 +90,7 @@ private func countDivisions(module: *const IrModule)->u32
     for shape in DivisionShape
     {
         var module: IrModule
-        let type: IrType = shape == .Narrow ? .I16 : .I32
+        let type:   IrType = shape == .Narrow ? .I16 : .I32
         var b = IrWriter.start(ref module, "pair", type, [type, type, type])
         let a = b.value(type)
         b.copy(a, 0)

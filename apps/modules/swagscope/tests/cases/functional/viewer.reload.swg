@@ -69,18 +69,19 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
         }
 
         let scroll = unwrap firstViewport(replacement)
-        for 512
+        Threading.waitUntil("the replacement to take over", func|host = ref host, window, replacement|()->bool
         {
             if window.currentView == replacement and not window.readingCover.isLocallyVisible()
             {
-                break
+                return true
             }
 
             Swag.drainWork()
             host.pump()
             host.fireTimers()
             discard host.render(ref host.surfaceWnd)
-        }
+            return false
+        })
 
         Swag.require(window.currentView == replacement and not window.readingCover.isLocallyVisible(), fixture.extension)
         discard host.render(ref host.surfaceWnd)
@@ -127,10 +128,7 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
 
         Swag.require(not window.pendingFile.isEmpty())
         completeQueuedViewerFile(ref host, window)
-        for 64 where window.readingState.restoring
-        {
-            host.fireTimer(window.fileWatchTimer)
-        }
+        completeReadingRestore(ref host, window)
 
         Swag.require(window.choices[window.activeChoiceIndex].key == key)
         Swag.require(not window.readingState.restoring and window.currentView != null)
@@ -191,10 +189,7 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
 
     Swag.require(not window.pendingFile.isEmpty())
     completeQueuedViewerFile(ref host, window)
-    for 64 where window.readingState.restoring
-    {
-        host.fireTimer(window.fileWatchTimer)
-    }
+    completeReadingRestore(ref host, window)
 
     let replacement = assume cast(*PdfDocument.Panel, window.currentView).pdfView
     Swag.require(replacement.pageCount() == 3 and replacement.pageIndex == 1)
@@ -224,10 +219,7 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
     let originalScroll = assume cast(*ScrollWnd, view.children[0])
     originalScroll.setScrollPos(0, originalScroll.scrollableClientRect().height * 0.75)
     discard host.render(view)
-    for 128 where view.isLoading()
-    {
-        host.fireTimers()
-    }
+    completeLoading(ref host, "the markdown document to load", func|view|()->bool => view.isLoading())
 
     Swag.require(originalScroll.scrollPosition().y > 10_000)
 
@@ -245,8 +237,12 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
 
     Swag.require(not window.pendingFile.isEmpty())
     completeViewerWindowClassification(ref host, window)
-    for 128
+
+    // The position is restored once the replacement took over from the view first read.
+    Threading.waitUntil("the replacement to restore its position", func|host = ref host, window, view|()->bool
     {
+        Swag.drainWork()
+        host.pump()
         host.fireTimers()
         host.fireTimer(window.fileWatchTimer)
         host.advanceAnimations(0.1)
@@ -254,7 +250,20 @@ func firstViewport(wnd: *Wnd)->maybe *ScrollWnd
         {
             discard host.render(ref host.surfaceWnd)
         }
-    }
+
+        if window.readingState.restoring or
+           window.readingCover.isLocallyVisible() or
+           not window.pendingFile.isEmpty() or
+           not (window.currentView is Markdown.View) or
+           window.currentView == cast(*Wnd, view)
+        {
+            return false
+        }
+
+        host.finishAnimations()
+
+        return not (assume cast(*Markdown.View, window.currentView)).isLoading()
+    })
 
     let replacement = assume cast(*Markdown.View, window.currentView)
     Swag.require(not window.readingState.restoring and not replacement.isLoading())

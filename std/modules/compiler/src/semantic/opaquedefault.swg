@@ -47,7 +47,9 @@ private func opaqueOwner(program: *const Program, module: u32, type: TypeId, sta
 
     case .Struct, .Record:
         let layout = deref types.structOf(type)
-        if isOpaqueFor(program, module, layout) and isDefaultAddress(program, layout, start, place) and not isText(types, type, place - start)
+        if isOpaqueFor(program, module, layout) and
+           isDefaultAddress(program, layout, start, place) and
+           not isText(types, type, place - start)
         {
             return type
         }
@@ -79,7 +81,9 @@ private func isOpaqueFor(program: *const Program, module: u32, layout: StructLay
     }
 
     let symbol = ref program.symbols[layout.symbol]
-    return symbol.attributes.flags & .Opaque != .Zero and symbol.index == 0 and program.units[symbol.unit].module != module
+    return symbol.attributes.flags & .Opaque != .Zero and
+           symbol.index == 0 and
+           program.units[symbol.unit].module != module
 }
 
 // Returns whether the address at `place`, in a value that starts at `start`, is the one of the default value of its type.
@@ -92,7 +96,10 @@ private func isDefaultAddress(program: *const Program, layout: StructLayout, sta
 
     let known = program.relocationAt(layout.defaultValue + (place - start))
     let found = program.relocationAt(place)
-    return known != null and found != null and known.isFunction == found.isFunction and known.target == found.target
+    return known != null and
+           found != null and
+           known.isFunction == found.isFunction and
+           known.target == found.target
 }
 
 // Returns whether the bytes at `offset` of a type are always the start of a text. Nothing tells which field a union holds.

@@ -7,6 +7,9 @@ using Swag
 // longer owns: a freed electric payload at the access itself, a write into an electric block's
 // slack or into a quarantined payload when the allocator next looks at the block.
 
+// A test program catches the faults of the processor on Linux only: see std.compiler.110.
+const StopsOnFaults = #os == Swag.TargetOs.Linux
+
 func electricAllocator(allocator: *Allocator)->IAllocator
 {
     allocator.setup()
@@ -58,7 +61,7 @@ func recoverLock(allocator: *Allocator)
 // pages go back to the system; the header page and the reservation remain.
 #test
 {
-    if Swag.jit()
+    if Swag.jit() or not StopsOnFaults
     {
         return
     }
@@ -127,7 +130,7 @@ func recoverLock(allocator: *Allocator)
         recoverLock(ref allocator)
     }
 
-    if Swag.jit()
+    if Swag.jit() or not StopsOnFaults
     {
         return
     }
@@ -143,7 +146,7 @@ func recoverLock(allocator: *Allocator)
 // A stale pointer kept across the reallocation of an electric block cannot reach the old payload.
 #test
 {
-    if Swag.jit()
+    if Swag.jit() or not StopsOnFaults
     {
         return
     }

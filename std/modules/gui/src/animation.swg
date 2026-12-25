@@ -1249,7 +1249,7 @@ impl Animator
     // screen rather than from nothing.
     mtd arrive(target: *Wnd, travel: Math.Point = {})->AnimationHandle
         where ends .animations =>
-        .arrive(target, travel, Time.Duration.fromSeconds(target.themeMetrics().motion_PageSeconds), .EaseOut)
+            .arrive(target, travel, Time.Duration.fromSeconds(target.themeMetrics().motion_PageSeconds), .EaseOut)
 
     // Shows a floating surface with the supplied duration and easing, respecting reduced motion.
     mtd arrive(target: *Wnd, travel: Math.Point, duration: Time.Duration, easing: AnimationEasing)->AnimationHandle
@@ -1286,7 +1286,7 @@ impl Animator
     // that is not fading is left as it is.
     mtd leave(target: *Wnd)->AnimationHandle
         where ends .animations =>
-        .leave(target, Time.Duration.fromSeconds(target.themeMetrics().motion_LeaveSeconds), .Linear)
+            .leave(target, Time.Duration.fromSeconds(target.themeMetrics().motion_LeaveSeconds), .Linear)
 
     // Hides a floating surface with the supplied duration and easing, respecting reduced motion.
     mtd leave(target: *Wnd, duration: Time.Duration, easing: AnimationEasing)->AnimationHandle

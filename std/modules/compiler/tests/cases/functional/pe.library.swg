@@ -41,12 +41,12 @@ const Exports: [3] NativeExport = [{2}, {1, "a_first"}, {0, "Z_last"}]
 // A linker finds the sections, the symbols and the places to write in an object.
 #test
 {
-    let module    = buildSample()
-    let bytes     = expect buildNative(ref module, {output: .Object, format: .Pe, imports: Imports, exports: Exports})
-    let file      = PeReader.openObject(bytes.toSlice())
-    let symbols   = file.symbols()
-    let text      = file.section(".text")
-    let data      = file.section(".data")
+    let module  = buildSample()
+    let bytes   = expect buildNative(ref module, {output: .Object, format: .Pe, imports: Imports, exports: Exports})
+    let file    = PeReader.openObject(bytes.toSlice())
+    let symbols = file.symbols()
+    let text    = file.section(".text")
+    let data    = file.section(".data")
     Swag.require(data.flags & 0x00F0_0000 == 0x0070_0000)     // On 64 bytes
     var sum, slot = Swag.U32.Max
     for ref it, i in symbols

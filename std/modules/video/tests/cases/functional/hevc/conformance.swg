@@ -30,6 +30,8 @@ impl ConformanceRun
     {
         // Whether a wavefront picture is decoded row by row or one row per worker is read from
         // the pool, so this file run on its own would never reach the concurrent path.
+        let savedWorkers = Swag.workerCount()
+        defer Swag.setWorkerCount(savedWorkers)
         Swag.setWorkerCount(16)
 
         let bytes = try File.readAllBytes(path)

@@ -813,6 +813,13 @@ private impl ConstantSplitter
         }
 
         module.variables = #move variables
+
+        // The instructions that these functions had are gone: nothing moves them.
+        for i in .rewritten
+        {
+            names.forget(i)
+        }
+
         names.move(values: places.toSlice())
         names.links.moveValues(module, places.toSlice())
         for i in .rewritten

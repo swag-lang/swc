@@ -17,17 +17,12 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 
     let pdf = view.pdfView
     Swag.require(pdf.pageCount() == 2)
-    for 4000
+    Threading.waitUntil("page 1 of the document to be decoded", func|host = ref host, pdf|()->bool
     {
         discard host.render()
         host.fireTimers()
-        if pdf.isPageDecoded(0)
-        {
-            break
-        }
-
-        Threading.Thread.sleep(1_ms)
-    }
+        return pdf.isPageDecoded(0)
+    })
 
     Swag.require(pdf.isPageDecoded(0) and not pdf.isPageUnreadable(0))
     let omissions = pdf.pageOmissions(0)
@@ -50,17 +45,12 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
 
     // Turning to the complete page reports no gap.
     pdf.showPage(1)
-    for 4000
+    Threading.waitUntil("page 2 of the document to be decoded", func|host = ref host, pdf|()->bool
     {
         discard host.render()
         host.fireTimers()
-        if pdf.isPageDecoded(1)
-        {
-            break
-        }
-
-        Threading.Thread.sleep(1_ms)
-    }
+        return pdf.isPageDecoded(1)
+    })
 
     Swag.require(pdf.pageIndex == 1 and pdf.pageOmissions(1).isEmpty())
     let second = InfoSheet.create(ref host.root)

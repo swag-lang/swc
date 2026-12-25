@@ -38,15 +38,22 @@ func footnoteEpub()->String
 
 func completeEpubHome(host: *HeadlessHost, window: *ViewerWindow)
 {
-    for 64 where not window.home.isLocallyVisible()
+    Threading.waitUntil("the home page to show", func|host, window|()->bool
     {
+        if window.home.isLocallyVisible()
+        {
+            return true
+        }
+
         Swag.drainWork()
         host.pump()
         if window.startupTimer
         {
             host.fireTimer(window.startupTimer)
         }
-    }
+
+        return window.home.isLocallyVisible()
+    })
 
     Swag.require(window.home.isLocallyVisible())
 }
@@ -177,10 +184,7 @@ func completeEpubHome(host: *HeadlessHost, window: *ViewerWindow)
     completeEpubHome(ref host, window)
     window.home.openRow(0)
     completeQueuedViewerFile(ref host, window)
-    for 64 where window.readingState.restoring
-    {
-        host.fireTimer(window.fileWatchTimer)
-    }
+    completeReadingRestore(ref host, window)
 
     let resumed = assume cast(*Epub.Panel, window.currentView)
     Swag.require(resumed.isPaged() and

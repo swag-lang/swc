@@ -51,7 +51,7 @@
 
     // Linux cannot atomically subscribe to a new directory and its existing contents.
     // Overflow requests a rescan, but the newly installed subscription remains usable.
-    Swag.require((expect watcher.next(1000)).status == .Overflow)
+    Swag.require((expect watcher.next()).status == .Overflow)
     let file = Path.combine(child, "observed")
     discard expect File.writeAllBytes(file, ['x'_u8])
     Swag.require(expect waitForWatchChange(ref watcher, .Added, file.toString()))
@@ -65,7 +65,7 @@
     defer discard catch Directory.delete(root, recurse: true)
     var watcher = expect Directory.watch(root)
     expect Directory.delete(root)
-    Swag.require((expect watcher.next(1000)).status == .Overflow)
+    Swag.require((expect watcher.next()).status == .Overflow)
     Swag.require((expect watcher.next(0)).status == .Cancelled)
 }
 
@@ -123,7 +123,7 @@
     discard expect File.writeAllBytes(original, ['y'_u8])
 
     // Do not emit Added followed later by Removed for a name which still exists.
-    Swag.require((expect watcher.next(1000)).status == .Overflow)
+    Swag.require((expect watcher.next()).status == .Overflow)
     Swag.require((expect watcher.next(0)).status == .Cancelled)
 }
 
@@ -143,6 +143,6 @@
     expect Directory.delete(child)
 
     // Parent removal must not be followed by a delayed removal at an obsolete child path.
-    Swag.require((expect watcher.next(1000)).status == .Overflow)
+    Swag.require((expect watcher.next()).status == .Overflow)
     Swag.require((expect watcher.next(0)).status == .Cancelled)
 }

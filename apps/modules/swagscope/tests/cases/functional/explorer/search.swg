@@ -36,18 +36,16 @@ internal func openSearchFolder(host: *Testing.HeadlessHost, root: string)->*View
 
 internal func completeSearch(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
-    for 64
+    Threading.waitUntil("the search to end", func|host, explorer|()->bool
     {
-        if not explorer.search.running
+        if explorer.search.running
         {
-            return
+            explorer.search.traversal.task.wait()
+            host.pump()
         }
 
-        explorer.search.traversal.task.wait()
-        host.pump()
-    }
-
-    Swag.require(false, "the search did not settle")
+        return not explorer.search.running
+    })
 }
 
 func menuItem(menu: *MenuCtrl, id: string)->maybe *PopupMenuItem
@@ -267,12 +265,21 @@ func shownResults(explorer: *Explorer)->String
     window.closeFile()
 
     // The reader leaves once its own background work has ended.
-    for 2_000 where not window.isExploring()
+    Threading.waitUntil("the reader to leave", func|host = ref host, window|()->bool
     {
-        Threading.Thread.sleep(1_ms)
+        if window.isExploring()
+        {
+            return true
+        }
+
         host.pump()
-        host.fireTimer(window.startupTimer)
-    }
+        if window.startupTimer
+        {
+            host.fireTimer(window.startupTimer)
+        }
+
+        return window.isExploring()
+    })
 
     Swag.require(window.isExploring() and explorer.search.active and explorer.shown.count == 5)
     Swag.require(Path.equals(explorer.entries[explorer.selected].path, second))

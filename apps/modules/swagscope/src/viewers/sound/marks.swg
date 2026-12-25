@@ -328,7 +328,7 @@ impl Panel
     mtd seekPreviousLandmark()
         where ends .backHistory => .seekLandmark(.nearestLandmark(forward: false))
     mtd seekNextLandmark()
-        where ends .backHistory     => .seekLandmark(.nearestLandmark(forward: true))
+        where ends .backHistory => .seekLandmark(.nearestLandmark(forward: true))
 
     mtd seekLandmark(index: u64)
         where ends .backHistory

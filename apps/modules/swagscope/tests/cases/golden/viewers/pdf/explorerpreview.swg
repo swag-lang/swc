@@ -21,7 +21,7 @@ using Core, Gui, Pixel
     window.openExplorer(folder)
     let explorer = unwrap window.explorer
     explorer.setMode(.Names)
-    completeExplorer(ref host, explorer)
+    completeExplorerCapture(ref host, explorer)
     explorer.address.breadcrumb.clear()
     explorer.address.breadcrumb.addItem("Field reports", hasArrow: false)
     explorer.address.refreshPath()
@@ -53,7 +53,7 @@ using Core, Gui, Pixel
     window.openExplorer(folder)
     let explorer = unwrap window.explorer
     explorer.setMode(.Names)
-    completeExplorer(ref host, explorer)
+    completeExplorerCapture(ref host, explorer)
     explorer.address.breadcrumb.clear()
     explorer.address.breadcrumb.addItem("Field reports", hasArrow: false)
     explorer.address.refreshPath()

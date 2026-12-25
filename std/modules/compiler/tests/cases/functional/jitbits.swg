@@ -133,17 +133,16 @@ impl BitWriter
     {
         var b: IrBuilder
         discard b.begin("turn", .I32, [.I32, .I32])
-        let x     = b.value(.I32)
+        let x = b.value(.I32)
         b.copy(x, 0)
         b.copy(x, b.binary(.Mul, .I32, x, 1))
-        let left  = b.binary(.Shl, .I32, x, b.constant(.I32, 7))
+        let left = b.binary(.Shl, .I32, x, b.constant(.I32, 7))
         if shape == .Changed
         {
             b.copy(x, 1)
         }
 
-        let right = b.binary(shape == .Signed ? .ShrS : .ShrU, .I32, shape == .OtherValue ? 1 : x,
-                             b.constant(.I32, shape == .OtherCount ? 24 : 25))
+        let right = b.binary(shape == .Signed ? .ShrS : .ShrU, .I32, shape == .OtherValue ? 1 : x, b.constant(.I32, shape == .OtherCount ? 24 : 25))
         let sum   = b.binary(shape == .Mask ? .And : .Or, .I32, left, right)
         b.ret(.I32, shape == .Shared ? b.binary(.Mul, .I32, sum, left) : sum)
 

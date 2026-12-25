@@ -50,10 +50,10 @@ impl IActionUI for ActionRecording
         switch cxt.id
         {
         case .Configure:
-            evt.name   = texts.ui_MenuCaptureSetup
+            evt.name         = texts.ui_MenuCaptureSetup
             evt.argumentType = #typeof(RecordingArguments)
-            icon       = .Options
-            evt.hidden = not prepared and not (cxt.wnd is InPlaceEditWnd and g_CaptureMedia != .Picture)
+            icon             = .Options
+            evt.hidden       = not prepared and not (cxt.wnd is InPlaceEditWnd and g_CaptureMedia != .Picture)
 
         case .Start:
             evt.name   = texts.ui_AimRecord
@@ -73,8 +73,8 @@ impl IActionUI for ActionRecording
             evt.hidden = not recorder or prepared
 
         case .ScreenMenu, .SelectScreen:
-            evt.name   = texts.act_RecordingScreenChoice
-            icon       = .OpenFile
+            evt.name = texts.act_RecordingScreenChoice
+            icon     = .OpenFile
             if cxt.id == SelectScreen
             {
                 evt.argumentType = #typeof(RecordingScreenOptions)

@@ -5,10 +5,10 @@ using Core
 // Writes a function of one integer made of tests against constants, joined by jumps and by selections.
 struct TestWriter
 {
-    b:    IrBuilder
-    dice: IrDice
-    type: IrType
-    base: u64        // The constants are near it
+    b:      IrBuilder
+    dice:   IrDice
+    type:   IrType
+    base:   u64     // The constants are near it
     spread: u32
 }
 
@@ -40,20 +40,20 @@ impl TestWriter
         let c = .combine(value, .dice.below(depth))
         switch .dice.below(6)
         {
-        case 0: return .b.binary(.And, .I8, a, c)
-        case 1: return .b.binary(.Or, .I8, a, c)
-        case 2: return .b.compare(.Eq, .I8, a, .b.constant(.I8, 0))
-        case 3: return .b.emit(.Select, .I8, .I8, a, .b.constant(.I8, 0), c)
-        case 4: return .b.emit(.Select, .I8, .I8, .b.constant(.I8, 1), a, c)
+        case 0:  return .b.binary(.And, .I8, a, c)
+        case 1:  return .b.binary(.Or, .I8, a, c)
+        case 2:  return .b.compare(.Eq, .I8, a, .b.constant(.I8, 0))
+        case 3:  return .b.emit(.Select, .I8, .I8, a, .b.constant(.I8, 0), c)
+        case 4:  return .b.emit(.Select, .I8, .I8, .b.constant(.I8, 1), a, c)
         default: return .b.emit(.Select, .I8, .I8, a, c, .test(value))
         }
     }
 
     mtd write(seed: u64)
     {
-        const Types: [4] IrType = [.I8, .I16, .I32, .I64]
-        const Spreads: [4] u32 = [4, 20, 70, 300]
-        const Bases:   [5] u64 = [0, 0, 1, 97, 0xFFFF_FFFF_FFFF_FFF8]
+        const Types:   [4] IrType = [.I8, .I16, .I32, .I64]
+        const Spreads: [4] u32    = [4, 20, 70, 300]
+        const Bases:   [5] u64    = [0, 0, 1, 97, 0xFFFF_FFFF_FFFF_FFF8]
         .dice   = IrDice{seed}
         .type   = Types[.dice.below(4)]
         .spread = Spreads[.dice.below(4)]
@@ -75,9 +75,9 @@ impl TestWriter
 
         // Jumps from one test to the next, to one of two or three ends.
         let ends:  [3] u32 = [.b.newBlock(), .b.newBlock(), .b.newBlock()]
-        let done   = .b.newBlock()
-        let count  = 1 + .dice.below(6)
-        let isWide = .dice.chance(25)
+        let done           = .b.newBlock()
+        let count          = 1 + .dice.below(6)
+        let isWide         = .dice.chance(25)
         var later: Array!{u32}
         for count
         {

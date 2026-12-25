@@ -51,21 +51,13 @@ func waitForViewable(window: *Env.Window)
     let drawable      = expect window.xcbDrawable()
     let connection    = unwrap drawable.connection
 
-    var watch: Time.Stopwatch
-    watch.start()
-    while true
+    Threading.waitUntil("the window manager to map the window", func|getReply, getAttributes, connection, drawable|()->bool
     {
         let attributes = getReply(connection, getAttributes(connection, drawable.window), null)
         Swag.require(attributes != null)
         defer Linux.free(attributes)
-        if attributes.map_state == Linux.XCB_MAP_STATE_VIEWABLE
-        {
-            return
-        }
-
-        Swag.require(watch.elapsedMilliseconds() < 2000)
-        Threading.Thread.sleep(1_ms)
-    }
+        return attributes.map_state == Linux.XCB_MAP_STATE_VIEWABLE
+    })
 }
 
 // Send the window-manager protocol through the public drawable view, without consuming
@@ -170,19 +162,11 @@ func sendManagedClose(window: *Env.Window)
 
         expect survivor.setClientSize(48, 40)
         expect survivor.requestFocus()
-        var watch: Time.Stopwatch
-        watch.start()
-        while true
+        Threading.waitUntil("the window manager to resize and focus the surviving window", func()->bool
         {
             Swag.require(Env.processWindowMessages())
-            if g_ManagedClose.focused and g_ManagedClose.width == 48 and g_ManagedClose.height == 40
-            {
-                break
-            }
-
-            Swag.require(watch.elapsedMilliseconds() < 2000)
-            Threading.Thread.sleep(1_ms)
-        }
+            return g_ManagedClose.focused and g_ManagedClose.width == 48 and g_ManagedClose.height == 40
+        })
 
         second.width  = g_ManagedClose.width
         second.height = g_ManagedClose.height

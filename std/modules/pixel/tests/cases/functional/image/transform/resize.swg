@@ -199,6 +199,8 @@ private func serialFilteredResize(source: *const Image, width, height: s32, mode
 #[Swag.TestTag("parallel")]
 #test
 {
+    let savedWorkers = Swag.workerCount()
+    defer Swag.setWorkerCount(savedWorkers)
     Swag.setWorkerCount(4)
     Swag.startWorkers()
     let formats:    [6] PixelFormat      = [.RGB8, .RGBA8, .BGRA8, .Gray8, .RGBA16, .RGBAF32]
@@ -236,6 +238,8 @@ private func serialFilteredResize(source: *const Image, width, height: s32, mode
 #[Swag.TestTag("parallel")]
 #test
 {
+    let savedWorkers = Swag.workerCount()
+    defer Swag.setWorkerCount(savedWorkers)
     Swag.setWorkerCount(4)
     Swag.startWorkers()
     var source = Image.create(63, 65, .RGBA8)

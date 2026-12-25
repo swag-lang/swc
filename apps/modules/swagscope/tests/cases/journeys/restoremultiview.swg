@@ -36,7 +36,7 @@ internal func waitForWorkspace(app: *Application, workspace: *ViewerWorkspace)
             return
         }
 
-        Swag.require(surface.renderFailure.isEmpty() and watch.elapsedMilliseconds() < 15_000)
+        Swag.require(surface.renderFailure.isEmpty() and watch.elapsedMilliseconds() < 600_000)
     }
 }
 

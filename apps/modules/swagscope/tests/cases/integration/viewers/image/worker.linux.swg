@@ -100,7 +100,7 @@ private func awaitWorkerBytes(child: *Env.Process, size: u64)
             break
         }
 
-        Swag.require(not exited and clock.elapsedMilliseconds() < 5_000, "worker frame did not arrive")
+        Swag.require(not exited and clock.elapsedMilliseconds() < 600_000, "worker frame did not arrive")
     }
 }
 

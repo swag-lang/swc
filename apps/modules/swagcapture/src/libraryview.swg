@@ -571,7 +571,8 @@ impl IWnd for LibraryView
             let imageReady   = it.kind == .Image and itemLoaded and it.image.isValid()
             if not it.texture.isValid() and (captureReady or imageReady)
             {
-                if uploadUs < ThumbnailUploadBudgetUs
+                // A test host paints every picture in one pass, whatever the machine takes to upload.
+                if .app().isDeterministicStreaming() or uploadUs < ThumbnailUploadBudgetUs
                 {
                     let uploadAt = Time.monotonicMicroseconds()
                     if capture

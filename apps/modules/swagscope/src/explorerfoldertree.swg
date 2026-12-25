@@ -1670,7 +1670,7 @@ impl ExplorerFolderTree
             }
 
             let file = not folder.attributes.has(.Directory)
-            var row = known.tryFind(rowKey(name))?.value
+            var row  = known.tryFind(rowKey(name))?.value
             if row and .entries[row.index].file != file
             {
                 row = null
@@ -1938,7 +1938,6 @@ impl ExplorerFolderTree
             discard workspace.showLinkedFolderCard(.explorer.window, path)
         }
 
-
         // Opening the current folder again moves nothing, yet its row must come back in view.
         if Path.equals(path, .current)
         {
@@ -2096,7 +2095,8 @@ impl ExplorerFolderTree
         }
 
         if not view.exceedsDragThreshold(.dragOrigin, evt.surfacePos) or
-           .pressedPin() != Swag.U64.Max and view.surfaceRect().contains(evt.surfacePos)
+           .pressedPin() != Swag.U64.Max and
+           view.surfaceRect().contains(evt.surfacePos)
         {
             return false
         }

@@ -26,82 +26,82 @@ enum BenchmarkQuality
 // follows a change of the sun.
 struct Options
 {
-    cameraIndex:          s32 = -1                           // Authored perspective camera index, or -1 to use the orbit options.
-    quality:              BenchmarkQuality = .Custom        // RenderSettings preset; overrides quality-related options.
+    cameraIndex:          s32              = -1              // Authored perspective camera index, or -1 to use the orbit options.
+    quality:              BenchmarkQuality = .Custom         // RenderSettings preset; overrides quality-related options.
     target:               Array!{f32}                        // Point the camera looks at, x y z.
     distance:             f32                                // Distance from the target, with `-target`.
-    radius:               f32 = 1                            // Radius of the scene around the target, which places the depth range.
-    yaw:                  f32 = -30                          // Degrees around the world Y axis.
-    pitch:                f32 = 15                           // Degrees above the horizon.
-    fov:                  f32 = 45                           // Vertical field of view, in degrees.
+    radius:               f32              = 1               // Radius of the scene around the target, which places the depth range.
+    yaw:                  f32              = -30             // Degrees around the world Y axis.
+    pitch:                f32              = 15              // Degrees above the horizon.
+    fov:                  f32              = 45              // Vertical field of view, in degrees.
     background:           Array!{f32}                        // Clear color r g b a, display values.
     backgroundMode:       Prism.BackgroundMode               // Show the clear color or the lighting panorama behind the scene.
     environment:          String                             // Equirectangular radiance panorama that lights the scene; empty for Prism's studio.
-    environmentIntensity: f32 = 1                            // Scale of the environment's radiance.
+    environmentIntensity: f32              = 1               // Scale of the environment's radiance.
     environmentRotation:  f32                                // Degrees the environment turns counter-clockwise about +Y, seen from above.
-    exposure:             f32 = 1                            // Factor applied to scene radiance before tone mapping.
+    exposure:             f32              = 1               // Factor applied to scene radiance before tone mapping.
     toneMapper:           Prism.ToneMapper = .PbrNeutral     // Curve from exposed radiance to the display range.
-    localStrength:        f32 = -1                           // Local tone mapping strength with metered exposure; negative for the preset's value.
-    renderScale:          f32 = -1                           // Largest share of the output dimensions to render; nonpositive for the preset's value.
-    solarHour:            f32 = -1                           // Enable the procedural sky at this hour; negative for the scene's lighting.
+    localStrength:        f32              = -1              // Local tone mapping strength with metered exposure; negative for the preset's value.
+    renderScale:          f32              = -1              // Largest share of the output dimensions to render; nonpositive for the preset's value.
+    solarHour:            f32              = -1              // Enable the procedural sky at this hour; negative for the scene's lighting.
     fog:                  bool                               // Whether the renderer draws volumetric fog at the active preset's budget.
     headlight:            f32                                // Irradiance of the camera-following light; zero for none.
-    shadows:              bool = true                        // Whether punctual lights cast shadows.
+    shadows:              bool             = true            // Whether punctual lights cast shadows.
     screenSpace:          bool                               // Whether the screen-space lighting runs: occlusion, reflections and diffuse light.
-    screenDiffuse:        bool = true                        // Whether screen-space diffuse rays run when screen-space lighting is on.
-    screenReflections:    bool = true                        // Whether screen-space reflection rays run when screen-space lighting is on.
+    screenDiffuse:        bool             = true            // Whether screen-space diffuse rays run when screen-space lighting is on.
+    screenReflections:    bool             = true            // Whether screen-space reflection rays run when screen-space lighting is on.
     tracedReflections:    bool                               // Whether reflections are traced through the scene too, with `-screen-space`, where the device traces rays.
     tracedOcclusion:      bool                               // Whether the ambient occlusion traces the scene instead of searching the depth, with `-screen-space`, in frames that trace it.
     tracedShadows:        bool                               // Whether the brightest directional light's shadow is traced in place of its shadow map, with `-screen-space`, in frames that trace the scene.
-    tracedShadowRays:     u32 = 1                            // Rays per texel and frame of a traced shadow.
+    tracedShadowRays:     u32              = 1               // Rays per texel and frame of a traced shadow.
     tracedShadowHalf:     bool                               // Whether a traced shadow casts its rays at half resolution.
     directScreenShadows:  bool                               // Whether a rig's direct frames keep the screen's shadows, contact or traced, with `-screen-space`: its light passes are off and the probe volume traces the scene without lighting it.
     emissiveLights:       bool                               // Whether emissive triangles light opaque surfaces through ReSTIR.
-    samples:              u32 = 4                            // Samples per pixel of the scene color.
+    samples:              u32              = 4               // Samples per pixel of the scene color.
     antiAliasing:         bool                               // Whether temporal anti-aliasing resolves a jittered frame, with `-screen-space`.
     pipelineStatistics:   bool                               // Whether to capture per-pass pipeline counters along with timings.
-    screenRoughness:      f32 = -1                           // Roughest surface whose traced reflections keep the screen-space hits; negative for Prism's default.
-    animation:            Pose = .Rest                       // Pose the scene is drawn in.
+    screenRoughness:      f32              = -1              // Roughest surface whose traced reflections keep the screen-space hits; negative for Prism's default.
+    animation:            Pose             = .Rest           // Pose the scene is drawn in.
     matte:                String                             // Where to save one more frame, cleared to opaque white, after the measured ones.
     sky:                  Array!{f32}                        // Radiance r g b of a constant sky, in candela per square meter.
     sun:                  Array!{f32}                        // Direction toward the sun x y z, then its illuminance r g b in lux.
-    sceneLights:          bool = true                          // Whether a rig keeps the lights of the scene's file beside its own.
+    sceneLights:          bool             = true            // Whether a rig keeps the lights of the scene's file beside its own.
     points:               Array!{f32}                        // Point lights: position x y z, then intensity r g b in candela, per light.
     stops:                Array!{f32}                        // Exposure offsets, in stops, of the linear frames saved by a rig.
     gi:                   bool                               // Whether Prism's GPU probe volume computes diffuse indirect light.
     giSpacing:            f32                                // Finest probe spacing in meters; nonpositive for Prism's default.
-    giHysteresis:         f32 = -1                           // Hysteresis of the probe volume; negative for Prism's default.
+    giHysteresis:         f32              = -1              // Hysteresis of the probe volume; negative for Prism's default.
     giBudget:             u32                                // Rays the probe volume traces per frame; zero for Prism's default.
     giCascades:           u32                                // Probe cascades from one through four; zero for the Prism default.
-    giProxyError:         f32 = -1                           // Error of the level a streamed primitive is traced through, as a fraction of the finest probe spacing; negative for Prism's default.
+    giProxyError:         f32              = -1              // Error of the level a streamed primitive is traced through, as a fraction of the finest probe spacing; negative for Prism's default.
     probeRayQueries:      bool                               // Build ray-query structures for GI probes without rendering traced reflections.
     beforeSun:            Array!{f32}                        // Direction toward the sun x y z of the frames before the change, with `-before-frames`.
     beforeFrames:         u32                                // Frames rendered with the sun along `-before-sun` before the measured ones.
-    load:                 Loading = .Measure                 // How the scene's images reach the GPU in a loading measure.
+    load:                 Loading          = .Measure        // How the scene's images reach the GPU in a loading measure.
     uploadBudget:         u32                                // MiB of streamed levels, and of streamed geometry, a frame writes in a loading measure; zero for the renderer's defaults.
     deferMeshes:          bool                               // Whether a loading measure also streams the geometry left in its files (`ImportOptions.deferMeshBuffers`).
     memoryBudget:         u32                                // MiB of GPU memory streamed images hold in a loading measure; zero for the renderer's default.
     orbitFrames:          u32                                // Frames of a turn around the scene after full detail in a loading measure, the budget checked on each.
     settleFrames:         u32                                // Frames at full detail before saving a loading measure's image.
-    meshLevelError:       f32 = -1                           // Screen pixels the error of a drawn level of detail may cover in a loading measure; negative for the renderer's default.
-    farFactor:            f32 = 1                            // Factor on the distance of the camera from the scene in a loading measure, to measure it from afar.
+    meshLevelError:       f32              = -1              // Screen pixels the error of a drawn level of detail may cover in a loading measure; negative for the renderer's default.
+    farFactor:            f32              = 1               // Factor on the distance of the camera from the scene in a loading measure, to measure it from afar.
     meshMemoryBudget:     u32                                // MiB of GPU memory streamed geometry holds in a loading measure; zero for the renderer's default.
-    meshFade:             f32 = -1                           // Length of a crossfade between levels of detail in a loading measure, in seconds or with `-meshFadeFrames` frames; negative for the renderer's default.
+    meshFade:             f32              = -1              // Length of a crossfade between levels of detail in a loading measure, in seconds or with `-meshFadeFrames` frames; negative for the renderer's default.
     meshFadeFrames:       bool                               // Whether `-meshFade` counts frames rather than seconds.
     popFactor:            f32                                // Factor on the level error at full detail in a loading measure, to measure the change of level it makes; zero for none.
-    meshShadowLevelError: f32 = -1                           // Shadow texels the error of a caster's level of detail may cover in a loading measure; negative for the renderer's default.
+    meshShadowLevelError: f32              = -1              // Shadow texels the error of a caster's level of detail may cover in a loading measure; negative for the renderer's default.
     cacheDirectory:       String                             // Local tier of the renderer's cook cache; empty for its default.
     sharedCache:          String                             // Shared tier of the cook cache, such as a directory on a network share; empty for none.
-    cookOnDemand:         bool = true                        // Whether what no tier holds is cooked; otherwise the sources are used as they are.
+    cookOnDemand:         bool             = true            // Whether what no tier holds is cooked; otherwise the sources are used as they are.
     vulkanBc7:            bool                               // Whether streamed texture cooks try the experimental Vulkan BC7 encoder.
     shaderCache:          String                             // Cache directory of the device in a loading measure, whose `shaders` directory is the local tier of cooked shaders; empty for its default.
     bakedShaders:         String                             // Baked shader set of the device in a loading measure; empty for its default.
-    compileShaders:       bool = true                        // Whether the device of a loading measure compiles the shaders no tier holds.
-    motion:               MotionPath = .None                 // Camera path of a motion measure, after the steady frames. See [[measureMotion]].
-    motionFrames:         u32 = 48                           // Frames of the path, one pose each.
-    motionYaw:            f32 = 0.6                          // Degrees the camera turns per frame of a turn.
-    motionTravel:         f32 = 0.02                         // Share of the distance to its target the camera moves sideways per frame of a travel.
-    clip:                 s32 = -1                           // Animation clip a motion measure poses the scene and its authored camera with, or -1 for none.
+    compileShaders:       bool             = true            // Whether the device of a loading measure compiles the shaders no tier holds.
+    motion:               MotionPath       = .None           // Camera path of a motion measure, after the steady frames. See [[measureMotion]].
+    motionFrames:         u32              = 48              // Frames of the path, one pose each.
+    motionYaw:            f32              = 0.6             // Degrees the camera turns per frame of a turn.
+    motionTravel:         f32              = 0.02            // Share of the distance to its target the camera moves sideways per frame of a travel.
+    clip:                 s32              = -1              // Animation clip a motion measure poses the scene and its authored camera with, or -1 for none.
     clipTime:             f32                                // Seconds into `-clip` of the still frames, where the path starts.
 }
 
@@ -112,7 +112,7 @@ func applyQuality(settings: *Prism.RenderSettings, quality: BenchmarkQuality)
 {
     switch quality
     {
-    case .Custom: return
+    case .Custom:    return
     case .Low:       settings.setQuality(.Low)
     case .Medium:    settings.setQuality(.Medium)
     case .High:      settings.setQuality(.High)
@@ -133,10 +133,10 @@ func cookOptionsOf(options: *const Options)->Prism.CookOptions
 // first frame with every image at full detail, through the renderer.
 enum Loading
 {
-    Measure     // No loading measure: the frames of the scene through a view.
-    Decoded     // Images decoded at import; the device builds their levels.
-    Blocks      // Images transcoded at import to the block format of the device, every level uploaded.
-    Streamed    // Image files streamed by the renderer after the upload, by level for KTX2.
+    Measure      // No loading measure: the frames of the scene through a view.
+    Decoded      // Images decoded at import; the device builds their levels.
+    Blocks       // Images transcoded at import to the block format of the device, every level uploaded.
+    Streamed     // Image files streamed by the renderer after the upload, by level for KTX2.
 }
 
 // How the camera moves in a motion measure.
@@ -194,21 +194,21 @@ func placeCamera(scene: Prism.Scene, options: Options)->Prism.OrbitCamera fail
 func renderSettings(options: Options)->Prism.RenderSettings
 {
     var result: Prism.RenderSettings
-    result.exposure             = {options.exposure}
-    result.toneMapper           = options.toneMapper
-    result.background           = options.backgroundMode
-    result.environmentIntensity = options.environmentIntensity
-    result.environmentRotation  = Angle.fromDegrees(options.environmentRotation)
-    result.solarSky.enabled     = false
-    result.headlight            = options.headlight
-    result.shadows.enabled      = options.shadows
-    result.screenSpace.enabled  = options.screenSpace
-    result.screenSpace.diffuse.enabled = options.screenSpace
-    result.tracedReflections.enabled   = options.tracedReflections
-    result.emissiveLights              = options.emissiveLights
-    result.samples                     = Math.max(options.samples, 1)
+    result.exposure                         = {options.exposure}
+    result.toneMapper                       = options.toneMapper
+    result.background                       = options.backgroundMode
+    result.environmentIntensity             = options.environmentIntensity
+    result.environmentRotation              = Angle.fromDegrees(options.environmentRotation)
+    result.solarSky.enabled                 = false
+    result.headlight                        = options.headlight
+    result.shadows.enabled                  = options.shadows
+    result.screenSpace.enabled              = options.screenSpace
+    result.screenSpace.diffuse.enabled      = options.screenSpace
+    result.tracedReflections.enabled        = options.tracedReflections
+    result.emissiveLights                   = options.emissiveLights
+    result.samples                          = Math.max(options.samples, 1)
     result.screenSpace.antiAliasing.enabled = options.antiAliasing
-    result.globalIllumination = probeSettings(options)
+    result.globalIllumination               = probeSettings(options)
     applyQuality(ref result, options.quality)
     result.screenSpace.diffuse.enabled     = result.screenSpace.diffuse.enabled and options.screenDiffuse
     result.screenSpace.reflections.enabled = result.screenSpace.reflections.enabled and options.screenReflections
@@ -321,27 +321,39 @@ func profileJson(stats: Prism.FrameStats, device: Prism.DeviceFeatures = {})->St
     func timing(recent: Prism.TimingStats)->String
     {
         return Format.toString("{\"median\":%{f4},\"p95\":%{f4},\"samples\":%}",
-                               recent.median, recent.p95, recent.samples)
+                               recent.median,
+                               recent.p95,
+                               recent.samples)
     }
 
     var result = String.from("{")
     if device.identity.count
     {
-        var encoder: Serialization.Encoder!{Serialization.Write.Json}
+        var encoder:  Serialization.Encoder!{Serialization.Write.Json}
         var identity: ConcatBuffer
-        let writer: Serialization.IEncoder = ref encoder
+        let writer:   Serialization.IEncoder = ref encoder
         try writer.start(ref identity)
         writer.writeString(device.identity)
         try writer.end()
         result += Format.toString("\"device\":%,\"ray_query\":%,\"async_compute\":%,",
-                                   identity.toString(), device.rayQuery, device.asyncCompute)
+                                  identity.toString(),
+                                  device.rayQuery,
+                                  device.asyncCompute)
     }
 
     result += Format.toString("\"gpu_timed\":%,\"frame\":%,\"cpu\":%,\"gpu\":%,\"critical_path\":%,",
-                                 stats.gpuTimed ? "true" : "false", timing(stats.recentFrame), timing(stats.recentCpu),
-                                 timing(stats.recentGpu), timing(stats.recentCriticalPath))
+                              stats.gpuTimed ? "true" : "false",
+                              timing(stats.recentFrame),
+                              timing(stats.recentCpu),
+                              timing(stats.recentGpu),
+                              timing(stats.recentCriticalPath))
     result += Format.toString("\"last\":{\"frame_ms\":%{f4},\"cpu_ms\":%{f4},\"jobs_ms\":%{f4},\"wait_ms\":%{f4},\"gpu_ms\":%{f4},\"passes_ms\":%{f4}},",
-                              stats.frameMs, stats.cpuMs, stats.jobsMs, stats.waitMs, stats.gpuMs, stats.passesMs)
+                              stats.frameMs,
+                              stats.cpuMs,
+                              stats.jobsMs,
+                              stats.waitMs,
+                              stats.gpuMs,
+                              stats.passesMs)
 
     if stats.gpuStart.isValid()
     {
@@ -409,7 +421,7 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
 
     deref stage = "import"
     watch.start()
-    var scene = try Prism.Scene.load(path)
+    var scene    = try Prism.Scene.load(path)
     let imported = watch.elapsedMicroseconds()
 
     let triangles  = scene.triangleCount()
@@ -427,6 +439,7 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
     watch.restart()
     let view = try Prism.View.open(shaderFallbacks: false)
     defer Prism.View.close(view)
+
     // Keep timing readouts out of images compared against a reference.
     view.setHud({visible: false})
     view.setRenderSettings(renderSettings(options))
@@ -496,11 +509,7 @@ func measureScene(path, output: string, width, height, frames: u32, options: Opt
         try matte.save(options.matte.toString())
     }
 
-    Console.println("ok import_us=", imported, " device_us=", opened, " environment_us=", baked,
-                    " first_frame_us=", first, " frame_median_us=", median, " frame_best_us=", best,
-                    " triangles=", triangles, " nodes=", nodes, " meshes=", meshes,
-                    " materials=", materials, " images=", images, " lights=", lights,
-                    " animations=", animations, " posed_clips=", posed)
+    Console.println("ok import_us=", imported, " device_us=", opened, " environment_us=", baked, " first_frame_us=", first, " frame_median_us=", median, " frame_best_us=", best, " triangles=", triangles, " nodes=", nodes, " meshes=", meshes, " materials=", materials, " images=", images, " lights=", lights, " animations=", animations, " posed_clips=", posed)
 }
 
 // Measures how long `path` takes to load as `options.load` says: from the start of the import to
@@ -590,7 +599,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
         importOptions.textureCompression = device.features().preferredTextureCompression()
     }
 
-    var scene = try Prism.Scene.load(path, importOptions)
+    var scene    = try Prism.Scene.load(path, importOptions)
     let imported = watch.elapsedMicroseconds()
     var camera   = try placeCamera(scene, options)
     camera.distance    *= options.farFactor
@@ -612,38 +621,41 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     let uploaded = watch.elapsedMicroseconds()
 
     deref stage = "first frame"
-    let background = Vector4{0.05, 0.05, 0.06, 1}
-    var image = try renderFrame(device, ref renderer, world, camera, target, background)
-    let first = watch.elapsedMicroseconds()
+    let background   = Vector4{0.05, 0.05, 0.06, 1}
+    var image        = try renderFrame(device, ref renderer, world, camera, target, background)
+    let first        = watch.elapsedMicroseconds()
     let firstShaders = vulkan.stats()
 
     // Full detail: every image holds the levels the memory budget gives it, and nothing loads.
     deref stage = "full detail"
-    var frames  = 1_u64
-    var ready   = first
-    var visible = first
-    var loaded  = false
-    var shown   = false
-    var peak    = renderer.imageStreamingStats().resident
-    var meshes  = first
-    var placed  = false
-    var levels  = 0_u32
-    var regions = 0_u32
+    var frames         = 1_u64
+    var ready          = first
+    var visible        = first
+    var loaded         = false
+    var shown          = false
+    var peak           = renderer.imageStreamingStats().resident
+    var meshes         = first
+    var placed         = false
+    var levels         = 0_u32
+    var regions        = 0_u32
     var meshIdleFrames = 0_u32
-    var traced  = 0_u64
-    var proxied = false
+    var traced         = 0_u64
+    var proxied        = false
     for
     {
         let meshStats = renderer.meshStreamingStats()
+
         // The probes trace every primitive once each holds its proxy and none waits for an update.
-        if not proxied and meshStats.proxies + meshStats.failed == meshStats.primitives and meshStats.stagedProxies == 0
+        if not proxied and
+           meshStats.proxies + meshStats.failed == meshStats.primitives and
+           meshStats.stagedProxies == 0
         {
             traced  = watch.elapsedMicroseconds()
             proxied = true
         }
 
         let meshLoads = meshStats.loader.queued + meshStats.loader.reading + meshStats.loader.waiting + meshStats.loader.decoding + meshStats.loader.ready + meshStats.pendingPacks
-        let settled = meshStats.residentLevels == levels and meshStats.residentRegions == regions
+        let settled   = meshStats.residentLevels == levels and meshStats.residentRegions == regions
         levels  = meshStats.residentLevels
         regions = meshStats.residentRegions
 
@@ -654,7 +666,10 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
         {
             placed = true
         }
-        else if not placed and meshStats.resident + meshStats.failed == meshStats.primitives and meshIdleFrames >= 2 and frames > 2
+        else if not placed and
+                meshStats.resident + meshStats.failed == meshStats.primitives and
+                meshIdleFrames >= 2 and
+                frames > 2
         {
             meshes = watch.elapsedMicroseconds()
             placed = true
@@ -684,7 +699,7 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
         frames += 1
     }
 
-    let full          = frames > 1 ? watch.elapsedMicroseconds() : first
+    let full = frames > 1 ? watch.elapsedMicroseconds() : first
     let fullMeshStats = renderer.meshStreamingStats()
 
     // The permutations drawn with their fallback until their shaders cooked off the frame: the
@@ -734,30 +749,137 @@ func measureLoading(path, output: string, width, height: u32, options: Options, 
     deref stage = "save"
     try image.save(output)
     Console.println("profile ", try profileJson(renderer.frameStats(), device.features()))
-    Console.println("ok load=", options.load, " device_us=", opened, " vulkan_device_us=", deviceOpened, " import_us=", imported, " upload_us=", uploaded,
-                    " first_frame_us=", first, " data_ready_us=", frames > 1 ? ready : first, " full_detail_us=", full, " frames_to_full=", frames,
-                    " settle_frames=", options.settleFrames,
-                    " visible_detail_us=", visible, " streamed=", stats.images, " failed=", stats.failed, " changes=", stats.changes,
-                    " evicted=", stats.evicted, " resident=", stats.resident, " peak_resident=", peak, " orbit_us=", orbited,
-                    " resident_bc1=", stats.bc1, " resident_bc5=", stats.bc5, " resident_bc7=", stats.bc7,
-                    " bytes_read=", stats.loader.bytesRead, " peak_staging=", stats.loader.peakStagingBytes,
-                    " meshes_ready_us=", meshes, " streamed_primitives=", meshStats.primitives, " failed_primitives=", meshStats.failed,
-                    " mesh_bytes_read=", meshStats.loader.bytesRead, " cooked_primitives=", meshStats.cooked, " mesh_levels=", meshStats.levels,
-                    " mesh_resident_levels=", meshStats.residentLevels, " mesh_resident_bytes=", meshStats.residentBytes,
-                    " mesh_regions=", meshStats.regions, " mesh_resident_regions=", meshStats.residentRegions, " mesh_drawn_regions=", fullMeshStats.drawnRegions,
-                    " drawn_triangles=", fullMeshStats.drawnTriangles, " shadow_triangles=", meshStats.shadowTriangles, " mesh_budget=", meshStats.memoryBudget, " mesh_peak_resident=", meshPeak,
-                    " proxies=", meshStats.proxies, " proxies_traced_us=", traced, " proxy_bytes=", meshStats.proxyBytes,
-                    " traced_triangles=", meshStats.tracedTriangles, " traced_bytes=", meshStats.tracedBytes,
-                    " traced_updates=", meshStats.tracedUpdates, " traced_update_us=", meshStats.tracedUpdateTime,
-                    " mesh_evicted=", meshStats.evicted, " mesh_released=", meshStats.released, " orbit_fading_draws=", orbitFades, pop,
-                    " cook_local_hits=", cookStats.localHits, " cook_shared_hits=", cookStats.sharedHits,
-                    " cook_misses=", cookStats.misses, " cook_published=", cookStats.published, " sources_hashed=", cookStats.sources.hashed,
-                    " source_bytes_hashed=", cookStats.sources.bytesHashed, " source_lookups=", cookStats.sources.lookups,
-                    " first_frame_shader_compiles=", firstShaders.shaderCompiles, " first_frame_blocking_compiles=", firstShaders.blockingCompiles,
-                    " first_frame_fallback_pipelines=", firstShaders.fallbackPipelines, " shader_compiles=", shaders.shaderCompiles,
-                    " blocking_compiles=", shaders.blockingCompiles, " shaders_found=", shaders.shadersFound,
-                    " fallback_pipelines=", shaders.fallbackPipelines, " swapped_pipelines=", shaders.swappedPipelines,
-                    " failed_cooks=", shaders.failedCooks, " shaders_cooked_us=", cooked)
+    Console.println("ok load=",
+                    options.load,
+                    " device_us=",
+                    opened,
+                    " vulkan_device_us=",
+                    deviceOpened,
+                    " import_us=",
+                    imported,
+                    " upload_us=",
+                    uploaded,
+                    " first_frame_us=",
+                    first,
+                    " data_ready_us=",
+                    frames > 1 ? ready : first,
+                    " full_detail_us=",
+                    full,
+                    " frames_to_full=",
+                    frames,
+                    " settle_frames=",
+                    options.settleFrames,
+                    " visible_detail_us=",
+                    visible,
+                    " streamed=",
+                    stats.images,
+                    " failed=",
+                    stats.failed,
+                    " changes=",
+                    stats.changes,
+                    " evicted=",
+                    stats.evicted,
+                    " resident=",
+                    stats.resident,
+                    " peak_resident=",
+                    peak,
+                    " orbit_us=",
+                    orbited,
+                    " resident_bc1=",
+                    stats.bc1,
+                    " resident_bc5=",
+                    stats.bc5,
+                    " resident_bc7=",
+                    stats.bc7,
+                    " bytes_read=",
+                    stats.loader.bytesRead,
+                    " peak_staging=",
+                    stats.loader.peakStagingBytes,
+                    " meshes_ready_us=",
+                    meshes,
+                    " streamed_primitives=",
+                    meshStats.primitives,
+                    " failed_primitives=",
+                    meshStats.failed,
+                    " mesh_bytes_read=",
+                    meshStats.loader.bytesRead,
+                    " cooked_primitives=",
+                    meshStats.cooked,
+                    " mesh_levels=",
+                    meshStats.levels,
+                    " mesh_resident_levels=",
+                    meshStats.residentLevels,
+                    " mesh_resident_bytes=",
+                    meshStats.residentBytes,
+                    " mesh_regions=",
+                    meshStats.regions,
+                    " mesh_resident_regions=",
+                    meshStats.residentRegions,
+                    " mesh_drawn_regions=",
+                    fullMeshStats.drawnRegions,
+                    " drawn_triangles=",
+                    fullMeshStats.drawnTriangles,
+                    " shadow_triangles=",
+                    meshStats.shadowTriangles,
+                    " mesh_budget=",
+                    meshStats.memoryBudget,
+                    " mesh_peak_resident=",
+                    meshPeak,
+                    " proxies=",
+                    meshStats.proxies,
+                    " proxies_traced_us=",
+                    traced,
+                    " proxy_bytes=",
+                    meshStats.proxyBytes,
+                    " traced_triangles=",
+                    meshStats.tracedTriangles,
+                    " traced_bytes=",
+                    meshStats.tracedBytes,
+                    " traced_updates=",
+                    meshStats.tracedUpdates,
+                    " traced_update_us=",
+                    meshStats.tracedUpdateTime,
+                    " mesh_evicted=",
+                    meshStats.evicted,
+                    " mesh_released=",
+                    meshStats.released,
+                    " orbit_fading_draws=",
+                    orbitFades,
+                    pop,
+                    " cook_local_hits=",
+                    cookStats.localHits,
+                    " cook_shared_hits=",
+                    cookStats.sharedHits,
+                    " cook_misses=",
+                    cookStats.misses,
+                    " cook_published=",
+                    cookStats.published,
+                    " sources_hashed=",
+                    cookStats.sources.hashed,
+                    " source_bytes_hashed=",
+                    cookStats.sources.bytesHashed,
+                    " source_lookups=",
+                    cookStats.sources.lookups,
+                    " first_frame_shader_compiles=",
+                    firstShaders.shaderCompiles,
+                    " first_frame_blocking_compiles=",
+                    firstShaders.blockingCompiles,
+                    " first_frame_fallback_pipelines=",
+                    firstShaders.fallbackPipelines,
+                    " shader_compiles=",
+                    shaders.shaderCompiles,
+                    " blocking_compiles=",
+                    shaders.blockingCompiles,
+                    " shaders_found=",
+                    shaders.shadersFound,
+                    " fallback_pipelines=",
+                    shaders.fallbackPipelines,
+                    " swapped_pipelines=",
+                    shaders.swappedPipelines,
+                    " failed_cooks=",
+                    shaders.failedCooks,
+                    " shaders_cooked_us=",
+                    cooked)
 }
 
 // Measures the change of level of detail that multiplying the level error by `-popFactor` makes,
@@ -792,7 +914,7 @@ func measureLevelChange(device: Prism.IDevice, renderer: *Prism.Renderer, world:
                         for channel in 3
                         {
                             sums[channel] += d[channel]
-                            result.pixel = Math.max(result.pixel, cast(u32, Math.abs(d[channel])))
+                            result.pixel  = Math.max(result.pixel, cast(u32, Math.abs(d[channel])))
                         }
                     }
                 }
@@ -819,7 +941,7 @@ func measureLevelChange(device: Prism.IDevice, renderer: *Prism.Renderer, world:
 
     let error = options.meshLevelError >= 0 ? options.meshLevelError : 1
     renderer.setMeshLevelError(error * options.popFactor)
-    var changing:  Array!{u64}
+    var changing: Array!{u64}
     var maxPixel   = 0_u32
     var maxBlock   = 0_f32
     var fadeFrames = 0_u32
@@ -833,12 +955,12 @@ func measureLevelChange(device: Prism.IDevice, renderer: *Prism.Renderer, world:
         changing.add(watch.elapsedMicroseconds())
         let change = changeOf(image, previous)
         let stats  = renderer.meshStreamingStats()
-        maxPixel  = Math.max(maxPixel, change.pixel)
-        maxBlock  = Math.max(maxBlock, change.block)
-        maxFading = Math.max(maxFading, stats.fading)
+        maxPixel   = Math.max(maxPixel, change.pixel)
+        maxBlock   = Math.max(maxBlock, change.block)
+        maxFading  = Math.max(maxFading, stats.fading)
         fadeFrames += stats.fading ? 1 : 0
-        frames += 1
-        previous = image
+        frames     += 1
+        previous   = image
         let loads = stats.loader.queued + stats.loader.reading + stats.loader.waiting + stats.loader.decoding
         if frames > 2 and stats.fading == 0 and loads == 0 and stats.drawnTriangles == triangles
         {
@@ -852,7 +974,14 @@ func measureLevelChange(device: Prism.IDevice, renderer: *Prism.Renderer, world:
     still.sort()
     changing.sort()
     return Format.toString(" pop_frames=% pop_max_pixel=% pop_max_block=% pop_fade_frames=% pop_max_fading=% still_frame_us=% change_frame_us=% pop_triangles=%",
-                           frames, maxPixel, maxBlock, fadeFrames, maxFading, still[still.count / 2], changing[changing.count / 2], triangles)
+                           frames,
+                           maxPixel,
+                           maxBlock,
+                           fadeFrames,
+                           maxFading,
+                           still[still.count / 2],
+                           changing[changing.count / 2],
+                           triangles)
 }
 
 // Returns a transform that places a light at `position`, shining along `direction`.
@@ -1011,15 +1140,15 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
 
     // The probe volume is asked for before the upload, which then builds the traced scene.
     var settings: Prism.RenderSettings
-    settings.exposure                   = {options.exposure}
-    settings.background                 = .Environment
-    settings.solarSky.enabled           = false
-    settings.globalIllumination          = probeSettings(options)
-    settings.screenSpace.enabled         = options.screenSpace
-    settings.screenSpace.diffuse.enabled = options.screenSpace
-    settings.tracedReflections.enabled   = options.tracedReflections or options.probeRayQueries
-    settings.emissiveLights              = options.emissiveLights
-    settings.samples                     = Math.max(options.samples, 1)
+    settings.exposure                         = {options.exposure}
+    settings.background                       = .Environment
+    settings.solarSky.enabled                 = false
+    settings.globalIllumination               = probeSettings(options)
+    settings.screenSpace.enabled              = options.screenSpace
+    settings.screenSpace.diffuse.enabled      = options.screenSpace
+    settings.tracedReflections.enabled        = options.tracedReflections or options.probeRayQueries
+    settings.emissiveLights                   = options.emissiveLights
+    settings.samples                          = Math.max(options.samples, 1)
     settings.screenSpace.antiAliasing.enabled = options.antiAliasing
     applyQuality(ref settings, options.quality)
     settings.screenSpace.diffuse.enabled     = settings.screenSpace.diffuse.enabled and options.screenDiffuse
@@ -1044,7 +1173,8 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
         // from the software-versus-hardware probe comparison.
         renderer.settings.tracedReflections.enabled = false
     }
-    let opened = watch.elapsedMicroseconds()
+
+    let opened     = watch.elapsedMicroseconds()
     let background = Vector4{0, 0, 0, 0}
 
     // The first frame uploads the scene: geometry, textures and their mipmaps.
@@ -1068,8 +1198,11 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
         let drawn  = renderer.meshStreamingStats()
         let images = shown.loader.queued + shown.loader.reading + shown.loader.waiting + shown.loader.decoding
         let packs  = drawn.loader.queued + drawn.loader.reading + drawn.loader.waiting + drawn.loader.decoding + drawn.loader.ready + drawn.pendingPacks
-        let ready  = images == 0 and packs == 0 and shown.visibleSettled == shown.visible and drawn.resident + drawn.failed == drawn.primitives
-        quiet      = ready ? quiet + 1 : 0
+        let ready  = images == 0 and
+                     packs == 0 and
+                     shown.visibleSettled == shown.visible and
+                     drawn.resident + drawn.failed == drawn.primitives
+        quiet = ready ? quiet + 1 : 0
     }
 
     // The sun before the change, then the rig's: the first light of the rig is its sun.
@@ -1157,10 +1290,7 @@ func measureRig(path, output: string, width, height, frames: u32, options: Optio
         }
     }
 
-    Console.println("ok import_us=", imported, " device_us=", opened, " first_frame_us=", first,
-                    " frame_median_us=", median, " frame_best_us=", best,
-                    " triangles=", triangles, " nodes=", nodes, " meshes=", meshes,
-                    " materials=", materials, " images=", images)
+    Console.println("ok import_us=", imported, " device_us=", opened, " first_frame_us=", first, " frame_median_us=", median, " frame_best_us=", best, " triangles=", triangles, " nodes=", nodes, " meshes=", meshes, " materials=", materials, " images=", images)
 }
 
 // Arguments: scene path, output image path, width, height, steady frame count, then the

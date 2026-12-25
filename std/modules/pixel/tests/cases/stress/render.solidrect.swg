@@ -4,6 +4,8 @@ using Swag, Core
 #[Swag.TestTag("stress")]
 #test
 {
+    let savedWorkers = Swag.workerCount()
+    defer Swag.setWorkerCount(savedWorkers)
     Swag.setWorkerCount(4)
     const Height = 1024
     const Narrow = 8

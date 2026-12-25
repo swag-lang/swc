@@ -62,12 +62,7 @@ func checkPicture(reader: *Reader, picture: *PlanarFrame, rank: u64, crc: [3] u3
 #test
 {
     var reader = expect Reader.open(videoFixturePath("vp8-keyframes.webm"))
-    var tries  = 0
-    while reader.audioTrackCount() == 0 and tries < 1000
-    {
-        Threading.Thread.sleep(1_ms)
-        tries += 1
-    }
+    reader.waitForIndex()
 
     Swag.require(reader.audioTrackCount() == 1)
     let sound = unwrap reader.audioTrack(0)
@@ -347,12 +342,7 @@ private func checkLargeVp8Picture(reader: *Reader, picture: *PlanarFrame, rank: 
         checkPicture(ref reader, ref picture, rank, Crcs[rank], Times[rank])
     }
 
-    var tries = 0
-    while reader.audioTrackCount() == 0 and tries < 1000
-    {
-        Threading.Thread.sleep(1_ms)
-        tries += 1
-    }
+    reader.waitForIndex()
 
     Swag.require(reader.audioTrackCount() == 1)
     let sound = unwrap reader.audioTrack(0)
@@ -419,12 +409,7 @@ private func checkLargeVp8Picture(reader: *Reader, picture: *PlanarFrame, rank: 
     Swag.require(Hash.Crc32.compute(picture.chromaB.toSlice()) == Crcs[3][1])
     Swag.require(Hash.Crc32.compute(picture.chromaR.toSlice()) == Crcs[3][2])
 
-    var tries = 0
-    while reader.audioTrackCount() == 0 and tries < 1000
-    {
-        Threading.Thread.sleep(1_ms)
-        tries += 1
-    }
+    reader.waitForIndex()
 
     Swag.require(reader.audioTrackCount() == 1)
 

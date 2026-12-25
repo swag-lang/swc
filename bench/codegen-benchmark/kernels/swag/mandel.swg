@@ -19,7 +19,7 @@
                 let t = zr * zr - zi * zi + cr
                 zi = 2.0 * zr * zi + ci
                 zr = t
-                k += 1
+                k  += 1
             }
 
             if k == MAX

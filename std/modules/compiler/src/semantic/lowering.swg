@@ -818,6 +818,9 @@ internal impl Lowering
         return result
     }
 
+    // Returns whether a source of the program or of its modules has `Swag.StrictSafety`.
+    mtd const isStrict()->bool => .program.isStrict
+
     // Returns whether [[start]] left functions for later.
     mtd const isSplit()->bool => not .program.later.items.isEmpty()
 

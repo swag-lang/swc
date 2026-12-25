@@ -173,3 +173,17 @@ func countUnused(work: *const DriverWorkspace)->u64
     work.add("d.swgs", "#import(\"lib\", location: \"modules\")\n#main { Swag.print(Lib.read(64)) }\n")
     Swag.require(Utf8.contains(cast([..] const u8, work.run("d.swgs")), "lib.swg:"))
 }
+
+// The checks of strict safety look at the whole program: a script with a strict source does not start by a part of it.
+#test
+{
+    var work: DriverWorkspace
+    prepare(ref work)
+    work.add("modules/lib/src/strict.swg", "#global #[Swag.StrictSafety]\n#global public\nfunc thrice(x: s32)->s32 => x * 3\n")
+    requireScript(ref work, "a.swgs", String.join(Unused, "Swag.print(Lib.thrice(2), \"\\n\")"), "6\nexit 0\n")
+    let files = expect Directory.enumerateFiles(Path.combine(work.directory, "cache/modules"))
+    for ref file in files
+    {
+        Swag.require(not Path.hasExtension(file.fullName, ".use"), "a part of a strict program ran")
+    }
+}

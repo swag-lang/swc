@@ -6,17 +6,20 @@ the loop to run, the rules to keep, and the condition under which it may end. Ev
 pointing at the common rules below, so it can be pasted alone. Numbers quoted in a prompt are
 historical context unless the prompt says otherwise; measure again when a campaign needs them.
 
-| Campaign | Target |
-| --- | --- |
-| [1. Continuous watch of master](#1-continuous-watch-of-master) | Judge each change as it lands on master, and get its regressions fixed |
-| [2. Generated-code performance](#2-generated-code-performance) | Reach or exceed comparable production compilers on representative workloads |
-| [3. Safety without annotations](#3-safety-without-annotations) | Rust-class guarantees with nothing for the user to write |
-| [4. Compilation speed](#4-compilation-speed) | The fastest thing that does this work |
-| [5. Compiler memory](#5-compiler-memory) | A fraction of the resident set, at the same speed |
-| [6. Compiler code health](#6-compiler-code-health) | Apply risk-free mechanical cleanup to swc itself |
-| [7. Swag code health](#7-swag-code-health) | Review runtime and app-used standard modules, including APIs |
-| [8. Executable size](#8-executable-size) | Reduce Release executable size across Linux and Windows without losing speed or safety |
-| [9. Official release](#9-official-release) | Validate a frozen snapshot of master and publish it as the next official release |
+Each campaign has a name. To start one, ask for it by that name, as in "run the `release` prompt" or "lance le prompt
+watch"; its number works too.
+
+| Name | Campaign | Target |
+| --- | --- | --- |
+| `watch` | [1. Continuous watch of master](#1-continuous-watch-of-master-watch) | Judge each change as it lands on master, and get its regressions fixed |
+| `performance` | [2. Generated-code performance](#2-generated-code-performance-performance) | Reach or exceed comparable production compilers on representative workloads |
+| `safety` | [3. Safety without annotations](#3-safety-without-annotations-safety) | Rust-class guarantees with nothing for the user to write |
+| `compile-speed` | [4. Compilation speed](#4-compilation-speed-compile-speed) | The fastest thing that does this work |
+| `compile-memory` | [5. Compiler memory](#5-compiler-memory-compile-memory) | A fraction of the resident set, at the same speed |
+| `compiler-health` | [6. Compiler code health](#6-compiler-code-health-compiler-health) | Apply risk-free mechanical cleanup to swc itself |
+| `swag-health` | [7. Swag code health](#7-swag-code-health-swag-health) | Review runtime and app-used standard modules, including APIs |
+| `exe-size` | [8. Executable size](#8-executable-size-exe-size) | Reduce Release executable size across Linux and Windows without losing speed or safety |
+| `release` | [9. Official release](#9-official-release-release) | Validate a frozen snapshot of master and publish it as the next official release |
 
 Assign an idea by its intended result. A faster compiler belongs to 4; a mechanically equivalent
 cleanup of swc belongs to 6, even in the same file. Campaigns 4 and 5 constrain each other: speed
@@ -67,7 +70,7 @@ These rules apply to every campaign. A prompt that departs from one says so expl
 
 ---
 
-## 1. Continuous watch of master
+## 1. Continuous watch of master (`watch`)
 
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
@@ -126,7 +129,7 @@ Progress report
 
 ---
 
-## 2. Generated-code performance
+## 2. Generated-code performance (`performance`)
 
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
@@ -223,7 +226,7 @@ Git history and the session report.
 
 ---
 
-## 3. Safety without annotations
+## 3. Safety without annotations (`safety`)
 
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
@@ -337,7 +340,7 @@ could read.
 
 ---
 
-## 4. Compilation speed
+## 4. Compilation speed (`compile-speed`)
 
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
@@ -463,7 +466,7 @@ rejected ideas in a sentence each. Do not commit raw logs or long chronological 
 
 ---
 
-## 5. Compiler memory
+## 5. Compiler memory (`compile-memory`)
 
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
@@ -559,7 +562,7 @@ workload - always both, so a trade is visible the moment it happens.
 
 ---
 
-## 6. Compiler code health
+## 6. Compiler code health (`compiler-health`)
 
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
@@ -715,7 +718,7 @@ result. Report structural dependency counts when useful, but no timing or memory
 
 ---
 
-## 7. Swag code health
+## 7. Swag code health (`swag-health`)
 
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
@@ -965,7 +968,7 @@ any remaining blockers or uncertain cases so the whole-tree review can be verifi
 
 ---
 
-## 8. Executable size
+## 8. Executable size (`exe-size`)
 
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
@@ -1036,7 +1039,7 @@ alone does not complete the campaign.
 
 ---
 
-## 9. Official release
+## 9. Official release (`release`)
 
 ```
 Read and follow the common rules in backlog/repo.prompts.md.

@@ -42,7 +42,7 @@ Inspect the final diff and decide, in order:
 Swag program the compiler builds. Routine validation in the Swag workspaces uses the release `swc`
 and explicitly selects the Release program configuration. The release campaign also
 uses the Release compiler. It validates the Windows `release` and `devmode` program configurations
-before testing Linux in Release. See [Prompt 9](../../../backlog/repo.prompts.md#9-official-release).
+before testing Linux in Release. See [Prompt 9](../../../backlog/repo.prompts.md#9-official-release-release).
 
 Cloud and sandbox Linux sessions use the same commands (see "Cloud and sandbox sessions" in
 `tools/README.md`): build with `g++-14`, install `libegl1`, run `python3 tools/tool.py linux-tests`. The runner
@@ -146,7 +146,7 @@ and shared callees, including changes with equal instruction totals. Compare mem
 branches, spills and dependency chains per iteration or call. Resolve hot-path losses or explain
 the trade with its execution counts.
 
-Follow [Prompt 2](../../../backlog/repo.prompts.md#2-generated-code-performance) for comparisons
+Follow [Prompt 2](../../../backlog/repo.prompts.md#2-generated-code-performance-performance) for comparisons
 with production compilers on matching contracts. Static evidence can justify keeping a change.
 A runtime gain needs a controlled before/after measurement on the affected workload.
 

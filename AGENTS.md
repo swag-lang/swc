@@ -14,7 +14,7 @@ advances after a local task commit, merge fetched `origin/master` into local `ma
 histories.
 
 One exception: while the local branch `release-campaign` exists, the checkout belongs to the release
-campaign of [Prompt 9](backlog/repo.prompts.md#9-official-release), which stays on that frozen
+campaign of [Prompt 9](backlog/repo.prompts.md#9-official-release-release), which stays on that frozen
 branch and never merges `origin/master` into it. The rules of this section that switch to `master`,
 synchronize or merge do not apply to it.
 
@@ -30,6 +30,11 @@ task diff outside the checkout, restore only those changed paths to the current 
 merge `origin/master` into local `master`; do not rewrite either history. For an explicit push
 request, do this without another approval prompt. If the task did not authorize a push and the
 update cannot be done safely, preserve all changes and ask the user before repository work.
+
+## Campaign Prompts
+
+A request to run a prompt by its name or number, such as "lance le prompt release", asks for the campaign of that
+name in [backlog/repo.prompts.md](backlog/repo.prompts.md): read its table, then follow that section.
 
 ## Start Here
 
@@ -53,7 +58,7 @@ prefer a focused command for the changed behavior over a repository-wide test pa
 For routine validation in the Swag workspaces, use `swc` with `-bc release`, through `tools/tool.py`. For `std` and
 `apps` coverage, use
 `python tools/tool.py coverage --configuration release` (`functional` by default), narrowed with
-`--workspace` and `--module` as needed. See [Prompt 9](backlog/repo.prompts.md#9-official-release)
+`--workspace` and `--module` as needed. See [Prompt 9](backlog/repo.prompts.md#9-official-release-release)
 for the release campaign, which uses the Release compiler and validates the
 Windows `release` and `devmode` program configurations before testing Linux in Release.
 After every Swag Capture change, finish by building its Release application in the main checkout:

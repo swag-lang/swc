@@ -177,24 +177,26 @@ touches a checker adds a line. The sources that are measured stay the same from 
 | What a call found is tied as sets, and each search is done once | 1,382 | 11,537 | 6,641 | 75,783 |
 | `475e6908f2`: an object that the function made is judged with the views that it carries | 1,416 | 11,951 | 6,678 | 81,877 |
 | A clause and what a private function tells have one distance | 1,459 | 8,787 | 7,068 | 82,812 |
+| `fed6c19a49`: what a call leaves in an object that a list shows is in this object under each name, on the sources of that day | 1,460 | 9,199 | 7,068 | 82,908 |
 
 An empty cell was not measured. The limit of `gui` comes from its analyses of today: 6,519 for the views and 1,629 for the releases.
 
 The sources that are measured changed once, since the language did and old ones no longer compile: a line compares with the one before it, and the four
-last ones have the same sources. The compiler that is measured takes the other changes of `master` too: just before `475e6908f2`, it was at
-1,407, 11,874, 6,583 and 75,490, and just before the last line at 1,418, 11,984, 6,709 and 82,321. The compiler has five more functions that give all the state of the checkers to a closure, which took close to half of
+lines before the last one have the same sources. The last push does not change the number of steps of the checker: the compiler takes more there
+because its sources have grown. The compiler that is measured takes the other changes of `master` too: just before `475e6908f2`, it was at
+1,407, 11,874, 6,583 and 75,490, and just before the line after it at 1,418, 11,984, 6,709 and 82,321. The compiler has five more functions that give all the state of the checkers to a closure, which took close to half of
 its 22,506.
 
 **The limit is not met**: the checkers are at 2.8 times the limit in `core`, 4.9 times in the compiler, 2.7 times in `swagvault` and 20.3 times in `gui`.
-Every line but the last three gives the same errors as the one before it, on the compiler, `pixel`, `swagvault` and `gui`. The first of these
-three closes three holes, and its other changes keep the errors:
+Every line but the last four gives the same errors as the one before it, on the compiler, `pixel`, `swagvault` and `gui`. The first of these
+four closes three holes, and its other changes keep the errors:
 
 - What is stored through the result of a call is in the variable that this result is a part of (`memory.found_variable.swg`), and what one
   name of an object received is read by a call that has another name (`memory.stored_in_owned.swg`).
 - A view under five owners or more is followed (`memory.deep_ways.swg`).
 - What a call wrote in a region that it found reaches each place that this region can be (`memory.chained_ways.swg`).
 
-The two others only close holes. Together, against the compiler just before the first one, they cost 3.5% in `core`, 6.9% in `swagvault` and 9.1% in
+The others only close holes. The two after it, against the compiler just before the first one, cost 3.5% in `core`, 6.9% in `swagvault` and 9.1% in
 `gui`, and the compiler takes 26% less:
 
 - `475e6908f2` follows what an object made by the function carries, each time that a store leaves this object to the callers. This is a part of the

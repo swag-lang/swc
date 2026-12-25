@@ -358,6 +358,13 @@ internal impl Optimizer
                 .graph.forgetValues()
                 .numberValues(module, function)
                 discard .cfg.run(function)
+
+                // Two tests can be on the same load now, and the first one tells what the second one gives.
+                if .threadJumps(module, function)
+                {
+                    .numberValues(module, function)
+                    discard .cfg.run(function)
+                }
             }
         }
 

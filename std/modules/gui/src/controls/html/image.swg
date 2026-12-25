@@ -96,7 +96,9 @@ private func htmlResourcePathInsideRoot(basePath, source, resourceRoot: string, 
 
 internal func htmlLocalResourcePath(basePath, source: string, resourceRoot: string = "", allowRoot = false)->String
 {
-    if not Path.isValidPathName(source) or
+    // A document that came from a URL never reaches the file system.
+    if Utf8.contains(basePath, "://") or
+       not Path.isValidPathName(source) or
        Utf8.contains(source, "://") or
        Utf8.startsWith(source, "data:")
     {
@@ -201,8 +203,20 @@ internal func htmlResolveCssUrls(value: string, origin: HtmlStyleSource)->String
 
         var scan = start + 3
         discard htmlReadBalanced(value, ref scan)
-        let url  = htmlCssUrl(value[start until scan])
-        let path = url.count and url[0] != '#' ? htmlLocalResourceFile(origin.directory, url, origin.root) : {}
+        let url = htmlCssUrl(value[start until scan])
+        var path: String
+        if url.count and url[0] != '#'
+        {
+            if not origin.remote
+            {
+                path = htmlLocalResourceFile(origin.directory, url, origin.root)
+            }
+            else if not Utf8.startsWith(url, "data:", .Latin1NoCase)
+            {
+                path = origin.remote.resolve(origin.directory, url)
+            }
+        }
+
         result += value[index until start]
         if path.isEmpty() or Utf8.contains(path, '"'_rune)
         {
@@ -362,6 +376,7 @@ struct HtmlImageCache
     parsing:        Array!{*HtmlImageParse}
     loadingPhase:   f32
     fitPackagedSvg: bool
+    remote:         maybe *HtmlResourceStore     // Set for a document that came from a URL; `basePath` is then that URL.
 }
 
 impl HtmlImageCache
@@ -666,9 +681,9 @@ impl HtmlImageCache
 
     // Returns a decoded raster or parsed vector, or null when there is none to draw.
     //
-    // A `data:` reference carries its bytes in the document and decodes in place. Otherwise only
-    // a local reference is followed: the engine never opens a network connection for a document
-    // it is asked to display, which is what makes viewing an untrusted file safe.
+    // A `data:` reference carries its bytes in the document and decodes in place. A document read
+    // from a file only follows local references, and one that came from a URL only what its host
+    // supplies: the engine never opens a network connection, which keeps untrusted input safe.
     mtd fetch(source: string)->maybe *HtmlImageEntry
         where ends .entries
     {
@@ -681,6 +696,17 @@ impl HtmlImageCache
         if found
         {
             return .entries[found.value].loaded ? ref .entries[found.value] : null
+        }
+
+        // A picture that is still on its way is asked for again at the next layout.
+        var supplied: maybe *HtmlResource
+        if .remote and not Utf8.startsWith(source, "data:")
+        {
+            supplied = .remote.want(.basePath.toString(), source, .Image)
+            if supplied and .remote.stateOf(supplied) == .Requested
+            {
+                return null
+            }
         }
 
         let slot = cast(u32, .entries.count)
@@ -714,6 +740,11 @@ impl HtmlImageCache
             .entries[slot].naturalSize = Math.Vector2{cast(f32, embedded.width), cast(f32, embedded.height)}
             .entries[slot].loaded      = true
             return ref .entries[slot]
+        }
+
+        if .remote
+        {
+            return supplied and .remote.stateOf(supplied) == .Ready ? .decodeSupplied(slot, supplied.bytes.toSlice()) : null
         }
 
         let fileName = htmlLocalResourceFile(.basePath.toString(), source, .resourceRoot.toString())
@@ -757,6 +788,44 @@ impl HtmlImageCache
         .entries[slot].naturalSize = Math.Vector2{cast(f32, image.width), cast(f32, image.height)}
         .entries[slot].loaded      = true
         return ref .entries[slot]
+    }
+
+    // Decodes the bytes a host supplied into the entry at `slot`. Their content tells the format.
+    private mtd decodeSupplied(slot: u32, bytes: [..] const u8)->maybe *HtmlImageEntry
+        where ends .entries
+    {
+        if looksLikeSvg(bytes)
+        {
+            let drawing = catch Svg.Drawing.parseVector(cast(string, bytes)) { return null }
+            if drawing.width <= 0 or drawing.height <= 0
+            {
+                return null
+            }
+
+            .entries[slot].naturalSize = drawing.naturalSize()
+            .entries[slot].drawing     = #move drawing
+            .entries[slot].isVector    = true
+            .entries[slot].loaded      = true
+            return ref .entries[slot]
+        }
+
+        var limits = DecodeOptions{useDisplayColors: true}
+        limits.maxPixels       = 32 * 1024 * 1024
+        limits.maxDecodedBytes = 128 * 1024 * 1024
+        let image = catch Image.decode("supplied", bytes, limits) { return null }
+
+        .entries[slot].image       = image
+        .entries[slot].naturalSize = Math.Vector2{cast(f32, image.width), cast(f32, image.height)}
+        .entries[slot].loaded      = true
+        return ref .entries[slot]
+    }
+
+    // Whether the text starts as SVG markup, past a byte-order mark, a prologue or comments.
+    private func looksLikeSvg(bytes: [..] const u8)->bool
+    {
+        let probe = cast(string, bytes[until Math.min(bytes.count, 1024)])
+        var at    = Utf8.indexOf(probe, '<'_rune)
+        return at != Swag.U64.Max and at <= 4 and Utf8.contains(probe[at to], "<svg")
     }
 
     private mtd const loadPackagedSvgImage(href: string)->Image fail

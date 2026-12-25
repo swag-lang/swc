@@ -8,6 +8,7 @@ struct HtmlStyleSource
     directory: string = ""
     root:      string = ""
     linked:    bool     // The rules come from a file of their own, whose folder their references start from.
+    remote:    maybe *HtmlResourceStore     // Set for a document that came from a URL; `directory` is then a URL.
 }
 
 struct HtmlStyleFile
@@ -15,6 +16,7 @@ struct HtmlStyleFile
     text:      String
     directory: String
     version:   File.Version
+    url:       String     // Set for a sheet that a host supplied.
 }
 
 // Imported sheets can be repeated after they leave the active chain; CSS source order still
@@ -22,18 +24,64 @@ struct HtmlStyleFile
 struct HtmlStyleFiles
 {
     active:   Array!{File.Version}
+    urls:     Array!{String}     // The supplied sheets being read, outermost first.
     attempts: u64
     bytes:    u64
 }
 
+private const DepthLimit = 8_u64
+private const FileLimit  = 64_u64
+private const SheetBytes = 2 * 1024 * 1024_u64
+private const TotalBytes = 8 * 1024 * 1024_u64
+
 impl HtmlStyleFiles
 {
+    // Returns a sheet the host supplied, or an empty one while it is on its way. A supplied sheet
+    // that is not UTF-8 is read as code page 1252, as a browser reads an unlabelled one.
+    mtd readSupplied(location, base: string, store: *HtmlResourceStore)->HtmlStyleFile
+    {
+        if .active.count >= DepthLimit or .attempts >= FileLimit or .bytes >= TotalBytes
+        {
+            return {}
+        }
+
+        let entry = store.want(base, location, .StyleSheet)
+        if not entry or store.stateOf(entry) != .Ready
+        {
+            return {}
+        }
+
+        let size = entry.bytes.count
+        if size > SheetBytes or size > TotalBytes - .bytes
+        {
+            return {}
+        }
+
+        for ref previous in .urls where previous == entry.url
+        {
+            return {}
+        }
+
+        .attempts += 1
+        .bytes    += size
+        var result: #returntype
+        result.url       = entry.url
+        result.directory = entry.location
+        if Utf8.isValid(entry.bytes.toSlice())
+        {
+            let skip = Text.hasBom(entry.bytes.toSlice(), .Utf8) ? Text.bomLength(.Utf8) : 0_u64
+            result.text = String.from(cast(string, entry.bytes.toSlice()[skip to]))
+        }
+        else
+        {
+            result.text = Text.decode(entry.bytes.toSlice(), .Windows1252)
+        }
+
+        return result
+    }
+
     mtd read(location, directory, root: string)->HtmlStyleFile
     {
-        const DepthLimit = 8_u64
-        const FileLimit  = 64_u64
-        const SheetBytes = 2 * 1024 * 1024_u64
-        const TotalBytes = 8 * 1024 * 1024_u64
         if not directory.count or
            .active.count >= DepthLimit or
            .attempts >= FileLimit or

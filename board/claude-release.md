@@ -1,3 +1,3 @@
-updated: 20261225T091331Z
-doing: published release 0.1.1201; now setting up this channel
-files: tools/sessions.py, AGENTS.md
+updated: 20261225T091626Z
+doing: running claude-safety's script start check on Windows
+files: none, read only

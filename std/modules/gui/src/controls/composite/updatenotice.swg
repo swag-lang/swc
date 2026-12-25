@@ -2,30 +2,6 @@
 
 using Core
 
-// What [[Gui.UpdateNotice]] asks its program to do. The toolkit knows nothing about releases:
-// the program supplies each step, with [[Core.Env.replaceInstallation]] and `net` or otherwise.
-struct UpdateSteps
-{
-    public
-    {
-        check:    maybe func||()->String fail            // Required, on a worker: the newer version, or an empty text.
-        prepare:  maybe func||(*UpdateProgress) fail     // Required, on a worker: downloads and readies the release.
-        install:  maybe func||() fail                    // Required, on the GUI thread: installs it and restarts.
-        cancel:   maybe func||()                         // Stops a running `prepare`, from the GUI thread.
-        openPage: maybe func||()                         // Shows the release, offered after a failure.
-    }
-}
-
-// How far a preparation is. The worker reports, and the notice reads.
-struct UpdateProgress
-{
-    internal
-    {
-        received: u64
-        total:    u64
-    }
-}
-
 // Where an update stands.
 enum UpdateState
 {
@@ -42,7 +18,8 @@ enum UpdateState
 //
 // A hidden child of the window it speaks in. It runs the slow steps away from the GUI thread,
 // shows a [[Gui.Toast]] whose action moves to the next step, and keeps a dot on the button given
-// to [[Gui.UpdateNotice.setMarkTarget]] after the toast has left. A program that draws its own
+// to [[Gui.UpdateNotice.setMarkTarget]] after the toast has left. [[Gui.AppearanceButton.enableUpdates]]
+// sets all of it up in one call. A program that draws its own
 // interface connects `sigChanged` instead. Its texts are those of [[Gui.Strings]].
 //
 // ```swag
@@ -59,6 +36,13 @@ struct UpdateNotice
 
         sigChanged: SigArray!{func||(*UpdateNotice)}     // Emitted when `state` changes.
 
+        // Emitted once the update is installed. A handler quits the program its own way; without
+        // one the notice quits it. Either way [[Gui.Application.run]] starts it again.
+        sigInstalled: SigArray!{func||(*UpdateNotice)}
+
+        // Refuses the installation by failing, with the reason that the notice shows.
+        canInstall: maybe func||() fail
+
         readonly
         {
             state:   UpdateState
@@ -69,10 +53,10 @@ struct UpdateNotice
 
     internal
     {
-        steps:      UpdateSteps
+        steps:      Env.UpdateSteps
         late toast: *Toast
         task:       Swag.Task
-        progress:   UpdateProgress
+        progress:   Env.UpdateProgress
         failure:    Swag.Error
         found:      String
         timer:      maybe *Timer
@@ -82,29 +66,11 @@ struct UpdateNotice
     }
 }
 
-impl UpdateProgress
-{
-    // Tells how many bytes of `total` have arrived; zero `total` means unknown. Safe from the worker.
-    mtd report(received, total: u64)
-    {
-        discard Atomic.exchange(ref .total, total)
-        discard Atomic.exchange(ref .received, received)
-    }
-
-    // The part done, from 0 to 100.
-    mtd percent()->u32
-    {
-        let total    = Atomic.add(ref .total, 0)
-        let received = Atomic.add(ref .received, 0)
-        return total ? cast(u32, Math.min(received, total) * 100 / total) : 0
-    }
-}
-
 impl UpdateNotice
 {
     // Creates the notice of `parent`, which must be on a surface when a step starts.
     #[Swag.Discardable]
-    func create(parent: *Wnd, steps: UpdateSteps, id: maybe WndId = null)->*UpdateNotice
+    func create(parent: *Wnd, steps: Env.UpdateSteps, id: maybe WndId = null)->*UpdateNotice
     {
         Swag.assert(steps.check and steps.prepare and steps.install)
         with let result = Wnd.create!{UpdateNotice}(parent, null, {}, id)
@@ -161,10 +127,33 @@ impl UpdateNotice
         case .Ready:
             var failure: Swag.Error
             let install = unwrap .steps.install
-            catch install() into failure
+
+            // Read before the replacement: Linux then reports the name of the replaced file.
+            let executable = catch Env.Process.currentExecutablePath() orelse String{}
+            catch
+            {
+                if let guard = .canInstall
+                {
+                    try guard()
+                }
+
+                try install()
+            } into failure
+
             if not failure.isEmpty()
             {
                 .stop(ref failure)
+                return
+            }
+
+            .app().restartPath = #move executable
+            if .sigInstalled.isEmpty()
+            {
+                .app().postQuitEvent()
+            }
+            else
+            {
+                .sigInstalled.call(me)
             }
 
         case .Failed:
@@ -182,17 +171,23 @@ impl UpdateNotice
     mtd present()
     {
         let texts = Gui.strings()
+
+        // The program signs its own news; without a mark of its own, the information badge does.
+        let metrics = .themeMetrics()
+        let size    = 2 * metrics.toast_DotSize + metrics.toast_DetailGap
+        let mark    = .app().appIconAt(size, .themeColors().surface)
         switch .state
         {
-        case .UpToDate:  .toast.show(texts.update_UpToDate)
-        case .Available: .toast.show(Format.toString(texts.update_Available, .version), tone: .None, action: texts.update_Install)
+        case .UpToDate:  .toast.show(texts.update_UpToDate, icon: mark)
+        case .Available: .toast.show(Format.toString(texts.update_Available, .version), tone: .Info, action: texts.update_Install, icon: mark)
 
         case .Preparing: .toast.show(texts.update_Preparing,
                                      Format.toString("% %%", .progress.percent()),
-                                     .None,
-                                     .steps.cancel ? texts.dlg_Cancel : "")
+                                     .Info,
+                                     .steps.cancel ? texts.dlg_Cancel : "",
+                                     mark)
 
-        case .Ready:  .toast.show(texts.update_Ready, action: texts.update_Restart)
+        case .Ready:  .toast.show(texts.update_Ready, action: texts.update_Restart, icon: mark)
         case .Failed: .toast.show(texts.update_Failed, .error.toString(), .Failure, .steps.openPage ? texts.update_OpenPage : "")
         default:      break
         }

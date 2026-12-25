@@ -215,7 +215,7 @@ impl Surface
 
         let context    = expect LinuxDesktop.ensure()
         let connection = unwrap context.connection
-        if context.pointerCapture == me
+        if .windowId != 0 and context.pointerCapture == .windowId
         {
             .app.releaseMouse()
         }

@@ -350,21 +350,9 @@ impl ViewerWorkspace
     mtd createMediaControls()
     {
         let surface = unwrap .surface
-        with .mediaPlayPause = CaptionButton.create(surface, .Play, "scope.scene.playPause")
-        {
-            .sigPressed += func|workspace = me|(_) { workspace.playScene(all: true) }
-            .hide()
-        }
-
         with .mediaTransport = CaptionButton.create(surface, .Grid, "scope.scene.controlsButton")
         {
             .sigPressed += func|workspace = me|(_) { workspace.showMediaTransport() }
-            .hide()
-        }
-
-        with .mediaLinks = CaptionButton.create(surface, .Link, "scope.scene.linksButton")
-        {
-            .sigPressed += func|workspace = me|(_) { workspace.showMediaLinks() }
             .hide()
         }
     }
@@ -375,7 +363,7 @@ impl ViewerWorkspace
         where ends any ViewerWindow
     {
         let workspace = me
-        let anchor    = .isMediaScene() ? .mediaLinks : .mediaTransport
+        let anchor    = .mediaTransport
         return OptionSheet.View.create(ref anchor.button,
                                        func|workspace|(page) { workspace.describeLinks(page) },
                                        owner: .activeDocument())
@@ -386,7 +374,7 @@ impl ViewerWorkspace
         where ends any SurfaceWnd
         where ends any ViewerWindow
     {
-        let anchor = .isMediaScene() ? .mediaLinks : .mediaTransport
+        let anchor = .mediaTransport
         .createMediaLinkSheet().doModal(ref anchor.button, autoDestroy: true)
     }
 
@@ -435,43 +423,10 @@ impl ViewerWorkspace
         return false
     }
 
-    mtd updateMediaTransport()
-    {
-        if .sceneCaptionPending
-        {
-            return
-        }
-
-        let canPlay = .canPlayScene()
-        .mediaPlayPause.show(canPlay)
-        if not canPlay
-        {
-            return
-        }
-
-        let playing = .anyMediaPlaying()
-        let action  = playing ? appStrings().scene_Pause : appStrings().scene_Play
-        let button  = .mediaPlayPause
-        if button.toolTip == action
-        {
-            return
-        }
-
-        button.setToolTip(action, Input.formatKeyShortcut(.Shift, .Space))
-        button.button.setIcon(.theme().icon(playing ? .Pause : .Play, .themeMetrics().wnd_CaptionButtonGlyph))
-    }
-
     mtd updateMedia()
     {
         .mediaTransport.toolTip = appStrings().scene_Controls
         .mediaTransport.show(.canSetLayout())
-        if not .sceneCaptionPending
-        {
-            .mediaLinks.toolTip = appStrings().scene_Links
-            .mediaLinks.show(.isMediaScene())
-            .updateMediaTransport()
-        }
-
         let transport = .canPlayScene()
         if transport and not .mediaTimer
         {
@@ -598,8 +553,6 @@ impl ViewerWorkspace
                 player.setPlaying(playing)
             }
         }
-
-        .updateMediaTransport()
     }
 
     mtd stopScene()
@@ -617,8 +570,6 @@ impl ViewerWorkspace
 
             ScenePlayer.from(view.document).stop()
         }
-
-        .updateMediaTransport()
     }
 
     mtd scenePlayModeIs(mode: Viewer.PlayMode)->bool
@@ -704,6 +655,7 @@ impl ViewerWorkspace
         page.addHeading(text.scene_ExplorerSetups)
         page.addCommand(SceneCommands.ExplorerFile, workspace.activeDocument())
         page.addCommand(SceneCommands.ExplorerExplorerFile, workspace.activeDocument())
+
         // The strip offers no other way in to a new pane.
         page.addAction(text.scene_PaneAdd,
                        func|workspace|() { workspace.activeDocument().showAddPaneMenu(ref workspace.mediaTransport.button) },
@@ -717,7 +669,7 @@ impl ViewerWorkspace
                            icon: .theme().icon(scene.maximized ? .ExitFullScreen : .FullScreen, size))
         }
 
-        if not .isMediaScene() and .hasViewLinks()
+        if .isMediaScene() or .hasViewLinks()
         {
             page.addLink(text.scene_ViewLinks, "", func|workspace|(links) { workspace.describeLinks(links) }, icon: .theme().icon(.Link, size))
         }

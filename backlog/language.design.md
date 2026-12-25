@@ -692,7 +692,7 @@ propose language declarations where they can express facts that the compiler can
 - Tags: #bug #design #language #compiler
 - Evidence: with `const A = #run bump()` in `a.swg` and `const B = #run bump2()` in `b.swg`, both writing the
   global `G`, the values of `A`, `B` and `G` follow the names of the files. The check of the `#run` blocks
-  (`checkSharedRuns` in [buildrun.swg](../std/modules/compiler/src/semantic/buildrun.swg)) does not see them:
+  (`checkSharedRuns` in [buildrun.swg](../std/modules/compiler/src/semantic/compiletime/buildrun.swg)) does not see them:
   they are evaluated when their value is first needed, and write through `keepWrites`.
 - Proposed contract: a `#run` value cannot change a global that another file uses, or cannot change one at all.
 - Next: count the `#run` values of the workspaces that change a global, then choose.

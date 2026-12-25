@@ -54,9 +54,9 @@ does today, and each agent runs the focused tests of its own files in between.
 | Role | Owns | Never touches |
 | --- | --- | --- |
 | **Lead** | The design, the grammar, the table of the signatures, the order of the batches, the merges | |
-| **Memory** | `semantic/strict/memory*.swg`: owners, views, events | The other checkers |
-| **Threads** | `semantic/strict/threads*.swg`: what tasks reach, guarded storage, partitions, levels and waits | The other checkers |
-| **Values** | `semantic/strict/values*.swg`: conditions, integers, tests that stay in `release`, effects | The other checkers |
+| **Memory** | `semantic/strict/memory/*.swg`: owners, views, events | The other checkers |
+| **Threads** | `semantic/strict/threads/*.swg`: what tasks reach, guarded storage, partitions, levels and waits | The other checkers |
+| **Values** | `semantic/strict/values/*.swg`: conditions, integers, tests that stay in `release`, effects | The other checkers |
 | **Attacker** | The [counterexamples](counterexamples.md) of the design, `tests/strict`, the generator, the interpreter that watches | The checkers. Gets the rules, never the code that checks them |
 | **Module agents** | One module at a time, with its tests | The compiler, and the modules of the others |
 

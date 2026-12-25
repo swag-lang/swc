@@ -75,48 +75,44 @@ struct ViewerWindow
 
     late
     {
-        searchBar:                   *FloatingPanel
-        searchGroup:                 *Wnd
-        searchNavigation:            *Wnd
-        searchBox:                   *EditBox
-        searchCountLabel:            *Label
-        searchPrevious:              *IconButton
-        searchNext:                  *IconButton
-        searchCancelButton:          *IconButton
-        searchCloseButton:           *IconButton
-        searchOptionsButton:         *IconButton
-        searchResults:               *ViewerSearchResults
-        appearanceButton:            *AppearanceButton
-        outlineCaptionButton:        *CaptionButton
-        returnExplorerCaptionButton: *CaptionButton
-        findCaptionButton:           *CaptionButton
-        contentsCaptionButton:       *CaptionButton
-        windowMenuCaptionButton:     *CaptionButton
-        lens:                        *Lens.View
-        commandsCaptionButton:       *CaptionButton
-        information:                 *ViewerInformation
-        infoSheet:                   *InfoSheet
-        readingLine:                 *ViewerReadingLine
-        documentHost:                *Wnd
-        documentPanel:               *Wnd
-        paneBar:                     *PaneBar
-        mainSplitter:                *SplitterCtrl
-        outlinePanelPlaceholder:     *Wnd
-        sidePanelPlaceholder:        *Wnd
-        informationHost:             *Wnd
-        readingCover:                *Wnd
-        loadingOverlay:              *ViewerLoadingOverlay
-        searchOverlay:               *ViewerSearchOverlay
-        dropHighlight:               *FileDropHighlight
-        viewerBar:                   *FloatingPanel
-        home:                        *ViewerHome
+        searchBar:               *FloatingPanel
+        searchGroup:             *Wnd
+        searchNavigation:        *Wnd
+        searchBox:               *EditBox
+        searchCountLabel:        *Label
+        searchPrevious:          *IconButton
+        searchNext:              *IconButton
+        searchCancelButton:      *IconButton
+        searchCloseButton:       *IconButton
+        searchOptionsButton:     *IconButton
+        searchResults:           *ViewerSearchResults
+        appearanceButton:        *AppearanceButton
+        windowMenuCaptionButton: *CaptionButton
+        lens:                    *Lens.View
+        commandsCaptionButton:   *CaptionButton
+        information:             *ViewerInformation
+        infoSheet:               *InfoSheet
+        readingLine:             *ViewerReadingLine
+        documentHost:            *Wnd
+        documentPanel:           *Wnd
+        paneBar:                 *PaneBar
+        mainSplitter:            *SplitterCtrl
+        outlinePanelPlaceholder: *Wnd
+        sidePanelPlaceholder:    *Wnd
+        informationHost:         *Wnd
+        readingCover:            *Wnd
+        loadingOverlay:          *ViewerLoadingOverlay
+        searchOverlay:           *ViewerSearchOverlay
+        dropHighlight:           *FileDropHighlight
+        viewerBar:               *FloatingPanel
+        home:                    *ViewerHome
     }
 
     workspace:          maybe *ViewerWorkspace
-    folderCard:         maybe *FolderCard     // Stands in for a file in a pane given a folder.
-    cardFolder:         String                // The folder that card names, or empty.
+    folderCard:         maybe *FolderCard       // Stands in for a file in a pane given a folder.
+    cardFolder:         String                  // The folder that card names, or empty.
     cutPaneSource:      maybe *ViewerWindow     // The pane the last cut link came from, to restore it.
-    pathDragPath:       String                // Level of a breadcrumb under a press that may become a drag.
+    pathDragPath:       String                  // Level of a breadcrumb under a press that may become a drag.
     pathDragOrigin:     Math.Point
     thumbnailMode:      bool
     explorerActive:     bool
@@ -839,7 +835,6 @@ impl IWnd for ViewerWindow
         .privacy.flush()
         .historyCleanup.task.cancel()
         .historyCleanup.wait()
-        .privacy.destroyIndicator()
         .stopTimer(ref .fileWatchTimer)
         .stopTimer(ref .viewerBarTimer)
 
@@ -1259,52 +1254,11 @@ impl ViewerWindow
         let captionSize = metrics.wnd_CaptionButtonGlyph
         let actionSize  = themeActionIconSize(metrics)
         .commandsCaptionButton.button.setIcon(theme.icon(.MainMenu, captionSize))
-        if .isWorkspacePrimary()
-        {
-            .outlineCaptionButton.button.setIcon(.scopeIcon(.DocumentOutline, captionSize))
-        }
-
-        .returnExplorerCaptionButton.button.setIcon(theme.icon(.ChevronLeft, captionSize))
         .searchPrevious.setIcon(theme.icon(.SearchPrevious, actionSize))
         .searchNext.setIcon(theme.icon(.SearchNext, actionSize))
         .searchCancelButton.setIcon(theme.icon(.Stop, actionSize))
         .refreshSearchPresentation()
         .refreshExplorerCaption()
-    }
-
-    mtd refreshOutlineCaption()
-        where ends any CaptionButton.toolTipHints
-    {
-        if not .canRefreshCaption()
-        {
-            return
-        }
-
-        let toggle = .currentSidePanelButton
-        .outlineCaptionButton.show(not .fullScreen and toggle and toggle.id == OutlineToggleId)
-        .outlineCaptionButton.setToolTip(.captionFileAction(outlineTitle()), Input.formatKeyShortcut(Input.KeyModifiers.Control | .Shift, .O))
-        .updateOutlineCaptionState()
-    }
-
-    private mtd captionFileAction(action: string)->String
-    {
-        if (.workspace?.documentCount() orelse 0) > 1 and not .currentFile.isEmpty()
-        {
-            return Format.toString("% · %", action, Path.fileName(.currentFile) orelse .currentFile)
-        }
-
-        return action
-    }
-
-    mtd updateOutlineCaptionState()
-    {
-        if not .canRefreshCaption()
-        {
-            return
-        }
-
-        let toggle = .currentSidePanelButton
-        .outlineCaptionButton.setChecked(toggle and toggle.id == OutlineToggleId and toggle.isChecked)
     }
 
     mtd refreshExplorerCaption()
@@ -1321,29 +1275,14 @@ impl ViewerWindow
 
         // The caption packs visible actions immediately so their glyphs and hit targets move together.
         .privacy.refreshIndicator()
-        .refreshOutlineCaption()
+        .refreshReadingTools()
         let text = appStrings()
-        .returnExplorerCaptionButton.toolTip = text.cmd_ReturnToExplorer
-        .returnExplorerCaptionButton.show(.canReturnToExplorer() and not .fullScreen)
 
         .surface?.wnd.showTitle(.showsCaptionTitle())
-        let selected = .acceptsViewCommands()
-        .outlineCaptionButton.enable(selected)
-        .returnExplorerCaptionButton.enable(selected)
-        .contentsCaptionButton.enable(selected)
-        .findCaptionButton.hide()
         .commandsCaptionButton.show(not .fullScreen)
         .windowMenuCaptionButton.show(not .fullScreen)
         .windowMenuCaptionButton.toolTip = text.scene_WindowMenu
-        let barred = .hasPaneBar()
-
-        // One place goes into a document and comes back out of it.
-        let inContents = .exploredDocument().count != 0
-        .contentsCaptionButton.show((inContents or .holdsContents() and not barred) and not .fullScreen)
-        .contentsCaptionButton.setChecked(inContents)
-        .contentsCaptionButton.setToolTip(.captionFileAction(inContents ? text.cmd_ReadDocument : text.cmd_ExploreContents), Input.formatKeyShortcut(.Alt, .Down))
-        .findCaptionButton.toolTip        = text.ui_FilterFiles
-        .commandsCaptionButton.toolTip    = Gui.strings().lens_Commands
+        .commandsCaptionButton.toolTip   = Gui.strings().lens_Commands
         if .workspace and .workspace.tabs != null
         {
             .refreshPaneBar()
@@ -2060,28 +1999,6 @@ impl ViewerWindow
                 .sigPressed += func|window = result|(_) { window.openCommandMenu() }
             }
 
-            with result.returnExplorerCaptionButton = CaptionButton.createLeading(result.surface, .ChevronLeft, ViewerCommands.ReturnToExplorer)
-            {
-                .toolTip    = appStrings().cmd_ReturnToExplorer
-                .sigPressed += func|window = result|(_) { window.captionDocument().closeFile() }
-                .hide()
-            }
-
-            with result.findCaptionButton = CaptionButton.createLeading(result.surface, .Search, ViewerCommands.Find)
-            {
-                .toolTip    = appStrings().ui_FilterFiles
-                .sigPressed += func|window = result|(_) { discard window.captionDocument().runCommand(ViewerCommands.Find) }
-                .hide()
-            }
-
-            with result.outlineCaptionButton = CaptionButton.createLeading(result.surface, .Outline, ViewerCommands.Outline)
-            {
-                .updateFlags(.Toggle)
-                .setCheckIndicator(.Frame)
-                .sigPressed += func|window = result|(_) { window.captionDocument().postCommandEvent(ViewerCommands.Outline) }
-                .hide()
-            }
-
             // Trailing actions are registered from the window controls toward the title.
             result.createAppearanceChrome()
             with result.windowMenuCaptionButton = CaptionButton.create(result.surface, .More, "scope.window.menu")
@@ -2089,25 +2006,13 @@ impl ViewerWindow
                 .sigPressed     += func|window = result|(_) { window.captionDocument().showWindowMenu() }
                 .sigPopupClosed += func|window = result|(_) { window.recentPopupOwner?.viewerRecentClosed() }
             }
-
-            with result.contentsCaptionButton = CaptionButton.create(result.surface, .ExploreFolder, ViewerCommands.ExploreContents)
-            {
-                .updateFlags(.Toggle)
-                .setCheckIndicator(.Frame)
-                .sigPressed += func|window = result|(_) { window.captionDocument().postCommandEvent(ViewerCommands.ExploreContents) }
-                .hide()
-            }
         }
         else
         {
             let primary = workspace!.primary
-            result.windowMenuCaptionButton     = primary.windowMenuCaptionButton
-            result.commandsCaptionButton       = primary.commandsCaptionButton
-            result.returnExplorerCaptionButton = primary.returnExplorerCaptionButton
-            result.findCaptionButton           = primary.findCaptionButton
-            result.outlineCaptionButton        = primary.outlineCaptionButton
-            result.appearanceButton            = primary.appearanceButton
-            result.contentsCaptionButton       = primary.contentsCaptionButton
+            result.windowMenuCaptionButton = primary.windowMenuCaptionButton
+            result.commandsCaptionButton   = primary.commandsCaptionButton
+            result.appearanceButton        = primary.appearanceButton
         }
 
         with result.mainSplitter = SplitterCtrl.create(result)
@@ -2146,10 +2051,7 @@ impl ViewerWindow
         result.dropHighlight = FileDropHighlight.create(result, appStrings().ui_DropTitle, "scope.drop.highlight")
         result.createLens()
         result.privacy.window = result
-        if result.isWorkspacePrimary()
-        {
-            result.privacy.createIndicator()
-        }
+        if result.isWorkspacePrimary() {}
 
         result.privacyTimer = result.addTimer(250_ms)
         result.hookChildEvents()
@@ -2395,7 +2297,7 @@ impl ViewerWindow
         .searchOptionsButton.toolTip = texts.ui_SearchOptions
         .searchCloseButton.toolTip   = texts.ui_CloseSearch
         .searchResults.retranslate()
-        .refreshOutlineCaption()
+        .refreshReadingTools()
         .refreshSearchPresentation()
         .refreshSearchReadout()
         .loadingOverlay.retranslate()

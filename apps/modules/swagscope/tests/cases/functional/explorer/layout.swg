@@ -172,7 +172,7 @@ using Core, Gui, Pixel
                  not explorer.searchButton.isVisible() and
                  not document.searchGroup.isVisible())
     Swag.require(explorer.address.isVisible() and explorer.address.position.width > 0)
-    Swag.require(header.contains(explorer.upButton.surfaceRect()) and header.contains(explorer.modeMenu.surfaceRect()))
+    Swag.require(header.contains(explorer.upButton.surfaceRect()) and explorer.modeMenu.surfaceRect().y >= header.bottom())
     Swag.require(explorer.upButton.surfaceRect().right() <= explorer.address.surfaceRect().x)
     Swag.require(explorer.address.surfaceRect().right() <= explorer.tools.surfaceRect().x)
     Swag.require(document.documentHost.position.width == document.clientRect().width)

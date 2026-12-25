@@ -637,13 +637,7 @@ impl ViewerWorkspace
             return false
         }
 
-        let primary = .primary
-        for button in [primary.returnExplorerCaptionButton, primary.outlineCaptionButton,
-                       primary.windowMenuCaptionButton, primary.contentsCaptionButton,
-                       .mediaPlayPause, .mediaLinks]
-        {
-            button.hookOnEvent = holdInput
-        }
+        .primary.windowMenuCaptionButton.hookOnEvent = holdInput
     }
 
     mtd finishSceneCaption()

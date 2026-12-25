@@ -56,6 +56,7 @@ const OpenImageMessage = 1_u32
     }
 
     let mainWnd = try createCaptureWorkspace()
+    enableCaptureUpdates(mainWnd)
     Env.registerApplication(ApplicationId, ProductName)
     Env.associateFileExtension(".png", ApplicationId, Env.executablePath())
     Env.associateFileExtension(".jpg", ApplicationId, Env.executablePath())
@@ -71,6 +72,20 @@ const OpenImageMessage = 1_u32
     }
 
     g_App.run()
+}
+
+// A newer release is offered by the appearance button. Quitting goes through the Exit command,
+// which saves the work in hand before the installed version starts.
+func enableCaptureUpdates(mainWnd: *MainWnd)
+{
+    let version = Format.toString("%.%.%", #swcversion, #swcrevision, #swcbuildnum)
+    if let notice = mainWnd.appearanceButton.enableUpdates(Net.selfUpdate({
+        source: func||()->Net.Release fail => try Net.latestGitHubRelease({owner: "swag-lang", repository: "swc", tagPrefix: "swc-"}),
+        application: "swagcapture",
+        installed: version.toString()}))
+    {
+        notice.sigInstalled += func|mainWnd|(_) { mainWnd.postCommandEvent(ActionGlobal.Exit) }
+    }
 }
 
 func createCaptureWorkspace(automation = false)->*MainWnd fail

@@ -243,7 +243,8 @@ impl Volume
             fail volumeError(.DirectoryNotEmpty)
         }
 
-        .freeNodeBlocks(ref .nodes[index])
+        var blocks = #move .nodes[index].blocks
+        .freeNodeBlocks(id, #move blocks)
         .removeNodeAt(index)
 
         // A node that is being deleted must leave the pending set, or the
@@ -331,7 +332,8 @@ impl Volume
 
             let existingId    = existing.id
             let existingIndex = .nodeIndex(existingId)
-            .freeNodeBlocks(ref .nodes[existingIndex])
+            var blocks = #move .nodes[existingIndex].blocks
+            .freeNodeBlocks(existingId, #move blocks)
             .removeNodeAt(existingIndex)
             .drop(existingId)
         }

@@ -73,6 +73,31 @@ class BatchTests(unittest.TestCase):
         for batch in result:
             self.assertEqual(len({file.rsplit('/', 1)[-1] for file in batch}), len(batch))
 
+    def test_a_kept_time_sets_the_number_of_batches_and_the_longest_start_first(self):
+        files = [f'{index}.swg' for index in range(100)]
+        self.assertEqual(test_batches.batch_count(files, 5, None), 10)
+        self.assertEqual(test_batches.batch_count(files, 5, 2.0), 1)
+        self.assertEqual(test_batches.batch_count(files, 5, 600.0), 20)
+        self.assertEqual(test_batches.batch_count(files, 5, 9000.0), 30)
+        for module in ('cheap', 'costly'):
+            self.write(f'std/modules/{module}/src/a.swg')
+        costs = {'std/cheap': 5.0, 'std/costly': 100.0}
+        runner = test_batches.Runner(self.root, self.root / 'swc', 'devmode', 1, self.root, 1, costs=costs)
+        runner.add('std', 'cheap')
+        runner.add('std', 'costly')
+        started = []
+        runner.run_batch = lambda workspace, module, files: started.append(module)
+        runner.run()
+        self.assertEqual(started, ['costly', 'cheap'])
+
+    def test_the_workers_follow_the_cores_and_the_memory(self):
+        gigabyte = 1024 * 1024 * 1024
+        self.assertEqual(test_batches.default_workers(20, 16 * gigabyte), 8)
+        self.assertEqual(test_batches.default_workers(20, 14 * gigabyte), 7)
+        self.assertEqual(test_batches.default_workers(64, None), 8)
+        self.assertEqual(test_batches.default_workers(2, 4 * gigabyte), 1)
+        self.assertEqual(test_batches.default_workers(20, 16 * gigabyte, vulkan=True), 5)
+
     def test_a_failed_check_is_attributed_to_its_own_test(self):
         output = event('start', 'a.swg:1') + event('fail', 'a.swg:1') + event('start', 'b.swg:1') + event('pass', 'b.swg:1') + TALLY
         self.assertEqual(test_batches.read_events(output), (['a.swg:1', 'b.swg:1'], ['b.swg:1'], ['a.swg:1']))

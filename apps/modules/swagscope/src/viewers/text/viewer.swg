@@ -2185,10 +2185,14 @@ impl Panel
 
                 return keyEvt.accepted
 
-            case MouseEvent as mouseEvt where mouseEvt.kind == .Pressed or
-                                              mouseEvt.kind == .Released or
-                                              mouseEvt.kind == .Move or
-                                              mouseEvt.kind == .DoubleClick:
+            // A press is left to its own route: an ancestor, such as the workspace that makes
+            // this pane the active one, has to see it. The release then reports where it led.
+            case MouseEvent as mouseEvt where mouseEvt.kind == .Released:
+                mouseEvt.target!.processEvent(evt)
+                view.reportStatistics()
+                return mouseEvt.accepted
+
+            case MouseEvent as mouseEvt where mouseEvt.kind == .Move:
                 let line = view.editor.cursorLogicalLineIndex()
                 mouseEvt.target!.processEvent(evt)
                 if view.editor.cursorLogicalLineIndex() != line

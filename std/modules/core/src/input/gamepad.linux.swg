@@ -13,12 +13,14 @@ internal func evdevHasBit(bits: [..] const u8, bit: u32)->bool
 }
 
 internal func evdevIoctl(fd: s32, request: u64, destination: *void)->s32 fail
+    where never locks
 {
     return cast(s32, try Errors.callLinux(null, Linux.ioctl(fd, request, destination)))
 }
 
 // Enumeration always uses read permission. Asking for rumble must not renumber read-only pads.
 internal func openEvdevGamepad(padIndex: u32, writable: bool = false)->EvdevDevice fail
+    where never locks
 {
     let directory = Linux.opendir("/dev/input".buffer)
     if not directory

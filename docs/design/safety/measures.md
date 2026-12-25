@@ -184,6 +184,7 @@ Every line gives the same errors as the one before it, on the compiler, `pixel`,
 | Date | Change | `core` | `compiler` | `gui` | `swagvault` |
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-25 | Objects of owned lists that end through a closure | 134, 149 | 995, 1,084 | 8,347, 8,339 | 2,071, 1,968 |
+| 2026-12-25 | Groups of clauses, and the clauses that the checkers read stay in place | 139, 138 | 1,415, 1,413 | 6,873, 6,992 | 1,018, 1,004 |
 
 **One change was measured on the whole `sema`**, before and after it, in millions of instructions, with every source strict:
 

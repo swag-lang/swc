@@ -123,6 +123,32 @@ private func exportProvider(work: *DriverWorkspace, kind, configuration: string)
     }
 }
 
+// A clause of the interface can name a group: a strict program believes each clause of it.
+#test
+{
+    const Strict = """
+        #global #[Swag.StrictSafety]
+        func held(node: *Provider.Node)->u32
+        {
+            let value = ref node.value
+            Provider.pump()
+            return deref value
+        }
+
+        #main { Provider.pump() }
+        """
+
+    var work: DriverWorkspace
+    work.add("source/provider/module.swg", ProviderSetup)
+    work.add("source/provider/src/a.swg", "#global public\nstruct Node { public value: u32 }\n#[Swag.EndsGroup]\nfunc released()\n    where ends any Node\n{}\nfunc pump()\n    where ends released\n{}\n")
+    work.add("consumer/module.swg", "#import(\"provider\")\n")
+    work.add("consumer/src/a.swg", Strict)
+    discard exportProvider(ref work, "static-library", "release")
+    let result = work.run("sema --module consumer -bc release --import-api-dir api")
+    Swag.require(Utf8.contains(cast([..] const u8, result), "a.swg:6:5-11: error[strict_err_ended_view]"), result.toString())
+    Swag.require(Utf8.contains(cast([..] const u8, result), "[strict_err_missing_clause]"), result.toString())
+}
+
 // The imports of the module make the compiler add sources of its own, which do not move those of the interface.
 #test
 {

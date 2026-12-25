@@ -231,6 +231,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `ends .target.buffer` says nothing of the other fields of the object, and its body cannot know whether they show the
   same bytes. Who puts the two views in the object answers for it: the caller of the method when it has the object, and else the
   function that gives the object to somebody (`memory/share.swg`, `memory.shared_fields.swg`).
+- Hole: a store through the result of a call, into memory that the object owns, is not seen by the variable
+  (`tests/strict/open/memory.stored_in_owned.swg`).
+- Hole: a call that gives the bytes of storage of another type ties its result to nothing (`tests/strict/open/memory.result_bytes.swg`).
 - Hole: an object with two such fields that leaves in an `Own` made by a call, as `Own!{Stream}.create(Stream{...})`, is
   not looked at, since its regions are those of a result.
 - Evidence: an `opDrop` cannot use, by a view, an object of a type that can own its own object, since the end of this owner can be what
@@ -262,10 +265,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - `Voice.codec` of `audio` can take `Swag.Owns` once `ICodec` has a method that says `drops ICodec`. Each codec has to write it.
 - Refused on purpose: `Memory.delete(.item)` then `.item = Memory.new!{Item}()`, for a field with `Swag.Owns`. The program can have a handle or
   a closure that leads to the struct, so that the second call could read the field. Make the new object first, or write null before.
-- Question for the owner, from `gui`: the functions that run the loop of the events, as `Application.runFrame` and a modal box, can end each
-  thing that the application releases between two events: windows, themes, timers, images, items. About 87 functions of `gui`, and each
-  strict function that calls one, need more than ten clauses for it. Proposal: one name for "what the application releases between two
-  events", which `gui` declares once and a clause can name, as `ends released` with a list of types on the declaration.
+- Next: declare `released` in `gui` with `Swag.EndsGroup`, once the clauses for storage that no signature shows are gone, and use it in the
+  functions that run the loop of the events.
+- The help of `strict_err_missing_clause` can propose `where any Run.f keeps l`, for a store through an address that a parameter shows. The
+  parser refuses this clause. `t.r.f keeps l` says it when a field leads there. No clause does for an element of a list, so that the store
+  has to be in the function that owns the list. The help has to name the path, or say that there is no clause.
 - Evidence: the address in a `Swag.RWLock` and in a `Swag.Condition` shows nothing, as the one in a `Swag.Mutex`.
 - Evidence: the writes of a variable that keeps an address are told apart (`memory.turns.swg`). A variable whose address is taken, or
   that is a field, still joins its views.
@@ -510,6 +514,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   errors, drops, private and recursive functions) and about 75 right functions gave the holes and the refusals of 004. The others are judged well.
 - Evidence: `strictwatch.swg` with 25 seeds and every form still finds 5 functions accepted with an ended view, all with a closure held as a
   value (004).
+- Evidence: some verdicts changed from one run to the next, until 2450512d94. The attacks are scripts with the real `core`, and one that is the
+  same as an accepted one was refused. Six runs of one script gave three different texts, and `gdb` showed a clause read from a list that had
+  moved. The checkers kept a slice of the clauses of the program, and a signature that they resolve later adds its own to them. It took a new
+  process, a script, and `core`: neither a module nor a test inside the process of the tests shows it. `semaclauses.swg` fails without the
+  correction, and `strictwatch.swg` compares the errors of each source on one thread and on four.
+- To look for it again: copy one accepted and one refused script 16 times, each copy with another comment at its end, since the verdict of a script
+  is kept. Run each copy in its own process, and compare the texts without the name of the file. Without the correction, 13 of 16 gave the wrong text.
+- Evidence: 604 wrong programs with chains of 2 to 8 owned or shown objects, reached by names on one side and by calls on the other, are all
+  refused, and about 65 on `#move`.
 - Next: the same attack again when 004 and 005 correct their cases, with `isWide` always on.
 - Done when: the cases cover each row of the tables of the design, and no accepted program breaks one of them.
 - Related: design.safety.004, design.safety.005, design.safety.006

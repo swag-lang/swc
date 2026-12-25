@@ -68,6 +68,7 @@ struct StrictSignatures
     private
     {
         items:   Array!{StrictSignature}     // By the number of the function in the program
+        clauses: Array!{Clause}              // The ones of the program, which adds others when it resolves a signature later
         owners:  Array!{bool}                // Structs that end by themselves what they show, by their number
         targets: Array!{u32}                 // Function of the program of each one of the code, or `NoValue`
         hosts:   Array!{u32}                 // The same for those of a library
@@ -189,6 +190,7 @@ impl StrictSignatures
         let runtime = runtimeScope(program)
         var needsCircles: bool
         .items.resize(program.functions.count)
+        .clauses.add(program.clauses.toSlice())
         for i in .items.count
         {
             let info = ref program.functions[i]
@@ -202,7 +204,7 @@ impl StrictSignatures
 
             if info.clauseCount != 0
             {
-                item.clauses = program.clauses[info.firstClause until info.firstClause + info.clauseCount]
+                item.clauses = .clauses[info.firstClause until info.firstClause + info.clauseCount]
             }
 
             item.isInferred = program.units[info.unit].isStrict and

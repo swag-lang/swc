@@ -667,7 +667,10 @@ impl Device
         where ends .canvas.layers => .clipRegion(.canvas.regionOf(outline, evenOdd), mode)
 
     mtd clipRegion(region: Clip, mode: ClipMode)
-        where ends .canvas.layers { .state.clip = .canvas.combine(.state.clip, region, mode) }
+        where ends .canvas.layers
+    {
+        .state.clip = .canvas.combine(.state.clip, region, mode)
+    }
 
     mtd resetClip() { .state.clip = .whole }
 

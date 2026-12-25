@@ -73,6 +73,26 @@ impl ZipEntry
 {
     mtd const isLink()->bool => .linkKind != .None
     mtd const isCompressedTar()->bool => .isTar and (.isGzip or .isZstdTar)
+
+    // The directory record of a ZIP member, without the name that the listing already decoded.
+    mtd const zipRecord()->Compress.Zip.Entry
+    {
+        var result: #returntype
+        with result
+        {
+            .nameDigest       = me.framing.nameDigest
+            .compressedSize   = me.compressedSize
+            .uncompressedSize = me.uncompressedSize
+            .localOffset      = me.localOffset
+            .crc32            = me.crc32
+            .flags            = me.flags
+            .method           = me.method
+            .sizes64          = me.framing.sizes64
+            .directoryOffset  = me.framing.directoryOffset
+        }
+
+        return result
+    }
 }
 
 // Archive members sorted by path, ignoring case.
@@ -165,154 +185,6 @@ impl Zip
         return ambiguous ? null : alternative
     }
 
-    // Decodes the MS-DOS time and date of an entry; an impossible date reads as none.
-    func dosDateTime(time, date: u16)->Time.DateTime
-    {
-        var result: #returntype
-        let month = (date >> 5) & 0xF
-        let day   = date & 0x1F
-        if month < 1 or month > 12 or day < 1
-        {
-            return result
-        }
-
-        result.year   = 1980 + (date >> 9)
-        result.month  = month
-        result.day    = day
-        result.hour   = Math.min(time >> 11, 23)
-        result.minute = Math.min((time >> 5) & 0x3F, 59)
-        result.second = Math.min((time & 0x1F) * 2, 59)
-        return result
-    }
-
-    // Decodes a stored name or comment: as UTF-8 when `utf8` is set and the bytes are valid, as CP437 otherwise.
-    func text(bytes: [..] const u8, utf8: bool)->String
-    {
-        if not bytes.count
-        {
-            return {}
-        }
-
-        if utf8 and Utf8.isValid(bytes)
-        {
-            return cast(string, bytes)
-        }
-
-        var result: #returntype
-        result.reserve(bytes.count)
-        for value in bytes
-        {
-            if value < 0x80
-            {
-                result += value
-            }
-            else
-            {
-                result += Cp437High[value - 0x80]
-            }
-        }
-
-        return result
-    }
-
-    // The offset of the end record in `bytes`, the tail of the file: the last record whose comment
-    // ends exactly with the file. `U64.Max` when there is none.
-    func findEndRecord(bytes: [..] const u8)->u64 fail
-    {
-        for scan in reversed(bytes.count - 21)
-        {
-            if try readU32(bytes, scan) != EndSignature
-            {
-                continue
-            }
-
-            let commentLength = cast(u64, try readU16(bytes, scan + 20))
-            if scan + 22 + commentLength == bytes.count
-            {
-                return scan
-            }
-        }
-
-        return Swag.U64.Max
-    }
-
-    // Decodes the central directory entry at `at`, and the length of its record. An entry whose
-    // name cleans down to nothing comes back with an empty path, for the caller to skip.
-    func readDirectoryEntry(data: [..] const u8, at: u64)->{entry: ZipEntry, length: u64} fail
-    {
-        var result: #returntype
-        if at > data.count or 46 > data.count - at
-        {
-            fail Errors.InvalidFormatError{texts().err_DirectoryTruncated}
-        }
-
-        if try readU32(data, at) != DirectorySignature
-        {
-            fail Errors.InvalidFormatError{texts().err_EntrySignature}
-        }
-
-        let nameLength    = cast(u64, try readU16(data, at + 28))
-        let extraLength   = cast(u64, try readU16(data, at + 30))
-        let commentLength = cast(u64, try readU16(data, at + 32))
-        let totalLength   = 46 + nameLength + extraLength + commentLength
-        if totalLength > data.count - at
-        {
-            fail Errors.InvalidFormatError{texts().err_EntryOverflow}
-        }
-
-        result.length = totalLength
-
-        let entry = ref result.entry
-        with entry
-        {
-            .flags            = try readU16(data, at + 8)
-            .method           = try readU16(data, at + 10)
-            .crc32            = try readU32(data, at + 16)
-            .compressedSize   = cast(u64, try readU32(data, at + 20))
-            .uncompressedSize = cast(u64, try readU32(data, at + 24))
-            .modified         = dosDateTime(try readU16(data, at + 12), try readU16(data, at + 14))
-        }
-
-        var diskNumber = cast(u64, try readU16(data, at + 34))
-        entry.localOffset = cast(u64, try readU32(data, at + 42))
-
-        let nameBytes  = data[at + 46 until at + 46 + nameLength]
-        let extraBytes = data[at + 46 + nameLength until at + 46 + nameLength + extraLength]
-        entry.framing.sizes64 = entry.uncompressedSize == Value32Overflow or entry.compressedSize == Value32Overflow
-        try applyZip64Extra(extraBytes, ref entry.uncompressedSize, ref entry.compressedSize, ref entry.localOffset, ref diskNumber)
-        if diskNumber
-        {
-            fail Errors.UnsupportedFormatError{texts().err_MultiDiskEntry}
-        }
-
-        let decoded = text(nameBytes, cast(bool, entry.flags & FlagUtf8))
-        entry.path = cleanPath(decoded)
-        if entry.path.isEmpty()
-        {
-            return result
-        }
-
-        entry.framing.nameDigest = Hash.Sha256.compute(nameBytes)
-        let creator  = data[at + 5]
-        let external = try readU32(data, at + 38)
-        let unixMode = external >> 16
-        if (creator == CreatorUnix or creator == CreatorMacOs) and unixMode
-        {
-            entry.unixMode      = cast(u16, unixMode)
-            entry.unixModeKnown = true
-        }
-
-        if entry.unixModeKnown and (unixMode & UnixTypeMask) == UnixSymbolicLink
-        {
-            entry.linkKind = .Symbolic
-        }
-
-        let hasDirectorySuffix = nameBytes.count and
-                                 (nameBytes[nameBytes.count - 1] == '/'_u8 or nameBytes[nameBytes.count - 1] == '\\'_u8)
-        entry.isDirectory = not entry.isLink() and (hasDirectorySuffix or cast(bool, external & 0x10))
-        return result
-    }
-
     // Reads a ZIP central directory, TAR entries, or a bounded GZIP stream.
     // TAR entries also support bounded whole-stream GZIP and Zstandard compression.
     //
@@ -374,10 +246,10 @@ impl Zip
 
         // TAR has no end directory. Its first header begins at byte zero; it shares the same
         // entry model so Explorer, previews, and nested browsing use the regular archive path.
-        if fileSize >= TarBlockSize
+        if fileSize >= Compress.Tar.BlockSize
         {
-            let first = try file.map(0, TarBlockSize)
-            if isTarHeader(first.bytes(), fileSize)
+            let first = try file.map(0, Compress.Tar.BlockSize)
+            if Compress.Tar.isHeader(first.bytes(), fileSize)
             {
                 var tar = try loadTar(ref file, fileSize)
                 try checkArchiveVersion(version, catch file.version() orelse {})
@@ -391,82 +263,13 @@ impl Zip
             fail Errors.InvalidFormatError{texts().err_TooShort}
         }
 
-        // Search backward for an end record that accounts for the trailing comment.
-        let tailSize   = Math.min(fileSize, EndSearch)
-        let tailOffset = fileSize - tailSize
-        let tail       = try file.map(tailOffset, tailSize)
-        let bytes      = tail.bytes()
-        let endAt      = try findEndRecord(bytes)
-        if endAt == Swag.U64.Max
+        var failure: Swag.Error
+        catch
         {
-            fail Errors.InvalidFormatError{texts().err_EndMissing}
-        }
+            try readZipDirectory(ref file, fileSize, ref result)
+        } into failure
 
-        let disk      = try readU16(bytes, endAt + 4)
-        let startDisk = try readU16(bytes, endAt + 6)
-        if disk or startDisk
-        {
-            fail Errors.UnsupportedFormatError{texts().err_MultiDisk}
-        }
-
-        let diskEntries = try readU16(bytes, endAt + 8)
-        let allEntries  = try readU16(bytes, endAt + 10)
-        if diskEntries != allEntries
-        {
-            fail Errors.UnsupportedFormatError{texts().err_MultiDisk}
-        }
-
-        let commentLength = cast(u64, try readU16(bytes, endAt + 20))
-        if commentLength
-        {
-            result.comment = text(bytes[endAt + 22 until endAt + 22 + commentLength], true)
-        }
-
-        // Validate the directory bounds before mapping its entries.
-        let directory = try directoryLocation(ref file, tailOffset, bytes, endAt)
-        if directory.count > EntryLimit
-        {
-            fail Errors.UnsupportedFormatError{texts().err_TooManyEntries}
-        }
-
-        if directory.size > DirectoryLimit
-        {
-            fail Errors.UnsupportedFormatError{texts().err_DirectoryTooLarge}
-        }
-
-        if directory.offset > fileSize or directory.size > fileSize - directory.offset
-        {
-            fail Errors.InvalidFormatError{texts().err_DirectoryOutside}
-        }
-
-        let region = try file.map(directory.offset, directory.size)
-        let data   = region.bytes()
-        var at     = 0_u64
-        for directory.count
-        {
-            var read = try readDirectoryEntry(data, at)
-            at += read.length
-            if read.entry.path.isEmpty()
-            {
-                continue
-            }
-
-            if not read.entry.isDirectory
-            {
-                if read.entry.compressedSize > Swag.U64.Max - result.compressedSize or
-                   read.entry.uncompressedSize > Swag.U64.Max - result.uncompressedSize
-                {
-                    fail Errors.InvalidFormatError{texts().err_EntrySizes}
-                }
-
-                result.compressedSize   += read.entry.compressedSize
-                result.uncompressedSize += read.entry.uncompressedSize
-            }
-
-            read.entry.framing.directoryOffset = directory.offset
-            result.entries.add(#move read.entry)
-        }
-
+        try raiseContainerFailure(ref failure)
         result.sortEntries()
         try checkArchiveVersion(version, catch file.version() orelse {})
         result.hasZipDirectory = true
@@ -517,7 +320,7 @@ impl Zip
         }
 
         let bytes = try loadEntryBytes(archiveFileName, entry, sourceRange, expectedVersion)
-        return text(bytes.toSlice(), utf8: true)
+        return Compress.Zip.decodeText(bytes.toSlice(), utf8: true)
     }
 
     // Returns the first `limit` bytes of a regular ZIP member, or all of a shorter one, and expands no more than that.
@@ -731,57 +534,13 @@ impl Zip
         }
 
         let dataOffset = try zipPayloadOffset(ref stream, entry)
-        let streamed   = entry.method == 8 and (entry.flags & FlagDescriptor) != 0
-        var plain:  #returntype
-        var packed: Array!{u8}
-        if streamed
-        {
-            plain.reserve(entry.uncompressedSize)
-            let write = func|plain = ref plain|(bytes: [..] const u8) fail
-            {
-                try Zip.checkArchiveCancellation()
-                plain.add(bytes)
-            }
-
-            try decodeZipDeflate(ref stream, entry, dataOffset, write)
-        }
-        else
-        {
-            packed.resize(entry.compressedSize)
-            if entry.compressedSize and not (try stream.readExactAt(dataOffset, packed.toSlice()))
-            {
-                fail Errors.InvalidFormatError{texts().err_PayloadTruncated}
-            }
-        }
-
+        let record     = entry.zipRecord()
+        var failure: Swag.Error
+        var plain      = catch Compress.Zip.unpack(archiveReader(ref stream), ref record, dataOffset) into failure orelse {}
+        try raiseContainerFailure(ref failure)
         if checkVersion
         {
             try checkArchiveVersion(expectedVersion, catch stream.version() orelse {})
-            stream.close()
-        }
-
-        if not streamed
-        {
-            if entry.method == 0
-            {
-                plain = #move packed
-            }
-            else
-            {
-                plain.reserve(entry.uncompressedSize)
-                var inflater: Compress.Inflate
-                try inflater.decompress(ref plain, packed.toSlice(), maxOutputSize: entry.uncompressedSize)
-            }
-        }
-
-        if plain.count != entry.uncompressedSize
-        {
-            fail Errors.InvalidFormatError{texts().err_SizeMismatch}
-        }
-
-        if Hash.Crc32.compute(plain.toSlice()) != entry.crc32
-        {
-            fail Errors.InvalidFormatError{texts().err_Checksum}
         }
 
         if sourceRange
@@ -794,7 +553,7 @@ impl Zip
 
     func validateZipEntry(entry: *const ZipEntry) fail
     {
-        if entry.flags & FlagEncrypted
+        if entry.flags & Compress.Zip.FlagEncrypted
         {
             fail Errors.UnsupportedFormatError{texts().err_Encrypted}
         }
@@ -818,71 +577,12 @@ impl Zip
     // Reconciles the local record with the listed entry before exposing its encoded byte range.
     func zipPayloadOffset(stream: *File.FileStream, entry: *const ZipEntry)->u64 fail
     {
-        let limit = Math.min(try stream.size(), entry.framing.directoryOffset)
-        if entry.localOffset > limit or 30 > limit - entry.localOffset
-        {
-            fail Errors.InvalidFormatError{texts().err_LocalOutside}
-        }
-
-        var header: [30] u8
-        if not (try stream.readExactAt(entry.localOffset, header))
-        {
-            fail Errors.InvalidFormatError{texts().err_LocalTruncated}
-        }
-
-        if try readU32(header, 0) != LocalSignature
-        {
-            fail Errors.InvalidFormatError{texts().err_LocalSignature}
-        }
-
-        if (try readU16(header, 6)) != entry.flags or (try readU16(header, 8)) != entry.method
-        {
-            fail Errors.InvalidFormatError{texts().err_LocalMethodFlags}
-        }
-
-        let nameLength  = cast(u64, try readU16(header, 26))
-        let extraLength = cast(u64, try readU16(header, 28))
-        let fieldsSize  = nameLength + extraLength
-        let headerEnd   = entry.localOffset + 30
-        if fieldsSize > limit - headerEnd
-        {
-            fail Errors.InvalidFormatError{texts().err_LocalFields}
-        }
-
-        let dataOffset = headerEnd + fieldsSize
-        if entry.compressedSize > limit - dataOffset
-        {
-            fail Errors.InvalidFormatError{texts().err_PayloadOutside}
-        }
-
-        var fields: Array!{u8}
-        fields.resize(fieldsSize)
-        if fieldsSize and not (try stream.readExactAt(headerEnd, fields.toSlice()))
-        {
-            fail Errors.InvalidFormatError{texts().err_LocalFields}
-        }
-
-        // The digest covers the wire name. Display decoding and path cleanup are independent.
-        let digest = Hash.Sha256.compute(fields.toSlice()[until nameLength])
-        if Memory.compare(digest.buffer, entry.framing.nameDigest.buffer, #sizeof(Hash.Sha256.Digest))
-        {
-            fail Errors.InvalidFormatError{texts().err_LocalName}
-        }
-
-        let descriptor = (entry.flags & FlagDescriptor) != 0
-        let localCrc   = try readU32(header, 14)
-        if not zipValueMatches(localCrc, entry.crc32, descriptor)
-        {
-            fail Errors.InvalidFormatError{texts().err_LocalCrc}
-        }
-
-        let sizes64 = try validateLocalSizes(header, fields.toSlice()[nameLength to], entry, descriptor)
-        if descriptor
-        {
-            try validateZipDescriptor(stream, entry, dataOffset + entry.compressedSize, limit, sizes64 or entry.framing.sizes64)
-        }
-
-        return dataOffset
+        let record = entry.zipRecord()
+        let size   = try stream.size()
+        var failure: Swag.Error
+        let result = catch Compress.Zip.payloadOffset(archiveReader(stream), size, ref record) into failure orelse 0
+        try raiseContainerFailure(ref failure)
+        return result
     }
 
     private func loadDecodedTarEntry(decoded: [..] const u8, entry: *const ZipEntry, sourceRange: maybe *MemberRange)->Array!{u8} fail
@@ -1029,10 +729,8 @@ impl Zip
 // The fixed values of the ZIP format, and the readers the loader is built from.
 private impl Zip
 {
-    const TarBlockSize      = 512_u64
-    const TarExtensionLimit = 1024 * 1024_u64
-    const GzipHeaderLimit   = 1024 * 1024_u64
-    const GzipInputLimit    = PreviewLimit
+    const GzipHeaderLimit = 1024 * 1024_u64
+    const GzipInputLimit  = PreviewLimit
 
     // The expanding byte array can double in capacity and Inflate can reserve SIMD padding.
     const GzipWorkLimit      = GzipInputLimit + 2 * (PreviewLimit + #sizeof(Math.Simd.U8x16))
@@ -1054,29 +752,6 @@ private impl Zip
         crc32:       u32
     }
 
-    struct TarOverrides
-    {
-        path:        String
-        linkPath:    String
-        size:        u64
-        hasPath:     bool
-        hasLinkPath: bool
-        hasSize:     bool
-        hasMtime:    bool
-    }
-
-    // Signatures of the records the reader walks.
-    const LocalSignature        = 0x04034B50_u32
-    const DirectorySignature    = 0x02014B50_u32
-    const DescriptorSignature   = 0x08074B50_u32
-    const EndSignature          = 0x06054B50_u32
-    const Zip64EndSignature     = 0x06064B50_u32
-    const Zip64LocatorSignature = 0x07064B50_u32
-
-    // The end record is 22 bytes followed by a comment of at most 64 KiB, so it lies within this
-    // distance of the end of the file.
-    const EndSearch = 0xFFFF + 22_u64
-
     // Bounds that keep a hostile directory or entry from exhausting memory: the directory is read
     // whole, and an entry is inflated whole to be previewed.
     const EntryLimit            = 250_000_u64
@@ -1094,244 +769,6 @@ private impl Zip
     const FlagEncrypted  = 1_u16
     const FlagDescriptor = 1_u16 << 3
     const FlagUtf8       = 1_u16 << 11
-
-    // Recognizes ustar or the first header of a Version 7 TAR, which has no magic field.
-    func isTarHeader(bytes: [..] const u8, fileSize: u64)->bool
-    {
-        if bytes.count < TarBlockSize
-        {
-            return false
-        }
-
-        let header = bytes[until TarBlockSize]
-        if tarField(header[257 until 262]) == "ustar"
-        {
-            return true
-        }
-
-        const EndBytes = 2 * TarBlockSize
-        let kind = header[156]
-        if fileSize < TarBlockSize + EndBytes or
-           not header[0] or
-           (kind != 0 and kind != '0' and kind != '1' and kind != '2' and kind != '5')
-        {
-            return false
-        }
-
-        for value in header[257 to] where value
-        {
-            return false
-        }
-
-        let size      = catch tarOctal(header[124 until 136]) { return false; }
-        let available = (fileSize - TarBlockSize - EndBytes) & ~(TarBlockSize - 1)
-        if size > available or ((kind == '1' or kind == '2' or kind == '5') and size)
-        {
-            return false
-        }
-
-        return catch validTarChecksum(header) orelse false
-    }
-
-    // Reads an octal TAR number, rejecting base-256 encodings and invalid digits.
-    func tarOctal(bytes: [..] const u8)->u64 fail
-    {
-        var result = 0_u64
-        var digits = false
-        for byte in bytes
-        {
-            if byte == 0 or byte == ' '
-            {
-                continue
-            }
-
-            if byte < '0' or byte > '7'
-            {
-                fail Errors.InvalidFormatError{texts().err_TarNumber}
-            }
-
-            digits = true
-            if result > (Swag.U64.Max - (byte - '0')) / 8
-            {
-                fail Errors.InvalidFormatError{texts().err_TarNumber}
-            }
-
-            result = result * 8 + (byte - '0')
-        }
-
-        if not digits
-        {
-            return 0
-        }
-
-        return result
-    }
-
-    // A missing or unreadable optional mode does not prevent listing the TAR member.
-    func tarMode(bytes: [..] const u8)->{mode: u16, known: bool}
-    {
-        var result: #returntype
-        if not Latin1.trim(tarField(bytes)).count
-        {
-            return result
-        }
-
-        let mode = catch tarOctal(bytes) { return result; }
-        if mode <= Swag.U16.Max
-        {
-            result.mode  = cast(u16, mode)
-            result.known = true
-        }
-
-        return result
-    }
-
-    // The twelve-byte field bounds the octal second count well within the calendar range.
-    func tarDateTime(bytes: [..] const u8)->Time.DateTime
-    {
-        var result: #returntype
-        let field = cast([..] const u8, Latin1.trim(tarField(bytes)))
-        if not field.count
-        {
-            return result
-        }
-
-        for byte in field where byte < '0' or byte > '7'
-        {
-            return result
-        }
-
-        let seconds = catch tarOctal(field) { return result; }
-        let epoch   = Time.Timestamp.fromDateTime({1970, 1, 1})
-        let stamp   = Time.Timestamp.fromTicks(epoch.ticks + seconds * Time.TicksPerSecond)
-        return stamp.toDateTime().toLocal()
-    }
-
-    func tarField(bytes: [..] const u8)->string
-    {
-        var length = 0_u64
-        while length < bytes.count and bytes[length] != 0
-        {
-            length += 1
-        }
-
-        return cast(string, bytes[until length])
-    }
-
-    func tarDecimal(bytes: [..] const u8)->u64 fail
-    {
-        if not bytes.count
-        {
-            fail Errors.InvalidFormatError{texts().err_TarExtended}
-        }
-
-        var result = 0_u64
-        for byte in bytes
-        {
-            if byte < '0' or byte > '9' or result > (Swag.U64.Max - (byte - '0')) / 10
-            {
-                fail Errors.InvalidFormatError{texts().err_TarExtended}
-            }
-
-            result = result * 10 + (byte - '0')
-        }
-
-        return result
-    }
-
-    // Reads bounded POSIX PAX records and detects modification times that supersede the TAR field.
-    func tarPaxOverrides(bytes: [..] const u8)->TarOverrides fail
-    {
-        var result: #returntype
-        var at = 0_u64
-        while at < bytes.count
-        {
-            var length = 0_u64
-            var digits = 0_u64
-            while at + digits < bytes.count and bytes[at + digits] != ' '
-            {
-                let byte = bytes[at + digits]
-                if byte < '0' or byte > '9' or length > (Swag.U64.Max - (byte - '0')) / 10
-                {
-                    fail Errors.InvalidFormatError{texts().err_TarExtended}
-                }
-
-                length = length * 10 + (byte - '0')
-                digits += 1
-            }
-
-            if not digits or
-               at + digits >= bytes.count or
-               length <= digits + 2 or
-               length > bytes.count - at
-            {
-                fail Errors.InvalidFormatError{texts().err_TarExtended}
-            }
-
-            let end = at + length
-            if bytes[end - 1] != '\n'
-            {
-                fail Errors.InvalidFormatError{texts().err_TarExtended}
-            }
-
-            let keyAt    = at + digits + 1
-            var equalsAt = keyAt
-            while equalsAt < end - 1 and bytes[equalsAt] != '='
-            {
-                equalsAt += 1
-            }
-
-            if equalsAt == keyAt or equalsAt >= end - 1
-            {
-                fail Errors.InvalidFormatError{texts().err_TarExtended}
-            }
-
-            let key   = cast(string, bytes[keyAt until equalsAt])
-            let value = bytes[equalsAt + 1 until end - 1]
-            if key == "path"
-            {
-                if not Utf8.isValid(value)
-                {
-                    fail Errors.InvalidFormatError{texts().err_TarPath}
-                }
-
-                for byte in value
-                {
-                    result.path += byte
-                }
-
-                result.hasPath = true
-            }
-            else if key == "linkpath"
-            {
-                if value.count > LinkTargetLimit
-                {
-                    fail Errors.UnsupportedFormatError{texts().err_TarLinkLimit}
-                }
-
-                if not Utf8.isValid(value)
-                {
-                    fail Errors.InvalidFormatError{texts().err_TarExtended}
-                }
-
-                result.linkPath    = cast(string, value)
-                result.hasLinkPath = true
-            }
-            else if key == "size"
-            {
-                result.size    = try tarDecimal(value)
-                result.hasSize = true
-            }
-            else if key == "mtime"
-            {
-                result.hasMtime = true
-            }
-
-            at = end
-        }
-
-        return result
-    }
 
     // A standalone stream exposes its concatenated content. TAR offsets use that same stream.
     func decodeGzip(bytes: [..] const u8)->GzipDocument fail
@@ -1364,7 +801,7 @@ private impl Zip
 
             if not offset
             {
-                result.name = text(encoded[member.nameOffset until member.nameOffset + member.nameSize], false)
+                result.name = Compress.Zip.decodeText(encoded[member.nameOffset until member.nameOffset + member.nameSize], false)
                 if member.encodedSize == bytes.count
                 {
                     result.sourceRange = {offset: member.compressedOffset, length: member.compressedSize, known: true}
@@ -1500,7 +937,7 @@ private impl Zip
         let size    = try file.size()
         var decoded = try decodeZstdTarFile(ref file, version)
         let codec   = try streamCodecOfFile(fileName)
-        if not isTarHeader(decoded.toSlice(), decoded.count)
+        if not Compress.Tar.isHeader(decoded.toSlice(), decoded.count)
         {
             // A bare Zstandard, bzip2 or xz file exposes its one decoded payload.
             var path = Path.fileName(fileName) orelse "content"
@@ -1584,7 +1021,7 @@ private impl Zip
         let generation = pool ? try pool.reserveListingWork(GzipWorkLimit) : 0_u64
         defer pool?.releaseListingWork(GzipWorkLimit)
         var decoded = try decodeGzipFile(ref file, version)
-        if isTarHeader(decoded.bytes.toSlice(), decoded.bytes.count)
+        if Compress.Tar.isHeader(decoded.bytes.toSlice(), decoded.bytes.count)
         {
             return try indexCompressedTar(ref decoded.bytes, decoded.fileSize, version, false, pool, generation)
         }
@@ -1621,34 +1058,6 @@ private impl Zip
         return result
     }
 
-    // Validates one POSIX header checksum, treating its checksum field as eight spaces.
-    func validTarChecksum(header: [..] const u8)->bool fail
-    {
-        let checksum = header[148 until 156]
-        let expected = try tarOctal(checksum)
-        const VectorSize = #sizeof(Math.Simd.U8x32)
-        let blocks = header.count / VectorSize
-        var actual: u64
-        for block in blocks
-        {
-            actual += Math.Simd.sumWide(Math.Simd.loadWide(header.buffer + block * VectorSize))
-        }
-
-        for byte in header[blocks * VectorSize to]
-        {
-            actual += byte
-        }
-
-        // The stored digits contribute as eight spaces, regardless of their encoding.
-        actual += checksum.count * 32
-        for byte in checksum
-        {
-            actual -= byte
-        }
-
-        return expected == actual
-    }
-
     // Parses a bounded TAR archive, keeping file payloads as source offsets until preview.
     func loadTar(file: *File.MappedFile, fileSize: u64)->Zip fail
     {
@@ -1659,223 +1068,60 @@ private impl Zip
     // Parses a bounded TAR archive from either a mapped file or a decoded stream.
     func loadTarBytes(bytes: [..] const u8)->Zip fail
     {
-        let fileSize    = bytes.count
-        var result:     #returntype
-        var at          = 0_u64
-        var entryCount  = 0_u64
-        var linkBytes   = 0_u64
-        var zeroHeaders = 0_u8
-        var globalPax:  TarOverrides
-        var pendingPax: TarOverrides
-        while at <= fileSize and TarBlockSize <= fileSize - at
+        var result:  #returntype
+        var reader     = Compress.Tar.Reader.create(bytes)
+        var record:  Compress.Tar.Entry
+        var entryCount = 0_u64
+        var linkBytes  = 0_u64
+        var failure: Swag.Error
+        catch
         {
-            try checkArchiveCancellation()
-            let header  = bytes[at until at + TarBlockSize]
-            var allZero = true
-            for byte in header where byte
+            for
             {
-                allZero = false
-            }
-
-            if allZero
-            {
-                zeroHeaders += 1
-                at += TarBlockSize
-                if zeroHeaders >= 2
+                try checkArchiveCancellation()
+                if not try reader.next(ref record)
                 {
                     break
                 }
 
-                continue
-            }
-
-            zeroHeaders = 0
-            if not try validTarChecksum(header)
-            {
-                fail Errors.InvalidFormatError{texts().err_TarChecksum}
-            }
-
-            let name         = tarField(header[0 until 100])
-            let prefix       = tarField(header[345 until 500])
-            var path: String = name
-            if prefix.count
-            {
-                path = Format.toString("%/%", prefix, name)
-            }
-
-            let kind     = header[156]
-            let linkKind = kind == '1' ? LinkKind.Hard : (kind == '2' ? LinkKind.Symbolic : LinkKind.None)
-            if kind != 0 and
-               kind != '0' and
-               kind != '5' and
-               kind != 'x' and
-               kind != 'g' and
-               linkKind == .None
-            {
-                fail Errors.UnsupportedFormatError{Errors.mkString(Format.toString(texts().err_TarType, kind))}
-            }
-
-            let headerSize = try tarOctal(header[124 until 136])
-            if headerSize > fileSize - at - TarBlockSize
-            {
-                fail Errors.InvalidFormatError{texts().err_TarPayloadOutside}
-            }
-
-            let dataAt       = at + TarBlockSize
-            let headerPadded = headerSize > Swag.U64.Max - (TarBlockSize - 1) ?
-                               Swag.U64.Max : (headerSize + TarBlockSize - 1) & ~(TarBlockSize - 1)
-            if headerPadded > fileSize - dataAt
-            {
-                fail Errors.InvalidFormatError{texts().err_TarPayloadOutside}
-            }
-
-            if kind == 'x' or kind == 'g'
-            {
-                if headerSize > TarExtensionLimit
+                let path = cleanPath(record.path)
+                if path.isEmpty()
                 {
-                    fail Errors.UnsupportedFormatError{texts().err_TarExtended}
+                    continue
                 }
 
-                let overrides = try tarPaxOverrides(bytes[dataAt until dataAt + headerSize])
-                if kind == 'g'
-                {
-                    globalPax.hasMtime = globalPax.hasMtime or overrides.hasMtime
-                    if overrides.hasPath
-                    {
-                        globalPax.path    = #move overrides.path
-                        globalPax.hasPath = true
-                    }
-
-                    if overrides.hasLinkPath
-                    {
-                        globalPax.linkPath = #move overrides.linkPath
-                    }
-
-                    if overrides.hasSize
-                    {
-                        globalPax.size    = overrides.size
-                        globalPax.hasSize = true
-                    }
-                }
-                else
-                {
-                    pendingPax.hasMtime = pendingPax.hasMtime or overrides.hasMtime
-                    if overrides.hasPath
-                    {
-                        pendingPax.path    = #move overrides.path
-                        pendingPax.hasPath = true
-                    }
-
-                    if overrides.hasLinkPath
-                    {
-                        pendingPax.linkPath    = #move overrides.linkPath
-                        pendingPax.hasLinkPath = true
-                    }
-
-                    if overrides.hasSize
-                    {
-                        pendingPax.size    = overrides.size
-                        pendingPax.hasSize = true
-                    }
-                }
-
-                at = dataAt + headerPadded
-                continue
-            }
-
-            if not Utf8.isValid(path.toSlice())
-            {
-                fail Errors.InvalidFormatError{texts().err_TarPath}
-            }
-
-            if globalPax.hasPath
-            {
-                path = globalPax.path.toString()
-            }
-
-            if pendingPax.hasPath
-            {
-                path = pendingPax.path.toString()
-            }
-
-            var size = pendingPax.hasSize ? pendingPax.size : globalPax.hasSize ? globalPax.size : headerSize
-            var target: String
-            if linkKind != .None
-            {
-                if headerSize or size
-                {
-                    fail Errors.InvalidFormatError{texts().err_TarLinkPayload}
-                }
-
-                let override = pendingPax.hasLinkPath ? pendingPax.linkPath.toString() : globalPax.linkPath.toString()
-                if override.count
-                {
-                    target = override
-                }
-                else
-                {
-                    target = text(cast([..] const u8, tarField(header[157 until 257])), utf8: true)
-                }
-            }
-
-            let useHeaderTime = not globalPax.hasMtime and not pendingPax.hasMtime
-            pendingPax = {}
-            if kind == '5'
-            {
-                size = 0
-            }
-
-            if size > fileSize - dataAt
-            {
-                fail Errors.InvalidFormatError{texts().err_TarPayloadOutside}
-            }
-
-            let padded = size > Swag.U64.Max - (TarBlockSize - 1) ?
-                         Swag.U64.Max : (size + TarBlockSize - 1) & ~(TarBlockSize - 1)
-            if padded > fileSize - dataAt
-            {
-                fail Errors.InvalidFormatError{texts().err_TarPayloadOutside}
-            }
-
-            let directory = kind == '5' or Utf8.endsWith(path, "/")
-            path = cleanPath(path)
-            if not path.isEmpty()
-            {
                 // Entries own their targets, including repeated uses of a global PAX value.
-                if target.count > DirectoryLimit - linkBytes
+                if record.linkTarget.count > DirectoryLimit - linkBytes
                 {
                     fail Errors.UnsupportedFormatError{texts().err_TarLinkLimit}
                 }
 
-                linkBytes += target.count
+                linkBytes += record.linkTarget.count
                 var entry: ZipEntry
                 entry.path             = path
-                entry.localOffset      = at
-                entry.dataOffset       = dataAt
-                entry.compressedSize   = kind == '5' ? 0 : size
-                entry.uncompressedSize = kind == '5' ? 0 : size
-                entry.isDirectory      = directory
+                entry.localOffset      = record.offset
+                entry.dataOffset       = record.dataOffset
+                entry.compressedSize   = record.size
+                entry.uncompressedSize = record.size
+                entry.isDirectory      = record.kind == .Directory
                 entry.isTar            = true
-                entry.linkKind         = linkKind
-                entry.tarLinkTarget    = #move target
-                let mode = tarMode(header[100 until 108])
-                entry.unixMode      = mode.mode
-                entry.unixModeKnown = mode.known
-                if useHeaderTime
-                {
-                    entry.modified = tarDateTime(header[136 until 148])
-                }
+                entry.tarLinkTarget    = #move record.linkTarget
+                entry.unixMode         = record.mode
+                entry.unixModeKnown    = record.hasMode
+                entry.modified         = record.modified
+                entry.linkKind         = record.kind == .HardLink ? LinkKind.Hard :
+                                         record.kind == .SymbolicLink ? LinkKind.Symbolic : LinkKind.None
 
                 if not entry.isDirectory
                 {
-                    if size > Swag.U64.Max - result.uncompressedSize or
-                       size > Swag.U64.Max - result.compressedSize
+                    if record.size > Swag.U64.Max - result.uncompressedSize or
+                       record.size > Swag.U64.Max - result.compressedSize
                     {
                         fail Errors.InvalidFormatError{texts().err_TarNumber}
                     }
 
-                    result.uncompressedSize += size
-                    result.compressedSize   += size
+                    result.uncompressedSize += record.size
+                    result.compressedSize   += record.size
                 }
 
                 result.entries.add(#move entry)
@@ -1885,11 +1131,10 @@ private impl Zip
                     fail Errors.UnsupportedFormatError{texts().err_TooManyEntries}
                 }
             }
+        } into failure
 
-            at = dataAt + padded
-        }
-
-        if zeroHeaders < 2 or result.entries.isEmpty()
+        try raiseContainerFailure(ref failure)
+        if not reader.isTerminated() or result.entries.isEmpty()
         {
             fail Errors.InvalidFormatError{texts().err_TarEnd}
         }
@@ -1897,21 +1142,6 @@ private impl Zip
         result.entries.sort(func(a, b) => Text.compareNames(a.path.toSlice(), b.path.toSlice(), {natural: false}))
         return result
     }
-
-    // A size, offset, or count saturated at its field's maximum is stored in the ZIP64 extra field.
-    const Value32Overflow = 0xFFFF_FFFF_u64
-    const Value16Overflow = 0xFFFF_u64
-
-    // The upper half of code page 437, the encoding of names stored without the UTF-8 flag.
-    const Cp437High: [128] rune = [
-        0x00C7, 0x00FC, 0x00E9, 0x00E2, 0x00E4, 0x00E0, 0x00E5, 0x00E7, 0x00EA, 0x00EB, 0x00E8, 0x00EF, 0x00EE, 0x00EC, 0x00C4, 0x00C5,
-        0x00C9, 0x00E6, 0x00C6, 0x00F4, 0x00F6, 0x00F2, 0x00FB, 0x00F9, 0x00FF, 0x00D6, 0x00DC, 0x00A2, 0x00A3, 0x00A5, 0x20A7, 0x0192,
-        0x00E1, 0x00ED, 0x00F3, 0x00FA, 0x00F1, 0x00D1, 0x00AA, 0x00BA, 0x00BF, 0x2310, 0x00AC, 0x00BD, 0x00BC, 0x00A1, 0x00AB, 0x00BB,
-        0x2591, 0x2592, 0x2593, 0x2502, 0x2524, 0x2561, 0x2562, 0x2556, 0x2555, 0x2563, 0x2551, 0x2557, 0x255D, 0x255C, 0x255B, 0x2510,
-        0x2514, 0x2534, 0x252C, 0x251C, 0x2500, 0x253C, 0x255E, 0x255F, 0x255A, 0x2554, 0x2569, 0x2566, 0x2560, 0x2550, 0x256C, 0x2567,
-        0x2568, 0x2564, 0x2565, 0x2559, 0x2558, 0x2552, 0x2553, 0x256B, 0x256A, 0x2518, 0x250C, 0x2588, 0x2584, 0x258C, 0x2590, 0x2580,
-        0x03B1, 0x00DF, 0x0393, 0x03C0, 0x03A3, 0x03C3, 0x00B5, 0x03C4, 0x03A6, 0x0398, 0x03A9, 0x03B4, 0x221E, 0x03C6, 0x03B5, 0x2229,
-        0x2261, 0x00B1, 0x2265, 0x2264, 0x2320, 0x2321, 0x00F7, 0x2248, 0x00B0, 0x2219, 0x00B7, 0x221A, 0x207F, 0x00B2, 0x25A0, 0x00A0]
 
     func readU16(bytes: [..] const u8, at: u64)->u16 fail
     {
@@ -1982,220 +1212,217 @@ private impl Zip
         return result
     }
 
-    func zipValueMatches(local, central: u64, descriptor: bool)->bool => local == central or (descriptor and local == 0)
-
-    func validateLocalSizes(header, extra: [..] const u8, entry: *const ZipEntry, descriptor: bool)->bool fail
+    // Reads the central directory of a ZIP archive through the Core record readers.
+    func readZipDirectory(file: *File.MappedFile, fileSize: u64, result: *Zip) fail
     {
-        let packed  = cast(u64, try readU32(header, 18))
-        let plain   = cast(u64, try readU32(header, 22))
-        let wide    = try zip64Extra(extra)
-        let sizes64 = packed == Value32Overflow or plain == Value32Overflow or (descriptor and wide.count >= 16)
-        if (packed != Value32Overflow and not zipValueMatches(packed, entry.compressedSize, descriptor)) or
-           (plain != Value32Overflow and not zipValueMatches(plain, entry.uncompressedSize, descriptor))
+        let tailSize = Math.min(fileSize, Compress.Zip.EndSearch)
+        let tail     = try file.map(fileSize - tailSize, tailSize)
+        let bytes    = tail.bytes()
+        let read     = func|file|(offset: u64, buffer: [..] u8)->bool fail
         {
-            fail Errors.InvalidFormatError{texts().err_LocalSizes}
-        }
-
-        if sizes64
-        {
-            if wide.count < 16
+            let length = try file.size()
+            if offset > length or buffer.count > length - offset
             {
-                fail Errors.InvalidFormatError{texts().err_LocalZip64Sizes}
+                return false
             }
 
-            if not zipValueMatches(try readU64(wide, 0), entry.uncompressedSize, descriptor) or
-               not zipValueMatches(try readU64(wide, 8), entry.compressedSize, descriptor)
-            {
-                fail Errors.InvalidFormatError{texts().err_LocalSizes}
-            }
+            let region = try file.map(offset, buffer.count)
+            Memory.copy(buffer.buffer, region.bytes().buffer, buffer.count)
+            return true
         }
 
-        return sizes64
-    }
-
-    func validateZipDescriptor(stream: *File.FileStream, entry: *const ZipEntry, at, limit: u64, sizes64: bool) fail
-    {
-        var buffer: [24] u8
-        let size  = sizes64 ? 20_u64 : 12_u64
-        let bytes = buffer[until Math.min(limit - at, size + 4)]
-        if bytes.count < size or not (try stream.readExactAt(at, bytes))
+        let directory = try Compress.Zip.findDirectory(bytes, fileSize, read)
+        if directory.commentLength
         {
-            fail Errors.InvalidFormatError{texts().err_DescriptorTruncated}
+            let at = directory.commentOffset - (fileSize - tailSize)
+            result.comment = Compress.Zip.decodeText(bytes[at until at + directory.commentLength], utf8: true)
         }
 
-        // The first word can be the unsigned descriptor's CRC, even when it equals the signature.
-        if try zipDescriptorMatches(bytes[until size], entry, sizes64)
+        // Validate the directory bounds before mapping its entries.
+        if directory.count > EntryLimit
         {
-            return
+            fail Errors.UnsupportedFormatError{texts().err_TooManyEntries}
         }
 
-        if (try readU32(bytes, 0)) == DescriptorSignature
+        if directory.size > DirectoryLimit
         {
-            if bytes.count < size + 4
-            {
-                fail Errors.InvalidFormatError{texts().err_DescriptorTruncated}
-            }
-
-            if try zipDescriptorMatches(bytes[4 to], entry, sizes64)
-            {
-                return
-            }
+            fail Errors.UnsupportedFormatError{texts().err_DirectoryTooLarge}
         }
 
-        fail Errors.InvalidFormatError{texts().err_DescriptorMismatch}
-    }
-
-    func zipDescriptorMatches(bytes: [..] const u8, entry: *const ZipEntry, sizes64: bool)->bool fail
-    {
-        if (try readU32(bytes, 0)) != entry.crc32
+        if directory.offset > fileSize or directory.size > fileSize - directory.offset
         {
-            return false
+            fail Errors.InvalidFormatError{texts().err_DirectoryOutside}
         }
 
-        let packed = sizes64 ? (try readU64(bytes, 4)) : cast(u64, try readU32(bytes, 4))
-        let plain  = sizes64 ? (try readU64(bytes, 12)) : cast(u64, try readU32(bytes, 8))
-        return packed == entry.compressedSize and plain == entry.uncompressedSize
-    }
-
-    func zip64Extra(extra: [..] const u8)->[..] const u8 fail
-    {
-        var at: u64
-        while at + 4 <= extra.count
+        let region = try file.map(directory.offset, directory.size)
+        let data   = region.bytes()
+        var at     = 0_u64
+        for directory.count
         {
-            let kind   = try readU16(extra, at)
-            let length = cast(u64, try readU16(extra, at + 2))
-            at += 4
-            if length > extra.count - at
+            let read = try Compress.Zip.readEntry(data, at, directory.offset)
+            at += read.length
+
+            var entry = zipEntry(ref read.entry)
+            if entry.path.isEmpty()
             {
-                fail Errors.InvalidFormatError{texts().err_ExtraField}
+                continue
             }
 
-            if kind == 1
+            if not entry.isDirectory
             {
-                return extra[at until at + length]
+                if entry.compressedSize > Swag.U64.Max - result.compressedSize or
+                   entry.uncompressedSize > Swag.U64.Max - result.uncompressedSize
+                {
+                    fail Errors.InvalidFormatError{texts().err_EntrySizes}
+                }
+
+                result.compressedSize   += entry.compressedSize
+                result.uncompressedSize += entry.uncompressedSize
             }
 
-            at += length
-        }
-
-        return extra[until 0]
-    }
-
-    // Replaces each saturated directory field with its required ZIP64 extra-field value.
-    func applyZip64Extra(extra: [..] const u8, plain, packed, local, disk: *u64) fail
-    {
-        let wide = try zip64Extra(extra)
-        var at: u64
-        if deref plain == Value32Overflow
-        {
-            if wide.count - at < 8
-            {
-                fail Errors.InvalidFormatError{texts().err_Zip64Uncompressed}
-            }
-
-            deref plain = try readU64(wide, at)
-            at += 8
-        }
-
-        if deref packed == Value32Overflow
-        {
-            if wide.count - at < 8
-            {
-                fail Errors.InvalidFormatError{texts().err_Zip64Compressed}
-            }
-
-            deref packed = try readU64(wide, at)
-            at += 8
-        }
-
-        if deref local == Value32Overflow
-        {
-            if wide.count - at < 8
-            {
-                fail Errors.InvalidFormatError{texts().err_Zip64Offset}
-            }
-
-            deref local = try readU64(wide, at)
-            at += 8
-        }
-
-        if deref disk == Value16Overflow
-        {
-            if wide.count - at < 4
-            {
-                fail Errors.InvalidFormatError{texts().err_Zip64Disk}
-            }
-
-            deref disk = try readU32(wide, at)
+            result.entries.add(#move entry)
         }
     }
 
-    // Returns where the central directory lies and how many entries it holds.
-    //
-    // `tail` is the mapped end of the file starting at `tailOffset`, and `endAt` locates the end
-    // record inside it. A saturated field sends the lookup through the ZIP64 locator and end record.
-    func directoryLocation(file: *File.MappedFile,
-                           tailOffset: u64,
-                           tail: [..] const u8,
-                           endAt: u64)->{ offset, size, count: u64 } fail
+    // Lists one directory record. A name that cleans down to nothing gives an empty path.
+    func zipEntry(record: *const Compress.Zip.Entry)->ZipEntry
     {
-        with var result: #returntype
-        {
-            .count  = cast(u64, try readU16(tail, endAt + 10))
-            .size   = cast(u64, try readU32(tail, endAt + 12))
-            .offset = cast(u64, try readU32(tail, endAt + 16))
-        }
-
-        if result.count != Value16Overflow and
-           result.size != Value32Overflow and
-           result.offset != Value32Overflow
+        var result: #returntype
+        result.path = cleanPath(Compress.Zip.decodeText(record.name, cast(bool, record.flags & Compress.Zip.FlagUtf8)))
+        if result.path.isEmpty()
         {
             return result
         }
 
-        if tailOffset + endAt < 20
+        with result
         {
-            fail Errors.InvalidFormatError{texts().err_Zip64Locator}
+            .flags            = record.flags
+            .method           = record.method
+            .crc32            = record.crc32
+            .compressedSize   = record.compressedSize
+            .uncompressedSize = record.uncompressedSize
+            .localOffset      = record.localOffset
+            .modified         = Compress.Zip.dosDateTime(record.dosTime, record.dosDate)
+            .framing          = {record.directoryOffset, record.nameDigest, record.sizes64}
         }
 
-        let locatorOffset = tailOffset + endAt - 20
-        let locator       = try file.map(locatorOffset, 20)
-        if try readU32(locator.bytes(), 0) != Zip64LocatorSignature
+        let unixMode = record.externalAttributes >> 16
+        if (record.creator == CreatorUnix or record.creator == CreatorMacOs) and unixMode
         {
-            fail Errors.InvalidFormatError{texts().err_Zip64Locator}
+            result.unixMode      = cast(u16, unixMode)
+            result.unixModeKnown = true
         }
 
-        if try readU32(locator.bytes(), 4) or try readU32(locator.bytes(), 16) != 1
+        if result.unixModeKnown and (unixMode & UnixTypeMask) == UnixSymbolicLink
         {
-            fail Errors.UnsupportedFormatError{texts().err_Zip64MultiDisk}
+            result.linkKind = .Symbolic
         }
 
-        let recordOffset = try readU64(locator.bytes(), 8)
-        let fileSize     = try file.size()
-        if recordOffset > fileSize or 56 > fileSize - recordOffset
-        {
-            fail Errors.InvalidFormatError{texts().err_Zip64EndOutside}
-        }
-
-        let record = try file.map(recordOffset, 56)
-        if try readU32(record.bytes(), 0) != Zip64EndSignature
-        {
-            fail Errors.InvalidFormatError{texts().err_Zip64EndSignature}
-        }
-
-        if try readU32(record.bytes(), 16) or try readU32(record.bytes(), 20)
-        {
-            fail Errors.UnsupportedFormatError{texts().err_Zip64MultiDisk}
-        }
-
-        if try readU64(record.bytes(), 24) != try readU64(record.bytes(), 32)
-        {
-            fail Errors.UnsupportedFormatError{texts().err_Zip64MultiDisk}
-        }
-
-        result.count  = try readU64(record.bytes(), 32)
-        result.size   = try readU64(record.bytes(), 40)
-        result.offset = try readU64(record.bytes(), 48)
+        let name = record.name
+        let hasDirectorySuffix = name.count and (name[name.count - 1] == '/'_u8 or name[name.count - 1] == '\\'_u8)
+        result.isDirectory = not result.isLink() and (hasDirectorySuffix or cast(bool, record.externalAttributes & 0x10))
         return result
+    }
+
+    // Serves the bytes of an open archive to the Core readers, and stops them when cancelled.
+    internal func archiveReader(stream: *File.FileStream)->Compress.Zip.ReadAt
+    {
+        return func|stream|(offset: u64, buffer: [..] u8)->bool fail
+        {
+            try checkArchiveCancellation()
+            return try stream.readExactAt(offset, buffer)
+        }
+    }
+
+    // Reports a failure of the Core container readers in the language of the viewer. Other
+    // failures pass through unchanged.
+    internal func raiseContainerFailure(failure: *const Swag.Error) fail
+    {
+        if failure.value() is Compress.Zip.ZipError as zip
+        {
+            let message = containerMessage(zip)
+            if zip.isUnsupported()
+            {
+                fail Errors.UnsupportedFormatError{message}
+            }
+
+            fail Errors.InvalidFormatError{message}
+        }
+
+        if failure.value() is Compress.Tar.TarError as tar
+        {
+            let message = containerMessage(tar)
+            if tar.isUnsupported()
+            {
+                fail Errors.UnsupportedFormatError{message}
+            }
+
+            fail Errors.InvalidFormatError{message}
+        }
+
+        try failure.raise()
+    }
+
+    func containerMessage(error: *const Compress.Zip.ZipError)->string
+    {
+        let strings = texts()
+        switch error.fault
+        {
+        case .ShortField16:        return strings.err_ShortField16
+        case .ShortField32:        return strings.err_ShortField32
+        case .ExtraField:          return strings.err_ExtraField
+        case .TooShort:            return strings.err_TooShort
+        case .EndMissing:          return strings.err_EndMissing
+        case .MultiDisk:           return strings.err_MultiDisk
+        case .Zip64Locator:        return strings.err_Zip64Locator
+        case .Zip64MultiDisk:      return strings.err_Zip64MultiDisk
+        case .Zip64EndOutside:     return strings.err_Zip64EndOutside
+        case .Zip64EndSignature:   return strings.err_Zip64EndSignature
+        case .Zip64Uncompressed:   return strings.err_Zip64Uncompressed
+        case .Zip64Compressed:     return strings.err_Zip64Compressed
+        case .Zip64Offset:         return strings.err_Zip64Offset
+        case .Zip64Disk:           return strings.err_Zip64Disk
+        case .DirectoryOutside:    return strings.err_DirectoryOutside
+        case .DirectoryTruncated:  return strings.err_DirectoryTruncated
+        case .EntrySignature:      return strings.err_EntrySignature
+        case .EntryOverflow:       return strings.err_EntryOverflow
+        case .MultiDiskEntry:      return strings.err_MultiDiskEntry
+        case .TooManyEntries:      return strings.err_TooManyEntries
+        case .Encrypted:           return strings.err_Encrypted
+        case .Method:              return unwrap Errors.mkString(Format.toString(strings.err_Method, error.method))
+        case .TooLarge:            return strings.err_EntryTooLarge
+        case .LocalOutside:        return strings.err_LocalOutside
+        case .LocalTruncated:      return strings.err_LocalTruncated
+        case .LocalSignature:      return strings.err_LocalSignature
+        case .LocalMethodFlags:    return strings.err_LocalMethodFlags
+        case .LocalName:           return strings.err_LocalName
+        case .LocalCrc:            return strings.err_LocalCrc
+        case .LocalSizes:          return strings.err_LocalSizes
+        case .LocalZip64Sizes:     return strings.err_LocalZip64Sizes
+        case .LocalFields:         return strings.err_LocalFields
+        case .PayloadOutside:      return strings.err_PayloadOutside
+        case .PayloadTruncated:    return strings.err_PayloadTruncated
+        case .DescriptorTruncated: return strings.err_DescriptorTruncated
+        case .DescriptorMismatch:  return strings.err_DescriptorMismatch
+        case .PackedSize:          return strings.err_VerifyPackedSize
+        case .SizeMismatch:        return strings.err_SizeMismatch
+        case .Checksum:            return strings.err_Checksum
+        }
+    }
+
+    func containerMessage(error: *const Compress.Tar.TarError)->string
+    {
+        let strings = texts()
+        switch error.fault
+        {
+        case .Number:         return strings.err_TarNumber
+        case .Checksum:       return strings.err_TarChecksum
+        case .Path:           return strings.err_TarPath
+        case .Extended:       return strings.err_TarExtended
+        case .Type:           return unwrap Errors.mkString(Format.toString(strings.err_TarType, error.type))
+        case .PayloadOutside: return strings.err_TarPayloadOutside
+        case .LinkLimit:      return strings.err_TarLinkLimit
+        case .LinkPayload:    return strings.err_TarLinkPayload
+        }
     }
 }

@@ -41,22 +41,21 @@ acting on an entry that proposes a boundary change.
   tables are generated rather than hand-written.
 - Related: std.core.019
 
-### std.core.022 — No reusable ZIP reader and writer
+### std.core.022 — No ZIP writer
 
+- Evidence: `Core.Compress.Zip` reads ZIP and ZIP64 archives but writes none. `Usd.writePackage`
+  in Prism writes its own stored-only records.
+- Next: add a writer over the same records, with its supported formats and resource limits stated,
+  and give USDZ its aligned stored layout through it.
+- Done when: owning round-trip tests cover the writer and reader together, and Prism keeps no
+  private ZIP record encoder.
 
-- Evidence: Core exposes no ZIP container API. Swag Scope already owns a bounded reader in
-  `apps/modules/swagscope/src/viewers/archive/zip.swg`, including ZIP64 directory metadata, stored/Deflate
-  extraction, CRC checks, and a 250,000-entry limit.
-- Next: review and extract that reader into a reusable container boundary, migrate Scope to it,
-  and add the missing writer with explicit supported formats and resource limits.
-- Done when: owning round-trip and malformed-container tests cover the shared reader/writer
-  and Scope uses that contract without a private ZIP parser.
+### std.core.023 — No streaming TAR reader and no TAR writer
 
-### std.core.023 — No TAR container support
-
-- Evidence: Scope owns a bounded ustar/PAX reader. Core has byte-source and compression APIs
-  but no reusable TAR entry iterator or writer. [Apache Commons Compress format model](https://commons.apache.org/proper/commons-compress/)
-- Next: add streaming TAR reading and writing, with the supported metadata and extension
+- Evidence: `Core.Compress.Tar.Reader` walks a whole archive held in memory, so a large compressed
+  TAR must be decompressed first. Core writes no TAR.
+  [Apache Commons Compress format model](https://commons.apache.org/proper/commons-compress/)
+- Next: add reading over a byte source and writing, with the supported metadata and extension
   variants stated. Keep filters such as gzip and zstd independent of TAR entry traversal.
 - Done when: a streaming TAR reader and writer round-trip regular files, directories, and the
   declared metadata and extension variants, while malformed sizes and unsafe paths fail under

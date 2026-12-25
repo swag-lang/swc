@@ -332,6 +332,33 @@ private func isExpanded(program: *const Program, id: SymbolId)->bool
            program.treeOf(symbol.unit).child(symbol.node, Slot.FunctionDecl.GenericParams) != 0
 }
 
+// Returns whether a node is in the declaration of a generic, a macro or a mixin, whose code only exists where something asks for it.
+private func isInPattern(program: *const Program, unit: u32, node: NodeId)->bool
+{
+    for ref decl in program.generics
+    {
+        if decl.unit == unit and node > decl.before and node <= decl.node
+        {
+            return true
+        }
+
+        for ref block in decl.impls where block.unit == unit and node > block.before and node <= block.node
+        {
+            return true
+        }
+    }
+
+    for ref info in program.functions where info.unit == unit and
+                                            info.attributes.flags & (AttributeFlags.Macro | .Mixin) != .Zero and
+                                            node > info.before and
+                                            node <= info.node
+    {
+        return true
+    }
+
+    return false
+}
+
 internal const NoType = Swag.U32.Max     // For a view of one place that is known
 
 // Refers to a part of a region that a search still has to follow.
@@ -505,11 +532,14 @@ impl MemoryChecker
     private mtd const isFirstTime()->bool => not .signatures!.hidden.isAnySilent() and not .program!.checksClauses
 
     // Returns whether the function is one of another module, which told what it ends without a clause when it was checked. Only that module
-    // knows the storage that it hides. An instance is of the module that asked for it.
+    // knows the storage that it hides. An instance and an expansion are of the module that asked for them: their own module has none of them.
     private mtd isToldByOwner()->bool
     {
         let program = unwrap .program
-        return program.units[.info!.unit].isLazy and instanceOf(program, .info.container) == 0
+        let info    = unwrap .info
+        return program.units[info.unit].isLazy and
+               instanceOf(program, info.container) == 0 and
+               (not info.isLambda or not isInPattern(program, info.unit, info.node))
     }
 
     // Puts apart the last error, about a clause that is owed only when some function shows the storage. The fields that can hide this storage are

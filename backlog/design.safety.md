@@ -211,6 +211,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the views of this storage, if the call can find the object. Exact would be the methods that the instance of the generic calls, which
   the program knows once the bodies are lowered. A method with such a name that ends nothing itself, but calls another module, also makes this
   call end all that the module ends in silence (`driver.hiddennames.swg` had to rename its `size` for this).
+- Decided: a body is judged with the module that writes it, alone, and what only an instance or an expansion has is judged with the program that
+  makes it. A function value written outside of the functions (a constant, a first value, a default argument, a field) thus owes its clauses
+  like any function that others call, and a function named there cannot have an effect that its type does not say. `driver.strictbodies.swg` has one
+  test for each place, wrong and right, for the three checkers. Left: a default argument, or a constant alone, that names a function by `ref` is
+  only refused where it is used, so that the module that writes it is not told when it does not use it.
 - Time of this rule, to take back: `checkStrict` went from 7,914 to 10,167 M instructions in the compiler (+28%), from 6,356 to 8,071 in
   `swagvault` (+27%), from 1,439 to 1,624 in `core` (+13%) and from 74,226 to 79,418 in `gui` (+7%). In the compiler, the second judgments take
   1,416 M of the 2,253. What the calls can end takes 602 M, and what a function shows 357 M, in both judgments. Next: judge the second time only the

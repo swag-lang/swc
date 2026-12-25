@@ -1,0 +1,1 @@
+Compiler change, pushed to master in a minute: std/modules/compiler/src/ir/optimizer/valuenumbering.swg (only for a device program): c / (x * d) becomes (c / d) / x also when c is 1, unless d is 2 or 4. No effect on x64. std/compiler 3822 passed, 0 failed.

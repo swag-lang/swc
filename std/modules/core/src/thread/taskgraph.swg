@@ -297,7 +297,6 @@ impl TaskGraph
     // Set helpPool to false on an external thread to run only the graph's
     // caller jobs and let its other jobs finish on their workers.
     mtd wait(helpPool = true)
-        where waits
     {
         if not .started
         {
@@ -340,7 +339,6 @@ impl TaskGraph
     // With helpPool false the caller only runs its graph jobs. The other
     // jobs must be able to finish on threads independent of the caller.
     mtd waitFor(node: TaskNode, helpPool = true)
-        where waits
     {
         let target = unwrap node.node
         Swag.assert(.started, "a graph is started before a thread waits for one of its jobs")
@@ -364,7 +362,6 @@ impl TaskGraph
     }
 
     private func waitReady(helpPool: bool, done: func||()->bool)
-        where waits
     {
         if helpPool
         {
@@ -379,7 +376,6 @@ impl TaskGraph
     // Waits for the graph using the same options as [[Core.Threading.TaskGraph.wait]],
     // then raises the first error a job raised, if any.
     mtd join(helpPool = true) fail
-        where waits
     {
         .wait(helpPool)
         try .failure.raise()
@@ -387,7 +383,6 @@ impl TaskGraph
 
     // Starts the graph, waits for it, and raises the first error a job raised.
     mtd run() fail
-        where waits
     {
         .start()
         try .join()

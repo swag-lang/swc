@@ -341,6 +341,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Limit: a table built once and published by an atomic flag is refused, as in `curve.swg`, since no type says it. Proposal: a type
   `Swag.Once!{T}` of the runtime, in step 3, whose `get(build)` gives a `const` view.
 - Limit: `Condition.wait` without a limit in `thread.linux.swg`, `process.reaper` and `taskgraph.swg` is trusted code of step 3.
+- Next: `wait`, `waitFor`, `join` and `run` of `Core.TaskGraph` get `where waits` in step 3. The compiler that `swc-base.json` starts from
+  refuses this clause alone, and `core` has to be read by it. Their bodies tell it to a strict caller meanwhile.
 - Limit: a call through a function of a C library can take any lock. The aliases of `std/modules/linux` need `never locks`, about 233 of them.
 - Question: in a strict source, each exported function that locks nothing has to say `where never locks` before a lock can be held around it.
   This asks for 27 clauses in `reflection.swg` alone, on predicates of one line. Proposal: `#global #[Swag.NeverLocks]`, which gives the clause to each

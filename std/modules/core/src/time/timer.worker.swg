@@ -19,7 +19,6 @@ private struct TimerWorker
 
 #[Swag.CallingConvention(.C)]
 internal func timerWorkerEntry(param: maybe *void)->u32
-    where waits
 {
     Threading.enterFaultStack()
     defer Threading.leaveFaultStack()

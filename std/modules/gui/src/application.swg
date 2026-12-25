@@ -1903,7 +1903,7 @@ impl Application
 
         // The window glyph keeps the coverage of the keyed-out mark and takes white for its ink,
         // so a tint gives it any one color. `mark` is straight RGBA8 here.
-        mark.visitPixels()
+        mark.transformPixels()
         {
             pix[0], pix[1], pix[2] = 0xFF
         }

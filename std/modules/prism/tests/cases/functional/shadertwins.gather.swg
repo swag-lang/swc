@@ -17,10 +17,15 @@ impl GatherScene
     const Width  = TilesX * 4
     const Height = TilesY * 13
 
-    func create()->GatherScene
+    func create(seed = 0_u32)->GatherScene
     {
         var result = GatherScene{scene: ScreenScene.create()}
         var random: Random.Generator
+        if seed != 0
+        {
+            random.seedU32(seed)
+        }
+
         result.atlas.resize(cast(u64, Width) * Height)
         for tile in TilesX * TilesY
         {
@@ -105,7 +110,10 @@ impl GatherScene
 #test
 {
     const Entry = 11 * 4 * 4_u64
-    let gather = GatherScene.create()
+    // Keep the same previous probes and guides across phases. Random layouts
+    // can leave too few matches to exercise history even with a valid cache.
+    const Seed = 12345_u32
+    let gather = GatherScene.create(Seed)
     var cache: Array!{u8}
     cache.resize(32768 * Entry)
     cache.fill(0)
@@ -137,13 +145,14 @@ impl GatherScene
     {
         // Without a history, with one that starts, with one that has settled, after a cut, and without a cache.
         let scale                             = 1 + phase % 2
-        let probes                            = ProbeScene.create(false, isCentered: true)
+        let probes                            = ProbeScene.create(false, isCentered: true, seed: Seed)
         let views:     [1] Shading.ScreenView = [gather.scene.view]
         let constants: [1] GpuProbeVolume     = [probes.constant]
         let isCut:     [1] f32                = [phase == 3 ? 1.0_f32 : 0]
         var random:    Random.Generator
         var light:     Array!{Shading.F32x4}
         var lengths:   Array!{f32}
+        random.seedU32(Seed)
         for gather.scene.depth.count
         {
             lengths.add(random.nextF32(0, 16))

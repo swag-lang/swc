@@ -91,6 +91,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   can release at once all that it gave (`memory.installed_allocator.swg`).
 - Next, at the start of step 3: `Arena` in `core`, the allocator of this kind that strict code can install without such a block. What a call in
   its block returns or can write shows the arena (language.design.074). The case stays in `tests/strict/open` (`memory.arena.later.swg`).
+  One thing comes with it. A function that lets an owner of the program grow without `useProcessAllocator()` is refused, with a wrong case
+  that is called from the block of an arena.
+- Evidence: a task and a thread start from the default allocator, also in a block that installed another one
+  (`tests/native/runtime/task_allocator.swg`). It costs 24 instructions for each task.
   `Swag.pin` waits for `gui`, in step 5: it needs the runtime to hold back the release of one object (`memory.pin.later.swg`).
 - Evidence: an `Up` field outside `Children` is refused where it is declared or written (`memory.up.swg`).
 - Decided: the operation that needs a trusted block is the access, and not the arithmetic: a `[*] T` can be moved, returned and kept, and its
@@ -234,6 +238,35 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   like any function that others call, and a function named there cannot have an effect that its type does not say. `driver.strictbodies.swg` has one
   test for each place, wrong and right, for the three checkers. Left: a default argument, or a constant alone, that names a function by `ref` is
   only refused where it is used, so that the module that writes it is not told when it does not use it.
+- Evidence: what the errors of `core` are, with every source strict and without the 2,038 `untrusted_operation`: 1,048, of which 20 of each diagnostic were
+  read, taken at random, or all when there are fewer. A trusted block is for storage that `core` handles by hand.
+
+  | Diagnostic | Errors | Read | Defect | Clause or mark to write | Trusted block | Right code refused |
+  | --- | --- | --- | --- | --- | --- | --- |
+  | `ended_view` | 232 | 20 | 0 | 8 | 6 | 6 |
+  | `missing_clause` | 202 | 20 | 0 | 16 | 3 | 1 |
+  | `shared_argument` | 186 | 20 | 0 | 8 | 2 | 10 |
+  | `escaping_view` | 137 | 20 | 0 | 1 | 18 | 1 |
+  | `lock_order` | 112 | 20 | 0 | 20 | 0 | 0 |
+  | `unmarked_pointer` | 73 | 20 | 0 | 20 | 0 | 0 |
+  | `effect` | 35 | 20 | 0 | 20 | 0 | 0 |
+  | `wrong_result` | 33 | 20 | 0 | 12 | 5 | 3 |
+  | `unguarded_storage` | 29 | 20 | 2 | 9 | 5 | 4 |
+  | `moved_value` | 4 | 4 | 0 | 0 | 3 | 1 |
+  | `unbounded_wait` | 4 | 4 | 0 | 0 | 4 | 0 |
+  | `possible_circle` | 2 | 2 | 0 | 0 | 0 | 2 |
+  | `shared_write` | 1 | 1 | 0 | 0 | 1 | 0 |
+
+  The two defects are the current culture of `Globalization`, which every task can write. The 20 `untrusted_operation` that were read all need a block.
+- Evidence: a slice made from a pointer, as `p[0 until n]`, was accepted until 2026-12-25 without a trusted block, so that `n` could be larger
+  than what is there. It is now refused as `Swag.makeSlice` is (`memory.raw_operations.swg`). In `core` this refuses two more places, in
+  `cultureinfo.swg` and `json.swg`, for 2,040 `untrusted_operation`.
+- Decision needed: what a view of one parameter shows is taken as perhaps the storage of another parameter that the function ends, so that
+  `result.append(info.symbol)` is refused with `where ends result.buffer`. The callers already refuse to give both when they know that `info.symbol`
+  shows `result`. To take them as apart removes 67 of these errors (34 `ended_view`, 33 `shared_argument`) and adds none in `core`. But a call then has to
+  refuse two parts of one parameter, such as `append(both.far, ref both.text)`, when a view of the first can lead to what the second loses: nothing
+  tells them apart, and it is accepted today since the body of the callee is refused. Three expectations of `tests/strict/memory` say the
+  rule of today: `memory.handle.swg:24`, `memory.joined_types.swg:90`, `memory.self_view_ways.swg:119`.
 - Right code refused: in a tree whose nodes own a list of nodes, `root.pages.add(Memory.new!{Page}())` ends a view of a child of a child of
   `root`. The new object and the elements of the list are one region, whose place is not known, so that the list of an element can be
   the one that grows. A mark on a region that only has objects made by the function would tell them apart.

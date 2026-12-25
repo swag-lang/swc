@@ -42,6 +42,24 @@ func countsByHand(values: [*] u32, count: u64)->u64
     return view.count
 }
 
+func cutsABlock(values: [*] u32, count: u64)->u64
+{
+    let view = values[0 until count]     // swc-expected-error {{strict_err_untrusted_operation}}
+    return view.count
+}
+
+func cutsPastOne(value: *const u32)->u32
+{
+    let view = value[0 until 1000]     // swc-expected-error {{strict_err_untrusted_operation}}
+    return view[500]
+}
+
+func cutsAField(block: *const Block)->u64
+{
+    let view = block.data[0 to 1]     // swc-expected-error {{strict_err_untrusted_operation}}
+    return view.count
+}
+
 func readsAFlag(bytes: *const u8)->bool
 {
     return deref cast(*const bool, bytes)     // swc-expected-error {{strict_err_untrusted_operation}}
@@ -52,6 +70,13 @@ func readsHere()->u32
 {
     var values = [1_u32, 2, 3]
     return reads(ref values[1])
+}
+
+// Right: a slice, an array and a text know their bounds.
+func cutsWhatIsCounted(values: [..] const u32, text: string)->u64
+{
+    var here = [1_u32, 2, 3]
+    return values[0 until 1].count + here[1 until 3].count + text[0 until 1].count
 }
 
 // Right: the bytes of a number, one by one.

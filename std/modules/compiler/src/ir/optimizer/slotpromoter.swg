@@ -118,9 +118,19 @@ private impl SlotPromoter
         .origins.resize(function.values.count)
         for ref inst in function.code
         {
-            if inst.op == .SlotAddress and .writes[inst.dst] == 1
+            if inst.op == .SlotAddress and (.writes[inst.dst] == 1 or .isForDevice)
             {
                 .origins[inst.dst] = {inst.a, inst.imm}
+            }
+        }
+
+        // Both ways of a choice can compute the same address, which then follows the choice.
+        for ref inst in function.code where .isForDevice and writesValue(inst) and .writes[inst.dst] != 1
+        {
+            let origin = ref .origins[inst.dst]
+            if inst.op != .SlotAddress or inst.a != origin.slot or inst.imm != origin.offset
+            {
+                deref origin = {}
             }
         }
 

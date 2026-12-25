@@ -8,9 +8,10 @@ private const DeviceSource: [..] const u8 = #include("../../../../../runtime/gpu
 // Holds a table of descriptors, with the type of the elements of its buffers.
 struct DeviceTable
 {
-    set:     u32        // Its descriptor set
-    binding: u32        // Its binding there
-    element: TypeId     // Type of an element
+    kind:    IrResourceKind     // How a shader uses its buffers
+    set:     u32                // Its descriptor set
+    binding: u32                // Its binding there
+    element: TypeId             // Type of an element
 }
 
 // Names a function of `Swag.Gpu` that has no body.
@@ -56,8 +57,22 @@ private func refuse(body: *Body, node: NodeId, what: string)->Operand
 // Entry points
 
 // Writes the functions that a device starts, with what they need, and describes them in the module.
-func lowerShaders(program: *Program)
+//
+// These are the ones that `places` names, or all of them when it names none.
+func lowerShaders(program: *Program, places: [..] const ShaderPlace)
 {
+    if places.count != 0
+    {
+        let marked = #move program.shaders
+        for place in places
+        {
+            for index in marked where program.function(index).unit == program.placed[place.source] and program.function(index).node == place.node
+            {
+                program.shaders.add(index)
+            }
+        }
+    }
+
     for index in program.shaders where checkShader(program, index)
     {
         discard targetOf(program, index)
@@ -79,7 +94,29 @@ func lowerShaders(program: *Program)
 
     for table in program.tables
     {
-        program.module.device.resources.add(IrResource{.Buffer, table.set, table.binding, layoutOf(program, table.element)})
+        program.module.device.resources.add(IrResource{table.kind, table.set, table.binding, layoutOf(program, table.element)})
+    }
+}
+
+// Leaves out the functions that no shader reaches.
+//
+// A name that the runtime has too brings all of it, for a program that uses the scope `Swag`.
+func keepShaders(module: *IrModule)
+{
+    var kept: Array!{u32}
+    for ref shader in module.device.shaders
+    {
+        kept.add(shader.function)
+    }
+
+    // A device has nothing to report a trap to.
+    module.trapped     = NoValue
+    module.interpreted = 0
+    module.sources     = 0
+    let moved = removeUnusedFunctions(module, kept.toSlice(), dropsData: true, workers: 1)
+    for ref shader in module.device.shaders
+    {
+        shader.function = moved[shader.function]
     }
 }
 
@@ -252,9 +289,9 @@ func callDevice(body: *Body, function: u32, values: [..] const Operand, result: 
         return result == Native.Void ? Operand.nothing() : body.isAggregate(result) ? body.addStorage(result) : Operand.value(result, builder.constant(body.irType(result), 0))
     }
 
-    if name == "buffer"
+    if name == "buffer" or name == "readBuffer"
     {
-        return callBuffer(body, values, result, site)
+        return callBuffer(body, name == "buffer" ? .Buffer : .ReadBuffer, values, result, site)
     }
 
     var arguments: Array!{IrValue}
@@ -280,7 +317,7 @@ func callDevice(body: *Body, function: u32, values: [..] const Operand, result: 
 }
 
 // Gives the address of the first element of a buffer.
-private func callBuffer(body: *Body, values: [..] const Operand, result: TypeId, site: *const CallSite)->Operand
+private func callBuffer(body: *Body, kind: IrResourceKind, values: [..] const Operand, result: TypeId, site: *const CallSite)->Operand
 {
     let program = body.program
     if values[0].kind != .Constant or values[1].kind != .Constant
@@ -288,7 +325,7 @@ private func callBuffer(body: *Body, values: [..] const Operand, result: TypeId,
         return refuse(body, site.node, "a descriptor set or a binding that is not a constant")
     }
 
-    let table = DeviceTable{cast(u32, values[0].bits), cast(u32, values[1].bits), body.typeOf(result).element}
+    let table = DeviceTable{kind, cast(u32, values[0].bits), cast(u32, values[1].bits), body.typeOf(result).element}
     if layoutOf(program, table.element) == NoValue
     {
         return refuse(body, site.node, Format.toString("a buffer of '%', which holds something else than numbers, vectors, arrays and structures", program.typeName(table.element)))

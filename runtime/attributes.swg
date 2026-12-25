@@ -662,6 +662,16 @@ namespace Swag
     #[AttrUsage(AttributeUsage.Function)]
     attr Shader(stage: ShaderStage)
 
+    // Holds the code of a function that [[Swag.Shader]] marks, for the program to give to a device.
+    struct ShaderCode
+    {
+        name:         string             // Name of the function, and of the entry point of the module.
+        words:        [..] const u32     // SPIR-V module for Vulkan 1.3. It is empty in what runs at compile time.
+        stage:        ShaderStage        // What starts it.
+        workgroup:    [3] u32            // Number of invocations of a workgroup in each direction.
+        constantSize: u32                // Size of the push constants, in bytes, or zero.
+    }
+
     // Tells how many invocations of a compute [[Swag.Shader]] run together in each direction.
     #[AttrUsage(AttributeUsage.Function)]
     attr Workgroup(x: u32, y: u32 = 1, z: u32 = 1)

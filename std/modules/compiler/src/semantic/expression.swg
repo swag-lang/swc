@@ -1234,7 +1234,7 @@ func pointedBy(body: *Body, value: Operand, node: NodeId)->Operand
 {
     let record = body.typeOf(value.type)
     let flags  = record.flags & .Const ? OperandFlags.Zero : OperandFlags.Mutable
-    if value.kind == .Data
+    if value.kind == .Data and not isShaderRecord(body.program, value.bits)
     {
         var known = body.loadData(record.element, value.bits)
         known.path = value.path

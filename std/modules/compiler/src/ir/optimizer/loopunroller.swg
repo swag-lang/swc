@@ -12,6 +12,8 @@ using Core
 // The copies write the same values as the loop did. [[Compiler.WebRenamer]] separates them.
 struct LoopUnroller
 {
+    isForDevice: bool     // Its turns are not the lanes of a vector
+
     private
     {
         definitions: maybe *Definitions
@@ -95,7 +97,7 @@ impl LoopUnroller
             var turns: u32
             let size  = .measure(function, graph, loop, ref turns)
             let limit = .firstInner[loop] != NoValue ? MaxNestSize : .isBranched[loop] ? MaxBranchedSize : MaxSize
-            if size > limit or growth + size > MaxGrowth or .suitsVectors(function, graph, loop, turns) or turns == TotalTurns and .writesLanes(function, graph, loop)
+            if size > limit or growth + size > MaxGrowth or .suitsVectors(function, graph, loop, turns) or not .isForDevice and turns == TotalTurns and .writesLanes(function, graph, loop)
             {
                 continue
             }

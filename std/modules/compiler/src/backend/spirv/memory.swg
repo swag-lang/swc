@@ -135,6 +135,7 @@ struct SpirvMemory
 // Holds a variable for the buffers of a table, whose elements have one type.
 private struct ResourceView
 {
+    kind:         IrResourceKind
     set, binding: u32
     layout:       u32     // Layout of an element
     list:         u32     // Layout of the array of them
@@ -259,8 +260,18 @@ impl SpirvMemory
     // Says which memories the shader never writes, once it is whole.
     mtd finish()
     {
-        for view in .views where not view.isWritten
+        for view in .views
         {
+            if view.isWritten
+            {
+                if view.kind == .ReadBuffer
+                {
+                    .refuse("a write to a buffer that 'Gpu.readBuffer' gives")
+                }
+
+                continue
+            }
+
             .words!.decorateMember(view.block, 0, .NonWritable)
         }
     }
@@ -662,13 +673,16 @@ private impl SpirvMemory
     mtd viewOf(table, layout: u32)->u32
     {
         let resource = .module!.device.resources[table]
-        for view, i in .views where view.set == resource.set and view.binding == resource.binding and view.layout == layout
+        for view, i in .views where view.kind == resource.kind and
+                                    view.set == resource.set and
+                                    view.binding == resource.binding and
+                                    view.layout == layout
         {
             return cast(u32, i)
         }
 
         let words = unwrap .words
-        var view  = ResourceView{set: resource.set, binding: resource.binding, layout: layout}
+        var view  = ResourceView{kind: resource.kind, set: resource.set, binding: resource.binding, layout: layout}
         view.list  = .addLayout(IrLayout{.Array, .Void, 0, .layouts[layout].size, layout, 0, 0, ""})
         view.block = words.newType(.TypeStruct, [.typeOf(view.list)])
         words.decorate(view.block, .Block)

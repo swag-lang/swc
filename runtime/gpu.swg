@@ -13,6 +13,11 @@
 // ```
 func buffer!{T}(set, binding, index: u32)->[*] T
 
+// Does the same for a buffer that nothing writes while the shader runs, whichever table it is reached through.
+//
+// A device can then read it once for many invocations, and in another order than the program.
+func readBuffer!{T}(set, binding, index: u32)->[*] const T
+
 // Returns the place of the invocation among all those of the dispatch.
 func globalInvocationId()->#simd [3] u32
 

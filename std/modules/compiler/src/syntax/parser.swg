@@ -1463,9 +1463,10 @@ private impl SyntaxParser
             let token = .index
             return .add(.ArrayLiteral, token, .parseList(.Arguments, .SymLeftBracket))
 
-        case .TypeAny, .TypeCString, .TypeString, .TypeTypeInfo, .TypeVoid, .TypeBool, .TypeS8,
-             .TypeS16, .TypeS32, .TypeS64, .TypeU8, .TypeU16, .TypeU32, .TypeU64, .TypeRune,
-             .TypeF32, .TypeF64, .KwdConst, .KwdStruct, .KwdUnion, .SymAsterisk, .KwdMaybe:
+        case .TypeAny, .TypeCString, .TypeString, .TypeTypeInfo, .TypeVoid,
+             .TypeBool, .TypeS8, .TypeS16, .TypeS32, .TypeS64, .TypeU8, .TypeU16,
+             .TypeU32, .TypeU64, .TypeRune, .TypeF32, .TypeF64, .KwdConst,
+             .KwdStruct, .KwdUnion, .SymAsterisk, .KwdMaybe, .ModifierSimd:
             return .parseType()
 
         case .CompilerType:
@@ -2154,7 +2155,7 @@ private impl SyntaxParser
 
         switch intrinsic
         {
-        case .KindOf, .MakeAny, .MakeSlice, .MakeString, .MakeInterface, .TableOf:
+        case .KindOf, .MakeAny, .MakeSlice, .MakeString, .MakeInterface, .TableOf, .ShaderOf:
             return .add(.IntrinsicCall, name, cast(u32, intrinsic), list)
 
         case .Init:
@@ -2807,8 +2808,8 @@ private impl SyntaxParser
 
         switch after
         {
-        case .Identifier, .SymLeftParen, .SymLeftBracket, .SymAsterisk, .KwdMaybe,
-             .KwdStruct, .KwdUnion, .KwdFunc, .KwdMtd, .KwdConst, .CompilerDeclType:
+        case .Identifier, .SymLeftParen, .SymLeftBracket, .SymAsterisk, .KwdMaybe, .KwdStruct,
+             .KwdUnion, .KwdFunc, .KwdMtd, .KwdConst, .ModifierSimd, .CompilerDeclType:
             return true
 
         default: return false

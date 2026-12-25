@@ -37,7 +37,10 @@ private func shaders(text: string)->ShaderReport
                  cost.splitVectors == 0 and
                  cost.earlyExits == 0 and
                  cost.exitFlags == 0)
-    Swag.require(report.count(.VectorTimesScalar) == 1 and report.count(.FAdd) == 1 and report.count(.Store) == 1)
+    Swag.require(report.count(.ExtInst) == 1 and
+                 report.count(.VectorTimesScalar) == 0 and
+                 report.count(.FAdd) == 0 and
+                 report.count(.Store) == 1)
 
     // The built-in value, three push constants and the element.
     Swag.require(report.count(.Load) == 5)
@@ -149,6 +152,83 @@ private func shaders(text: string)->ShaderReport
             }
         """)
     Swag.require(report.shaders[0].statistics.wordAccesses == 0)
+}
+
+// Cheap tests are one truth value, a choice of numbers a selection and a choice of vectors one variable.
+#test
+{
+    let report = shaders("""
+            #[Swag.Shader(.Compute)]
+            func choose(push: Push)
+            {
+                let index = Gpu.globalInvocationId()
+                let limit = index.x < 8 ? index.y : index.z
+                var color: F32x4
+                if index.x == 4 or index.x == 5
+                {
+                    color = index.y > 3 ? [push.scale, 1, 2, push.scale] : [0, push.scale, push.scale, 1]
+                }
+
+                Gpu.buffer!{F32x4}(0, 2, push.target)[limit] = color
+            }
+        """)
+    Swag.require(report.count(.LogicalOr) == 1 and report.count(.Select) == 1)
+    Swag.require(report.count(.Switch) == 0 and report.count(.Variable) == 3)
+
+    // Few vectors are made on the way.
+    Swag.require(report.count(.CompositeConstruct) == 3 and report.shaders[0].statistics.splitVectors == 0)
+}
+
+// The turns of a short loop become values, and what does not change leaves the other ones.
+#test
+{
+    let report = shaders("""
+            #[Swag.Shader(.Compute)]
+            func product(push: Push)
+            {
+                let index = Gpu.globalInvocationId().x
+                var rows: [4] F32x4
+                for i in 4 { rows[i] = push.matrix[i] * push.scale }
+
+                var sum: F32x4
+                for i in push.count { sum += rows[1] * cast(f32, i) + push.matrix[0] * push.scale }
+                Gpu.buffer!{F32x4}(0, 2, push.target)[index] = sum + rows[0] + rows[3]
+            }
+        """)
+    Swag.require(report.count(.LoopMerge) == 1 and
+                 report.count(.VectorTimesScalar) == 2 and
+                 report.count(.ExtInst) == 2)
+}
+
+// A buffer that nothing writes has a table of its own, and cannot be written.
+#test
+{
+    let text   = """
+            #[Swag.Shader(.Compute)]
+            func copy(push: Push)
+            {
+                let index  = Gpu.globalInvocationId().x
+                let source = Gpu.%!{F32x4}(0, 2, push.source)
+                let target = Gpu.buffer!{F32x4}(0, 2, push.target)
+                target[index] = source[index]
+            }
+        """
+    let apart  = shaders(Format.toString(text, "readBuffer"))
+    let shared = shaders(Format.toString(text, "buffer"))
+    Swag.require(apart.count(.Variable) == 4 and shared.count(.Variable) == 3)
+
+    // The offset of the array of each one, and what says that the first one is not written.
+    Swag.require(apart.count(.MemberDecorate) == shared.count(.MemberDecorate) + 2)
+
+    let wrong = lowerShaderText(Format.toString("%\n%", Header, """
+            #[Swag.Shader(.Compute)]
+            func write(push: Push)
+            {
+                let source = Gpu.readBuffer!{F32x4}(0, 2, push.source)
+                cast #unconst([*] F32x4, source)[0] = [1, 2, 3, 4]
+            }
+        """))
+    Swag.require(wrong.shaders[0].failure == "a write to a buffer that 'Gpu.readBuffer' gives", wrong.message)
 }
 
 // What a device cannot do is told, with its name.

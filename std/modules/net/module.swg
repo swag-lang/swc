@@ -92,6 +92,9 @@ using Core, Net
 
 Raise a [[Net.Http.Cancellation]] from another thread to stop the requests that share it.
 
+[[Net.Http.FetchQueue]] runs several `GET` requests at once on threads of its own and hands the
+results back as they come, which suits a program that must not block while a page loads.
+
 ## Exchange WebSocket frames
 
 ```swag

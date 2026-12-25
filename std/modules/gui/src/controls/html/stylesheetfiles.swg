@@ -36,8 +36,7 @@ private const TotalBytes = 8 * 1024 * 1024_u64
 
 impl HtmlStyleFiles
 {
-    // Returns a sheet the host supplied, or an empty one while it is on its way. A supplied sheet
-    // that is not UTF-8 is read as code page 1252, as a browser reads an unlabelled one.
+    // Returns a sheet the host supplied, or an empty one while it is on its way.
     mtd readSupplied(location, base: string, store: *HtmlResourceStore)->HtmlStyleFile
     {
         if .active.count >= DepthLimit or .attempts >= FileLimit or .bytes >= TotalBytes
@@ -67,16 +66,9 @@ impl HtmlStyleFiles
         var result: #returntype
         result.url       = entry.url
         result.directory = entry.location
-        if Utf8.isValid(entry.bytes.toSlice())
-        {
-            let skip = Text.hasBom(entry.bytes.toSlice(), .Utf8) ? Text.bomLength(.Utf8) : 0_u64
-            result.text = String.from(cast(string, entry.bytes.toSlice()[skip to]))
-        }
-        else
-        {
-            result.text = Text.decode(entry.bytes.toSlice(), .Windows1252)
-        }
-
+        let written = entry.bytes.toSlice()
+        let decided = htmlResourceEncoding(written, entry.charset.toString(), htmlSheetCharset(written))
+        result.text = htmlDecodeBytes(written, decided.encoding)
         return result
     }
 

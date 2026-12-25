@@ -718,18 +718,6 @@ propose language declarations where they can express facts that the compiler can
 - Next: count the literals whose value the new rule changes, then let `swc format` rewrite them.
 - Done when: moving or renaming the start of a literal cannot change its value.
 
-### language.design.091 — A bare name in braces fills a field by its name, not by its place
-
-- Tags: #design #language
-- Evidence: with `Vec2 { x, y: s32 }` and locals `x` and `y`, `Vec2{y, x}` is not a swap: `y` goes to the
-  field `y`. `Vec2{y + 0, x + 0}` swaps. `{5, a}` for `P { a, b }` reports that `a` is set twice. The
-  reference documents the rule
-  ([006_001_declaration.swg](../reference/modules/language/src/006_001_declaration.swg)).
-- Proposed contract: a value in braces is named or placed by what is written. A shorthand has its own mark,
-  or a bare name that matches another field than its place is an error.
-- Next: report the initializers whose meaning differs between the two readings, and count them.
-- Done when: `Vec2{y, x}` swaps or is refused.
-
 ### language.design.092 — Let `{` after a condition or a return type always open the body
 
 - Tags: #design #language

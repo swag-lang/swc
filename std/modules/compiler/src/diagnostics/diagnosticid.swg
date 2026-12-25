@@ -133,6 +133,7 @@ enum DiagnosticId: u16
     SemaErrCastUnrelatedStructs
     SemaErrStructCastFieldCount
     SemaErrStructCastDuplicateField
+    SemaErrBareNameMisplaced
     SemaErrStructCastFieldAccess
     SemaErrStructCastMissingFieldNoDefault
     SemaErrArrayCastTooManyValues
@@ -760,6 +761,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrStructCastFieldCount,                 "sema_err_struct_cast_field_count",                  .Error,   "argument {index} for call to '{sym}' cannot cast from '{type}' to '{requested-type}'; source provides {count} fields, destination needs {value}"},
     {.SemaErrStructCastFieldCount,                 "sema_err_struct_cast_field_count",                  .Error,   "{what} for '{requested-type}' provides {count} fields, but the destination needs {value}"},
     {.SemaErrStructCastFieldCount,                 "sema_err_struct_cast_field_count",                  .Error,   "cannot cast from '{type}' to '{requested-type}'; source provides {count} fields, destination needs {value}"},
+    {.SemaErrBareNameMisplaced,                    "sema_err_bare_name_misplaced",                      .Error,   "bare name '{value}' fills field '{value}' by its name, but it stands at the place of field '{sym}'; [help] write '{value}: {value}', or put it at the place of its field"},
     {.SemaErrStructCastDuplicateField,             "sema_err_struct_cast_duplicate_field",              .Error,   "argument {index} for call to '{sym}' initializes field '{value}' more than once in struct '{requested-type}'; [help] remove the duplicate initializer"},
     {.SemaErrStructCastDuplicateField,             "sema_err_struct_cast_duplicate_field",              .Error,   "struct literal initializes field '{value}' more than once in struct '{requested-type}'; [help] remove the duplicate initializer"},
     {.SemaErrStructCastDuplicateField,             "sema_err_struct_cast_duplicate_field",              .Error,   "field '{value}' is specified more than once; [help] remove the duplicate initializer"},

@@ -83,7 +83,7 @@ private const BuiltinEncoders = [
 
 public impl Image
 {
-    private var customEncoders: Array!{ImageEncoder}
+    private var customEncoders: SharedList!{ImageEncoder}
 
     // Returns the registered encoder claiming `fileName`, or `null` when none does.
     private func getEncoder(fileName: string)->maybe *const ImageEncoder
@@ -100,7 +100,7 @@ public impl Image
             return encoder
         }
 
-        for ref encoder in customEncoders where encoder.format.matchesLowercaseExtension(ext)
+        for encoder in customEncoders where encoder.format.matchesLowercaseExtension(ext)
         {
             return encoder
         }
@@ -118,8 +118,8 @@ public impl Image
     // Registers an encoder described by reflection, unless that type is already registered.
     //
     // `type` must implement [[Pixel.IImageEncoder]]. Its format method must return static
-    // metadata without reading an instance. Registration updates the module's shared registry;
-    // an encoding already in progress keeps using its selected type.
+    // metadata without reading an instance. Registration updates the module's shared registry, while
+    // other threads can encode: an encoding already in progress keeps using its selected type.
     func registerEncoder(type: *const TypeInfoStruct)
     {
         for ref encoder in BuiltinEncoders where encoder.type == type
@@ -127,13 +127,8 @@ public impl Image
             return
         }
 
-        for ref encoder in customEncoders where encoder.type == type
-        {
-            return
-        }
-
         let itf = unwrap Swag.makeInterface(null, type, IImageEncoder)
-        customEncoders.add(ImageEncoder{itf.format(), type})
+        customEncoders.addOnce({itf.format(), type}, func|type|(encoder) => encoder.type == type)
     }
 
     // Returns the format written by each registered encoder, in registration order.
@@ -143,13 +138,13 @@ public impl Image
     func encodableFormats()->Array!{ImageFormat}
     {
         var result: #returntype
-        result.reserve(BuiltinEncoders.count + customEncoders.count)
+        result.reserve(BuiltinEncoders.count + customEncoders.count())
         for ref encoder in BuiltinEncoders
         {
             result.add(encoder.format)
         }
 
-        for ref encoder in customEncoders
+        for encoder in customEncoders
         {
             result.add(encoder.format)
         }

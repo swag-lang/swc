@@ -22,28 +22,28 @@ const SphereStacks  = 12_u32
 // Normals closer than this, as a cosine, make the edge between two faces too flat to draw.
 const FlatEdgeCosine: f32 = 0.9995
 
-private var g_ShapesMutex: Swag.Mutex
-private var g_ShapesBuilt: bool
-private var g_Shapes:      [BuiltinShapes] ShapeGeometry
+private struct ShapeTable
+{
+    shapes: [BuiltinShapes] ShapeGeometry
+}
+
+private var g_Shapes: Swag.Once!{ShapeTable}
 
 // Returns the geometry of the built-in shapes, built on first use from any thread.
-func builtinShapes()->[..] const ShapeGeometry
-{
-    Sync.scopedLock(ref g_ShapesMutex)
-    if not g_ShapesBuilt
-    {
-        g_ShapesBuilt = true
-        buildBox(ref g_Shapes[0])
-        buildSphere(ref g_Shapes[1], 1)
-        buildSphere(ref g_Shapes[2], 0.5)
-        buildCylinder(ref g_Shapes[3], true)
-        buildCylinder(ref g_Shapes[4], false)
-        buildCone(ref g_Shapes[5])
-        buildDisc(ref g_Shapes[6])
-        buildPlane(ref g_Shapes[7])
-    }
+func builtinShapes()->[..] const ShapeGeometry => g_Shapes.get(func()->ShapeTable => buildShapes()).shapes
 
-    return g_Shapes
+private func buildShapes()->ShapeTable
+{
+    var result: #returntype
+    buildBox(ref result.shapes[0])
+    buildSphere(ref result.shapes[1], 1)
+    buildSphere(ref result.shapes[2], 0.5)
+    buildCylinder(ref result.shapes[3], true)
+    buildCylinder(ref result.shapes[4], false)
+    buildCone(ref result.shapes[5])
+    buildDisc(ref result.shapes[6])
+    buildPlane(ref result.shapes[7])
+    return result
 }
 
 impl ShapeGeometry

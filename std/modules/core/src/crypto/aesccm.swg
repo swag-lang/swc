@@ -74,7 +74,6 @@ private func aesCcmWriteAdLength(length: u64, header: *[10] u8)->u64
     return 10
 }
 
-#[Swag.Trusted("'aesCcmWriteAdLength' returns 10 at most, the size of 'header'")]
 private func aesCcmMacAssociatedData(aes: *Aes, state: *[AesBlockSize] u8, associatedData: [..] const u8) fail
 {
     var block: [AesBlockSize] u8
@@ -108,7 +107,7 @@ private func aesCcmMacAssociatedData(aes: *Aes, state: *[AesBlockSize] u8, assoc
         }
     }
 
-    try aesCcmMacAppend(aes, state, ref block, ref position, Swag.makeSlice(ref header[0], headerLength))
+    try aesCcmMacAppend(aes, state, ref block, ref position, header[until headerLength])
     try aesCcmMacAppend(aes, state, ref block, ref position, associatedData)
     if position
     {
@@ -162,12 +161,11 @@ private func aesCcmMacDataHardware(aes: *Aes, state: *[AesBlockSize] u8, data: [
 }
 
 // Packs exactly twelve nonce bytes and a validated three-byte CCM length field.
-#[Swag.Trusted("The caller gives 12 bytes, read as 8 and 4")]
 #[Swag.NoInline]
 private func aesCcmPackNonce12(nonce: [*] const u8, flags: u8, lengthWord: u64, result: *[AesBlockSize] u8)
 {
-    let first  = cast([*] const u64, nonce)[0]
-    let second = cast(u64, cast([*] const u32, nonce + 8)[0])
+    let first  = Math.readLittleEndian!{u64}(nonce)
+    let second = cast(u64, Math.readLittleEndian!{u32}(nonce + 8))
     let low    = (first << 8) | cast(u64, flags)
     let high   = (first >> 56) | (second << 8) | lengthWord
     store(ref (deref result)[0], cast #bit (U8x16, interleaveLow(splat(low), splat(high))))

@@ -428,7 +428,7 @@ private impl TaskChecker
 
             // What is not a variable is a constant.
             let known = function.effects.globalAt(loan.offset)
-            if known != null and not loan.isShared
+            if known != null and not loan.isShared and (not loan.isMade or loan.isWrite)
             {
                 loan.isRefused = true
                 .report(.StrictErrNotSendable, loan.at, {"sym", String.from(name)})

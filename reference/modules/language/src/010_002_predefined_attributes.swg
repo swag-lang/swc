@@ -222,6 +222,7 @@ struct AttrCounterWidget
 | 'Warning(what: string, level: WarningLevel)' | Disable, restore, or promote named warnings |
 | 'Trusted(reason: string)' | Say why a function or a block is right, where the compiler cannot know it |
 | 'StrictSafety()' | Ask for the strict safety rules in a file |
+| 'NeverLocks()' | Give 'never locks' to each function of a file that says nothing about locks |
 | 'BorrowSummary(returns, stores = 0, into = 0, frees = 0, reallocates = 0, returnsPayload = 0, ..., returnsFields = "", freesFields = "", resetsFields = "", writesFields = "", writesFieldsComplete = false)' | Describe pointer escape, payload borrowing, and invalidation behavior |
 
 'View', 'Up' and 'Trusted' prepare the strict safety rules, and 'swc audit' counts them. In a file with
@@ -233,6 +234,10 @@ It also checks the tasks: what a task can write is for it alone until its 'join'
 guarded by a lock. What 'BoundTo' names is only used by the work submitted to this executor, and by the
 functions 'where on' it, and none of these waits for its own executor. What a lock guards is not written from a value that an earlier scope of this lock
 showed, unless the code says 'Swag.stale(value)', nor an atomic from its own 'load'.
+
+'NeverLocks' is for a file whose functions take no lock, or few of them: it writes the clause 'never locks' for
+each function that has neither 'locks', 'waits' nor 'never waits'. The clause is checked as if the function had it,
+so a function that takes a lock says so.
 
 'SafetyWhat' is shared by runtime safety and static sanity, although not every
 flag has meaningful behavior in both systems. See the dedicated safety and

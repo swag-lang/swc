@@ -88,7 +88,7 @@ func findPacketCodec(encoding: SoundFileEncoding)->PacketCodecDesc
     default:               break
     }
 
-    for ref codec in g_PacketCodecs where codec.itf.canDecode(encoding)
+    for codec in g_PacketCodecs where codec.itf.canDecode(encoding)
     {
         return {type: codec.type, bind: ref bindRegisteredPacketCodec}
     }

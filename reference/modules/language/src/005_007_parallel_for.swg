@@ -300,6 +300,33 @@ an index that it cannot tell from the one of another partition.
 }
 
 /**
+# A Value Made Once
+
+'Swag.Once' holds a value that a closure makes at its first use. The other threads that ask for it meanwhile
+wait, and nothing changes it after, so that each thread reads it without a lock.
+*/
+#test
+{
+    var squares: Swag.Once!{[16] u64}
+    var sum:     u64
+    parallel for |ref squares, reduce sum with +| index in 16_u64
+    {
+        let table = squares.get(func()->[16] u64 {
+            var result: [16] u64
+            for i in result.count
+            {
+                result[i] = i * i
+            }
+
+            return result
+        })
+        sum += (deref table)[index]
+    }
+
+    Swag.require(sum == 1240)
+}
+
+/**
 # What Is Worth Distributing
 
 Submitting a partition is not free: the runtime publishes it, a worker claims

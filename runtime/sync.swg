@@ -765,3 +765,83 @@ private func releaseChannel!{T}(state: *ChannelState!{T})
     request.size    = sharedOffset(#sizeof(ChannelState!{T}), #alignof(T)) + state.places * #sizeof(T)
     allocator?.free(ref request)
 }
+
+// A value that is made at its first use, and that every thread then reads without a lock.
+//
+// [[Swag.Once.get]] makes it with a closure, which one thread runs while the others wait. Nothing changes the value after, and it
+// stays at its place, so that what `get` returns is valid as long as the `Once`. What the closure allocates comes from the
+// default allocator of its thread, and not from the one of the context, which can end before the value.
+//
+// The closure cannot ask for the same `Once`: it would wait for itself, which is a panic.
+//
+// ```swag
+// var g_Names: Swag.Once!{NameTable}
+//
+// func names()->*const NameTable => g_Names.get(func()->NameTable => NameTable.read())
+// ```
+//
+// In a source with [[Swag.StrictSafety]], the closure runs under a lock of the `Once`: what it locks needs a level above, and
+// [[Swag.Level]] on the variable gives this lock a level.
+#[Swag.NoCopy]
+struct Once!{T}
+{
+    // The lock comes first: the address of a value is also the one of its lock.
+    private
+    {
+        lock:  Mutex
+        isSet: AtomicValue!{u32}
+        maker: AtomicValue!{u64}     // Thread that makes the value, or zero
+        value: T
+    }
+}
+
+impl Once
+{
+    // Returns the value, which `make` gives when no thread has asked for it yet.
+    mtd get(make: func||()->T)->*const T
+        where result from me
+    {
+        if .isSet.loadAcquire() == 0
+        {
+            .fill(make)
+        }
+
+        return ref .value
+    }
+
+    // Returns the value, or null when no thread has asked for it yet.
+    mtd const tryGet()->maybe *const T
+        where result from me
+    {
+        return .isSet.loadAcquire() != 0 ? ref .value : null
+    }
+
+    private mtd fill(make: func||()->T)
+    {
+        let thread = cast(u64, __hostCurrentThreadId())
+        if .maker.load() == thread
+        {
+            Swag.panic("the closure of a 'Swag.Once' asks for the value that it makes", #curlocation)
+        }
+
+        .lock.lock()
+        defer .lock.unlock()
+        if .isSet.load() != 0
+        {
+            return
+        }
+
+        let context   = Swag.getContext()
+        let allocator = context.allocator
+        context.allocator = context.defaultAllocator
+        .maker.store(thread)
+        defer
+        {
+            .maker.store(0)
+            context.allocator = allocator
+        }
+
+        .value = make()
+        .isSet.storeRelease(1)
+    }
+}

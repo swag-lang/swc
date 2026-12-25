@@ -30,9 +30,9 @@ struct SelfPlace
 struct SelfStore
 {
     place:   SelfPlace
-    from:    SelfPlace        // Field of the same object that had this view, or no type
-    isApart: bool             // The function is not in the source of the type
-    finding: StrictFinding    // What to say then
+    from:    SelfPlace         // Field of the same object that had this view, or no type
+    isApart: bool              // The function is not in the source of the type
+    finding: StrictFinding     // What to say then
 }
 
 // Stands for no place at all.
@@ -178,6 +178,17 @@ impl MemoryChecker
         .heldGoals.clear()
     }
 
+    // Starts to judge again, in another checker than the one of the first time.
+    mtd startAgain(program: *const Program, signatures: *StrictSignatures)
+        where .program keeps program
+        where .signatures keeps signatures
+        where .types keeps program
+    {
+        .program    = program
+        .signatures = signatures
+        .types.start(program, ref signatures.structs)
+    }
+
     // Forgets what the last function relied on: each one says all that it needs.
     mtd startFunction()
     {
@@ -213,13 +224,20 @@ impl MemoryChecker
     {
         let types = ref .program!.types
         let start = types.plainOf(type)
-        if types.kindOf(start) != .Struct or offset == AnyOffset or offset > Swag.U32.Max or .types.wordAt(start, offset).use != .View
+        if types.kindOf(start) != .Struct or
+           offset == AnyOffset or
+           offset > Swag.U32.Max or
+           .types.wordAt(start, offset).use != .View
         {
             return .Unknown
         }
 
         let word = types.kindOf(types.plainOf(.types.wordAt(start, offset).type))
-        if word != .Pointer and word != .BlockPointer and word != .Slice and word != .String and word != .CString
+        if word != .Pointer and
+           word != .BlockPointer and
+           word != .Slice and
+           word != .String and
+           word != .CString
         {
             return .Unknown
         }
@@ -230,7 +248,9 @@ impl MemoryChecker
         while true
         {
             let symbol = types.structOf(step.type).symbol
-            if types.kindOf(step.type) != .Struct or symbol == 0 or not .program.units[.program.symbols[symbol].unit].isStrict
+            if types.kindOf(step.type) != .Struct or
+               symbol == 0 or
+               not .program.units[.program.symbols[symbol].unit].isStrict
             {
                 return .Unknown
             }
@@ -364,12 +384,12 @@ impl MemoryChecker
                 }
             }
 
-            var word = .canHaveOwnViews(holder) ? .graph.regions[holder].firstWord : NoValue
+            var word    = .canHaveOwnViews(holder) ? .graph.regions[holder].firstWord : NoValue
             let isKnown = .listTypes(holder)
             while word != NoValue
             {
                 let item = .graph.words[word]
-                word = item.next
+                word         = item.next
                 .graph.steps += 1
                 let shown = .graph.regions[.graph.find(item.target)].type
                 var isOwn = not isKnown
@@ -550,7 +570,9 @@ impl MemoryChecker
     {
         let types = ref .program!.types
         let shown = .graph.regions[source].type
-        if shown != Native.Invalid and not .types.ownsInside(type, shown) and not .types.holds(type, shown)
+        if shown != Native.Invalid and
+           not .types.ownsInside(type, shown) and
+           not .types.holds(type, shown)
         {
             return
         }
@@ -617,7 +639,9 @@ impl MemoryChecker
             }
 
             // The other field can be in the same part of the object.
-            let isBeside = other.type == Native.Invalid or fieldAt(types, ref step) != fieldAt(types, ref other) or not enterField(types, ref other)
+            let isBeside = other.type == Native.Invalid or
+                           fieldAt(types, ref step) != fieldAt(types, ref other) or
+                           not enterField(types, ref other)
             if isBeside
             {
                 other.type = Native.Invalid
@@ -646,7 +670,7 @@ impl MemoryChecker
             {
                 let item = .graph.words[word]
                 let next = .graph.find(item.target)
-                word = item.next
+                word         = item.next
                 .graph.steps += 1
                 if item.use != .Owned or .graph.regions[next].isLoose or not .visits.add(next)
                 {
@@ -743,7 +767,9 @@ impl MemoryChecker
             k += 1
             if item.flags != .Zero
             {
-                let isApart = item.firstAlias == NoValue and not (item.flags & .Global) and (not (item.flags & .Param) or not (isOwn & 1_u64 << Math.min(item.root, 63)))
+                let isApart = item.firstAlias == NoValue and
+                              not (item.flags & .Global) and
+                              (not (item.flags & .Param) or not (isOwn & 1_u64 << Math.min(item.root, 63)))
                 if not isApart
                 {
                     return false
@@ -879,14 +905,14 @@ impl MemoryChecker
                 }
 
                 rest  -= field.offset
-                place  = {item, place.offset - field.offset}
+                place = {item, place.offset - field.offset}
             }
         }
 
         let symbol = types.kindOf(place.type) == .Struct ? types.structOf(place.type).symbol : 0_u32
         let unit   = symbol != 0 ? .program.symbols[symbol].unit : NoValue
         var item   = SelfStore{place: place, from: {from != NoEntry ? type : 0_u32, from != NoEntry ? from : 0_u64}}
-        let isOwn = unit == NoValue or unit == .info!.unit
+        let isOwn  = unit == NoValue or unit == .info!.unit
         item.isApart = not isOwn and .program.units[unit].isStrict
         if item.isApart
         {

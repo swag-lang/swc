@@ -34,8 +34,10 @@ struct StructFacts
         isHandled: Array!{bool}           // By the number of the field: a table of handles finds an object there
         firstHeir: Array!{u32}            // First struct that starts with a value of each one, or `NoValue`
         nextHeir:  Array!{u32}            // Next one that starts with the same struct
+        isReset:   Array!{bool}           // By struct: one gets its default value when it is moved, since something runs at its end
     }
 
+    hasAnyUp:  bool               // One of them shows its owner
     allocator: TypeId             // The interface `Swag.IAllocator`, or zero
     globals:   Array!{TypeId}     // Types of the variables of the program, without those of the runtime, which keep none of its objects
     error:     TypeId             // Type of what an error leaves in, or `Invalid`
@@ -51,6 +53,7 @@ impl StructFacts
         .uses.resize(types.fields.count)
         reset(ref .isHandled, types.fields.count, false)
         .error = knownErrorType(program)
+        .hasAnyUp = false
         .globals.clear()
         for ref symbol in program.symbols where symbol.kind == .Global and
                                                 symbol.state == .Done and
@@ -66,8 +69,10 @@ impl StructFacts
 
         reset(ref .firstHeir, types.structs.count, NoValue)
         reset(ref .nextHeir, types.structs.count, NoValue)
+        reset(ref .isReset, types.structs.count, false)
         for ref layout, i in types.structs
         {
+            .isReset[i] = layout.state == .Done and layout.type != Native.Invalid and lifetimeOf(program, layout.type) & .Drop != .Zero
             // A table of handles finds an object, and does not keep it: what `Handle` finds is asked for again each time.
             let name    = layout.symbol != 0 ? program.names.get(program.symbols[layout.symbol].name) : ""
             let isTable = name == "HandleSlot"
@@ -78,6 +83,7 @@ impl StructFacts
             {
                 .isHandled[k] = isTable
                 .uses[k]      = isTable or isLock ? AddressUse.None : useOf(program, ref types.fields[k], owners[i], allocator)
+                .hasAnyUp     = .hasAnyUp or .uses[k] == .Up
             }
 
             if layout.state != .Done or layout.fieldCount == 0
@@ -118,6 +124,14 @@ impl StructFacts
         }
 
         return false
+    }
+
+    // Returns whether a value of a type has its default value once it is moved. Another one keeps what is left there, and nobody reads it.
+    mtd const isResetByMove(types: *const TypeTable, type: TypeId)->bool
+    {
+        let item = types.plainOf(type)
+        let kind = types.kindOf(item)
+        return kind == .Array ? .isResetByMove(types, types.get(item).element) : (kind == .Struct or kind == .Record) and .isReset[types.structIndex(item)]
     }
 
     // Returns what the address in a field means for its struct.
@@ -348,6 +362,9 @@ impl MemoryTypes
     // Returns whether an object that starts with a value of `type` has one of type `item` inside, or is one.
     mtd endsWith(type, item: TypeId)->bool
         where ends .waiting => .find(ref .ended, type, item, false, false, true)
+
+    // Returns whether a value of a type cannot be read once it is moved.
+    mtd const isLost(type: TypeId)->bool => .hasObject(type) or not .facts!.isResetByMove(ref .program!.types, type)
 
     // Returns whether a type has an object of its own, which it does not have any more once it moves. A collection that moves is
     // empty, and one can still use it.

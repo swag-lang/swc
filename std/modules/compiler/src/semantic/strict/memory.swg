@@ -50,6 +50,7 @@ struct MemoryEvent
     capture:     u64 = AnyOffset   // The capture that it ends a part of, as an offset in what the closure captured
     captureSize: u64
     isUnknown:   bool              // The code that runs is not known, only what it captured
+    drops:       TypeId = Native.Invalid     // Only what the values of this type own ends, and not where they are
     effect:      u32 = NoValue     // Region of the value whose end does it, beside what this value owns
     name:        NameId            // Variable that ends, or zero
     firstRegion: u32               // First of the regions that it ends, in [[Compiler.Semantic.MemoryChecker.ended]]
@@ -179,6 +180,8 @@ struct MemoryChecker
     judged:     MarkTable     // Stores already judged, by what they do
     moved:      Array!{MemoryPlace}      // Places whose value went elsewhere
     moveAts:    Array!{u32}              // Instruction that moves each one
+    movedPlain:   Array!{bool}            // Beside each one: nothing that it owned is lost with it
+    indexed:      Array!{IrValue}         // Addresses that a number moved, which no longer tell which element they show
     ended:      Array!{u32}
     foundParts: Array!{FoundPart}
     firstFound: u32     // First of `foundParts` for the event that is read
@@ -192,6 +195,7 @@ struct MemoryChecker
     facts:        Array!{StrictFact}     // What a function without clause does
     kept:         Array!{KeptClosure}     // Closures that calls put somewhere
     captured:     Array!{u32}             // Regions that the captures of this closure show, as its parameters do
+    resultShows:  Array!{u32}             // Regions that a store judged as a part of the result
     holders:      Array!{u32}             // Regions of the closures that belong to the function
     captures:     u32 = NoValue           // Region of what this closure captured
     called:       HashTable!{u32, u32}     // By instruction: a closure that it calls
@@ -301,6 +305,7 @@ impl MemoryChecker
             .judgeEvents()
             .judgeArguments()
             .judgeCircles()
+            .judgeUps()
             .judgeDrops()
             .judgePrototype()
             .followViews()
@@ -355,6 +360,8 @@ impl MemoryChecker
         .events.clear()
         .stores.clear()
         .moved.clear()
+        .movedPlain.clear()
+        .indexed.clear()
         .moveAts.clear()
         .facts.clear()
         .uses.clear()

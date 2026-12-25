@@ -1103,6 +1103,12 @@ func lowerReturn(body: *Body, node, valueNode: NodeId)
     }
 
     let result = body.scalar(body.defers.count == 0 ? value : body.detach(value))
+    if builder.isStrict and result != NoValue
+    {
+        // It is read here, before what ends with the function.
+        builder.markUse(result, false, 0)
+    }
+
     runDefers(body, 0, false)
     if not builder.isDead
     {

@@ -115,7 +115,7 @@ These are the events:
 
 | Event | Example |
 | --- | --- |
-| The owner ends or is moved | end of a block, `#move value` |
+| The owner ends or is moved | end of a block, `#move value`, also for a value that owns nothing |
 | The content is released, moved out or replaced | `clear`, an `add` that grows, an assignment |
 | A tagged union gets another case, which ends the address of a number too | `shape = .Circle{...}` |
 | A lock is released | end of `scopedLock`, or a wait that gives it back, for what the lock guards |
@@ -183,6 +183,10 @@ These rules make a call safe without its body:
   must still be there.
 - An error that a call raises shows nothing. It has its own copy of its fields `string`, and `fail` refuses any other view of a
   parameter or of a local, such as a slice, a pointer or an `any`.
+- A value moved with `#move` is not read again, whatever its type, unless the language gives it its default value, or its type is
+  empty after a move, as `Array` and `String`.
+- `drops T` ends, at a call, what the values of type `T` own in what the arguments have, and never the places of these values. It ends
+  nothing when `T` owns nothing.
 - A place whose content was moved out by a call has received another value, or its type is `maybe`.
 - `ends any Wnd` ends every view of a `Wnd`, or of what it holds, that the caller has: the code after the call goes back
   to its `Handle`. The caller repeats the clause, unless it gives the objects to the call itself, by a variable that it owns

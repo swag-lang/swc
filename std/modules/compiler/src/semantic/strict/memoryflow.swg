@@ -22,6 +22,7 @@ struct MemoryFlow
     eventOrder:  Array!{u32}
     isPlace:     Array!{bool}     // By value: the address of a variable of the function, which is not a view
     isOuter:     Array!{bool}     // By value that moves: its place belongs to the caller
+    isLeft:      Array!{bool}     // The same: nothing is lost with it, and its place is perhaps another element of the same block
     moveAt:      Array!{u32}
     entries:     Array!{u64}     // By block, what is ended at its start
     ends:        Array!{u64}     // By block, what it ends
@@ -33,7 +34,10 @@ struct MemoryFlow
     known:       RegionVisits     // The same regions
     isActive:    Array!{bool}     // By block: something ends or moves in it
     waiting:     Array!{u32}
+    flags:       MemoryFlags
+    fresh:       MemoryFresh
     isWaiting:   Array!{bool}
+    indexed:     RegionVisits     // The regions of blocks whose elements are not told apart
     next:        Array!{u32}
     inner:       Array!{u32}     // Bits of the addresses of the values of a case that each event ends
     wordOwner:   Array!{u32}     // By word: the region that has it, once something asks
@@ -93,12 +97,13 @@ impl MemoryChecker
 
         let blocks = code.blocks.count
         let width  = .flow.width
-        .graph.steps += blocks * width
+        .graph.steps += blocks * width + .flow.flags.read(code, ref .writes)
         if .graph.isOver()
         {
             return
         }
 
+        .readFresh()
         reset(ref .flow.entries, blocks * width, 0_u64)
         reset(ref .flow.ends, blocks * width, 0_u64)
         reset(ref .flow.keeps, blocks * width, 0_u64)
@@ -106,6 +111,7 @@ impl MemoryChecker
         {
             reset(ref .flow.low, width, 0_u64)
             reset(ref .flow.high, width, Swag.U64.Max)
+            .flow.fresh.enter(b)
             for i in block.first until block.first + block.count
             {
                 .follow(i, false)
@@ -133,7 +139,8 @@ impl MemoryChecker
             .graph.steps += width / 4
             let last = code.blocks[b].first + code.blocks[b].count - 1
             let next = successorsOf(ref code.code[last])
-            for goal in [.isNever(last) ? NoValue : next.first, next.second] where goal != NoValue
+            let dead = .flow.flags.deadSide(b)
+            for goal in [dead == 1 or .isNever(last) ? NoValue : next.first, dead == 2 ? NoValue : next.second] where goal != NoValue
             {
                 var isMore: bool
                 for k in width
@@ -169,6 +176,7 @@ impl MemoryChecker
                 continue
             }
 
+            .flow.fresh.enter(b)
             for i in block.first until block.first + block.count
             {
                 .follow(i, true)
@@ -332,8 +340,15 @@ impl MemoryChecker
             flow.next[event.at] += 1
         }
 
+        flow.indexed.start(.graph.regions.count)
+        for value in .indexed
+        {
+            discard flow.indexed.add(.graph.find(.regionOf[value]))
+        }
+
         .findCases()
         flow.isOuter.clear()
+        flow.isLeft.clear()
         for i in .moved.count
         {
             let place = .moved[i]
@@ -344,8 +359,16 @@ impl MemoryChecker
                 isOuter = true
             }
 
-            flow.isOuter.add(isOuter)
+            flow.isOuter.add(isOuter and not .movedPlain[i])
+            flow.isLeft.add(.movedPlain[i] and not .isExact(ref place))
         }
+    }
+
+    // Returns whether a place is one part of one variable, and not one element among those of a block.
+    private mtd isExact(place: *const MemoryPlace)->bool
+    {
+        let region = .graph.find(place.region)
+        return place.first != AnyOffset and .graph.isOne(region) and not .flow.indexed.contains(region)
     }
 
     // Returns whether a region is one place only, so that writing it replaces what was there.
@@ -370,7 +393,7 @@ impl MemoryChecker
                 for h in .flow.holderStart[region] until .flow.holderStart[region + 1]
                 {
                     let holder = .flow.holders[h]
-                    if .isEndedWith(event, holder)
+                    if .isEndedWith(event, holder) and not .flow.fresh.isFresh(holder)
                     {
                         .flow.set(holder)
                     }
@@ -390,6 +413,12 @@ impl MemoryChecker
         let code = unwrap .code
         let inst = ref code.code[at]
         .applyEvents(at, true)
+        if inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
+        {
+            // What the call puts in a variable can be there before it ends something.
+            .flow.fresh.pass(at)
+        }
+
         if isLast and not .isTrusted[at]
         {
             .readOperands(at, inst)
@@ -409,7 +438,7 @@ impl MemoryChecker
         switch inst.op
         {
         case .Store, .AtomicStore:
-            .renew(at, inst.a, inst.op == .Store ? inst.imm : 0_u64, 8)
+            .renew(at, inst.a, inst.op == .Store ? inst.imm : 0_u64, cast(u64, widthOf(inst.type)))
 
         case .MemCopy, .MemZero:
             .renew(at, inst.a, 0, inst.imm)
@@ -430,10 +459,22 @@ impl MemoryChecker
             break
         }
 
-        for ref place, i in .moved where .moveAts[i] == at
+        for ref place, i in .moved where .moveAts[i] == at and not .flow.isLeft[i]
         {
             discard place
             .flow.set(.flow.firstMove + i)
+        }
+
+        .flow.fresh.pass(at)
+
+        // An address of the value itself, inside it, came to its new place with the copy.
+        for k in .flow.eventStart[at] until .flow.eventStart[at + 1]
+        {
+            let event = ref .events[.flow.eventOrder[k]]
+            for i in event.firstInner until event.firstInner + event.innerCount where event.kind == .Moves and not .flow.fresh.isFresh(.flow.inner[i])
+            {
+                .flow.set(.flow.inner[i])
+            }
         }
     }
 
@@ -472,7 +513,8 @@ impl MemoryChecker
             // The language empties what it moved, which gives it no value.
             let code     = ref .code!.code
             let isEmptied = at >= .moveAts[i] and code[at].position == code[.moveAts[i]].position and at - .moveAts[i] < 8
-            if not isEmptied and (first == place.first or first != AnyOffset and place.first != AnyOffset and first <= place.first and place.first < first + #wrap size)
+            if not isEmptied and (first == place.first and (size >= place.size or place.type == Native.Invalid) or
+               first != AnyOffset and place.first != AnyOffset and first <= place.first and (place.size == WholeSize ? size == WholeSize : place.first + place.size <= first + #wrap size))
             {
                 .flow.clear(.flow.firstMove + i)
             }
@@ -510,7 +552,7 @@ impl MemoryChecker
         while use < .uses.count and .uses[use].last == at
         {
             let mark = .uses[use]
-            .readValue(at, mark.first, mark.position)
+            discard .readValue(at, mark.first, mark.position)
             if mark.what != 0
             {
                 .readPlace(at, mark.first, mark.what - 1, 1, mark.position)
@@ -525,19 +567,28 @@ impl MemoryChecker
             break
 
         case .Load, .AtomicLoad:
-            .readValue(at, inst.a, 0)
-            .readPlace(at, inst.a, inst.op == .Load ? inst.imm : 0_u64, 1, 0)
+            if not .readValue(at, inst.a, 0)
+            {
+                .readPlace(at, inst.a, inst.op == .Load ? inst.imm : 0_u64, 1, 0)
+            }
 
         case .MemCopy:
-            .readValue(at, inst.a, 0)
-            .readValue(at, inst.b, 0)
-            .readPlace(at, inst.b, 0, inst.imm, 0)
+            discard .readValue(at, inst.a, 0)
+            if not .readValue(at, inst.b, 0)
+            {
+                .readPlace(at, inst.b, 0, inst.imm, 0)
+            }
 
         case .Branch:
-            .readValue(at, inst.dst, 0)
+            discard .readValue(at, inst.dst, 0)
 
         case .Return:
-            .readValue(at, inst.a, 0)
+            // The count of a view is a number, good after the end of what the view shows: it was read before.
+            if inst.a == NoValue or .pairOf[inst.a] == NoValue
+            {
+                discard .readValue(at, inst.a, 0)
+            }
+
             .readResult(at)
             for i in .moved.count where .flow.isOuter[i] and .flow.isSet(.flow.firstMove + i)
             {
@@ -548,30 +599,34 @@ impl MemoryChecker
             .readCallArguments(at, inst)
 
         case .MemZero, .Copy, .Neg, .Not, .Vector, .Packed, .ExtendS, .ExtendU, .Truncate:
-            .readValue(at, inst.a, 0)
+            discard .readValue(at, inst.a, 0)
 
         default:
-            .readValue(at, inst.a, 0)
-            .readValue(at, inst.b, 0)
+            discard .readValue(at, inst.a, 0)
+            discard .readValue(at, inst.b, 0)
             if inst.op == .Select or inst.op == .AtomicCompare
             {
-                .readValue(at, cast(u32, inst.imm), 0)
+                discard .readValue(at, cast(u32, inst.imm), 0)
             }
         }
     }
 
-    private mtd readValue(at: u32, value: IrValue, position: u32)
+    // Looks at an address that is read. Returns whether what it shows ended.
+    private mtd readValue(at: u32, value: IrValue, position: u32)->bool
     {
         if value >= .flow.firstWord
         {
-            return
+            return false
         }
 
         let holder = .pairOf[value] != NoValue ? .pairOf[value] : value
         if .flow.isSet(holder) and .regionOf[holder] != NoValue and .flow.isNew(holder)
         {
             .reportEnded(at, .regionOf[holder], .nameOf[holder], position)
+            return true
         }
+
+        return false
     }
 
     // Looks at what is in a place that is read.
@@ -679,7 +734,7 @@ impl MemoryChecker
         let args    = rangeOf(ref .code!.arguments, inst.b, inst.imm)
         if inst.op == .CallIndirect
         {
-            .readValue(at, inst.a, 0)
+            discard .readValue(at, inst.a, 0)
         }
 
         // Where a closure puts its result is not read.
@@ -687,7 +742,7 @@ impl MemoryChecker
         let unread  = closure != null and returnsInMemory(program, program.functions[closure.value].returnType) ? 1_u64 : 0
         for value in args
         {
-            .readValue(at, value, 0)
+            discard .readValue(at, value, 0)
         }
 
         var isQuiet = true

@@ -22,6 +22,7 @@ interface IQuiet
 
 struct Good
 {
+    #[Swag.View]
     box: *Box
 }
 
@@ -41,6 +42,7 @@ impl IQuiet for Good
 
 struct Bad
 {
+    #[Swag.View]
     box: *Box
 }
 

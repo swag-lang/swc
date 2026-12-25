@@ -7,7 +7,7 @@ using Core
 struct Cursor
 {
     #[Swag.View]
-    text: string
+    text: string = ""
 }
 
 struct Parser

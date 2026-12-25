@@ -23,6 +23,7 @@ struct Job
 
 struct Holder
 {
+    #[Swag.View]
     job: maybe *Job
 }
 

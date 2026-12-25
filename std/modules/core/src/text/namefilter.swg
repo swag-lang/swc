@@ -71,7 +71,7 @@ impl NameTerm
     mtd isMatch(candidate: string)->bool
         where .matcher keeps candidate
         where ends .matcher
-        where ends any Parser.RegExp
+        where ends .matcher.borrowedExpression
     {
         return .wildcard ? .matchesPattern(candidate) : .matcher.isMatch(candidate)
     }
@@ -80,7 +80,7 @@ impl NameTerm
     mtd appendMatches(candidate: string, spans: *Array!{NameSpan})
         where .matcher keeps candidate
         where ends .matcher
-        where ends any Parser.RegExp
+        where ends .matcher.borrowedExpression
         where ends spans
     {
         if not .wildcard

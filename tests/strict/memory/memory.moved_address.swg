@@ -5,6 +5,7 @@
 
 struct Shows
 {
+    #[Swag.View]
     cursor: *const u32
     value:  u32
 }

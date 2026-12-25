@@ -122,8 +122,10 @@ impl MemoryChecker
         {
             if clause.kind == .Drops
             {
+                let type = program.clausePlaces[clause.firstPlace].type
                 isDropping = true
-                .drops.add({at, program.clausePlaces[clause.firstPlace].type})
+                .drops.add({at, type})
+                .addDrops(at, callee, type, params.toSlice())
             }
         }
 
@@ -321,6 +323,91 @@ impl MemoryChecker
         }
     }
 
+    // Adds what a call releases of a generic type: what these values own, wherever its arguments have them.
+    private mtd addDrops(at, callee: u32, type: TypeId, params: [..] const MemoryPlace)
+    {
+        let program = unwrap .program
+        let types   = ref program.types
+        let info    = ref program.functions[callee]
+        let known   = program.lifetimes.tryFind(types.plainOf(type))
+        if known == null or not (known.value & .Drop)
+        {
+            return
+        }
+
+        for ref place, i in params where i < info.paramCount and place.region != NoValue
+        {
+            let given = types.plainOf(program.params[info.firstParam + i].type)
+            let kind  = types.storageKind(given)
+            if not TypeTable.isAddress(kind) and not TypeTable.isPair(kind) or types.get(given).flags & .Const
+            {
+                continue
+            }
+
+            let held = types.plainOf(.types.targetOf(given))
+            if held == Native.Invalid or held == Native.Void
+            {
+                continue
+            }
+
+            // Each part that has such values, so that the caller says no more than this.
+            var words: Array!{AddressWord}
+            .listWords(held, 0, ref words)
+            for ref word in words where word.use == .Owned or word.use == .Unknown
+            {
+                let isBehind = word.target == Native.Invalid or word.target != Native.Void and (.types.holds(word.target, type) or .types.ownsInside(word.target, type))
+                if not isBehind and not .isInside(held, types.plainOf(type), word.offset)
+                {
+                    continue
+                }
+
+                let size = kind == .Pointer ? word.size : WholeSize
+                .events.add(MemoryEvent{
+                    at: at,
+                    kind: .Ends,
+                    place: {region: place.region, first: shifted(place.first, word.offset), size: size, type: .typeAt(held, word.offset, word.size), base: place.base},
+                    callee: callee,
+                    param: cast(u32, i),
+                    drops: types.plainOf(type)})
+            }
+        }
+    }
+
+    // Returns whether a value of type `goal` is at an offset of a type, or around it.
+    private mtd isInside(type, goal: TypeId, offset: u64)->bool
+    {
+        let types = ref .program!.types
+        let item  = types.plainOf(type)
+        if item == goal or offset == AnyOffset
+        {
+            return item == goal or .types.holds(item, goal)
+        }
+
+        if types.kindOf(item) == .Array
+        {
+            let element = types.get(item).element
+            let width   = types.sizeOf(element)
+            return width != 0 and .isInside(element, goal, offset % width)
+        }
+
+        if types.kindOf(item) != .Struct and types.kindOf(item) != .Record
+        {
+            return false
+        }
+
+        let layout = types.structOf(item)
+        for i in layout.firstField until layout.firstField + layout.fieldCount
+        {
+            let field = ref types.fields[i]
+            if offset >= field.offset and offset - field.offset < types.sizeOf(field.type) and .isInside(field.type, goal, offset - field.offset)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
     // Adds what a call ends.
     private mtd addEnd(at, callee: u32, place: *const StrictPlace, params: [..] const MemoryPlace, isDropping: bool)
     {
@@ -336,7 +423,24 @@ impl MemoryChecker
             return
         }
 
+        if place.isDeep
+        {
+            .endReached(at, callee, found)
+            return
+        }
+
         let program = unwrap .program
+        if place.count == 2 and found.type == Native.Invalid
+        {
+            let shown = ref .graph.regions[.graph.find(found.region)]
+            if shown.flags != .Fixed and not shown.isEmpty
+            {
+                .events.add(MemoryEvent{at: at, kind: .Ends, place: {region: found.region, type: shown.type}, callee: callee, effect: .effect})
+            }
+
+            return
+        }
+
         if place.count != 0 and
            program.types.kindOf(found.type) != .Enum and
            (TypeTable.isAddress(program.types.kindOf(found.type)) or TypeTable.isPair(program.types.kindOf(found.type)))
@@ -374,6 +478,48 @@ impl MemoryChecker
         if isDropping
         {
             .endValue(at, found)
+        }
+    }
+
+    // Ends all that a place leads to, when a function ended something there that no type tells.
+    private mtd endReached(at, callee: u32, place: MemoryPlace)
+    {
+        var targets: Array!{u32}
+        let seen = ref .reachedSeen
+        seen.start(.graph.regions.count)
+        var region = .graph.find(place.region)
+        var step   = 0_u64
+        while true
+        {
+            var word = .graph.regions[region].firstWord
+            while word != NoValue
+            {
+                let item   = ref .graph.words[word]
+                let target = .graph.find(item.target)
+                word = item.next
+                .graph.steps += 1
+                if item.use != .None and (step != 0 or meets(item.offset, 8, place.first, place.size)) and seen.add(target)
+                {
+                    targets.add(target)
+                }
+            }
+
+            if step == targets.count
+            {
+                break
+            }
+
+            region = targets[step]
+            step += 1
+        }
+
+        for target in targets
+        {
+            let shown = ref .graph.regions[target]
+            if shown.flags != .Fixed and not shown.isEmpty
+            {
+                .events.add(MemoryEvent{at: at, kind: .Ends, place: {region: target, type: shown.type}, callee: callee, effect: .effect})
+            }
         }
     }
 
@@ -564,9 +710,20 @@ impl MemoryChecker
             words.add({AnyOffset, 8, Native.Invalid, Native.Invalid, .Unknown})
         }
 
-        discard kind
         .shownTypes.clear()
         .keepWords(at, target, target.region, target.first, words.toSlice(), sources, callee, 0)
+        if TypeTable.isAddress(kind) and target.size != WholeSize
+        {
+            // The field that the clause names shows an object, which can be what keeps the views.
+            let shown = .graph.words[.graph.wordAt(target.region, target.first, ref .types)]
+            let held  = .types.targetOf(target.type)
+            if held != Native.Invalid and held != Native.Void and .types.hasView(held) and shown.use != .Owned and shown.use != .None
+            {
+                words.clear()
+                .listWords(held, 0, ref words)
+                .keepWords(at, {region: shown.target, first: shown.shift, type: held}, shown.target, shown.shift, words.toSlice(), sources, callee, 1)
+            }
+        }
     }
 
     private mtd keepWords(at: u32, place: MemoryPlace, region: u32, first: u64, words: [..] const AddressWord, sources: [..] const MemoryPlace, callee, depth: u32)

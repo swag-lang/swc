@@ -127,6 +127,7 @@ impl Renderer
         try .startStreaming(scene, uses.toSlice())
 
         // Scene materials keep their index; the default material moves after them.
+        try .uploadDecals(scene)
         .materials.clear()
         .materialTable.clear()
         .materials.reserve(scene.materials.count + 1)
@@ -617,6 +618,7 @@ internal impl Renderer
             vulkan.drainStreamTransfers()
         }
 
+        .decalGrid.release(.device)
         .streamTrim  = false
         .thinShadows = false
         .marks.clear(.device)
@@ -820,9 +822,14 @@ private impl Renderer
     // Adds `material` of `scene` to the materials and to the material table.
     mtd addMaterial(scene: *const Scene, material: Material, imageFirst: u32 = 0, samplerFirst: u32 = 0)
     {
-        let gpu = .gpuMaterial(scene, material, imageFirst, samplerFirst)
+        var gpu = .gpuMaterial(scene, material, imageFirst, samplerFirst)
         .thinShadows = .thinShadows or gpu.filtersLight
         var record = MaterialRecord.from(material)
+        if .decalGrid.count and not gpu.transparent and not material.unlit
+        {
+            gpu.key |= ShaderKey.DecalBit
+            record.attenuationColor.w = cast(f32, .decalGrid.descriptor.index)
+        }
         record.maps = gpu.maps
         .materials.add(gpu)
         .materialTable.add(record)

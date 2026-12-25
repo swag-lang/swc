@@ -140,7 +140,8 @@ struct Object
     thickness:   f32 = -1                 // Mean distance light travels through the solid, once measured.
     glasses:     HashTable!{u64, u32}     // Scene material of each translucent member used, by group and index.
     isBuilt:     bool
-    isPlacing:   bool     // Whether its components are being placed, to detect cycles.
+    isCounting:  bool     // On the current component path while counting placements.
+    nodeCount:   u64      // Expanded subtree size including this object, or zero until counted.
 }
 
 private enum ResourceKind

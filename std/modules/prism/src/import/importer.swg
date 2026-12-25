@@ -56,18 +56,21 @@ public impl SceneFormat
     }
 }
 
-// Bounds what an importer reads and builds, so a hostile file cannot exhaust memory.
+// Controls resource budgets for scene import.
+//
+// Defaults allow the full range of byte counts and scene indices. Set smaller budgets
+// before loading untrusted assets. Format validation and device limits still apply.
 public struct ImportOptions
 {
     public
     {
-        maxInputBytes:  u64 = 256 * 1024 * 1024     // Bytes read: the file plus every buffer and image it loads, not the files it leaves to streaming.
-        maxVertices:    u64 = 64 * 1024 * 1024      // Vertices over all primitives.
-        maxIndices:     u64 = 192 * 1024 * 1024     // Triangle indices over all primitives.
-        maxNodes:       u64 = 16384     // Nodes in the hierarchy.
-        maxInstances:   u64 = 16 * 1024 * 1024      // Mesh instances over all instanced nodes.
-        maxImagePixels: u64 = 128 * 1024 * 1024     // Pixels in one decoded texture image.
-        maxImageBytes:  u64 = 512 * 1024 * 1024     // Bytes in one decoded texture image.
+        maxInputBytes:  u64 = Swag.U64.Max     // Bytes read from the file and its resources, excluding deferred files.
+        maxVertices:    u64 = Swag.U32.Max     // Vertices over all primitives.
+        maxIndices:     u64 = Swag.U32.Max     // Triangle indices over all primitives.
+        maxNodes:       u64 = Swag.U32.Max     // Nodes in the hierarchy.
+        maxInstances:   u64 = Swag.U32.Max     // Mesh instances over all instanced nodes.
+        maxImagePixels: u64 = Swag.U64.Max     // Pixels in one decoded texture image.
+        maxImageBytes:  u64 = Swag.U64.Max     // Bytes in one decoded texture image.
 
         // Block format to transcode universal textures to, such as KTX2 BasisLZ and UASTC, kept in
         // [[Prism.Scene.compressedImages]] beside their decoded image. Textures already stored as

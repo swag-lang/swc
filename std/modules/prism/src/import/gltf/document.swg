@@ -595,8 +595,47 @@ struct VariantsEntry
     variants: Array!{VariantEntry}
 }
 
+struct RectangleEntry
+{
+    light:  u32 = Missing
+    width:  f32
+    height: f32
+}
+
+struct HeightFogEntry
+{
+    density:       f32
+    baseHeight:    f32
+    heightFalloff: f32
+    albedo:        f32 = 1
+    anisotropy:    f32
+    maxDistance:   f32 = 120
+}
+
+struct LightingEntry
+{
+    fog:        HeightFogEntry
+    scattering: Array!{f32}
+    sky:        Array!{f32}
+    indirect:   Array!{f32}
+    rectangles: Array!{RectangleEntry}
+}
+
+struct DecalEntry
+{
+    material: u32 = Missing
+    matrix:   Array!{f32}
+}
+
+struct DecalsEntry
+{
+    decals: Array!{DecalEntry}
+}
+
 struct DocumentExtensions
 {
+    PRISM_lighting:          LightingEntry
+    PRISM_decals:            DecalsEntry
     KHR_lights_punctual:    LightsEntry
     KHR_materials_variants: VariantsEntry
 }

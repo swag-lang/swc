@@ -222,14 +222,14 @@ impl DrawConstants
 }
 
 // Each step rounds once, so that every stage that calls these two finds the same place.
-private func strictPlace(m: Columns4x4, v: F32x3)->F32x4
+func strictPlace(m: Columns4x4, v: F32x3)->F32x4
 {
     let first  = Swag.fusedMulAdd(m[2], splat4(v.z), m[3])
     let second = Swag.fusedMulAdd(m[1], splat4(v.y), first)
     return Swag.fusedMulAdd(m[0], splat4(v.x), second)
 }
 
-private func strictTransform(m: Columns4x4, v: F32x4)->F32x4
+func strictTransform(m: Columns4x4, v: F32x4)->F32x4
 {
     let first  = Swag.fusedMulAdd(m[2], splat4(v.z), m[3] * v.w)
     let second = Swag.fusedMulAdd(m[1], splat4(v.y), first)

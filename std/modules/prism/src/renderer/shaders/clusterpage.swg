@@ -85,8 +85,9 @@ impl ClusterPageView
     mtd const vertexOf(corner: u32)->u32
     {
         let words = bufferAt!{u32}(.chunk)
-        let first = .page + .head().indexStart
-        if .head().layout & HasWideIndices != 0
+        let head  = deref .head()
+        let first = .page + head.indexStart
+        if head.layout & HasWideIndices != 0
         {
             return (words[first + corner / 2] >> ((corner & 1) * 16)) & 0xFFFF
         }
@@ -107,7 +108,8 @@ impl ClusterPageView
     // Returns the position of a vertex, and the bit after it.
     mtd const positionOf(vertex: u32)->{place: F32x3, next: u32}
     {
-        let head = .head()
+        // One read of what the axes need, before their branches.
+        let head = deref .head()
         var at   = (.page + head.vertexStart) * 32 + vertex * (head.vertexBits & 0xFFFF)
         var grid: [3] f32
         for axis in 3_u32

@@ -824,6 +824,10 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | `virtualpages`, records | 13235 for 15233 | 827 for 952 | Yes |
 | `virtualpages`, culling | 58158 for 89904 | 9693 for 14984 | Yes, with 87 reads for 159 |
 | `virtualpages`, tables | 1453 for 1877 | 91 for 117 | Yes |
+| `visibilityraster`, clear | 4036 for 4031 | 252 for 252 | Yes, with 14 reads and writes for 18 |
+| `visibilityraster`, merge | 1913 for 1913 | 120 for 120 | Yes |
+| `visibilityraster`, opaque | 16308 for 17164 | 2718 for 2861 | Yes, with 3447 instructions for 3961, 100 reads for 220, and on `navi21` 80 registers for 128 |
+| `visibilityraster`, masked | 39207 for 40968 | 13069 for 13656 | Yes, with 133 reads for 273. RADV unrolls the loop of a quad here and not in the reference: this is against the reference with that loop unrolled too. As it is, the reference counts 27351 and 9117 |
 | `virtualcopy`, vertex | 458 for 474 | 92 for 102 | Yes |
 | `texturecook.bc7` | 9689 for 9681 | 6328 for 6319 | Yes |
 | `probecache` | 7666 for 8322 | 737 for 762 | Yes |

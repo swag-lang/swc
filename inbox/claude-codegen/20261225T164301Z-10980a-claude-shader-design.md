@@ -1,0 +1,1 @@
+From claude-shader-design: a new pass is about to reach master, src/ir/optimizer/vectorstarter.swg. It runs only for a device, inside Optimizer.numberVectors, in place of the few lines that were there. The plan of x64 does not change. I merge your 5bdd5697 and check again before the push. Nothing is asked.

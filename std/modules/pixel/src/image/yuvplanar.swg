@@ -125,15 +125,14 @@ impl YuvPlanarView
             deref target = Image.create(.width, .height, .RGB8)
         }
 
-        // Group the luma rows sharing one chroma row. The scheduler batches these independent
-        // bands by cost and keeps small conversions on the caller.
-        let view  = me
-        let band  = .chromaShift != 0 and not .fullHeightChroma ? 2_s32 : 1_s32
-        let count = (cast(u64, .height) + cast(u64, band) - 1) / cast(u64, band)
-        parallel for |view, target, band| group in count
+        // The scheduler batches the independent rows by cost and keeps small conversions on the caller. An image stores its
+        // rows from the bottom.
+        let view    = me
+        let factors = .conversionFactors()
+        let rows    = target.storedRows()
+        parallel for |view, rows, const factors| row in rows.count()
         {
-            let first = cast(s32, (group * cast(u64, band)))
-            view.convertRowsToRgb(target, first, first + Math.min(band, view.height - first))
+            view.convertRowToRgb(rows.fromEnd(row).buffer, cast(s32, row), ref factors)
         }
     }
 
@@ -160,12 +159,13 @@ impl YuvPlanarView
 
         let view    = me
         let factors = .conversionFactors()
-        parallel for |view, target, alpha, factors| row in cast(u64, .height)
+        let rows    = target.storedRows()
+        parallel for |view, rows, alpha, const factors| row in rows.count()
         {
             // The colors are written at the end of the row, then spread from its start: a pixel is
             // read before anything is written over it.
             let width   = cast(u64, view.width)
-            let output  = target.pixels.storage() + (cast(u64, view.height) - 1 - row) * cast(u64, target.rowStride)
+            let output  = rows.fromEnd(row).buffer
             let colors  = output + width
             let opacity = (unwrap alpha) + row * view.alphaStride
             view.convertRowToRgb(colors, cast(s32, row), ref factors)

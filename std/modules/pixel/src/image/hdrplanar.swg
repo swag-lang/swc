@@ -90,11 +90,14 @@ public impl HdrPlanarView
         deref target = Image.create(.width, .height, .RGBF16)
         let view      = me
         let converter = ref color
-        parallel for |view, target, converter| row in .height
+        let output    = target.geometry()
+        let stored    = target.storedRows()
+        parallel for |view, const output, stored, converter| row in stored.count()
         {
+            // An image stores its rows from the bottom.
             var rows = CodedRows.create(view)
             view.codedRow(cast(s32, row), ref rows)
-            converter.storeRow(target, cast(s32, row), rows.red, rows.green, rows.blue)
+            converter.writeRow(stored.fromEnd(row), ref output, rows.red, rows.green, rows.blue)
         }
 
         target.setColorEncoding(.Linear)
@@ -481,29 +484,36 @@ public impl HdrDisplay
         }
 
         let tables = ref .tables
-        parallel for |view, tables, target| band in cast(u64, (view.height + RowsPerBand - 1) / RowsPerBand)
+        let stride = cast(u64, target.rowStride)
+        let size   = target.bytesPerPixel
+        let bands  = target.storedBands(RowsPerBand)
+        parallel for |view, tables, bands, stride, size| band in bands.count()
         {
-            let first = cast(s32, band) * RowsPerBand
-            let width = cast(u64, view.width)
-            var rows  = CodedRows.create(view)
+            // Local values: a write of a byte could change what a closure captured.
+            let pixels = bands[band]
+            let line   = stride
+            let step   = cast(u64, size)
+            let width  = cast(u64, view.width)
+            var rows   = CodedRows.create(view)
             var bytes: Array!{u8}
             bytes.resize(width * 3)
             let red   = bytes.storage()
             let green = red + width
             let blue  = green + width
-            for y in first until Math.min(first + RowsPerBand, view.height)
+            let count = pixels.count / line
+            for index in count
             {
+                // An image stores its rows from the bottom.
+                let row = count - 1 - index
+                let y   = view.height - 1 - cast(s32, band * RowsPerBand + row)
                 view.codedRow(y, ref rows)
                 tables.convertRow(rows.red, rows.green, rows.blue, red, green, blue, width)
-
-                // An image stores its rows from the bottom.
-                let output = target.pixels.storage() + cast(u64, view.height - 1 - y) * cast(u64, target.rowStride)
-                let size   = target.bytesPerPixel
+                let output = pixels.buffer + row * line
                 for x in width
                 {
-                    output[x * size]     = red[x]
-                    output[x * size + 1] = green[x]
-                    output[x * size + 2] = blue[x]
+                    output[x * step]     = red[x]
+                    output[x * step + 1] = green[x]
+                    output[x * step + 2] = blue[x]
                 }
 
                 let alpha = view.alpha

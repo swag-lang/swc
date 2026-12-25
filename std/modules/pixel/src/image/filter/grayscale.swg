@@ -44,12 +44,11 @@ public impl Image
 
         if blendFactor == 1
         {
-            var context = {image: me}
-            parallel for |ref context| parIndex in cast(u64, .height)
+            let image = .geometry()
+            let rows  = .storedRows()
+            parallel for |const image, rows| row in rows.count()
             {
-                let row       = cast(u32, parIndex)
-                let image     = cast(*Image, context.image)
-                let rowPixels = image.pixels.storage() + cast(u64, row) * cast(u64, image.rowStride)
+                let rowPixels = rows[row].buffer
                 let blueFirst = image.pixelFormat == .BGR8 or image.pixelFormat == .BGRA8
                 let weight0   = blueFirst ? 19_u16 : 54_u16
                 let weight2   = blueFirst ? 54_u16 : 19_u16

@@ -26,10 +26,11 @@ func losslessPartRow(part: u64, parts, rows: s32)->s32 => cast(s32, part * cast(
 func losslessInverseCrossColor(transform: *const LosslessTransform, pixels: *Array!{u8}, height: s32)
 {
     let parts = losslessPartCount(transform.oldWidth, height)
-    let data  = pixels.storage()
-    parallel for |transform, data, height, parts| part in parts
+    let rows  = (height + parts - 1) / parts
+    let bands = Swag.partsOf(pixels.toSlice(), cast(u64, transform.oldWidth) * 4 * cast(u64, Math.max(rows, 1)))
+    parallel for |transform, bands, rows| band in bands.count()
     {
-        losslessInverseCrossColorRows(transform, data, losslessPartRow(part, parts, height), losslessPartRow(part + 1, parts, height))
+        losslessInverseCrossColorRows(transform, bands[band], cast(s32, band) * rows)
     }
 }
 
@@ -37,12 +38,11 @@ func losslessInverseSubtractGreen(pixels: *Array!{u8})
 {
     let count = cast(s32, pixels.count / 4)
     let parts = losslessPartCount(count, 1)
-    let data  = pixels.storage()
-    parallel for |data, count, parts| part in parts
+    let spans = Swag.partsOf(pixels.toSlice(), Math.max(cast(u64, (count + parts - 1) / parts), 1) * 4)
+    parallel for |spans| index in spans.count()
     {
-        let first = cast(u64, losslessPartRow(part, parts, count))
-        let last  = cast(u64, losslessPartRow(part + 1, parts, count))
-        losslessInverseSubtractGreenSpan(data + first * 4, (last - first) * 4)
+        let span = spans[index]
+        losslessInverseSubtractGreenSpan(span.buffer, span.count)
     }
 }
 

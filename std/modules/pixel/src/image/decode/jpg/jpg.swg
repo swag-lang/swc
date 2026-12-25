@@ -520,15 +520,16 @@ public func decodeRgbInto(target: *Image, bytes: [..] const u8, expectedWidth: s
 private func convertInks(source: *const Image, target: *Image, profile: *const Icc.Transform)
 {
     const RowsPerBatch = 16_u64
-    let height = cast(u64, source.height)
-    parallel for |source, target, profile, height| batch in (height + RowsPerBatch - 1) / RowsPerBatch
+    let stride = cast(u64, target.rowStride)
+    let parts  = target.storedBands(RowsPerBatch)
+    parallel for |source, parts, stride, profile| batch in parts.count()
     {
         let width = cast(u64, source.width)
-        for y in batch * RowsPerBatch until Math.min((batch + 1) * RowsPerBatch, height)
+        let light = parts[batch]
+        for y in light.count / stride
         {
-            let inks  = source.pixels.storage() + y * cast(u64, source.rowStride)
-            let light = target.pixels.storage() + y * cast(u64, target.rowStride)
-            Icc.convertInkRow!{u8, false}(inks, light, width, 4, profile, isLight: true)
+            let inks = source.pixels.storage() + (batch * RowsPerBatch + y) * cast(u64, source.rowStride)
+            Icc.convertInkRow!{u8, false}(inks, light.buffer + y * stride, width, 4, profile, isLight: true)
         }
     }
 }

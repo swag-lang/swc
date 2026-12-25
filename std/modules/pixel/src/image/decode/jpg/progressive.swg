@@ -10,13 +10,14 @@ using Swag, Core, Core.Errors
 impl Decoder
 {
     // The first write to new memory costs more than the write itself, so workers share it.
-    func clearCoefficients(values: [*] s16, count: u64)
+    func clearCoefficients(values: [..] s16)
     {
         const PartCount = 512 * 1024
-        parallel for |values, count| part in (count + PartCount - 1) / PartCount
+        let parts = Swag.partsOf(values, PartCount)
+        parallel for |parts| index in parts.count()
         {
-            let first = part * PartCount
-            Memory.clear(values + first, Math.min(count - first, PartCount) * #sizeof(s16))
+            let part = parts[index]
+            Memory.clear(part.buffer, part.count * #sizeof(s16))
         }
     }
 
@@ -29,7 +30,7 @@ impl Decoder
             let blocks     = cast(u64, blkNumX) * cast(u64, blkNumY)
             let valueCount = blocks * 64
             .values.reserve(valueCount)
-            clearCoefficients(.values.storage(), valueCount)
+            clearCoefficients(.values.toSlice()[until valueCount])
             .values.count = valueCount
             .nonzeroAc.reserve(blocks)
             Memory.clear(.nonzeroAc.storage(), blocks * #sizeof(u64))

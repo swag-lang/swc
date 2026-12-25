@@ -50,9 +50,6 @@ public impl Image
         default:     unreachable
         }
 
-        .visitPixels(stride: .width)
-        {
-            Memory.copy(pix, cast([*] u8, image.pixels.storage()), cast(u64, image.width) * image.bytesPerPixel)
-        }
+        .repeatFirstRow()
     }
 }

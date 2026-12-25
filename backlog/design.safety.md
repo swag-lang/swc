@@ -339,6 +339,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   strict, `core` has 8 loops that are refused for what two turns write, `pixel` 91 and `video` 24. None of them reads the element of a
   collection other than `Array` and `StaticArray`. They write through raw pointers with a computed offset, split the work in uneven
   ranges, or give a whole object to each task.
+- Evidence: 28 sources of `pixel` give their rows to the turns of a loop with `Swag.partsOf` or `Swag.tilesOf`. With every source strict, `pixel`
+  went from 150 such refusals in 71 sources to 91 in 50. The pictures have the same checksums on 367 filters, decoders and planar
+  conversions. On one core, none of the filters that were measured again is slower. A turn that writes bytes copies first in local
+  variables what the closure captured: a write of a byte could change it, so that it is read again for each pixel.
+- Question: `Image.visitPixels` is public and gives `image` to its block, which can read any pixel while other turns write theirs. This is 20
+  of the 91, and `applyKernel` really reads the neighbours, in another picture. Proposal: a second macro that gives the size and the
+  format only, for the filters that need nothing else, and `visitPixels` for a picture that nothing writes.
+- Question: most of the others split `n` rows in `lanes` ranges, `n * lane / lanes`, whose sizes differ by one, and start a task for each.
+  `Swag.partsOf` only makes parts of one size. Proposal: `Swag.lanesOf(values, unit, lanes)`, which gives such ranges of whole rows of
+  `unit` elements, taken in a `parallel for` or one by one by the tasks of a group.
 - Evidence: the checkers leave the program as they found it. They resolved the signatures of all the methods of all the implementations,
   which added 2,160 functions to `clock.swgs`. `knownInterfaceMethod` only reads what is known, with the same errors on `core`, the
   compiler, `gui` and `swagvault`, every source strict. An assert in `checkStrict` holds it for the functions, the instances, the

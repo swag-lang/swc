@@ -572,12 +572,15 @@ impl Image
     internal mtd visitVectorBytes(contextData: maybe *void = null, stmt: #code(var block, data))
     {
         const VectorSize = #sizeof(Math.Simd.U8x16)
-        let bytes  = cast([*] u8, .pixels.storage())
-        let blocks = (.byteCount - .byteCount % VectorSize) / VectorSize
+        let runs   = Swag.partsOf(.pixels.toSlice()[until .byteCount - .byteCount % VectorSize], 256 * VectorSize)
         let opaque = contextData
-        parallel for |bytes, opaque| parIndex in blocks
+        parallel for |runs, opaque| run in runs.count()
         {
-            #inject(stmt, block = bytes + parIndex * VectorSize, data = opaque)
+            let bytes = runs[run]
+            for vector in bytes.count / VectorSize
+            {
+                #inject(stmt, block = bytes.buffer + vector * VectorSize, data = opaque)
+            }
         }
     }
 
@@ -641,25 +644,67 @@ impl Image
         }
 
         let self: *const Image = me
-        let step               = cast(u64, .bytesPerPixel) * cast(u64, stride)
-        let base               = cast([*] u8, self.pixels.storage())
-        let pixelCount         = self.pixels.count / self.bytesPerPixel
-        let visit              = 1 + (pixelCount - 1) / Math.max(cast(u64, stride), 1)
-        let opaque             = pixelUserData
-        parallel for |self, base, step, opaque| parIndex in visit
+        let step = cast(u64, stride < 1 ? 1 : stride)
+        const VisitsPerRun = 64_u64
+        let runs   = Swag.partsOf(.pixels.toSlice(), VisitsPerRun * step * .bytesPerPixel)
+        let opaque = pixelUserData
+        parallel for |self, runs, step, opaque| run in runs.count()
         {
-            let pixPtr   = base + parIndex * step
-            let pixIndex = cast(u64, (pixPtr - cast([*] u8, self.pixels.storage()))) / self.bytesPerPixel
-            let x        = cast(s32, (pixIndex % cast(u64, self.width)))
-            let y        = cast(s32, (pixIndex / cast(u64, self.width)))
+            let bytes = runs[run]
+            let width = cast(u64, self.width)
+            let size  = step * self.bytesPerPixel
+            for visit in (bytes.count + size - 1) / size
+            {
+                let pixPtr   = bytes.buffer + visit * size
+                let pixIndex = (run * VisitsPerRun + visit) * step
+                #inject(stmt,
+                        pix = pixPtr,
+                        image = self,
+                        index = pixIndex,
+                        x = cast(s32, pixIndex % width),
+                        y = cast(s32, pixIndex / width),
+                        userData = opaque)
+            }
+        }
+    }
 
-            #inject(stmt,
-                    pix = pixPtr,
-                    image = self,
-                    index = pixIndex,
-                    x = x,
-                    y = y,
-                    userData = opaque)
+    // Returns the size and the format of the image, without its pixels: what the turns of a loop read while they write the rows.
+    internal mtd const geometry()->Image
+    {
+        var result: #returntype
+        result.width         = .width
+        result.height        = .height
+        result.pixelFormat   = .pixelFormat
+        result.alphaMode     = .alphaMode
+        result.bitsPerPixel  = .bitsPerPixel
+        result.bytesPerPixel = .bytesPerPixel
+        result.rowStride     = .rowStride
+        result.byteCount     = .byteCount
+        return result
+    }
+
+    // Returns the stored rows, the bottom one first. Each one is apart, for a parallel loop that writes them.
+    internal mtd storedRows()->Swag.Parts!{u8} => Swag.partsOf(.pixels.toSlice()[until .byteCount], Math.max(cast(u64, .rowStride), 1))
+
+    // Returns the stored rows in parts of `rows`. The first part has the bottom rows; the last one, with the top rows, can be shorter.
+    internal mtd storedBands(rows: u64)->Swag.Parts!{u8}
+        => Swag.partsOf(.pixels.toSlice()[until .byteCount], Math.max(cast(u64, .rowStride) * rows, 1))
+
+    // Copies the first stored row in all the others, in parallel.
+    internal mtd repeatFirstRow()
+    {
+        let stride = cast(u64, .rowStride)
+        let pixels = .pixels.toSlice()
+        if pixels.count <= stride
+        {
+            return
+        }
+
+        let first = cast([..] const u8, pixels[until stride])
+        let rows  = Swag.partsOf(pixels[stride until], stride)
+        parallel for |first, rows| row in rows.count()
+        {
+            Memory.copy(rows[row].buffer, first.buffer, first.count)
         }
     }
 
@@ -678,19 +723,19 @@ impl Image
     // 8-bit specialization cannot represent a high-precision or grayscale image.
     #[Swag.Macro]
     internal mtd transformLogicalPixels(pixelUserData: maybe *void = null,
-                                        stmt: #code(value: *PixelValue, image: *Image, x: s32, y: s32, userData))
+                                        stmt: #code(value: *PixelValue, image: *const Image, x: s32, y: s32, userData))
     {
-        var context = {image: me, userData: pixelUserData}
-        parallel for |ref context| parIndex in cast(u64, .height)
+        let shape  = .geometry()
+        let rows   = .storedRows()
+        let opaque = pixelUserData
+        parallel for |const shape, rows, opaque| row in rows.count()
         {
-            let row    = cast(u32, parIndex)
-            let params = ref context
-            let image  = cast(*Image, params.image)
-            var pixel  = image.pixels.storage() + cast(u64, row) * cast(u64, image.rowStride)
+            let image: *const Image = ref shape
+            var pixel = rows[row].buffer
             for column in image.width
             {
                 var logical = readLogicalPixelValue(pixel, image.pixelFormat, image.alphaMode)
-                #inject(stmt, value = ref logical, image = image, x = column, y = cast(s32, row), userData = params.userData)
+                #inject(stmt, value = ref logical, image = image, x = column, y = cast(s32, row), userData = opaque)
                 writeLogicalPixelValue(pixel, image.pixelFormat, image.alphaMode, logical)
                 pixel += image.bytesPerPixel
             }
@@ -742,19 +787,22 @@ impl Image
     // Applies one lookup table per color channel while preserving any alpha channel.
     internal mtd applyColorLuts(channel0, channel1, channel2: [*] const u8)
     {
-        var context = {image: me, channel0: channel0, channel1: channel1, channel2: channel2}
-        parallel for |ref context| parIndex in cast(u64, .height)
+        let width = .width
+        let size  = .bytesPerPixel
+        let rows  = .storedRows()
+        parallel for |rows, width, size, channel0, channel1, channel2| row in rows.count()
         {
-            let row    = cast(u32, parIndex)
-            let params = ref context
-            let image  = cast(*Image, params.image)
-            let pixels = image.pixels.storage() + cast(u64, row) * cast(u64, image.rowStride)
-            for x in image.width
+            let first  = channel0
+            let second = channel1
+            let third  = channel2
+            let step   = cast(u64, size)
+            var pixel  = rows[row].buffer
+            for width
             {
-                let pixel = pixels + cast(u64, x) * image.bytesPerPixel
-                pixel[0] = params.channel0[pixel[0]]
-                pixel[1] = params.channel1[pixel[1]]
-                pixel[2] = params.channel2[pixel[2]]
+                pixel[0] = first[pixel[0]]
+                pixel[1] = second[pixel[1]]
+                pixel[2] = third[pixel[2]]
+                pixel    += step
             }
         }
     }

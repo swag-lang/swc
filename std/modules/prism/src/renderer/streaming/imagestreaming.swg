@@ -1612,8 +1612,18 @@ internal impl Renderer
 
     // Each view consumes its own changes. Retaining the conventional atlas
     // can clear the renderer's list before another view draws its pages.
-    mtd retextureCaster(material: u32)
+    mtd retextureCaster(material, slot: u32)
     {
+        // The depth pass samples only coverage. A normal or roughness map
+        // cannot change the shadow of a masked surface. Filters also read tint.
+        let surface = ref .materials[material]
+        if not surface.filtersLight and
+           ((slot != cast(u32, TextureSlot.BaseColor) and slot != cast(u32, TextureSlot.Opacity)) or
+            ShaderKey{surface.key}.alphaMode() != .Mask)
+        {
+            return
+        }
+
         discard .retexturedCasters.add(material)
         if .shadows.virtual.serial
         {
@@ -1642,10 +1652,7 @@ internal impl Renderer
             .materialTable[material].maps[slot].texture    = entry
             .materialTable[material].textures[slot].row1.w = isNormalSlot(slot) ? cast(f32, replacements[pass].normalZ.entry.index) : 0
             .markMaterial(material)
-            if .materials[material].filtersLight or ShaderKey{.materials[material].key}.alphaMode() != .Opaque
-            {
-                .retextureCaster(material)
-            }
+            .retextureCaster(material, slot)
 
             if .rayScene.uploaded
             {

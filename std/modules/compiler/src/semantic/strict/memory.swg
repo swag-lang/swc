@@ -181,6 +181,7 @@ struct MemoryChecker
     facts:        Array!{StrictFact}     // What a function without clause does
     kept:         Array!{KeptClosure}     // Closures that calls put somewhere
     captured:     Array!{u32}             // Regions that the captures of this closure show, as its parameters do
+    resultShows:  Array!{u32}             // Regions that a store judged as a part of the result
     holders:      Array!{u32}             // Regions of the closures that belong to the function
     captures:     u32 = NoValue           // Region of what this closure captured
     called:       HashTable!{u32, u32}     // By instruction: a closure that it calls
@@ -285,6 +286,7 @@ impl MemoryChecker
             .judgeEvents()
             .judgeArguments()
             .judgeCircles()
+            .judgeUps()
             .judgeDrops()
             .judgePrototype()
             .followViews()

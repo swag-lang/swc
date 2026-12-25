@@ -710,6 +710,12 @@ func leaveMoved(body: *Body, target, value: Operand, node: NodeId)
         builder.begin(after)
     }
 
+    if body.builder.isStrict
+    {
+        // After what fills the place, which gives it no value.
+        markTaken(body, target, value, false)
+    }
+
     // Only a variable that the source names is abandoned: a pointer used to move a value can write another one.
     // The identity in a part of a variable is still read, to keep it.
     let program = body.program

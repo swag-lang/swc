@@ -134,7 +134,7 @@ func checkStrict(program: *Program, workers = 0_u32)
         list.add(cast(u32, i))
     }
 
-    if units.isEmpty()
+    if units.isEmpty() and not program.isStrict
     {
         return
     }
@@ -146,7 +146,7 @@ func checkStrict(program: *Program, workers = 0_u32)
     readLends(program, ref signatures, ref effects)
 
     // Each thread takes the sources that have its number in turn.
-    let threads = Math.min(cast(u32, units.count), workers ? workers : Hardware.processorCount())
+    let threads = Math.max(Math.min(cast(u32, units.count), workers ? workers : Hardware.processorCount()), 1)
     var states: Array!{StrictWorker}
     discard states.emplaceInitAddress(threads)
 
@@ -180,6 +180,7 @@ func checkStrict(program: *Program, workers = 0_u32)
     })
 
     checkGlobals(program, ref signatures, ref effects, ref states[0].findings)
+    checkFields(program, ref signatures.structs, ref states[0].findings)
     let errors = program.errors
     report(program, ref states)
     if program.errors == errors

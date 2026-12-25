@@ -36,6 +36,11 @@ impl MemoryChecker
             let event = .events.opIndexPtr(i)
             event.firstInner = cast(u32, .flow.inner.count)
             .addFoundParts(event)
+            if event.kind == .Moves
+            {
+                .addMovedParts(event)
+            }
+
             event.innerCount = cast(u32, .flow.inner.count) - event.firstInner
             let isClass = event.kind == .Class
             let type    = isClass and not event.isStorage ? .typeAt(event.place.type, event.place.first, event.place.size) : event.place.type
@@ -84,6 +89,35 @@ impl MemoryChecker
 
             .graph.steps += 1
             if target != Native.Invalid and target != Native.Void and .isInCase(.graph.regions[region].type, 0, target, shift, place)
+            {
+                .flow.inner.add(holder)
+            }
+        }
+    }
+
+    // Adds the variables and the fields that show a value itself, when it moves and owns nothing: what they show has no value any more, and an
+    // address taken again after the move is a good one.
+    private mtd addMovedParts(event: *const MemoryEvent)
+    {
+        let place = event.place
+        if place.type == Native.Invalid or .types.hasObject(place.type) or not .types.isLost(place.type)
+        {
+            return
+        }
+
+        let region = .graph.find(place.region)
+        for h in .flow.holderStart[region] until .flow.holderStart[region + 1]
+        {
+            let holder = .flow.holders[h]
+            let isWord = holder >= .flow.firstWord
+            if not isWord and (.nameOf[holder] == 0 or .flow.isPlace[holder] or holder < .code!.paramCount or holder == event.place.base)
+            {
+                continue
+            }
+
+            let shift = isWord ? .graph.words[holder - .flow.firstWord].shift : .shiftOf[holder]
+            .graph.steps += 1
+            if meets(shift, 1, place.first, place.size)
             {
                 .flow.inner.add(holder)
             }

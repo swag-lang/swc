@@ -13,6 +13,7 @@ struct Two
 struct Node
 {
     value: String
+    #[Swag.View]
     next:  maybe *Node
 }
 

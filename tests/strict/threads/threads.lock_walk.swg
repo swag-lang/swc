@@ -152,6 +152,7 @@ func fromAnArrayNamed(all: [..] *Low, first: u64)
 
 struct Holder
 {
+    #[Swag.View]
     low: *Low
 }
 

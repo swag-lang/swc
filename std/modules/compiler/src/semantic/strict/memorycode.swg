@@ -600,11 +600,61 @@ impl MemoryChecker
         }
 
         .events.add(MemoryEvent{at: at, kind: .Moves, place: place, callee: callee, name: .nameOf[source.base]})
-        if place.type == Native.Invalid or .types.hasObject(place.type)
+        if place.type == Native.Invalid or .types.isLost(place.type)
         {
-            .moved.add(place)
-            .moveAts.add(at)
+            .addMoved(at, ref place)
         }
+    }
+
+    // Remembers a place that has no value any more, part by part: each one can get a value alone.
+    private mtd addMoved(at: u32, place: *const MemoryPlace)
+        where ends .moveAts
+        where ends .moved
+    {
+        const MaxParts = 16_u64
+        const MaxSize  = 256_u64
+        let types  = ref .program!.types
+        let type   = types.plainOf(place.type)
+        let item   = types.get(type)
+        let canCut = place.first != AnyOffset and types.sizeOf(type) <= MaxSize
+        var part   = deref place
+        if canCut and item.kind == .Struct and not (item.flags & .Union)
+        {
+            let layout = types.structOf(type)
+            if layout.fieldCount != 0 and layout.fieldCount <= MaxParts
+            {
+                for i in layout.firstField until layout.firstField + layout.fieldCount
+                {
+                    part.first = place.first + types.fields[i].offset
+                    part.size  = types.sizeOf(types.fields[i].type)
+                    part.type  = types.fields[i].type
+                    .addMoved(at, ref part)
+                }
+
+                return
+            }
+        }
+
+        if canCut and item.kind == .Array
+        {
+            let width = types.sizeOf(item.element)
+            let count = width != 0 ? types.sizeOf(type) / width : 0_u64
+            if count != 0 and count <= MaxParts
+            {
+                part.size = width
+                part.type = item.element
+                for i in count
+                {
+                    part.first = place.first + i * width
+                    .addMoved(at, ref part)
+                }
+
+                return
+            }
+        }
+
+        .moved.add(deref place)
+        .moveAts.add(at)
     }
 
     // Returns the type of what this closure captured at a place, or `Invalid`.

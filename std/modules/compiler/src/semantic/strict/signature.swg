@@ -24,6 +24,7 @@ struct StrictPlace
     type:  TypeId     // Type of the objects of a class, else type of the place
     count: u32        // Number of steps, or none for the whole
     steps: [4] StrictStep
+    isDeep: bool       // All that the place leads to, when no type tells which part
 }
 
 // Holds something that a function does to its callers.

@@ -975,59 +975,129 @@ impl MemoryChecker
         }
 
         .judged.clear()
+        .resultShows.clear()
         for i in .stores.count where not .graph.isOver()
         {
-            if .isJudged(cast(u32, i))
+            if not .isJudged(cast(u32, i))
             {
-                continue
+                let store = .stores[i]
+                .judgeStore(ref store)
             }
-
-            let store = .stores[i]
-            .climbGoal = .Outside
-            .climb(store.target.region, store.target.first, store.target.size, [])
-            .climbGoal = .All
-            var goal: MemoryRoot
-            goal.flags = .Local
-            for ref root in .climbed where not (root.flags & .Local) and root.flags != .Fixed
-            {
-                goal = root
-                break
-            }
-
-            if goal.flags == .Local or goal.flags & .Given and goal.shown == NoValue
-            {
-                continue
-            }
-
-            .climbGoal = .Own
-            .climb(store.source, store.first, store.size, [], store.base)
-            .climbGoal = .All
-            if .hasLocal(store.at)
-            {
-                continue
-            }
-
-            if goal.flags != .Result or goal.index == 1 or signature.isInferred
-            {
-                .climb(store.source, store.first, store.size, [], store.base)
-            }
-
-            if goal.flags == .Result
-            {
-                if goal.index == 1
-                {
-                    .judgeError(store.at)
-                }
-                else if signature.isInferred or not signature.needsResult
-                {
-                    .judgeResult(ref store)
-                }
-
-                continue
-            }
-
-            .judgeKeeps(ref store, ref goal)
         }
+
+        .judgeOwnedResult()
+    }
+
+    private mtd judgeStore(store: *const MemoryStore)
+    {
+        let signature = .signatures!.of(.index)
+        .climbGoal = .Outside
+        .climb(store.target.region, store.target.first, store.target.size, [])
+        .climbGoal = .All
+        var goal: MemoryRoot
+        goal.flags = .Local
+        for ref root in .climbed where not (root.flags & .Local) and root.flags != .Fixed
+        {
+            goal = root
+            break
+        }
+
+        if goal.flags == .Local or goal.flags & .Given and goal.shown == NoValue
+        {
+            return
+        }
+
+        .climbGoal = .Own
+        .climb(store.source, store.first, store.size, [], store.base)
+        .climbGoal = .All
+        if .hasLocal(store.at)
+        {
+            .resultShows.add(.graph.find(store.source))
+            return
+        }
+
+        if goal.flags != .Result or goal.index == 1 or signature.isInferred
+        {
+            .climb(store.source, store.first, store.size, [], store.base)
+        }
+
+        if goal.flags == .Result
+        {
+            .resultShows.add(.graph.find(store.source))
+            if goal.index == 1
+            {
+                .judgeError(store.at)
+            }
+            else if signature.isInferred or not signature.needsResult
+            {
+                .judgeResult(store)
+            }
+
+            return
+        }
+
+        .judgeKeeps(store, ref goal)
+    }
+
+    // Judges the views of what the result owns, as an object of an `Own`: the result takes them all at once, and no store has them one by one.
+    private mtd judgeOwnedResult()
+    {
+        if .result == NoValue or .graph.isOver()
+        {
+            return
+        }
+
+        let start = .graph.find(.result)
+        var seen: Array!{u32}
+        seen.add(start)
+        var k = 0_u64
+        while k < seen.count and not .graph.isOver()
+        {
+            var word = .graph.regions[seen[k]].firstWord
+            while word != NoValue
+            {
+                let item = .graph.words[word]
+                let next = .graph.find(item.target)
+                word = item.next
+                .graph.steps += 1
+                if item.use == .Owned
+                {
+                    if not seen.contains(next)
+                    {
+                        seen.add(next)
+                    }
+                }
+                else if k != 0 and item.use == .View and not .resultShows.contains(next)
+                {
+                    let at = .resultWrite(start)
+                    if at != NoValue
+                    {
+                        let store = MemoryStore{at: at, target: {region: start}, source: next, first: 0, size: WholeSize, callee: NoValue}
+                        .judgeStore(ref store)
+                    }
+                }
+            }
+
+            k += 1
+        }
+    }
+
+    // Returns the last instruction that writes the whole result, or `NoValue`.
+    private mtd const resultWrite(region: u32)->u32
+    {
+        var at = .code!.code.count
+        while at != 0
+        {
+            at -= 1
+            let inst    = ref .code.code[at]
+            let address = inst.op == .MemCopy ? inst.a : inst.op == .Call and inst.imm != 0 ? .code.arguments[inst.b] : NoValue
+            if address != NoValue and .regionOf[address] != NoValue and .graph.find(.regionOf[address]) == region and not .isEnd[at]
+            {
+                return cast(u32, at)
+            }
+        }
+
+        return NoValue
     }
 
     // Returns whether another store of the same instruction puts the same view at the same place, and remembers this one.
@@ -1609,7 +1679,7 @@ impl MemoryChecker
             {
                 result.root     = .Param
                 result.index    = root.index
-                result.count    = root.length != WholeSize ? 2_u32 : 1
+                result.count    = 2
                 result.steps[0] = {root.first, root.size}
                 result.steps[1] = {root.from, root.length}
                 result.type     = root.length != WholeSize ? .typeAt(.graph.regions[root.shown].type, root.from, root.length) : .graph.regions[root.shown].type
@@ -1624,6 +1694,18 @@ impl MemoryChecker
                 result.steps[0] = {root.from, root.length}
             }
 
+            return result
+        }
+
+        // The object of an interface has no type here: the caller knows which one it is.
+        if isEnd and root.shown != NoValue and root.size != WholeSize and root.first != AnyOffset
+        {
+            result.root     = root.flags == .Global ? .Global : .Param
+            result.index    = root.index
+            result.isDeep   = root.hops != 0 or root.from == AnyOffset
+            result.count    = result.isDeep ? 1_u32 : 2
+            result.steps[0] = {root.first, root.size}
+            result.steps[1] = {root.from, root.length}
             return result
         }
 
@@ -1769,7 +1851,8 @@ private func samePlace(left, right: *const StrictPlace)->bool
     if left.root != right.root or
        left.index != right.index or
        left.type != right.type or
-       left.count != right.count
+       left.count != right.count or
+       left.isDeep != right.isDeep
     {
         return false
     }

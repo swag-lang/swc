@@ -331,7 +331,24 @@ impl MemoryChecker
             return
         }
 
+        if place.isDeep
+        {
+            .endReached(at, callee, found)
+            return
+        }
+
         let program = unwrap .program
+        if place.count == 2 and found.type == Native.Invalid
+        {
+            let shown = ref .graph.regions[.graph.find(found.region)]
+            if shown.flags != .Fixed and not shown.isEmpty
+            {
+                .events.add(MemoryEvent{at: at, kind: .Ends, place: {region: found.region, type: shown.type}, callee: callee, effect: .effect})
+            }
+
+            return
+        }
+
         if place.count != 0 and
            program.types.kindOf(found.type) != .Enum and
            (TypeTable.isAddress(program.types.kindOf(found.type)) or TypeTable.isPair(program.types.kindOf(found.type)))
@@ -369,6 +386,48 @@ impl MemoryChecker
         if isDropping
         {
             .endValue(at, found)
+        }
+    }
+
+    // Ends all that a place leads to, when a function ended something there that no type tells.
+    private mtd endReached(at, callee: u32, place: MemoryPlace)
+    {
+        var targets: Array!{u32}
+        let seen = ref .reachedSeen
+        seen.start(.graph.regions.count)
+        var region = .graph.find(place.region)
+        var step   = 0_u64
+        while true
+        {
+            var word = .graph.regions[region].firstWord
+            while word != NoValue
+            {
+                let item   = ref .graph.words[word]
+                let target = .graph.find(item.target)
+                word = item.next
+                .graph.steps += 1
+                if item.use != .None and (step != 0 or meets(item.offset, 8, place.first, place.size)) and seen.add(target)
+                {
+                    targets.add(target)
+                }
+            }
+
+            if step == targets.count
+            {
+                break
+            }
+
+            region = targets[step]
+            step += 1
+        }
+
+        for target in targets
+        {
+            let shown = ref .graph.regions[target]
+            if shown.flags != .Fixed and not shown.isEmpty
+            {
+                .events.add(MemoryEvent{at: at, kind: .Ends, place: {region: target, type: shown.type}, callee: callee, effect: .effect})
+            }
         }
     }
 

@@ -165,6 +165,10 @@ func checkStrict(program: *Program, workers = 0_u32)
         return
     }
 
+    var copies: DebugCopies
+    copies.hide(program)
+    defer copies.restore(program)
+
     var signatures: StrictSignatures
     var effects:    ThreadEffects
     signatures.read(program)

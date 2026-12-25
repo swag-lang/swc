@@ -189,7 +189,6 @@ private impl EffectReader
     {
         // What a call writes can need the body of its callee, with the same graph.
         var code = .program!.module.functions[target]
-        forgetCopies(ref code)
         .findCalls(target)
         if .isPlain
         {
@@ -747,27 +746,6 @@ private impl EffectReader
         default:
             return "atomic operation"
         }
-    }
-}
-
-// Removes the stores that only tell a debugger where a variable is: a program answers the same with and without them.
-private func forgetCopies(code: *IrFunction)
-{
-    if code.shown.isEmpty()
-    {
-        return
-    }
-
-    var copies: Array!{bool}
-    copies.resize(code.values.count)
-    for ref inst in code.code where inst.op == .SlotAddress and code.slots[inst.a].isCopy
-    {
-        copies[inst.dst] = true
-    }
-
-    for ref inst in code.code where inst.op == .Store and copies[inst.a]
-    {
-        deref inst = IrInst{op: .Nop, dst: NoValue}
     }
 }
 

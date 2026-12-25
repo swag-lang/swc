@@ -6,19 +6,7 @@ func completeBinaryViewerWindow(host: *Testing.HeadlessHost, window: *ViewerWind
 {
     completeViewerWindowClassification(host, window)
 
-    var steps = 0_u32
-    while window.activeChoiceIndex < window.instances.count and steps < 10_000
-    {
-        let instance = ref window.instances[window.activeChoiceIndex]
-        if not instance.view or not instance.isLoading or not instance.isLoading()
-        {
-            break
-        }
-
-        Threading.Thread.sleep(1_ms)
-        host.fireTimers()
-        steps += 1
-    }
+    Threading.waitUntil("the binary report to load", func|host, window|()->bool => advanceViewerLoading(host, window))
 }
 
 // The tree the view builds is the report, and the search the host runs lands in it.

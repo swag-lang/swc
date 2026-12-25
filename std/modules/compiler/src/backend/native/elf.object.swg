@@ -11,6 +11,7 @@ func writeObject(program: *const Native.Program)->Array!{u8} fail
 {
     // The linker only knows how to write a whole address.
     try Native.requireMoving(program.module, 0)
+
     // The symbols of the first sections have the same numbers as the sections.
     const Text      = 1_u32
     const Constants = 2_u32

@@ -76,6 +76,7 @@ using Core, Core.Math
     let gpu:    IDevice = ref device
     if not PostProcess.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 

@@ -83,20 +83,20 @@ struct Strings
         optionSheet_Title: string = "Options"     // Title of the first page of an option sheet that names none.
 
         // The names of the keys a hint line or the foot of the lens writes in a keycap.
-        key_Space:     string = "Space"      // Name of the space bar.
-        key_Escape:    string = "Esc"        // Name of the escape key.
-        key_Shift:       string = "Shift"           // Name of the Shift key.
-        key_Delete:      string = "Del"             // Name of the Delete key.
-        key_Backspace:   string = "Backspace"       // Name of the Backspace key.
-        key_Insert:      string = "Insert"          // Name of the Insert key.
-        key_Home:        string = "Home"            // Name of the Home key.
-        key_End:         string = "End"             // Name of the End key.
-        key_PageUp:      string = "Page Up"         // Name of the Page Up key.
-        key_PageDown:    string = "Page Down"       // Name of the Page Down key.
-        key_PrintScreen: string = "Print Screen"    // Name of the Print Screen key.
-        key_Tab:       string = "Tab"        // Name of the tab key.
-        key_Enter:     string = "↵"          // Name of the Enter key.
-        key_CtrlEnter: string = "Ctrl ↵"     // Names of the Ctrl and Enter keys, held together.
+        key_Space:       string = "Space"            // Name of the space bar.
+        key_Escape:      string = "Esc"              // Name of the escape key.
+        key_Shift:       string = "Shift"            // Name of the Shift key.
+        key_Delete:      string = "Del"              // Name of the Delete key.
+        key_Backspace:   string = "Backspace"        // Name of the Backspace key.
+        key_Insert:      string = "Insert"           // Name of the Insert key.
+        key_Home:        string = "Home"             // Name of the Home key.
+        key_End:         string = "End"              // Name of the End key.
+        key_PageUp:      string = "Page Up"          // Name of the Page Up key.
+        key_PageDown:    string = "Page Down"        // Name of the Page Down key.
+        key_PrintScreen: string = "Print Screen"     // Name of the Print Screen key.
+        key_Tab:         string = "Tab"              // Name of the tab key.
+        key_Enter:       string = "↵"                // Name of the Enter key.
+        key_CtrlEnter:   string = "Ctrl ↵"           // Names of the Ctrl and Enter keys, held together.
 
         lens_Commands:           string = "Commands"                                       // Named caption entry point to the lens.
         lens_Placeholder:        string = "Search or run a command"                        // Placeholder of the input of the lens.
@@ -190,7 +190,7 @@ struct Strings
         browser_NoMatch:     string = "Nothing matches"            // Sentence of a file list the typed words filtered empty.
         browser_Chosen:      string = "% chosen · %"               // Count and weight of the files a multiple box holds.
         browser_TipRecent:   string = "Recent Folders"             // Tooltip of the recent-folders button.
-        browser_TipUp:       string = "Parent Folder"     // Tooltip of the parent-folder button.
+        browser_TipUp:       string = "Parent Folder"              // Tooltip of the parent-folder button.
         browser_FileName:    string = "File Name"                  // Name field label when picking a file.
         browser_Folders:     string = "Folders"                    // Type filter entry when picking a folder.
         browser_DateToday:   string = "Today · %"                  // Modification time of an entry changed today.

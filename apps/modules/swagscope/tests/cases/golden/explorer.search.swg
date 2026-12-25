@@ -21,7 +21,7 @@ using Core, Gui, Pixel
     window.openExplorer(root)
     let explorer = unwrap window.explorer
     defer host.shutdown()
-    completeExplorer(ref host, explorer)
+    completeExplorerCapture(ref host, explorer)
     explorer.setSearchBelow(true, "jconfig size:<1MB")
     completeSearch(ref host, explorer)
 
@@ -65,7 +65,7 @@ using Core, Gui, Pixel
     window.openExplorer(root)
     let explorer = unwrap window.explorer
     defer host.shutdown()
-    completeExplorer(ref host, explorer)
+    completeExplorerCapture(ref host, explorer)
     explorer.filter.setText("jconfig")
     explorer.address.breadcrumb.clear()
     explorer.address.breadcrumb.addItem("Z:/", tag: "Z:/")

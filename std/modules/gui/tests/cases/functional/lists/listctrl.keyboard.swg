@@ -39,6 +39,9 @@ impl KeyboardList
         .host.root.applyLayout()
         .host.focus(.list.listView)
         .host.finishAnimations()
+
+        // Letters typed one after the other are one word however long the machine takes.
+        .list.listView.typeAheadDelay = Swag.U64.Max
     }
 
     mtd typeKey(key: Input.Key, character: rune, modifiers: Input.KeyModifiers = None)
@@ -47,10 +50,10 @@ impl KeyboardList
         .host.sendRune(key, character, modifiers)
     }
 
-    // Lets the prefix expire by moving its last character into the past.
+    // Ends the prefix, as a pause in typing does.
     mtd waitTyping()
     {
-        .list.listView.typedAt -= TypeAheadDelay
+        .list.listView.typed.clear()
     }
 }
 

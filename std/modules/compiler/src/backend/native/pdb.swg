@@ -55,7 +55,7 @@ private struct PdbWriter
 {
     program:  *const Native.Program
     sections: [..] const DebugSection
-    data:     u32                      // Address of the module data
+    data:     u32     // Address of the module data
     view:     CodeView
     parts:    [13] Array!{u8}
     globals:  Array!{NamedRecord}
@@ -199,7 +199,7 @@ private impl PdbWriter
 
     mtd writeModule()
     {
-        const Signature     = 4_u32
+        const Signature = 4_u32
         let bytes = .part(.Module)
         bytes.addLittleEndian(Signature)
 

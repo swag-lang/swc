@@ -82,7 +82,9 @@ using Swag, Core
     for row in Tokenize.splitLines(cast(string, Tokens))
     {
         let fields = Tokenize.split(row, '"'_u8, maxSplit: 2)
-        if fields.count == 3 and Utf8.contains(fields[0], "table.set(.") and not Utf8.contains(fields[0], "(.Sym")
+        if fields.count == 3 and
+           Utf8.contains(fields[0], "table.set(.") and
+           not Utf8.contains(fields[0], "(.Sym")
         {
             tokens.add(fields[1])
             source += fields[1]

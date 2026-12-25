@@ -62,7 +62,7 @@ using Core
         Swag.require(centerBrightness > cornerBrightness + 20,
                      Format.toString("%: center RGB sum %, background %", fixtures[index], centerBrightness, cornerBrightness))
 
-        let output = Path.combine(Env.getSpecialDirectory(.Temp), captures[index])
+        let output = testCapturePath(captures[index])
         expect image.save(output.toString())
     }
 }

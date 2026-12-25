@@ -220,8 +220,7 @@ using Core
     for seed in seedCount(2)
     {
         var dice = IrDice{seed}
-        var text = String.from(
-            #raw """func check(name: string, turn: u32, actual, expected: u64)
+        var text = String.from(#raw """func check(name: string, turn: u32, actual, expected: u64)
                {
                    if actual != expected { Swag.print(name, turn, " ") }
                }
@@ -238,12 +237,12 @@ using Core
             for turn in 18_u32
             {
                 // The lanes in order from somewhere, in turn from two places, the ones in place, or anything.
-                let kind    = turn % 6
-                let isPair  = dice.chance(60)
-                let limit   = isPair ? count * 2 : count
-                let start   = dice.below(limit)
-                let next    = dice.below(limit)
-                let noise   = dice.chance(20)
+                let kind   = turn % 6
+                let isPair = dice.chance(60)
+                let limit  = isPair ? count * 2 : count
+                let start  = dice.below(limit)
+                let next   = dice.below(limit)
+                let noise  = dice.chance(20)
                 var pattern: String
                 var checks:  String
                 for i in count
@@ -251,11 +250,11 @@ using Core
                     var lane = dice.below(limit)
                     switch kind
                     {
-                    case 0: lane = start + i
-                    case 1: lane = (i % 2 ? next : start) + i / 2
-                    case 2: lane = i + (dice.chance(50) ? count : 0)
-                    case 3: lane = i ^ start
-                    case 4: lane = (i < half ? start : next) / half * half + i % half
+                    case 0:  lane = start + i
+                    case 1:  lane = (i % 2 ? next : start) + i / 2
+                    case 2:  lane = i + (dice.chance(50) ? count : 0)
+                    case 3:  lane = i ^ start
+                    case 4:  lane = (i < half ? start : next) / half * half + i % half
                     default: break
                     }
 

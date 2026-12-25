@@ -14,7 +14,7 @@ func addValue(row: [..] u32, value: u32)
     while i < row.count
     {
         row[i] = row[i] + #wrap value
-        i += 1
+        i      += 1
     }
 }
 
@@ -25,7 +25,7 @@ func addValuePlain(row: [..] u32, value: u32)
     while i < row.count
     {
         row[i] = row[i] + #wrap value
-        i += 1
+        i      += 1
     }
 }
 
@@ -36,7 +36,7 @@ func clearBits(row: [..] u64)
     while i < row.count
     {
         row[i] = row[i] & 0x7FFF_0000_FFFF
-        i += 1
+        i      += 1
     }
 }
 
@@ -47,7 +47,7 @@ func clearBitsPlain(row: [..] u64)
     while i < row.count
     {
         row[i] = row[i] & 0x7FFF_0000_FFFF
-        i += 1
+        i      += 1
     }
 }
 
@@ -58,7 +58,7 @@ func flipBytes(row: [..] u8, value: u8)
     while i < row.count
     {
         row[i] ^= value
-        i += 1
+        i      += 1
     }
 }
 
@@ -69,7 +69,7 @@ func flipBytesPlain(row: [..] u8, value: u8)
     while i < row.count
     {
         row[i] ^= value
-        i += 1
+        i      += 1
     }
 }
 
@@ -80,7 +80,7 @@ func raiseWords(row: [..] u16)
     while i < row.count
     {
         row[i] = row[i] + #wrap 7
-        i += 1
+        i      += 1
     }
 }
 
@@ -91,7 +91,7 @@ func raiseWordsPlain(row: [..] u16)
     while i < row.count
     {
         row[i] = row[i] + #wrap 7
-        i += 1
+        i      += 1
     }
 }
 
@@ -102,7 +102,7 @@ func complement(row: [..] u32)
     while i < row.count
     {
         row[i] = ~row[i]
-        i += 1
+        i      += 1
     }
 }
 
@@ -113,7 +113,7 @@ func complementPlain(row: [..] u32)
     while i < row.count
     {
         row[i] = ~row[i]
-        i += 1
+        i      += 1
     }
 }
 
@@ -124,7 +124,7 @@ func opposite(row: [..] s16)
     while i < row.count
     {
         row[i] = -row[i]
-        i += 1
+        i      += 1
     }
 }
 
@@ -135,7 +135,7 @@ func oppositePlain(row: [..] s16)
     while i < row.count
     {
         row[i] = -row[i]
-        i += 1
+        i      += 1
     }
 }
 
@@ -146,7 +146,7 @@ func halve(row: [..] u32)
     while i < row.count
     {
         row[i] >>= 3
-        i += 1
+        i      += 1
     }
 }
 
@@ -157,7 +157,7 @@ func halvePlain(row: [..] u32)
     while i < row.count
     {
         row[i] >>= 3
-        i += 1
+        i      += 1
     }
 }
 
@@ -168,7 +168,7 @@ func scale(row: [..] s32)
     while i < row.count
     {
         row[i] = row[i] * 3
-        i += 1
+        i      += 1
     }
 }
 
@@ -179,7 +179,7 @@ func scalePlain(row: [..] s32)
     while i < row.count
     {
         row[i] = row[i] * 3
-        i += 1
+        i      += 1
     }
 }
 

@@ -201,11 +201,16 @@ private func textBookmarkRows(view: *PlainText.Panel, host: *Testing.HeadlessHos
     var state: ViewerReadingState
     state.capture(ref original, "text", "")
 
-    while not original.retireView()
+    Threading.waitUntil("the text view to retire", func|host = ref host, ref original|()->bool
     {
+        if original.retireView()
+        {
+            return true
+        }
+
         host.pump()
-        Threading.Thread.sleep(1_ms)
-    }
+        return false
+    })
 
     original.destroyWindows()
 

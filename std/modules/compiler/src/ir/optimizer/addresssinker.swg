@@ -12,13 +12,13 @@ struct AddressSinker
 {
     private
     {
-        writes:     Array!{u32}     // Number of definitions of each value
-        at:         Array!{u32}     // Last definition of each one seen so far, plus one
-        bit:        Array!{u32}     // Index in `sums` of each address, or `NoValue`
-        changes:    Array!{u64}     // Sums that each value is a part of, as bits
-        sums:       Array!{AddressSum}
-        current:    Array!{u64}     // Sums that hold at the end of each block
-        code:       Array!{IrInst}
+        writes:  Array!{u32}     // Number of definitions of each value
+        at:      Array!{u32}     // Last definition of each one seen so far, plus one
+        bit:     Array!{u32}     // Index in `sums` of each address, or `NoValue`
+        changes: Array!{u64}     // Sums that each value is a part of, as bits
+        sums:    Array!{AddressSum}
+        current: Array!{u64}     // Sums that hold at the end of each block
+        code:    Array!{IrInst}
     }
 }
 
@@ -155,7 +155,7 @@ private impl AddressSinker
             .changes[sum.base]  |= mask
             .changes[sum.index] |= mask
             .sums[kept]         = sum
-            kept += 1
+            kept                += 1
         }
 
         .sums.resize(kept)

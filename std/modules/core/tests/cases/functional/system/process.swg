@@ -141,7 +141,7 @@ func systemExecutablePath(name: string)->String
     // A program that keeps running until it is stopped, so the kill has something to reach.
     let waiter = systemExecutablePath("ping.exe")
 
-    var info    = Env.StartInfo{fileName: waiter.toString(), arguments: ["-n", "20", "127.0.0.1"], standardOutput: .Discard}
+    var info    = Env.StartInfo{fileName: waiter.toString(), arguments: ["-t", "127.0.0.1"], standardOutput: .Discard}
     var process = expect Env.startProcess(info)
     Swag.require(process.isRunning())
     Swag.require(process.processId != 0)

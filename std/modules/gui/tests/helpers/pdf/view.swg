@@ -8,27 +8,19 @@ using Swag, Core
 // test asks for the settled state instead of the first frame, which is also what a reader sees.
 func settlePdfView(host: *Gui.Testing.HeadlessHost, view: *Gui.PdfView)
 {
-    for 4000
+    Threading.waitUntil("the pages of the viewport", func|host, view|()->bool
     {
         discard host.render()
         host.fireTimers()
 
-        var ready = not view.cache.isLoading() and not view.preparing
         let range = view.visibleRange()
         for index in range.first to range.last where not view.cache.isResident(index)
         {
-            ready = false
+            return false
         }
 
-        if ready
-        {
-            return
-        }
-
-        Threading.Thread.sleep(1_ms)
-    }
-
-    Swag.panic("PDF pages never finished decoding", #curlocation)
+        return not view.cache.isLoading() and not view.preparing
+    })
 }
 
 // Returns the rectangle one page occupies in the view's canvas, which is what a pointer aims at.

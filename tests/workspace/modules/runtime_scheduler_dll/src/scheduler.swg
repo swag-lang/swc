@@ -15,14 +15,12 @@ public func submitObserved(task: *Swag.Task, started: *Swag.AtomicFlag, parked: 
     {
         started.raise()
         let scheduler = Swag.schedulerInstance()
-        for 1000
+        // The observer parks while this task runs. The launcher stops a test that hangs.
+        while scheduler.joining.load() == 0
         {
-            if scheduler.joining.load() != 0
-            {
-                deref parked = true
-                return
-            }
             sleep(1)
         }
+
+        deref parked = true
     }, priority: priority)
 }

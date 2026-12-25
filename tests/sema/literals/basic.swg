@@ -30,7 +30,9 @@
 // A group of digits that starts like a floating suffix is still a group of digits.
 #assert(0xF654_F321 == 4132762401)
 #assert(0x1_F64 == 0x1F64)
+// swc-format off
 #assert(0xAB_f32a == 0xABF32A)
+// swc-format on
 #assert(0x10_f32 == 16.0)
 
 #assert(0x1 == 1)

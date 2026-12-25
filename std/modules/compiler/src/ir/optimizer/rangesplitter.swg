@@ -251,8 +251,8 @@ private impl RangeSplitter
                 while exit != NoValue
                 {
                     .exits[exit].block = .blockCount
-                    .blockCount += 1
-                    exit = .exits[exit].next
+                    .blockCount        += 1
+                    exit               = .exits[exit].next
                 }
             }
         }
@@ -338,10 +338,10 @@ private impl RangeSplitter
         while left != 0
         {
             let it = .copyOf(split, left & (~left + #wrap 1))
-            .code.add(IrInst{op:   .Copy,
+            .code.add(IrInst{op: .Copy,
                              type: function.values[it.value],
-                             dst:  isEntry ? it.copy : it.value,
-                             a:    isEntry ? it.value : it.copy})
+                             dst: isEntry ? it.copy : it.value,
+                             a: isEntry ? it.value : it.copy})
             left &= left - 1
         }
 

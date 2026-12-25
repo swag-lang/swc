@@ -209,46 +209,39 @@ func expireViewerLoadingLinger(window: *ViewerWindow)
 // Completes file classification without waiting for the selected viewer's own background work.
 func completeViewerWindowClassification(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
-    var watch: Time.Stopwatch
-    watch.start()
-    while not window.pendingFile.isEmpty() and watch.elapsedMilliseconds() < 5_000
+    Threading.waitUntil("the viewer to classify its file", func|host, window|()->bool
     {
+        if window.pendingFile.isEmpty()
+        {
+            return true
+        }
+
         // Classification can also be waiting for the previous viewer to retire.
         // Complete worker jobs and deliver the events that report their end before
         // advancing that transition; the new viewer starts its own work only after
-        // pendingFile has been cleared.
+        // pendingFile has been cleared. A video decoder retires on its own executor,
+        // which the wait between two calls gives room to.
         Swag.drainWork()
         host.pump()
-
         if window.startupTimer
         {
             host.fireTimer(window.startupTimer)
         }
-        else if window.awaitingRetirement
-        {
-            // A video decoder retires on its own executor, outside the shared worker pool.
-            Threading.Thread.sleep(1_ms)
-        }
-    }
 
-    Swag.require(window.pendingFile.isEmpty())
+        return window.pendingFile.isEmpty()
+    })
 }
 
 // Lets the text viewer's count end and its result reach the viewer, including a count it
 // restarted because the interpretation changed meanwhile.
 func completeTextStatistics(host: *Testing.HeadlessHost, view: *PlainText.Panel)
 {
-    for 8
+    Threading.waitUntil("the text statistics to settle", func|host, view|()->bool
     {
         view.statisticsTask.wait()
         host.pump()
-        if not view.statisticsTask.isPending() and not view.statisticsTask.isDone()
-        {
-            return
-        }
-    }
-
-    Swag.require(false, "text statistics did not settle")
+        return not view.statisticsTask.isPending() and not view.statisticsTask.isDone()
+    })
 }
 
 // Opens a member after cancelled previews have returned their reservations.
@@ -261,7 +254,7 @@ func openArchiveMember(host: *Testing.HeadlessHost, explorer: *Explorer, index: 
 
 func completeArchiveMemberOpen(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
-    for 16
+    Threading.waitUntil("the archive member to open", func|host, explorer|()->bool
     {
         let waitingForPreviews = explorer.pendingOpen != Swag.U64.Max
         var pending = waitingForPreviews
@@ -275,15 +268,13 @@ func completeArchiveMemberOpen(host: *Testing.HeadlessHost, explorer: *Explorer)
             pending = true
         }
 
-        if not pending
+        if pending
         {
-            return
+            host.pump()
         }
 
-        host.pump()
-    }
-
-    Swag.require(false, "archive member opening did not settle")
+        return not pending
+    })
 }
 
 func viewerLoadTimeout(window: *ViewerWindow)->String
@@ -321,11 +312,16 @@ func viewerLoadTimeout(window: *ViewerWindow)->String
 // Waits for the check behind the caption's contents button, so an image never depends on its timing.
 func completeContentsProbe(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
-    for 4 where window.contentsProbe.load.started
+    Threading.waitUntil("the contents button check to end", func|host, window|()->bool
     {
-        window.contentsProbe.load.task.wait()
-        host.pump()
-    }
+        if window.contentsProbe.load.started
+        {
+            window.contentsProbe.load.task.wait()
+            host.pump()
+        }
+
+        return not window.contentsProbe.load.started
+    })
 }
 
 // Delivers the ends of the work that a closed viewer still had, until the explorer is back.
@@ -333,14 +329,24 @@ func completeContentsProbe(host: *Testing.HeadlessHost, window: *ViewerWindow)
 // Each end asks the viewer to leave again, and leaving can end more work.
 func completeViewerRetirement(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
-    for 64 where not (window.explorer?.isLocallyVisible() orelse false)
+    Threading.waitUntil("the explorer to come back after the viewer retired", func|host, window|()->bool
     {
+        if window.explorer?.isLocallyVisible() orelse false
+        {
+            return true
+        }
+
         Swag.drainWork()
         host.pump()
 
         // A viewer whose work outlived the request is asked again by this timer.
-        host.fireTimer(window.startupTimer)
-    }
+        if window.startupTimer
+        {
+            host.fireTimer(window.startupTimer)
+        }
+
+        return window.explorer?.isLocallyVisible() orelse false
+    })
 }
 
 // Delivers the ends of the work that a closed viewer still had, until its window is empty.
@@ -365,65 +371,7 @@ func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow
     defer completeContentsProbe(host, window)
     completeViewerWindowClassification(host, window)
 
-    var steps = 0_u32
-    while window.activeChoiceIndex < window.instances.count and steps < 4_096
-    {
-        let instance = ref window.instances[window.activeChoiceIndex]
-        if not instance.view or not instance.isLoading or not instance.isLoading()
-        {
-            break
-        }
-
-        if window.choices[window.activeChoiceIndex].key == PlainText.ViewerKey
-        {
-            let view = assume cast(*PlainText.Panel, instance.view)
-            completeTextReads(host, view)
-            host.fireTimer(view.loadTimer)
-        }
-        else
-        {
-            // The end of background work arrives as an event; deliver it before firing the
-            // timers, which include the slideshow pace of a picture that is already shown.
-            Swag.drainWork()
-            if instance.view is Viewers.Model.ModelView
-            {
-                // The model's first rendered image is collected on the frame clock.
-                host.runFrames(1)
-            }
-            else
-            {
-                host.pump()
-            }
-
-            if window.activeChoiceIndex < window.instances.count
-            {
-                let current = ref window.instances[window.activeChoiceIndex]
-                if not current.view or not current.isLoading or not current.isLoading()
-                {
-                    break
-                }
-            }
-
-            // Every timer of the loading viewer fires, but not the one that lets the floating
-            // commands go once the pointer rests: firing it would hide them only when the
-            // viewer happened to be still loading at this point, which is a race, not a state.
-            Threading.Thread.sleep(1_ms)
-            let lingering = window.viewerBarTimer != null
-            window.stopTimer(ref window.viewerBarTimer)
-            host.fireTimers()
-            if lingering and not window.viewerBarTimer
-            {
-                window.viewerBarTimer = window.addTimer(ViewerWindow.ViewerBarLinger)
-            }
-        }
-
-        steps += 1
-    }
-
-    if steps >= 4_096
-    {
-        Swag.require(false, viewerLoadTimeout(window))
-    }
+    Threading.waitUntil("the viewer to finish loading", func|host, window|()->bool => advanceViewerLoading(host, window))
 
     // The symbols of a source file arrive after its text, without holding it back.
     if window.currentView is Code.Panel
@@ -437,21 +385,225 @@ func completeQueuedViewerFile(host: *Testing.HeadlessHost, window: *ViewerWindow
 
     window.updateLoadingIndicator()
     expireViewerLoadingLinger(window)
-    for 64 where window.readingState.restoring and (window.outgoingView or window.readingCover.isLocallyVisible())
+    Threading.waitUntil("the reading position to be restored", func|host, window|()->bool
     {
+        if not window.readingState.restoring or not (window.outgoingView or window.readingCover.isLocallyVisible())
+        {
+            return true
+        }
+
         Swag.drainWork()
         host.pump()
         host.fireTimers()
         discard host.render(ref host.surfaceWnd)
-    }
+        return false
+    })
 
     Swag.require(not window.readingCover.isLocallyVisible())
+
+    // Counts run beside the document and feed the information sheet and the status of the view.
+    if window.currentView is PlainText.Panel
+    {
+        let view = assume cast(*PlainText.Panel, window.currentView)
+        if view.statisticsTask.isPending()
+        {
+            completeTextStatistics(host, view)
+        }
+    }
+    else if window.currentView is Code.Panel
+    {
+        let view = assume cast(*Code.Panel, window.currentView)
+        Threading.waitUntil("the code statistics to settle", func|host, view|()->bool
+        {
+            if view.statisticsTask.isPending()
+            {
+                view.statisticsTask.wait()
+                host.pump()
+            }
+
+            return not view.statisticsTask.isPending()
+        })
+    }
+
+    // Pages of a PDF are decoded by workers that painting asks, after the document itself loaded.
+    if window.currentView is PdfDocument.Panel
+    {
+        settlePdfPages(host, window, (assume cast(*PdfDocument.Panel, window.currentView)).pdfView)
+    }
+}
+
+// One step of the loading of the viewer `window` shows, or true once nothing is left to load.
+func advanceViewerLoading(host: *Testing.HeadlessHost, window: *ViewerWindow)->bool
+{
+    if window.activeChoiceIndex >= window.instances.count
+    {
+        return true
+    }
+
+    let instance = ref window.instances[window.activeChoiceIndex]
+    if not instance.view or not instance.isLoading or not instance.isLoading()
+    {
+        return true
+    }
+
+    if window.choices[window.activeChoiceIndex].key == PlainText.ViewerKey
+    {
+        let view = assume cast(*PlainText.Panel, instance.view)
+        completeTextReads(host, view)
+        host.fireTimer(view.loadTimer)
+        return false
+    }
+
+    // The end of background work arrives as an event; deliver it before firing the
+    // timers, which include the slideshow pace of a picture that is already shown.
+    Swag.drainWork()
+    if instance.view is Viewers.Model.ModelView
+    {
+        // The model's first rendered image is collected on the frame clock.
+        host.runFrames(1)
+    }
+    else
+    {
+        host.pump()
+    }
+
+    if window.activeChoiceIndex < window.instances.count
+    {
+        let current = ref window.instances[window.activeChoiceIndex]
+        if not current.view or not current.isLoading or not current.isLoading()
+        {
+            return true
+        }
+    }
+
+    // Every timer of the loading viewer fires, but not the one that lets the floating
+    // commands go once the pointer rests: firing it would hide them only when the
+    // viewer happened to be still loading at this point, which is a race, not a state.
+    let lingering = window.viewerBarTimer != null
+    window.stopTimer(ref window.viewerBarTimer)
+    host.fireTimers()
+    if lingering and not window.viewerBarTimer
+    {
+        window.viewerBarTimer = window.addTimer(ViewerWindow.ViewerBarLinger)
+    }
+
+    return false
+}
+
+// Paints until the pages the viewport reaches are decoded, flattened and rasterized: painting asks
+// for them, and only a later frame shows what a worker finished.
+func settlePdfPages(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *Gui.PdfView)
+{
+    Threading.waitUntil("the PDF pages of the viewport to be painted", func|host, window, view|()->bool
+    {
+        discard host.render(window)
+        if view.isSettled()
+        {
+            return true
+        }
+
+        host.pump()
+        return false
+    })
+}
+
+// Delivers worker results and fires the timers until `loading` answers false.
+func completeLoading(host: *Testing.HeadlessHost, what: string, loading: func||()->bool)
+{
+    Threading.waitUntil(what, func|host, ref loading|()->bool
+    {
+        if not loading()
+        {
+            return true
+        }
+
+        Swag.drainWork()
+        host.pump()
+        host.fireTimers()
+        return not loading()
+    })
+}
+
+// Lets the headings of `outline` be read and listed: its picture depends on neither.
+func settleOutline(host: *Testing.HeadlessHost, outline: *DocumentOutline)
+{
+    Threading.waitUntil("the outline headings to be listed", func|host, outline|()->bool
+    {
+        if outline.rowTimer
+        {
+            host.fireTimer(outline.rowTimer)
+        }
+
+        if outline.load.isPending()
+        {
+            outline.load.task.wait()
+        }
+
+        host.pump()
+        host.fireTimers()
+        return not outline.load.isPending() and not outline.preparing and not outline.rowTimer
+    })
+}
+
+// Fires the watch timer of `window` until the reading position is restored.
+func completeReadingRestore(host: *Testing.HeadlessHost, window: *ViewerWindow)
+{
+    Threading.waitUntil("the reading position to be restored", func|host, window|()->bool
+    {
+        if not window.readingState.restoring
+        {
+            return true
+        }
+
+        Swag.drainWork()
+        host.pump()
+        host.fireTimer(window.fileWatchTimer)
+        return not window.readingState.restoring
+    })
+}
+
+// Fires the search timer of `window` until the search ends, however long its reads take.
+func drainViewerSearch(host: *Testing.HeadlessHost, window: *ViewerWindow)
+{
+    Threading.waitUntil("the viewer search to end", func|host, window|()->bool
+    {
+        if not window.searchTimer
+        {
+            return true
+        }
+
+        host.fireTimer(window.searchTimer)
+        return not window.searchTimer
+    })
+}
+
+// Ends the listing of `explorer` and then every pass it left behind, so its picture is final.
+func completeExplorerCapture(host: *Testing.HeadlessHost, explorer: *Explorer)
+{
+    completeExplorer(host, explorer)
+    settleExplorer(host, explorer.window, explorer)
+}
+
+// Lets every job of `explorer` end and reach the page: the listing, the details, the previews the
+// painted tiles ask for, the folder tree and the places. A picture of an explorer taken before this
+// shows whatever the workers happened to have finished.
+func settleExplorer(host: *Testing.HeadlessHost, window: *ViewerWindow, explorer: *Explorer)
+{
+    Threading.waitUntil("the explorer to finish its work", func|host, window, explorer|()->bool
+    {
+        // Sampled before delivering: a job ending afterwards is delivered by the next pass.
+        let idle = not explorer.hasPendingWork()
+        Swag.drainWork()
+        host.pump()
+        discard host.render(window)
+        return idle and not explorer.hasPendingWork()
+    })
 }
 
 // Completes queued text reads at the GUI publication boundary, including superseded requests.
 func completeTextReads(host: *Testing.HeadlessHost, view: *PlainText.Panel)
 {
-    for 64
+    Threading.waitUntil("the text reads to end", func|host, view|()->bool
     {
         if view.read.started
         {
@@ -465,11 +617,11 @@ func completeTextReads(host: *Testing.HeadlessHost, view: *PlainText.Panel)
         {
             view.windowLineCount.wait()
             host.pump()
-            return
+            return true
         }
-    }
 
-    Swag.require(false, "text loading did not settle")
+        return false
+    })
 }
 
 // The failure text a viewer shows: the plain statement, then the technical detail.
@@ -538,13 +690,16 @@ func pinInformationDates(window: *ViewerWindow)
 // Lets the model viewer apply the pointer actions waiting for a pick.
 func finishModelNavigation(host: *Testing.HeadlessHost, view: *Viewers.Model.ModelView)
 {
-    for 500 where not view.pointerNavigation.isEmpty()
+    Threading.waitUntil("the model pointer actions to be applied", func|host, view|()->bool
     {
-        Threading.Thread.sleep(2_ms)
-        host.runFrames(1)
-    }
+        if view.pointerNavigation.isEmpty()
+        {
+            return true
+        }
 
-    Swag.require(view.pointerNavigation.isEmpty())
+        host.runFrames(1)
+        return view.pointerNavigation.isEmpty()
+    })
 }
 
 // Gives a golden a stable visible filename in a new private folder.
@@ -671,18 +826,20 @@ func clickScopeContextRadiusWhenShown(host: *Testing.HeadlessHost, radius: u64)
 // Waits for the render thread of `view` to present at least `frames` images.
 func showModelFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *Viewers.Model.ModelView, frames = 1_u64)->Pixel.Image
 {
+    // Two frames can be on their way: one asked for from now on is the first to show what the test just changed.
+    let asked = frames > view.framesShown ? view.requestedFrame : 0_u64
     discard host.render(window)
-    for 500
+    Threading.waitUntil("the model view to present its frames", func|host, view, frames, asked|()->bool
     {
-        if view.framesShown >= frames
+        if view.framesShown >= frames and view.collectedFrame > asked
         {
-            break
+            return true
         }
 
-        Threading.Thread.sleep(10_ms)
         host.runFrames(1)
-    }
+        return view.framesShown >= frames and view.collectedFrame > asked
+    })
 
-    Swag.require(view.framesShown >= frames and view.texture.isValid())
+    Swag.require(view.texture.isValid())
     return host.render(window)
 }

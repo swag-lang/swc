@@ -32,7 +32,7 @@ func floatText(value: f64, isShort: bool)->String
             var fewer = digits
             let moved = exponent + roundDigits(ref fewer, count)
             var parsed: f64
-            let text = Format.toString("%e%", fewer, moved - cast(s32, fewer.count) + 1)
+            let text  = Format.toString("%e%", fewer, moved - cast(s32, fewer.count) + 1)
             if parseFloat(text, ref parsed) and cast(f32, parsed) == cast(f32, value < 0 ? -value : value)
             {
                 digits = #move fewer

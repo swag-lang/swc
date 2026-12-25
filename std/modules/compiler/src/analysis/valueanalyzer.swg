@@ -73,7 +73,7 @@ struct ValueFinding
 // on two functions at the same time.
 struct ValueAnalyzer
 {
-    findings: Array!{ValueFinding}     // Mistakes of the last function
+    findings: Array!{ValueFinding}             // Mistakes of the last function
     guards:   [2] u32 = [NoValue, NoValue]     // Functions that only look at the address that they receive
 
     private

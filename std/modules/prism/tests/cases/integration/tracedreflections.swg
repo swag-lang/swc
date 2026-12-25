@@ -11,6 +11,7 @@ using Core, Core.Math
     let gpu: Prism.IDevice = device
     if not gpu.features().storageTextures or not RayScene.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 
@@ -210,6 +211,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     let gpu: Prism.IDevice = device
     if not TracedReflections.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -266,6 +268,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     let gpu: Prism.IDevice = device
     if not TracedReflections.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -508,6 +511,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     let gpu: Prism.IDevice = device
     if not TracedReflections.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -616,6 +620,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     let gpu: IDevice = device
     if not TracedReflections.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -662,6 +667,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     let gpu: IDevice = device
     if not TracedReflections.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -715,6 +721,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     let gpu: IDevice = device
     if not TracedReflections.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -784,6 +791,7 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     let gpu: Prism.IDevice = device
     if not TracedReflections.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 

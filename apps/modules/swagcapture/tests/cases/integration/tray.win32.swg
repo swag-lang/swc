@@ -53,9 +53,7 @@ using Core, Gui, Pixel
     var close = SysCommandEvent{kind: .Close}
     main.sendEvent(ref close)
     Swag.require(close.accepted and not surface.hasTrayIcon())
-    let frameLimit = cast(u32, app.timing.frameCount) + 15
-    app.maxRunFrame = frameLimit
-    Swag.require(app.run() == 0 and app.timing.frameCount < frameLimit)
+    journey.runUntilQuit()
     Swag.require(not surface.hasTrayIcon())
 }
 
@@ -73,7 +71,7 @@ using Core, Gui, Pixel
 
     // The Shell can close its overflow flyout when the app menu takes focus. Reveal the
     // icon before either gesture, since a hidden icon reports the chevron's bounds.
-    let revealIcon = func|app = journey.app, surface|()
+    var revealIcon = func|app = journey.app, surface|()
     {
         // The overflow can still own the icon's rectangle while closing after Escape.
         // Let that transition finish before using the rectangle to reveal the icon again.
@@ -104,20 +102,36 @@ using Core, Gui, Pixel
         }
     }
 
-    revealIcon()
-    Gui.Testing.clickTrayIcon(journey.app, surface, .Right)
-    var watch: Time.Stopwatch
-    watch.start()
-    while main.residentPanel == null and watch.elapsedMilliseconds() < 3000
+    // The Shell drops a gesture that reaches its flyout while it opens or closes, so the gesture
+    // is made again until the home answers it. The pauses only pace the attempts.
+    let openHome = func|journey = ref journey, main, surface, ref revealIcon|(button: Input.MouseButton, clicks: u32)
     {
-        journey.app.runFrame()
+        var retry: Time.Stopwatch
+        var tried = false
+        Threading.waitUntil("the desktop gesture on the tray icon to open the home", func|journey, main, surface, ref revealIcon, button, clicks, ref retry, ref tried|()->bool
+        {
+            journey.app.runFrame()
+            if main.residentPanel != null
+            {
+                return true
+            }
+
+            if not tried or retry.elapsedMilliseconds() > 3000
+            {
+                revealIcon()
+                Gui.Testing.clickTrayIcon(journey.app, surface, button, clicks)
+                tried = true
+                retry.restart()
+            }
+
+            return false
+        })
     }
 
-    Swag.require(main.residentPanel != null, "the desktop right-click must open the home")
-    let menu = main.residentPanel
+    openHome(.Right, 1)
+    let menu = unwrap main.residentPanel
     Swag.require(menu.placement == .AtPointer)
-    watch.restart()
-    while watch.elapsedMilliseconds() < 180
+    for 16
     {
         journey.app.runFrame()
         Swag.require(main.residentPanel == menu, "the desktop tray menu must stay open")
@@ -142,35 +156,23 @@ using Core, Gui, Pixel
         input.shortcut(.Escape, .None)
     }
 
-    watch.restart()
-    while main.residentPanel != null and watch.elapsedMilliseconds() < 3000
-    {
-        journey.app.runFrame()
-    }
-
-    Swag.require(main.residentPanel == null and surface.isHidden,
-                 "Escape must dismiss the home without opening the editor")
+    journey.waitFor("Escape dismisses the home", func|main|()->bool => main.residentPanel == null)
+    Swag.require(surface.isHidden, "Escape must dismiss the home without opening the editor")
     journey.app.runFrame()
 
-    revealIcon()
-    Gui.Testing.clickTrayIcon(journey.app, surface, .Left, 2)
-    watch.restart()
-    while main.residentPanel == null and watch.elapsedMilliseconds() < 3000
-    {
-        journey.app.runFrame()
-    }
-
-    Swag.require(main.residentPanel != null, "the desktop double-click must open the tray menu")
-    Swag.require(main.residentPanel.placement == .AtPointer)
-    watch.restart()
-    while watch.elapsedMilliseconds() < 180
+    openHome(.Left, 2)
+    let home = main.residentPanel
+    Swag.require(home.placement == .AtPointer)
+    for 16
     {
         journey.app.runFrame()
         Swag.require(main.residentPanel != null, "the desktop tray hub must stay open")
     }
 
-    main.residentPanel.choose(ActionGlobal.ShowHub)
+    let shown = main.residentPanel
+    shown.choose(ActionGlobal.ShowHub)
     journey.waitFor("capture window", func|main|()->bool => main.workspace == .Hub)
-    Swag.require(not surface.hasTrayIcon() and main.residentPanel.surface!.flags.has(.SmallCaption))
-    main.residentPanel.close()
+    let window = main.residentPanel
+    Swag.require(not surface.hasTrayIcon() and window.surface!.flags.has(.SmallCaption))
+    window.close()
 }

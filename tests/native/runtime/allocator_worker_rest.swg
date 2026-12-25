@@ -57,15 +57,16 @@ func buildThenRest(waking: bool)
     })
 
     // Sleeping instead of joining keeps the work on a worker: a join could run it here.
-    for 1000 where not task.isDone()
+    // The waits below have no deadline: the launcher stops a test that hangs.
+    while not task.isDone()
     {
         pause(10)
     }
-    Swag.require(task.isDone())
+
     task.wait()
 
     let page = unwrap allocatorPageOf(cast(u64, probe.blocks[RestBlockCount / 2]))
-    for 1000 where page.state == AllocatorPageState.Owned
+    while page.state == AllocatorPageState.Owned
     {
         if waking
         {
@@ -86,7 +87,7 @@ func buildThenRest(waking: bool)
     }
 
     // A worker going to rest at this moment may hold the abandoned pages, so one purge can miss them.
-    for 100 where page.state != AllocatorPageState.Free or page.committed != 0
+    while page.state != AllocatorPageState.Free or page.committed != 0
     {
         defaultAllocator().purgeShared(U64.Max, 1)
         pause(10)

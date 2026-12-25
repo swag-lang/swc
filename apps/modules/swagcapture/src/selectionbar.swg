@@ -362,7 +362,7 @@ impl SelectionBar
                     .setChecked((vertical ? style.alignVert : style.align) == align)
                     .sigPressed += func|bar = me, main = me.main, vertical|(btn)
                     {
-                        let align  = alignOfUserData(btn.userData)
+                        let align = alignOfUserData(btn.userData)
                         main.sendCommand!{TextAlignmentOptions}(ActionProperties.TextAlignment, {align: align, vertical: vertical})
                         for item in bar.items
                         {
@@ -437,7 +437,7 @@ impl SelectionBar
             .setValue(cast(s64, step.index))
             .sigChanged += func|main = me.main|(wnd)
             {
-                let value  = (assume cast(*Stepper, wnd)).value
+                let value = (assume cast(*Stepper, wnd)).value
                 main.sendCommand!{StepNumberOptions}(ActionProperties.StepNumber, {number: value})
             }
         }

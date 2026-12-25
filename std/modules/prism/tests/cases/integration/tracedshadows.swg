@@ -154,6 +154,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     let gpu: Prism.IDevice = device
     if not TracedReflections.supports(gpu.features()) or not RayScene.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 
@@ -209,6 +210,7 @@ func renderSlab(gpu: Prism.IDevice, scene: *const Prism.Scene, camera: Prism.Orb
     let gpu: Prism.IDevice = device
     if not RayScene.isSupported(gpu) or not Swag.workerCount()
     {
+        reportSkippedCase()
         return
     }
 

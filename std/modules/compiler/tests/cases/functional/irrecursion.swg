@@ -4,11 +4,11 @@ using Core
 
 enum TotalShape: u8
 {
-    Merged        // Returns the merge of two calls
-    Three         // The same, with a call more
-    Stored        // Writes the result of a call to memory too
-    Mixed         // Merges one of the calls in another way
-    Larger        // Returns the larger of two calls
+    Merged     // Returns the merge of two calls
+    Three      // The same, with a call more
+    Stored     // Writes the result of a call to memory too
+    Mixed      // Merges one of the calls in another way
+    Larger     // Returns the larger of two calls
 }
 
 // Writes a recursive function on an integer, whose results are merged with `op`.
@@ -99,9 +99,9 @@ func addTotal(module: *IrModule, shape: TotalShape, op: IrOp, type: IrType)
 {
     // The copies stay few when the function is large, or keeps many values during its calls.
     var module: IrModule
-    var b      = IrWriter.start(ref module, "wide", .I64, [.I64, .I64, .I64, .I64, .I64])
-    let stop   = b.addBlock()
-    let next   = b.addBlock()
+    var b    = IrWriter.start(ref module, "wide", .I64, [.I64, .I64, .I64, .I64, .I64])
+    let stop = b.addBlock()
+    let next = b.addBlock()
     b.branch(b.op(.LtS, .I64, 0, b.integer(.I64, 1)), stop, next)
     b.begin(stop)
     b.ret(1)

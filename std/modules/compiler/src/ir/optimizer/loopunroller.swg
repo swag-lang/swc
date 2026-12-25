@@ -44,13 +44,13 @@ private const TooLarge        = Swag.U32.Max
 private struct Counter
 {
     value:      u32 = NoValue     // Counter, or `NoValue` when the turns cannot be counted
-    start:      u32               // Instruction that gives its first value
+    start:      u32     // Instruction that gives its first value
     startBlock: u32
-    sum:        u32               // The one that adds
-    test:       u32               // The one that compares
-    latch:      u32               // Block that ends each turn
-    stays:      bool              // The loop goes on when the test holds
-    isSwapped:  bool              // The test compares the limit with the counter
+    sum:        u32      // The one that adds
+    test:       u32      // The one that compares
+    latch:      u32      // Block that ends each turn
+    stays:      bool     // The loop goes on when the test holds
+    isSwapped:  bool     // The test compares the limit with the counter
 }
 
 private struct Known
@@ -128,7 +128,7 @@ private impl LoopUnroller
         {
             if loop.parent != NoValue
             {
-                .nextInner[i]            = .firstInner[loop.parent]
+                .nextInner[i] = .firstInner[loop.parent]
                 .firstInner[loop.parent] = cast(u32, i)
             }
 
@@ -217,7 +217,9 @@ private impl LoopUnroller
         }
 
         let last = function.terminatorOf(latch)
-        if last.op != .Branch or graph.loopOf[latch] != loop or graph.isInLoop(last.a, loop) == graph.isInLoop(last.b, loop)
+        if last.op != .Branch or
+           graph.loopOf[latch] != loop or
+           graph.isInLoop(last.a, loop) == graph.isInLoop(last.b, loop)
         {
             return Counter{}
         }
@@ -253,7 +255,9 @@ private impl LoopUnroller
             // Another name can hold the sum, before the counter gets it.
             let inst = ref function.code[at]
             var sum  = at
-            if inst.op == .Copy and not .definitions!.isVariable[inst.a] and .definitions!.at[inst.a] != NoValue
+            if inst.op == .Copy and
+               not .definitions!.isVariable[inst.a] and
+               .definitions!.at[inst.a] != NoValue
             {
                 sum = .definitions!.at[inst.a]
             }
@@ -263,7 +267,8 @@ private impl LoopUnroller
                add.op != .Add or
                add.a != inst.dst or
                not .isConstant(function, add.b) or
-               sum != at and graph.loopOf[.definitions!.block[inst.a]] != loop
+               sum != at and
+               graph.loopOf[.definitions!.block[inst.a]] != loop
             {
                 continue
             }
@@ -481,7 +486,7 @@ private impl LoopUnroller
             else if .firstBlock[loop] == NoValue
             {
                 .firstBlock[loop] = next
-                next              += .length[loop] * .turns[loop]
+                next += .length[loop] * .turns[loop]
             }
         }
     }

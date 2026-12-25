@@ -171,13 +171,7 @@ func addShades(view: *LibraryView, count: u64)
         view.selModel.select(cast(u32, rank))
     }
 
-    var watch: Time.Stopwatch
-    watch.start()
-    while g_DirtyList.load() == 0
-    {
-        Swag.require(watch.elapsedMilliseconds() < 20_000, "the end of the ranking asked for no refresh")
-        Thread.yield()
-    }
+    Threading.waitUntil("the end of the ranking to ask for a refresh", func()->bool => g_DirtyList.load() != 0)
 
     f.gui.pump()
     f.gui.paint(f.main)

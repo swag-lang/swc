@@ -100,6 +100,7 @@ func charterAlbum(light: bool, name: string)
 func charterArchive(light: bool, name: string)
 {
     var host: Testing.HeadlessHost
+    defer g_ExplorerClock = {}
     let window = archiveSheetPage(ref host, light)
     var image  = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, name)
@@ -138,7 +139,7 @@ func charterArchive(light: bool, name: string)
     for index in 2
     {
         let explorer = unwrap scene.views[index].document!.explorer
-        completeExplorer(ref host, explorer)
+        completeExplorerCapture(ref host, explorer)
         explorer.listing.path = index == 0 ? "/Projects" : "/Projects/Design"
 
         // The files were just written: their dates are not those of the picture.

@@ -18,6 +18,8 @@ using Core
 #[Swag.TestTag("parallel")]
 #test
 {
+    let savedWorkers = Swag.workerCount()
+    defer Swag.setWorkerCount(savedWorkers)
     Swag.setWorkerCount(4)
     const Width        = 259
     const Height       = 131

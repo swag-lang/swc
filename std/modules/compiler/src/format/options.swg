@@ -634,7 +634,8 @@ internal impl ConfigReader
     }
 
     mtd const errorOf(message: string)->ConfigError
-        where result from message => {base: {message}, line: .line}
+        where result from message =>
+    {base: {message}, line: .line}
 }
 
 private const InsideQuotes = Swag.U64.Max - 1     // The text ends inside quotes

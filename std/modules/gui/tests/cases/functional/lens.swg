@@ -887,7 +887,7 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     Swag.require(Utf8.contains(line.note, "Open a document in this window.") and Utf8.contains(line.note, "Use the absolute document path"))
     Swag.require(line.entries.count == 1 and line.entries[0].title == "Open Document")
     Swag.require(line.entries[0].disabled and line.entries[0].detail == strings().lens_NeedsArguments)
-    
+
     // The help page opens on the command, then says what it is for and why it cannot run yet.
     Swag.require(lens.rows[0].entry == 0)
     Swag.require(lens.rows[1].entry == Lens.NoteRow and lens.rows[1].height > 0)
@@ -1018,7 +1018,10 @@ func lensDynamicCommandState(_: *Wnd, evt: IEvent)->bool
     Swag.require(section.entries[0].bindId == "test.view.zoom" and section.entries[0].catalogTarget == "view.1")
     lens.setQuery(">reset view")
     let reset = ref lens.results.sections[0]!.entries[0]
-    Swag.require(lens.foundCommand and reset.declined and reset.disabled and reset.detail == "The zoom is already reset.")
+    Swag.require(lens.foundCommand and
+                 reset.declined and
+                 reset.disabled and
+                 reset.detail == "The zoom is already reset.")
 
     // Chosen without the arguments it needs, a command is written after `>` instead of run.
     lens.setQuery("zoom")
@@ -1239,7 +1242,9 @@ enum LensSortMode
 
     // A typed line splits a name from its value, the name may be shortened, and a last name waits.
     let split = read(["column:", "2", "desc:", "true", "title:", "a: b", "del:"])
-    Swag.require(split.tokens.count == 4 and split.tokens[0] == "column: 2" and split.tokens[1] == "descending: true")
+    Swag.require(split.tokens.count == 4 and
+                 split.tokens[0] == "column: 2" and
+                 split.tokens[1] == "descending: true")
     Swag.require(split.tokens[2] == "title: a: b" and split.tokens[3] == "delay:" and split.problem.isEmpty())
 
     // The old dashes name nothing: the word is a value like any other.
@@ -1262,7 +1267,10 @@ enum LensSortMode
     list.add(String.from("a"))
     list.add(String.from("b"))
     let listed = Lens.ArgumentResolution.resolve(list.toSlice(), #typeof(LensListArguments))
-    Swag.require(listed.tokens.count == 2 and listed.tokens[0] == "paths: a" and listed.tokens[1] == "b" and listed.hint == "[title]")
+    Swag.require(listed.tokens.count == 2 and
+                 listed.tokens[0] == "paths: a" and
+                 listed.tokens[1] == "b" and
+                 listed.hint == "[title]")
 
     // A canonical line stays as it is, and a word nothing takes is kept.
     Swag.require(read(["column: 2", "descending: true"]).tokens[1] == "descending: true")

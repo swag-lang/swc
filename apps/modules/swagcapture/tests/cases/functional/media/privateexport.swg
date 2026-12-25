@@ -51,12 +51,8 @@ impl PrivateRecording
     // Waits until the export thread asked for its first annotated frame, without answering it.
     mtd waitFrameRequest()
     {
-        let deadline = Time.monotonicMicroseconds() + 60_000_000
-        while not .f.main.mediaExportJob!.frames.isWaiting()
-        {
-            Swag.require(Time.monotonicMicroseconds() < deadline)
-            Thread.sleep(1_ms)
-        }
+        let main = .f.main
+        Threading.waitUntil("the export thread to ask for a frame", func|main|()->bool => main.mediaExportJob!.frames.isWaiting())
     }
 
     // Returns how many files the mount holds: an export must leave none of its own behind.

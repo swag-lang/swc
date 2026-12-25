@@ -32,6 +32,7 @@ func probeFloor(half: f32)->Scene
     let gpu: IDevice = device
     if not GlobalIllumination.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 
@@ -76,6 +77,7 @@ func probeFloor(half: f32)->Scene
     let gpu: IDevice = device
     if not GlobalIllumination.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 

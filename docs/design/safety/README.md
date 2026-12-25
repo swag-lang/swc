@@ -714,6 +714,8 @@ On the same day, by the lead of the work, from the questions of the agents:
 - **A lock without a level** is taken alone, or under a lock of a module that imports this one.
 - **A `*void` shows nothing.** A field of this type is kept without a mark, and what makes something of it again is for trusted code
   only.
+- **A private function that another source calls has clauses.** This happens for a private method of a type whose methods are in
+  several sources, and through inline code. The sources are checked apart, on any thread, and must say the same each time.
 
 ### To take
 

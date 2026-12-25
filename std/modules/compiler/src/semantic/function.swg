@@ -235,6 +235,7 @@ func lowerFunction(program: *Program, index: u32)
     if info.bodyState != .Waiting or
        info.kind == .Host or
        info.kind == .Foreign or
+       info.kind == .Device or
        info.kind == .Prototype or
        info.kind == .Attribute or
        info.kind == .Group

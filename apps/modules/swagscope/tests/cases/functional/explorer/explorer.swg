@@ -335,7 +335,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     // made before it has then been read as well.
     func readFolderChanges(host: *Testing.HeadlessHost, explorer: *Explorer, folder: string)
     {
-        var sentinel = Path.combine(folder, Format.toString(".swag-export-%.tmp", Guid64.random()))
+        var sentinel = Path.combine(folder, Format.toString(".swag-stage-%.tmp", Guid64.random()))
         expect File.writeAllText(sentinel, "sentinel")
         Threading.waitUntil("the folder watcher to read its changes", func|host, explorer, ref sentinel|()->bool
         {

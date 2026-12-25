@@ -682,31 +682,34 @@ impl MemoryChecker
             slotOf[inst.dst] = inst.a
         }
 
+        // The variables of each scope, in the order of the source.
+        reset(ref .firstOf, marks.scopes.count, NoValue)
+        .nextOf.resize(marks.places.count)
+        for i in reversed(marks.places.count)
+        {
+            let place = ref marks.places[i]
+            if place.extent < marks.scopes.count and slotOf[place.value] != NoValue and place.kind != .Temporary
+            {
+                .nextOf[i] = .firstOf[place.extent]
+                .firstOf[place.extent] = cast(u32, i)
+            }
+        }
+
         for ref scoped in marks.strict where scoped.kind == .Scope
         {
-            // The blocks follow each other in the code.
-            var firstBlock = 0_u64
-            var end        = code.blocks.count
-            while firstBlock < end
+            var firstBlock = Swag.U64.Max
+            var named      = scoped.what < marks.scopes.count ? .firstOf[scoped.what] : NoValue
+            while named != NoValue
             {
-                let middle = (firstBlock + end) / 2
-                let block  = ref code.blocks[middle]
-                if block.first + block.count <= scoped.first
-                {
-                    firstBlock = middle + 1
-                }
-                else
-                {
-                    end = middle
-                }
-            }
-
-            for ref place in marks.places where place.extent == scoped.what and
-                                                slotOf[place.value] != NoValue and
-                                                place.kind != .Temporary
-            {
+                let place = ref marks.places[named]
+                named = .nextOf[named]
                 let region = .slotRegion[slotOf[place.value]]
                 var event  = MemoryEvent{at: scoped.last, kind: .Leaves, place: {region: region, type: .graph.regions[.graph.find(region)].type}, isStorage: true, isEntry: true, isGiven: true, name: place.name}
+                if firstBlock == Swag.U64.Max
+                {
+                    firstBlock = blockAt(ref code.blocks, scoped.first)
+                }
+
                 for ref block in code.blocks[firstBlock until code.blocks.count]
                 {
                     if block.first >= scoped.last
@@ -742,4 +745,26 @@ impl MemoryChecker
             }
         }
     }
+}
+
+// Returns the first block with an instruction at a place of the code or after it: they follow each other.
+private func blockAt(blocks: *const Array!{IrBlock}, at: u32)->u64
+{
+    var low  = 0_u64
+    var high = blocks.count
+    while low < high
+    {
+        let middle = (low + high) / 2
+        let block  = ref blocks[middle]
+        if block.first + block.count <= at
+        {
+            low = middle + 1
+        }
+        else
+        {
+            high = middle
+        }
+    }
+
+    return low
 }

@@ -56,7 +56,7 @@ using Swag, Core.Math, Prism
 struct CullPush
 {
     viewProjection: Matrix4x4
-    viewport:       f32x4
+    viewport:       F32x4
     bounds:         ShaderBuffer!{BlockBounds}
     arguments:      ShaderBuffer!{DrawArguments}
     blockCount:     u32
@@ -89,17 +89,17 @@ A vertex and a fragment stage share the structure that travels between them:
 struct PointVaryings
 {
     #[Swag.ShaderField(.Position)]
-    position: f32x4
-    local:    f32x2
+    position: F32x4
+    local:    F32x2
     #[Swag.ShaderField(.Flat)]
-    color:    f32x4
+    color:    F32x4
 }
 
 #[Swag.Shader(.Vertex)]
 func pointVertex(push: DebugPush)->PointVaryings { ... }
 
 #[Swag.Shader(.Fragment)]
-func pointFragment(input: PointVaryings, push: DebugPush)->f32x4 { ... }
+func pointFragment(input: PointVaryings, push: DebugPush)->F32x4 { ... }
 ```
 
 The program names the functions, not their text:
@@ -136,28 +136,31 @@ rest is [functions](#what-only-a-gpu-has): textures, derivatives, ray queries, t
 
 | Addition | What it says | On a CPU |
 | --- | --- | --- |
-| `f32x2` to `f32x4`, and the same for `s32`, `u32` and `bool` | A vector of two to four lanes, with the operators of its lanes | The same, computed in a vector register |
+| `#simd [2] f32` and `#simd [3] f32`, and the same for `s32` and `u32` | The `#simd` vectors that were missing, beside `#simd [4] f32` | Two or three lanes, computed one by one |
 | `v.xy`, `v.zyx`, `v.rgb` | Any choice of lanes. It can be written when no lane comes twice | The same |
 | `Swag.min`, `Swag.sqrt` and the like on vectors; `Swag.vecDot`, `vecCross`, `vecLength`, `vecNormalized` | One instruction of the GPU each | The plain formula |
 | `groupshared var` | Memory of a workgroup, beside the `tls var` that exists | One copy for the group that runs |
-| `f16` and `f16x2` to `f16x4` | Half floats. Last, since no shader of Prism uses one | Conversions of the processor |
+| `f16`, and `#simd` vectors of it | Half floats. Last, since no shader of Prism uses one | Conversions of the processor |
 
-Vectors are the one that matters most. The names `f32x3` and its siblings are decided: `#simd [3] f32` would be long
-in a shader, and `#simd` aligns to 16 bytes.
+Vectors are the one that matters most, and they are the `#simd` vectors that the language has, extended to two and
+three lanes of 32 bits. A shader has no vector type of its own, so what is written once works on both sides. This
+document writes them through the aliases of `Core.Math.Simd`: `F32x3` is `#simd [3] f32`.
 
-- `f32x3` has the size and the alignment of three `f32`, 12 and 4 bytes. It can thus be a field of a structure that
-  both sides read, and a cast to or from `Core.Math.Vector3` costs nothing. A `#simd` array stays what it is: a
-  register of 16 or 32 bytes, aligned as such, for code that is written for a processor.
-- `v + w`, `v * 2.0` and `v < w` work by lane, and the last one gives a `bool` vector. Integer lanes wrap, as those of
-  `#simd`. A literal is `f32x3{1, 2, 3}`, and `f32x4{color, 1}` joins what it is given.
+- `#simd [3] f32` has the size and the alignment of three `f32`, 12 and 4 bytes. It can thus be a field of a structure
+  that both sides read, and a cast to or from `Core.Math.Vector3` costs nothing. The shapes of 16 and 32 bytes keep
+  their alignment of 16.
+- `v + w`, `v * 2.0` and `v < w` work by lane. The last one gives a mask, a `u32` vector whose lanes are all ones where
+  the comparison holds, as `#simd` always did: `Swag.vecSelect`, `vecAny` and `vecAll` read it. The backend of SPIR-V
+  keeps the comparison as the `bool` vector that a GPU expects, and makes the numbers only when something reads them.
+- Integer lanes wrap. A literal is `[1, 2, 3]`, and `[color, 1]` joins what it is given.
 - The compiler knows the vector from the source to SPIR-V. Nothing has to be found again in separate floats, and no
   attribute has to mark a structure.
 - `Vector3` of `Core.Math` stays as it is, with its protection against overflow. `length()` tests for NaN and infinity
   and divides three times, and `normalized()` six times. `vecLength` is `sqrt(dot(v, v))`. The [measures](#measures)
   give the difference: it is the largest one on a GPU. A shader can still call `Core.Math`, and pays for it.
 
-Each spelling also changes the reference, the formatter and the lexer of the editor. The names are not used today in
-the sources of the repository, except in text.
+The vectors add no word and no syntax, only shapes, the names of the lanes and four functions. The other additions also
+change the reference, the formatter and the lexer of the editor.
 
 ### What only a GPU has
 
@@ -241,7 +244,7 @@ The IR of today is not enough, though. It turns a vector into separate floats an
 
 ### Vectors in the IR
 
-`IrType` gets the vectors of the language: two, three and four lanes of `F32` and of `I32`, and of `I8` for `bool`.
+`IrType` gets the vectors of the language: two, three and four lanes of `F32` and of `I32`, masks being vectors of `I32`.
 
 The operations are those of the scalars: `MulF` on an `F32x3` multiplies three lanes. So value numbering, dead code,
 loop invariants and the inliner treat a vector as one value. Four operations are new: `Compose`, `Extract`, `Insert`
@@ -249,7 +252,7 @@ and `Shuffle`. A pass that reads the bits of a constant or the size of a registe
 parameter or a result of a function.
 
 For x64, a step before the machine code gives them the registers of 16 bytes that the backend already has for `V128`.
-Reading an `f32x3` in memory never reads the four bytes that follow it.
+Reading an `F32x3` in memory never reads the four bytes that follow it.
 
 ### GPU plan
 
@@ -297,7 +300,7 @@ offset and writes the same access chain as a GLSL compiler: one load for a vecto
 index.
 
 The offsets written in the module are those of Swag, so no `std140`, no `std430` and no padding to add by hand. A
-`f32x3` that is not on 16 bytes needs `scalarBlockLayout`, which is optional in Vulkan 1.3. On a device without it,
+`F32x3` that is not on 16 bytes needs `scalarBlockLayout`, which is optional in Vulkan 1.3. On a device without it,
 such a load is split.
 
 An access that does not follow `T`, after a cast to other elements, uses a view of the buffer as words. It works, and
@@ -332,7 +335,7 @@ func traceProbes!{Hardware: bool}(push: ProbePush) { ... }
 
 ```swag
 #[Swag.Shader(.Fragment)]
-func shadeMaterial!{Pass: ShadingPass}(input: SurfaceVaryings, push: DrawPush, #[Swag.Specialize] key: ShaderKey)->f32x4
+func shadeMaterial!{Pass: ShadingPass}(input: SurfaceVaryings, push: DrawPush, #[Swag.Specialize] key: ShaderKey)->F32x4
 {
     var normal = Swag.vecNormalized(input.normal)
     if key.hasTexture(.Normal)
@@ -503,7 +506,7 @@ because the overloads and the implicit conversions of GLSL have to be written ou
 | GLSL | Swag |
 | --- | --- |
 | `layout(local_size_x)`, `main` | `#[Swag.Shader(.Compute), Swag.Workgroup(...)]` on a function with the name of the file |
-| `vec3`, `uvec2`, `v.yx`, `dot`, `normalize` | `f32x3`, `u32x2`, `v.yx`, `Swag.vecDot`, `Swag.vecNormalized` |
+| `vec3`, `uvec2`, `v.yx`, `dot`, `normalize` | `F32x3`, `U32x2`, `v.yx`, `Swag.vecDot`, `Swag.vecNormalized` |
 | Block of push constants, block of storage | Structure, `ShaderBuffer!{T}` |
 | `in` and `out` of a stage | Structure with `ShaderField` |
 | `shared`, global variable that a shader writes (about 67) | `groupshared var`, `tls var` |
@@ -561,7 +564,7 @@ depends on it.
 
 | Step | Content | Done when |
 | --- | --- | --- |
-| 1.1 Vectors | `f32x3` and the others, swizzles, the functions of `Swag` on vectors, for x64 only | The tests of the language and the reference cover them, and programs without vectors compile to the same code in the same time |
+| 1.1 Vectors (done) | `#simd` with two and three lanes, swizzles, the functions of `Swag` on vectors, for x64 only | The tests of the language and the reference cover them, and programs without vectors compile to the same code in the same time |
 | 1.2 Compute | Vectors and typed buffers in the IR, `Swag.Shader`, `shaderOf`, push constants, `groupshared`, atomics, images, GPU plan, SPIR-V backend, `--shaders-dir`, `--shader-stats` | The four test shaders pass the rule |
 | 1.3 Other stages | Vertex and fragment, varyings, derivatives, ray queries, task and mesh stages, specialization constants | One test shader of each kind passes the rule |
 
@@ -608,7 +611,7 @@ same commit.
 
 ## Decisions to take
 
-1. **`Core.Math.Vector3`.** It stays a structure of its own here, one cast away. Making it another name of `f32x3`
+1. **`Core.Math.Vector3`.** It stays a structure of its own here, one cast away. Making it another name of `F32x3`
    would leave one vector in Swag, and would change `length()` or every program that relies on its protection.
 2. **What is registered by default.** Prism registers its scene importers by itself, and could do so for the GLSL
    codec, which is small. Doing so for the cooker would put the compiler in every program, so this design asks for one

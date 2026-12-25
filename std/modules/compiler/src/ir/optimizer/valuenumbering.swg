@@ -2264,6 +2264,13 @@ private impl ValueNumbering
                 return .numberOfConstant(.I8, 0)
             }
 
+            // The lane of a mask, which is `-1` or `0`, is below zero where its comparison holds.
+            let widened = fact.op == .Neg ? .facts[fact.a] : fact
+            if bits == 0 and fact.op == .Neg and widened.op == .ExtendU and .facts[widened.a].isBool
+            {
+                return widened.a
+            }
+
         case .LeS:
             if bits == highest
             {

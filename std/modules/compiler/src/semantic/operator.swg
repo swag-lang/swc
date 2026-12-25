@@ -208,7 +208,7 @@ private func evaluateReference(body: *Body, node, operand: NodeId, expected: Typ
     // A part of a value without name has an address too, which must not leave the statement.
     let form   = body.tree().kindOf(operand)
     let isPart = form == .MemberAccessExpr or form == .IndexExpr
-    if value.kind != .Place or value.flags & .Temporary and not isPart
+    if value.kind != .Place or value.flags & .Temporary and not isPart or isLaneCopy(program, value)
     {
         return rejectAddress(body, node, operand)
     }

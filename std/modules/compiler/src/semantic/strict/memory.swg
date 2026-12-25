@@ -323,6 +323,7 @@ impl MemoryChecker
         .readAll()
         .readScopes()
         .readCases()
+        .readOwnersEnd()
         .readShared()
         .nameOwnViews()
         let known = .events.count

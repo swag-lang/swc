@@ -59,6 +59,33 @@ impl MemoryChecker
         }
     }
 
+    // Ends, before the first line of an `opDrop`, what its fields show and that can be the owner of the value: the end of this owner is what
+    // releases the value then, and nothing says which of its fields ended before. An `Up` was cleared by `Children`.
+    private mtd readOwnersEnd()
+    {
+        let info = unwrap .info
+        if info.symbol == 0 or info.paramCount == 0 or .program!.types.kindOf(info.receiver) != .Struct
+        {
+            return
+        }
+
+        let program = unwrap .program
+        let type    = program.types.plainOf(info.receiver)
+        if program.names.get(program.symbols[info.symbol].name) != "opDrop"
+        {
+            return
+        }
+
+        let place = .paramPlace[0]
+        var words: Array!{AddressWord}
+        .listWords(type, 0, ref words)
+        for ref word in words where word.use == .View and not .types.isOpaque(word.target) and .types.ownsInside(word.target, type)
+        {
+            let shown = .graph.words[.graph.wordAt(place.region, shifted(place.first, word.offset), ref .types)].target
+            .events.add(MemoryEvent{at: 0, kind: .Ends, place: {region: shown, type: word.target}, isStorage: true, isEntry: true, isGiven: true, callee: .index})
+        }
+    }
+
     // Returns the type of the value that ends, or `Invalid`.
     private mtd const endedType(at: u32, type: TypeId)->TypeId
     {

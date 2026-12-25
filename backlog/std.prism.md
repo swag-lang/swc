@@ -1300,6 +1300,15 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 - Next: see why the rendered frames differ from one run to the next, then set each bound from the frames of many runs.
 - Done when: the test passes in a hundred runs of each configuration, or its checks no longer depend on the run.
 
+### std.prism.206 — Explain the merged moving casters that once shadowed otherwise
+
+- Tags: #investigate #flaky #linux #rendering #3d
+- Evidence: the integration test of `tests/cases/integration/virtualshadows.swg` near line 451 failed once on Linux, on
+  2026-12-25 ("the merged moving casters shadow otherwise than single ones"), and passed in the next full run of the
+  same code.
+- Next: run the case repeatedly under load and keep both images when they differ.
+- Done when: the cause is known and the case passes in repeated runs on a loaded machine.
+
 ## Previous entry identifiers
 
 Moved entries have file-scoped identifiers. Use this index to find references that still use their previous identifiers.

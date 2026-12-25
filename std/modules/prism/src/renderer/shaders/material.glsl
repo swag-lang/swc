@@ -333,7 +333,7 @@ float filteredRoughness(vec3 n, float roughness, float slopeVariance)
 }
 
 #ifdef PRISM_DECALS
-// One grid header, 16 x 16 ranges, inverse projection rows and ordered cell lists.
+// Grid origin, scale, cell counts, 3D cell ranges, inverse projection rows and ordered cell lists.
 PRISM_BUFFER(DecalRecords) { vec4 rows[]; } PRISM_BUFFER_INSTANCE(prismDecalTables);
 
 vec4 decalSample(uvec2 map, vec2 uv, vec2 dx, vec2 dy)
@@ -345,9 +345,11 @@ void projectDecals(inout MaterialInfo m, vec3 position)
 {
     uint table = uint(matAttenuationColor.w);
     #define DECAL_ROW(i) prismBuffer(prismDecalTables, table).rows[i]
-    vec4 grid = DECAL_ROW(0);
-    uvec2 cell = uvec2(clamp((position.xz - grid.xy) * grid.zw, vec2(0), vec2(15)));
-    uvec2 range = floatBitsToUint(DECAL_ROW(1u + cell.y * 16u + cell.x).xy);
+    vec3 size = DECAL_ROW(2).xyz;
+    vec3 relative = (position - DECAL_ROW(0).xyz) * DECAL_ROW(1).xyz;
+    uvec3 cell = uvec3(clamp(relative, vec3(0), size - 1.0));
+    uint index = (cell.z * uint(size.y) + cell.y) * uint(size.x) + cell.x;
+    uvec2 range = floatBitsToUint(DECAL_ROW(3u + index).xy);
 #ifdef PASS_VISIBILITY_RESOLVE
     vec3 dx = resolvePositionDx;
     vec3 dy = resolvePositionDy;

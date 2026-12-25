@@ -127,6 +127,29 @@ func whiteFurnace()->Pixel.Image
     scene.decals[0].boxToWorld.m[0, 2] = 4
     let back = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(27, 32)
     Swag.require(back.b > 150 and back.r < 100)
+
+    // Separate floors share one horizontal footprint. Two boxes overlap on
+    // the middle floor, where the last paint must win in every occupied cell.
+    scene.decals.clear()
+    scene.materials.add(Prism.Material{baseColor: {0, 1, 0, 1}, metallic: 0})
+    for floor in [-12.0_f32, 0.0_f32, 12.0_f32]
+    {
+        var layer = box
+        layer.m[3, 1] = floor
+        scene.decals.add(Prism.Decal{boxToWorld: layer, material: 2})
+    }
+
+    scene.decals.add(Prism.Decal{boxToWorld: box, material: 1})
+    let upper = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(27, 27)
+    Swag.require(upper.r > 150 and upper.g < 100 and upper.b < 100)
+    scene.decals.add(Prism.Decal{boxToWorld: box, material: 2})
+    let lower = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(27, 37)
+    Swag.require(lower.g > 150 and lower.r < 100 and lower.b < 100)
+
+    // Fully transparent paint must leave the preceding layer intact.
+    scene.materials[2].baseColor.w = 0
+    let through = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(27, 37)
+    Swag.require(through.r > 150 and through.g < 100 and through.b < 100)
 }
 
 // Under a uniform white environment, a white surface reflects as much light as it receives:

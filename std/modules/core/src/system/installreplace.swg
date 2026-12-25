@@ -41,7 +41,7 @@ private struct Change
 // prepare `staged` again: some of its files may be gone.
 //
 // ```swag
-// let executable = Env.getExecutablePath().toString()
+// let executable = String.from(Env.executablePath())
 // let folder     = unwrap Path.directoryName(executable)
 // try Env.replaceInstallation("staging", folder)
 // discard try Env.startProcess(executable)

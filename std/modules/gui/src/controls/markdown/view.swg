@@ -160,7 +160,6 @@ internal impl VisualBlock
 
     // Reports the highlighted range in surface coordinates.
     mtd searchMatchRect(result: *Math.Rectangle)->bool
-        where ends any ThemeStyleRef
     {
         if .inline
         {
@@ -732,7 +731,6 @@ private impl View
         where ends any InlineView.lines
         where ends any TableView.columnWidths
         where ends any TableView.rowHeights
-        where ends any Theme
     {
         let viewport = .scroll.paddedClientRect()
         if viewport.width <= 0

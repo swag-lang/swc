@@ -67,20 +67,14 @@ impl NoticeLine
 
     // Returns the natural width before wrapping.
     mtd measureWidth()->f32
-        where ends any Theme
-        where ends any ThemeStyleRef
     {
         return TextLeft + Math.max(.heading.measure({}).preferred.x, .detail.measure({}).preferred.x)
     }
 
     mtd headingHeight(textWidth: f32)->f32
-        where ends any Theme
-        where ends any ThemeStyleRef
         => Math.max(Height, Math.ceil(.heading.measure({textWidth, 0}).preferred.y))
 
     mtd measureHeight(width: f32)->f32
-        where ends any Theme
-        where ends any ThemeStyleRef
     {
         let textWidth = Math.max(1, width - TextLeft)
         let detailH   = .detail.isLocallyVisible() ? Math.ceil(.detail.measure({textWidth, 0}).preferred.y) : 0

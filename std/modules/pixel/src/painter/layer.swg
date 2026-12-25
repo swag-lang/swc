@@ -90,6 +90,8 @@ impl Layer
         where .renderer keeps painter
         where .contentTarget keeps painter
         where .paintTarget keeps painter
+        where painter keeps .paintTarget
+        where ends .renderer
         where ends any Painter
         where ends painter
     {
@@ -127,6 +129,7 @@ impl Layer
     // Ends the active off-screen recording scope.
     mtd end()
         where ends any Painter.commandBuffer
+        where ends .painter
     {
         Swag.assert(.active)
         .painter!.unbindRenderTarget()
@@ -150,6 +153,9 @@ impl Layer
     //
     // Calling this more than once is harmless.
     mtd resolve()
+        where ends .paintTarget
+        where ends .painter
+        where ends .renderer
     {
         Swag.assert(not .active)
         if .resolved
@@ -191,6 +197,11 @@ impl Layer
     // `radius` is in target texels; nonpositive values leave the layer
     // unchanged. Repeated calls compose, and the blurred result lasts until release.
     mtd blur(radius: f32)
+        where ends .contentTarget
+        where ends .paintTarget
+        where ends .painter
+        where ends .renderer
+        where ends .shadowTarget
     {
         Swag.assert(not .active)
         if radius <= 0
@@ -252,6 +263,10 @@ impl Layer
     //
     // Recording must have ended. A disabled shadow leaves the layer unchanged.
     mtd buildShadow(info: LayerShadowInfo)
+        where ends .paintTarget
+        where ends .painter
+        where ends .renderer
+        where ends .shadowTarget
     {
         Swag.assert(not .active)
         if not info.enabled
@@ -348,6 +363,11 @@ impl Layer
     //
     // The layer is released afterward when `info.releaseAfterDraw` is true.
     mtd draw(info: LayerDrawInfo)
+        where ends .paintTarget
+        where ends .painter
+        where ends .renderer
+        where ends .shadowTarget
+        where ends any Painter
     {
         Swag.assert(not .active)
 
@@ -407,6 +427,9 @@ impl Layer
     // Supersampled content is resolved on demand. The texture remains renderer-owned
     // and valid until the layer is released.
     mtd texture()->Texture
+        where ends .paintTarget
+        where ends .painter
+        where ends .renderer
     {
         .resolve()
         return .contentTarget!.colorBuffer
@@ -427,6 +450,7 @@ impl Layer
     // Calling `release` on an empty layer is harmless.
     mtd release()
         where ends any Painter
+        where ends .renderer
     {
         let painter       = .painter
         let renderer      = .renderer
@@ -471,6 +495,7 @@ impl Layer
     // recording or ended submission and releases targets directly between submitted streams.
     mtd releaseImmediate()
         where ends any Painter
+        where ends .renderer
     {
         .release()
     }

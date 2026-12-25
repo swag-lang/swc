@@ -7,9 +7,106 @@ struct ThemeStyleRef
 {
     public
     {
-        late theme: *Theme     // Shared theme, released with the last style holding it.
+        late theme: *Theme     // Shared theme, released after the last style holding it.
         count:      u32        // Number of styles holding the reference.
     }
+
+    queue: maybe *ThemeQueue        // Where the reference waits for its release, or `null` without an application.
+    next:  maybe *ThemeStyleRef     // Next reference waiting in the same list.
+}
+
+// Holds the themes that no style uses any more, until the application releases them between two events.
+//
+// Code that runs during an event can still read a theme that a window has just replaced. The queue
+// is apart from the application because a style can outlive it.
+internal struct ThemeQueue
+{
+    retired:  maybe *ThemeStyleRef     // References waiting for their release.
+    refCount: u32      // Number of references that lead here.
+    isClosed: bool     // Whether the application has ended, so that styles release their themes.
+}
+
+impl ThemeQueue
+{
+    // Releases the themes that no style took again. Call it between two events only.
+    internal mtd flush()
+        where drops Theme
+    {
+        let list = .retired
+        .retired  = null
+        .refCount -= releaseThemes(list)
+    }
+
+    // Ends the queue with its application. The last reference that leads here releases it.
+    internal mtd close()
+        where drops Theme
+    {
+        .flush()
+        .isClosed = true
+        if .refCount == 0
+        {
+            Memory.delete(me)
+        }
+    }
+}
+
+// Releases each theme of a list of references, and returns how many there were.
+private func releaseThemes(list: maybe *ThemeStyleRef)->u32
+{
+    var result: u32
+    var scan = list
+    while scan
+    {
+        let next = scan.next
+        Memory.delete(scan.theme)
+        Memory.delete(scan)
+        scan   = next
+        result += 1
+    }
+
+    return result
+}
+
+private func newReference(theme: *Theme, queue: maybe *ThemeQueue)->*ThemeStyleRef
+{
+    let result = Memory.new!{ThemeStyleRef}()
+    result.theme = theme
+    result.queue = queue
+    if queue
+    {
+        queue.refCount += 1
+    }
+
+    return result
+}
+
+// Takes the reference to a theme out of a list, or returns `null` when the theme does not wait there.
+private func takeRetired(list: *(maybe *ThemeStyleRef), theme: *Theme)->maybe *ThemeStyleRef
+{
+    var previous: maybe *ThemeStyleRef
+    var scan = deref list
+    while scan
+    {
+        if scan.theme == theme
+        {
+            if previous
+            {
+                previous.next = scan.next
+            }
+            else
+            {
+                deref list = scan.next
+            }
+
+            scan.next = null
+            return scan
+        }
+
+        previous = scan
+        scan     = scan.next
+    }
+
+    return null
 }
 
 // Applies local font, color, and metric overrides on top of a shared theme.
@@ -26,6 +123,9 @@ struct ThemeStyle
     // The style takes and releases the reference itself, so its count stays correct.
     refr:  maybe *ThemeStyleRef     // Reference-counted theme this style resolves to.
     dirty: bool     // Whether the style sheets must be applied again.
+
+    // Themes that this style left, when no application releases them.
+    retired: maybe *ThemeStyleRef
 }
 
 impl ThemeStyle
@@ -33,10 +133,36 @@ impl ThemeStyle
     // Releases resources owned by this value.
     mtd opDrop()
     {
-        .free()
+        .release()
     }
 
-    // Drops this style's reference on its theme, and the theme with it when it was the last one.
+    // Drops the reference of this style and releases every theme that only it could still lead to.
+    internal mtd release()
+    {
+        .free()
+        var scan = .retired
+        .retired = null
+        while scan
+        {
+            let next  = scan.next
+            let queue = scan.queue
+            scan.next = null
+            discard releaseThemes(scan)
+            if queue
+            {
+                queue.refCount -= 1
+                if queue.isClosed and queue.refCount == 0
+                {
+                    Memory.delete(queue)
+                }
+            }
+
+            scan = next
+        }
+    }
+
+    // Drops this style's reference on its theme. A theme that no style holds waits for its release:
+    // the code that runs during this event can still read it.
     //
     // Clearing 'refr' whatever the resulting count is what makes this idempotent: a style that has
     // released its reference no longer holds a pointer it could decrement a second time.
@@ -50,21 +176,43 @@ impl ThemeStyle
         let refr = .refr
         .refr      = null
         refr.count -= 1
-        if refr.count == 0
+        if refr.count != 0
         {
-            Memory.delete(refr.theme)
-            Memory.delete(refr)
+            return
         }
+
+        if refr.queue and not refr.queue.isClosed
+        {
+            refr.next          = refr.queue.retired
+            refr.queue.retired = refr
+            return
+        }
+
+        refr.next = .retired
+        .retired  = refr
     }
 
     // Takes ownership of a theme, as the sole holder for now.
-    mtd own(theme: *Theme)
-        where ends any Theme
+    //
+    // The theme that this style held before is released by `app` between two events, or with this
+    // style when no application is given. A theme that still waits for its release can be taken again.
+    mtd own(theme: *Theme, app: maybe *Application = null)
     {
         .free()
-        .refr       = Memory.new!{ThemeStyleRef}()
-        .refr.theme = theme
-        .refr.count = 1
+        let queue = app ? app.themeQueue() : null
+        var refr  = takeRetired(ref .retired, theme)
+        if not refr and queue
+        {
+            refr = takeRetired(ref queue.retired, theme)
+        }
+
+        if not refr
+        {
+            refr = newReference(theme, queue)
+        }
+
+        refr.count = 1
+        .refr      = refr
     }
 
     // Takes a reference on the theme another style already holds.
@@ -73,7 +221,6 @@ impl ThemeStyle
     // holders instead of having to be set to match it.
     mtd share(other: *ThemeStyle)
         where .refr keeps other
-        where ends any Theme
     {
         let refr = unwrap other.refr
         if .refr == refr
@@ -86,25 +233,19 @@ impl ThemeStyle
         refr.count += 1
     }
 
-    internal mtd set(theme: *Theme)
-        where ends any Theme
-    {
-        .own(theme)
-    }
-
     // Creates a private theme copy from a parent style.
     mtd create(parent: *ThemeStyle)
-        where ends any Theme
     {
+        let source = unwrap parent.refr
+        let theme  = Memory.new!{Theme}()
+        deref theme = deref source.theme
         .free()
-        let theme = Memory.new!{Theme}()
-        deref theme = deref parent.refr!.theme
-        .set(theme)
+        .refr       = newReference(theme, source.queue)
+        .refr.count = 1
     }
 
     internal mtd compute(owner: *Wnd, parent: *ThemeStyle)
         where .refr keeps parent
-        where ends any Theme
     {
         // First time, initialize to parent
         if not .refr

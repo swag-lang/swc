@@ -125,8 +125,6 @@ impl ViewerWindow
 
     // Resolves the appearance from the current reader's canvas, or from the desktop.
     mtd refreshReadingAppearance()
-        where ends any Theme
-        where ends any ThemeStyleRef
     {
         if .updatingReadingAppearance or not .canRefreshCaption()
         {

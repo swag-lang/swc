@@ -574,7 +574,6 @@ impl DocumentOutline
     mtd setCanvasGround(owner: *Wnd, ground: Color)
         where .canvasOwner keeps owner
         where ends any Application
-        where ends any Theme
     {
         if .canvasGround == ground and (.canvasOwner == owner or ground.a == 0)
         {

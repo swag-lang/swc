@@ -1207,6 +1207,7 @@ impl Track
     #[Swag.NoInline]
     func destroy(track: *Track)
         where ends track
+        where drops Track
     {
         let allocator = track.allocationAllocator
         if allocator

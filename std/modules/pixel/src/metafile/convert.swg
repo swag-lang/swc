@@ -110,6 +110,8 @@ public func naturalSize(bytes: [..] const u8)->Math.Vector2 fail
 // otherwise. A damaged file gives what comes before the damage, and [[Pixel.Metafile.Conversion.omitted]]
 // states it. Nothing outside `bytes` is read. Fails when `bytes` is not a metafile or states no size.
 public func convert(bytes: [..] const u8, options: ConvertOptions = {})->Conversion fail
+    where ends any Face.glyph
+    where ends any LinePath.elements
 {
     if not isMetafile(bytes)
     {

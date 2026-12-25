@@ -489,8 +489,6 @@ impl Device
 
 // Adds the curves of a glyph, measured at `GlyphSize` pixels.
 func appendGlyphCurves(ink: *Outline, face: *TypeFace, glyph: u32, place: Matrix)
-    where ends any Face.familyName
-    where ends any Face.glyph.bitmap.pitch
     where ends ink.points
     where ends ink.verbs
 {

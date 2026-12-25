@@ -38,6 +38,7 @@ public impl Bus
     // allocation and must eventually call [[Audio.Bus.destroy]]. The parent
     // must outlive this bus. Success returns a non-null pointer.
     func create(channelCount: u32, parent: maybe *Bus = null)->*Bus fail
+        where g_Driver keeps parent
     {
         if not g_Driver.isCreated
         {
@@ -73,6 +74,7 @@ public impl Bus
     // is invalid after this method returns.
     mtd destroy()
         where ends me
+        where drops Bus
     {
         .destroyNative()
 

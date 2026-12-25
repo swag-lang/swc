@@ -547,7 +547,8 @@ public impl Face
     // The borrowed result remains valid until the face is destroyed. It is null when
     // the face has no `vhea` and `vmtx` tables. An index outside
     // [[TrueType.Face.glyphCount]] fails with an invalid-glyph error.
-    mtd const getVerticalMetrics(glyphIndex: u32)->maybe *const GlyphVerticalMetrics fail
+    mtd getVerticalMetrics(glyphIndex: u32)->maybe *const GlyphVerticalMetrics fail
+        where ends me
     {
         if glyphIndex >= .glyphCount
         {
@@ -664,6 +665,7 @@ public impl Face
     // let face  = try TrueType.Face.load(bytes)
     // let glyph = face.glyphIndexByName("fi")
     // ```
+    #[Swag.Trusted("Only the private tables of the face end, and nothing shows them")]
     mtd glyphIndexByName(name: string)->u32 => faceImpl(me).glyphIndexByName(name)
 
     // Returns the name assigned to a glyph index, or null when the font has no name for it.
@@ -686,6 +688,7 @@ public impl Face
     // This is the encoding the font file declares, not a Unicode map: a CFF states one in
     // its `Encoding` structure and a Type 1 program in its `/Encoding` array. Zero is
     // returned for a face that declares none, and for an unused code.
+    #[Swag.Trusted("Only the private tables of the face end, and nothing shows them")]
     mtd glyphIndexByCode(code: u32)->u32 => faceImpl(me).glyphIndexByCode(code)
 
     // Resolves a character identifier through a CID-keyed CFF charset.
@@ -732,9 +735,9 @@ public impl Face
     // The active pixel size controls scaling. Existing outline and bitmap pointers
     // from this face are invalidated. Add `.Render` to produce a grayscale bitmap
     // in the same operation, using [[TrueType.Face.renderGlyph]].
+    #[Swag.Trusted("The rest that ends belongs to the private part behind the face, and nothing shows it")]
     mtd loadGlyph(glyphIndex: u32, loadFlags = LoadFlag.Default) fail
-        where ends .familyName
-        where ends .glyph.bitmap.pitch
+        where ends .glyph
     {
         try loadGlyphInternal(me, glyphIndex)
         if loadFlags.has(.Render)
@@ -747,9 +750,9 @@ public impl Face
     //
     // This is equivalent to combining [[TrueType.Face.glyphIndex]] and
     // [[TrueType.Face.loadGlyph]], except lookup failures are reported.
+    #[Swag.Trusted("The rest that ends belongs to the private part behind the face, and nothing shows it")]
     mtd loadChar(charCode: rune, loadFlags = LoadFlag.Default) fail
-        where ends .familyName
-        where ends .glyph.bitmap.pitch
+        where ends .glyph
     {
         let idx = try lookupGlyphIndex(faceImpl(me), cast(u32, charCode))
         try .loadGlyph(idx, loadFlags)
@@ -764,9 +767,9 @@ public impl Face
     // with bytes in red, green, blue, alpha order. This replaces the slot's current
     // outline and bitmap, like [[TrueType.Face.loadGlyph]]. It fails if the glyph has
     // no layers through [[TrueType.Face.getColorLayers]].
+    #[Swag.Trusted("The rest that ends belongs to the private part behind the face, and nothing shows it")]
     mtd loadColorGlyph(baseGlyph: u32, paletteIndex: u16 = 0, foregroundArgb: u32 = 0xFF000000) fail
-        where ends .familyName
-        where ends .glyph.bitmap.pitch
+        where ends .glyph
     {
         try renderColorGlyph(me, baseGlyph, paletteIndex, foregroundArgb)
     }
@@ -779,7 +782,9 @@ public impl Face
     // the bitmap empty. The loaded advances are retained.
     // The result is stored in [[TrueType.GlyphSlot.bitmap]] and replaces any
     // previous bitmap from this face.
-    mtd renderGlyph() fail => try renderCurrentOutline(ref .glyph, allowEmbeddedBitmap: true)
+    #[Swag.Trusted("The rest that ends belongs to the private part behind the face, and nothing shows it")]
+    mtd renderGlyph() fail
+        where ends .glyph => try renderCurrentOutline(ref .glyph, allowEmbeddedBitmap: true)
 
     // Aligns important vertical zones of the current outline to whole pixels.
     //
@@ -838,14 +843,18 @@ public impl Face
     //
     // `spread` is the pixel distance mapped across the field transition and is
     // clamped to 1 through 64. The result uses [[TrueType.PixelMode.Gray]].
-    mtd renderGlyphSdf(spread: u32 = 8) fail => try renderCurrentOutlineSdf(ref .glyph, spread)
+    #[Swag.Trusted("The rest that ends belongs to the private part behind the face, and nothing shows it")]
+    mtd renderGlyphSdf(spread: u32 = 8) fail
+        where ends .glyph => try renderCurrentOutlineSdf(ref .glyph, spread)
 
     // Renders the current outline as a multi-channel signed-distance field.
     //
     // `spread` is clamped to 1 through 64. The resulting four-byte pixels store
     // the multi-channel field in RGB and a true signed distance in alpha; the
     // bitmap reports [[TrueType.PixelMode.Rgba]].
-    mtd renderGlyphMsdf(spread: u32 = 8) fail => try renderCurrentOutlineMsdf(ref .glyph, spread)
+    #[Swag.Trusted("The rest that ends belongs to the private part behind the face, and nothing shows it")]
+    mtd renderGlyphMsdf(spread: u32 = 8) fail
+        where ends .glyph => try renderCurrentOutlineMsdf(ref .glyph, spread)
 
     // Returns the extent of the bitmap [[TrueType.Face.renderGlyphMsdf]] would produce.
     //

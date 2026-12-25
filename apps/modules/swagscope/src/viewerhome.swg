@@ -398,7 +398,6 @@ impl ViewerHomeTarget
     }
 
     mtd rect()->Math.Rectangle
-        where ends any Theme
     {
         switch #complete .kind
         {

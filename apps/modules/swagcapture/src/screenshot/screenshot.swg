@@ -382,7 +382,6 @@ func performInPlaceEdit(capture: *Capture, surface: *Surface, main: *MainWnd, ta
 // `zone` is freed.
 func recordZone(main: *MainWnd, zone: *Capture, chosen: CaptureTarget)->maybe *Capture fail
     where result from nothing
-    where ends any Theme
     where ends zone
 {
     defer Memory.delete(zone)

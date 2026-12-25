@@ -55,6 +55,21 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
   `upscale-5` changes 1,604 of 4,096 pixels beyond tolerance, with a maximum channel delta of
   122. The first TAA capture still matches. Review the intended image changes before refreshing
   the references.
+- A lateral move leaves the sky stationary in screen space, even as the foreground
+  uncovers it. The upscaler kept thin-feature locks on the empty background. The
+  residuals also changed the exposure of the visible objects. Release that history
+  when the eye translates and all nine sky neighborhood samples agree in luminance.
+  On tracked texture, give centered samples more weight than off-center phases.
+- Reproduce with `pbr-material-gallery.glb`, default orbit, High, GI, 960x540 at half
+  scale. After 64 warmup and 12 still frames, travel right 0.006 camera distances per
+  frame. At frame 31 count pixels above 45 where the surrounding 13x13 pixels stay
+  below 17 after 80 still frames. The count falls from 442 to zero. The change in
+  mean luminance of the gray sphere (x 192..255, y 320..383) falls from 48.6 to 3.3
+  levels. `finalgather.motion.swg` checks the trail and the brightness of this face.
+- Local check only: `namaqualand.glb`, camera 0, noon, same path at 0.002 camera
+  distances per frame to stay above the terrain. The trail count falls from 3,032
+  to zero and the error eight frames after stopping from 7.72 to 2.67 levels.
+  Fine texture still loses contrast during a fast turn at half resolution.
 - Next: repeat the lighting-pass comparison along the Sponza camera path on a GPU, measure
   temporal quality there, and measure the cost of the still-texel depth test of the upscaler,
   which gathers the previous depth of every still texel and searches the neighborhood of those

@@ -215,6 +215,7 @@ impl FragmentedPacketCursor
     //
     // `packet` must have been returned by this cursor while its source file was unchanged.
     mtd readPayload(packet: FragmentedCursorPacket, bytes: *Array!{u8}) fail
+        where ends bytes.buffer
     {
         bytes.resize(packet.info.byteSize)
         try .source.seek(packet.info.sourceOffset)

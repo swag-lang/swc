@@ -19,12 +19,12 @@ struct StrictStep
 // Holds a place of a signature by its offsets: each part after the first one is behind the address that the part before is.
 struct StrictPlace
 {
-    root:  PlaceRoot
-    index: u32        // Number of the parameter, or symbol of the global
-    type:  TypeId     // Type of the objects of a class, else type of the place
-    count: u32        // Number of steps, or none for the whole
-    steps: [4] StrictStep
-    isDeep: bool       // All that the place leads to, when no type tells which part
+    root:   PlaceRoot
+    index:  u32        // Number of the parameter, or symbol of the global
+    type:   TypeId     // Type of the objects of a class, else type of the place
+    count:  u32        // Number of steps, or none for the whole
+    steps:  [4] StrictStep
+    isDeep: bool     // All that the place leads to, when no type tells which part
 }
 
 // Holds something that a function does to its callers.
@@ -48,17 +48,17 @@ struct StrictGlobal
 // Holds what the callers of a function can expect.
 struct StrictSignature
 {
-    result:      u64         // Parameters that the result can show, one bit for each
-    clauses:     [..] const Clause = []     // The others say more: they are the ones of its declaration
-    never:       Effects     // What it never does, with the ends that `drops` names
+    result:      u64                         // Parameters that the result can show, one bit for each
+    clauses:     [..] const Clause = []      // The others say more: they are the ones of its declaration
+    never:       Effects                     // What it never does, with the ends that `drops` names
     hidden:      TypeId = Native.Invalid     // Type of an argument that it keeps, whose end writes when the one of its result does not tell
-    isKnown:     bool        // Something can call it, and this is what it says
-    isRuntime:   bool        // The compiler writes its calls, which use nothing of the program
-    needsResult: bool        // It has several views, and does not say which ones its result shows
-    hasResult:   bool        // A clause says what its result shows
-    isInferred:  bool        // Only its source calls it, and it has no clause: `found` is what its body does
-    isFound:     bool        // Its body was read, and `found` holds what it does
-    leaves:      u64         // The same for the parameters whose objects can keep a view of a part that ended, one bit for each
+    isKnown:     bool                        // Something can call it, and this is what it says
+    isRuntime:   bool                        // The compiler writes its calls, which use nothing of the program
+    needsResult: bool                        // It has several views, and does not say which ones its result shows
+    hasResult:   bool                        // A clause says what its result shows
+    isInferred:  bool                        // Only its source calls it, and it has no clause: `found` is what its body does
+    isFound:     bool                        // Its body was read, and `found` holds what it does
+    leaves:      u64                         // The same for the parameters whose objects can keep a view of a part that ended, one bit for each
     found:       Array!{StrictFact}
 }
 
@@ -68,15 +68,15 @@ struct StrictSignatures
     private
     {
         items:   Array!{StrictSignature}     // By the number of the function in the program
-        owners:  Array!{bool}             // Structs that end by themselves what they show, by their number
-        targets: Array!{u32}              // Function of the program of each one of the code, or `NoValue`
-        hosts:   Array!{u32}              // The same for those of a library
-        globals: Array!{StrictGlobal}     // In the order of their places
-        closed:  HashTable!{u64, u32}     // By place of a constant closure without captures: its function of the program
-        methods: HashTable!{u32, u32}     // By function that implements a method of an interface: this method
-        ending:  Array!{u32}              // Functions `opDrop` that end what their type only shows
-        through: Array!{u32}              // Methods that do the same
-        circles: CallCircles              // Circles of calls of the module
+        owners:  Array!{bool}                // Structs that end by themselves what they show, by their number
+        targets: Array!{u32}                 // Function of the program of each one of the code, or `NoValue`
+        hosts:   Array!{u32}                 // The same for those of a library
+        globals: Array!{StrictGlobal}        // In the order of their places
+        closed:  HashTable!{u64, u32}        // By place of a constant closure without captures: its function of the program
+        methods: HashTable!{u32, u32}        // By function that implements a method of an interface: this method
+        ending:  Array!{u32}                 // Functions `opDrop` that end what their type only shows
+        through: Array!{u32}                 // Methods that do the same
+        circles: CallCircles                 // Circles of calls of the module
     }
 
     structs: StructFacts
@@ -100,6 +100,26 @@ impl StrictSignatures
 
     // Lists the functions `opDrop` with clauses that end more than what their type owns.
     mtd const enders()->[..] const u32 => .ending.toSlice()
+
+    // Asks a private function for its clauses when another source calls it: a private method is one of its type, whose methods can be in
+    // several sources, and inline code calls the ones of its own source from everywhere.
+    //
+    // A source is checked alone, so that what it does is not known by the others.
+    mtd leaveCalled(program: *const Program, list: *const Array!{u32})
+    {
+        for index in list
+        {
+            let info = ref program.functions[index]
+            for ref inst in program.module.functions[info.target].code
+            {
+                let callee = .namedBy(inst)
+                if callee != NoValue and program.functions[callee].unit != info.unit
+                {
+                    .items[callee].isInferred = false
+                }
+            }
+        }
+    }
 
     // Lists the methods whose clauses end what a field of their object only shows.
     mtd const viewEnders()->[..] const u32 => .through.toSlice()
@@ -173,8 +193,8 @@ impl StrictSignatures
         {
             let info = ref program.functions[i]
             let item = .items.opIndexPtr(i)
-            item.never   = info.never
-            item.isKnown = true
+            item.never     = info.never
+            item.isKnown   = true
             item.isRuntime = info.symbol != 0 and
                              info.container == runtime and
                              Utf8.startsWith(program.names.get(program.symbols[info.symbol].name), "__")
@@ -249,7 +269,7 @@ impl StrictSignatures
                            program.units[info.unit].isStrict and
                            program.symbols[info.container].kind == .Implementation and
                            program.treeOf(info.unit).node(info.node).flags & NodeFlag.FuncImpl != 0
-            let method   = isMethod ? interfaceMethod(program, index) : NoValue
+            let method = isMethod ? interfaceMethod(program, index) : NoValue
             if method != NoValue
             {
                 .methods.add(index, method)
@@ -414,10 +434,10 @@ func placeOf(program: *const Program, info: *const FunctionInfo, place: *const C
     var item   = Native.Invalid
     switch place.root
     {
-    case .Param:                   item = types.plainOf(program.params[info.firstParam + place.index].type)
-    case .Global:                  item = types.plainOf(program.symbols[place.index].type)
+    case .Param:  item = types.plainOf(program.params[info.firstParam + place.index].type)
+    case .Global: item = types.plainOf(program.symbols[place.index].type)
     case .Class where place.fieldCount != 0: item = types.plainOf(place.type)
-    default:                       return result
+    default:      return result
     }
 
     var isStarted: bool
@@ -433,7 +453,7 @@ func placeOf(program: *const Program, info: *const FunctionInfo, place: *const C
             }
 
             result.count += isStarted ? 1 : 0
-            isStarted = false
+            isStarted    = false
         }
 
         if types.kindOf(item) != .Struct and types.kindOf(item) != .Record
@@ -489,7 +509,9 @@ private func readResult(types: *MemoryTypes, program: *const Program, info: *con
             return
         }
 
-        let isView = param.type != Native.Invalid and types.hasView(param.type) and not staysAlways(ref program.types, param.type, allocator)
+        let isView = param.type != Native.Invalid and
+                     types.hasView(param.type) and
+                     not staysAlways(ref program.types, param.type, allocator)
         views |= isView ? 1_u64 << Math.min(i, 63) : 0_u64
     }
 

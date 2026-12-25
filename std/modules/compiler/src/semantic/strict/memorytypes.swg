@@ -490,56 +490,76 @@ impl MemoryTypes
             return answer.value
         }
 
-        // A type that leads to itself has the answer of its other parts.
-        .viewing.add(first, false)
         let result = .searchView(first)
         .viewing.add(first, result)
         return result
     }
 
+    // Looks at each type inside once. A type that leads to itself says nothing of those met on the way: only the answer of the first is kept.
     private mtd searchView(type: TypeId)->bool
+        where ends .seen
+        where ends .waiting
     {
-        let types  = ref .program!.types
-        let record = types.get(type)
-        switch record.kind
+        let types = ref .program!.types
+        .seen.clear()
+        .waiting.clear()
+        .waiting.add({type, true})
+        while not .waiting.isEmpty()
         {
-        case .Array:
-            return .hasView(record.element)
-
-        case .Struct, .Record:
-            let layout = deref types.structOf(type)
-            for i in layout.firstField until layout.firstField + layout.fieldCount
+            let first = .waiting.popBack().type
+            if .isOpaque(first)
             {
-                let item = types.plainOf(types.fields[i].type)
-                let use  = .facts!.useOf(i)
-                switch types.kindOf(item)
-                {
-                case .Struct, .Record, .Array, .Closure:
-                    if .hasView(item)
-                    {
-                        return true
-                    }
-
-                default:
-
-                    // Only trusted code can put a view behind an owned address that has no type.
-                    let target = .targetOf(item)
-                    if use == .View or use == .Owned and not .isOpaque(target) and .hasView(target)
-                    {
-                        return true
-                    }
-                }
+                return true
             }
 
-            return false
+            let record = types.get(first)
+            switch record.kind
+            {
+            case .Array:
+                .waiting.add({types.plainOf(record.element), true})
 
-        case .Pointer, .BlockPointer, .Slice, .CString,
-             .String, .Any, .Interface, .Variadic, .Closure:
-            return true
+            case .Struct, .Record:
+                if .seen.contains(first)
+                {
+                    continue
+                }
 
-        default:
-            return false
+                .seen.set(first, 0)
+                let layout = types.structOf(first)
+                for i in layout.firstField until layout.firstField + layout.fieldCount
+                {
+                    let item = types.plainOf(types.fields[i].type)
+                    let use  = .facts!.useOf(i)
+                    switch types.kindOf(item)
+                    {
+                    case .Struct, .Record, .Array, .Closure:
+                        .waiting.add({item, true})
+
+                    default:
+
+                        // Only trusted code can put a view behind an owned address that has no type.
+                        let target = .targetOf(item)
+                        if use == .View
+                        {
+                            return true
+                        }
+                        else if use == .Owned and not .isOpaque(target)
+                        {
+                            .waiting.add({types.plainOf(target), true})
+                        }
+                    }
+                }
+
+            case .Pointer, .BlockPointer, .Slice, .CString,
+                 .String, .Any, .Interface, .Variadic, .Closure:
+                return true
+
+            default:
+                break
+            }
         }
+
+        return false
     }
 
     private mtd find(known: *HashTable!{u64, bool}, type, item: TypeId, isContent, isAny, isOpen: bool)->bool
@@ -844,9 +864,9 @@ impl MemoryTypes
                 return {offset, 8, Native.Invalid, Native.Invalid, .None}
             }
 
-            use  = .facts!.useOf(found)
-            rest -= types.fields[found].offset
-            item = types.plainOf(types.fields[found].type)
+            use    = .facts!.useOf(found)
+            rest   -= types.fields[found].offset
+            item   = types.plainOf(types.fields[found].type)
             isList = isList or use == .Owned and types.kindOf(item) == .Struct
             isItem = use == .Owned and types.kindOf(item) == .Array
             if use == .None and types.kindOf(item) == .Array and not .facts.finds(found)

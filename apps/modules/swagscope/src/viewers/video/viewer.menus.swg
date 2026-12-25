@@ -667,7 +667,6 @@ impl Panel
     }
 
     mtd subtitleSettingsChanged()
-        where ends any Theme
     {
         .subtitleLastSeconds = -1
         .subtitleOverlay.applySettings()

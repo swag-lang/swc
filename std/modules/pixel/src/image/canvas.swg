@@ -179,6 +179,7 @@ impl ImageCanvas
     // The painter is left ready to record the next frame, so a canvas can produce a series of
     // images without being opened again.
     mtd toImage()->Image fail
+        where ends .painter
     {
         if not .isOpen
         {

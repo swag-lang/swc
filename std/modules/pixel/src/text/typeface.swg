@@ -308,8 +308,7 @@ public impl TypeFace
     // grid-fitted vertically. The bitmap belongs to the typeface and is overwritten by the next
     // rasterization.
     mtd renderGlyph(c: rune, size: u32, forceBold = false, forceItalic = false)->*const Bitmap fail
-        where ends any Face.familyName
-        where ends any Face.glyph.bitmap.pitch =>
+        where ends any Face.glyph =>
             try .renderGlyphByIndex(.face.glyphIndex(c), size, forceBold, forceItalic)
 
     // Rasterizes one glyph index as a grayscale bitmap at `size` pixels, like [[Pixel.TypeFace.renderGlyph]].
@@ -319,8 +318,7 @@ public impl TypeFace
     // aligned to whole pixels. The bitmap's left edge accounts for the offset.
     #[Swag.Propagate]
     mtd renderGlyphByIndex(glyphIndex: u32, size: u32, forceBold = false, forceItalic = false, penOffsetX = 0.0_f32)->*const Bitmap fail
-        where ends any Face.familyName
-        where ends any Face.glyph.bitmap.pitch
+        where ends any Face.glyph
     {
         Sync.scopedLock(ref .glyphMutex)
         return .renderGlyphByIndexLocked(glyphIndex, size, forceBold, forceItalic, penOffsetX)
@@ -329,8 +327,7 @@ public impl TypeFace
     // The caller holds glyphMutex until it has copied the bitmap and glyph metrics.
     #[Swag.Propagate]
     internal mtd renderGlyphByIndexLocked(glyphIndex: u32, size: u32, forceBold, forceItalic: bool, penOffsetX: f32)->*const Bitmap fail
-        where ends any Face.familyName
-        where ends any Face.glyph.bitmap.pitch
+        where ends any Face.glyph
     {
         .face.setPixelSize(0, size)
         .face.loadGlyph(glyphIndex)
@@ -347,15 +344,13 @@ public impl TypeFace
     // `spread` is the distance range in pixels. The bitmap belongs to the typeface and is
     // overwritten by the next rasterization.
     mtd renderGlyphMsdf(c: rune, size, spread: u32, forceBold = false, forceItalic = false)->*const Bitmap fail
-        where ends any Face.familyName
-        where ends any Face.glyph.bitmap.pitch =>
+        where ends any Face.glyph =>
             try .renderGlyphMsdfByIndex(.face.glyphIndex(c), size, spread, forceBold, forceItalic)
 
     // Renders one glyph index as a multi-channel signed distance field, like [[Pixel.TypeFace.renderGlyphMsdf]].
     #[Swag.Propagate]
     mtd renderGlyphMsdfByIndex(glyphIndex: u32, size, spread: u32, forceBold = false, forceItalic = false)->*const Bitmap fail
-        where ends any Face.familyName
-        where ends any Face.glyph.bitmap.pitch
+        where ends any Face.glyph
     {
         Sync.scopedLock(ref .glyphMutex)
         return .renderGlyphMsdfByIndexLocked(glyphIndex, size, spread, forceBold, forceItalic)
@@ -364,8 +359,7 @@ public impl TypeFace
     // The caller holds glyphMutex until it has copied the bitmap and glyph metrics.
     #[Swag.Propagate]
     internal mtd renderGlyphMsdfByIndexLocked(glyphIndex: u32, size, spread: u32, forceBold, forceItalic: bool)->*const Bitmap fail
-        where ends any Face.familyName
-        where ends any Face.glyph.bitmap.pitch
+        where ends any Face.glyph
     {
         .face.setPixelSize(0, size)
         .face.loadGlyph(glyphIndex)
@@ -378,8 +372,7 @@ public impl TypeFace
     //
     // The caller holds glyphMutex until it has read the glyph metrics.
     internal mtd measureGlyphMsdfByIndexLocked(glyphIndex: u32, size, spread: u32, forceBold, forceItalic: bool)->{left, top: s32, width, rows: u32} fail
-        where ends any Face.familyName
-        where ends any Face.glyph.bitmap.pitch
+        where ends any Face.glyph
     {
         try .face.setPixelSize(0, size)
         try .face.loadGlyph(glyphIndex)
@@ -392,8 +385,8 @@ public impl TypeFace
     // Coordinates are in pixels with the baseline at zero and `y` growing downward. `embolden`
     // widens the outline and the advance by that many pixels.
     mtd buildRuneOutline(c: rune, size: u32, embolden: u32 = 0)->{outline: LinePathList, advance: f32} fail
-        where ends any Face.familyName
-        where ends any Face.glyph.bitmap.pitch
+        where ends any Face.glyph
+        where ends any LinePath.elements
     {
         Sync.scopedLock(ref .glyphMutex)
         try .face.setPixelSize(0, size)
@@ -407,8 +400,8 @@ public impl TypeFace
     // Coordinates are in pixels with the baseline at zero and `y` growing downward.
     // Emboldening widens the outline and advance by the given number of pixels.
     mtd buildGlyphOutline(glyphIndex: u32, size: u32, embolden: u32 = 0)->{outline: LinePathList, advance: f32} fail
-        where ends any Face.familyName
-        where ends any Face.glyph.bitmap.pitch
+        where ends any Face.glyph
+        where ends any LinePath.elements
     {
         Sync.scopedLock(ref .glyphMutex)
         try .face.setPixelSize(0, size)
@@ -436,8 +429,8 @@ public impl TypeFace
     // Runes are laid out on one baseline by their advances, without kerning. The contours of each
     // rune form one group, so path-list boolean operations keep the glyphs apart.
     mtd buildStringOutline(text: string, size: u32, embolden: u32 = 0)->LinePathList fail
-        where ends any Face.familyName
-        where ends any Face.glyph.bitmap.pitch
+        where ends any Face.glyph
+        where ends any LinePath.elements
     {
         Sync.scopedLock(ref .glyphMutex)
         var result: #returntype

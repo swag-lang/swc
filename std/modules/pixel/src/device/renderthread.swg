@@ -215,6 +215,7 @@ private impl RenderThread
         .execute(callback, ref .completed)
     }
 
+    #[Swag.Trusted("The worker drops the callback before this call returns, and the interface says what its methods do")]
     mtd execute(callback: func||(), completion: *Sync.Event)
     {
         Swag.assert(.isStarted(), "render worker has not been started")
@@ -272,6 +273,8 @@ impl IRenderer for RenderThread
     mtd impl fontCache()->*FontCache         => .fonts
 
     mtd impl createContext(renderHandle: maybe *const void, width, height: s32, shared: maybe *RenderContext = null)->RenderContext fail
+        where result from renderHandle
+        where me keeps renderHandle
     {
         var result: #returntype
         try .executeFallible(func|me, renderHandle, width, height, shared, ref result|() fail { result = try me.backend.createContext(renderHandle, width, height, shared) })
@@ -320,7 +323,11 @@ impl IRenderer for RenderThread
         painter.markSubmitted()
     }
 
-    mtd impl bindRenderTarget(target: *RenderTarget, vp: maybe *Math.Rectangle = null) { .execute(func|me, target, vp|() { me.backend.bindRenderTarget(target, vp) }) }
+    mtd impl bindRenderTarget(target: *RenderTarget, vp: maybe *Math.Rectangle = null)
+        where me keeps target
+    {
+        .execute(func|me, target, vp|() { me.backend.bindRenderTarget(target, vp) })
+    }
 
     mtd impl readRenderTarget(target: *const RenderTarget, x, y, width, height: s32)->Image
     {
@@ -428,5 +435,10 @@ impl IRenderer for RenderThread
         return unwrap result
     }
 
-    mtd impl releaseRenderTarget(target: maybe *RenderTarget) { .execute(func|me, target|() { me.backend.releaseRenderTarget(target) }) }
+    mtd impl releaseRenderTarget(target: maybe *RenderTarget)
+        where me keeps target
+        where ends target
+    {
+        .execute(func|me, target|() { me.backend.releaseRenderTarget(target) })
+    }
 }

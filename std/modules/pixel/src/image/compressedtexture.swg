@@ -403,6 +403,7 @@ impl CompressedTextureSource
     // current [[Pixel.Texture]] sampling and alpha contract. The returned texture belongs to
     // `renderer`; this source remains owned by the caller.
     mtd upload(renderer: IRenderer)->Texture fail
+        where ends renderer
     {
         if renderer is ICompressedTextureRenderer as compressedRenderer
         {

@@ -5,7 +5,9 @@ struct ConcatBufferBucket
 {
     public readonly
     {
+        #[Swag.Owns]
         data:        maybe [*] u8     // Pointer to the raw memory of the bucket.
+        #[Swag.Owns]
         next:        maybe *ConcatBufferBucket     // Pointer to the next bucket in the chain.
         count:       u64     // Number of bytes used in this bucket.
         size:        u64     // Total allocated size of this bucket in bytes.

@@ -2,7 +2,7 @@
 
 Usage: tool.py <command> [options]
 Workspace commands: std, apps, examples, reference, scripts, build, format, docs.
-Validation commands: tests, unittests, coverage, batches, goldens, vault.
+Validation commands: tests, unittests, coverage, batches, goldens, clauses, vault.
 Host commands: swc, setup, wsl, linux-tests, package-linux.
 These commands use swc, the compiler written in Swag. `tool.py swc` builds it.
 Use dm immediately after a workspace or validation command to select its DevMode build.
@@ -33,6 +33,7 @@ TEST_PASSES = ('functional', 'goldens', 'smoke', 'integrations')
 COMPILER_TOOLS = ('build', 'format', 'docs', 'scripts', 'coverage', 'vault')
 HOST_TOOLS = {
     'batches': 'test-batches.py',
+    'clauses': 'clauses.py',
     'wsl': 'linux.py',
     'linux-tests': 'linux-tests.py',
     'package-linux': 'package-linux.py',

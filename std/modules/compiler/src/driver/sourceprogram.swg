@@ -487,6 +487,7 @@ impl SourceProgram
             isRuntime: .isRuntime,
             facts: .facts,
             proposal: .proposal,
+            checksClauses: .options.checksClauses,
             system: .options.os,
             tellsAdded: true,
             isFile: isBuild,

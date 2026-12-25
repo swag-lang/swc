@@ -58,6 +58,12 @@ func collectUnit(program: *Program, unit: u32, place = RootSymbol)
         }
     }
 
+    if program.checksClauses and not isLazy and not program.units[unit].isOwn
+    {
+        program.units[unit].isStrict = true
+        program.isStrict = true
+    }
+
     // Its `using` declarations can name what only exists when the conditions are true.
     if isConditional
     {

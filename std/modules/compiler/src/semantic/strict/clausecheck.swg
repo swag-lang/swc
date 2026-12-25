@@ -1,0 +1,519 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// Finds the public functions that do more than what their signature says, for `sema --check-clauses`.
+//
+// A strict caller believes the clauses of a module that is not strict. The memory checker reads the functions of the module as if
+// they were strict, and what it finds in a body beside its clauses is compared here with what an importer can reach.
+
+// Something that no clause of a function says.
+private struct UnsaidEffect
+{
+    function: u32        // Function of the program that does it
+    owner:    u32        // Method of the interface that has to say it, or the function itself
+    clause:   String     // The clause, without its `where`
+}
+
+// Compares the bodies with the signatures.
+struct ClauseCheck
+{
+    program:    *Program
+    signatures: *const StrictSignatures
+
+    private
+    {
+        types: MemoryTypes
+        shown: HashTable!{u64, bool}     // Fields and global variables that the result of a public function shows, by their place in the sources
+        ended: HashTable!{u64, bool}     // Global variables that a public function ends
+        items: Array!{UnsaidEffect}
+    }
+}
+
+// Tells whether a function runs its own code, that a call from another module can reach.
+private func isCalledOutside(program: *const Program, info: *const FunctionInfo)->bool
+{
+    const Expanded = AttributeFlags.Macro | .Mixin
+    if info.kind != .Normal or
+       info.isLambda or
+       info.symbol == 0 or
+       isLifetimeName(program.names.get(program.symbols[info.symbol].name)) or
+       info.attributes.flags & Expanded
+    {
+        return false
+    }
+
+    return isPublicSymbol(program, info.symbol)
+}
+
+// Tells whether another module can name a declaration, or reach it with the type that holds it.
+private func isPublicSymbol(program: *const Program, id: SymbolId)->bool
+{
+    var at = id
+    while at != 0
+    {
+        // The methods of an interface are those of the type that implements it.
+        let symbol     = ref program.symbols[at]
+        let isInstance = symbol.kind == .Block and symbol.index != 0
+        let isMethod   = symbol.kind == .Implementation or program.symbols[symbol.parent].kind == .Implementation
+        if symbol.isPrivate or
+           symbol.kind == .Block and
+           not isInstance or
+           symbol.kind != .Namespace and
+           not isInstance and
+           not isMethod and
+           not symbol.isPublic
+        {
+            return false
+        }
+
+        at = symbol.parent
+    }
+
+    return true
+}
+
+impl ClauseCheck
+{
+    // Reports what the functions of `list` do and their signatures do not say, once for each declaration.
+    mtd run(list: *const Array!{u32})
+        where ends me
+    {
+        .types.start(.program, ref .signatures.structs)
+        for index in list where isCalledOutside(.program, ref .program.functions[index])
+        {
+            .readEnded(index)
+            for ref fact in .signatures.of(index).found where fact.kind == .Result and not fact.isView
+            {
+                .show(index, ref fact.place)
+            }
+        }
+
+        for index in list where isCalledOutside(.program, ref .program.functions[index])
+        {
+            .compare(index)
+        }
+
+        .report()
+    }
+}
+
+private impl ClauseCheck
+{
+    // Notes the global variables that a function ends: a result can show the others without a clause, since nothing ends them.
+    mtd readEnded(function: u32)
+    {
+        let signature = .signatures.of(function)
+        for ref fact in signature.found where fact.kind == .Ends and fact.place.root == .Global
+        {
+            .ended[symbolKey(.program, fact.place.index)] = true
+        }
+
+        for ref clause in signature.clauses where clause.kind == .Ends
+        {
+            let place = ref .program.clausePlaces[clause.firstPlace]
+            if place.root == .Global
+            {
+                .ended[symbolKey(.program, place.index)] = true
+            }
+        }
+    }
+
+    // Notes the fields that a result leads to.
+    mtd show(function: u32, place: *const StrictPlace)
+    {
+        if place.root == .Global
+        {
+            .shown[symbolKey(.program, place.index)] = true
+            return
+        }
+
+        if place.count != 0
+        {
+            discard .walk(.program.params[.program.functions[function].firstParam + place.index].type, place.steps[0], null, false, true)
+        }
+    }
+
+    // Follows the fields that hold a part of a type, down to the first one that a caller cannot reach, and returns whether it can
+    // reach them all. `text` receives their names.
+    mtd walk(type: TypeId, step: StrictStep, text: maybe *String, isEnd, isShown: bool)->bool
+        where ends .shown
+    {
+        let types = ref .program.types
+        var item  = .rootOf(type)
+        var rest  = step.first
+        var isOwn = true
+        if not isEnd and step.first == 0 and step.size == types.sizeOf(item)
+        {
+            return true
+        }
+
+        while item != Native.Invalid and step.first != AnyOffset and step.size != WholeSize
+        {
+            let kind = types.kindOf(item)
+            if kind != .Struct and kind != .Record or not isOwn and types.sizeOf(item) == step.size and rest == 0
+            {
+                break
+            }
+
+            // Its functions show what a type of another module has inside.
+            let layout  = types.structOf(item)
+            let isOther = layout.symbol == 0 or .program.units[.program.symbols[layout.symbol].unit].isLazy
+            if isOther and not isOwn
+            {
+                break
+            }
+
+            var next = Native.Invalid
+            for i in layout.firstField until layout.firstField + layout.fieldCount
+            {
+                let field = ref types.fields[i]
+                if field.offset > rest or
+                   rest + step.size > field.offset + types.sizeOf(field.type) or
+                   field.name == 0
+                {
+                    continue
+                }
+
+                let key = layout.symbol != 0 ? cast(u64, .program.symbols[layout.symbol].unit) << 32 | cast(u64, field.token) : 0_u64
+                if isShown and key
+                {
+                    .shown[key] = true
+                }
+
+                if not isShown and not field.isPublic and key and not .shown.contains(key)
+                {
+                    return false
+                }
+
+                // The fields of a struct that lends its own are written without its name.
+                if text != null and not field.isUsing
+                {
+                    text.append(".")
+                    text.append(.program.names.get(field.name))
+                }
+
+                rest -= field.offset
+                next = types.plainOf(field.type)
+                break
+            }
+
+            item  = next
+            isOwn = false
+        }
+
+        // Bytes inside an object only end with it.
+        var words: Array!{AddressWord}
+        .types.addWords(item, 0, ref words)
+        return item == Native.Invalid or not words.isEmpty()
+    }
+
+    // Returns the type of the object that a value of a signature is, or leads to.
+    mtd const rootOf(type: TypeId)->TypeId
+    {
+        let types = ref .program.types
+        let item  = types.plainOf(type)
+        return TypeTable.isAddress(types.kindOf(item)) or TypeTable.isPair(types.kindOf(item)) ? types.plainOf(types.get(item).element) : item
+    }
+
+    mtd compare(function: u32)
+    {
+        let info      = ref .program.functions[function]
+        let signature = .signatures.of(function)
+        if not signature.isFound
+        {
+            let place = .program.placeOf(info.unit, info.node)
+            .program.reportAt(info.unit, .StrictErrFunctionTooLarge, place.start, place.length, {"sym", .program.fullName(info.symbol)})
+            return
+        }
+
+        for ref fact in signature.found where fact.kind != .Result or not .isResultSaid(function, fact)
+        {
+            var text: String
+            if .write(info, fact, ref text)
+            {
+                .add(function, function, text)
+            }
+        }
+
+        // The calls through an interface follow the clauses of its method.
+        let method = .signatures.prototypeOf(function)
+        if method == NoValue
+        {
+            return
+        }
+
+        for ref clause in signature.clauses where clause.kind == .Ends or clause.kind == .Keeps
+        {
+            var fact = StrictFact{kind: clause.kind}
+            fact.place = placeOf(.program, info, clause.kind == .Ends ? ref .program.clausePlaces[clause.firstPlace] : ref clause.subject)
+            if clause.kind == .Keeps
+            {
+                fact.source = placeOf(.program, info, ref .program.clausePlaces[clause.firstPlace])
+            }
+
+            .addMethod(function, method, ref fact)
+        }
+
+        for ref fact in signature.found where fact.kind == .Ends or fact.kind == .Keeps
+        {
+            .addMethod(function, method, fact)
+        }
+    }
+
+    // Adds what a function of an interface does and its method does not say.
+    mtd addMethod(function, method: u32, fact: *const StrictFact)
+    {
+        let info   = ref .program.functions[method]
+        let stated = .signatures.of(method)
+        for ref clause in stated.clauses where clause.kind == fact.kind
+        {
+            let place  = placeOf(.program, info, clause.kind == .Ends ? ref .program.clausePlaces[clause.firstPlace] : ref clause.subject)
+            let isSame = place.root == fact.place.root and
+                         place.index == fact.place.index and
+                         (place.root != .Class or place.type == fact.place.type) and
+                         (place.count == 0 or place.count == fact.place.count and startsPlace(ref place, ref fact.place))
+            if isSame and (fact.kind == .Ends or .keepsSame(clause, fact.source.index))
+            {
+                return
+            }
+        }
+
+        // An object behind an interface has no field that its callers can name.
+        var text: String
+        let isMe = fact.place.root == .Param and .program.params[info.firstParam + fact.place.index].isMe
+        if .write(ref .program.functions[function], fact, ref text)
+        {
+            if isMe
+            {
+                text = fact.kind == .Ends ? String.from("ends me") : Format.toString("me keeps %", .nameOf(info, fact.source.index))
+            }
+
+            .add(function, method, text)
+        }
+    }
+
+    mtd const keepsSame(clause: *const Clause, index: u32)->bool
+    {
+        for ref written in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount)
+        {
+            if written.root == .Param and written.index == index
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Returns whether a signature says that its result shows a place, or has nothing to say of it.
+    mtd const isResultSaid(function: u32, fact: *const StrictFact)->bool
+    {
+        let place = ref fact.place
+        if place.root == .Global and (fact.isView or not .ended.contains(symbolKey(.program, place.index)))
+        {
+            return true
+        }
+
+        let signature = .signatures.of(function)
+        if not signature.hasResult
+        {
+            return place.root == .Param and signature.result & 1_u64 << Math.min(place.index, 63) != 0
+        }
+
+        for ref clause in signature.clauses where clause.kind == .Result
+        {
+            for ref written in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount)
+            {
+                let known = placeOf(.program, ref .program.functions[function], written)
+                if known.root == place.root and
+                   known.index == place.index and
+                   (known.count == 0 or place.count != 0 and startsPlace(ref known, place))
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
+    }
+
+    // Writes the clause that says something, and returns whether it is about something that a caller can reach.
+    mtd write(info: *const FunctionInfo, fact: *const StrictFact, text: *String)->bool
+        where ends text
+    {
+        switch fact.kind
+        {
+        case .Keeps:
+            discard .writePlace(info, ref fact.place, text, true)
+            text.append(" keeps ")
+            discard .writePlace(info, ref fact.source, text, false)
+            return true
+
+        case .Result:
+            text.append("result from ")
+
+        case .Drops:
+            text.append("drops ")
+            text.append(.argumentName(info, fact.place.type))
+            return true
+
+        default:
+            text.append("ends ")
+        }
+
+        return .writePlace(info, ref fact.place, text, fact.kind == .Ends)
+    }
+
+    // Writes a place, and returns whether a caller can reach it.
+    mtd writePlace(info: *const FunctionInfo, place: *const StrictPlace, text: *String, isEnd: bool)->bool
+        where ends text
+    {
+        let program = .program
+        switch place.root
+        {
+        case .Class:
+            text.append("any ")
+            text.append(program.typeName(place.type))
+            let kind   = program.types.kindOf(place.type)
+            let symbol = kind == .Struct ? program.types.structOf(place.type).symbol : 0_u32
+            let isSeen = symbol == 0 or isPublicSymbol(program, symbol)
+            return (place.count == 0 or .walk(place.type, place.steps[0], text, isEnd, false)) and isSeen
+
+        case .Global:
+            text.append(program.names.get(program.symbols[place.index].name))
+            return place.index == 0 or
+                   isPublicSymbol(program, place.index) or
+                   .shown.contains(symbolKey(program, place.index))
+
+        case .Param where place.index < info.paramCount:
+            let param  = ref program.params[info.firstParam + place.index]
+            var path: String
+            let isSeen = place.count == 0 or .walk(param.type, place.steps[0], ref path, isEnd, false)
+            if not param.isMe or path.isEmpty()
+            {
+                text.append(.nameOf(info, place.index))
+            }
+
+            text.append(path)
+            return isSeen
+
+        default:
+            return false
+        }
+    }
+
+    // Returns the name that a function gives to a generic argument.
+    mtd const argumentName(info: *const FunctionInfo, type: TypeId)->String
+    {
+        let program = .program
+        let isIn    = info.receiver != Native.Invalid and program.types.kindOf(info.receiver) == .Struct
+        let owner   = isIn ? program.symbols[program.types.structOf(info.receiver).symbol].index : 0_u32
+        for number in [info.bindings, owner] where number != 0
+        {
+            let instance = ref program.instances[number - 1]
+            let generic  = ref program.generics[instance.generic]
+            for i in generic.paramCount where program.genericArgs[instance.firstArg + i].type == type
+            {
+                return String.from(program.names.get(program.genericParams[generic.firstParam + i].name))
+            }
+        }
+
+        return program.typeName(type)
+    }
+
+    mtd const nameOf(info: *const FunctionInfo, index: u32)->string
+    {
+        let param = ref .program.params[info.firstParam + index]
+        return param.isMe ? "me" : .program.names.get(param.name)
+    }
+
+    mtd add(function, owner: u32, text: String)
+    {
+        .items.add(UnsaidEffect{function, owner, text})
+    }
+
+    // Reports in the order of the sources. The instances of a generic function are one declaration.
+    mtd report()
+    {
+        let program = .program
+        .items.sort(func|program|(left, right)
+        {
+            let first  = ref program.functions[left.function]
+            let second = ref program.functions[right.function]
+            let byUnit = first.unit <=> second.unit
+            let byNode = byUnit != 0 ? byUnit : first.node <=> second.node
+            if byNode != 0
+            {
+                return byNode
+            }
+
+            // What its interface does not say comes after.
+            let byOwner = cast(u32, left.owner != left.function) <=> cast(u32, right.owner != right.function)
+            return byOwner != 0 ? byOwner : Utf8.compare(left.clause.toString(), right.clause.toString())
+        })
+
+        var at = 0_u64
+        while at < .items.count
+        {
+            let first = ref .items[at]
+            let info  = ref program.functions[first.function]
+            var clauses, wheres: String
+            var last  = at
+            var said  = ""
+            while last < .items.count and .isSame(first, ref .items[last])
+            {
+                let clause = .items[last].clause.toString()
+                let isIn   = said.count != 0 and
+                             Utf8.startsWith(clause, said) and
+                             (clause.count == said.count or cast([..] const u8, clause)[said.count] == '.')
+                if not isIn
+                {
+                    // A part of what is said needs no other clause.
+                    said    = clause
+                    clauses += clauses.isEmpty() ? "'" : " and '"
+                    clauses += clause
+                    clauses += "'"
+                    wheres  += wheres.isEmpty() ? "'where " : " and 'where "
+                    wheres  += clause
+                    wheres  += "'"
+                }
+
+                last += 1
+            }
+
+            at = last
+            let place = program.placeOf(info.unit, info.node)
+            let name  = program.fullName(info.symbol)
+            if first.owner == first.function
+            {
+                program.reportAt(info.unit, .StrictErrUnsaidEffect, place.start, place.length, {"sym", name}, {"what", clauses}, {"values", wheres})
+                continue
+            }
+
+            // The error about the interface is on the word `impl` before the name: a place has one error.
+            let tokens = ref program.units[info.unit].syntax.tokens
+            let token  = program.treeOf(info.unit).node(info.node).token - 1
+            let method = program.fullName(program.functions[first.owner].symbol)
+            program.reportAt(info.unit, .StrictErrUnsaidEffect, tokens.items[token].start, tokens.lengthOf(token), {"sym", name}, {"what", clauses}, {"values", wheres}, {"value", method})
+        }
+    }
+
+    // Tells whether two clauses are missing in the same signature.
+    mtd const isSame(left, right: *const UnsaidEffect)->bool
+    {
+        let first  = ref .program.functions[left.function]
+        let second = ref .program.functions[right.function]
+        return first.unit == second.unit and
+               first.node == second.node and
+               (left.owner == left.function) == (right.owner == right.function)
+    }
+}
+
+// Returns the place of a declaration in the sources, the same for all the instances of a generic type.
+private func symbolKey(program: *const Program, id: SymbolId)->u64
+{
+    let symbol = ref program.symbols[id]
+    return cast(u64, symbol.unit) << 32 | cast(u64, symbol.token)
+}

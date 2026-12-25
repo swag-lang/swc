@@ -220,7 +220,8 @@ namespace Swag
     // }
     // ```
     // The field must be a pointer, and the struct must declare an `opDrop`: that is where
-    // what the field owns is released.
+    // what the field owns is released. A node that points to others of its type needs none: what
+    // holds the first one of the chain releases them all.
     #[AttrUsage(AttributeUsage.StructVariable)]
     attr Owns()
 

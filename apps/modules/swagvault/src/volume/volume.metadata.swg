@@ -453,7 +453,7 @@ impl Volume
         var locator = try Crypto.recordLocator(.keys.locator, locatorKind, recordId)
         defer Core.Crypto.secureClear(locator)
         Swag.memcpy(record.storage(), ref locator[0], HeaderLocatorCheckSize)
-        Crypto.store32(unwrap (record.buffer + HeaderLocatorCheckSize), cast(u32, plain.count) ^ Crypto.load32(ref locator[HeaderLocatorCheckSize]))
+        Crypto.store32(record[HeaderLocatorCheckSize until HeaderLocatorCheckSize + 4], cast(u32, plain.count) ^ Crypto.load32(locator[HeaderLocatorCheckSize until HeaderLocatorCheckSize + 4]))
 
         let nonce      = record[Crypto.RecordLocatorSize until HeaderRecordPrefixSize]
         let ciphertext = record[HeaderRecordPrefixSize until HeaderRecordPrefixSize + plain.count]
@@ -483,7 +483,7 @@ impl Volume
             return result
         }
 
-        let plainSize = Crypto.load32(ref prefix[HeaderLocatorCheckSize]) ^ Crypto.load32(ref locator[HeaderLocatorCheckSize])
+        let plainSize = Crypto.load32(prefix[HeaderLocatorCheckSize until HeaderLocatorCheckSize + 4]) ^ Crypto.load32(locator[HeaderLocatorCheckSize until HeaderLocatorCheckSize + 4])
         if not plainSize or plainSize > maximumPlain
         {
             return result

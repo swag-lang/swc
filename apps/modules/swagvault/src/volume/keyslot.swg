@@ -49,9 +49,9 @@ func keySlotIndex(random: u64)->u64 => random & (KeySlotCount - 1)
 // Returns a slot index drawn from the system's secure random generator.
 func randomKeySlotIndex()->u64 fail
 {
-    var random: u64
-    try Core.Crypto.randomBytes(Swag.makeSlice(cast([*] u8, ref random), #sizeof(random)))
-    return keySlotIndex(random)
+    var random: [4] u8
+    try Core.Crypto.randomBytes(random)
+    return keySlotIndex(Crypto.load32(random))
 }
 
 impl KeySlot

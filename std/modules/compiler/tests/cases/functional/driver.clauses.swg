@@ -34,6 +34,25 @@ const Lines = """
 
     func constant(a, b: string)->string => a == b ? "x" : "y"
     func destroy(node: maybe *Node) { Memory.delete(node) }
+    func nodeAfter(bag: *const Bag, next: *Node)->*Node
+    {
+        let node = Memory.new!{Node}()
+        node.next = bag.total != 0 ? next : null
+        return node
+    }
+
+    func nodeOf(bag: *Bag, next: *Node)->*Node
+    {
+        if bag.items.count
+        {
+            return ref bag.items[0]
+        }
+
+        let node = Memory.new!{Node}()
+        node.next = bag.shown
+        return next.next ? next : node
+    }
+
     func swapThem!{T}(x, y: *T) { let z = deref x; deref x = deref y; deref y = z }
 
     #main
@@ -56,6 +75,8 @@ const Expected = [
     "mtd impl reset(node: *Node) { .items.clear(); node.next = null }\n",
     "func longest(a, b: string)->string\n    where result from a or b\n{\n",
     "func constant(a, b: string)->string\n    where result from nothing => a == b",
+    "func nodeAfter(bag: *const Bag, next: *Node)->*Node\n    where result keeps next\n{",
+    "func nodeOf(bag: *Bag, next: *Node)->*Node\n    where result from bag or next\n    where result keeps bag.shown\n{",
     "func destroy(node: maybe *Node)\n    where ends node {"]
 
 // The clauses go under their signatures, once, and change nothing to what the program does.

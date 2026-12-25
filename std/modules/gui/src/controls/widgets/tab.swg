@@ -1005,6 +1005,8 @@ impl Tab
         where ends .children
         where ends .items
         where ends view
+        where result keeps .items
+        where result keeps icon
     {
         let isFirst = .selectedIndex == Swag.U32.Max
         if view

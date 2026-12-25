@@ -35,6 +35,7 @@ private struct ClauseDraft
     isUnknown: bool
     isUnnamed: bool
     isQuiet:   bool     // It writes nothing, and callers need to know it
+    makes:     Array!{String}     // What a new object that it returns shows
     keeps:     Array!{String}
     ends:      Array!{String}
 }
@@ -137,6 +138,7 @@ private impl ClauseWriter
             return
         }
 
+        var made: u64
         var shown = .paramsOf(function, ref summary, summary.places[until summary.resultCount])
         for ref entry in summary.entries where entry.region < ContextEntry
         {
@@ -147,13 +149,17 @@ private impl ClauseWriter
             {
                 shown |= sources
             }
+            else if goal == FreshEntry
+            {
+                made |= .readMade(function, draft, ref summary, entry, sources, summary.places[entry.firstPlace until entry.firstPlace + entry.placeCount])
+            }
             else
             {
                 .readKept(function, draft, ref summary, entry, sources, summary.places[entry.firstPlace until entry.firstPlace + entry.placeCount])
             }
         }
 
-        .readResult(function, draft, shown)
+        .readResult(function, draft, shown, made)
         for region in summary.ended
         {
             .readEnded(function, draft, ref summary, region)
@@ -188,7 +194,7 @@ private impl ClauseWriter
     }
 
     // A method shows its receiver, and a function its only view.
-    mtd readResult(function: u32, draft: *ClauseDraft, shown: u64)
+    mtd readResult(function: u32, draft: *ClauseDraft, shown, made: u64)
     {
         let program = .program
         let info    = deref program.function(function)
@@ -212,7 +218,62 @@ private impl ClauseWriter
 
         let found = shown & views
         draft.result    |= found
-        draft.hasResult = draft.hasResult or (receiver != 0 ? found & ~receiver != 0 : count > 1)
+        draft.hasResult = draft.hasResult or (receiver != 0 ? (found | made & views) & ~receiver != 0 : count > 1)
+    }
+
+    // Notes what a new object shows, at the addresses `shown`, and returns the parameters that lead there. What this object only shows cannot be
+    // said to show something.
+    mtd readMade(function: u32, draft: *ClauseDraft, summary: *const CallSummary, entry: *const SummaryEntry, sources: u64, shown: [..] const BorrowPlace)->u64
+    {
+        let program = .program
+        let info    = deref program.function(function)
+        var result: u64
+        var at      = entry.region
+        while summary.regions[at].parent != NoValue
+        {
+            if not summary.regions[at].isOwned
+            {
+                draft.isUnnamed = draft.isUnnamed or sources != 0
+                return 0
+            }
+
+            at = summary.regions[at].parent
+        }
+
+        for i in Math.min(info.paramCount, 64) where sources >> i & 1 != 0 and showsOthers(program, program.params[info.firstParam + i].type)
+        {
+            result |= 1_u64 << i
+            for ref item in shown where paramOf(program, ref info, rootOf(summary, item.region)) == i
+            {
+                let source = .madePlace(function, summary, item.region, i)
+                addText(ref draft.makes, Format.toString("result keeps %", .placeText(draft.function, ref source)))
+            }
+        }
+
+        return result
+    }
+
+    // Returns the place that `result keeps` names: the object of a parameter, or the field that leads to what it owns or shows.
+    mtd madePlace(function: u32, summary: *const CallSummary, region, param: u32)->NamedPlace
+    {
+        let program = .program
+        let info    = deref program.function(function)
+        let type    = program.types.plainOf(program.params[info.firstParam + param].type)
+        var place   = NamedPlace{param: param, target: TypeTable.isAggregate(program.types.storageKind(type)) ? type : shownType(program, type)}
+        var path: Array!{u32}
+        var at      = region
+        while summary.regions[at].parent != NoValue
+        {
+            path.add(at)
+            at = summary.regions[at].parent
+        }
+
+        for i in reversed(path.count)
+        {
+            addName(program, ref info, place.target, summary.regions[path[i]].offset, ref place)
+        }
+
+        return place
     }
 
     // Notes that a place given by the caller shows `sources` after the call, at the addresses `shown`.
@@ -268,7 +329,7 @@ private impl ClauseWriter
             return whole
         }
 
-        var path: Array!{u32}
+        var path:    Array!{u32}
         var isShown: bool
         var at = region
         while summary.regions[at].parent != NoValue
@@ -487,12 +548,23 @@ private impl ClauseWriter
             var hasOwn: bool
             for ref text in written
             {
-                hasOwn = hasOwn or Utf8.startsWith(text.toString(), "resultfrom")
+                hasOwn = hasOwn or
+                         Utf8.startsWith(text.toString(), "resultfrom") or
+                         Utf8.startsWith(text.toString(), "resultkeeps")
             }
 
+            Slice.sort(draft.makes.toSlice())
             if draft.hasResult and not hasOwn and not draft.isUnknown
             {
-                item.texts.add(.resultText(draft))
+                if draft.result != 0 or draft.makes.isEmpty()
+                {
+                    item.texts.add(.resultText(draft))
+                }
+
+                for ref text in draft.makes
+                {
+                    item.texts.add(text.toString())
+                }
             }
 
             Slice.sort(draft.keeps.toSlice())
@@ -571,7 +643,7 @@ private func hasCallers(program: *const Program, info: *const FunctionInfo)->boo
     var at = info.symbol
     while at != 0
     {
-        let symbol = ref program.symbols[at]
+        let symbol     = ref program.symbols[at]
         let isInstance = symbol.kind == .Block and symbol.index != 0
         if symbol.isPrivate or symbol.kind == .Block and not isInstance
         {

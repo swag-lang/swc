@@ -519,16 +519,34 @@ impl StrictWriter
         let isInner   = hasSecond and .dice.chance(60)
         let isLate    = .dice.chance(30)
         let isChoice  = not isResult and .dice.chance(30)
+        let isNew     = isResult and .dice.chance(60)
+        let isLeft    = isNew and .dice.chance(50)
+        let isOld     = isNew and .dice.chance(30)
         let holder    = isInner ? "second" : "first"
         let goal      = isChoice ? "goal" : "desk"
-        let leaves    = isResult ? "" : Format.toString(isList ? "%.notes.add(first)" : "%.last = first", goal)
+        let leaves    = isResult ? isLeft ? "desk.notes.add(first)" : "" : Format.toString(isList ? "%.notes.add(first)" : "%.last = first", goal)
         .indent = 0
         .line(Format.toString("func post%(%desk: *Desk, name: *const String)%", number, isChoice ? "other: *Desk, " : "", isResult ? "->*Note" : ""))
         if isResult
         {
-            if .dice.chance(80)
+            if isNew
+            {
+                .line(.dice.chance(80) ? "    where result keeps name" : "    where result keeps desk")
+            }
+            else if .dice.chance(80)
             {
                 .line(.dice.chance(80) ? "    where result from name" : "    where result from desk")
+            }
+
+            // The note stays on the desk too, or the desk had it.
+            if isLeft and .dice.chance(80)
+            {
+                .line("    where desk.notes keeps name")
+            }
+
+            if isOld and .dice.chance(75)
+            {
+                .line("    where result from desk.notes")
             }
         }
         else if .dice.chance(80)
@@ -552,6 +570,14 @@ impl StrictWriter
         if isChoice
         {
             .line("let goal = flips() ? desk : other")
+        }
+
+        if isOld
+        {
+            .line("if desk.notes.count and flips()")
+            .open()
+            .line("return desk.notes[0]")
+            .close()
         }
 
         .line("let first = Memory.new!{Note}()")

@@ -491,3 +491,77 @@ private func buildSigns(place: u32)->IrModule
         Swag.require(checkModule(ref module, ref source), Format.toString("%", place).toString())
     }
 }
+
+// Writes where a ray enters each of two boxes, or a far number when it misses it, and returns the nearest place.
+private func buildBoxes()->IrModule
+{
+    var module: IrModule
+    var b     = IrWriter.start(ref module, "boxes", .I64, [.I64, .I64, .I64, .I64])
+    let boxes = b.op(.SlotAddress, .I64, b.slot(64, 16))
+    for i in 12_u32
+    {
+        let small = b.op(.And, .I32, b.op(.Truncate, .I32, b.op(.ShrU, .I64, i % 4, b.integer(.I64, i * 3))), b.integer(.I32, 15))
+        b.store(.F32, boxes, b.op(.IntToFloatS, .F32, small), i * 4)
+    }
+
+    var starts, factors: [3] u32
+    for i in 3_u32
+    {
+        starts[i]  = b.op(.IntToFloatS, .F32, b.op(.Truncate, .I32, b.op(.And, .I64, i, b.integer(.I64, 7))))
+        factors[i] = b.op(.AddF, .F32, starts[i], b.float32(0.5))
+    }
+
+    let limit = b.op(.MulF, .F32, starts[0], b.float32(40))
+    let zero  = b.float32(0)
+    let miss  = b.float32(1e30)
+    var places: [2] u32
+    for box in 2_u32
+    {
+        var near, far: [3] u32
+        for axis in 3_u32
+        {
+            var sides: [2] u32
+            for side in 2_u32
+            {
+                let from = b.op(.Load, .F32, boxes, imm: (box * 6 + side * 3 + axis) * 4)
+                sides[side] = b.op(.MulF, .F32, b.op(.SubF, .F32, from, starts[axis]), factors[axis])
+            }
+
+            near[axis] = b.op(.Select, .F32, sides[0], sides[1], b.op(.LtF, .F32, sides[0], sides[1]))
+            far[axis]  = b.op(.Select, .F32, sides[0], sides[1], b.op(.LtF, .F32, sides[1], sides[0]))
+        }
+
+        let nearXy = b.op(.Select, .F32, near[0], near[1], b.op(.LtF, .F32, near[1], near[0]))
+        let nearZ  = b.op(.Select, .F32, near[2], zero, b.op(.LtF, .F32, zero, near[2]))
+        let first  = b.op(.Select, .F32, nearXy, nearZ, b.op(.LtF, .F32, nearZ, nearXy))
+        let farXy  = b.op(.Select, .F32, far[0], far[1], b.op(.LtF, .F32, far[0], far[1]))
+        let farZ   = b.op(.Select, .F32, far[2], limit, b.op(.LtF, .F32, far[2], limit))
+        let last   = b.op(.Select, .F32, farXy, farZ, b.op(.LtF, .F32, farXy, farZ))
+        places[box] = b.op(.Select, .F32, first, miss, b.op(.LeF, .F32, first, last))
+    }
+
+    let best = b.op(.Select, .F32, places[1], places[0], b.op(.LtF, .F32, places[1], places[0]))
+    b.ret(b.op(.ExtendU, .I64, b.op(.BitCast, .I32, best)))
+    return module
+}
+
+// The vectors go up to the choices that end the longest tree that a program has: nothing is taken out of them before.
+#test
+{
+    let source = buildBoxes()
+    Swag.require(verifyModule(ref source).isValid(), verifyModule(ref source).message)
+    var module = source
+    var packer: LanePacker
+    Swag.require(packer.run(ref module.functions[0]))
+    Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+    var choices = 0_u32
+    for ref inst in module.functions[0].code where inst.op == .Packed
+    {
+        choices += vectorOpOf(inst.detail) == .Select ? 1 : 0
+    }
+
+    Swag.require(choices == 1)
+    Swag.require(checkModule(ref module, ref source))
+    optimizeModule(ref module, .Full)
+    Swag.require(checkModule(ref module, ref source))
+}

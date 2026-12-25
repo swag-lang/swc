@@ -582,6 +582,15 @@ impl MemoryChecker
         .climbed.add(root)
     }
 
+    // Searches what a result shows, outside of the places that its clauses name, which `said` has as the clauses say them.
+    private mtd climbResult(region: u32, first, size: u64, places: [..] const MemoryPlace, said: #move Array!{StrictPlace}, base: IrValue = NoValue)
+    {
+        let ended = #move .allowedPlace
+        .allowedPlace = #move said
+        .climb(region, first, size, places, base)
+        .allowedPlace = #move ended
+    }
+
     // Returns whether each object that the way of a clause goes through is the one that the clause names.
     //
     // A region can stand for the objects of two parameters, or of two fields, when a variable has the one or the other.
@@ -1599,6 +1608,7 @@ impl MemoryChecker
         .hasCarried = false
         .walks.clear()
         .resultShows.clear()
+        .madeAt = NoValue
         for i in .stores.count where not .graph.isOver()
         {
             if not .isJudged(cast(u32, i))
@@ -1963,6 +1973,7 @@ impl MemoryChecker
         }
 
         .carriedTo.set(key, 1)
+
         // A view that is judged replaces the source of this store.
         var one = deref store
         one.size   = WholeSize
@@ -2363,10 +2374,16 @@ impl MemoryChecker
             return
         }
 
+        if signature.makesResult and not .followsResult(store)
+        {
+            return
+        }
+
         var places: Array!{MemoryPlace}
+        var said:   Array!{StrictPlace}
         if signature.hasResult
         {
-            for ref clause in signature.clauses where clause.kind == .Result
+            for ref clause in signature.clauses where clause.kind == .Result and not clause.isNew
             {
                 for ref written in rangeOf(ref .program!.clausePlaces, clause.firstPlace, clause.placeCount)
                 {
@@ -2375,6 +2392,7 @@ impl MemoryChecker
                     if place.region != NoValue
                     {
                         places.add(place)
+                        said.add(known)
                     }
                 }
             }
@@ -2392,10 +2410,10 @@ impl MemoryChecker
             places.clear()
         }
 
-        .climb(store.source, store.first, store.size, places.toSlice(), store.base)
+        .climbResult(store.source, store.first, store.size, places.toSlice(), #move said, store.base)
         for ref root in .climbed where root.flags & .Param or root.flags == .Global and root.index != 0
         {
-            .report(.StrictErrWrongResult, store.at, {"value", .placeText(root)})
+            .report(.StrictErrWrongResult, store.at, {"value", .shownText(root)})
             return
         }
     }
@@ -2808,37 +2826,6 @@ impl MemoryChecker
         }
     }
 
-    // Compares the clauses of a method with those of its interface, which are what the calls follow.
-    private mtd judgePrototype()
-    {
-        let program = unwrap .program
-        let method  = .signatures!.prototypeOf(.index)
-        if method == NoValue
-        {
-            return
-        }
-
-        let info   = unwrap .info
-        let stated = .signatures.of(method)
-        for ref clause in .signatures.of(.index).clauses where clause.kind == .Ends or clause.kind == .Keeps
-        {
-            let place = placeOf(program, info, clause.kind == .Ends ? ref program.clausePlaces[clause.firstPlace] : ref clause.subject)
-            var isSaid: bool
-            for ref other in stated.clauses where other.kind == clause.kind
-            {
-                let goal = placeOf(program, ref program.functions[method], other.kind == .Ends ? ref program.clausePlaces[other.firstPlace] : ref other.subject)
-                isSaid = isSaid or goal.root == place.root and goal.index == place.index and (goal.root != .Class or goal.type == place.type) and goal.count <= place.count and startsPlace(ref goal, ref place)
-            }
-
-            if not isSaid
-            {
-                let name = program.names.get(program.symbols[info.symbol].name)
-                .reportAt(.StrictErrMissingClause, positionOf(program, info.unit, info.node), {"sym", String.from(name)}, {"tok", String.from(clause.kind == .Ends ? "ends" : "keeps")})
-                return
-            }
-        }
-    }
-
     private mtd const isInferred()->bool => .signatures!.of(.index).isInferred
 
     // Adds something that a function without clause does, once.
@@ -3002,9 +2989,7 @@ impl MemoryChecker
         while first != AnyOffset and size != WholeSize
         {
             let kind = types.kindOf(item)
-            if kind != .Struct and kind != .Record or
-               not text.isEmpty() and
-               (types.sizeOf(item) == size and rest == 0 or .isOtherOwner(item))
+            if kind != .Struct and kind != .Record or not text.isEmpty() and (types.sizeOf(item) == size and rest == 0 or .isOtherOwner(item))
             {
                 if step
                 {
@@ -3097,9 +3082,9 @@ impl MemoryChecker
                         continue
                     }
 
-                    place.type               = .typeAt(type, step.first, step.size)
+                    place.type  = .typeAt(type, step.first, step.size)
                     place.steps[place.count] = step
-                    place.count              += 1
+                    place.count += 1
                 }
 
                 var isSeen: bool

@@ -614,18 +614,20 @@ impl VirtualShadowMaps
     {
         var result = String.from("#version 450\n#define PRISM_LIGHTS\n#define PRISM_VIRTUAL_MARKS\n")
         result += """
-                  PRISM_PUSH_CONSTANTS
-                  {
-                      uint lightDataIndex;
-                      uint depthIndex;
-                      uint samplerIndex;
-                      uint marksIndex;
-                      uvec4 size;
-                      mat4 inverseViewProjection;
-                  } prismPush;
-                  #define PRISM_PUSH_DECLARED 1
 
-                  """
+            PRISM_PUSH_CONSTANTS
+            {
+             uint lightDataIndex;
+             uint depthIndex;
+             uint samplerIndex;
+             uint marksIndex;
+             uvec4 size;
+             mat4 inverseViewProjection;
+            } prismPush;
+            #define PRISM_PUSH_DECLARED 1
+
+
+            """
         result += LightGrid.glslSource()
         result += MarkSource
         return result

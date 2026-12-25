@@ -6,31 +6,37 @@ using Core, Gui.Testing, Pixel, Viewers
 #test
 {
     const Slide      = """
+
         <p:sld showMasterSp="0"><p:cSld><p:spTree>
-          <p:sp><p:spPr><a:xfrm><a:off x="9525" y="9525"/><a:ext cx="95250" cy="95250"/></a:xfrm></p:spPr>
-            <p:txBody><a:p><a:r><a:t>Slide heading</a:t></a:r></a:p></p:txBody>
-          </p:sp>
+        <p:sp><p:spPr><a:xfrm><a:off x="9525" y="9525"/><a:ext cx="95250" cy="95250"/></a:xfrm></p:spPr>
+        <p:txBody><a:p><a:r><a:t>Slide heading</a:t></a:r></a:p></p:txBody>
+        </p:sp>
         </p:spTree></p:cSld></p:sld>
+
         """
     const Override   = """<p:sld><p:cSld><p:bg><p:bgRef idx="1001"><a:srgbClr val="123456"/></p:bgRef></p:bg></p:cSld></p:sld>"""
     const Cropped    = """<p:sld><p:cSld><p:bg><p:bgRef idx="1004"><a:srgbClr val="123456"/></p:bgRef></p:bg></p:cSld></p:sld>"""
     const Layout     = """<p:sldLayout><p:cSld/></p:sldLayout>"""
     const Master     = """
+
         <p:sldMaster><p:cSld><p:bg><p:bgRef idx="1003"><a:schemeClr val="bg2"/></p:bgRef></p:bg></p:cSld>
-          <p:clrMap bg1="lt1" bg2="lt2"/>
+        <p:clrMap bg1="lt1" bg2="lt2"/>
         </p:sldMaster>
+
         """
     const Theme      = """
+
         <a:theme><a:themeElements><a:clrScheme><a:lt2><a:srgbClr val="345678"/></a:lt2></a:clrScheme>
-          <a:fmtScheme><a:bgFillStyleLst>
-            <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>
-            <a:gradFill/>
-            <a:blipFill><a:blip r:embed="picture"><a:duotone>
-              <a:schemeClr val="phClr"/><a:srgbClr val="888888"><a:lumMod val="200000"/></a:srgbClr>
-            </a:duotone></a:blip><a:srcRect/><a:stretch><a:fillRect/></a:stretch></a:blipFill>
-            <a:blipFill><a:blip r:embed="picture"/><a:srcRect l="20000"/><a:stretch/></a:blipFill>
-          </a:bgFillStyleLst></a:fmtScheme>
+        <a:fmtScheme><a:bgFillStyleLst>
+        <a:solidFill><a:schemeClr val="phClr"/></a:solidFill>
+        <a:gradFill/>
+        <a:blipFill><a:blip r:embed="picture"><a:duotone>
+        <a:schemeClr val="phClr"/><a:srgbClr val="888888"><a:lumMod val="200000"/></a:srgbClr>
+        </a:duotone></a:blip><a:srcRect/><a:stretch><a:fillRect/></a:stretch></a:blipFill>
+        <a:blipFill><a:blip r:embed="picture"/><a:srcRect l="20000"/><a:stretch/></a:blipFill>
+        </a:bgFillStyleLst></a:fmtScheme>
         </a:themeElements></a:theme>
+
         """
     const SlideRels  = """<Relationships><Relationship Id="layout" Target="layout.xml" Type="urn:test/slideLayout"/></Relationships>"""
     const LayoutRels = """<Relationships><Relationship Id="master" Target="master.xml" Type="urn:test/slideMaster"/></Relationships>"""
@@ -97,54 +103,76 @@ using Core, Gui.Testing, Pixel, Viewers
 #test
 {
     const Gradient   = """
+
         <p:sld><p:cSld><p:bg><p:bgPr><a:gradFill rotWithShape="1"><a:gsLst>
-          <a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs>
+        <a:gs pos="0"><a:srgbClr val="FF0000"/></a:gs><a:gs pos="100000"><a:srgbClr val="0000FF"/></a:gs>
         </a:gsLst><a:lin ang="0" scaled="0"/></a:gradFill><a:effectLst/></p:bgPr></p:bg></p:cSld></p:sld>
+
         """
     const Shifted    = """
+
         <p:sld><p:cSld><p:bg><p:bgPr><a:blipFill dpi="0" rotWithShape="1">
-          <a:blip r:embed="picture"><a:lum/><a:extLst><a:ext uri="local"><local:mark/></a:ext></a:extLst></a:blip>
-          <a:srcRect/><a:stretch><a:fillRect l="50000"/></a:stretch>
+        <a:blip r:embed="picture"><a:lum/><a:extLst><a:ext uri="local"><local:mark/></a:ext></a:extLst></a:blip>
+        <a:srcRect/><a:stretch><a:fillRect l="50000"/></a:stretch>
         </a:blipFill><a:effectLst/></p:bgPr></p:bg></p:cSld></p:sld>
+
         """
     const Tiled      = """
+
         <p:sld><p:cSld><p:bg><p:bgPr><a:blipFill><a:blip r:embed="picture"/>
-          <a:tile tx="0" ty="0" sx="100000" sy="100000" flip="none" algn="tl"/>
+        <a:tile tx="0" ty="0" sx="100000" sy="100000" flip="none" algn="tl"/>
         </a:blipFill><a:effectLst/></p:bgPr></p:bg></p:cSld></p:sld>
+
         """
     const Tinted     = """
+
         <p:sld><p:cSld><p:bg><p:bgPr><a:blipFill><a:blip r:embed="picture"><a:grayscl/></a:blip>
-          <a:stretch><a:fillRect/></a:stretch></a:blipFill></p:bgPr></p:bg></p:cSld></p:sld>
+        <a:stretch><a:fillRect/></a:stretch></a:blipFill></p:bgPr></p:bg></p:cSld></p:sld>
+
         """
     const Pattern    = """
+
         <p:sld><p:cSld><p:bg><p:bgPr><a:pattFill prst="pct50"><a:fgClr><a:srgbClr val="112233"/></a:fgClr>
-          <a:bgClr><a:srgbClr val="DDEEFF"/></a:bgClr></a:pattFill></p:bgPr></p:bg></p:cSld></p:sld>
+        <a:bgClr><a:srgbClr val="DDEEFF"/></a:bgClr></a:pattFill></p:bgPr></p:bg></p:cSld></p:sld>
+
         """
     const Missing    = """
+
         <p:sld><p:cSld><p:bg><p:bgPr><a:blipFill><a:blip r:embed="absent"/><a:stretch/></a:blipFill></p:bgPr></p:bg></p:cSld></p:sld>
+
         """
     const Shaded     = """
+
         <p:sld><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="808080"><a:lumMod val="50000"/></a:srgbClr></a:solidFill>
-          <a:effectLst/></p:bgPr></p:bg></p:cSld></p:sld>
+        <a:effectLst/></p:bgPr></p:bg></p:cSld></p:sld>
+
         """
     const Inherited  = """<p:sld><p:cSld/></p:sld>"""
     const Layout     = """
+
         <p:sldLayout><p:cSld><p:bg><p:bgPr><a:blipFill><a:blip r:embed="picture"/><a:srcRect l="50000"/>
-          <a:stretch><a:fillRect/></a:stretch></a:blipFill></p:bgPr></p:bg></p:cSld></p:sldLayout>
+        <a:stretch><a:fillRect/></a:stretch></a:blipFill></p:bgPr></p:bg></p:cSld></p:sldLayout>
+
         """
     const Bare       = """<p:sldLayout><p:cSld/></p:sldLayout>"""
     const Master     = """
+
         <p:sldMaster><p:cSld><p:bg><p:bgPr><a:blipFill><a:blip r:embed="picture"/>
-          <a:stretch><a:fillRect/></a:stretch></a:blipFill></p:bgPr></p:bg></p:cSld></p:sldMaster>
+        <a:stretch><a:fillRect/></a:stretch></a:blipFill></p:bgPr></p:bg></p:cSld></p:sldMaster>
+
         """
     const SlideRels  = """
+
         <Relationships><Relationship Id="layout" Target="layout.xml" Type="urn:test/slideLayout"/>
-          <Relationship Id="picture" Target="media/slide.png" Type="urn:test/image"/></Relationships>
+        <Relationship Id="picture" Target="media/slide.png" Type="urn:test/image"/></Relationships>
+
         """
     const BareRels   = """<Relationships><Relationship Id="layout" Target="bare.xml" Type="urn:test/slideLayout"/></Relationships>"""
     const LayoutRels = """
+
         <Relationships><Relationship Id="master" Target="master.xml" Type="urn:test/slideMaster"/>
-          <Relationship Id="picture" Target="media/layout.png" Type="urn:test/image"/></Relationships>
+        <Relationship Id="picture" Target="media/layout.png" Type="urn:test/image"/></Relationships>
+
         """
     const MasterRels = """<Relationships><Relationship Id="picture" Target="media/master.png" Type="urn:test/image"/></Relationships>"""
     let parts = [

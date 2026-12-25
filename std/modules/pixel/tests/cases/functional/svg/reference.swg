@@ -8,16 +8,18 @@ using Swag, Core
     Swag.require(plain.area == 6400)
 
     // A rectangular clip cuts the square down to the columns it holds.
-    let rect = svgInkBounds("""\
-                         <svg viewBox='0 0 100 100'><clipPath id='c'><rect x='10' y='10' width='40' height='80'/></clipPath>\
-                         <rect x='10' y='10' width='80' height='80' fill='#000' clip-path='url(#c)'/></svg>""")
+    let rect = svgInkBounds("""
+        <svg viewBox='0 0 100 100'><clipPath id='c'><rect x='10' y='10' width='40' height='80'/></clipPath>\
+        <rect x='10' y='10' width='80' height='80' fill='#000' clip-path='url(#c)'/></svg>
+        """)
     Swag.require(rect.minX == 10 and rect.maxX == 49)
     Swag.require(rect.area == 3200)
 
     // A round clip leaves a disc, not its bounding box.
-    let disc = svgInkBounds("""\
-                         <svg viewBox='0 0 100 100'><clipPath id='c'><circle cx='50' cy='50' r='25'/></clipPath>\
-                         <rect width='100' height='100' fill='#000' clip-path='url(#c)'/></svg>""")
+    let disc = svgInkBounds("""
+        <svg viewBox='0 0 100 100'><clipPath id='c'><circle cx='50' cy='50' r='25'/></clipPath>\
+        <rect width='100' height='100' fill='#000' clip-path='url(#c)'/></svg>
+        """)
     Swag.require(disc.minX == 25 and disc.maxX == 74)
     Swag.require(disc.minY == 25 and disc.maxY == 74)
     Swag.require(Math.abs(disc.area - 1963) < 100)
@@ -31,10 +33,11 @@ using Swag, Core
 // transforms itself moves under the clip instead of taking the clip with it.
 #test
 {
-    let clipped = svgInkBounds("""\
-                            <svg viewBox='0 0 100 100'><clipPath id='c'><rect width='50' height='100'/></clipPath>\
-                            <g clip-path='url(#c)'><rect width='40' height='40' fill='#000'/>\
-                            <rect x='40' y='50' width='40' height='40' fill='#000'/></g></svg>""")
+    let clipped = svgInkBounds("""
+        <svg viewBox='0 0 100 100'><clipPath id='c'><rect width='50' height='100'/></clipPath>\
+        <g clip-path='url(#c)'><rect width='40' height='40' fill='#000'/>\
+        <rect x='40' y='50' width='40' height='40' fill='#000'/></g></svg>
+        """)
 
     // The first square is inside the clip; the second keeps only its first ten columns.
     Swag.require(clipped.area == 1600 + 400)
@@ -44,12 +47,13 @@ using Swag, Core
 // Two elements clipped by different paths do not inherit each other's region.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg viewBox='0 0 100 100'>\
         <clipPath id='left'><rect width='50' height='100'/></clipPath>\
         <clipPath id='top'><rect width='100' height='50'/></clipPath>\
         <rect y='60' width='100' height='40' fill='#000' clip-path='url(#left)'/>\
-        <rect x='60' width='40' height='100' fill='#000' clip-path='url(#top)'/></svg>"""
+        <rect x='60' width='40' height='100' fill='#000' clip-path='url(#top)'/></svg>
+        """
 
     let both = svgInkBounds(Source)
     Swag.require(both.area == 50 * 40 + 40 * 50)
@@ -60,18 +64,20 @@ using Swag, Core
 // A `symbol` brings its own viewport: a `use` fits the view box into the size it asks for.
 #test
 {
-    let scaled = svgInkBounds("""\
-                           <svg viewBox='0 0 100 100'>\
-                           <defs><symbol id='s' viewBox='0 0 10 10'><rect width='10' height='5' fill='#000'/></symbol></defs>\
-                           <use href='#s' x='20' y='20' width='60' height='60'/></svg>""")
+    let scaled = svgInkBounds("""
+        <svg viewBox='0 0 100 100'>\
+        <defs><symbol id='s' viewBox='0 0 10 10'><rect width='10' height='5' fill='#000'/></symbol></defs>\
+        <use href='#s' x='20' y='20' width='60' height='60'/></svg>
+        """)
     Swag.require(scaled.minX == 20 and scaled.maxX == 79)
     Swag.require(scaled.minY == 20 and scaled.maxY == 49)
     Swag.require(scaled.area == 60 * 30)
 
     // An ordinary definition has no viewport, so a `use` only offsets it.
-    let plain = svgInkBounds("""\
-                          <svg viewBox='0 0 100 100'><defs><rect id='r' width='20' height='10' fill='#000'/></defs>\
-                          <use href='#r' x='30' y='40'/></svg>""")
+    let plain = svgInkBounds("""
+        <svg viewBox='0 0 100 100'><defs><rect id='r' width='20' height='10' fill='#000'/></defs>\
+        <use href='#r' x='30' y='40'/></svg>
+        """)
     Swag.require(plain.minX == 30 and plain.maxX == 49)
     Swag.require(plain.minY == 40 and plain.maxY == 49)
 }
@@ -79,9 +85,10 @@ using Swag, Core
 // Markers are drawn on the vertices of a contour, turned by the direction it runs in.
 #test
 {
-    const Marker = """\
+    const Marker = """
         <defs><marker id='tip' viewBox='0 0 10 10' refX='5' refY='5' markerWidth='10' markerHeight='10' orient='auto'>\
-        <rect x='0' y='4' width='10' height='2' fill='#000'/></marker></defs>"""
+        <rect x='0' y='4' width='10' height='2' fill='#000'/></marker></defs>
+        """
 
     // On a horizontal line the marker keeps its own orientation: a bar two units tall.
     let horizontal = svgInkBounds(#stringof("<svg viewBox='0 0 100 100'>", Marker,
@@ -111,12 +118,13 @@ using Swag, Core
 // fixed angle instead of following the contour.
 #test
 {
-    const Definition = """\
+    const Definition = """
         <defs>\
         <marker id='scaled' viewBox='0 0 10 10' refX='5' refY='5' markerWidth='10' markerHeight='10' orient='0'>\
         <rect width='10' height='10' fill='#000'/></marker>\
         <marker id='fixed' viewBox='0 0 10 10' refX='5' refY='5' markerWidth='10' markerHeight='10' orient='0' markerUnits='userSpaceOnUse'>\
-        <rect width='10' height='10' fill='#000'/></marker></defs>"""
+        <rect width='10' height='10' fill='#000'/></marker></defs>
+        """
 
     // The default units multiply the marker by the stroke width.
     let scaled = svgInkBounds(#stringof("<svg viewBox='0 0 100 100'>", Definition,

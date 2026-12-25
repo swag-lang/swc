@@ -6,30 +6,32 @@ using Core, Core.Math
 // excepted, and a prototype alone draws nothing.
 #test
 {
-    let scene  = expect sceneOfUsda("""def PointInstancer "Forest"
-                                      {
-                                          rel prototypes = [</Forest/Kinds/Tree>, </Forest/Kinds/Rock>]
-                                          int[] protoIndices = [0, 1, 0, 0]
-                                          point3f[] positions = [(0, 0, 0), (1, 0, 0), (2, 0, 0), (3, 0, 0)]
-                                          quath[] orientations = [(1, 0, 0, 0), (1, 0, 0, 0), (0.7071, 0, 0, 0.7071), (1, 0, 0, 0)]
-                                          float3[] scales = [(1, 1, 1), (2, 2, 2), (3, 3, 3), (1, 1, 1)]
-                                          int64[] ids = [10, 11, 12, 13]
-                                          int64[] invisibleIds = [13]
+    let scene  = expect sceneOfUsda("""
+        def PointInstancer "Forest"
+        {
+           rel prototypes = [</Forest/Kinds/Tree>, </Forest/Kinds/Rock>]
+           int[] protoIndices = [0, 1, 0, 0]
+           point3f[] positions = [(0, 0, 0), (1, 0, 0), (2, 0, 0), (3, 0, 0)]
+           quath[] orientations = [(1, 0, 0, 0), (1, 0, 0, 0), (0.7071, 0, 0, 0.7071), (1, 0, 0, 0)]
+           float3[] scales = [(1, 1, 1), (2, 2, 2), (3, 3, 3), (1, 1, 1)]
+           int64[] ids = [10, 11, 12, 13]
+           int64[] invisibleIds = [13]
 
-                                          def Scope "Kinds"
-                                          {
-                                              def Xform "Tree"
-                                              {
-                                                  def Cube "Trunk" {}
-                                                  def Sphere "Leaves"
-                                                  {
-                                                      double3 xformOp:translate = (0, 0, 5)
-                                                      uniform token[] xformOpOrder = ["xformOp:translate"]
-                                                  }
-                                              }
-                                              def Cube "Rock" {}
-                                          }
-                                      }""")
+           def Scope "Kinds"
+           {
+               def Xform "Tree"
+               {
+                   def Cube "Trunk" {}
+                   def Sphere "Leaves"
+                   {
+                       double3 xformOp:translate = (0, 0, 5)
+                       uniform token[] xformOpOrder = ["xformOp:translate"]
+                   }
+               }
+               def Cube "Rock" {}
+           }
+        }
+        """)
     let forest = ref scene.nodes[nodeNamed(ref scene, "Forest")]
     Swag.require(scene.meshes.count == 3 and scene.nodes.count == 4 and forest.children.count == 3)
 
@@ -47,38 +49,42 @@ using Core, Core.Math
 {
     func instancer(scale: string)->Scene
     {
-        return expect sceneOfUsda(Format.toString("""def PointInstancer "Set"
-                                                     {
-                                                         rel prototypes = </Set/Box>
-                                                         int[] protoIndices = [0, 0]
-                                                         point3f[] positions = [(0, 0, 0), (1, 0, 0)]
-                                                         quatf[] orientationsf = [(1, 0, 0, 0), (1, 0, 0, 0)]
-                                                         float3[] scales = [(1, 1, 1), (4, 1, 1)]
-                                                         def Cube "Box"
-                                                         {
-                                                             float xformOp:rotateZ = 45
-                                                             float3 xformOp:scale = %
-                                                             uniform token[] xformOpOrder = ["xformOp:rotateZ", "xformOp:scale"]
-                                                         }
-                                                     }""", scale))
+        return expect sceneOfUsda(Format.toString("""
+            def PointInstancer "Set"
+            {
+                rel prototypes = </Set/Box>
+                int[] protoIndices = [0, 0]
+                point3f[] positions = [(0, 0, 0), (1, 0, 0)]
+                quatf[] orientationsf = [(1, 0, 0, 0), (1, 0, 0, 0)]
+                float3[] scales = [(1, 1, 1), (4, 1, 1)]
+                def Cube "Box"
+                {
+                    float xformOp:rotateZ = 45
+                    float3 xformOp:scale = %
+                    uniform token[] xformOpOrder = ["xformOp:rotateZ", "xformOp:scale"]
+                }
+            }
+            """, scale))
     }
 
     let scene = instancer("(1, 1, 1)")
     Swag.require(scene.nodes.count == 3 and scene.nodes[2].hasMatrix and scene.nodes[1].instances.count == 1)
 
-    let nested = expect sceneOfUsda("""def PointInstancer "Outer"
-                                       {
-                                           rel prototypes = </Outer/Inner>
-                                           int[] protoIndices = [0, 0]
-                                           point3f[] positions = [(0, 0, 0), (10, 0, 0)]
-                                           def PointInstancer "Inner"
-                                           {
-                                               rel prototypes = </Outer/Inner/Box>
-                                               int[] protoIndices = [0, 0, 0]
-                                               point3f[] positions = [(0, 0, 0), (0, 1, 0), (0, 2, 0)]
-                                               def Cube "Box" {}
-                                           }
-                                       }""")
+    let nested = expect sceneOfUsda("""
+        def PointInstancer "Outer"
+        {
+            rel prototypes = </Outer/Inner>
+            int[] protoIndices = [0, 0]
+            point3f[] positions = [(0, 0, 0), (10, 0, 0)]
+            def PointInstancer "Inner"
+            {
+                rel prototypes = </Outer/Inner/Box>
+                int[] protoIndices = [0, 0, 0]
+                point3f[] positions = [(0, 0, 0), (0, 1, 0), (0, 2, 0)]
+                def Cube "Box" {}
+            }
+        }
+        """)
     Swag.require(nested.nodes.count == 1 and nested.nodes[0].mesh == 0 and nested.nodes[0].instances.count == 6)
     var reached = 0_u32
     for instance in nested.nodes[0].instances where isNear(instance.position, {10, 2, 0})
@@ -95,13 +101,15 @@ using Core, Core.Math
 {
     func failureOf(prototype, indices: string, options: ImportOptions = {})->String
     {
-        return failureOfUsda(Format.toString("""def PointInstancer "Set"
-                                                {
-                                                    rel prototypes = %
-                                                    int[] protoIndices = [%]
-                                                    point3f[] positions = [(0, 0, 0), (1, 0, 0)]
-                                                    def Cube "Box" {}
-                                                }""", prototype, indices), options)
+        return failureOfUsda(Format.toString("""
+            def PointInstancer "Set"
+            {
+                rel prototypes = %
+                int[] protoIndices = [%]
+                point3f[] positions = [(0, 0, 0), (1, 0, 0)]
+                def Cube "Box" {}
+            }
+            """, prototype, indices), options)
     }
 
     Swag.require(failureOf("</Set/Box>", "0, 0").count == 0)
@@ -116,23 +124,25 @@ using Core, Core.Math
 // changes the mesh, and the keyframes of its animation.
 #test
 {
-    var layer     = expect Usd.readText("""#usda 1.0
-                                       ( metersPerUnit = 1 )
-                                       def Xform "A"
-                                       {
-                                           def Xform "Arm"
-                                           {
-                                               float xformOp:rotateZ.timeSamples = { 0: 0, 24: 45 }
-                                               uniform token[] xformOpOrder = ["xformOp:rotateZ"]
-                                               def Cube "Box" {}
-                                           }
-                                       }
-                                       def Xform "B" {}
-                                       def Xform "Reds"
-                                       {
-                                           color3f[] primvars:displayColor = [(1, 0, 0)]
-                                           def Xform "C" {}
-                                       }""", "test.usda")
+    var layer     = expect Usd.readText("""
+        #usda 1.0
+        ( metersPerUnit = 1 )
+        def Xform "A"
+        {
+        def Xform "Arm"
+        {
+            float xformOp:rotateZ.timeSamples = { 0: 0, 24: 45 }
+            uniform token[] xformOpOrder = ["xformOp:rotateZ"]
+            def Cube "Box" {}
+        }
+        }
+        def Xform "B" {}
+        def Xform "Reds"
+        {
+        color3f[] primvars:displayColor = [(1, 0, 0)]
+        def Xform "C" {}
+        }
+        """, "test.usda")
     let prototype = layer.findPrim("/A")
     layer.prims[layer.findPrim("/B")].prototype      = prototype
     layer.prims[layer.findPrim("/Reds/C")].prototype = prototype
@@ -158,21 +168,23 @@ using Core, Core.Math
 // Instances that move are nodes of their own, each with the meshes of its prototype under it.
 #test
 {
-    let scene = expect sceneOfUsda("""def PointInstancer "Set"
-                                      {
-                                          rel prototypes = </Set/Box>
-                                          int[] protoIndices = [0, 0, 0]
-                                          int64[] ids = [1, 2, 3]
-                                          int64[] invisibleIds = [1]
-                                          point3f[] positions.timeSamples = { 0: [(9, 9, 9), (1, 0, 0), (2, 0, 0)], 24: [(8, 8, 8), (1, 0, 6), (2, 0, 0)] }
-                                          quath[] orientations.timeSamples = { 0: [(1, 0, 0, 0), (1, 0, 0, 0), (1, 0, 0, 0)], 48: [(1, 0, 0, 0), (1, 0, 0, 0), (0, 0, 0, 1)] }
-                                          float3[] scales = [(1, 1, 1), (2, 2, 2), (3, 3, 3)]
-                                          def Cube "Box"
-                                          {
-                                              double3 xformOp:translate = (0, 0, 5)
-                                              uniform token[] xformOpOrder = ["xformOp:translate"]
-                                          }
-                                      }""")
+    let scene = expect sceneOfUsda("""
+        def PointInstancer "Set"
+        {
+            rel prototypes = </Set/Box>
+            int[] protoIndices = [0, 0, 0]
+            int64[] ids = [1, 2, 3]
+            int64[] invisibleIds = [1]
+            point3f[] positions.timeSamples = { 0: [(9, 9, 9), (1, 0, 0), (2, 0, 0)], 24: [(8, 8, 8), (1, 0, 6), (2, 0, 0)] }
+            quath[] orientations.timeSamples = { 0: [(1, 0, 0, 0), (1, 0, 0, 0), (1, 0, 0, 0)], 48: [(1, 0, 0, 0), (1, 0, 0, 0), (0, 0, 0, 1)] }
+            float3[] scales = [(1, 1, 1), (2, 2, 2), (3, 3, 3)]
+            def Cube "Box"
+            {
+                double3 xformOp:translate = (0, 0, 5)
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+            }
+        }
+        """)
     Swag.require(scene.ignoredExtensions.isEmpty() and scene.meshes.count == 1)
     let set = ref scene.nodes[nodeNamed(ref scene, "Set")]
     Swag.require(set.children.count == 2 and set.instances.isEmpty())

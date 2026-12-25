@@ -204,14 +204,16 @@ private impl DesktopRegistration
         }
 
         defer .freeMemory(escaped)
-        const Template = """<?xml version="1.0" encoding="UTF-8"?>
-                            <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
-                              <mime-type type="%">
-                                <comment>%</comment>
-                                <glob pattern="*%"/>
-                              </mime-type>
-                            </mime-info>
-                            """
+        const Template = """
+            <?xml version="1.0" encoding="UTF-8"?>
+            <mime-info xmlns="http://www.freedesktop.org/standards/shared-mime-info">
+              <mime-type type="%">
+                <comment>%</comment>
+                <glob pattern="*%"/>
+              </mime-type>
+            </mime-info>
+
+            """
         let xml      = Format.toString(Template, mime, cast(string, cast(cstring, escaped)), extension)
         let mimeRoot = Path.combine(getSpecialDirectory(.UserAppData), "mime")
         let packages = Path.combine(mimeRoot, "packages")

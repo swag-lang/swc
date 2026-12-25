@@ -9,24 +9,32 @@ func presentationPart(name, source: string)->StoredZipFile => {name, cast([..] c
 #test
 {
     let order         = """
+
         <p:presentation><p:sldIdLst>
         <p:sldId r:id="hidden"/><p:sldId r:id="cover"/><p:sldId r:id="later"/>
         </p:sldIdLst></p:presentation>
+
         """
     let relationships = """
+
         <Relationships>
         <Relationship Id="hidden" Type="relationships/slide" Target="slides/hidden.xml"/>
         <Relationship Id="cover" Type="relationships/slide" Target="slides/cover.xml"/>
         <Relationship Id="later" Type="relationships/slide" Target="slides/later.xml"/>
         </Relationships>
+
         """
     let hidden        = """
+
         <p:sld show="0"><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Internal draft</a:t>
         </a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>
+
         """
     let cover         = """
+
         <p:sld><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Visible cover</a:t>
         </a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>
+
         """
     let entries       = [presentationPart("ppt/presentation.xml", order),
                          presentationPart("ppt/_rels/presentation.xml.rels", relationships),
@@ -54,10 +62,12 @@ func presentationPart(name, source: string)->StoredZipFile => {name, cast([..] c
 #test
 {
     var content: String = """
+
         <office:document-content><office:body><office:presentation>
         <draw:page draw:name="Cover"><draw:frame><draw:text-box><text:p>Impress cover</text:p>
         </draw:text-box></draw:frame></draw:page>
         <draw:page draw:name="Later">
+
         """
     for 2049
     {

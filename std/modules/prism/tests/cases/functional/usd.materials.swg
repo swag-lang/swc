@@ -8,58 +8,60 @@ func near(a, b: f32, tolerance = 1e-4_f32)->bool => Math.abs(a - b) <= tolerance
 #test
 {
     let stage   = parseStage("""
+
         #usda 1.0
         def Xform "W" (prepend apiSchemas = ["MaterialBindingAPI", "CollectionAPI:c"])
         {
-            uniform token collection:c:expansionRule = "expandPrims"
-            rel collection:c:includes = </W/A>
-            rel collection:c:excludes = </W/A/Out>
-            rel material:binding = </M/D>
-            rel material:binding:collection:c = [</W.collection:c>, </M/C>]
-            def Mesh "A"
-            {
-                def Mesh "Out" {}
-            }
-            def Mesh "B"
-            {
-                rel material:binding:full = </M/F>
-                def GeomSubset "S"
-                {
-                    rel material:binding = </M/P>
-                }
-            }
-            def Mesh "E"
-            {
-                rel material:binding:preview = </M/P>
-                rel material:binding = </M/F>
-            }
-            def Mesh "G"
-            {
-                rel material:binding = </M/None>
-            }
+        uniform token collection:c:expansionRule = "expandPrims"
+        rel collection:c:includes = </W/A>
+        rel collection:c:excludes = </W/A/Out>
+        rel material:binding = </M/D>
+        rel material:binding:collection:c = [</W.collection:c>, </M/C>]
+        def Mesh "A"
+        {
+        def Mesh "Out" {}
+        }
+        def Mesh "B"
+        {
+        rel material:binding:full = </M/F>
+        def GeomSubset "S"
+        {
+        rel material:binding = </M/P>
+        }
+        }
+        def Mesh "E"
+        {
+        rel material:binding:preview = </M/P>
+        rel material:binding = </M/F>
+        }
+        def Mesh "G"
+        {
+        rel material:binding = </M/None>
+        }
         }
         def Xform "Strong"
         {
-            rel material:binding = </M/D> (
-                bindMaterialAs = "strongerThanDescendants"
-            )
-            def Mesh "A"
-            {
-                rel material:binding = </M/F>
-            }
+        rel material:binding = </M/D> (
+        bindMaterialAs = "strongerThanDescendants"
+        )
+        def Mesh "A"
+        {
+        rel material:binding = </M/F>
+        }
         }
         def Mesh "Free" {}
         def Mesh "OnlyFull"
         {
-            rel material:binding:full = </M/F>
+        rel material:binding:full = </M/F>
         }
         def Scope "M"
         {
-            def Material "D" {}
-            def Material "C" {}
-            def Material "F" {}
-            def Material "P" {}
+        def Material "D" {}
+        def Material "C" {}
+        def Material "F" {}
+        def Material "P" {}
         }
+
         """)
     var source: MemorySource
     var builder = createBuilder(ref stage, ref source)
@@ -81,14 +83,16 @@ func near(a, b: f32, tolerance = 1e-4_f32)->bool => Math.abs(a - b) <= tolerance
 
     // Collections that include each other end.
     let cyclic = parseStage("""
+
         #usda 1.0
         def Mesh "A"
         {
-            rel collection:x:includes = </A.collection:y>
-            rel collection:y:includes = </A.collection:x>
-            rel material:binding:collection:x = [</A.collection:x>, </M>]
+        rel collection:x:includes = </A.collection:y>
+        rel collection:y:includes = </A.collection:x>
+        rel material:binding:collection:x = [</A.collection:x>, </M>]
         }
         def Material "M" {}
+
         """)
     var other  = createBuilder(ref cyclic, ref source)
     Swag.require(Usd.MaterialBinding.create(ref other, 1).find() == Usd.NoPrim)
@@ -98,69 +102,71 @@ func near(a, b: f32, tolerance = 1e-4_f32)->bool => Math.abs(a - b) <= tolerance
 #test
 {
     let stage   = parseStage("""
+
         #usda 1.0
         def Mesh "A"
         {
-            uniform bool doubleSided = 1
-            rel material:binding = </Paint>
+        uniform bool doubleSided = 1
+        rel material:binding = </Paint>
         }
         def Mesh "B"
         {
-            rel material:binding = </Paint>
+        rel material:binding = </Paint>
         }
         def Mesh "C"
         {
-            rel material:binding = </Spec>
+        rel material:binding = </Spec>
         }
         def Mesh "D"
         {
-            rel material:binding = </Odd>
+        rel material:binding = </Odd>
         }
         def Mesh "E" {}
         def Material "Paint"
         {
-            color3f inputs:tint = (0.25, 0.5, 0.75)
-            token outputs:surface.connect = </Paint/Graph.outputs:surface>
-            def NodeGraph "Graph"
-            {
-                color3f inputs:color.connect = </Paint.inputs:tint>
-                token outputs:surface.connect = </Paint/Graph/Surface.outputs:surface>
-                def Shader "Surface"
-                {
-                    uniform token info:id = "UsdPreviewSurface"
-                    color3f inputs:diffuseColor.connect = </Paint/Graph.inputs:color>
-                    color3f inputs:emissiveColor = (2, 4, 0)
-                    float inputs:metallic = 0.75
-                    float inputs:clearcoat = 1
-                    float inputs:clearcoatRoughness = 0.25
-                    float inputs:opacity = 0.5
-                    float inputs:ior = 1.25
-                    token outputs:surface
-                }
-            }
+        color3f inputs:tint = (0.25, 0.5, 0.75)
+        token outputs:surface.connect = </Paint/Graph.outputs:surface>
+        def NodeGraph "Graph"
+        {
+        color3f inputs:color.connect = </Paint.inputs:tint>
+        token outputs:surface.connect = </Paint/Graph/Surface.outputs:surface>
+        def Shader "Surface"
+        {
+        uniform token info:id = "UsdPreviewSurface"
+        color3f inputs:diffuseColor.connect = </Paint/Graph.inputs:color>
+        color3f inputs:emissiveColor = (2, 4, 0)
+        float inputs:metallic = 0.75
+        float inputs:clearcoat = 1
+        float inputs:clearcoatRoughness = 0.25
+        float inputs:opacity = 0.5
+        float inputs:ior = 1.25
+        token outputs:surface
+        }
+        }
         }
         def Material "Spec"
         {
-            token outputs:surface.connect = </Spec/S.outputs:surface>
-            def Shader "S"
-            {
-                uniform token info:id = "UsdPreviewSurface"
-                int inputs:useSpecularWorkflow = 1
-                color3f inputs:specularColor = (0.5, 0.25, 0)
-                float inputs:opacity = 0.5
-                float inputs:opacityThreshold = 0.25
-                token outputs:surface
-            }
+        token outputs:surface.connect = </Spec/S.outputs:surface>
+        def Shader "S"
+        {
+        uniform token info:id = "UsdPreviewSurface"
+        int inputs:useSpecularWorkflow = 1
+        color3f inputs:specularColor = (0.5, 0.25, 0)
+        float inputs:opacity = 0.5
+        float inputs:opacityThreshold = 0.25
+        token outputs:surface
+        }
         }
         def Material "Odd"
         {
-            token outputs:ri:surface.connect = </Odd/S.outputs:surface>
-            def Shader "S"
-            {
-                uniform token info:id = "PxrSurface"
-                token outputs:surface
-            }
+        token outputs:ri:surface.connect = </Odd/S.outputs:surface>
+        def Shader "S"
+        {
+        uniform token info:id = "PxrSurface"
+        token outputs:surface
         }
+        }
+
         """)
     var source: MemorySource
     var builder = createBuilder(ref stage, ref source)
@@ -191,73 +197,75 @@ func near(a, b: f32, tolerance = 1e-4_f32)->bool => Math.abs(a - b) <= tolerance
 }
 
 const Textured = """
+
     #usda 1.0
     def Mesh "A"
     {
-        rel material:binding = </M>
+    rel material:binding = </M>
     }
     def Material "M"
     {
-        token inputs:uv = "map1"
-        token outputs:surface.connect = </M/S.outputs:surface>
-        def Shader "S"
-        {
-            uniform token info:id = "UsdPreviewSurface"
-            color3f inputs:diffuseColor.connect = </M/Color.outputs:rgb>
-            float inputs:opacity.connect = </M/Color.outputs:a>
-            float inputs:roughness.connect = </M/Packed.outputs:g>
-            float inputs:metallic.connect = </M/Packed.outputs:b>
-            float inputs:occlusion.connect = </M/Packed.outputs:r>
-            normal3f inputs:normal.connect = </M/Normal.outputs:rgb>
-            token outputs:surface
-        }
-        def Shader "Color"
-        {
-            uniform token info:id = "UsdUVTexture"
-            asset inputs:file = @color.png@
-            float2 inputs:st.connect = </M/Place.outputs:result>
-            float4 inputs:scale = (0.5, 1, 1, 1)
-            token inputs:wrapS = "clamp"
-            token inputs:wrapT = "mirror"
-            float3 outputs:rgb
-            float outputs:a
-        }
-        def Shader "Packed"
-        {
-            uniform token info:id = "UsdUVTexture"
-            asset inputs:file = @packed.png@
-            float2 inputs:st.connect = </M/Uv.outputs:result>
-            token inputs:sourceColorSpace = "raw"
-            float outputs:r
-            float outputs:g
-            float outputs:b
-        }
-        def Shader "Normal"
-        {
-            uniform token info:id = "UsdUVTexture"
-            asset inputs:file = @normal.png@
-            float2 inputs:st.connect = </M/Uv.outputs:result>
-            float4 inputs:scale = (1, 1, 2, 1)
-            float4 inputs:bias = (-0.5, -0.5, -1, 0)
-            token inputs:sourceColorSpace = "raw"
-            float3 outputs:rgb
-        }
-        def Shader "Place"
-        {
-            uniform token info:id = "UsdTransform2d"
-            float2 inputs:in.connect = </M/Uv.outputs:result>
-            float inputs:rotation = 30
-            float2 inputs:scale = (2, 3)
-            float2 inputs:translation = (0.25, 0.5)
-            float2 outputs:result
-        }
-        def Shader "Uv"
-        {
-            uniform token info:id = "UsdPrimvarReader_float2"
-            string inputs:varname.connect = </M.inputs:uv>
-            float2 outputs:result
-        }
+    token inputs:uv = "map1"
+    token outputs:surface.connect = </M/S.outputs:surface>
+    def Shader "S"
+    {
+    uniform token info:id = "UsdPreviewSurface"
+    color3f inputs:diffuseColor.connect = </M/Color.outputs:rgb>
+    float inputs:opacity.connect = </M/Color.outputs:a>
+    float inputs:roughness.connect = </M/Packed.outputs:g>
+    float inputs:metallic.connect = </M/Packed.outputs:b>
+    float inputs:occlusion.connect = </M/Packed.outputs:r>
+    normal3f inputs:normal.connect = </M/Normal.outputs:rgb>
+    token outputs:surface
     }
+    def Shader "Color"
+    {
+    uniform token info:id = "UsdUVTexture"
+    asset inputs:file = @color.png@
+    float2 inputs:st.connect = </M/Place.outputs:result>
+    float4 inputs:scale = (0.5, 1, 1, 1)
+    token inputs:wrapS = "clamp"
+    token inputs:wrapT = "mirror"
+    float3 outputs:rgb
+    float outputs:a
+    }
+    def Shader "Packed"
+    {
+    uniform token info:id = "UsdUVTexture"
+    asset inputs:file = @packed.png@
+    float2 inputs:st.connect = </M/Uv.outputs:result>
+    token inputs:sourceColorSpace = "raw"
+    float outputs:r
+    float outputs:g
+    float outputs:b
+    }
+    def Shader "Normal"
+    {
+    uniform token info:id = "UsdUVTexture"
+    asset inputs:file = @normal.png@
+    float2 inputs:st.connect = </M/Uv.outputs:result>
+    float4 inputs:scale = (1, 1, 2, 1)
+    float4 inputs:bias = (-0.5, -0.5, -1, 0)
+    token inputs:sourceColorSpace = "raw"
+    float3 outputs:rgb
+    }
+    def Shader "Place"
+    {
+    uniform token info:id = "UsdTransform2d"
+    float2 inputs:in.connect = </M/Uv.outputs:result>
+    float inputs:rotation = 30
+    float2 inputs:scale = (2, 3)
+    float2 inputs:translation = (0.25, 0.5)
+    float2 outputs:result
+    }
+    def Shader "Uv"
+    {
+    uniform token info:id = "UsdPrimvarReader_float2"
+    string inputs:varname.connect = </M.inputs:uv>
+    float2 outputs:result
+    }
+    }
+
     """
 
 func addTextures(source: *MemorySource)
@@ -325,50 +333,52 @@ func addTextures(source: *MemorySource)
 #test
 {
     let stage = parseStage("""
+
         #usda 1.0
         def Mesh "A"
         {
-            rel material:binding = </M>
+        rel material:binding = </M>
         }
         def Material "M"
         {
-            token outputs:surface.connect = </M/S.outputs:surface>
-            def Shader "S"
-            {
-                uniform token info:id = "UsdPreviewSurface"
-                color3f inputs:diffuseColor.connect = </M/Color.outputs:rgb>
-                float inputs:opacity.connect = </M/Rough.outputs:b>
-                float inputs:roughness.connect = </M/Rough.outputs:r>
-                float inputs:metallic.connect = </M/Metal.outputs:a>
-                normal3f inputs:normal.connect = </M/Normal.outputs:rgb>
-            }
-            def Shader "Color"
-            {
-                uniform token info:id = "UsdUVTexture"
-                asset inputs:file = @color.png@
-                token inputs:sourceColorSpace = "raw"
-            }
-            def Shader "Rough"
-            {
-                uniform token info:id = "UsdUVTexture"
-                asset inputs:file = @rough.png@
-                float4 inputs:scale = (0.5, 1, 1, 1)
-                float4 inputs:bias = (0.25, 0, 0, 0)
-            }
-            def Shader "Metal"
-            {
-                uniform token info:id = "UsdUVTexture"
-                asset inputs:file = @color.png@
-            }
-            def Shader "Normal"
-            {
-                uniform token info:id = "UsdUVTexture"
-                asset inputs:file = @rough.png@
-                float4 inputs:scale = (2, -2, 2, 1)
-                float4 inputs:bias = (-1, 1, -1, 0)
-                token inputs:sourceColorSpace = "raw"
-            }
+        token outputs:surface.connect = </M/S.outputs:surface>
+        def Shader "S"
+        {
+        uniform token info:id = "UsdPreviewSurface"
+        color3f inputs:diffuseColor.connect = </M/Color.outputs:rgb>
+        float inputs:opacity.connect = </M/Rough.outputs:b>
+        float inputs:roughness.connect = </M/Rough.outputs:r>
+        float inputs:metallic.connect = </M/Metal.outputs:a>
+        normal3f inputs:normal.connect = </M/Normal.outputs:rgb>
         }
+        def Shader "Color"
+        {
+        uniform token info:id = "UsdUVTexture"
+        asset inputs:file = @color.png@
+        token inputs:sourceColorSpace = "raw"
+        }
+        def Shader "Rough"
+        {
+        uniform token info:id = "UsdUVTexture"
+        asset inputs:file = @rough.png@
+        float4 inputs:scale = (0.5, 1, 1, 1)
+        float4 inputs:bias = (0.25, 0, 0, 0)
+        }
+        def Shader "Metal"
+        {
+        uniform token info:id = "UsdUVTexture"
+        asset inputs:file = @color.png@
+        }
+        def Shader "Normal"
+        {
+        uniform token info:id = "UsdUVTexture"
+        asset inputs:file = @rough.png@
+        float4 inputs:scale = (2, -2, 2, 1)
+        float4 inputs:bias = (-1, 1, -1, 0)
+        token inputs:sourceColorSpace = "raw"
+        }
+        }
+
         """)
     var source: MemorySource
     source.addImage("color.png", 1, 1, .RGBA8, [55_u8, 0_u8, 255_u8, 64_u8])
@@ -406,70 +416,72 @@ func addTextures(source: *MemorySource)
 #test
 {
     let stage = parseStage("""
+
         #usda 1.0
         def Mesh "A"
         {
-            rel material:binding = </M>
+        rel material:binding = </M>
         }
         def Material "M"
         {
-            token outputs:mtlx:surface.connect = </M/S.outputs:out>
-            def Shader "S"
-            {
-                uniform token info:id = "ND_standard_surface_surfaceshader"
-                float inputs:base = 0.5
-                color3f inputs:base_color.connect = </M/G.outputs:color>
-                float inputs:specular_roughness.connect = </M/G.outputs:rough>
-                float inputs:metalness = 1
-                vector3f inputs:normal.connect = </M/G.outputs:normal>
-                float inputs:coat = 0.5
-                float inputs:emission = 3
-                color3f inputs:emission_color = (1, 0.5, 0)
-                color3f inputs:opacity = (1, 1, 1)
-            }
-            def NodeGraph "G"
-            {
-                color3f outputs:color.connect = </M/G/Tint.outputs:out>
-                float outputs:rough.connect = </M/G/Rough.outputs:out>
-                vector3f outputs:normal.connect = </M/G/Bump.outputs:out>
-                def Shader "Tint"
-                {
-                    uniform token info:id = "ND_multiply_color3"
-                    color3f inputs:in1.connect = </M/G/Color.outputs:out>
-                    color3f inputs:in2 = (1, 0.5, 0.25)
-                }
-                def Shader "Color"
-                {
-                    uniform token info:id = "ND_tiledimage_color3"
-                    asset inputs:file = @color.png@ (
-                        colorSpace = "srgb_texture"
-                    )
-                    float2 inputs:uvtiling = (4, 2)
-                    float2 inputs:texcoord.connect = </M/G/Uv.outputs:out>
-                }
-                def Shader "Uv"
-                {
-                    uniform token info:id = "ND_geompropvalue_vector2"
-                    string inputs:geomprop = "UVMap"
-                }
-                def Shader "Rough"
-                {
-                    uniform token info:id = "ND_image_float"
-                    asset inputs:file = @gray.png@
-                }
-                def Shader "Bump"
-                {
-                    uniform token info:id = "ND_normalmap"
-                    vector3f inputs:in.connect = </M/G/Normal.outputs:out>
-                    float inputs:scale = 0.5
-                }
-                def Shader "Normal"
-                {
-                    uniform token info:id = "ND_image_vector3"
-                    asset inputs:file = @normal.png@
-                }
-            }
+        token outputs:mtlx:surface.connect = </M/S.outputs:out>
+        def Shader "S"
+        {
+        uniform token info:id = "ND_standard_surface_surfaceshader"
+        float inputs:base = 0.5
+        color3f inputs:base_color.connect = </M/G.outputs:color>
+        float inputs:specular_roughness.connect = </M/G.outputs:rough>
+        float inputs:metalness = 1
+        vector3f inputs:normal.connect = </M/G.outputs:normal>
+        float inputs:coat = 0.5
+        float inputs:emission = 3
+        color3f inputs:emission_color = (1, 0.5, 0)
+        color3f inputs:opacity = (1, 1, 1)
         }
+        def NodeGraph "G"
+        {
+        color3f outputs:color.connect = </M/G/Tint.outputs:out>
+        float outputs:rough.connect = </M/G/Rough.outputs:out>
+        vector3f outputs:normal.connect = </M/G/Bump.outputs:out>
+        def Shader "Tint"
+        {
+        uniform token info:id = "ND_multiply_color3"
+        color3f inputs:in1.connect = </M/G/Color.outputs:out>
+        color3f inputs:in2 = (1, 0.5, 0.25)
+        }
+        def Shader "Color"
+        {
+        uniform token info:id = "ND_tiledimage_color3"
+        asset inputs:file = @color.png@ (
+        colorSpace = "srgb_texture"
+        )
+        float2 inputs:uvtiling = (4, 2)
+        float2 inputs:texcoord.connect = </M/G/Uv.outputs:out>
+        }
+        def Shader "Uv"
+        {
+        uniform token info:id = "ND_geompropvalue_vector2"
+        string inputs:geomprop = "UVMap"
+        }
+        def Shader "Rough"
+        {
+        uniform token info:id = "ND_image_float"
+        asset inputs:file = @gray.png@
+        }
+        def Shader "Bump"
+        {
+        uniform token info:id = "ND_normalmap"
+        vector3f inputs:in.connect = </M/G/Normal.outputs:out>
+        float inputs:scale = 0.5
+        }
+        def Shader "Normal"
+        {
+        uniform token info:id = "ND_image_vector3"
+        asset inputs:file = @normal.png@
+        }
+        }
+        }
+
         """)
     var source: MemorySource
     addTextures(ref source)
@@ -496,32 +508,36 @@ func addTextures(source: *MemorySource)
 #test
 {
     var text = String.from("""
+
         #usda 1.0
         def Mesh "A"
         {
-            rel material:binding = </M>
+        rel material:binding = </M>
         }
         def Material "M"
         {
-            color3f inputs:loop.connect = </M.inputs:loop>
-            token outputs:surface.connect = </M/S.outputs:surface>
-            def Shader "S"
-            {
-                uniform token info:id = "UsdPreviewSurface"
-                color3f inputs:emissiveColor.connect = </M.inputs:loop>
-                color3f inputs:diffuseColor.connect = </M/N0.outputs:out>
-            }
+        color3f inputs:loop.connect = </M.inputs:loop>
+        token outputs:surface.connect = </M/S.outputs:surface>
+        def Shader "S"
+        {
+        uniform token info:id = "UsdPreviewSurface"
+        color3f inputs:emissiveColor.connect = </M.inputs:loop>
+        color3f inputs:diffuseColor.connect = </M/N0.outputs:out>
+        }
+
 
         """)
     for index in 60
     {
         text += Format.toString("""
+
             def Shader "N%"
             {
-                uniform token info:id = "ND_add_color3"
-                color3f inputs:in1.connect = </M/N%.outputs:out>
-                color3f inputs:in2.connect = </M/N%.outputs:out>
+            uniform token info:id = "ND_add_color3"
+            color3f inputs:in1.connect = </M/N%.outputs:out>
+            color3f inputs:in2.connect = </M/N%.outputs:out>
             }
+
 
             """, index, index + 1, index + 1)
     }
@@ -540,32 +556,34 @@ func addTextures(source: *MemorySource)
 #test
 {
     let stage = parseStage("""
+
         #usda 1.0
         def Mesh "A"
         {
-            rel material:binding = </M>
+        rel material:binding = </M>
         }
         def Material "M"
         {
-            token outputs:surface.connect = </M/S.outputs:surface>
-            def Shader "S"
-            {
-                uniform token info:id = "UsdPreviewSurface"
-                color3f inputs:diffuseColor.connect = </M/Color.outputs:result>
-                color3f inputs:emissiveColor.connect = </M/Image.outputs:rgb>
-                float inputs:opacity.connect = </M/Image.outputs:a>
-            }
-            def Shader "Color"
-            {
-                uniform token info:id = "UsdPrimvarReader_float3"
-                string inputs:varname = "displayColor"
-            }
-            def Shader "Image"
-            {
-                uniform token info:id = "UsdUVTexture"
-                asset inputs:file = @opaque.png@
-            }
+        token outputs:surface.connect = </M/S.outputs:surface>
+        def Shader "S"
+        {
+        uniform token info:id = "UsdPreviewSurface"
+        color3f inputs:diffuseColor.connect = </M/Color.outputs:result>
+        color3f inputs:emissiveColor.connect = </M/Image.outputs:rgb>
+        float inputs:opacity.connect = </M/Image.outputs:a>
         }
+        def Shader "Color"
+        {
+        uniform token info:id = "UsdPrimvarReader_float3"
+        string inputs:varname = "displayColor"
+        }
+        def Shader "Image"
+        {
+        uniform token info:id = "UsdUVTexture"
+        asset inputs:file = @opaque.png@
+        }
+        }
+
         """)
     var source: MemorySource
     source.addImage("opaque.png", 1, 1, .RGBA8, [1_u8, 2_u8, 3_u8, 255_u8])
@@ -642,66 +660,70 @@ func addTextures(source: *MemorySource)
 #test
 {
     const Asset = """
+
         #usda 1.0
         (
-            defaultPrim = "Thing"
+        defaultPrim = "Thing"
         )
         def Xform "Thing"
         {
-            rel material:binding = </Thing/Look>
-            def Mesh "Body"
-            {
-                uniform token subdivisionScheme = "none"
-                int[] faceVertexCounts = [3]
-                int[] faceVertexIndices = [0, 1, 2]
-                point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
-                texCoord2f[] primvars:st = [(0, 0), (1, 0), (0, 1)] (
-                    interpolation = "vertex"
-                )
-            }
-            def Material "Look"
-            {
-                token outputs:surface.connect = </Thing/Look/S.outputs:surface>
-                def Shader "S"
-                {
-                    uniform token info:id = "UsdPreviewSurface"
-                    color3f inputs:diffuseColor.connect = </Thing/Look/Image.outputs:rgb>
-                    float inputs:roughness = 0.25
-                }
-                def Shader "Image"
-                {
-                    uniform token info:id = "UsdUVTexture"
-                    asset inputs:file = @./maps/color.png@
-                }
-            }
+        rel material:binding = </Thing/Look>
+        def Mesh "Body"
+        {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (0, 1)] (
+        interpolation = "vertex"
+        )
         }
+        def Material "Look"
+        {
+        token outputs:surface.connect = </Thing/Look/S.outputs:surface>
+        def Shader "S"
+        {
+        uniform token info:id = "UsdPreviewSurface"
+        color3f inputs:diffuseColor.connect = </Thing/Look/Image.outputs:rgb>
+        float inputs:roughness = 0.25
+        }
+        def Shader "Image"
+        {
+        uniform token info:id = "UsdUVTexture"
+        asset inputs:file = @./maps/color.png@
+        }
+        }
+        }
+
         """
     let root = parseStage("""
+
         #usda 1.0
         def "A" (
-            instanceable = true
-            prepend references = @./assets/thing.usda@
+        instanceable = true
+        prepend references = @./assets/thing.usda@
         )
         {
         }
         def "B" (
-            instanceable = true
-            prepend references = @./assets/thing.usda@
+        instanceable = true
+        prepend references = @./assets/thing.usda@
         )
         {
         }
         def "C" (
-            prepend references = @./assets/thing.usda@
+        prepend references = @./assets/thing.usda@
         )
         {
-            over "Look"
-            {
-                over "S"
-                {
-                    float inputs:roughness = 0.75
-                }
-            }
+        over "Look"
+        {
+        over "S"
+        {
+        float inputs:roughness = 0.75
         }
+        }
+        }
+
         """)
     var source: MemorySource
     source.addText("assets/thing.usda", Asset)
@@ -728,38 +750,40 @@ func addTextures(source: *MemorySource)
 #test
 {
     let stage = parseStage("""
+
         #usda 1.0
         def Mesh "A"
         {
-            rel material:binding = </M>
+        rel material:binding = </M>
         }
         def Material "M"
         {
-            token outputs:mtlx:surface.connect = </M/S.outputs:out>
-            def Shader "S"
-            {
-                uniform token info:id = "ND_gltf_pbr_surfaceshader"
-                color3f inputs:base_color.connect = </M/Image.outputs:outcolor>
-                float inputs:alpha.connect = </M/Image.outputs:outa>
-                int inputs:alpha_mode = 1
-                float inputs:alpha_cutoff = 0.25
-                float inputs:metallic = 0
-                float inputs:transmission = 0.5
-                float inputs:thickness = 2
-                float inputs:attenuation_distance = 3
-                float inputs:sheen_roughness = 0.5
-                color3f inputs:sheen_color = (0.5, 0.5, 1)
-            }
-            def Shader "Image"
-            {
-                uniform token info:id = "ND_gltf_colorimage"
-                asset inputs:file = @color.png@
-                color4f inputs:color = (0.5, 0.25, 1, 0.75)
-                float2 inputs:offset = (0.125, 0.25)
-                float2 inputs:scale = (2, 3)
-                float inputs:rotate = 30
-            }
+        token outputs:mtlx:surface.connect = </M/S.outputs:out>
+        def Shader "S"
+        {
+        uniform token info:id = "ND_gltf_pbr_surfaceshader"
+        color3f inputs:base_color.connect = </M/Image.outputs:outcolor>
+        float inputs:alpha.connect = </M/Image.outputs:outa>
+        int inputs:alpha_mode = 1
+        float inputs:alpha_cutoff = 0.25
+        float inputs:metallic = 0
+        float inputs:transmission = 0.5
+        float inputs:thickness = 2
+        float inputs:attenuation_distance = 3
+        float inputs:sheen_roughness = 0.5
+        color3f inputs:sheen_color = (0.5, 0.5, 1)
         }
+        def Shader "Image"
+        {
+        uniform token info:id = "ND_gltf_colorimage"
+        asset inputs:file = @color.png@
+        color4f inputs:color = (0.5, 0.25, 1, 0.75)
+        float2 inputs:offset = (0.125, 0.25)
+        float2 inputs:scale = (2, 3)
+        float inputs:rotate = 30
+        }
+        }
+
         """)
     var source: MemorySource
     addTextures(ref source)

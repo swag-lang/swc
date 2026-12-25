@@ -5,27 +5,29 @@ using Core, Core.Math
 // Traces a row of rays along z through the top level of an entry, or of an address, and writes the
 // distance of the closest hit and its custom index.
 const TraceCompute = """
-                     #extension GL_EXT_buffer_reference_uvec2 : require
-                     layout(local_size_x = 4) in;
-                     PRISM_PUSH_CONSTANTS { uvec2 address; uint scene; uint slot; } pc;
-                     PRISM_BUFFER(OutWords) { vec2 hits[]; } PRISM_BUFFER_INSTANCE(outBuffers);
-                     PRISM_ACCELERATION_STRUCTURES(scenes);
-                     void main()
-                     {
-                         uint index = gl_GlobalInvocationID.x;
-                         vec3 origin = vec3(float(index) + 0.25, 0.25, -1.0);
-                         rayQueryEXT query;
-                         if (pc.address != uvec2(0))
-                             rayQueryInitializeEXT(query, accelerationStructureEXT(pc.address), 0, 0xFF, origin, 0.0, vec3(0, 0, 1), 100.0);
-                         else
-                             rayQueryInitializeEXT(query, scenes[pc.scene], 0, 0xFF, origin, 0.0, vec3(0, 0, 1), 100.0);
-                         while (rayQueryProceedEXT(query)) {}
-                         vec2 hit = vec2(-1.0);
-                         if (rayQueryGetIntersectionTypeEXT(query, true) != 0)
-                             hit = vec2(rayQueryGetIntersectionTEXT(query, true), rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
-                         prismBuffer(outBuffers, pc.slot).hits[index] = hit;
-                     }
-                     """
+
+    #extension GL_EXT_buffer_reference_uvec2 : require
+    layout(local_size_x = 4) in;
+    PRISM_PUSH_CONSTANTS { uvec2 address; uint scene; uint slot; } pc;
+    PRISM_BUFFER(OutWords) { vec2 hits[]; } PRISM_BUFFER_INSTANCE(outBuffers);
+    PRISM_ACCELERATION_STRUCTURES(scenes);
+    void main()
+    {
+     uint index = gl_GlobalInvocationID.x;
+     vec3 origin = vec3(float(index) + 0.25, 0.25, -1.0);
+     rayQueryEXT query;
+     if (pc.address != uvec2(0))
+         rayQueryInitializeEXT(query, accelerationStructureEXT(pc.address), 0, 0xFF, origin, 0.0, vec3(0, 0, 1), 100.0);
+     else
+         rayQueryInitializeEXT(query, scenes[pc.scene], 0, 0xFF, origin, 0.0, vec3(0, 0, 1), 100.0);
+     while (rayQueryProceedEXT(query)) {}
+     vec2 hit = vec2(-1.0);
+     if (rayQueryGetIntersectionTypeEXT(query, true) != 0)
+         hit = vec2(rayQueryGetIntersectionTEXT(query, true), rayQueryGetIntersectionInstanceCustomIndexEXT(query, true));
+     prismBuffer(outBuffers, pc.slot).hits[index] = hit;
+    }
+
+    """
 
 // Push constants of `TraceCompute`.
 struct TracePush

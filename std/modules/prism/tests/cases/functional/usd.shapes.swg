@@ -44,15 +44,17 @@ using Core, Core.Math
 // A gprim without a material gets a plain surface that carries its display color, once per kind.
 #test
 {
-    let scene = expect sceneOfUsda("""def Cube "Red" { color3f[] primvars:displayColor = [(1, 0, 0)] }
-                                      def Cube "Blue" { color3f[] primvars:displayColor = [(0, 0, 1)] }
-                                      def Cube "Glass" { float[] primvars:displayOpacity = [0.5]; uniform bool doubleSided = 1 }
-                                      def Cube "Plain" {}
-                                      def Xform "Group"
-                                      {
-                                          color3f[] primvars:displayColor = [(0, 1, 0)]
-                                          def Cube "Heir" {}
-                                      }""")
+    let scene = expect sceneOfUsda("""
+        def Cube "Red" { color3f[] primvars:displayColor = [(1, 0, 0)] }
+        def Cube "Blue" { color3f[] primvars:displayColor = [(0, 0, 1)] }
+        def Cube "Glass" { float[] primvars:displayOpacity = [0.5]; uniform bool doubleSided = 1 }
+        def Cube "Plain" {}
+        def Xform "Group"
+        {
+            color3f[] primvars:displayColor = [(0, 1, 0)]
+            def Cube "Heir" {}
+        }
+        """)
     Swag.require(scene.materials.count == 3)
     Swag.require(scene.meshes[0].primitives[0].material == scene.meshes[1].primitives[0].material)
     Swag.require(scene.meshes[1].primitives[0].colors[23] == Vector4{0, 0, 1, 1})
@@ -65,12 +67,14 @@ using Core, Core.Math
 // The points of a cloud become tetrahedra as wide as they are.
 #test
 {
-    let scene = expect sceneOfUsda("""def Points "Cloud"
-                                      {
-                                          point3f[] points = [(0, 0, 0), (5, 0, 0)]
-                                          float[] widths = [2, 4]
-                                          color3f[] primvars:displayColor = [(1, 0, 0), (0, 1, 0)] ( interpolation = "vertex" )
-                                      }""")
+    let scene = expect sceneOfUsda("""
+        def Points "Cloud"
+        {
+            point3f[] points = [(0, 0, 0), (5, 0, 0)]
+            float[] widths = [2, 4]
+            color3f[] primvars:displayColor = [(1, 0, 0), (0, 1, 0)] ( interpolation = "vertex" )
+        }
+        """)
     let cloud = ref scene.meshes[0].primitives[0]
     Swag.require(cloud.positions.count == 8 and cloud.triangleCount() == 8 and facesOutward(cloud))
     Swag.require(Math.abs(cloud.positions[0].length() - 1) < 1e-5 and Math.abs(cloud.positions[7].distanceTo({5, 0, 0}) - 2) < 1e-5)

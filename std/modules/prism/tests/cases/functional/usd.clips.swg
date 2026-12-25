@@ -40,13 +40,15 @@ func createSource()->LayerSource
     result.addLayer("man.usda", "def \"M\" {\n double x\n double q\n def \"K\" {\n  double y = 42\n }\n}\n")
     result.addLayer("c1.usda", "def \"M\" {\n double x.timeSamples = { 0: 100, 5: 105, 10: 110 }\n}\n")
     result.addLayer("c2.usda", """
-def "M" {
-    double x.timeSamples = { 0: 200, 5: 205, 10: 210 }
-    def "K" {
+
+        def "M" {
+        double x.timeSamples = { 0: 200, 5: 205, 10: 210 }
+        def "K" {
         double y.timeSamples = { 0: 200, 10: 201 }
-    }
-}
-""")
+        }
+        }
+
+        """)
     for frame in 1 to 3
     {
         result.addLayer(Format.toString("t.00%.usda", frame), Format.toString("def \"M\" {\n double x.timeSamples = { %: %0 }\n}\n", frame, frame))
@@ -88,10 +90,12 @@ func samplesOf(stage: Usd.Composition, path, name: string)->String
 }
 
 const TwoClips = """
-asset[] assetPaths = [@./c1.usda@, @./c2.usda@]
-string primPath = "/M"
-double2[] active = [(0, 0), (10, 1)]
-"""
+
+    asset[] assetPaths = [@./c1.usda@, @./c2.usda@]
+    string primPath = "/M"
+    double2[] active = [(0, 0), (10, 1)]
+
+    """
 
 const Times = "double2[] times = [(0, 0), (10, 10), (10, 0), (20, 10)]\n"
 
@@ -147,12 +151,14 @@ const Times = "double2[] times = [(0, 0), (10, 10), (10, 0), (20, 10)]\n"
 #test
 {
     let clips = """
-string templateAssetPath = "./t.###.usda"
-double templateStartTime = 1
-double templateEndTime = 5
-double templateStride = 1
-string primPath = "/M"
-"""
+
+        string templateAssetPath = "./t.###.usda"
+        double templateStartTime = 1
+        double templateEndTime = 5
+        double templateStride = 1
+        string primPath = "/M"
+
+        """
     let stage = composeClips(clips)
     Swag.require(samplesOf(stage, "/A", "x") == "1:10 2:20 3:30")
     let shifted = composeClips(String.join(clips, "double templateActiveOffset = 0.5\n"))
@@ -163,24 +169,26 @@ string primPath = "/M"
 #test
 {
     let sets = """
-def "A" (
-    references = @base.usda@</M>
-    clips = {
+
+        def "A" (
+        references = @base.usda@</M>
+        clips = {
         dictionary a = {
-            asset[] assetPaths = [@./c1.usda@]
-            string primPath = "/M"
-            double2[] active = [(0, 0)]
+        asset[] assetPaths = [@./c1.usda@]
+        string primPath = "/M"
+        double2[] active = [(0, 0)]
         }
         dictionary b = {
-            asset[] assetPaths = [@./c2.usda@]
-            string primPath = "/M"
-            double2[] active = [(0, 0)]
+        asset[] assetPaths = [@./c2.usda@]
+        string primPath = "/M"
+        double2[] active = [(0, 0)]
         }
-    }
-    %
-) {
-}
-"""
+        }
+        %
+        ) {
+        }
+
+        """
     let orders: [4] string = ["", "prepend clipSets = [\"b\"]", "delete clipSets = [\"a\"]", "clipSets = []"]
     for order, index in orders
     {
@@ -208,25 +216,27 @@ def "A" (
     var source = createSource()
     source.addLayer("move.usda", "def \"M\" {\n double3 xformOp:translate.timeSamples = { 0: (0, 0, 0), 4: (4, 0, 0) }\n}\n")
     let content = """
-(
-    metersPerUnit = 1
-    upAxis = "Y"
-    timeCodesPerSecond = 24
-)
-def Xform "A" (
-    clips = {
+
+        (
+        metersPerUnit = 1
+        upAxis = "Y"
+        timeCodesPerSecond = 24
+        )
+        def Xform "A" (
+        clips = {
         dictionary default = {
-            asset[] assetPaths = [@./move.usda@]
-            string primPath = "/M"
-            double2[] active = [(0, 0)]
-            double2[] times = [(1000, 0), (1004, 4), (1004, 0), (1008, 4)]
+        asset[] assetPaths = [@./move.usda@]
+        string primPath = "/M"
+        double2[] active = [(0, 0)]
+        double2[] times = [(1000, 0), (1004, 4), (1004, 0), (1008, 4)]
         }
-    }
-) {
-    double3 xformOp:translate
-    uniform token[] xformOpOrder = ["xformOp:translate"]
-}
-"""
+        }
+        ) {
+        double3 xformOp:translate
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+
+        """
     let assets: Usd.IAssetSource = ref source
     let stage   = expect compose(ref source, content)
     let scene   = expect Usd.buildScene(stage.layer, assets, {})
@@ -247,9 +257,11 @@ def Xform "A" (
 #test
 {
     let named    = """
-asset[] assetPaths = [@./c1.usda@]
-string primPath = "/M"
-"""
+
+        asset[] assetPaths = [@./c1.usda@]
+        string primPath = "/M"
+
+        """
     let template = "string primPath = \"/M\"\ndouble templateStartTime = 1\n"
     let cases: [12] String = [
         String.from(named),

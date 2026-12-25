@@ -8,20 +8,22 @@ using Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(520, 230)
     let view = HtmlView.createText(ref host.root, """
-<style>
-body { margin: 0 }
-dt { background-color: white; height: 24px; scroll-margin-top: 20px }
-dt:target { background-color: #faf3e8; height: 44px }
-dt:is(:target) span { color: #355d75 }
-</style>
-<div style="height:300px"></div>
-<dl>
-<dt id="response"><span id="label">First response</span></dt>
-<dt id="response"><span id="duplicate">Duplicate identifier</span></dt>
-<dt id="other">Second response</dt>
-</dl>
-<div style="height:300px"></div>
-""")
+
+        <style>
+        body { margin: 0 }
+        dt { background-color: white; height: 24px; scroll-margin-top: 20px }
+        dt:target { background-color: #faf3e8; height: 44px }
+        dt:is(:target) span { color: #355d75 }
+        </style>
+        <div style="height:300px"></div>
+        <dl>
+        <dt id="response"><span id="label">First response</span></dt>
+        <dt id="response"><span id="duplicate">Duplicate identifier</span></dt>
+        <dt id="other">Second response</dt>
+        </dl>
+        <div style="height:300px"></div>
+
+        """)
     view.resize(520, 230)
     view.applyLayout()
     view.rebuild()
@@ -65,11 +67,13 @@ dt:is(:target) span { color: #355d75 }
     }
 
     source += """
--->
-<div style="height:360px"></div>
-<div id="late-target">Fragment in the next batch</div>
-<div style="height:300px"></div>
-"""
+
+        -->
+        <div style="height:360px"></div>
+        <div id="late-target">Fragment in the next batch</div>
+        <div style="height:300px"></div>
+
+        """
     expect File.writeAllText(destination, source.toString())
 
     var host: Testing.HeadlessHost

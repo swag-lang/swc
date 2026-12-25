@@ -45,53 +45,55 @@ func requireSymbols(source: string, language: SourceLanguage, expected: string, 
 #test
 {
     let source = #raw"""
-                     #global internal
-                     #global namespace Viewers.Code
-                     using Core
 
-                     const Limit = 3
-                     alias Reader = func||(string)->u64
+        #global internal
+        #global namespace Viewers.Code
+        using Core
 
-                     #[Swag.ReflectPublic]
-                     public struct Panel
-                     {
-                         using wnd: Wnd
-                         reveal: func||(u64, u64)
-                         limits: struct { first: u32, last: u32 }
-                     }
+        const Limit = 3
+        alias Reader = func||(string)->u64
 
-                     enum Kind: u8 { Open, Closed }
+        #[Swag.ReflectPublic]
+        public struct Panel
+        {
+         using wnd: Wnd
+         reveal: func||(u64, u64)
+         limits: struct { first: u32, last: u32 }
+        }
 
-                     interface IReader
-                     {
-                         mtd open(name: string)->bool
-                         mtd close()
-                     }
+        enum Kind: u8 { Open, Closed }
 
-                     // struct Hidden {}
-                     private impl IReader for Panel
-                     {
-                         mtd impl open(name: string)->bool => name == "{"
-                         mtd const size()->{w: f32, h: f32}
-                         {
-                             let nested = func|name|(value: u64) { discard value }
-                             func helper(a: u32)->u32 => a
-                             return {1, 2}
-                         }
-                     }
+        interface IReader
+        {
+         mtd open(name: string)->bool
+         mtd close()
+        }
 
-                     func generic!{T}(value: T)->T
-                         where T == s32
-                     {
-                         /* func hidden() { */
-                         return value
-                     }
+        // struct Hidden {}
+        private impl IReader for Panel
+        {
+         mtd impl open(name: string)->bool => name == "{"
+         mtd const size()->{w: f32, h: f32}
+         {
+             let nested = func|name|(value: u64) { discard value }
+             func helper(a: u32)->u32 => a
+             return {1, 2}
+         }
+        }
 
-                     #test
-                     {
-                         generic(1)
-                     }
-                     """
+        func generic!{T}(value: T)->T
+         where T == s32
+        {
+         /* func hidden() { */
+         return value
+        }
+
+        #test
+        {
+         generic(1)
+        }
+
+        """
     let expected = "Reader\nPanel\nKind\nIReader\n  open()\n  close()\nimpl IReader for Panel\n  open()\n  size()\n    helper()\ngeneric()\n#test\n"
     requireSymbols(source, .PlainText, expected, swag: true)
 }
@@ -101,53 +103,55 @@ func requireSymbols(source: string, language: SourceLanguage, expected: string, 
 #test
 {
     let source = #raw"""
-                     #include <stdio.h>
-                     #define LIMIT 10
-                     #define max_of(a, b) \
-                         ((a) > (b) ? (a) : (b))
-                     #define wrap(x) do { \
-                         x; \
-                     } while (0)
 
-                     MODULE_LICENSE("GPL");
-                     static int local(int value);
-                     extern const char *shared(void);
-                     static int (*handler)(int);
-                     static struct option options[] = { { "a", 1 }, { "}", 2 } };
+        #include <stdio.h>
+        #define LIMIT 10
+        #define max_of(a, b) \
+         ((a) > (b) ? (a) : (b))
+        #define wrap(x) do { \
+         x; \
+        } while (0)
 
-                     typedef unsigned long word_t;
-                     typedef int (*callback_t)(int, void *);
-                     typedef struct {
-                         int x;
-                         union { int a; float b; } u;
-                     } point_t;
+        MODULE_LICENSE("GPL");
+        static int local(int value);
+        extern const char *shared(void);
+        static int (*handler)(int);
+        static struct option options[] = { { "a", 1 }, { "}", 2 } };
 
-                     struct node { struct node *next; };
-                     enum color { RED = '{', GREEN };
+        typedef unsigned long word_t;
+        typedef int (*callback_t)(int, void *);
+        typedef struct {
+         int x;
+         union { int a; float b; } u;
+        } point_t;
 
-                     static struct node *
-                     find_node(struct node *first, int (*match)(int))
-                     {
-                         if (first) { return first; }
-                         return NULL;
-                     }
+        struct node { struct node *next; };
+        enum color { RED = '{', GREEN };
 
-                     #ifdef WIDE
-                     int measure(long value) {
-                     #else
-                     int measure(int value) {
-                     #endif
-                         return local(value);
-                     }
+        static struct node *
+        find_node(struct node *first, int (*match)(int))
+        {
+         if (first) { return first; }
+         return NULL;
+        }
 
-                     SEC("probe") int trace(void *context) __acquires(lock)
-                     {
-                         return 0;
-                     }
+        #ifdef WIDE
+        int measure(long value) {
+        #else
+        int measure(int value) {
+        #endif
+         return local(value);
+        }
 
-                     static int local(int value) { return value; }
-                     int main() { return 0; }
-                     """
+        SEC("probe") int trace(void *context) __acquires(lock)
+        {
+         return 0;
+        }
+
+        static int local(int value) { return value; }
+        int main() { return 0; }
+
+        """
     let expected = "max_of()\nwrap()\nshared()\nword_t\ncallback_t\npoint_t\nnode\ncolor\nfind_node()\nmeasure()\nmeasure()\ntrace()\nlocal()\nmain()\n"
     requireSymbols(source, .C, expected)
 }
@@ -156,43 +160,45 @@ func requireSymbols(source: string, language: SourceLanguage, expected: string, 
 #test
 {
     let source = #raw"""
-                     #pragma region Shapes
-                     namespace geo::shapes {
-                     template <typename T, int (*F)(int)>
-                     class EXPORT_API Circle final : public Shape<T> {
-                     public:
-                         explicit Circle(double radius) : radius_{radius}, scale_(1'000) {}
-                         ~Circle();
-                         Circle(const Circle&) = delete;
-                         virtual double area() const = 0;
-                         bool operator==(const Circle& other) const { return true; }
-                         void operator()(int x) const;
-                         std::function<void(int)> notify;
-                     private:
-                         double radius_{0};
-                         struct Cache { int hits; };
-                     };
-                     enum class Mode : int { Fast, Slow };
-                     using Table = std::map<int, int>;
-                     }
 
-                     namespace {
-                     int counter = compute(3);
-                     }
+        #pragma region Shapes
+        namespace geo::shapes {
+        template <typename T, int (*F)(int)>
+        class EXPORT_API Circle final : public Shape<T> {
+        public:
+         explicit Circle(double radius) : radius_{radius}, scale_(1'000) {}
+         ~Circle();
+         Circle(const Circle&) = delete;
+         virtual double area() const = 0;
+         bool operator==(const Circle& other) const { return true; }
+         void operator()(int x) const;
+         std::function<void(int)> notify;
+        private:
+         double radius_{0};
+         struct Cache { int hits; };
+        };
+        enum class Mode : int { Fast, Slow };
+        using Table = std::map<int, int>;
+        }
 
-                     extern "C" {
-                     int exported(int);
-                     }
+        namespace {
+        int counter = compute(3);
+        }
 
-                     namespace std EXPORT_AS(default)
-                     {
-                     class ALIGNED_TO(8) vector : public base { int size() const; };
-                     }
+        extern "C" {
+        int exported(int);
+        }
 
-                     template <> geo::shapes::Circle<int>::~Circle() {}
-                     auto Widget::name() const -> std::string { return R"(})"; }
-                     TEST(Circle, HasArea) { auto f = [](int x) { return x; }; }
-                     """
+        namespace std EXPORT_AS(default)
+        {
+        class ALIGNED_TO(8) vector : public base { int size() const; };
+        }
+
+        template <> geo::shapes::Circle<int>::~Circle() {}
+        auto Widget::name() const -> std::string { return R"(})"; }
+        TEST(Circle, HasArea) { auto f = [](int x) { return x; }; }
+
+        """
     let expected = "Shapes\ngeo::shapes\n  Circle\n    Circle()\n    ~Circle()\n    Circle()\n    area()\n    operator==()\n    operator()()\n    Cache\n  Mode\n  Table\nexported()\nstd\n  vector\n    size()\ngeo::shapes::Circle<int>::~Circle()\nWidget::name()\nTEST(Circle, HasArea)\n"
     requireSymbols(source, .Cpp, expected)
 }
@@ -208,27 +214,29 @@ func requireSymbols(source: string, language: SourceLanguage, expected: string, 
 #test
 {
     let source = #raw"""
-                     using System;
-                     namespace Field.Station;
 
-                     [Serializable, Obsolete("{")]
-                     public sealed class Probe<T> : Base, IProbe where T : class
-                     {
-                         #region State
-                         private readonly List<int> _values = new() { 1, 2 };
-                         public string Name { get; set; } = "x";
-                         public int Count => _values.Count;
-                         #endregion
+        using System;
+        namespace Field.Station;
 
-                         public Probe(string name) : base(name) { }
-                         [Test] public override Task<T> ReadAsync<U>(U key) where U : struct { return null; }
-                         public int Twice(int x) => x * 2;
-                         public static Probe<T> operator +(Probe<T> a, Probe<T> b) { return a; }
-                     }
+        [Serializable, Obsolete("{")]
+        public sealed class Probe<T> : Base, IProbe where T : class
+        {
+         #region State
+         private readonly List<int> _values = new() { 1, 2 };
+         public string Name { get; set; } = "x";
+         public int Count => _values.Count;
+         #endregion
 
-                     public record Reading(double Level, string Site);
-                     public interface IProbe { void Close(); }
-                     """
+         public Probe(string name) : base(name) { }
+         [Test] public override Task<T> ReadAsync<U>(U key) where U : struct { return null; }
+         public int Twice(int x) => x * 2;
+         public static Probe<T> operator +(Probe<T> a, Probe<T> b) { return a; }
+        }
+
+        public record Reading(double Level, string Site);
+        public interface IProbe { void Close(); }
+
+        """
     let expected = "Field.Station\n  Probe\n    State\n    Name\n    Count\n    Probe()\n    ReadAsync()\n    Twice()\n    operator +()\n  Reading\n  IProbe\n    Close()\n"
     requireSymbols(source, .CSharp, expected)
 }
@@ -236,29 +244,31 @@ func requireSymbols(source: string, language: SourceLanguage, expected: string, 
 #test
 {
     let source = #raw"""
-                     package field.station;
 
-                     @Generated(value = "class Hidden {")
-                     public class Station<T extends Comparable<T>> extends Base implements Closeable {
-                         private final Map<String, Integer> levels = new HashMap<>() {{ put("a", 1); }};
-                         static { load(); }
+        package field.station;
 
-                         public Station(int id) { super(id); }
+        @Generated(value = "class Hidden {")
+        public class Station<T extends Comparable<T>> extends Base implements Closeable {
+         private final Map<String, Integer> levels = new HashMap<>() {{ put("a", 1); }};
+         static { load(); }
 
-                         @Override
-                         @SuppressWarnings({"unchecked"})
-                         public <R> List<R> read(Function<T, R> mapper) throws IOException {
-                             Runnable task = () -> { run(); };
-                             return new ArrayList<>();
-                         }
+         public Station(int id) { super(id); }
 
-                         abstract int level();
+         @Override
+         @SuppressWarnings({"unchecked"})
+         public <R> List<R> read(Function<T, R> mapper) throws IOException {
+             Runnable task = () -> { run(); };
+             return new ArrayList<>();
+         }
 
-                         enum State { OPEN(1), CLOSED(2) { int id() { return 2; } }; State(int id) {} }
-                         @interface Marker { String value() default ""; }
-                     }
-                     record Reading(double level) {}
-                     """
+         abstract int level();
+
+         enum State { OPEN(1), CLOSED(2) { int id() { return 2; } }; State(int id) {} }
+         @interface Marker { String value() default ""; }
+        }
+        record Reading(double level) {}
+
+        """
     let expected = "Station\n  Station()\n  read()\n  level()\n  State\n    State()\n  Marker\n    value()\nReading\n"
     requireSymbols(source, .Java, expected)
 }
@@ -267,32 +277,34 @@ func requireSymbols(source: string, language: SourceLanguage, expected: string, 
 #test
 {
     let source = #raw"""
-                     import { read } from "./read"
-                     export default class Panel extends View {
-                       #count = 0
-                       static limit = 3
-                       constructor(host) { super(host) }
-                       get size() { return this.#count }
-                       async *items() { yield 1 }
-                       #reset() { this.#count = 0 }
-                       onPress = (event) => {
-                         if (event) { this.#reset() }
-                       }
-                     }
 
-                     const quote = /["'{]/g
-                     const ratio = total / count
-                     export const load = async (name) => {
-                       function inner() { return `${name} {` }
-                       return inner()
-                     }
-                     const twice = x => x * 2
-                     const values = [1, 2].map(x => { return x })
-                     export async function* stream(source) {}
-                     describe("panel", () => {
-                       function setup() {}
-                     })
-                     """
+        import { read } from "./read"
+        export default class Panel extends View {
+        #count = 0
+        static limit = 3
+        constructor(host) { super(host) }
+        get size() { return this.#count }
+        async *items() { yield 1 }
+        #reset() { this.#count = 0 }
+        onPress = (event) => {
+         if (event) { this.#reset() }
+        }
+        }
+
+        const quote = /["'{]/g
+        const ratio = total / count
+        export const load = async (name) => {
+        function inner() { return `${name} {` }
+        return inner()
+        }
+        const twice = x => x * 2
+        const values = [1, 2].map(x => { return x })
+        export async function* stream(source) {}
+        describe("panel", () => {
+        function setup() {}
+        })
+
+        """
     let expected = "Panel\n  constructor()\n  size()\n  items()\n  #reset()\n  onPress()\nload()\n  inner()\ntwice()\nstream()\nsetup()\n"
     requireSymbols(source, .JavaScript, expected)
 }
@@ -300,23 +312,25 @@ func requireSymbols(source: string, language: SourceLanguage, expected: string, 
 #test
 {
     let source = #raw"""
-                     export interface Reader<T> {
-                       name: string;
-                       open(path: string): Promise<T>;
-                     }
-                     export type Handler = (event: { id: number }) => void;
-                     declare module "station" { export function boot(): void; }
-                     namespace Tools {
-                       export const enum Mode { Fast, Slow }
-                     }
-                     @Component({ selector: "x" })
-                     abstract class Base<T extends { id: string }> implements Reader<T> {
-                       private cache: Map<string, T> = new Map();
-                       abstract load(): void;
-                       parse(text: string): { id: string } | null { return null; }
-                     }
-                     const render: Handler = (event): void => { };
-                     """
+
+        export interface Reader<T> {
+        name: string;
+        open(path: string): Promise<T>;
+        }
+        export type Handler = (event: { id: number }) => void;
+        declare module "station" { export function boot(): void; }
+        namespace Tools {
+        export const enum Mode { Fast, Slow }
+        }
+        @Component({ selector: "x" })
+        abstract class Base<T extends { id: string }> implements Reader<T> {
+        private cache: Map<string, T> = new Map();
+        abstract load(): void;
+        parse(text: string): { id: string } | null { return null; }
+        }
+        const render: Handler = (event): void => { };
+
+        """
     let expected = "Reader\n  open()\nHandler\n\"station\"\n  boot()\nTools\n  Mode\nBase\n  load()\n  parse()\nrender()\n"
     requireSymbols(source, .TypeScript, expected)
 }
@@ -324,32 +338,34 @@ func requireSymbols(source: string, language: SourceLanguage, expected: string, 
 #test
 {
     let source = #raw"""
-                     package station
 
-                     type Reader interface {
-                     	Read(p []byte) (n int, err error)
-                     	io.Closer
-                     }
+        package station
 
-                     type (
-                     	Level float64
-                     	Probe struct {
-                     		mu    sync.Mutex
-                     		read  func(int) error
-                     	}
-                     )
+        type Reader interface {
+        Read(p []byte) (n int, err error)
+        io.Closer
+        }
 
-                     func (p *Probe) Read(b []byte) (int, error) {
-                     	go func() { p.close() }()
-                     	return 0, nil
-                     }
+        type (
+        Level float64
+        Probe struct {
+        mu    sync.Mutex
+        read  func(int) error
+        }
+        )
 
-                     func (s Stack[T]) Any() interface{} {
-                     	return nil
-                     }
+        func (p *Probe) Read(b []byte) (int, error) {
+        go func() { p.close() }()
+        return 0, nil
+        }
 
-                     func Map[T any](values []T) []struct{} { return nil }
-                     """
+        func (s Stack[T]) Any() interface{} {
+        return nil
+        }
+
+        func Map[T any](values []T) []struct{} { return nil }
+
+        """
     let expected = "Reader\n  Read()\nLevel\nProbe\nProbe.Read()\nStack.Any()\nMap()\n"
     requireSymbols(source, .Go, expected)
 }
@@ -357,27 +373,29 @@ func requireSymbols(source: string, language: SourceLanguage, expected: string, 
 #test
 {
     let source = #raw"""
-                     use std::{fmt, io};
 
-                     #[derive(Debug)]
-                     pub struct Probe<'a, T> { name: &'a str, value: T }
-                     pub(crate) struct Marker;
-                     pub enum State { Open { id: u32 }, Closed }
+        use std::{fmt, io};
 
-                     impl<'a, T> fmt::Display for Probe<'a, T>
-                     where
-                         T: fmt::Debug,
-                     {
-                         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-                             let brace = '{';
-                             write!(f, r#"}"{}"#, self.name)
-                         }
-                     }
+        #[derive(Debug)]
+        pub struct Probe<'a, T> { name: &'a str, value: T }
+        pub(crate) struct Marker;
+        pub enum State { Open { id: u32 }, Closed }
 
-                     pub trait Reader { type Item; fn read(&mut self) -> Option<Self::Item>; }
-                     macro_rules! probe { ($x:expr) => { $x }; }
-                     mod tests { pub const unsafe extern "C" fn check() {} }
-                     """
+        impl<'a, T> fmt::Display for Probe<'a, T>
+        where
+         T: fmt::Debug,
+        {
+         fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+             let brace = '{';
+             write!(f, r#"}"{}"#, self.name)
+         }
+        }
+
+        pub trait Reader { type Item; fn read(&mut self) -> Option<Self::Item>; }
+        macro_rules! probe { ($x:expr) => { $x }; }
+        mod tests { pub const unsafe extern "C" fn check() {} }
+
+        """
     let expected = "Probe\nMarker\nState\nimpl<'a, T> fmt::Display for Probe<'a, T>\n  fmt()\nReader\n  Item\n  read()\nprobe!\ntests\n  check()\n"
     requireSymbols(source, .Rust, expected)
 }
@@ -386,29 +404,31 @@ func requireSymbols(source: string, language: SourceLanguage, expected: string, 
 #test
 {
     let source = #raw"""
-                     import os
 
-                     @decorated(
-                         1)
-                     class Station(Base):
-                         '''
-                     def hidden(): pass
-                         '''
-                         limit = 3
+        import os
 
-                         async def read(self,
-                     other=1):
-                             def inner(): return 1
-                             return inner()
+        @decorated(
+         1)
+        class Station(Base):
+         '''
+        def hidden(): pass
+         '''
+         limit = 3
 
-                         @property
-                         def name(self): return "class"
+         async def read(self,
+        other=1):
+             def inner(): return 1
+             return inner()
 
-                     def main():
-                         total = 1 + \
-                     2
-                         return total
-                     """
+         @property
+         def name(self): return "class"
+
+        def main():
+         total = 1 + \
+        2
+         return total
+
+        """
     requireSymbols(source, .Python, "Station\n  read()\n    inner()\n  name()\nmain()\n")
 }
 

@@ -25,6 +25,7 @@ struct Large { a, b, c: s32, d: f64 }
 }
 
 const Program = """
+
     struct Small { a, b, c: u8 }
     struct Point { x, y: f32 }
     struct Real { value: f64 }
@@ -33,29 +34,30 @@ const Program = """
 
     #[Swag.CallingConvention(.WindowsX64)]
     {
-        alias SmallCall = func(s32, Small)->s32
-        alias SmallMake = func(s32)->Small
-        alias PointCall = func(Point, f32, Point)->Point
-        alias RealCall  = func(f64, Real)->Real
-        alias PairCall  = func(Pair, s64)->Pair
-        alias LargeCall = func(s8, s8, Large, u16, Point, Large)->Large
+    alias SmallCall = func(s32, Small)->s32
+    alias SmallMake = func(s32)->Small
+    alias PointCall = func(Point, f32, Point)->Point
+    alias RealCall  = func(f64, Real)->Real
+    alias PairCall  = func(Pair, s64)->Pair
+    alias LargeCall = func(s8, s8, Large, u16, Point, Large)->Large
     }
 
     func address(value: u64)->*const void => cast(*const void, value)
 
     #main
     {
-        let made = cast(SmallMake, address(AT_makeSmall))(7)
-        Swag.print(made.a, made.b, made.c, " ", cast(SmallCall, address(AT_small))(4, {1, 2, 3}), " ")
-        let p = cast(PointCall, address(AT_point))({1.5, 2}, 2, {0.5, 1})
-        Swag.print(cast(f64, p.x), ",", cast(f64, p.y), " ", cast(RealCall, address(AT_real))(1.5, {5}).value, " ")
-        var q = cast(PairCall, address(AT_pair))({3, 10}, 2)
-        q = cast(PairCall, address(AT_pair))(q, 100)
-        Swag.print(q.a, ",", q.b, " ")
-        let v = Large{1, 2, 3, 4.5}
-        let w = cast(LargeCall, address(AT_large))(-1, 2, v, 65535, {0.25, 9}, {5, 6, 7, 1})
-        Swag.print(w.a, ",", w.b, ",", w.c, ",", w.d, " ", v.a, v.b, v.c)
+    let made = cast(SmallMake, address(AT_makeSmall))(7)
+    Swag.print(made.a, made.b, made.c, " ", cast(SmallCall, address(AT_small))(4, {1, 2, 3}), " ")
+    let p = cast(PointCall, address(AT_point))({1.5, 2}, 2, {0.5, 1})
+    Swag.print(cast(f64, p.x), ",", cast(f64, p.y), " ", cast(RealCall, address(AT_real))(1.5, {5}).value, " ")
+    var q = cast(PairCall, address(AT_pair))({3, 10}, 2)
+    q = cast(PairCall, address(AT_pair))(q, 100)
+    Swag.print(q.a, ",", q.b, " ")
+    let v = Large{1, 2, 3, 4.5}
+    let w = cast(LargeCall, address(AT_large))(-1, 2, v, 65535, {0.25, 9}, {5, 6, 7, 1})
+    Swag.print(w.a, ",", w.b, ",", w.c, ",", w.d, " ", v.a, v.b, v.c)
     }
+
     """
 
 #test
@@ -77,14 +79,16 @@ func address(value: *const void)->String => Format.toString("%_u64", cast(u64, v
 #test
 {
     let source =
-        """struct Two { x, y: s32 }
-           struct Big { a, b, c: s64 }
-           #[Swag.CallingConvention(.C)]
-           {
-               func area(k: s32, p: Two, t: string)->Two => {k, p.y + cast(s32, t.count)}
-               func large(x: Big)->Big => x
-           }
-           #main { var a = ref area; var b = ref large; discard a; discard b }"""
+        """
+            struct Two { x, y: s32 }
+            struct Big { a, b, c: s64 }
+            #[Swag.CallingConvention(.C)]
+            {
+                func area(k: s32, p: Two, t: string)->Two => {k, p.y + cast(s32, t.count)}
+                func large(x: Big)->Big => x
+            }
+            #main { var a = ref area; var b = ref large; discard a; discard b }
+            """
     let file = SourceFile.fromText("test.swg", source)
     var unit: SyntaxUnit
     unit.parse(ref file)

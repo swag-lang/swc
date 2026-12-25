@@ -4,6 +4,7 @@ using Core
 
 // Each function of the module is one that a script can leave for later.
 const Library = """
+
     #global public
     struct Counter { value: s32 }
     var g_Total: s32
@@ -23,10 +24,11 @@ const Library = """
     impl IShape for Square { mtd impl area()->s32 => .size * .size }
     func areaOf(value: any)->s32
     {
-        if value is IShape as shape { return shape.area() }
-        return value is Counter ? -1 : -2
+    if value is IShape as shape { return shape.area() }
+    return value is Counter ? -1 : -2
     }
     func read(address: u64)->s32 => deref cast(*const s32, address)
+
     """
 
 // Names functions that the script does not run, which others then leave for later.
@@ -74,10 +76,12 @@ func requireScript(work: *DriverWorkspace, name, body, expected: string, before 
     requireScript(ref work,
                   "d.swgs",
                   """
-                      let first = Lib.chosen(true)
-                      Lib.g_Total = 5
-                      let other = Lib.chosen(false)
-                      Swag.print(first == ref Lib.twice, " ", other == ref Lib.grow, " ", other(3), " ", Lib.g_Total, " ", first(4), "\\n")
+
+                       let first = Lib.chosen(true)
+                       Lib.g_Total = 5
+                       let other = Lib.chosen(false)
+                       Swag.print(first == ref Lib.twice, " ", other == ref Lib.grow, " ", other(3), " ", Lib.g_Total, " ", first(4), "\\n")
+                       
                       """,
                   "true true 8 8 8\nexit 0\n")
 
@@ -149,10 +153,12 @@ func countUnused(work: *const DriverWorkspace)->u64
     requireScript(ref work,
                   "b.swgs",
                   """
-                      var mine   = Mine{5}
-                      var square = Lib.Square{3}
-                      var counter: Lib.Counter
-                      Swag.print(Lib.areaOf(mine), " ", Lib.areaOf(square), " ", Lib.areaOf(counter), " ", Lib.areaOf(1), "\\n")
+
+                       var mine   = Mine{5}
+                       var square = Lib.Square{3}
+                       var counter: Lib.Counter
+                       Swag.print(Lib.areaOf(mine), " ", Lib.areaOf(square), " ", Lib.areaOf(counter), " ", Lib.areaOf(1), "\\n")
+                       
                       """,
                   "5 9 -1 -2\nexit 0\n",
                   before: "struct Mine { x: s32 }\nimpl Lib.IShape for Mine { mtd impl area()->s32 => .x }")
@@ -195,11 +201,13 @@ func countUnused(work: *const DriverWorkspace)->u64
 #test
 {
     const Reader = """
+
         #global public
         var g_Never: bool
         struct Path { first = 5; count = 7 }
         func countOf(path: *const Path)->s32 => path.first * 10 + path.count
         func twice(x: s32)->s32 => x * 2
+
         """
     var work: DriverWorkspace
     prepare(ref work)
@@ -214,11 +222,13 @@ func countUnused(work: *const DriverWorkspace)->u64
 #test
 {
     const List = """
+
         #global public
         struct Item { public x: f64; public edge: u64 }
         #[Swag.NoInline]
         func assign(values: *[3] Item, index: u64, value: Item) { (deref values)[index] = value }
         func keep(values: *[3] Item) { for i in 3 { assign(values, i, (deref values)[i]) } }
+
         """
     var work: DriverWorkspace
     prepare(ref work)
@@ -231,6 +241,7 @@ func countUnused(work: *const DriverWorkspace)->u64
 #test
 {
     const Strict = """
+
         #global public
         #global #[Swag.StrictSafety]
         struct Kept { value: s32 }
@@ -239,23 +250,24 @@ func countUnused(work: *const DriverWorkspace)->u64
         func isLarge(type: const typeinfo)->bool => type.sizeof > 100
         impl Box
         {
-            #static if isLarge(T)
-            {
-                mtd opDrop() {}
-            }
+        #static if isLarge(T)
+        {
+        mtd opDrop() {}
+        }
         }
         interface IShape { mtd size()->s32; mtd grow() where ends any Box!{Kept} }
         struct Square { side: s32 }
         impl IShape for Square
         {
-            mtd impl size()->s32 => .side
-            mtd impl grow()
-                where ends any Box!{Kept}
-            {
-            }
+        mtd impl size()->s32 => .side
+        mtd impl grow()
+        where ends any Box!{Kept}
+        {
+        }
         }
         func twice(x: s32)->s32 => x * 2
         func half(x: s32)->s32 => x / 2
+
         """
     var work: DriverWorkspace
     prepare(ref work)

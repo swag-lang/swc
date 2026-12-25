@@ -54,22 +54,24 @@ private func clausesOf(program: *const Semantic.Program, name: string)->String
 
 #test
 {
-    const Text = """struct Node { value: u64 }
-                    struct Bag { public items: maybe [..] Node; public node: maybe *Node }
-                    struct Pool { public using bag: Bag; public count: u64 }
-                    var Kept: Pool
-                    impl Pool
-                    {
-                        mtd const first(other: *Node)->*const Node where result from me or other { discard other; return unwrap .node }
-                        mtd clear() where ends .items where ends any Bag.items where ends any Pool.bag.items where ends any Node where ends tls { .count = 0 }
-                        mtd keep(value: *Node) where .node keeps value where locks Cache where holds me.count { .node = value }
-                    }
-                    interface Shape { mtd const name()->string where result from me }
-                    func reset(pool: *Pool) where ends Kept.bag.items where ends pool.node { pool.node = null }
-                    func none(a: string)->string where result from nothing { discard a; return "x" }
-                    func give!{T}(value: *T) where #sizeof(T) == 8 where drops T where lends value to value where on Main { discard value }
-                    func pure() where never panics where never touches disk {}
-                    #main { reset(ref Kept); discard none("a"); var n = Node{1}; give(ref n); pure() }"""
+    const Text = """
+        struct Node { value: u64 }
+        struct Bag { public items: maybe [..] Node; public node: maybe *Node }
+        struct Pool { public using bag: Bag; public count: u64 }
+        var Kept: Pool
+        impl Pool
+        {
+            mtd const first(other: *Node)->*const Node where result from me or other { discard other; return unwrap .node }
+            mtd clear() where ends .items where ends any Bag.items where ends any Pool.bag.items where ends any Node where ends tls { .count = 0 }
+            mtd keep(value: *Node) where .node keeps value where locks Cache where holds me.count { .node = value }
+        }
+        interface Shape { mtd const name()->string where result from me }
+        func reset(pool: *Pool) where ends Kept.bag.items where ends pool.node { pool.node = null }
+        func none(a: string)->string where result from nothing { discard a; return "x" }
+        func give!{T}(value: *T) where #sizeof(T) == 8 where drops T where lends value to value where on Main { discard value }
+        func pure() where never panics where never touches disk {}
+        #main { reset(ref Kept); discard none("a"); var n = Node{1}; give(ref n); pure() }
+        """
 
     var file = SourceFile.fromText("t.swg", Text)
     var unit: SyntaxUnit

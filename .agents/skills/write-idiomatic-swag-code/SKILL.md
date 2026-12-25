@@ -634,9 +634,10 @@ author can group by meaning. Reduce both walls of code and unrelated fragments s
   being compared. Keep the offset visible as well when it defines the algorithm (for example, the
   next item versus the item halfway around); do not inline modulo arithmetic into the comparison.
 - Write a text template (a style sheet, generated source, a theme sheet) as one `"""` constant laid
-  out as it reads, not as a sequence of calls appending one line each. Continuation lines strip
-  their indentation up to the column that follows the opening delimiter, so align them under the
-  first character of text; deeper indentation is kept.
+  out as it reads, not as a sequence of calls appending one line each. The opening quotes end
+  their line and the closing ones stand alone on theirs; every line loses the indentation of the
+  closing quotes, and deeper indentation is kept. Neither the first nor the last line ending is
+  part of the value: add an empty line before the closing quotes for a trailing newline.
 - Make switches exhaustive. Do not append an unreachable dummy return solely to satisfy an old
   control-flow pattern when the current compiler proves all cases.
 - Use expression-bodied functions when the whole declaration reads easily, not merely when it

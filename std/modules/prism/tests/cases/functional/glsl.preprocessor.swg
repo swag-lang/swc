@@ -101,41 +101,49 @@ func requireDiagnostic(text, expected: string, defines: [..] const Define = [], 
 #test
 {
     requireTokens("""
-                  #define N 3
-                  #define CAT(a, b) a##b
-                  #define EXPAND(a, b) CAT(a, b)
-                  #define CHAIN(a) x ## a ## _1
-                  CAT(v, N) EXPAND(v, N) CAT(v, 2x) CHAIN(N) CAT(v, )
-                  CAT(<, =) CAT(<<, =) CAT(+, +) CAT(&, &)
-                  EXPAND(image, 1 D) EXPAND(image1, D)
-                  """,
+
+        #define N 3
+        #define CAT(a, b) a##b
+        #define EXPAND(a, b) CAT(a, b)
+        #define CHAIN(a) x ## a ## _1
+        CAT(v, N) EXPAND(v, N) CAT(v, 2x) CHAIN(N) CAT(v, )
+        CAT(<, =) CAT(<<, =) CAT(+, +) CAT(&, &)
+        EXPAND(image, 1 D) EXPAND(image1, D)
+
+        """,
                   """
-                  #line 5
-                  vN v3 v2x xN_1 v
-                  <= <<= ++ &&
-                  image1D image1D
-                  """)
+
+                      #line 5
+                      vN v3 v2x xN_1 v
+                      <= <<= ++ &&
+                      image1D image1D
+
+                      """)
 }
 
 // An argument expands on its own before it takes its place, and a macro never expands in itself.
 #test
 {
     requireTokens("""
-                  #define ADD(a, b) a + b
-                  #define SELF(x) (x + SELF(x))
-                  #define A B x
-                  #define B A y
-                  #define EMPTY
-                  ADD(ADD(1, 2), (3, 4)) ADD(, EMPTY) ADD(v[1], 2)
-                  SELF(SELF(1))
-                  A B EMPTY
-                  """,
+
+        #define ADD(a, b) a + b
+        #define SELF(x) (x + SELF(x))
+        #define A B x
+        #define B A y
+        #define EMPTY
+        ADD(ADD(1, 2), (3, 4)) ADD(, EMPTY) ADD(v[1], 2)
+        SELF(SELF(1))
+        A B EMPTY
+
+        """,
                   """
-                  #line 6
-                  1 + 2 + (3, 4) + v[1] + 2
-                  ((1 + SELF(1)) + SELF((1 + SELF(1))))
-                  A y x B x y
-                  """)
+
+                      #line 6
+                      1 + 2 + (3, 4) + v[1] + 2
+                      ((1 + SELF(1)) + SELF((1 + SELF(1))))
+                      A y x B x y
+
+                      """)
 }
 
 // A call can span lines, start with a name another macro makes, and close after the definition that
@@ -143,25 +151,29 @@ func requireDiagnostic(text, expected: string, defines: [..] const Define = [], 
 #test
 {
     requireTokens("""
-                  #define TWICE(a) a * 2
-                  #define OPEN TWICE(
-                  #define ALIAS TWICE
-                  #define ODD(a) a EVEN
-                  #define EVEN(a) a ODD
-                  TWICE
-                      (1 +
-                       __LINE__)
-                  OPEN 3) ALIAS (4)
-                  ODD(1)(2)(3)
-                  TWICE + ALIAS
-                  """,
+
+        #define TWICE(a) a * 2
+        #define OPEN TWICE(
+        #define ALIAS TWICE
+        #define ODD(a) a EVEN
+        #define EVEN(a) a ODD
+        TWICE
+         (1 +
+          __LINE__)
+        OPEN 3) ALIAS (4)
+        ODD(1)(2)(3)
+        TWICE + ALIAS
+
+        """,
                   """
-                  #line 8
-                  1 + 8 * 2
-                  3 * 2 4 * 2
-                  1 2 3 EVEN
-                  TWICE + TWICE
-                  """)
+
+                      #line 8
+                      1 + 8 * 2
+                      3 * 2 4 * 2
+                      1 2 3 EVEN
+                      TWICE + TWICE
+
+                      """)
 }
 
 // Conditions have the operators and the precedence of C, on 32-bit integers that wrap.
@@ -180,14 +192,16 @@ func requireDiagnostic(text, expected: string, defines: [..] const Define = [], 
     for condition in TrueConditions
     {
         const Text = """
-                     #define ONE 1
-                     #define TWICE(a) (a * 2)
-                     #if %
-                     yes
-                     #else
-                     no
-                     #endif
-                     """
+
+            #define ONE 1
+            #define TWICE(a) (a * 2)
+            #if %
+            yes
+            #else
+            no
+            #endif
+
+            """
         requireTokens(Format.toString(Text, condition), "#line 4\nyes")
     }
 }
@@ -196,60 +210,68 @@ func requireDiagnostic(text, expected: string, defines: [..] const Define = [], 
 #test
 {
     requireTokens("""
-                  #if 0
-                  #if 1
-                  #elif not a condition (
-                  #else
-                  #endif
-                  #unknown " ' $ @
-                  #error skipped
-                  /* #endif
-                  */ // /* #endif
-                  /* */ # /* */ elif 1 // comment
-                  first /*
-                  */ line
-                  #elif 1 / 0
-                  #else
-                  third
-                  #endif
-                  #ifndef MISSING
-                  #ifdef MISSING
-                  #else
-                  last
-                  #endif
-                  #endif
-                  """,
+
+        #if 0
+        #if 1
+        #elif not a condition (
+        #else
+        #endif
+        #unknown " ' $ @
+        #error skipped
+        /* #endif
+        */ // /* #endif
+        /* */ # /* */ elif 1 // comment
+        first /*
+        */ line
+        #elif 1 / 0
+        #else
+        third
+        #endif
+        #ifndef MISSING
+        #ifdef MISSING
+        #else
+        last
+        #endif
+        #endif
+
+        """,
                   """
-                  #line 11
-                  first
-                  line
-                  #line 20
-                  last
-                  """)
+
+                      #line 11
+                      first
+                      line
+                      #line 20
+                      last
+
+                      """)
 }
 
 // `#line` numbers the line after it, and `__LINE__` and `__FILE__` read what it sets.
 #test
 {
     requireTokens("""
-                  a __LINE__ __FILE__
-                  #line 100 7
-                  b __LINE__ __FILE__
-                  #define BASE 200
-                  #line BASE + 1
-                  c __LINE__
-                  #line 5 "included.glsl"
-                  d
-                  """,
+
+        a __LINE__ __FILE__
+        #line 100 7
+        b __LINE__ __FILE__
+        #define BASE 200
+        #line BASE + 1
+        c __LINE__
+        #line 5 "included.glsl"
+        d
+
+        """,
                   """
-                  a 1 0
-                  #line 100
-                  b 100 7
-                  #line 201
-                  c 201
-                  #line 5
-                  d
-                  """)
+
+                      a 1 0
+                      #line 100
+                      b 100 7
+                      #line 201
+                      c 201
+                      #line 5
+                      d
+
+                      """)
 }
 
 // A backslash joins two lines, whatever ends them, even inside a token.
@@ -333,13 +355,15 @@ const ExplicitTypes = "#extension GL_EXT_shader_explicit_arithmetic_types : requ
 {
     var stream: Glsl.TokenStream
     expect tokensOf("""
-                    rayQueryEXT
-                    #extension GL_EXT_ray_query : enable
-                    rayQueryEXT
-                    #extension GL_EXT_ray_query : disable
-                    rayQueryEXT
-                    #extension GL_UNKNOWN : enable
-                    """,
+
+        rayQueryEXT
+        #extension GL_EXT_ray_query : enable
+        rayQueryEXT
+        #extension GL_EXT_ray_query : disable
+        rayQueryEXT
+        #extension GL_UNKNOWN : enable
+
+        """,
                     ref stream)
     Swag.require(stream.tokens[0].kind == .Identifier)
     Swag.require(stream.tokens[1].kind == .TypeName)
@@ -358,15 +382,17 @@ const ExplicitTypes = "#extension GL_EXT_shader_explicit_arithmetic_types : requ
 {
     var stream: Glsl.TokenStream
     expect tokensOf("""
-                    #pragma optimize(off)
-                    a
-                    #line 10 "included.glsl"
-                    b
-                    #pragma STDGL invariant(all)
-                    #line 5 0
-                    c
-                    #pragma STDGL invariant(all)
-                    """,
+
+        #pragma optimize(off)
+        a
+        #line 10 "included.glsl"
+        b
+        #pragma STDGL invariant(all)
+        #line 5 0
+        c
+        #pragma STDGL invariant(all)
+
+        """,
                     ref stream)
     Swag.require(stream.invariantFrom == 2)
     Swag.require(stream.files.count == 2)
@@ -493,14 +519,16 @@ func nested(left, middle, right: string, count: u32)->String
 #test
 {
     const Text = """
-                 #define JOIN(a, b) a##b /* one */ // two
-                 #if defined(JOIN) && (0x1F > 1) || 1.5e3
-                 #extension GL_EXT_ray_query : enable
-                 #elif 0
-                 #line 7 "file"
-                 #endif
-                 void main() { vec4 JOIN(col, or1) = vec4(1.5e+3f, .5, 0x1Fu, JOIN(x, y)) <<= 2; }
-                 """
+
+        #define JOIN(a, b) a##b /* one */ // two
+        #if defined(JOIN) && (0x1F > 1) || 1.5e3
+        #extension GL_EXT_ray_query : enable
+        #elif 0
+        #line 7 "file"
+        #endif
+        void main() { vec4 JOIN(col, or1) = vec4(1.5e+3f, .5, 0x1Fu, JOIN(x, y)) <<= 2; }
+
+        """
     var stream: Glsl.TokenStream
     for count in Text.count
     {

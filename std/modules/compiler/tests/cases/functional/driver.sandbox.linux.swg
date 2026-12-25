@@ -14,26 +14,28 @@ private const Setup = "#import(\"core\", location: \"swag@std\")\n#run\n{\n    l
     let outside = Path.combine(work.directory, "escaped")
     let test    = Format.toString("using Core\nconst Outside = \"%\"\n", outside)
     work.add("w/modules/m/tests/t.swg", String.join(test, """
-#[Swag.TestTag("integration.x")]
-#test
-{
-    var isRefused: bool
-    catch File.writeAllText(Outside, "x") { isRefused = true }
-    let file = Path.combine(Env.getSpecialDirectory(.Temp), "kept.txt")
-    expect File.writeAllText(file, "x")
-    Swag.print("test ", Env.isSandboxed(), " ", isRefused, " ", Env.isInsideSandbox(file), "\\n")
 
-    // The first version of the function that makes a condition refuses the clock of an event.
-    var event = Sync.Event.create()
-    event.signal()
-    event.wait()
-    for argument in Swag.args()[1 to]
-    {
+        #[Swag.TestTag("integration.x")]
+        #test
+        {
+        var isRefused: bool
+        catch File.writeAllText(Outside, "x") { isRefused = true }
+        let file = Path.combine(Env.getSpecialDirectory(.Temp), "kept.txt")
+        expect File.writeAllText(file, "x")
+        Swag.print("test ", Env.isSandboxed(), " ", isRefused, " ", Env.isInsideSandbox(file), "\\n")
+
+        // The first version of the function that makes a condition refuses the clock of an event.
+        var event = Sync.Event.create()
+        event.signal()
+        event.wait()
+        for argument in Swag.args()[1 to]
+        {
         let equal = Utf8.indexOf(argument, "=")
         Swag.print("argument ", equal == Swag.U64.Max ? argument : argument[until equal], "\\n")
-    }
-}
-"""))
+        }
+        }
+
+        """))
 
     // This process can be isolated too, in a directory with the same number.
     let kept = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swc-kept-%.txt", Guid64.random()))

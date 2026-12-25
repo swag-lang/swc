@@ -395,14 +395,16 @@ func isInvalid(bytes: [..] const u8)->bool
 }
 
 const Square = """
-               element vertex 4
-               property float x
-               property float y
-               property float z
-               element face 2
-               property list uchar int vertex_indices
 
-               """
+    element vertex 4
+    property float x
+    property float y
+    property float z
+    element face 2
+    property list uchar int vertex_indices
+
+
+    """
 
 const SquareCorners = "end_header\n0 0 0\n1 0 0\n1 1 0\n0 1 0\n"
 

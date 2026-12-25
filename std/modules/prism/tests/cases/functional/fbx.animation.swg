@@ -18,16 +18,18 @@ const Even     = 0x2000_u32
 const Clamped  = 0x4000_u32
 
 const Geometry = """
-                 Geometry: 10, "Geometry::G", "Mesh" {
-                     Vertices: *12 {
-                         a: 0,0,0,1,0,0,1,1,0,0,1,0
-                     }
-                     PolygonVertexIndex: *4 {
-                         a: 0,1,2,-4
-                     }
-                 }
 
-                 """
+    Geometry: 10, "Geometry::G", "Mesh" {
+     Vertices: *12 {
+         a: 0,0,0,1,0,0,1,1,0,0,1,0
+     }
+     PolygonVertexIndex: *4 {
+         a: 0,1,2,-4
+     }
+    }
+
+
+    """
 
 // The objects and connections of a document, one entry after another.
 struct Builder
@@ -84,26 +86,28 @@ impl Builder
         }
 
         .objects.append(Format.toString("""
-                                        AnimationCurve: %, "AnimCurve::", "" {
-                                            KeyTime: *% {
-                                                a: %
-                                            }
-                                            KeyValueFloat: *% {
-                                                a: %
-                                            }
-                                            KeyAttrFlags: *1 {
-                                                a: %
-                                            }
-                                            KeyAttrDataFloat: *4 {
-                                                a: %,%,%,0
-                                            }
-                                            KeyAttrRefCount: *1 {
-                                                a: %
-                                            }
-                                            %
-                                        }
 
-                                        """, id, values.count, times, values.count, numbers, flags, slopes[0], slopes[1], third, values.count, beyond))
+            AnimationCurve: %, "AnimCurve::", "" {
+             KeyTime: *% {
+                 a: %
+             }
+             KeyValueFloat: *% {
+                 a: %
+             }
+             KeyAttrFlags: *1 {
+                 a: %
+             }
+             KeyAttrDataFloat: *4 {
+                 a: %,%,%,0
+             }
+             KeyAttrRefCount: *1 {
+                 a: %
+             }
+             %
+            }
+
+
+            """, id, values.count, times, values.count, numbers, flags, slopes[0], slopes[1], third, values.count, beyond))
         .connect(id, node, component)
     }
 
@@ -523,28 +527,30 @@ func raised(scene: *const Scene, weights: [..] const f32, vertex = 3_u32)->f32
     builder.addModel(20, 0, "Camera")
     builder.addModel(21, 0, "Light")
     builder.objects.append("""
-                           NodeAttribute: 30, "NodeAttribute::", "Camera" {
-                               Properties70: {
-                                   P: "ApertureMode", "enum", "", "",0
-                                   P: "FieldOfViewY", "FieldOfViewY", "", "A",60
-                                   P: "NearPlane", "double", "Number", "",0.5
-                                   P: "FarPlane", "double", "Number", "",50
-                                   P: "FilmWidth", "double", "Number", "",2
-                                   P: "FilmHeight", "double", "Number", "",1
-                                   P: "FilmOffsetX", "Number", "", "A",0.5
-                                   P: "FilmOffsetY", "Number", "", "A",-0.125
-                               }
-                           }
-                           NodeAttribute: 31, "NodeAttribute::", "Light" {
-                               Properties70: {
-                                   P: "LightType", "enum", "", "",2
-                                   P: "Color", "Color", "", "A",1,0.5,0
-                                   P: "Intensity", "Number", "", "A",200
-                                   P: "OuterAngle", "Number", "", "A",90
-                               }
-                           }
 
-                           """)
+        NodeAttribute: 30, "NodeAttribute::", "Camera" {
+         Properties70: {
+             P: "ApertureMode", "enum", "", "",0
+             P: "FieldOfViewY", "FieldOfViewY", "", "A",60
+             P: "NearPlane", "double", "Number", "",0.5
+             P: "FarPlane", "double", "Number", "",50
+             P: "FilmWidth", "double", "Number", "",2
+             P: "FilmHeight", "double", "Number", "",1
+             P: "FilmOffsetX", "Number", "", "A",0.5
+             P: "FilmOffsetY", "Number", "", "A",-0.125
+         }
+        }
+        NodeAttribute: 31, "NodeAttribute::", "Light" {
+         Properties70: {
+             P: "LightType", "enum", "", "",2
+             P: "Color", "Color", "", "A",1,0.5,0
+             P: "Intensity", "Number", "", "A",200
+             P: "OuterAngle", "Number", "", "A",90
+         }
+        }
+
+
+        """)
     builder.connect(30, 20)
     builder.connect(31, 21)
     let scene  = expect builder.load()
@@ -631,18 +637,20 @@ func raised(scene: *const Scene, weights: [..] const f32, vertex = 3_u32)->f32
     builder.addModel(20, 0, "Mesh")
     builder.connect(10, 20)
     builder.objects.append("""
-                           Material: 40, "Material::Paint", "" {
-                               ShadingModel: "Phong"
-                               Properties70: {
-                                   P: "DiffuseColor", "Color", "", "A",1,0.5,0.25
-                                   P: "DiffuseFactor", "Number", "", "A",0.5
-                                   P: "ShininessExponent", "Number", "", "A",6
-                                   P: "TransparencyFactor", "Number", "", "A",0
-                                   P: "EmissiveFactor", "Number", "", "A",2
-                               }
-                           }
 
-                           """)
+        Material: 40, "Material::Paint", "" {
+         ShadingModel: "Phong"
+         Properties70: {
+             P: "DiffuseColor", "Color", "", "A",1,0.5,0.25
+             P: "DiffuseFactor", "Number", "", "A",0.5
+             P: "ShininessExponent", "Number", "", "A",6
+             P: "TransparencyFactor", "Number", "", "A",0
+             P: "EmissiveFactor", "Number", "", "A",2
+         }
+        }
+
+
+        """)
     builder.connect(40, 20)
     builder.addStack()
     builder.addNode(200, 101, 40, "DiffuseColor")
@@ -682,18 +690,20 @@ func raised(scene: *const Scene, weights: [..] const f32, vertex = 3_u32)->f32
     var builder: Builder
     builder.addModel(20, 0, "Light")
     builder.objects.append("""
-                           NodeAttribute: 30, "NodeAttribute::Lamp", "Light" {
-                               Properties70: {
-                                   P: "LightType", "enum", "", "",2
-                                   P: "Intensity", "Number", "", "A",100
-                                   P: "OuterAngle", "Number", "", "A",60
-                                   P: "InnerAngle", "Number", "", "A",20
-                                   P: "EnableFarAttenuation", "bool", "", "",1
-                                   P: "FarAttenuationEnd", "Number", "", "A",4
-                               }
-                           }
 
-                           """)
+        NodeAttribute: 30, "NodeAttribute::Lamp", "Light" {
+         Properties70: {
+             P: "LightType", "enum", "", "",2
+             P: "Intensity", "Number", "", "A",100
+             P: "OuterAngle", "Number", "", "A",60
+             P: "InnerAngle", "Number", "", "A",20
+             P: "EnableFarAttenuation", "bool", "", "",1
+             P: "FarAttenuationEnd", "Number", "", "A",4
+         }
+        }
+
+
+        """)
     builder.connect(30, 20)
     builder.addStack()
     builder.addNode(200, 101, 30, "Intensity")
@@ -725,20 +735,22 @@ func raised(scene: *const Scene, weights: [..] const f32, vertex = 3_u32)->f32
     {
         builder.addModel(id - 10, 0, "Camera")
         builder.objects.append(Format.toString("""
-                                               NodeAttribute: %, "NodeAttribute::View", "Camera" {
-                                                   Properties70: {
-                                                       P: "AspectWidth", "double", "Number", "",2
-                                                       P: "AspectHeight", "double", "Number", "",1
-                                                       P: "ApertureMode", "enum", "", "",3
-                                                       P: "FilmHeight", "Number", "", "A",1
-                                                       P: "FocalLength", "Number", "", "A",25.4
-                                                       P: "NearPlane", "double", "Number", "",1
-                                                       P: "FarPlane", "double", "Number", "",100
-                                                       P: "CameraProjectionType", "enum", "", "",%
-                                                   }
-                                               }
 
-                                               """, id, id - 30))
+            NodeAttribute: %, "NodeAttribute::View", "Camera" {
+             Properties70: {
+                 P: "AspectWidth", "double", "Number", "",2
+                 P: "AspectHeight", "double", "Number", "",1
+                 P: "ApertureMode", "enum", "", "",3
+                 P: "FilmHeight", "Number", "", "A",1
+                 P: "FocalLength", "Number", "", "A",25.4
+                 P: "NearPlane", "double", "Number", "",1
+                 P: "FarPlane", "double", "Number", "",100
+                 P: "CameraProjectionType", "enum", "", "",%
+             }
+            }
+
+
+            """, id, id - 30))
         builder.connect(id, id - 10)
     }
 

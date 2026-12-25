@@ -13,18 +13,22 @@ struct CellConstants
 
 // Moves a quad of the lower left cell of a four by four grid to its cell.
 const CellVertex = """
+
     #version 450
     layout(location = 0) in vec2 position;
     PRISM_PUSH_CONSTANTS { vec4 offset; vec4 color; uint textureIndex; uint samplerIndex; } cell;
     void main() { gl_Position = vec4(position + cell.offset.xy, 0.0, 1.0); }
+
     """
 
 // Paints a constant color, modulated by a texture of the table.
 const CellFragment = """
+
     #version 450
     PRISM_PUSH_CONSTANTS { vec4 offset; vec4 color; uint textureIndex; uint samplerIndex; } cell;
     out vec4 fragment;
     void main() { fragment = cell.color * textureLod(prismTexture2D(image, cell.textureIndex, cell.samplerIndex), vec2(0.5), 0.0); }
+
     """
 
 // What the cell pipeline draws with: a quad, its indices, a white texture and its table entries.

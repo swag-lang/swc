@@ -2,6 +2,7 @@
 
 private const Provider =
     #raw """
+
         private const Text = "owned"
         private func answer()->s32 => 42
 
@@ -9,8 +10,8 @@ private const Provider =
         public struct Place { private { count: s32 = 3; address: [*] const u8 = Text.buffer } }
         impl Place
         {
-            public mtd const isDefault()->bool => .address == Text.buffer
-            #[Swag.ConstExpr] public func none()->Place { return {count: 1, address: "".buffer} }
+        public mtd const isDefault()->bool => .address == Text.buffer
+        #[Swag.ConstExpr] public func none()->Place { return {count: 1, address: "".buffer} }
         }
 
         #[Swag.Opaque]
@@ -33,6 +34,7 @@ private const Provider =
 
         public const Own = Place{}
         var g_Own: Place
+
         """
 
 // Reports the messages of a module that needs the one of `Provider`, one `line:column id: text` per line.
@@ -66,6 +68,7 @@ private func messagesOf(source: string)->String
 #test
 {
     let found  = messagesOf(#raw """
+
         const Whole: Lib.Place = {}
         const Several: [2] Lib.Place = [Lib.Place{}]
         const View: [..] const Lib.Place = [Lib.Place{}]
@@ -78,11 +81,12 @@ private func messagesOf(source: string)->String
         var g_Mine: Mine
         #main
         {
-            const local: Lib.Place = {}
-            const implicit: Lib.Place
-            global let kept: Lib.Place = {}
-            discard kept
+        const local: Lib.Place = {}
+        const implicit: Lib.Place
+        global let kept: Lib.Place = {}
+        discard kept
         }
+
         """)
     var wanted: String
     let places = ["2:26", "3:32", "4:36", "5:5", "6:5", "7:5", "8:5", "9:5", "11:5", "14:26", "15:17", "16:30"]
@@ -101,6 +105,7 @@ private func messagesOf(source: string)->String
 #test
 {
     let found = messagesOf(#raw """
+
         const Whole: Lib.Plain = {}
         var g_Plain: [2] Lib.Plain
         var g_Generic: Lib.Generic!{s32}
@@ -109,12 +114,13 @@ private func messagesOf(source: string)->String
         struct Mine { place: Lib.Place }
         #main
         {
-            let place: Lib.Place = {}
-            var mine:  Mine
-            var both:  [2] Lib.Place
-            mine.place = {}
-            Swag.require(place.isDefault() and mine.place.isDefault() and both[1].isDefault() and Whole.isDefault())
+        let place: Lib.Place = {}
+        var mine:  Mine
+        var both:  [2] Lib.Place
+        mine.place = {}
+        Swag.require(place.isDefault() and mine.place.isDefault() and both[1].isDefault() and Whole.isDefault())
         }
+
         """)
     Swag.require(found == "", found.toString())
 }

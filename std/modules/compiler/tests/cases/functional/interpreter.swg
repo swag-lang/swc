@@ -416,6 +416,7 @@ func smallHost(value: s16)->s8 => cast #wrap (s8, value - 1)
 {
     // A program for Linux can call a function that follows the convention of Windows.
     let source = """
+
         #[Swag.CallingConvention(.WindowsX64)]
         alias Call = func(s32, f32, f64, u8, u64, f64)->f32
 
@@ -425,21 +426,22 @@ func smallHost(value: s16)->s8 => cast #wrap (s8, value - 1)
         #[Swag.NoInline]
         func run(call: Call, a: s32, x: f32, y: f64, c: u8, d: u64, e: f64)->f64
         {
-            var total = 0.0_f64
-            for i in 3_u64
-            {
-                total += call(a, x, y, c, d + i, e) + cast(f64, x) + cast(f64, a) + y
-            }
+        var total = 0.0_f64
+        for i in 3_u64
+        {
+        total += call(a, x, y, c, d + i, e) + cast(f64, x) + cast(f64, a) + y
+        }
 
-            return total + cast(f64, d) + e + cast(f64, c)
+        return total + cast(f64, d) + e + cast(f64, c)
         }
 
         #main
         {
-            #assert(#typeof(Call) != #typeof(Plain))
-            let call = cast(Call, cast(*const void, ADDRESS_u64))
-            Swag.print(cast(s64, run(call, -1, 0.5, 3, 7, 9, 1) * 2))
+        #assert(#typeof(Call) != #typeof(Plain))
+        let call = cast(Call, cast(*const void, ADDRESS_u64))
+        Swag.print(cast(s64, run(call, -1, 0.5, 3, 7, 9, 1) * 2))
         }
+
         """
 
     var text = String.from(source)

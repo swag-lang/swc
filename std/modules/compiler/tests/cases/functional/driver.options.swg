@@ -36,14 +36,15 @@ const Unreachable = "func a()\n{\n    return\n    Swag.assert(true)\n}\n"
 #test
 {
     var work: DriverWorkspace
-    work.add("m/other.swg", """\
-                             #run
-                             {
-                                 let cfg = unwrap Swag.compiler().getBuildCfg()
-                                 cfg.backendKind = .Executable
-                                 Swag.print(cfg.name, "|", cfg.moduleNamespace, "|", cfg.backend.optimLevel == .O1, "|", #cpu, "\\n")
-                             }
-                             """)
+    work.add("m/other.swg", """
+        #run
+        {
+          let cfg = unwrap Swag.compiler().getBuildCfg()
+          cfg.backendKind = .Executable
+          Swag.print(cfg.name, "|", cfg.moduleNamespace, "|", cfg.backend.optimLevel == .O1, "|", #cpu, "\\n")
+        }
+
+        """)
     work.add("m/src/main.swg", "wrong\n")
     work.add("m/more/a.swg", "#main { Swag.print(other(), #cpu, \"\\n\") }\n")
     work.add("m/b.swg", "func other()->s32 => 3\n")

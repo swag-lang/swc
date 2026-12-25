@@ -15,19 +15,21 @@ impl Usd.IAssetSource for LayerSource
         {
         case "red.usda":  text = "#usda 1.0\ndef \"M\" {\n int red = 1\n}\n"
         case "blue.usda": text = "#usda 1.0\ndef \"M\" {\n int blue = 1\n}\n"
-        case "mid.usda":  text = """#usda 1.0
-(
-    expressionVariables = {
-        string C = "blue"
-    }
-)
-def "M" (
-    references = @`"${C}.usda"`@</M>
-) {
-    asset file = @`"${C}.png"`@
-    asset[] files = [@`"./${C}.png"`@, @plain.png@]
-}
-"""
+        case "mid.usda":  text = """
+            #usda 1.0
+            (
+            expressionVariables = {
+            string C = "blue"
+            }
+            )
+            def "M" (
+            references = @`"${C}.usda"`@</M>
+            ) {
+            asset file = @`"${C}.png"`@
+            asset[] files = [@`"./${C}.png"`@, @plain.png@]
+            }
+
+            """
         default:          fail Errors.FileNotFoundError{"no such file"}
         }
 
@@ -144,33 +146,35 @@ func evaluate(text: string)->String
 #test
 {
     let content = """
-def "Ref" (
-    references = @`"${C}.usda"`@</M>
-) {
-    asset file = @`"./${C}.png"`@
-}
-def "Load" (
-    payload = @`if(eq(${C}, "red"), "blue.usda")`@</M>
-) {
-}
-def "None" (
-    references = @`if(eq(${C}, "blue"), "blue.usda")`@</M>
-) {
-}
-def "Pick" (
-    variants = { string v = "`${C}`" }
-    prepend variantSets = "v"
-) {
-    variantSet "v" = {
+
+        def "Ref" (
+        references = @`"${C}.usda"`@</M>
+        ) {
+        asset file = @`"./${C}.png"`@
+        }
+        def "Load" (
+        payload = @`if(eq(${C}, "red"), "blue.usda")`@</M>
+        ) {
+        }
+        def "None" (
+        references = @`if(eq(${C}, "blue"), "blue.usda")`@</M>
+        ) {
+        }
+        def "Pick" (
+        variants = { string v = "`${C}`" }
+        prepend variantSets = "v"
+        ) {
+        variantSet "v" = {
         "red" {
-            int chosen = 1
+        int chosen = 1
         }
         "blue" {
-            int other = 1
+        int other = 1
         }
-    }
-}
-"""
+        }
+        }
+
+        """
     let stage   = composeText("string C = \"red\"", content, "subLayers = [@`\"${C}.usda\"`@, @`None`@]")
     Swag.require(hasProperty(stage, "/M", "red"))
     Swag.require(hasProperty(stage, "/Ref", "red"))
@@ -205,26 +209,28 @@ def "Pick" (
 #test
 {
     let content = """
-def "A" (
-    references = [@`foo(1)`@, @blue.usda@</M>]
-) {
-}
-def "B" (
-    variants = { string v = "`${MISSING}`" }
-    references = </Base>
-) {
-}
-def "Base" (
-    variants = { string v = "a" }
-    prepend variantSets = "v"
-) {
-    variantSet "v" = {
-        "a" {
-            int chosen = 1
+
+        def "A" (
+        references = [@`foo(1)`@, @blue.usda@</M>]
+        ) {
         }
-    }
-}
-"""
+        def "B" (
+        variants = { string v = "`${MISSING}`" }
+        references = </Base>
+        ) {
+        }
+        def "Base" (
+        variants = { string v = "a" }
+        prepend variantSets = "v"
+        ) {
+        variantSet "v" = {
+        "a" {
+        int chosen = 1
+        }
+        }
+        }
+
+        """
     let stage   = composeText("", content)
     Swag.require(hasProperty(stage, "/A", "blue"))
     Swag.require(hasProperty(stage, "/B", "chosen"))

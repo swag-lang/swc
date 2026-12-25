@@ -53,33 +53,41 @@ func completeWorksheetFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 func worksheetPrintTestPackage(pageLayout = "", otherPageLayout = "")->String
 {
     const Workbook  = """
+
         <workbook><bookViews><workbookView activeTab='1'/></bookViews><sheets>
-          <sheet name='Other' id='a'/><sheet name="Team, O'Brien" id='b'/>
+        <sheet name='Other' id='a'/><sheet name="Team, O'Brien" id='b'/>
         </sheets><definedNames>
-          <definedName name='_xlnm.Print_Area' localSheetId='0'>Other!$A$1:$A$2,Other!$H$6:$H$7</definedName>
-          <definedName name='_xlnm.Print_Titles' localSheetId='0'>Other!$A$1:$A$2</definedName>
-          <definedName name='_xlnm.Print_Area' localSheetId='1'>'Team, O''Brien'!$B$3:$D$84</definedName>
-          <definedName name='_xlnm.Print_Titles' localSheetId='1'>'Team, O''Brien'!$A:$A,'Team, O''Brien'!$1:$2</definedName>
-        </definedNames></workbook>"""
+        <definedName name='_xlnm.Print_Area' localSheetId='0'>Other!$A$1:$A$2,Other!$H$6:$H$7</definedName>
+        <definedName name='_xlnm.Print_Titles' localSheetId='0'>Other!$A$1:$A$2</definedName>
+        <definedName name='_xlnm.Print_Area' localSheetId='1'>'Team, O''Brien'!$B$3:$D$84</definedName>
+        <definedName name='_xlnm.Print_Titles' localSheetId='1'>'Team, O''Brien'!$A:$A,'Team, O''Brien'!$1:$2</definedName>
+        </definedNames></workbook>
+        """
     const Relations = """
+
         <Relationships>
-          <Relationship Id='a' Type='local/worksheet' Target='worksheets/other.xml'/>
-          <Relationship Id='b' Type='local/worksheet' Target='worksheets/print.xml'/>
-        </Relationships>"""
+        <Relationship Id='a' Type='local/worksheet' Target='worksheets/other.xml'/>
+        <Relationship Id='b' Type='local/worksheet' Target='worksheets/print.xml'/>
+        </Relationships>
+        """
     const Other     = """
-        <worksheet><sheetData><row r='7'><c r='H7' t='inlineStr'><is><t>Other sheet</t></is></c></row></sheetData>"""
+
+        <worksheet><sheetData><row r='7'><c r='H7' t='inlineStr'><is><t>Other sheet</t></is></c></row></sheetData>
+        """
     const Sheet     = """
+
         <worksheet><cols><col min='3' max='3' hidden='1'/></cols><sheetData>
-          <row r='1'><c r='B1' t='inlineStr'><is><t>Team title</t></is></c></row>
-          <row r='2' hidden='1'><c r='B2' t='inlineStr'><is><t>Hidden title</t></is></c></row>
-          <row r='3'><c r='A3' t='inlineStr'><is><t>Before area</t></is></c>
-            <c r='B3' t='inlineStr'><is><t>First body entry</t></is></c>
-            <c r='C3' t='inlineStr'><is><t>Hidden column</t></is></c></row>
-          <row r='42'><c r='D42' t='inlineStr'><is><t>Second page body</t></is></c></row>
-          <row r='84'><c r='B84' t='inlineStr'><is><t>Last body entry</t></is></c></row>
-          <row r='85'><c r='B85' t='inlineStr'><is><t>After area</t></is></c></row>
-          <row r='125'><c r='B125' t='inlineStr'><is><t>Outside area on page four</t></is></c></row>
-        </sheetData>"""
+        <row r='1'><c r='B1' t='inlineStr'><is><t>Team title</t></is></c></row>
+        <row r='2' hidden='1'><c r='B2' t='inlineStr'><is><t>Hidden title</t></is></c></row>
+        <row r='3'><c r='A3' t='inlineStr'><is><t>Before area</t></is></c>
+        <c r='B3' t='inlineStr'><is><t>First body entry</t></is></c>
+        <c r='C3' t='inlineStr'><is><t>Hidden column</t></is></c></row>
+        <row r='42'><c r='D42' t='inlineStr'><is><t>Second page body</t></is></c></row>
+        <row r='84'><c r='B84' t='inlineStr'><is><t>Last body entry</t></is></c></row>
+        <row r='85'><c r='B85' t='inlineStr'><is><t>After area</t></is></c></row>
+        <row r='125'><c r='B125' t='inlineStr'><is><t>Outside area on page four</t></is></c></row>
+        </sheetData>
+        """
     var active = String.from(Sheet)
     active += pageLayout
     active += "</worksheet>"
@@ -99,10 +107,14 @@ func worksheetPrintTestPackage(pageLayout = "", otherPageLayout = "")->String
 func worksheetPrintLayoutTestPackage()->String
 {
     const Saved   = """
+
         <pageMargins left='0.5' right='1' top='0.75' bottom='1.25' header='0.25' footer='0.25'/>
-        <pageSetup paperSize='1' orientation='landscape'/>"""
+        <pageSetup paperSize='1' orientation='landscape'/>
+        """
     const Invalid = """
+
         <pageMargins left='NaN' right='-1' top='1e16' bottom='Infinity' header='0.25' footer='0.25'/>
-        <pageSetup paperSize='999' orientation='sideways'/>"""
+        <pageSetup paperSize='999' orientation='sideways'/>
+        """
     return worksheetPrintTestPackage(Saved, Invalid)
 }

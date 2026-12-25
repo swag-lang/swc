@@ -6,19 +6,21 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     let source = """
-                 <worksheet>
-                   <sheetViews><sheetView workbookViewId='0'><pane xSplit='1' ySplit='1' topLeftCell='B2' state='frozen'/></sheetView></sheetViews>
-                   <sheetData>
-                     <row r='1'><c r='A1' t='inlineStr'><is><t>Country</t></is></c><c r='B1' t='inlineStr'><is><t>Group</t></is></c></row>
-                     <row r='2'><c r='A2' t='inlineStr'><is><t>Costa Rica</t></is></c><c r='B2' t='inlineStr'><is><t>Coast</t></is></c></row>
-                     <row r='3' hidden='1'><c r='A3' t='inlineStr'><is><t>Costa Rica</t></is></c><c r='B3' t='inlineStr'><is><t>Coast</t></is></c></row>
-                     <row r='4'><c r='A4' t='inlineStr'><is><t>World</t></is></c><c r='B4' t='inlineStr'><is><t>Coast</t></is></c></row>
-                     <row r='5'><c r='A5' t='inlineStr'><is><t>Costa Rica</t></is></c><c r='B5' t='inlineStr'><is><t>Mountain</t></is></c></row>
-                     <row r='7'><c r='A7' t='inlineStr'><is><t>Notes</t></is></c></row>
-                   </sheetData>
-                   <autoFilter ref='A1:B1'/>
-                 </worksheet>
-                 """
+
+        <worksheet>
+        <sheetViews><sheetView workbookViewId='0'><pane xSplit='1' ySplit='1' topLeftCell='B2' state='frozen'/></sheetView></sheetViews>
+        <sheetData>
+         <row r='1'><c r='A1' t='inlineStr'><is><t>Country</t></is></c><c r='B1' t='inlineStr'><is><t>Group</t></is></c></row>
+         <row r='2'><c r='A2' t='inlineStr'><is><t>Costa Rica</t></is></c><c r='B2' t='inlineStr'><is><t>Coast</t></is></c></row>
+         <row r='3' hidden='1'><c r='A3' t='inlineStr'><is><t>Costa Rica</t></is></c><c r='B3' t='inlineStr'><is><t>Coast</t></is></c></row>
+         <row r='4'><c r='A4' t='inlineStr'><is><t>World</t></is></c><c r='B4' t='inlineStr'><is><t>Coast</t></is></c></row>
+         <row r='5'><c r='A5' t='inlineStr'><is><t>Costa Rica</t></is></c><c r='B5' t='inlineStr'><is><t>Mountain</t></is></c></row>
+         <row r='7'><c r='A7' t='inlineStr'><is><t>Notes</t></is></c></row>
+        </sheetData>
+        <autoFilter ref='A1:B1'/>
+        </worksheet>
+
+        """
     let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
 
@@ -73,21 +75,23 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     let source = """
-                 <worksheet>
-                   <sheetData>
-                     <row r='1'><c r='B1' t='inlineStr'><is><t>Country</t></is></c><c r='C1' t='inlineStr'><is><t>Group</t></is></c></row>
-                     <row r='2'><c r='B2' t='inlineStr'><is><t>Costa Rica</t></is></c><c r='C2' t='inlineStr'><is><t>Coast</t></is></c></row>
-                     <row r='3' hidden='1'><c r='B3' t='inlineStr'><is><t>World</t></is></c></row>
-                     <row r='4'><c r='B4' t='inlineStr'><is><t>Panama</t></is></c></row>
-                     <row r='5' hidden='1'><c r='B5' t='inlineStr'><is><t>Panama</t></is></c></row>
-                     <row r='6'><c r='B6' t='inlineStr'><is><t>Panama</t></is></c><c r='C6' t='inlineStr'><is><t>Mountain</t></is></c></row>
-                   </sheetData>
-                   <autoFilter ref='B1:C6'>
-                     <filterColumn colId='0'><filters><filter val='COSTA RICA'/><filter val='Panama'/></filters></filterColumn>
-                     <filterColumn colId='1'><filters blank='1'><filter val='Coast'/></filters></filterColumn>
-                   </autoFilter>
-                 </worksheet>
-                 """
+
+        <worksheet>
+        <sheetData>
+         <row r='1'><c r='B1' t='inlineStr'><is><t>Country</t></is></c><c r='C1' t='inlineStr'><is><t>Group</t></is></c></row>
+         <row r='2'><c r='B2' t='inlineStr'><is><t>Costa Rica</t></is></c><c r='C2' t='inlineStr'><is><t>Coast</t></is></c></row>
+         <row r='3' hidden='1'><c r='B3' t='inlineStr'><is><t>World</t></is></c></row>
+         <row r='4'><c r='B4' t='inlineStr'><is><t>Panama</t></is></c></row>
+         <row r='5' hidden='1'><c r='B5' t='inlineStr'><is><t>Panama</t></is></c></row>
+         <row r='6'><c r='B6' t='inlineStr'><is><t>Panama</t></is></c><c r='C6' t='inlineStr'><is><t>Mountain</t></is></c></row>
+        </sheetData>
+        <autoFilter ref='B1:C6'>
+         <filterColumn colId='0'><filters><filter val='COSTA RICA'/><filter val='Panama'/></filters></filterColumn>
+         <filterColumn colId='1'><filters blank='1'><filter val='Coast'/></filters></filterColumn>
+        </autoFilter>
+        </worksheet>
+
+        """
     let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
 

@@ -3,16 +3,20 @@
 using Core
 
 const FullScreenVertex = """
+
     #version 450
     void main() { gl_Position = vec4(vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0, 0.0, 1.0); }
+
     """
 
 // Copies texel for texel the first level of the texture its push constants name into the target.
 const FetchFragment = """
+
     #version 450
     PRISM_PUSH_CONSTANTS { uint textureIndex; } source;
     out vec4 fragment;
     void main() { fragment = texelFetch(prismTextures2D[source.textureIndex], ivec2(gl_FragCoord.xy), 0); }
+
     """
 
 // Creates the pipeline that copies a texture into a texture pass.

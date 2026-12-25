@@ -37,12 +37,14 @@ func solidImage(color: Pixel.Color)->Pixel.Image
 // property takes the one of its object, and an sRGB color becomes linear.
 #test
 {
-    let resources = """<basematerials id="5"><base name="Red" displaycolor="#FF0000"/><base name="Glass" displaycolor="#8080807f"/><base name="Unused" displaycolor="#000000"/></basematerials>
-                       <object id="1" pid="5" pindex="1"><mesh><vertices>
-                         <vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/>
-                       </vertices><triangles>
-                         <triangle v1="0" v2="1" v3="2"/><triangle v1="0" v2="1" v3="2" p1="0"/><triangle v1="2" v2="1" v3="0" pid="5" p1="1"/>
-                       </triangles></mesh></object>"""
+    let resources = """
+        <basematerials id="5"><base name="Red" displaycolor="#FF0000"/><base name="Glass" displaycolor="#8080807f"/><base name="Unused" displaycolor="#000000"/></basematerials>
+        <object id="1" pid="5" pindex="1"><mesh><vertices>
+          <vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/>
+        </vertices><triangles>
+          <triangle v1="0" v2="1" v3="2"/><triangle v1="0" v2="1" v3="2" p1="0"/><triangle v1="2" v2="1" v3="0" pid="5" p1="1"/>
+        </triangles></mesh></object>
+        """
     let scene     = expect load3mf(modelPart3mf("", resources, "<item objectid=\"1\"/>"))
     Swag.require(scene.materials.count == 2 and scene.meshes[0].primitives.count == 2)
     let glass = scene.materials[scene.meshes[0].primitives[0].material]
@@ -66,19 +68,23 @@ func solidImage(color: Pixel.Color)->Pixel.Image
                  isNear(colors[1], {0, 1, 0, 1}) and
                  isNear(colors[2], {0, 0, 1, 1}))
 
-    let mixed = expect loadColored("""<basematerials id="5"><base name="r" displaycolor="#ff0000"/><base name="g" displaycolor="#00ff00"/></basematerials>
-                                      <m:compositematerials id="9" matid="5" matindices="0 1">
-                                        <m:composite values="0.25 0.75"/><m:composite values="0.5"/><m:composite values="0 0"/>
-                                      </m:compositematerials>""")
+    let mixed = expect loadColored("""
+        <basematerials id="5"><base name="r" displaycolor="#ff0000"/><base name="g" displaycolor="#00ff00"/></basematerials>
+        <m:compositematerials id="9" matid="5" matindices="0 1">
+          <m:composite values="0.25 0.75"/><m:composite values="0.5"/><m:composite values="0 0"/>
+        </m:compositematerials>
+        """)
     let mixes = ref mixed.meshes[0].primitives[0].colors
     Swag.require(isNear(mixes[0], {0.25, 0.75, 0, 1}) and
                  isNear(mixes[1], {1, 0, 0, 1}) and
                  isNear(mixes[2], {0.5, 0.5, 0, 1}))
 }
 
-const TextureGroup = """<m:texture2d id="6" path="/3D/a.png" contenttype="image/png" tilestyleu="mirror" tilestylev="clamp" filter="nearest"/>
-                        <m:texture2dgroup id="7" texid="6"><m:tex2coord u="0" v="0"/><m:tex2coord u="1" v="0.25"/><m:tex2coord u="0" v="1"/></m:texture2dgroup>
-                        <basematerials id="5"><base name="r" displaycolor="#ff0000"/></basematerials>"""
+const TextureGroup = """
+    <m:texture2d id="6" path="/3D/a.png" contenttype="image/png" tilestyleu="mirror" tilestylev="clamp" filter="nearest"/>
+    <m:texture2dgroup id="7" texid="6"><m:tex2coord u="0" v="0"/><m:tex2coord u="1" v="0.25"/><m:tex2coord u="0" v="1"/></m:texture2dgroup>
+    <basematerials id="5"><base name="r" displaycolor="#ff0000"/></basematerials>
+    """
 
 // A texture group gives texture coordinates from the top of the image, and its tiling and filter.
 #test
@@ -108,10 +114,12 @@ const TextureGroup = """<m:texture2d id="6" path="/3D/a.png" contenttype="image/
 // Returns a group that layers `pids`, whose corners read the last layer at 0, 1 and 0.
 func layeredGroups(pids, methods: string)->String
 {
-    return Format.toString("""%<m:colorgroup id="8"><m:color color="#0000ff80"/><m:color color="#ffffff"/></m:colorgroup>
-                              <m:multiproperties id="9" pids="%" blendmethods="%">
-                                <m:multi pindices="0 0"/><m:multi pindices="0 1"/><m:multi pindices=""/>
-                              </m:multiproperties>""", TextureGroup, pids, methods)
+    return Format.toString("""
+        %<m:colorgroup id="8"><m:color color="#0000ff80"/><m:color color="#ffffff"/></m:colorgroup>
+        <m:multiproperties id="9" pids="%" blendmethods="%">
+          <m:multi pindices="0 0"/><m:multi pindices="0 1"/><m:multi pindices=""/>
+        </m:multiproperties>
+        """, TextureGroup, pids, methods)
 }
 
 // Layers blend into vertex colors. An opaque texture hides the layers below it, a multiplied one
@@ -150,11 +158,13 @@ func layeredGroups(pids, methods: string)->String
 #test
 {
     let transparent = solidImage({r: 10, g: 20, b: 30, a: 100})
-    let groups      = """%<m:colorgroup id="8"><m:color color="#0000ff80"/><m:color color="#ff000080"/></m:colorgroup>
-                         <m:colorgroup id="10"><m:color color="#ffff00"/></m:colorgroup>
-                         <m:multiproperties id="9" pids="%" blendmethods="%">
-                           <m:multi pindices="0 0 0 0"/><m:multi pindices="0 1 1 0"/><m:multi pindices=""/>
-                         </m:multiproperties>"""
+    let groups      = """
+        %<m:colorgroup id="8"><m:color color="#0000ff80"/><m:color color="#ff000080"/></m:colorgroup>
+        <m:colorgroup id="10"><m:color color="#ffff00"/></m:colorgroup>
+        <m:multiproperties id="9" pids="%" blendmethods="%">
+          <m:multi pindices="0 0 0 0"/><m:multi pindices="0 1 1 0"/><m:multi pindices=""/>
+        </m:multiproperties>
+        """
     let share       = 128 / 255_f32
     let scene       = expect loadColored(Format.toString(groups, TextureGroup, "5 7 8 10", "mix mix multiply"), ref transparent)
     let parts       = ref scene.meshes[0].primitives

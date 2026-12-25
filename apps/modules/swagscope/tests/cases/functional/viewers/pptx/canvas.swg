@@ -327,16 +327,20 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     let theme = Pptx.SlideTheme.defaults()
     var images: Package.ImageCatalog
     let page  = expect Pptx.SlidePage.parse("""
+
         <p:sld><p:spTree><p:sp>
-          <p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="476250"/></a:xfrm></p:spPr>
-          <p:txBody><a:bodyPr wrap="none"/><a:p><a:r><a:t>A long line in a narrow box</a:t></a:r></a:p></p:txBody>
+        <p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="476250"/></a:xfrm></p:spPr>
+        <p:txBody><a:bodyPr wrap="none"/><a:p><a:r><a:t>A long line in a narrow box</a:t></a:r></a:p></p:txBody>
         </p:sp></p:spTree></p:sld>
+
         """, ref theme, ref images)
     Swag.require(Utf8.contains(page.canvasHtml(960, 720), "white-space:pre;overflow:hidden;"))
     Swag.require(Utf8.contains(page.readingHtml(), "A long line in a narrow box"))
 
     var local = expect Pptx.SlideShape.parse("""
+
         <p:sp><p:txBody><a:bodyPr wrap="square"/></p:txBody></p:sp>
+
         """, ref theme)
     local.inherit(ref page.shapes[0])
     Swag.require(not local.noWrap)
@@ -356,10 +360,12 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     let mostlyOpaque = expect Pptx.SlideShape.parse("""<p:sp><p:spPr><a:solidFill><a:srgbClr val="204060"><a:alpha val="80000"/></a:srgbClr></a:solidFill></p:spPr></p:sp>""", ref theme)
     Swag.require(mostlyOpaque.fill == "204060" and Math.abs(mostlyOpaque.fillAlpha - 0.8) < 0.0001)
     let page = expect Pptx.SlidePage.parse("""
+
         <p:sld><p:spTree><p:sp><p:spPr>
-          <a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm>
-          <a:solidFill><a:srgbClr val="204060"><a:alpha val="11000"/></a:srgbClr></a:solidFill>
+        <a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm>
+        <a:solidFill><a:srgbClr val="204060"><a:alpha val="11000"/></a:srgbClr></a:solidFill>
         </p:spPr></p:sp></p:spTree></p:sld>
+
         """, ref theme)
     Swag.require(Utf8.contains(page.canvasHtml(960, 720), "background-color:rgba(32,64,96,0.1100);"))
     var images: Package.ImageCatalog
@@ -383,12 +389,14 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     var theme    = Pptx.SlideTheme.defaults()
     var images: Package.ImageCatalog
     let numbered = expect Pptx.SlideText.parse("""
+
         <p:sp><p:txBody>
-          <a:p><a:pPr><a:buAutoNum type="arabicPeriod" startAt="3"/></a:pPr><a:r><a:t>First</a:t></a:r></a:p>
-          <a:p><a:pPr><a:buAutoNum type="arabicPeriod"/></a:pPr><a:r><a:t>Second</a:t></a:r></a:p>
-          <a:p><a:pPr><a:buAutoNum type="arabicParen"/></a:pPr><a:r><a:t>Third</a:t></a:r></a:p>
-          <a:p><a:pPr><a:buAutoNum type="arabicParen" startAt="5"/></a:pPr><a:r><a:t>Fourth</a:t></a:r></a:p>
+        <a:p><a:pPr><a:buAutoNum type="arabicPeriod" startAt="3"/></a:pPr><a:r><a:t>First</a:t></a:r></a:p>
+        <a:p><a:pPr><a:buAutoNum type="arabicPeriod"/></a:pPr><a:r><a:t>Second</a:t></a:r></a:p>
+        <a:p><a:pPr><a:buAutoNum type="arabicParen"/></a:pPr><a:r><a:t>Third</a:t></a:r></a:p>
+        <a:p><a:pPr><a:buAutoNum type="arabicParen" startAt="5"/></a:pPr><a:r><a:t>Fourth</a:t></a:r></a:p>
         </p:txBody></p:sp>
+
         """, ref images, ref theme, 960)
     Swag.require(not numbered.requiresSimplified)
     Swag.require(Utf8.startsWith(numbered.plainText, "3. First\n4. Second\n(1) Third\n(5) Fourth"))
@@ -413,10 +421,12 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 {
     let theme  = Pptx.SlideTheme.defaults()
     let page   = expect Pptx.SlidePage.parse("""
+
         <p:sld><p:spTree><p:sp><p:spPr>
-          <a:xfrm flipV="1"><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm>
-          <a:prstGeom prst="triangle"/><a:solidFill><a:srgbClr val="003300"/></a:solidFill>
+        <a:xfrm flipV="1"><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm>
+        <a:prstGeom prst="triangle"/><a:solidFill><a:srgbClr val="003300"/></a:solidFill>
         </p:spPr></p:sp></p:spTree></p:sld>
+
         """, ref theme)
     let canvas = page.canvasHtml(960, 720)
     Swag.require(Utf8.contains(canvas, "clip-path:polygon(50% 0,100% 100%,0 100%);"))
@@ -716,11 +726,13 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     var theme = Pptx.SlideTheme.defaults()
     var images: Package.ImageCatalog
     let page  = expect Pptx.SlidePage.parse("""
+
         <p:sld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="Callout"/></p:nvSpPr><p:spPr>
-          <a:xfrm><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/></a:xfrm>
-          <a:prstGeom prst="wedgeRectCallout"><a:avLst><a:gd name="adj1" fmla="val 56250"/><a:gd name="adj2" fmla="val 92856"/></a:avLst></a:prstGeom>
-          <a:solidFill><a:srgbClr val="196B24"/></a:solidFill>
+        <a:xfrm><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/></a:xfrm>
+        <a:prstGeom prst="wedgeRectCallout"><a:avLst><a:gd name="adj1" fmla="val 56250"/><a:gd name="adj2" fmla="val 92856"/></a:avLst></a:prstGeom>
+        <a:solidFill><a:srgbClr val="196B24"/></a:solidFill>
         </p:spPr><p:txBody><a:bodyPr/><a:lstStyle><a:lvl1pPr><a:defRPr sz="2400"/></a:lvl1pPr></a:lstStyle><a:p><a:r><a:rPr sz="2000"/><a:t>Pointer</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:sld>
+
         """, ref theme, ref images)
     Swag.require(page.shapes.count == 1)
     let callout = ref page.shapes[0]

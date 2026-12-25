@@ -51,27 +51,31 @@ func orderOf(root, model, path: string)->String
 #test
 {
     let root  = """
-def "A" (
-    prepend apiSchemas = ["rA"]
-    references = @model.usda@</X>
-) {
-}
-class "C" (
-    prepend apiSchemas = ["rC"]
-) {
-}
-"""
+
+        def "A" (
+        prepend apiSchemas = ["rA"]
+        references = @model.usda@</X>
+        ) {
+        }
+        class "C" (
+        prepend apiSchemas = ["rC"]
+        ) {
+        }
+
+        """
     let model = """
-def "X" (
-    prepend apiSchemas = ["mX"]
-    inherits = </C>
-) {
-}
-class "C" (
-    prepend apiSchemas = ["mC"]
-) {
-}
-"""
+
+        def "X" (
+        prepend apiSchemas = ["mX"]
+        inherits = </C>
+        ) {
+        }
+        class "C" (
+        prepend apiSchemas = ["mC"]
+        ) {
+        }
+
+        """
     Swag.require(orderOf(root, model, "/A") == "rA rC mX mC")
 }
 
@@ -80,27 +84,31 @@ class "C" (
 #test
 {
     let root  = """
-def "A" (
-    prepend apiSchemas = ["rA"]
-    references = @model.usda@</X>
-) {
-}
-class "S" (
-    prepend apiSchemas = ["rS"]
-) {
-}
-"""
+
+        def "A" (
+        prepend apiSchemas = ["rA"]
+        references = @model.usda@</X>
+        ) {
+        }
+        class "S" (
+        prepend apiSchemas = ["rS"]
+        ) {
+        }
+
+        """
     let model = """
-def "X" (
-    prepend apiSchemas = ["mX"]
-    specializes = </S>
-) {
-}
-class "S" (
-    prepend apiSchemas = ["mS"]
-) {
-}
-"""
+
+        def "X" (
+        prepend apiSchemas = ["mX"]
+        specializes = </S>
+        ) {
+        }
+        class "S" (
+        prepend apiSchemas = ["mS"]
+        ) {
+        }
+
+        """
     Swag.require(orderOf(root, model, "/A") == "rA mX rS mS")
 }
 
@@ -108,28 +116,32 @@ class "S" (
 #test
 {
     let root  = """
-def "A" (
-    prepend apiSchemas = ["rA"]
-    specializes = </S>
-    references = @model.usda@</X>
-    inherits = </C>
-) {
-}
-class "S" (
-    prepend apiSchemas = ["rS"]
-) {
-}
-class "C" (
-    prepend apiSchemas = ["rC"]
-) {
-}
-"""
+
+        def "A" (
+        prepend apiSchemas = ["rA"]
+        specializes = </S>
+        references = @model.usda@</X>
+        inherits = </C>
+        ) {
+        }
+        class "S" (
+        prepend apiSchemas = ["rS"]
+        ) {
+        }
+        class "C" (
+        prepend apiSchemas = ["rC"]
+        ) {
+        }
+
+        """
     let model = """
-def "X" (
-    prepend apiSchemas = ["mX"]
-) {
-}
-"""
+
+        def "X" (
+        prepend apiSchemas = ["mX"]
+        ) {
+        }
+
+        """
     Swag.require(orderOf(root, model, "/A") == "rA rC mX rS")
 }
 
@@ -138,39 +150,43 @@ def "X" (
 #test
 {
     let root  = """
-def "A" (
-    prepend apiSchemas = ["rA"]
-    inherits = </B>
-    specializes = </S>
-) {
-}
-class "B" (
-    prepend apiSchemas = ["rB"]
-    specializes = </T>
-) {
-}
-class "S" (
-    prepend apiSchemas = ["rS"]
-    inherits = </D>
-    specializes = </U>
-) {
-}
-class "T" (
-    prepend apiSchemas = ["rT"]
-) {
-}
-class "D" (
-    prepend apiSchemas = ["rD"]
-) {
-}
-class "U" (
-    prepend apiSchemas = ["rU"]
-) {
-}
-"""
+
+        def "A" (
+        prepend apiSchemas = ["rA"]
+        inherits = </B>
+        specializes = </S>
+        ) {
+        }
+        class "B" (
+        prepend apiSchemas = ["rB"]
+        specializes = </T>
+        ) {
+        }
+        class "S" (
+        prepend apiSchemas = ["rS"]
+        inherits = </D>
+        specializes = </U>
+        ) {
+        }
+        class "T" (
+        prepend apiSchemas = ["rT"]
+        ) {
+        }
+        class "D" (
+        prepend apiSchemas = ["rD"]
+        ) {
+        }
+        class "U" (
+        prepend apiSchemas = ["rU"]
+        ) {
+        }
+
+        """
     let model = """
 
-"""
+
+
+        """
     Swag.require(orderOf(root, model, "/A") == "rA rB rT rS rD rU")
 }
 
@@ -178,37 +194,41 @@ class "U" (
 #test
 {
     let root  = """
-def "A" (
-    prepend apiSchemas = ["rA"]
-    references = @model.usda@</X>
-    specializes = </S>
-) {
-}
-class "S" (
-    prepend apiSchemas = ["rS"]
-) {
-}
-class "T" (
-    prepend apiSchemas = ["rT"]
-) {
-}
-"""
+
+        def "A" (
+        prepend apiSchemas = ["rA"]
+        references = @model.usda@</X>
+        specializes = </S>
+        ) {
+        }
+        class "S" (
+        prepend apiSchemas = ["rS"]
+        ) {
+        }
+        class "T" (
+        prepend apiSchemas = ["rT"]
+        ) {
+        }
+
+        """
     let model = """
-def "X" (
-    prepend apiSchemas = ["mX"]
-    specializes = </T>
-) {
-}
-class "T" (
-    prepend apiSchemas = ["mT"]
-    specializes = </S>
-) {
-}
-class "S" (
-    prepend apiSchemas = ["mS"]
-) {
-}
-"""
+
+        def "X" (
+        prepend apiSchemas = ["mX"]
+        specializes = </T>
+        ) {
+        }
+        class "T" (
+        prepend apiSchemas = ["mT"]
+        specializes = </S>
+        ) {
+        }
+        class "S" (
+        prepend apiSchemas = ["mS"]
+        ) {
+        }
+
+        """
     Swag.require(orderOf(root, model, "/A") == "rA mX rT mT mS rS")
 }
 
@@ -217,65 +237,69 @@ class "S" (
 #test
 {
     let root  = """
-def "A" (
-    prepend apiSchemas = ["rAK"]
-    references = @model.usda@</X>
-) {
-    over "K" (
+
+        def "A" (
+        prepend apiSchemas = ["rAK"]
+        references = @model.usda@</X>
+        ) {
+        over "K" (
         prepend apiSchemas = ["rK"]
-    ) {
-    }
-}
-class "C" (
-    prepend apiSchemas = ["rC"]
-) {
-    over "K" (
+        ) {
+        }
+        }
+        class "C" (
+        prepend apiSchemas = ["rC"]
+        ) {
+        over "K" (
         prepend apiSchemas = ["rCK"]
-    ) {
-    }
-}
-class "S" (
-    prepend apiSchemas = ["rS"]
-) {
-    over "K" (
+        ) {
+        }
+        }
+        class "S" (
+        prepend apiSchemas = ["rS"]
+        ) {
+        over "K" (
         prepend apiSchemas = ["rSK"]
-    ) {
-    }
-}
-"""
+        ) {
+        }
+        }
+
+        """
     let model = """
-def "X" (
-    prepend apiSchemas = ["mX"]
-    inherits = </C>
-    specializes = </S>
-) {
-    def "K" (
+
+        def "X" (
+        prepend apiSchemas = ["mX"]
+        inherits = </C>
+        specializes = </S>
+        ) {
+        def "K" (
         prepend apiSchemas = ["mXK"]
         specializes = </L>
-    ) {
-    }
-}
-class "C" (
-    prepend apiSchemas = ["mC"]
-) {
-    over "K" (
+        ) {
+        }
+        }
+        class "C" (
+        prepend apiSchemas = ["mC"]
+        ) {
+        over "K" (
         prepend apiSchemas = ["mCK"]
-    ) {
-    }
-}
-class "S" (
-    prepend apiSchemas = ["mS"]
-) {
-    over "K" (
+        ) {
+        }
+        }
+        class "S" (
+        prepend apiSchemas = ["mS"]
+        ) {
+        over "K" (
         prepend apiSchemas = ["mSK"]
-    ) {
-    }
-}
-class "L" (
-    prepend apiSchemas = ["mL"]
-) {
-}
-"""
+        ) {
+        }
+        }
+        class "L" (
+        prepend apiSchemas = ["mL"]
+        ) {
+        }
+
+        """
     Swag.require(orderOf(root, model, "/A/K") == "rK rCK mXK mCK mL rSK mSK")
 }
 
@@ -283,37 +307,41 @@ class "L" (
 #test
 {
     let root  = """
-def "A" (
-    prepend apiSchemas = ["rA"]
-    specializes = </S>
-) {
-    def "K" (
+
+        def "A" (
+        prepend apiSchemas = ["rA"]
+        specializes = </S>
+        ) {
+        def "K" (
         prepend apiSchemas = ["rK"]
         specializes = </T>
-    ) {
-    }
-}
-class "S" (
-    prepend apiSchemas = ["rS"]
-) {
-    over "K" (
+        ) {
+        }
+        }
+        class "S" (
+        prepend apiSchemas = ["rS"]
+        ) {
+        over "K" (
         prepend apiSchemas = ["rSK"]
         specializes = </U>
-    ) {
-    }
-}
-class "T" (
-    prepend apiSchemas = ["rT"]
-) {
-}
-class "U" (
-    prepend apiSchemas = ["rU"]
-) {
-}
-"""
+        ) {
+        }
+        }
+        class "T" (
+        prepend apiSchemas = ["rT"]
+        ) {
+        }
+        class "U" (
+        prepend apiSchemas = ["rU"]
+        ) {
+        }
+
+        """
     let model = """
 
-"""
+
+
+        """
     Swag.require(orderOf(root, model, "/A/K") == "rK rT rSK rU")
 }
 
@@ -321,29 +349,33 @@ class "U" (
 #test
 {
     let root  = """
-def "A" (
-    prepend apiSchemas = ["rA"]
-    inherits = [</B>, </C>]
-) {
-}
-class "B" (
-    prepend apiSchemas = ["rB"]
-    inherits = </D>
-) {
-}
-class "C" (
-    prepend apiSchemas = ["rC"]
-    inherits = </D>
-) {
-}
-class "D" (
-    prepend apiSchemas = ["rD"]
-) {
-}
-"""
+
+        def "A" (
+        prepend apiSchemas = ["rA"]
+        inherits = [</B>, </C>]
+        ) {
+        }
+        class "B" (
+        prepend apiSchemas = ["rB"]
+        inherits = </D>
+        ) {
+        }
+        class "C" (
+        prepend apiSchemas = ["rC"]
+        inherits = </D>
+        ) {
+        }
+        class "D" (
+        prepend apiSchemas = ["rD"]
+        ) {
+        }
+
+        """
     let model = """
 
-"""
+
+
+        """
     Swag.require(orderOf(root, model, "/A") == "rA rB rD rC")
 }
 
@@ -351,34 +383,36 @@ class "D" (
 #test
 {
     let root = """
-def "A" (
-    prepend apiSchemas = ["rA"]
-    inherits = </B/K>
-    specializes = </T>
-) {
-}
-class "B" (
-    prepend apiSchemas = ["rB"]
-    specializes = </S>
-) {
-    def "K" (
+
+        def "A" (
+        prepend apiSchemas = ["rA"]
+        inherits = </B/K>
+        specializes = </T>
+        ) {
+        }
+        class "B" (
+        prepend apiSchemas = ["rB"]
+        specializes = </S>
+        ) {
+        def "K" (
         prepend apiSchemas = ["rBK"]
-    ) {
-    }
-}
-class "S" (
-    prepend apiSchemas = ["rS"]
-) {
-    def "K" (
+        ) {
+        }
+        }
+        class "S" (
+        prepend apiSchemas = ["rS"]
+        ) {
+        def "K" (
         prepend apiSchemas = ["rSK"]
-    ) {
-    }
-}
-class "T" (
-    prepend apiSchemas = ["rT"]
-) {
-}
-"""
+        ) {
+        }
+        }
+        class "T" (
+        prepend apiSchemas = ["rT"]
+        ) {
+        }
+
+        """
     Swag.require(orderOf(root, "", "/A") == "rA rBK rSK rT")
 }
 
@@ -387,35 +421,37 @@ class "T" (
 #test
 {
     let root = """
-def "A" (
-    prepend apiSchemas = ["rA"]
-    inherits = </B/K>
-    specializes = </S>
-) {
-}
-class "B" (
-    prepend apiSchemas = ["rB"]
-    specializes = </S>
-) {
-    def "K" (
+
+        def "A" (
+        prepend apiSchemas = ["rA"]
+        inherits = </B/K>
+        specializes = </S>
+        ) {
+        }
+        class "B" (
+        prepend apiSchemas = ["rB"]
+        specializes = </S>
+        ) {
+        def "K" (
         prepend apiSchemas = ["rBK"]
-    ) {
-    }
-}
-class "S" (
-    prepend apiSchemas = ["rS"]
-) {
-    def "K" (
+        ) {
+        }
+        }
+        class "S" (
+        prepend apiSchemas = ["rS"]
+        ) {
+        def "K" (
         prepend apiSchemas = ["rSK"]
         specializes = </T>
-    ) {
-    }
-}
-class "T" (
-    prepend apiSchemas = ["rT"]
-) {
-}
-"""
+        ) {
+        }
+        }
+        class "T" (
+        prepend apiSchemas = ["rT"]
+        ) {
+        }
+
+        """
     Swag.require(orderOf(root, "", "/A") == "rA rBK rSK rT rS")
     Swag.require(orderOf(root, "", "/A/K") == "rSK rT")
 }
@@ -424,40 +460,44 @@ class "T" (
 #test
 {
     let root  = """
-def "A" (
-    prepend apiSchemas = ["rA"]
-) {
-    def "K" (
+
+        def "A" (
+        prepend apiSchemas = ["rA"]
+        ) {
+        def "K" (
         prepend apiSchemas = ["rK"]
         references = @model.usda@</X/K>
-    ) {
-    }
-}
-class "S" (
-    prepend apiSchemas = ["rS"]
-) {
-}
-"""
+        ) {
+        }
+        }
+        class "S" (
+        prepend apiSchemas = ["rS"]
+        ) {
+        }
+
+        """
     let model = """
-def "X" (
-    prepend apiSchemas = ["mX"]
-    references = </Y>
-) {
-}
-def "Y" (
-    prepend apiSchemas = ["mY"]
-) {
-    def "K" (
+
+        def "X" (
+        prepend apiSchemas = ["mX"]
+        references = </Y>
+        ) {
+        }
+        def "Y" (
+        prepend apiSchemas = ["mY"]
+        ) {
+        def "K" (
         prepend apiSchemas = ["mK"]
         specializes = </S>
-    ) {
-    }
-}
-class "S" (
-    prepend apiSchemas = ["mS"]
-) {
-}
-"""
+        ) {
+        }
+        }
+        class "S" (
+        prepend apiSchemas = ["mS"]
+        ) {
+        }
+
+        """
     Swag.require(orderOf(root, model, "/A/K") == "rK mK mS rS")
 }
 
@@ -465,35 +505,41 @@ class "S" (
 // can have.
 #test
 {
-    let root   = """#usda 1.0
-def "F" { def "X" { over "X" (references = @model.usda@</C>) {} } }
-def "E" (inherits = </F> references = </F/X>)
-{
-    def "Y" (variants = { string v = "a" } variantSets = "v")
-    {
+    let root   = """
+        #usda 1.0
+        def "F" { def "X" { over "X" (references = @model.usda@</C>) {} } }
+        def "E" (inherits = </F> references = </F/X>)
+        {
+        def "Y" (variants = { string v = "a" } variantSets = "v")
+        {
         variantSet "v" = { "a" (references = @model.usda@</D>) {} }
-    }
-}
-class "D" (specializes = </E/X>)
-{
-    over "Y" (specializes = </E/X> references = @model.usda@</D>) {}
-}
-"""
+        }
+        }
+        class "D" (specializes = </E/X>)
+        {
+        over "Y" (specializes = </E/X> references = @model.usda@</D>) {}
+        }
+
+        """
     let model  = """
-def "C" (references = </E>) { over "Y" { over "X" (specializes = </E/Y>) {} } }
-def "D" { def "X" (inherits = </E>) {} }
-def "E" { def "Y" { def "X" (specializes = </F>) {} } }
-def "F" (references = @other.usda@</C>)
-{
-    over "X" { over "X" (references = @other.usda@</C>) {} }
-}
-"""
+
+        def "C" (references = </E>) { over "Y" { over "X" (specializes = </E/Y>) {} } }
+        def "D" { def "X" (inherits = </E>) {} }
+        def "E" { def "Y" { def "X" (specializes = </F>) {} } }
+        def "F" (references = @other.usda@</C>)
+        {
+        over "X" { over "X" (references = @other.usda@</C>) {} }
+        }
+
+        """
     let other  = """
-def "C" (variants = { string v = "a" } variantSets = "v")
-{
-    variantSet "v" = { "a" (inherits = </D/Y> specializes = </D/X>) { def "X" {} } }
-}
-"""
+
+        def "C" (variants = { string v = "a" } variantSets = "v")
+        {
+        variantSet "v" = { "a" (inherits = </D/Y> specializes = </D/X>) { def "X" {} } }
+        }
+
+        """
     let layer  = expect Usd.readLayer(cast([..] const u8, root), "root.usda")
     var source = ModelSource{model, other}
     requireError(try Usd.compose(layer, ref source), Errors.OverflowError)

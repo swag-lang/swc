@@ -5,14 +5,16 @@ using Core
 // The declarations every compute test of the GLSL compiler starts with: `i` is the input, `o` the
 // output, and `f` reads the output of a float test.
 const GlslComputeHeader = """
-                          #version 450
-                          layout(local_size_x = 1) in;
-                          layout(std430, set = 0, binding = 0) readonly buffer Input { uint i[]; };
-                          layout(std430, set = 0, binding = 1) buffer Output { uint o[]; };
-                          float f(int at) { return uintBitsToFloat(i[at]); }
-                          void put(int at, float value) { o[at] = floatBitsToUint(value); }
 
-                          """
+    #version 450
+    layout(local_size_x = 1) in;
+    layout(std430, set = 0, binding = 0) readonly buffer Input { uint i[]; };
+    layout(std430, set = 0, binding = 1) buffer Output { uint o[]; };
+    float f(int at) { return uintBitsToFloat(i[at]); }
+    void put(int at, float value) { o[at] = floatBitsToUint(value); }
+
+
+    """
 
 // Compiles `text` and returns its words.
 func compileGlsl(text: string, stage: Vulkan.Shader.Stage = .Compute, optimization: Vulkan.Shader.OptimizationLevel = .None, dialect: Vulkan.Shader.Dialect = .Vulkan)->Array!{u32} fail

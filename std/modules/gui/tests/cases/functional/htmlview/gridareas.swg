@@ -12,17 +12,19 @@ private func gridRect(view: *HtmlView, id: string)->Math.Rectangle
 {
     var host: Testing.HeadlessHost
     let view  = openHeadlessHtmlView(ref host, """
-<style>
-body{margin:0}
-#grid{display:grid;width:500px;column-gap:10px;row-gap:5px;
-  grid-template-areas:'lead lead' 'title bar' 'meta bar';
-  grid-template-columns:minmax(105px,1fr) minmax(0,max-content);
-  grid-template-rows:minmax(25px,min-content) min-content min-content}
-#lead{grid-area:lead;height:10px}#title{grid-area:title;height:20px}
-#meta{grid-area:meta;height:10px}#bar{grid-area:bar;width:70px;height:12px}
-</style>
-<div id=grid><div id=meta></div><div id=bar></div><div id=lead></div><div id=title></div></div>
-""", 500, 300)
+
+        <style>
+        body{margin:0}
+        #grid{display:grid;width:500px;column-gap:10px;row-gap:5px;
+        grid-template-areas:'lead lead' 'title bar' 'meta bar';
+        grid-template-columns:minmax(105px,1fr) minmax(0,max-content);
+        grid-template-rows:minmax(25px,min-content) min-content min-content}
+        #lead{grid-area:lead;height:10px}#title{grid-area:title;height:20px}
+        #meta{grid-area:meta;height:10px}#bar{grid-area:bar;width:70px;height:12px}
+        </style>
+        <div id=grid><div id=meta></div><div id=bar></div><div id=lead></div><div id=title></div></div>
+
+        """, 500, 300)
     let lead  = gridRect(view, "lead")
     let title = gridRect(view, "title")
     let meta  = gridRect(view, "meta")
@@ -38,13 +40,15 @@ body{margin:0}
 {
     var host: Testing.HeadlessHost
     let view = openHeadlessHtmlView(ref host, """
-<style>
-body{margin:0}
-#grid{display:grid;grid-template-columns:30px 40px 50px;grid-template-areas:'one.. .' '. two two';gap:4px}
-#grid>div{height:10px} #one{grid-area:one} #two{grid-area:two}
-</style>
-<div id=grid><div id=a></div><div id=b></div><div id=c></div><div id=one></div><div id=two></div></div>
-""", 500, 300)
+
+        <style>
+        body{margin:0}
+        #grid{display:grid;grid-template-columns:30px 40px 50px;grid-template-areas:'one.. .' '. two two';gap:4px}
+        #grid>div{height:10px} #one{grid-area:one} #two{grid-area:two}
+        </style>
+        <div id=grid><div id=a></div><div id=b></div><div id=c></div><div id=one></div><div id=two></div></div>
+
+        """, 500, 300)
     let one  = gridRect(view, "one")
     let two  = gridRect(view, "two")
     let a    = gridRect(view, "a")
@@ -60,16 +64,18 @@ body{margin:0}
 {
     var host: Testing.HeadlessHost
     let view = openHeadlessHtmlView(ref host, """
-<style>
-body{margin:0}
-.grid{display:grid;grid-template-columns:30px 40px}
-#good{grid-template-areas:'b a';grid-template-areas:'a b' 'b a'}
-#bad{grid-template-areas:'b a' 'a'}
-.grid>div{height:10px}.a{grid-area:a}.b{grid-area:b}
-</style>
-<div id=good class=grid><div id=a class=a></div><div id=b class=b></div></div>
-<div id=bad class=grid><div id=c class=a></div><div id=d class=b></div></div>
-""", 500, 300)
+
+        <style>
+        body{margin:0}
+        .grid{display:grid;grid-template-columns:30px 40px}
+        #good{grid-template-areas:'b a';grid-template-areas:'a b' 'b a'}
+        #bad{grid-template-areas:'b a' 'a'}
+        .grid>div{height:10px}.a{grid-area:a}.b{grid-area:b}
+        </style>
+        <div id=good class=grid><div id=a class=a></div><div id=b class=b></div></div>
+        <div id=bad class=grid><div id=c class=a></div><div id=d class=b></div></div>
+
+        """, 500, 300)
     Swag.require(gridRect(view, "a").x == gridRect(view, "b").right())
     Swag.require(gridRect(view, "d").x == gridRect(view, "c").right())
 }

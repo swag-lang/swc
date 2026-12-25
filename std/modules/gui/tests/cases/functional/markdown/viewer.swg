@@ -458,11 +458,13 @@ func markdownFixturePath()->String => guiTestFixturePath("markdown.comprehensive
 #test
 {
     const Source = #raw """
+
         $$\frac{a}{b}$$
 
         $$\unknown{<img>literal</img>}$$
 
         The next paragraph remains available.
+
         """
     var host: Testing.HeadlessHost
     host.setup(960, 640)
@@ -483,6 +485,7 @@ func markdownFixturePath()->String => guiTestFixturePath("markdown.comprehensive
 #test
 {
     const Source = #raw """
+
         $$\frac{a}{b}$$ where the ratio is exact.
 
         $$x\$$y
@@ -492,6 +495,7 @@ func markdownFixturePath()->String => guiTestFixturePath("markdown.comprehensive
 
         $$empty opening
         Ordinary <text> follows.
+
         """
     let blocks = Markdown.parseBlocks(Source)
     Swag.require(blocks.count == 7)

@@ -34,13 +34,15 @@ using Core, Gui, Gui.Testing, Viewers.Trace
 #test
 {
     const Trace = #raw """
+
         [
-            {"ph":"M","name":"thread_name","pid":1,"tid":10,"args":{"name":"Worker"}},
-            {"ph":"M","name":"thread_name","pid":1,"tid":2,"args":{"name":"Worker"}},
-            {"ph":"M","name":"thread_name","pid":1,"tid":3,"args":{"name":"Unused"}},
-            {"ph":"X","name":"Idle","cat":"wait","pid":1,"tid":2,"ts":0,"dur":25},
-            {"ph":"X","name":"Idle","cat":"wait","pid":1,"tid":10,"ts":0,"dur":25}
+        {"ph":"M","name":"thread_name","pid":1,"tid":10,"args":{"name":"Worker"}},
+        {"ph":"M","name":"thread_name","pid":1,"tid":2,"args":{"name":"Worker"}},
+        {"ph":"M","name":"thread_name","pid":1,"tid":3,"args":{"name":"Unused"}},
+        {"ph":"X","name":"Idle","cat":"wait","pid":1,"tid":2,"ts":0,"dur":25},
+        {"ph":"X","name":"Idle","cat":"wait","pid":1,"tid":10,"ts":0,"dur":25}
         ]
+
         """
     let trace = expect loadChrome(Trace)
     Swag.require(trace.count == 2 and trace.tracks.count == 2)
@@ -121,10 +123,12 @@ using Core, Gui, Gui.Testing, Viewers.Trace
 #test
 {
     const Table = """
+
         "lane","hex(group_name)","hex(track_name)","start_ns","end_ns","hex(event_name)","sample"
         "s1","54485245414453","5549",1000000,2000000,"44726177",""
         "p0","435055","4350552030",1000500,1001500,"417070",""
         "c2","435055","436C6F636B",1800000,1800000,"436C6F636B","800.0"
+
         """
     let trace = expect parsePerfettoCsv(Table)
     Swag.require(trace.count == 3 and trace.duration == 1000)
@@ -350,11 +354,13 @@ using Core, Gui, Gui.Testing, Viewers.Trace
 #test
 {
     const Overlapping = #raw """
+
         [
-            {"ph":"X","name":"Frame","cat":"frame","pid":1,"tid":1,"ts":0,"dur":10,"args":{"frame_index":1}},
-            {"ph":"X","name":"Frame","cat":"frame","pid":1,"tid":1,"ts":4,"dur":2,"args":{"frame_index":2}},
-            {"ph":"X","name":"Frame","cat":"wait","pid":2,"tid":1,"ts":5,"dur":3}
+        {"ph":"X","name":"Frame","cat":"frame","pid":1,"tid":1,"ts":0,"dur":10,"args":{"frame_index":1}},
+        {"ph":"X","name":"Frame","cat":"frame","pid":1,"tid":1,"ts":4,"dur":2,"args":{"frame_index":2}},
+        {"ph":"X","name":"Frame","cat":"wait","pid":2,"tid":1,"ts":5,"dur":3}
         ]
+
         """
     let trace  = expect loadChrome(Overlapping)
     let frames = ref trace.tracks[0]
@@ -811,16 +817,18 @@ func fixtureTrack(timeline: *Timeline, label: string)->u32
 #test
 {
     const Capture = #raw """
+
         [
-            {"ph":"i","pid":7,"tid":3,"ts":0,"s":"t","cat":"ui, frame","name":"Present A"},
-            {"ph":"X","pid":7,"tid":3,"ts":7000,"dur":200,"cat":"ui","name":"Input"},
-            {"ph":"X","pid":7,"tid":3,"ts":6000,"dur":4000,"cat":"frame","name":"Frame B"},
-            {"ph":"X","pid":7,"tid":3,"ts":19000,"dur":1000,"cat":"frame","name":"Frame C"},
-            {"ph":"X","pid":8,"tid":5,"ts":3000,"dur":3000,"cat":"frame","name":"Worker frame A","args":{"frame_index":1}},
-            {"ph":"X","pid":9,"tid":5,"ts":3000,"dur":2000,"cat":"frame","name":"Other frame A","args":{"frame_index":1}},
-            {"ph":"X","pid":8,"tid":5,"ts":16000,"dur":1000,"cat":"frame","name":"Worker frame B","args":{"frame_index":2}},
-            {"ph":"X","pid":10,"tid":8,"ts":6000,"dur":400,"cat":"gpu","name":"Unassigned draw","args":{"frame_index":1}}
+        {"ph":"i","pid":7,"tid":3,"ts":0,"s":"t","cat":"ui, frame","name":"Present A"},
+        {"ph":"X","pid":7,"tid":3,"ts":7000,"dur":200,"cat":"ui","name":"Input"},
+        {"ph":"X","pid":7,"tid":3,"ts":6000,"dur":4000,"cat":"frame","name":"Frame B"},
+        {"ph":"X","pid":7,"tid":3,"ts":19000,"dur":1000,"cat":"frame","name":"Frame C"},
+        {"ph":"X","pid":8,"tid":5,"ts":3000,"dur":3000,"cat":"frame","name":"Worker frame A","args":{"frame_index":1}},
+        {"ph":"X","pid":9,"tid":5,"ts":3000,"dur":2000,"cat":"frame","name":"Other frame A","args":{"frame_index":1}},
+        {"ph":"X","pid":8,"tid":5,"ts":16000,"dur":1000,"cat":"frame","name":"Worker frame B","args":{"frame_index":2}},
+        {"ph":"X","pid":10,"tid":8,"ts":6000,"dur":400,"cat":"gpu","name":"Unassigned draw","args":{"frame_index":1}}
         ]
+
         """
     let path = Testing.tempFilePath("scope-standalone-trace-", ".json")
     defer discard catch File.delete(path)

@@ -43,10 +43,12 @@ using Core, Linux
     pythonPath.trim()
 
     let fakePowerShell = Path.combine(temporary, "powershell.exe")
-    const scriptTemplate = """#!/bin/sh
- echo "$$" > "%"
- exec % -c 'import time; time.sleep(3600)'
- """
+    const scriptTemplate = """
+        #!/bin/sh
+        echo "$$" > "%"
+        exec % -c 'import time; time.sleep(3600)'
+
+        """
     let script = Format.toString(scriptTemplate, pidFile.toString(), pythonPath.toString())
     discard expect File.writeAllText(fakePowerShell, script)
     let executable = expect Env.runProcess("/bin/chmod", ["+x", fakePowerShell.toString()])

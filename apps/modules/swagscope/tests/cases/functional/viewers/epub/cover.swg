@@ -3,28 +3,34 @@
 using Core, Gui, Gui.Testing, Pixel, Viewers
 
 private const SvgCover    = """
-<!DOCTYPE html>
-<html xmlns:epub="http://www.idpf.org/2007/ops"><body epub:type="cover">
-<svg viewBox="0 0 240 360" width="100%" height="100%">
-<image width="240" height="360" href="../../outside.png" />
-</svg></body></html>
-"""
+
+    <!DOCTYPE html>
+    <html xmlns:epub="http://www.idpf.org/2007/ops"><body epub:type="cover">
+    <svg viewBox="0 0 240 360" width="100%" height="100%">
+    <image width="240" height="360" href="../../outside.png" />
+    </svg></body></html>
+
+    """
 private const RasterCover = """
-<html xmlns:epub="http://www.idpf.org/2007/ops"><body epub:type="cover">
-<img src="jacket.png" /></body></html>
-"""
+
+    <html xmlns:epub="http://www.idpf.org/2007/ops"><body epub:type="cover">
+    <img src="jacket.png" /></body></html>
+
+    """
 private const CoverColor  = 0xFF229D5C
 
 private func coverBook(source: string, hasRaster: bool)->String
 {
     const Container = "<container><rootfiles><rootfile full-path='OPS/book.opf'/></rootfiles></container>"
     const Manifest  = """
-<package><metadata><title>Cover test</title></metadata><manifest>
-<item id='cover' href='jacket.png' media-type='image/png' properties='cover-image'/>
-<item id='front' href='front.xhtml' media-type='application/xhtml+xml'/>
-<item id='next' href='next.xhtml' media-type='application/xhtml+xml'/></manifest>
-<spine><itemref idref='front'/><itemref idref='next'/></spine></package>
-"""
+
+        <package><metadata><title>Cover test</title></metadata><manifest>
+        <item id='cover' href='jacket.png' media-type='image/png' properties='cover-image'/>
+        <item id='front' href='front.xhtml' media-type='application/xhtml+xml'/>
+        <item id='next' href='next.xhtml' media-type='application/xhtml+xml'/></manifest>
+        <spine><itemref idref='front'/><itemref idref='next'/></spine></package>
+
+        """
     const Chapter   = "<html><body><p>First reading passage</p></body></html>"
     var bitmap = Image.create(240, 360, .RGB8)
     bitmap.visitPixels()
@@ -134,19 +140,23 @@ private func coverExtent(image: *const Image)->Math.Rectangle
     Swag.require(Epub.isSvgCoverDocument(SvgCover))
     Swag.require(not Epub.isSvgCoverDocument(RasterCover))
     Swag.require(not Epub.isSvgCoverDocument("""
-<html xmlns:epub="http://www.idpf.org/2007/ops"><body epub:type="cover">
-<svg/><p>Authored cover caption</p></body></html>
-"""))
+
+        <html xmlns:epub="http://www.idpf.org/2007/ops"><body epub:type="cover">
+        <svg/><p>Authored cover caption</p></body></html>
+
+        """))
 }
 
 private const CalibreRasterCover = """
-<html xmlns="http://www.w3.org/1999/xhtml">
-<head><meta name="calibre:cover" content="true"/><title>Authored jacket</title>
-<style>body{text-align:center;padding:0;margin:0}</style></head>
-<body><div><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
-width="100%" height="100%" viewBox="0 0 240 360" preserveAspectRatio="none">
-<image width="240" height="360" xlink:href="jacket.png"/></svg></div></body></html>
-"""
+
+    <html xmlns="http://www.w3.org/1999/xhtml">
+    <head><meta name="calibre:cover" content="true"/><title>Authored jacket</title>
+    <style>body{text-align:center;padding:0;margin:0}</style></head>
+    <body><div><svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink"
+    width="100%" height="100%" viewBox="0 0 240 360" preserveAspectRatio="none">
+    <image width="240" height="360" xlink:href="jacket.png"/></svg></div></body></html>
+
+    """
 
 #test
 {

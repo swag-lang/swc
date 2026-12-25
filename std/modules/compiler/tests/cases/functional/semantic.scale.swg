@@ -125,14 +125,15 @@ private func withMany(rest: string)->String
 #test
 {
     const Program = """
+
         struct Base { a: s32 }
         struct Derived { using base: Base; b: s32 }
         struct Same { x: s32 }
         struct Given { x: s32 }
         impl Given
         {
-            #[Swag.Implicit]
-            mtd opSet(value: s32) { .x = value }
+        #[Swag.Implicit]
+        mtd opSet(value: s32) { .x = value }
         }
         struct Plain { x: f32 }
         struct Moved { x: f64 }
@@ -152,16 +153,17 @@ private func withMany(rest: string)->String
 
         #main
         {
-            var derived: Derived
-            var plain: Plain
-            var other: Moved
-            let fixed: Plain
-            var given: Given
-            var known: Q3
-            Swag.print(f(ref derived), " ", f(derived.base), " ", f(ref plain), " ", f(ref fixed), " ", f(other), " ", f(#move other), "\\n")
-            Swag.print(f(given), " ", f(ref fixed, 1), " ", f(ref plain, "x"), " ", f(ref plain, true), " ", f(plain, plain), "\\n")
-            Swag.print(f(ref known), " ", f(1, 2, 3), " ", f([1, 2]), "\\n")
+        var derived: Derived
+        var plain: Plain
+        var other: Moved
+        let fixed: Plain
+        var given: Given
+        var known: Q3
+        Swag.print(f(ref derived), " ", f(derived.base), " ", f(ref plain), " ", f(ref fixed), " ", f(other), " ", f(#move other), "\\n")
+        Swag.print(f(given), " ", f(ref fixed, 1), " ", f(ref plain, "x"), " ", f(ref plain, true), " ", f(plain, plain), "\\n")
+        Swag.print(f(ref known), " ", f(1, 2, 3), " ", f([1, 2]), "\\n")
         }
+
         """
     expectOutput(withMany(Program), "3 1 7 7 11 10\n4 8 9 5 14\n200 13 12\n")
 }
@@ -170,6 +172,7 @@ private func withMany(rest: string)->String
 #test
 {
     const Program = """
+
         struct Base { a: s32 }
         struct Derived { using base: Base; b: s32 }
         func f(_: Base)->s32 => 1
@@ -178,13 +181,15 @@ private func withMany(rest: string)->String
         func f(_: *const Derived, _: f32)->s32 => 4
         #main
         {
-            var base: Base
-            var derived: Derived
-            Swag.print(f(base))
-            Swag.print(f(ref derived, 1, 2))
+        var base: Base
+        var derived: Derived
+        Swag.print(f(base))
+        Swag.print(f(ref derived, 1, 2))
         }
+
         """
     expectMessages(withMany(Program), """
+
         52:12 sema_err_ambiguous_symbol: ambiguous function name 'f'
         44:6 sema_note_could_be: could refer to a function 'f'
         45:6 sema_note_could_be: could refer to a function 'f'
@@ -195,6 +200,7 @@ private func withMany(rest: string)->String
         53:27 sema_note_overload_candidate_too_many_arguments: candidate 'func(: *const Q1)->s32' stops here: accepts 1 argument, found 3
         53:27 sema_note_overload_candidate_too_many_arguments: candidate 'func(: *const Q2)->s32' stops here: accepts 1 argument, found 3
         53:12 sema_note_too_many_overloads: ... and 39 more overloads
+
         """)
 }
 
@@ -202,37 +208,45 @@ private func withMany(rest: string)->String
 #test
 {
     expectMessages("""
+
         enum Kind { A, B }
         union Value(Kind)
         {
-            case .A: a: s32
-            case .B: b: f32
+        case .A: a: s32
+        case .B: b: f32
         }
 
         func test(u: Value, p: maybe *s32)->bool => (u is .A and u is .A and p != null) or p == null or u.a == 1
         #main {}
+
         """, """
-        9:99 sema_err_tagged_payload_unproven: access to payload 'a' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
-        """)
+
+            9:99 sema_err_tagged_payload_unproven: access to payload 'a' needs a proof that its case is the active one; [help] handle the active case with 'switch' or 'is'. Assert it only when a different case would break an invariant
+
+            """)
 }
 
 #test
 {
     expectMessages("""
+
         func clear(p: *maybe *s32)->bool { deref p = null; return true }
         func test(a, b: maybe *s32)->s32
         {
-            var p = a
-            var q = b
-            if p != null and q != null and clear(ref p) and deref q == 1 and q != null
-            {
-                return deref q + deref p
-            }
+        var p = a
+        var q = b
+        if p != null and q != null and clear(ref p) and deref q == 1 and q != null
+        {
+        return deref q + deref p
+        }
 
-            return 0
+        return 0
         }
         #main {}
+
         """, """
-        9:24 sema_err_nullable_deref: cannot dereference 'maybe *s32', which can still be null; [help] test the pointer against null before dereferencing. Use '!' only when null would break an invariant
-        """)
+
+            9:24 sema_err_nullable_deref: cannot dereference 'maybe *s32', which can still be null; [help] test the pointer against null before dereferencing. Use '!' only when null would break an invariant
+
+            """)
 }

@@ -7,35 +7,37 @@ func assertMarkdownTypography(theme: u32, name: string, width = 960_u32, dpiScal
 {
     var host: Testing.HeadlessHost
     host.setup(width, height, dpiScale)
-    let source = """# A quiet document
+    let source = """
+        # A quiet document
 
-                    A reading theme gives words room to breathe. **Emphasis** stays within the
-                    sentence, and a [link](https://example.com) keeps its own place.
+        A reading theme gives words room to breathe. **Emphasis** stays within the
+        sentence, and a [link](https://example.com) keeps its own place.
 
-                    ## A section of the manuscript
+        ## A section of the manuscript
 
-                    > *A short quotation, with a fine leading rule.*
+        > *A short quotation, with a fine leading rule.*
 
-                    A second paragraph follows the quotation without an oversized gap.
+        A second paragraph follows the quotation without an oversized gap.
 
-                    ### A smaller heading that wraps naturally in a narrow reading column
+        ### A smaller heading that wraps naturally in a narrow reading column
 
-                    - A list item with **bold words**.
-                    - Another item in the same list.
+        - A list item with **bold words**.
+        - Another item in the same list.
 
-                    #### Fourth level
+        #### Fourth level
 
-                    Ordinary prose separates the levels.
+        Ordinary prose separates the levels.
 
-                    ##### Fifth level
+        ##### Fifth level
 
-                    A short paragraph.
+        A short paragraph.
 
-                    ###### Sixth level
+        ###### Sixth level
 
-                    ```swag
-                    let count = 42
-                    ```"""
+        ```swag
+        let count = 42
+        ```
+        """
     let view   = Markdown.View.createText(ref host.root, source)
     view.resize(width, height)
     Viewers.MarkdownText.applyViewerStyle(view, theme, 1)

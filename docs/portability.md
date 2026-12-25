@@ -45,7 +45,7 @@ programs they build. Executables and shared libraries need no assembler, no `cc`
 | --- | --- | --- |
 | Compiler executable pages and their protection | `std/modules/compiler/src/backend/executablememory.swg` | The same file, with `mmap` and `mprotect` |
 | Compiler recovery of the faults of machine code | `std/modules/compiler/src/backend/faults.win32.swg`, a vectored handler | `faults.linux.swg`, signal handlers on another stack; other signals go to the handler that was there before |
-| Compiler evaluation of the other system's functions | `std/modules/compiler/src/semantic/crosswindows.swg` | A Linux host answers some functions of Windows at compile time, and refuses files, threads and windows |
+| Compiler evaluation of the other system's functions | `std/modules/compiler/src/semantic/compiletime/crosswindows.swg` | A Linux host answers some functions of Windows at compile time, and refuses files, threads and windows |
 | Foreign calls, argument and result classification | `std/modules/compiler/src/semantic/foreign.swg`, Windows x64 | System V: structures in the registers that their parts choose, or on the stack |
 | Unwind tables | `std/modules/compiler/src/backend/native/unwind.windows.swg` | `unwind.swg`, `.eh_frame` |
 | Executables, shared libraries, objects and archives of other languages | `std/modules/compiler/src/backend/native/pe.*.swg` | `elf.*.swg`; variables of threads and `IFUNC` in an archive are refused |

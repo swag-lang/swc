@@ -68,6 +68,26 @@ impl MarkTable
         deref slot = MarkSlot{key, value, .stamp}
     }
 
+    // Gives a number to a key that has none. Returns false when it has one, which stays.
+    mtd add(key, value: u64)->bool
+        where ends .slots
+    {
+        if 2 * (.count + 1) > .slots.count
+        {
+            .grow()
+        }
+
+        let slot = ref .slots[.slotOf(key)]
+        if slot.stamp == .stamp
+        {
+            return false
+        }
+
+        .count     += 1
+        deref slot = MarkSlot{key, value, .stamp}
+        return true
+    }
+
     // Finds the place of a key, which is free when the table does not have it.
     private mtd const slotOf(key: u64)->u64
     {

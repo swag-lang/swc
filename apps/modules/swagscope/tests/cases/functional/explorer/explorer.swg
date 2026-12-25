@@ -825,7 +825,7 @@ internal func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explore
         explorer.revealFilter()
         Swag.require(window.searchBox.position.width > 100 and window.searchBox.hasFocus())
 
-        // The opened filter shares the header line with the View button and the search glyph.
+        // The opened filter shares the header line with the search glyph; View ends the foot.
         let filterRect = window.searchBox.surfaceRect()
         let sortRect   = explorer.searchButton.surfaceRect()
         let toolsRect  = explorer.tools.surfaceRect()
@@ -833,7 +833,7 @@ internal func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explore
         Swag.require(filterRect.right() <= toolsRect.x or
                      filterRect.bottom() <= toolsRect.y or
                      filterRect.y >= toolsRect.bottom())
-        Swag.require(explorer.modeMenu.surfaceRect().y == sortRect.y)
+        Swag.require(explorer.modeMenu.surfaceRect().y >= explorer.grid.surfaceRect().y and sortRect.y == toolsRect.y)
         host.moveMouse(explorer.grid.localToSurface(Math.Point{32, 32}))
         Swag.require(explorer.grid.hovered == 0)
 

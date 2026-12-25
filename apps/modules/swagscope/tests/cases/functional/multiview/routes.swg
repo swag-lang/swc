@@ -498,11 +498,11 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     let scene   = unwrap workspace.scene()
     let picture = unwrap scene.views[0].document
     let pdf     = unwrap scene.views[1].document
-    let outline = picture.outlineCaptionButton
-    Swag.require(not outline.isLocallyVisible())
+    Swag.require(not (unwrap picture.readingLine.outline).isLocallyVisible())
 
     workspace.selectView(1)
-    Swag.require(outline.isLocallyVisible() and Utf8.contains(outline.toolTip, "document-outline.pdf"))
+    let outline = unwrap pdf.readingLine.outline
+    Swag.require(outline.isLocallyVisible())
     let foot = pdf.readingLine.surfaceRect()
     let left = pdf.documentArea().x
     host.clickWnd(outline)
@@ -516,7 +516,7 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     Swag.require(pdf.documentArea() == area)
 
     workspace.selectView(0)
-    Swag.require(not outline.isLocallyVisible() and not picture.informationOpen())
+    Swag.require(outline.isLocallyVisible() and not picture.informationOpen())
     Swag.require(picture.runCommand(ViewerCommands.Information))
     host.pump()
     Swag.require(picture.infoSheet.isLocallyVisible() and not pdf.infoSheet.isLocallyVisible())

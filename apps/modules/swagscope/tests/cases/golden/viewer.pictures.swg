@@ -62,22 +62,15 @@ using Core, Pixel, Gui, Viewers
         host.surface.setTitle("Swag Scope")
         host.surfaceWnd.sendResizeEvent()
 
-        let button  = window.returnExplorerCaptionButton
-        let metrics = host.theme.metrics
-        let client  = host.surfaceWnd.clientRect()
-        button.show(true)
+        window.refreshPaneBar()
+        window.applyLayout()
+        let button = window.paneBar.back
         Swag.require(button.isLocallyVisible())
-        Swag.require(Math.abs(button.position.vertCenter() - metrics.wnd_StripHeight * 0.5) < 0.5)
-        Swag.require(button.position.x > client.x and button.position.x < client.horzCenter())
 
         var image = host.renderSettled(ref host.surfaceWnd)
-        image.crop({0, 0, image.width, cast(s32, metrics.wnd_StripHeight)})
+        let bar   = window.paneBar.surfaceRect()
+        image.crop({cast(s32, bar.x), cast(s32, bar.y), cast(s32, bar.width), cast(s32, bar.height)})
         var golden = Format.toString("viewer.return.%", Path.fileName(file.toString()) orelse "document")
-        if window.outlineCaptionButton.isLocallyVisible()
-        {
-            golden += ".outline"
-        }
-
         golden += light ? ".paper" : ".ink"
         Pixel.Testing.assertImageGolden(ref image, golden.toString())
     }

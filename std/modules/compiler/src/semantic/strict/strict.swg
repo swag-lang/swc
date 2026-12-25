@@ -84,8 +84,20 @@ private struct StrictUnit
     functions: Array!{u32}
     findings:  Array!{StrictFinding}
     stores:    Array!{SelfStore}
-    relied:    Array!{SelfPlace}     // Fields that the source takes as showing nothing of their object
+    relied:    Array!{SelfPlace}     // Fields that the functions take as showing nothing of their object
+    judged:    Array!{StrictJudged}  // The functions, in the order in which they were judged
+    tied:      TiedGraphs            // Of these functions
     isDone:    bool
+}
+
+// Tells what a function relied on, and what was said of it.
+private struct StrictJudged
+{
+    function:     u32
+    firstRelied:  u32     // In `relied` of the source
+    firstFinding: u32     // In `findings`
+    reliedCount:  u32
+    findingCount: u32
 }
 
 // Tells whether a body comes from a source, and not from the compiler or from another library.
@@ -153,6 +165,10 @@ func checkStrict(program: *Program, workers = 0_u32)
         return
     }
 
+    var copies: DebugCopies
+    copies.hide(program)
+    defer copies.restore(program)
+
     var signatures: StrictSignatures
     var effects:    ThreadEffects
     signatures.read(program)
@@ -191,7 +207,7 @@ func checkStrict(program: *Program, workers = 0_u32)
         return
     }
 
-    // A source that relied on a field that shows its own object is judged again, now that all of these are known.
+    // A function that relied on a field that shows its own object is judged again, now that all of these are known.
     var stores: Array!{SelfStore}
     for ref unit in units
     {
@@ -215,7 +231,7 @@ func checkStrict(program: *Program, workers = 0_u32)
 
     if isAgain
     {
-        checkUnits(program, ref states, ref units, ref signatures, ref effects)
+        checkAgain(program, ref states, ref units, ref signatures, ref effects)
     }
 
     var findings: Array!{StrictFinding}
@@ -321,35 +337,101 @@ private func checkUnits(program: *const Program, states: *Array!{StrictWorker}, 
             state.sort(program, signatures, ref unit.functions)
             for index in state.order
             {
-                let info     = program.functions.opIndexPtr(index)
-                let function = StrictFunction{
-                    program: program,
-                    signatures: signatures,
-                    index: index,
-                    info: info,
-                    code: ref program.module.functions[info.target],
-                    marks: ref program.marks[info.target],
-                    effects: effects}
                 if program.checksClauses
                 {
                     // Nothing was known of those that call each other in a circle.
-                    signatures.change(index).isInferred = not isTrustedWhole(info)
+                    let function = functionOf(program, signatures, index, effects)
+                    signatures.change(index).isInferred = not isTrustedWhole(function.info)
                     state.memory.check(ref function, ref unit.findings)
                     state.memory.tell(signatures.change(index))
                     continue
                 }
 
-                state.memory.check(ref function, ref unit.findings)
-                state.threads.check(ref function, ref unit.findings)
-                state.values.check(ref function, ref unit.findings)
-                state.memory.tell(signatures.change(index))
+                var judged = StrictJudged{function: index, firstRelied: cast(u32, state.memory.relied.count), firstFinding: cast(u32, unit.findings.count)}
+                state.judge(program, signatures, index, effects, ref unit.findings)
+                judged.reliedCount  = cast(u32, state.memory.relied.count) - judged.firstRelied
+                judged.findingCount = cast(u32, unit.findings.count) - judged.firstFinding
+                unit.judged.add(judged)
+                if judged.reliedCount == 0
+                {
+                    state.memory.tied.forget(index)
+                }
             }
 
             unit.isDone = true
             unit.stores = #move state.memory.selfStores
             unit.relied = #move state.memory.relied
+            unit.tied   = #move state.memory.tied
         }
     })
+}
+
+// Judges again the functions that relied on a field that shows its own object, and those that call one without clause that was judged again.
+// What was said of the others stays.
+private func checkAgain(program: *const Program, states: *Array!{StrictWorker}, units: *Array!{StrictUnit}, signatures: *StrictSignatures, effects: *const ThreadEffects)
+{
+    let threads = cast(u32, states.count)
+    Driver.forEachIndex(threads, threads, func|program, states, units, signatures, effects|(number: u64)
+    {
+        let state = ref states[number]
+        var at    = number
+        while at < units.count
+        {
+            let unit = ref units[at]
+            at += states.count
+            if unit.isDone
+            {
+                continue
+            }
+
+            var findings: Array!{StrictFinding}
+            state.memory.startUnit()
+            state.memory.tied = #move unit.tied
+            state.visits.clear()
+            for ref judged in unit.judged
+            {
+                let isChanged = state.callsChanged(program, signatures, judged.function)
+                if isChanged or signatures.selves.hasAny(ref program.types, rangeOf(ref unit.relied, judged.firstRelied, judged.reliedCount))
+                {
+                    if isChanged
+                    {
+                        // What it calls does something else now.
+                        state.memory.tied.forget(judged.function)
+                    }
+
+                    state.judge(program, signatures, judged.function, effects, ref findings)
+                    if signatures.of(judged.function).isInferred
+                    {
+                        state.visits.set(judged.function, 1)
+                    }
+
+                    continue
+                }
+
+                for i in judged.firstFinding until judged.firstFinding + judged.findingCount
+                {
+                    findings.add(#move unit.findings[i])
+                }
+            }
+
+            unit.findings = #move findings
+            unit.isDone   = true
+        }
+    })
+}
+
+// Returns what the checkers read of a function.
+private func functionOf(program: *const Program, signatures: *StrictSignatures, index: u32, effects: *const ThreadEffects)->StrictFunction
+{
+    let info = program.functions.opIndexPtr(index)
+    return StrictFunction{
+        program: program,
+        signatures: signatures,
+        index: index,
+        info: info,
+        code: ref program.module.functions[info.target],
+        marks: ref program.marks[info.target],
+        effects: effects}
 }
 
 // Takes the conditions out of the strict functions, whose callers have proven them all.
@@ -382,6 +464,37 @@ private func leaveProven(program: *Program, list: *const Array!{u32})
 
 impl StrictWorker
 {
+    // Runs the checkers on a function, and says what a function without clause does to those that call it.
+    private mtd judge(program: *const Program, signatures: *StrictSignatures, index: u32, effects: *const ThreadEffects, findings: *Array!{StrictFinding})
+    {
+        let function = functionOf(program, signatures, index, effects)
+        .memory.startFunction()
+        .memory.check(ref function, findings)
+        .threads.check(ref function, findings)
+        .values.check(ref function, findings)
+        .memory.tell(signatures.change(index))
+    }
+
+    // Returns whether a function calls one of `visits`.
+    private mtd const callsChanged(program: *const Program, signatures: *const StrictSignatures, index: u32)->bool
+    {
+        if .visits.count == 0
+        {
+            return false
+        }
+
+        for ref inst in program.module.functions[program.functions[index].target].code
+        {
+            let callee = signatures.namedBy(inst)
+            if callee != NoValue and .visits.contains(callee)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
     // Orders the functions of a source.
     //
     // When some without clause call each other in a circle, the first one is taken as if nothing was left to say about it: what it

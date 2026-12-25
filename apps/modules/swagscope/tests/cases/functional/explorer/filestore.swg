@@ -54,7 +54,7 @@ func mediaStoreEntry(explorer: *Explorer, name: string)->u64
     completeExplorer(ref host, explorer)
 
     Swag.require(explorer.listing.isFileStore and Path.equals(explorer.listing.path, store))
-    let indicator = unwrap window.privacy.fileStoreCaption
+    let indicator = unwrap window.privacy.fileStoreMark()
     Swag.require(indicator.isLocallyVisible())
     Swag.require(explorer.entries.count == 5 and explorer.listing.fileStorePath.isEmpty())
     Swag.require(explorer.navigateTyped(Format.toString("%/iMages", appStrings().explore_FileStore)))

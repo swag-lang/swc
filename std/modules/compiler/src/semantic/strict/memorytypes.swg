@@ -23,6 +23,8 @@ struct AddressWord
     type:   TypeId     // Its type
     target: TypeId     // Type of what it shows, or `Invalid` when it can be anything
     use:    AddressUse
+    isList: bool     // It shows the elements of a list that owns the objects of its pointers
+    isItem: bool     // It is a pointer of such a list, and its object ends with the list
 }
 
 // Holds what is known of each struct, once for the whole program.
@@ -38,6 +40,7 @@ struct StructFacts
     }
 
     hasAnyUp:  bool               // One of them shows its owner
+    hasLists:  bool               // One of them owns the objects of a list of pointers
     allocator: TypeId             // The interface `Swag.IAllocator`, or zero
     globals:   Array!{TypeId}     // Types of the variables of the program, without those of the runtime, which keep none of its objects
     error:     TypeId             // Type of what an error leaves in, or `Invalid`
@@ -54,6 +57,7 @@ impl StructFacts
         reset(ref .isHandled, types.fields.count, false)
         .error    = knownErrorType(program)
         .hasAnyUp = false
+        .hasLists = false
         .globals.clear()
         for ref symbol in program.symbols where symbol.kind == .Global and
                                                 symbol.state == .Done and
@@ -87,6 +91,7 @@ impl StructFacts
                 .isHandled[k] = isTable
                 .uses[k]      = isTable or isLock ? AddressUse.None : useOf(program, ref types.fields[k], owners[i], allocator)
                 .hasAnyUp     = .hasAnyUp or .uses[k] == .Up
+                .hasLists     = .hasLists or .uses[k] == .Owned and TypeTable.isAggregate(types.kindOf(types.plainOf(types.fields[k].type)))
             }
 
             if layout.state != .Done or layout.fieldCount == 0
@@ -266,6 +271,7 @@ private struct TypeStep
 {
     type:      TypeId
     isContent: bool     // It is behind an address
+    isOwner:   bool     // It is in a list that owns the objects of its pointers
 }
 
 // Holds an address of a type that can lead to an object of another one.
@@ -285,6 +291,22 @@ struct TypeWays
     isShared: bool     // The regions of the type can share the list of their words
 }
 
+// Tells what all the addresses of a type have in common, and what they show.
+private struct WholeWord
+{
+    word:         AddressWord
+    first, count: u32     // The types that they show, in the list of all of them
+}
+
+// Tells where a part of a value is once the elements of its long arrays are not told apart.
+struct SharedPlace
+{
+    first: u64     // Where it is, or the same place in the first element
+    start: u64     // Where the first element of the outermost of these arrays is
+    size:  u64     // Size of this element
+    end:   u64     // Where this array ends, or zero when there is none
+}
+
 // Answers the questions about types of one thread, each one once.
 struct MemoryTypes
 {
@@ -299,6 +321,10 @@ struct MemoryTypes
         ended:   HashTable!{u64, bool}     // The same as `owned`, for an object that can only start with the type
         viewing: HashTable!{u32, bool}
         unions:  HashTable!{u32, bool}     // Whether a value of a type has a tagged union
+        longs:   MarkTable     // By type: whether a value has a long array
+        whole:   MarkTable     // By type: the place in `wholes`
+        wholes:  Array!{WholeWord}
+        targets: Array!{TypeId}
         seen:    MarkTable     // Types of a search, twice their number, with one more for the content
         waiting: Array!{TypeStep}
         listed:  MarkTable     // By type: the place of its addresses in `words`
@@ -329,6 +355,10 @@ impl MemoryTypes
             .ended.clear()
             .viewing.clear()
             .unions.clear()
+            .longs.clear()
+            .whole.clear()
+            .wholes.clear()
+            .targets.clear()
             .listed.clear()
             .words.clear()
             .placed.clear()
@@ -550,10 +580,10 @@ impl MemoryTypes
             switch record.kind
             {
             case .Array:
-                .waiting.add({types.plainOf(record.element), step.isContent})
+                .waiting.add({types.plainOf(record.element), step.isContent, step.isOwner})
 
             case .Struct, .Record:
-                let mark = step.type << 1 | (step.isContent ? 1_u32 : 0)
+                let mark = cast(u64, step.type) << 2 | (step.isContent ? 1_u64 : 0) | (step.isOwner ? 2_u64 : 0)
                 if .seen.contains(mark)
                 {
                     continue
@@ -567,7 +597,7 @@ impl MemoryTypes
                     let kind = types.kindOf(types.plainOf(types.fields[i].type))
                     if kind == .Struct or kind == .Record or kind == .Array
                     {
-                        .waiting.add({types.plainOf(types.fields[i].type), step.isContent})
+                        .waiting.add({types.plainOf(types.fields[i].type), step.isContent, step.isOwner or use == .Owned})
                     }
                     else if use == .None
                     {
@@ -583,7 +613,7 @@ impl MemoryTypes
                             return true
                         }
 
-                        if (isAny or use == .Owned or use == .Unknown) and .follow(types.fields[i].type)
+                        if (isAny or use == .Owned or use == .Unknown) and .follow(types.fields[i].type, step.isOwner)
                         {
                             return true
                         }
@@ -594,7 +624,7 @@ impl MemoryTypes
                  .String, .Any, .Interface, .Variadic, .Closure:
 
                 // The place itself is the address: what a clause names, or an element of a block.
-                if (isAny or step.type == type and isContent) and .follow(step.type)
+                if (isAny or step.isOwner or step.type == type and isContent) and .follow(step.type)
                 {
                     return true
                 }
@@ -608,7 +638,7 @@ impl MemoryTypes
     }
 
     // Goes on with what an address of a type shows. Returns whether this can be anything.
-    private mtd follow(type: TypeId)->bool
+    private mtd follow(type: TypeId, isOwner = false)->bool
     {
         let types  = ref .program!.types
         let target = .targetOf(type)
@@ -617,7 +647,7 @@ impl MemoryTypes
             return true
         }
 
-        .waiting.add({types.plainOf(target), true})
+        .waiting.add({types.plainOf(target), true, isOwner})
         let kind = types.kindOf(types.plainOf(target))
         if kind == .Struct or kind == .Record
         {
@@ -636,7 +666,7 @@ impl MemoryTypes
         while heir != NoValue
         {
             let type = types.structs[heir].type
-            if not .seen.contains(type << 1 | 1)
+            if not .seen.contains(cast(u64, type) << 2 | 1)
             {
                 .waiting.add({type, true})
                 .addHeirs(heir)
@@ -676,48 +706,58 @@ impl MemoryTypes
 
     // Returns what is common to all the addresses that a value of `type` has.
     mtd anyWord(type: TypeId)->AddressWord
+        where ends .targets
+        where ends .wholes
         where ends .words
     {
-        var words: Array!{AddressWord}
-        if .isOpaque(type)
-        {
-            return AddressWord{use: .Unknown}
-        }
-
-        .addWords(type, 0, ref words)
-        if words.isEmpty()
-        {
-            return AddressWord{use: .None}
-        }
-
-        var result = words[0]
-        for word in words
-        {
-            result.use    = result.use == word.use ? word.use : .Unknown
-            result.target = result.target == word.target ? word.target : Native.Invalid
-            result.size   = Math.max(result.size, word.size)
-        }
-
-        return result
+        return .isOpaque(type) ? AddressWord{use: .Unknown} : .wholeOf(type).word
     }
 
     // Returns the types that the addresses of a value show, without those that have none.
-    mtd targetsOf(type: TypeId)->Array!{TypeId}
+    mtd targetsOf(type: TypeId)->[..] const TypeId
+        where ends .targets
+        where ends .wholes
         where ends .words
     {
-        var result: Array!{TypeId}
         if .isOpaque(type)
         {
-            return result
+            return []
+        }
+
+        let whole = .wholeOf(type)
+        return .targets.toSlice()[whole.first until whole.first + whole.count]
+    }
+
+    private mtd wholeOf(type: TypeId)->WholeWord
+        where ends .targets
+        where ends .wholes
+        where ends .words
+    {
+        let known = .whole.find(type)
+        if known != Swag.U64.Max
+        {
+            return .wholes[known]
         }
 
         var words: Array!{AddressWord}
         .addWords(type, 0, ref words)
-        for word in words where word.target != Native.Invalid and not Slice.contains(result.toSlice(), word.target)
+        var result = WholeWord{word: words.isEmpty() ? AddressWord{use: .None} : words[0], first: cast(u32, .targets.count)}
+        for word in words
         {
-            result.add(word.target)
+            result.word.use    = result.word.use == word.use ? word.use : .Unknown
+            result.word.target = result.word.target == word.target ? word.target : Native.Invalid
+            result.word.size   = Math.max(result.word.size, word.size)
+            result.word.isList = result.word.isList or word.isList
+            result.word.isItem = result.word.isItem or word.isItem
+            if word.target != Native.Invalid and not Slice.contains(.targets.toSlice()[result.first until .targets.count], word.target)
+            {
+                .targets.add(word.target)
+            }
         }
 
+        result.count = cast(u32, .targets.count) - result.first
+        .whole.set(type, .wholes.count)
+        .wholes.add(result)
         return result
     }
 
@@ -753,6 +793,7 @@ impl MemoryTypes
         var item  = types.plainOf(type)
         var rest  = offset
         var use   = AddressUse.View
+        var isList, isItem: bool
         while true
         {
             let record = types.get(item)
@@ -794,6 +835,8 @@ impl MemoryTypes
             use  = .facts!.useOf(found)
             rest -= types.fields[found].offset
             item = types.plainOf(types.fields[found].type)
+            isList = isList or use == .Owned and types.kindOf(item) == .Struct
+            isItem = use == .Owned and types.kindOf(item) == .Array
             if use == .None and types.kindOf(item) == .Array and not .facts.finds(found)
             {
                 // The field has no address itself, and its elements can.
@@ -814,7 +857,185 @@ impl MemoryTypes
             return {offset, 8, item, Native.Invalid, .None}
         }
 
-        return {offset, types.sizeOf(item), item, .targetOf(item), rest != 0 ? AddressUse.None : use}
+        return {offset, types.sizeOf(item), item, .targetOf(item), rest != 0 ? AddressUse.None : use, isList and use == .Owned, isItem}
+    }
+
+    // Returns whether the elements of an array are not told apart. An index can then only lead from one of them to another.
+    private mtd const isLongArray(record: *const TypeRecord)->bool
+        where never writes => record.count > 8
+
+    // Returns whether a value of a type has an array whose elements are not told apart, outside of a union.
+    private mtd hasLongArray(type: TypeId)->bool
+        where ends .longs
+    {
+        let types = ref .program!.types
+        let item  = types.plainOf(type)
+        let known = .longs.find(item)
+        if known != Swag.U64.Max
+        {
+            return known != 0
+        }
+
+        let record = deref types.get(item)
+        var result: bool
+        if record.kind == .Array
+        {
+            result = .isLongArray(ref record) or .hasLongArray(record.element)
+        }
+        else if (record.kind == .Struct or record.kind == .Record) and not (record.flags & .Union)
+        {
+            let layout = types.structOf(item)
+            for i in layout.firstField until layout.firstField + layout.fieldCount
+            {
+                let kind = types.kindOf(types.plainOf(types.fields[i].type))
+                result = result or (kind == .Struct or kind == .Record or kind == .Array) and .hasLongArray(types.fields[i].type)
+            }
+        }
+
+        .longs.set(item, result ? 1_u64 : 0_u64)
+        return result
+    }
+
+    // Returns where the part of a value at an offset is. All the elements of a long array have the place of the first one.
+    mtd sharedPlace(type: TypeId, offset: u64)->SharedPlace
+        where ends .longs
+    {
+        let plain = SharedPlace{first: offset}
+        if type == Native.Invalid or offset == AnyOffset or .isOpaque(type) or not .hasLongArray(type)
+        {
+            return plain
+        }
+
+        let types = ref .program!.types
+        var item  = types.plainOf(type)
+        let width = types.sizeOf(item)
+        if width == 0
+        {
+            return plain
+        }
+
+        var rest   = offset % width
+        var base   = offset - rest
+        var result = plain
+        while true
+        {
+            let record = types.get(item)
+            if record.kind == .Array
+            {
+                let size = types.sizeOf(record.element)
+                if size == 0
+                {
+                    break
+                }
+
+                if .isLongArray(record)
+                {
+                    if result.end == 0
+                    {
+                        result.start = base
+                        result.size  = size
+                        result.end   = base + record.count * size
+                    }
+                }
+                else
+                {
+                    base += rest - rest % size
+                }
+
+                rest %= size
+                item = types.plainOf(record.element)
+                continue
+            }
+
+            if record.kind != .Struct and record.kind != .Record or record.flags & .Union
+            {
+                break
+            }
+
+            let layout = types.structOf(item)
+            var found  = NoValue
+            for i in layout.firstField until layout.firstField + layout.fieldCount
+            {
+                let field = ref types.fields[i]
+                if field.offset <= rest and rest < field.offset + types.sizeOf(field.type)
+                {
+                    found = i
+                    break
+                }
+            }
+
+            if found == NoValue
+            {
+                break
+            }
+
+            base += types.fields[found].offset
+            rest -= types.fields[found].offset
+            item = types.plainOf(types.fields[found].type)
+        }
+
+        result.first = base + rest
+        return result
+    }
+
+    // Returns whether a number of steps of some size leads, from an offset of a value, to another element of a long array.
+    mtd isIndex(type: TypeId, offset, step: u64)->bool
+        where ends .longs
+    {
+        if type == Native.Invalid or
+           offset == AnyOffset or
+           step == 0 or
+           .isOpaque(type) or
+           not .hasLongArray(type)
+        {
+            return false
+        }
+
+        let types = ref .program!.types
+        var item  = types.plainOf(type)
+        let width = types.sizeOf(item)
+        var rest  = width != 0 ? offset % width : 0_u64
+        while true
+        {
+            let record = types.get(item)
+            if record.kind == .Array
+            {
+                let size = types.sizeOf(record.element)
+                if .isLongArray(record) and size != 0 and step % size == 0
+                {
+                    return true
+                }
+
+                rest = size != 0 ? rest % size : 0_u64
+                item = types.plainOf(record.element)
+                continue
+            }
+
+            if record.kind != .Struct and record.kind != .Record or record.flags & .Union
+            {
+                return false
+            }
+
+            let layout = types.structOf(item)
+            var found  = NoValue
+            for i in layout.firstField until layout.firstField + layout.fieldCount
+            {
+                let field = ref types.fields[i]
+                if field.offset <= rest and rest < field.offset + types.sizeOf(field.type)
+                {
+                    found = i
+                    break
+                }
+            }
+
+            if found == NoValue
+            {
+                return false
+            }
+
+            rest -= types.fields[found].offset
+            item = types.plainOf(types.fields[found].type)
+        }
     }
 
     // Returns whether a type is an array of elements of another one, or an array of such arrays.
@@ -916,7 +1137,7 @@ impl MemoryTypes
         return {start, start + count, isShared}
     }
 
-    private mtd const listWords(type: TypeId, offset: u64, words: *Array!{AddressWord})
+    private mtd const listWords(type: TypeId, offset: u64, words: *Array!{AddressWord}, isUnion = false)
         where ends words
     {
         const MaxElements = 8_u64
@@ -934,8 +1155,13 @@ impl MemoryTypes
 
             // One element tells what they all have when their places are not told apart.
             let first = words.count
-            let isAny = offset == AnyOffset or record.count > MaxElements
-            .listWords(record.element, isAny ? AnyOffset : offset, words)
+            let isAny = offset == AnyOffset or isUnion and record.count > MaxElements
+            .listWords(record.element, isAny ? AnyOffset : offset, words, isUnion)
+            if not isUnion and .isLongArray(record)
+            {
+                return
+            }
+
             if isAny
             {
                 return
@@ -954,7 +1180,7 @@ impl MemoryTypes
             let size = types.sizeOf(record.element)
             for i in 1 until record.count
             {
-                .listWords(record.element, offset + i * size, words)
+                .listWords(record.element, offset + i * size, words, isUnion)
             }
 
         case .Struct, .Record:
@@ -966,7 +1192,12 @@ impl MemoryTypes
                 let kind  = types.kindOf(types.plainOf(field.type))
                 if kind == .Struct or kind == .Record or kind == .Array or kind == .Closure and .facts!.useOf(i) != .None
                 {
-                    .listWords(field.type, place, words)
+                    let start = words.count
+                    .listWords(field.type, place, words, isUnion or record.flags & .Union)
+                    if kind != .Closure and .facts!.useOf(i) == .Owned
+                    {
+                        markList(words, start, kind == .Array)
+                    }
                 }
                 else if .facts!.useOf(i) != .None
                 {
@@ -988,6 +1219,21 @@ impl MemoryTypes
             {
                 words.add({offset, types.sizeOf(item), item, .targetOf(item), .View})
             }
+        }
+    }
+}
+
+// Tells that the addresses from `start` on are the ones of a list, or the pointers of an array, that owns its objects.
+private func markList(words: *Array!{AddressWord}, start: u64, isArray: bool)
+{
+    for i in start until words.count
+    {
+        let word = ref words[i]
+        word.isList = word.isList or not isArray and word.use == .Owned
+        if isArray and word.use == .View
+        {
+            word.use    = .Owned
+            word.isItem = true
         }
     }
 }

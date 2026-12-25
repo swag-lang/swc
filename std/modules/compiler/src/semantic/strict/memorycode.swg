@@ -27,6 +27,8 @@ impl MemoryChecker
 
             .events.clear()
             .stores.clear()
+            .items.clear()
+            .gives.clear()
             .moved.clear()
             .movedPlain.clear()
             .indexed.clear()
@@ -118,17 +120,11 @@ impl MemoryChecker
             case .Add where inst.type == .I64:
                 if .isAddress(inst.a)
                 {
-                    if .constants[inst.b] == AnyOffset
-                    {
-                        .indexed.add(inst.a)
-                    }
-
-                    .derive(inst.dst, inst.a, .stepOf(inst.a, inst.b))
+                    .advance(inst.dst, inst.a, inst.b)
                 }
                 else if .isAddress(inst.b)
                 {
-                    .indexed.add(inst.b)
-                    .derive(inst.dst, inst.b, .stepOf(inst.b, inst.a))
+                    .advance(inst.dst, inst.b, inst.a)
                 }
 
             case .Mul where .writes[inst.dst] == 1:
@@ -200,7 +196,7 @@ impl MemoryChecker
             case .Store, .AtomicStore:
                 if inst.type == .I64 and .given[inst.b] != NoValue and .isAddress(inst.a)
                 {
-                    .setCode(.regionOf[inst.a], shifted(.shiftOf[inst.a], inst.op == .Store ? inst.imm : 0_u64), .given[inst.b])
+                    .setCode(.regionOf[inst.a], .placeAt(inst.a, inst.op == .Store ? inst.imm : 0_u64, 8).first, .given[inst.b])
                 }
 
                 if inst.type == .I64 and .isAddress(inst.b) and .isAddress(inst.a)
@@ -376,8 +372,48 @@ impl MemoryChecker
             return .constants[number]
         }
 
+        if .isIndex(address, number)
+        {
+            return 0
+        }
+
         let size = .types.sizeOf(.graph.regions[.graph.find(.regionOf[address])].type)
         return size != 0 and .scales[number] % size == 0 ? 0_u64 : AnyOffset
+    }
+
+    // Tells where a number takes an address. The place of an array in its object can be added after the index.
+    private mtd advance(target, address, number: IrValue)
+    {
+        let step = .stepOf(address, number)
+        if .constants[number] == AnyOffset and step == 0 and not .isIndex(address, number)
+        {
+            .indexed.add(address)
+        }
+
+        .derive(target, address, step)
+        if .constants[number] == AnyOffset and .shiftOf[target] == AnyOffset and .writes[target] == 1
+        {
+            .indexFrom[target] = .shiftOf[address]
+            .scales[target]    = .scales[number]
+        }
+    }
+
+    // Returns where an offset from an address is in its region.
+    mtd shiftAt(address: IrValue, offset: u64)->u64
+    {
+        if .shiftOf[address] != AnyOffset or .indexFrom[address] == AnyOffset
+        {
+            return shifted(.shiftOf[address], offset)
+        }
+
+        let start = shifted(.indexFrom[address], offset)
+        return .types.isIndex(.graph.regions[.graph.find(.regionOf[address])].type, start, .scales[address]) ? start : AnyOffset
+    }
+
+    // Returns whether a number takes the address of an element of a long array to another one.
+    private mtd isIndex(address, number: IrValue)->bool
+    {
+        return .types.isIndex(.graph.regions[.graph.find(.regionOf[address])].type, .shiftOf[address], .scales[number])
     }
 
     #[Swag.Inline]
@@ -387,7 +423,15 @@ impl MemoryChecker
     {
         if .isAddress(source)
         {
-            .bind(target, .regionOf[source], shifted(.shiftOf[source], shift))
+            .bind(target, .regionOf[source], .shiftAt(source, shift))
+            if .shiftOf[target] == AnyOffset and
+               .indexFrom[source] != AnyOffset and
+               .writes[target] == 1
+            {
+                .indexFrom[target] = shifted(.indexFrom[source], shift)
+                .scales[target]    = .scales[source]
+            }
+
             if .writes[target] == 1 and .typeOf[target] == Native.Invalid
             {
                 .baseOf[target] = .baseOf[source]
@@ -395,14 +439,45 @@ impl MemoryChecker
         }
     }
 
-    mtd const placeAt(address: IrValue, offset, size: u64)->MemoryPlace
-        where never writes =>
-    {region: .regionOf[address], first: shifted(.shiftOf[address], offset), size: size, base: .baseOf[address]}
+    mtd placeAt(address: IrValue, offset, size: u64)->MemoryPlace
+    {
+        let first  = .shiftAt(address, offset)
+        let place  = .types.sharedPlace(.graph.regions[.graph.find(.regionOf[address])].type, first)
+        var result = MemoryPlace{region: .regionOf[address], first: place.first, size: size, base: .baseOf[address]}
+        if place.end != 0 and size != WholeSize and place.first + size > place.start + place.size
+        {
+            // Several elements, with perhaps what follows them.
+            result.first = place.start
+            result.size  = first + size > place.end ? first + size - place.start : size
+        }
+
+        return result
+    }
+
+    // Returns whether a place is a part of a long array: what is known of it is known of all the elements together, so that writing
+    // one of them replaces nothing.
+    mtd isShared(region: u32, first, size: u64)->bool
+    {
+        if first == AnyOffset or size == 0 or size == WholeSize
+        {
+            return false
+        }
+
+        let type  = .graph.regions[.graph.find(region)].type
+        let start = .types.sharedPlace(type, first)
+        if start.end != 0
+        {
+            return first + size < start.end
+        }
+
+        let last = .types.sharedPlace(type, first + size - 1)
+        return last.end != 0 and first + size < last.end
+    }
 
     private mtd readWord(target, address: IrValue, offset: u64)
     {
         let region = .regionOf[address]
-        let word   = .graph.wordAt(region, shifted(.shiftOf[address], offset), ref .types)
+        let word   = .graph.wordAt(region, .shiftAt(address, offset), ref .types)
         let found  = .graph.words[word]
         if found.use == .None
         {
@@ -423,6 +498,11 @@ impl MemoryChecker
 
         let source = .regionOf[value]
         let shift  = .shiftOf[value]
+        if .graph.words[word].isItem
+        {
+            .items.add({at, value})
+        }
+
         if .graph.words[word].use != .Owned
         {
             .stores.add(MemoryStore{at: at, target: target, source: source, first: shift, size: WholeSize, base: .baseOf[value]})
@@ -442,7 +522,7 @@ impl MemoryChecker
             return
         }
 
-        if .graph.regions[.graph.find(holder)].flags == .Local
+        if .graph.regions[.graph.find(holder)].flags == .Local or .graph.words[word].isItem
         {
             .graph.words[word].shift = .graph.words[word].shift == shift or not .graph.hasWords(.graph.find(target)) ? shift : AnyOffset
             .graph.unite(target, source)
@@ -529,6 +609,11 @@ impl MemoryChecker
         }
 
         let shown = .graph.words[from].target
+        if .graph.words[into].isItem and not .graph.words[from].isItem
+        {
+            .items.add({at, NoValue})
+        }
+
         if use == .Owned
         {
             // What is owned goes with it, and what this shows is the same.
@@ -569,6 +654,11 @@ impl MemoryChecker
             }
 
             let shown = .graph.words[from].target
+            if .graph.words[into].isItem
+            {
+                .copyItems(at, ref place, from)
+            }
+
             if word.use == .Owned
             {
                 .shareViews(at, place, .graph.words[into].target, shown, callee, depth + 1)

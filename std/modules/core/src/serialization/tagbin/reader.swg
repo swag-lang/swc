@@ -63,8 +63,7 @@ struct TagBin
 {
     private
     {
-        input:           maybe [..] const u8
-        stream:          ByteStream
+        using source:    Serialization.DocumentSource
         expectedRoot:    maybe *const Swag.TypeInfoStruct
         cachedPlanType:  maybe *const Swag.TypeInfoStruct
         cachedPlan:      maybe *const Serialization.TagBinPlan
@@ -406,8 +405,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd startRead(input: [..] const u8) fail
-        where .input keeps input
-        where .stream keeps input
+        where .source keeps input
         where ends me
     {
         .input        = input

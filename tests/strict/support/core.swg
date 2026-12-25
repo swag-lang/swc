@@ -569,6 +569,7 @@ namespace Memory
 
     func delete!{T}(object: maybe *T)
         where ends object
+        where drops T
     {
         if object
         {

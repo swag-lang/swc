@@ -32,8 +32,10 @@ impl MemoryChecker
         if place.isHeld or
            place.first == AnyOffset or
            place.size == WholeSize or
-           kind != .Struct and kind != .Record or
-           signature.isInferred and (not signature.isFound or signature.leaves & 1_u64 << Math.min(param, 63))
+           kind != .Struct and
+           kind != .Record or
+           signature.isInferred and
+           (not signature.isFound or signature.leaves & 1_u64 << Math.min(param, 63))
         {
             return
         }
@@ -59,6 +61,7 @@ impl MemoryChecker
                offset - event.objectFirst < event.objectSize and
                .graph.isOne(region) and
                not .flow.indexed.contains(region) and
+               not .isShared(region, event.objectFirst, event.objectSize) and
                .ownerOf(word) == region
     }
 
@@ -88,9 +91,14 @@ impl MemoryChecker
                 isOwner = isOwner or word.use == .Owned or word.use == .Unknown
             }
 
-            for ref word in words where isOwner and canShowItself(word.use) and word.offset != AnyOffset and .isWritten(ref place, word.offset)
+            for ref word in words where isOwner and
+                                        canShowItself(word.use) and
+                                        word.offset != AnyOffset and
+                                        .isWritten(ref place, word.offset)
             {
-                if word.target == Native.Invalid or word.target == Native.Void or .types.ownsInside(place.type, word.target)
+                if word.target == Native.Invalid or
+                   word.target == Native.Void or
+                   .types.ownsInside(place.type, word.target)
                 {
                     discard .graph.wordAt(place.region, word.offset, ref .types)
                 }
@@ -106,9 +114,9 @@ impl MemoryChecker
         {
             if .isAddress(inst.a) and .graph.find(.regionOf[inst.a]) == region
             {
-                let first = inst.op == .Store ? shifted(.shiftOf[inst.a], inst.imm) : .shiftOf[inst.a]
-                let size  = inst.op == .Store ? cast(u64, widthOf(inst.type)) : inst.imm
-                if meets(offset, 8, first, size)
+                let size    = inst.op == .Store ? cast(u64, widthOf(inst.type)) : inst.imm
+                let written = .placeAt(inst.a, inst.op == .Store ? inst.imm : 0_u64, size)
+                if meets(offset, 8, written.first, written.size)
                 {
                     return true
                 }
@@ -132,7 +140,10 @@ impl MemoryChecker
             }
 
             .climb(event.place.region, event.place.first, event.place.size, [], event.place.base)
-            for ref root in .climbed where root.flags & .Param and not (root.flags & .Given) and root.shown == NoValue and root.index < .info!.paramCount
+            for ref root in .climbed where root.flags & .Param and
+                                           not (root.flags & .Given) and
+                                           root.shown == NoValue and
+                                           root.index < .info!.paramCount
             {
                 .addOwnViews(cast(u32, i), root)
             }
@@ -162,7 +173,7 @@ impl MemoryChecker
         {
             let item = ref .graph.words[word]
             let at   = word
-            word          = item.next
+            word         = item.next
             .graph.steps += 1
             if canShowItself(item.use) and
                item.offset != AnyOffset and
@@ -187,7 +198,10 @@ impl MemoryChecker
             let isNamed  = .isNamed(.graph.find(place.region), word.offset)
             let isCalled = isNamed or isDone and word.offset >= event.objectFirst and word.offset - event.objectFirst < event.objectSize
             let isApart  = not isCalled and .factOf(place.type, word.offset) == .Elsewhere
-            if isCalled or isApart or not .canStayTogether(place.type, word.offset, root.first, root.size) or not .endsType(event, word.target)
+            if isCalled or
+               isApart or
+               not .canStayTogether(place.type, word.offset, root.first, root.size) or
+               not .endsType(event, word.target)
             {
                 continue
             }
@@ -225,7 +239,9 @@ impl MemoryChecker
         for region in .endedBy(event)
         {
             let type = .graph.regions[region].type
-            if .types.isOpaque(target) or type == .program!.types.plainOf(target) or .types.endsWith(type, target)
+            if .types.isOpaque(target) or
+               type == .program!.types.plainOf(target) or
+               .types.endsWith(type, target)
             {
                 return true
             }
@@ -318,7 +334,7 @@ impl MemoryChecker
         var word = .graph.regions[region].firstWord
         while word != NoValue
         {
-            let item = ref .graph.words[word]
+            let item  = ref .graph.words[word]
             let shown = .graph.find(item.target)
             if item.offset != HeadOffset and (.outside[shown] != OnlyLocal or .graph.regions[shown].flags & .Param)
             {
@@ -369,7 +385,10 @@ impl MemoryChecker
         var next = returnsInMemory(.program, info.returnType) ? 1_u64 : 0
         for ref param in rangeOf(ref .program.params, info.firstParam, info.paramCount)
         {
-            if .runsCode(param.type) and next < args.count and .isAddress(args[next]) and .bringsOthers(.graph.find(.regionOf[args[next]]))
+            if .runsCode(param.type) and
+               next < args.count and
+               .isAddress(args[next]) and
+               .bringsOthers(.graph.find(.regionOf[args[next]]))
             {
                 return true
             }

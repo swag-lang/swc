@@ -67,6 +67,7 @@ What it does not say:
 | A view in a field, with `#[Swag.View]` | Makes the whole struct a view: it cannot outlive what the field shows |
 | `#[Swag.Up] parent: maybe *T` | Shows the owner of this object. Written by the compiler only |
 | `#[Swag.Owns] root: *T`, as today | Owned, and released by the `opDrop` of the struct. For the inside of a collection: the rest uses `Own` |
+| `#[Swag.Owns] items: Array!{*T}`, or another list of pointers | The list owns the objects too. They end with `drops T`, and not when the list grows |
 | `Handle!{T}` | A number that finds the object, or nothing once the object is gone |
 
 A pointer field without one of these marks is refused in strict code. It is the only question that today's rules leave

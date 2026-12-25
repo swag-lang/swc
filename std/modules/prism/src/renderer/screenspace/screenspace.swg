@@ -552,6 +552,9 @@ impl ScreenSpaceLighting
         return result
     }
 
+    // Returns the GLSL of a compute variant of the volumetric fog.
+    func fogSource(variant: u64)->String => source(cast(string, fogBody(variant)), FogVariants[variant])
+
     // Returns the compute stage of the traced occlusion: the traced scene, whose push constants it
     // shares, then the shared declarations and its body.
     func tracedOcclusionSource()->String
@@ -677,7 +680,8 @@ impl ScreenSpaceLighting
         prepare(device, "cut.comp", CutSource)
         for variant in FogVariants.count
         {
-            prepare(device, "volumetricfog.comp", cast(string, fogBody(variant)), FogVariants[variant])
+            let text = fogSource(variant)
+            device.prepareComputePipeline({shaders: fogShaders(cast(string, text), variant)})
         }
 
         let composeText   = source(cast(string, fogBody(Swag.U64.Max)), FogComposeDefine)
@@ -854,7 +858,7 @@ impl ScreenSpaceLighting
         if frame.volumetricFog.enabled
         {
             let sharesReach = frame.volumetricFog.slices >= FogSharedReachSlices
-            for define, i in FogVariants
+            for i in FogVariants.count
             {
                 // The column-depth pipeline serves both paths.
                 if i != FogTilePipeline and fogSharesReach(i) != sharesReach
@@ -864,15 +868,9 @@ impl ScreenSpaceLighting
 
                 if not .fogPipelines[i].isValid()
                 {
-                    if interactive
-                    {
-                        let text = source(cast(string, fogBody(i)), define)
-                        .fogPipelines[i] = interactive.adoptCompute({shaders: {glslCompute: text, name: "volumetricfog.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
-                    }
-                    else
-                    {
-                        try ensure(device, ref .fogPipelines[i], "volumetricfog.comp", cast(string, fogBody(i)), define)
-                    }
+                    let text = fogSource(i)
+                    let desc = ComputePipelineDesc{shaders: fogShaders(cast(string, text), i), pushConstantBytes: ScreenDispatch.PushConstantBytes}
+                    .fogPipelines[i] = interactive ? interactive.adoptCompute(desc) : try device.createComputePipeline(desc)
                 }
             }
 

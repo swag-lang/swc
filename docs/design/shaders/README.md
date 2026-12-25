@@ -829,6 +829,15 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | `visibilityraster`, opaque | 16308 for 17164 | 2718 for 2861 | Yes, with 3447 instructions for 3961, 100 reads for 220, and on `navi21` 80 registers for 128 |
 | `visibilityraster`, masked | 39207 for 40968 | 13069 for 13656 | Yes, with 133 reads for 273. RADV unrolls the loop of a quad here and not in the reference: this is against the reference with that loop unrolled too. As it is, the reference counts 27351 and 9117 |
 | `virtualcopy`, vertex | 458 for 474 | 92 for 102 | Yes |
+| `virtualmark` | 46814 for 83292 | 3237 for 5991 | Yes, with 20 reads for 46: the marks copy the record of the light at once |
+| `volumetricfog`, depth of the columns | 12825 for 12832 | 802 for 802 | Yes |
+| `volumetricfog`, dilation of the columns | 8614 for 8609 | 538 for 538 | Yes |
+| `volumetricfog`, cells | 29641 for 39595 | 3172 for 7919 | Yes, with 51 reads for 106 and 72 registers for 144 |
+| `volumetricfog`, cells of dilated columns | 25109 for 34449 | 2555 for 6890 | Yes, with 55 reads for 110 and 72 registers for 144. It has 10 % more instructions on `navi21` |
+| `volumetricfog`, marks | 11547 for 16985 | 1175 for 1551 | Yes, with 8 reads for 30 |
+| `volumetricfog`, marks of dilated columns | 7295 for 12436 | 649 for 871 | Yes, with 8 reads for 30 |
+| `volumetricfog`, integration | 11326 for 11283 | 708 for 705 | Yes |
+| `volumetricfog`, integration of dilated columns | 4064 for 4234 | 304 for 380 | Yes |
 | `texturecook.bc7` | 9689 for 9681 | 6328 for 6319 | Yes |
 | `probecache` | 7666 for 8322 | 737 for 762 | Yes |
 | `probeschedule` | 59741 for 89652 | 15533 for 15863 | Yes |

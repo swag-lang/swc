@@ -14,11 +14,6 @@ impl Renderer
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        func compute(device: *VulkanDevice, name, text: string)
-        {
-            device.prepareComputePipeline({shaders: {glslCompute: text, name: name}})
-        }
-
         let features   = device.caps
         let background = backgroundShader()
         device.preparePipeline(toneMapDesc())

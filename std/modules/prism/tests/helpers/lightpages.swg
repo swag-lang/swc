@@ -15,7 +15,7 @@ struct LightPages
 impl LightPages
 {
     const Lights      = 2_u32
-    const Levels      = [6_u32, 5_u32]
+    const Levels      = [8_u32, 7_u32]
     const PoolAcross  = 4_u32     // Pages in a row of the pool.
     const PoolTexels  = PoolAcross * 128
     const MarkWords   = Lights * 16 * 128 * 128 / 32
@@ -46,6 +46,103 @@ impl LightPages
         }
 
         return result
+    }
+
+    // Adds shadows from an atlas, then five local lights in the clusters: the second directional light has two cascades, a spot has one view
+    // and the other lights have one for each face of a cube that they light.
+    //
+    // Without `keepsPages`, the directional lights lose their pages.
+    mtd addLocals(keepsPages: bool)
+    {
+        const FirstView = 60_u32
+        const Clusters  = 160_u32
+        const List      = 170_u32
+        let header = .header()
+        header.sections      = [15, FirstView, Clusters, List]
+        header.clusterCounts = [2, 2, 3, Lights]
+        header.clusterScale  = [0, 0, 0.8, 0.1]
+        header.splits[1]     = [3, 8, 0, 0]
+        if not keepsPages
+        {
+            header.directional[0].w = 0
+            header.directional[1].w = 0
+        }
+
+        // The cascades of the second light.
+        let sun = Matrix4x4.createLookAt({0, 0, 0}, {0.4, -0.8, 0.6}, {0, 1, 0})
+        .light(1).shadow  = 0
+        .light(1).shadows = [2, 1]
+        .setView(0, sun.multiplied(Matrix4x4.createOrthographic(-2, 2, -2, 2, -10, 10)))
+        .setView(1, sun.multiplied(Matrix4x4.createOrthographic(-6, 6, -6, 6, -10, 10)))
+
+        let places = [Vector3{1.5, 2, 1}, {-1, 2.5, 1}, {0.5, 1.5, -1}, {-2, 1.2, 0.5}, {2, 1, 2}]
+        let shapes = [Shading.LightShape.Spot, .Point, .Rect, .Disk, .Tube]
+        var view   = 2_u32
+        for place, i in places
+        {
+            let light = .light(Lights + cast(u32, i))
+            let shape = shapes[i]
+            deref light = {position: [place.x, place.y, place.z, i % 2 == 0 ? 6.0_f32 : 0.0_f32], direction: [0, -1, 0], kind: cast(u32, shape), intensity: [4, 3, 2], shadow: Shading.NoShadowView,
+                           cone: [2, -1], axisX: [1, 0, 0, 0.3], axisY: [0, 0, 1, shape == .Rect ? 0.6_f32 : 0.05_f32]}
+
+            // The gain of the scattering, and a surface that emits from its two faces.
+            if shape == .Disk
+            {
+                light.kind |= 0x100 | (cast #bit (u32, 0.5_f32) & 0xFFFF0000)
+            }
+
+            if shape == .Spot
+            {
+                light.shadow = view
+                .setView(view, Matrix4x4.createLookAt(place, place + Vector3{0, -1, 0}, {1, 0, 0}).multiplied(Matrix4x4.createPerspective(1.8, 1, 0.1, 10)))
+                view += 1
+            }
+            else if shape == .Point or shape == .Rect
+            {
+                // A rectangle has no view above it.
+                light.shadow  = view
+                light.shadows = [0, shape == .Point ? 0x3F_u32 : 0x3B]
+                for face in 6_u32 where light.shadows.y & (1 << face)
+                {
+                    let sign   = (face & 1) == 0 ? 1.0_f32 : -1.0_f32
+                    let toward = face < 2 ? Vector3{sign, 0, 0} : face < 4 ? Vector3{0, sign, 0} : Vector3{0, 0, sign}
+                    let up     = face / 2 == 1 ? Vector3{1, 0, 0} : Vector3{0, 1, 0}
+                    .setView(view, Matrix4x4.createLookAt(place, place + toward, up).multiplied(Matrix4x4.createPerspective(1.6, 1, 0.1, 10)))
+                    view += 1
+                }
+
+                light.shadows.x = view - light.shadow
+            }
+        }
+
+        // Each cluster has a run of the list, some without a light.
+        let list = cast([*] u32, cast(*void, ref .texels[List]))
+        for i in 40_u32
+        {
+            list[i] = Lights + i % 5
+        }
+
+        let runs = cast([*] [2] u32, cast(*void, ref .texels[Clusters]))
+        for i in 12_u32
+        {
+            runs[i] = [i * 2, i == 7 ? 0_u32 : 1 + i % 5]
+        }
+    }
+
+    private mtd light(index: u32)->*Shading.LightRecord => cast(*Shading.LightRecord, cast(*void, ref .texels[15 + index * 6]))
+
+    // Gives a view the transform of its light, moved to its tile of the atlas: four by four of them.
+    private mtd setView(index: u32, toClip: Matrix4x4)
+    {
+        const Side = 0.25_f32
+        let x      = cast(f32, index % 4) * Side
+        let y      = cast(f32, index / 4) * Side
+        var toTile = Matrix4x4.createTranslation({x + Side / 2, y + Side / 2, 0.5})
+        toTile.m[0, 0] = Side / 2
+        toTile.m[1, 1] = Side / 2
+        toTile.m[2, 2] = 0.5
+        let record = cast(*Shading.ShadowView, cast(*void, ref .texels[.header().sections.y + index * 8]))
+        deref record = {toView: ScreenScene.columnsOf(toClip.multiplied(toTile)), rect: [x, y, x + Side, y + Side]}
     }
 
     mtd header()->*Shading.LightDataHeader       => cast(*Shading.LightDataHeader, cast(*void, ref .texels[0]))

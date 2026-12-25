@@ -137,6 +137,7 @@ enum InstForm: u8
     SwapBytes       // `Load` and `Store`: the first byte is the highest one
     Checked         // `Add`, `Sub` and `Mul`: a test after it reads its flags
     Overflow        // `Eq` and `Ne`: compares with zero what a signed `Checked` operation lost; `Carry` does it for an unsigned one
+    Update          // `Store`: does operation `width`, an [[Compiler.IrOp]], between the integer there and `b`
     Table           // `Jump`: goes where table `b` tells for integer `c`, or to `a` when it is not there
 }
 
@@ -157,7 +158,7 @@ struct Inst
     type:     IrType
     flags:    InstFlags
     form:     InstForm
-    width:    u8     // Low bits of the dividend that can be set, for a division, or zero
+    width:    u8     // Low bits of the dividend that can be set, for a division, or zero; operation of form `Update`
     dst:      u32
     a:        u32
     b:        u32
@@ -273,6 +274,7 @@ struct Body
         latches:    LatchCopier
         products:   ProductScaler
         stepper:    IndexStepper
+        updater:    StoreUpdater
         widths:     ValueWidths
         order:      Array!{u32}     // IR block at each position of the layout
         placed:     Array!{u32}     // Position of each IR block in the layout, plus one
@@ -349,6 +351,7 @@ impl Body
         .combiner.run(me)
         .zeroJoiner.run(me)
         .stepper.run(me)
+        .updater.run(me)
         .overflows.run(me)
         .latches.run(me)
         .findInnerLoops()
@@ -2455,7 +2458,7 @@ private impl Body
         {
         case .Select, .Branch: return inst.form == .SameFlags
         case .Copy, .ExtendU, .ExtendS, .Truncate: return true
-        case .Load, .Store:    return fits32(.addresses[inst.c].disp)
+        case .Load, .Store:    return inst.form != .Update and fits32(.addresses[inst.c].disp)
         case .Nop:             return not (inst.flags & .Vector)
         default:               return (inst.flags & .Fused) == .Fused
         }

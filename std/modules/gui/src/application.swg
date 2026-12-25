@@ -1039,6 +1039,13 @@ private impl Application
 
         for surface in .surfaces
         {
+            // A modal loop can keep a closed surface for hours, but not its picture of a whole screen.
+            if surface.wnd.isPendingDestroy
+            {
+                surface.releasePictures()
+                continue
+            }
+
             // Nobody sees a hidden window, and showing it paints it: it keeps its pending
             // repaint and only settles its layout.
             if .renderer.needsNativeWindow() and surface.isOffDesktop()
@@ -1156,7 +1163,7 @@ private impl Application
     // handler runs until something is over. The handler, and what called it, can still read a window
     // that closes meanwhile. Closed windows, removed timers, replaced themes and sent events stay in
     // memory until the cycle that sent the event ends, however long the loop runs. A closed surface
-    // is hidden at once, and stays in [[Gui.Application.surfaces]] until then.
+    // is hidden at once, gives up its picture, and stays in [[Gui.Application.surfaces]] until then.
     //
     // It opens no modal loop: every surface keeps its input, and [[Gui.Application.isInModalLoop]]
     // does not change. Use [[Gui.Application.doModalLoop]] to wait for one surface.

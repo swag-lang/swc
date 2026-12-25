@@ -160,3 +160,23 @@ func startWorker(host: *Testing.HeadlessHost)->*Worker
     host.app.runFrame()
     Swag.require(g_Released == 1)
 }
+
+// A closed surface gives up its picture at once, although its window waits for the outer cycle.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(200, 120)
+    let surface = expect host.app.createSurface(0, 0, 80, 60, .ToolWindow)
+    surface.setView(Wnd.create!{PlainWindow}(surface.wnd))
+    surface.show()
+    host.app.runFrame()
+    Swag.require(surface.rt.colorBuffer.isValid())
+
+    surface.destroy()
+    host.app.runModalFrame()
+    Swag.require(not surface.rt.colorBuffer.isValid() and host.app.surfaces.contains(surface))
+    Swag.require(not surface.captureFrame(0, 0, 8, 8).isValid())
+
+    host.app.runFrame()
+    Swag.require(not host.app.surfaces.contains(surface))
+}

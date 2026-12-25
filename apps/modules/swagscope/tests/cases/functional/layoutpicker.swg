@@ -166,3 +166,16 @@ using Core, Gui, Pixel
 
     Swag.require(workspace.scene()!.views.count == 2)
 }
+
+// Every way of reading a file says what it gives under its name.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host)
+    defer host.shutdown()
+    registerAppStrings(ref host.app.resources)
+    for ref plugin in workspace.primary.index.plugins
+    {
+        Swag.require(viewerChoiceDetail(plugin.key.toString(), recommended: false).count != 0, plugin.key.toString())
+    }
+}

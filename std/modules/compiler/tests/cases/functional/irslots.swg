@@ -8,6 +8,11 @@ private func sizeAfter(module: *IrModule, index = 0_u64)->u64
     shareSlots(module, 1)
     let state = verifyModule(module)
     Swag.require(state.isValid(), state.message.toString())
+    return countSlotBytes(module, index)
+}
+
+private func countSlotBytes(module: *const IrModule, index = 0_u64)->u64
+{
     var size = 0_u64
     for slot in module.functions[index].slots
     {
@@ -40,11 +45,13 @@ private func addAccess(module: *IrModule, isWritten: bool)->u32
     return b.index
 }
 
-private func requireResult(module: *const IrModule, a: u64, expected: u64)
+private func requireResult(module: *const IrModule, a: u64, expected: u64) { requireResult(module, [a, 0], expected) }
+
+private func requireResult(module: *const IrModule, arguments: [2] u64, expected: u64)
 {
     var interpreter: Interpreter
     requireLoaded(ref interpreter, module)
-    let result = interpreter.call(0, [a, 0])
+    let result = interpreter.call(0, arguments)
     Swag.require(result.status == .Finished and result.value == expected)
 }
 
@@ -235,6 +242,70 @@ private func requireResult(module: *const IrModule, a: u64, expected: u64)
         for level in [OptimizationLevel.None, .Fast, .Full]
         {
             Swag.require(checkRandomModule(seed, level, true), Format.toString("seed %", seed).toString())
+        }
+    }
+}
+
+// Writes the exchange of two structures of `size` bytes in `first`, and returns its first word less the one of the other.
+private func addExchange(module: *IrModule, size: u32, access: u32)
+{
+    var b      = IrWriter.start(module, "main", .I64, [.I64, .I64])
+    let first  = addVariable(ref b, 0, 32)
+    let second = addVariable(ref b, 1, 32)
+    for i in 1_u64 until 4
+    {
+        b.store(.I64, first, b.op(.Mul, .I64, 0, b.integer(.I64, cast(s64, i) * 7)), i * 8)
+        b.store(.I64, second, b.op(.Mul, .I64, 1, b.integer(.I64, cast(s64, i) * 13)), i * 8)
+    }
+
+    let slot = b.slot(size, 16)
+    let kept = b.op(.SlotAddress, .I64, slot)
+    let copy = func|ref b, size|(target, source: u32) { b.emit(IrInst{op: .MemCopy, dst: NoValue, a: target, b: source, imm: size}) }
+    copy(kept, first)
+    if access == 1
+    {
+        // One field of the variable is written.
+        b.store(.I32, kept, b.op(.Truncate, .I32, 1))
+    }
+    else if access == 2
+    {
+        // Only a part of it is copied.
+        b.emit(IrInst{op: .MemCopy, dst: NoValue, a: kept, b: second, imm: size / 2})
+    }
+
+    copy(first, second)
+    copy(second, access == 3 ? b.op(.SlotAddress, .I64, slot) : kept)
+    var sum = b.integer(.I64, 0)
+    for i in 4_u64
+    {
+        let part = b.op(.Sub, .I64, b.op(.Load, .I64, first, imm: i * 8), b.op(.Mul, .I64, b.op(.Load, .I64, second, imm: i * 8), b.integer(.I64, 3)))
+        sum = b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 31)), part)
+    }
+
+    b.ret(sum)
+}
+
+// What only goes from one place to another needs no stack variable, when it is as large as a register.
+#test
+{
+    for size in [4_u32, 8, 12, 16, 24]
+    {
+        for access in 4_u32
+        {
+            var module: IrModule
+            addExchange(ref module, size, access)
+            Swag.require(verifyModule(ref module).isValid())
+            var source = module
+            carryCopies(ref module, 1)
+            let isCarried = isPowerOfTwo(size) and (access == 0 or access == 3)
+            Swag.require(countSlotBytes(ref module) == 64 + (isCarried ? 0_u64 : size), Format.toString("size % access %", size, access).toString())
+            for value in [0_u64, 1, 0x1234_5678_9ABC_DEF0]
+            {
+                var interpreter: Interpreter
+                requireLoaded(ref interpreter, ref source)
+                let wanted = interpreter.call(0, [value, value * #wrap 77 + #wrap 5])
+                requireResult(ref module, [value, value * #wrap 77 + #wrap 5], wanted.value)
+            }
         }
     }
 }

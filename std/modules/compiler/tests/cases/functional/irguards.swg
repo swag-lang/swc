@@ -449,3 +449,87 @@ private func runAlone(module: *IrModule, stmt: #code(optimizer: *Optimizer, func
         }
     }
 }
+
+// Returns `value / 9` or `value % 9`, where the program is said to only read the result of a value of `width` bits.
+private func dividedAs(b: *IrWriter, op: IrOp, value, width: u32)->u32
+{
+    let result = b.op(op, .I64, value, b.integer(.I64, 9))
+    b.module.functions[b.index].code.backPtr().detail = width
+    return result
+}
+
+// A division that comes earlier than in the source is wrong for the numbers that it was not for: another one that is right
+// for all of them stays.
+#test
+{
+    var module: IrModule
+    var b     = start(ref module)
+    let small = b.addBlock()
+    let large = b.addBlock()
+    let early = dividedAs(ref b, .DivU, 0, 4)
+    b.branch(b.op(.LtU, .I64, 0, b.integer(.I64, 16)), small, large)
+    b.begin(small)
+    b.ret(early)
+    b.begin(large)
+    b.ret(dividedAs(ref b, .DivU, 0, 0))
+    Swag.require(isKept(#move module))
+}
+
+// Half of what is never negative, or its rest, needs nothing for the sign.
+#test
+{
+    for isPositive in [false, true]
+    {
+        var module: IrModule
+        var b     = start(ref module)
+        let value = isPositive ? b.op(.ShrU, .I64, 0, b.integer(.I64, 1)) : 0_u32
+        let whole = b.op(.DivS, .I64, value, b.integer(.I64, 4))
+        let rest  = b.op(.RemS, .I64, value, b.integer(.I64, 8))
+        b.ret(b.op(.Add, .I64, b.op(.Mul, .I64, whole, b.integer(.I64, 31)), rest))
+        var source = module
+        optimizeModule(ref module, .Full)
+        Swag.require(checkModule(ref module, ref source))
+
+        // `value >> 2` and `value & 7` are enough.
+        Swag.require(countOf(ref module, 0, .ShrU) == (isPositive ? 1_u32 : 2) and countOf(ref module, 0, .Sub) == (isPositive ? 0_u32 : 1))
+    }
+}
+
+// The rest of a division is only positive when the dividend is.
+#test
+{
+    for isPositive in [false, true]
+    {
+        var module: IrModule
+        var b        = start(ref module)
+        let value    = isPositive ? b.op(.ShrU, .I64, 0, b.integer(.I64, 1)) : 0_u32
+        let nine     = b.integer(.I64, 9)
+        let quotient = b.op(.DivS, .I64, value, nine)
+        let rest     = b.op(.DivS, .I64, b.op(.RemS, .I64, value, nine), b.integer(.I64, 3))
+        b.ret(b.op(.Add, .I64, b.op(.Mul, .I64, quotient, b.integer(.I64, 31)), rest))
+        var source = module
+        optimizeModule(ref module, .Full)
+        let signed = countOf(ref module, 0, .DivS) + countOf(ref module, 0, .RemS)
+        Swag.require(checkModule(ref module, ref source) and signed == (isPositive ? 0_u32 : 2), Format.toString("% signed divisions", signed).toString())
+    }
+}
+
+// What a mask takes away is what the opposite mask keeps, for any mask.
+#test
+{
+    for mask in [-8_s64, 7, 1, 0x5555]
+    {
+        for isSwapped in [false, true]
+        {
+            var module: IrModule
+            var b      = start(ref module)
+            let kept   = b.op(.And, .I64, 0, b.integer(.I64, mask))
+            let result = isSwapped ? b.op(.Sub, .I64, kept, 0) : b.op(.Sub, .I64, 0, kept)
+            b.ret(result)
+            var source = module
+            optimizeModule(ref module, .Full)
+            Swag.require(checkModule(ref module, ref source))
+            Swag.require(countOf(ref module, 0, .Sub) == (isSwapped ? 1_u32 : 0))
+        }
+    }
+}

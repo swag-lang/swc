@@ -294,3 +294,115 @@ private alias Product = func(*void, *void, *void)
         }
     }
 }
+
+// Writes `out = a * b` for the complex numbers `a` and `b`, or the product with the conjugate of `b`.
+private func buildComplex(module: *IrModule, isConjugate: bool)
+{
+    var b   = IrWriter.start(module, "work", .Void, [.I64, .I64, .I64])
+    let one = [b.op(.Load, .F64, 1), b.op(.Load, .F64, 1, imm: 8)]
+    let two = [b.op(.MulF, .F64, b.op(.Load, .F64, 2), one[0]), b.op(.MulF, .F64, b.op(.Load, .F64, 2, imm: 8), one[0])]
+    let re  = b.op(.MulF, .F64, one[0], two[0])
+    let im  = b.op(.MulF, .F64, one[0], two[1])
+    if isConjugate
+    {
+        b.store(.F64, 0, b.op(.MulAddF, .F64, one[1], two[1], re), 0)
+        b.store(.F64, 0, b.op(.MulAddF, .F64, one[1], two[0], b.op(.NegF, .F64, im)), 8)
+    }
+    else
+    {
+        b.store(.F64, 0, b.op(.MulAddF, .F64, b.op(.NegF, .F64, one[1]), two[1], re), 0)
+        b.store(.F64, 0, b.op(.MulAddF, .F64, one[1], two[0], im), 8)
+    }
+
+    b.retVoid()
+}
+
+// The two parts of a product of complex numbers only differ by a sign and by the order of the factors.
+#test
+{
+    for isConjugate in [false, true]
+    {
+        var module: IrModule
+        buildComplex(ref module, isConjugate)
+        module.functions[0].hasNewResult = true
+        Swag.require(countPacks(ref module) == 1, Format.toString("% packs", countPacks(ref module)).toString())
+        let program      = expect JitProgram.compile(ref module)
+        var a:   [2] f64 = [2.5, -3]
+        var b:   [2] f64 = [0.75, 4]
+        var out: [2] f64
+        cast(Product, program.address(0))(ref out[0], ref a[0], ref b[0])
+        b = [b[0] * a[0], b[1] * a[0]]
+        let im = isConjugate ? -b[1] : b[1]
+        Swag.require(out[0] == a[0] * b[0] - a[1] * im and out[1] == (isConjugate ? a[1] * b[0] + a[0] * im : a[0] * im + a[1] * b[0]))
+    }
+}
+
+// A zero keeps its sign when some lanes add and the others subtract.
+#test
+{
+    for minus in 16_u32
+    {
+        var module: IrModule
+        var b = IrWriter.start(ref module, "work", .Void, [.I64, .I64, .I64])
+        for i in 4_u64
+        {
+            let isMinus = minus >> cast(u32, i) & 1 != 0
+            b.store(.F32, 0, b.op(isMinus ? .SubF : .AddF, .F32, b.op(.Load, .F32, 1, imm: i * 4), b.op(.Load, .F32, 2, imm: i * 4)), i * 4)
+        }
+
+        b.retVoid()
+        module.functions[0].hasNewResult = true
+        Swag.require(countPacks(ref module) == 1)
+        let program = expect JitProgram.compile(ref module)
+        for signs in 256_u32
+        {
+            var one, two, out: [4] f32
+            for i in 4_u32
+            {
+                one[i] = signs >> i & 1 ? -0.0 : 0.0
+                two[i] = signs >> (i + 4) & 1 ? -0.0 : 0.0
+            }
+
+            cast(Product, program.address(0))(ref out[0], ref one[0], ref two[0])
+            for i in 4_u32
+            {
+                let wanted = minus >> i & 1 ? one[i] - two[i] : one[i] + two[i]
+                Swag.require(cast #bit(u32, out[i]) == cast #bit(u32, wanted), Format.toString("lane % of % with %", i, minus, signs).toString())
+            }
+        }
+    }
+}
+
+// The lanes of a vector that is there already, in any order.
+#test
+{
+    for order in 256_u32
+    {
+        var module: IrModule
+        var b = IrWriter.start(ref module, "work", .Void, [.I64, .I64, .I64])
+        var made:   [4] u32
+        for ref value, i in made
+        {
+            deref value = b.op(.MulF, .F32, b.op(.Load, .F32, 1, imm: i * 4), b.op(.Load, .F32, 2, imm: i * 4))
+        }
+
+        for value, i in made
+        {
+            b.store(.F32, 0, b.op(.SubF, .F32, value, made[order >> (2 * i) & 3]), i * 4)
+        }
+
+        b.retVoid()
+        module.functions[0].hasNewResult = true
+        Swag.require(countPacks(ref module) == 1)
+        let program      = expect JitProgram.compile(ref module)
+        var one: [4] f32 = [1, 2, 3, 4]
+        var two: [4] f32 = [5, 7, 11, 13]
+        var out: [4] f32
+        cast(Product, program.address(0))(ref out[0], ref one[0], ref two[0])
+        for i in 4_u32
+        {
+            let from = order >> (2 * i) & 3
+            Swag.require(out[i] == one[i] * two[i] - one[from] * two[from], Format.toString("lane % of order %", i, order).toString())
+        }
+    }
+}

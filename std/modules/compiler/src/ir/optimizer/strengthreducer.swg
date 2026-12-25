@@ -54,7 +54,7 @@ impl StrengthReducer
         }
 
         .definitions = graph.describeValues(function)
-        .findAddresses(function)
+        findAddresses(function, ref .isAddress)
         .findProducts(function, graph)
         if not .products.count or not .checkCounters(function, graph)
         {
@@ -66,7 +66,8 @@ impl StrengthReducer
     }
 }
 
-private func hasProduct(function: *IrFunction, graph: *const FlowGraph)->bool
+// Tells whether a loop multiplies integers.
+func hasProduct(function: *IrFunction, graph: *const FlowGraph)->bool
 {
     for ref block, i in function.blocks where graph.loopOf[i] != NoValue
     {
@@ -81,40 +82,40 @@ private func hasProduct(function: *IrFunction, graph: *const FlowGraph)->bool
     return false
 }
 
-private impl StrengthReducer
+// Finds the values that the same block computes an address from, with sums, shifts and masks.
+func findAddresses(function: *IrFunction, isAddress: *Array!{bool})
 {
-    // Finds the values that the same block computes an address from, with sums, shifts and masks.
-    mtd findAddresses(function: *IrFunction)
+    reset(isAddress, function.values.count, false)
+    for ref block in function.blocks
     {
-        reset(ref .isAddress, function.values.count, false)
-        for ref block in function.blocks
+        for i in block.count
         {
-            for i in block.count
+            let inst = ref function.code[block.first + block.count - 1 - i]
+            if inst.op == .Load or inst.op == .Store
             {
-                let inst = ref function.code[block.first + block.count - 1 - i]
-                if inst.op == .Load or inst.op == .Store
+                isAddress[inst.a] = true
+            }
+            else if writesValue(inst) and isAddress[inst.dst]
+            {
+                switch inst.op
                 {
-                    .isAddress[inst.a] = true
-                }
-                else if writesValue(inst) and .isAddress[inst.dst]
-                {
-                    switch inst.op
-                    {
-                    case .Add:
-                        .isAddress[inst.a] = true
-                        .isAddress[inst.b] = true
+                case .Add:
+                    isAddress[inst.a] = true
+                    isAddress[inst.b] = true
 
-                    case .ShrU, .Shl, .And, .ExtendU, .Truncate:
-                        .isAddress[inst.a] = true
+                case .ShrU, .Shl, .And, .ExtendU, .Truncate:
+                    isAddress[inst.a] = true
 
-                    default:
-                        break
-                    }
+                default:
+                    break
                 }
             }
         }
     }
+}
 
+private impl StrengthReducer
+{
     mtd findProducts(function: *IrFunction, graph: *const FlowGraph)
     {
         reset(ref .hasInner, graph.loops.count, false)

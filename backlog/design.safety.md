@@ -97,6 +97,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Hole: a variable shows either a field of an object or what a public function found in the same object, whose signature says that it
   shows any part of it. The end of the owner is then not seen, also for the other views of the object in the function, and a clause
   `ends` that is right is refused as missing (`memory.picked_part.swg`).
+- Hole: a value that moved is refused only when its type owns one object. A struct with an address, moved in one branch and read
+  after it, is accepted (`memory.moved_address.swg`), and `ValueAnalyzer` says nothing since it cannot prove it. With
+  `Safety(.Lifecycle)`, the program then stops with an access violation in `release`, `devmode` and `release-safe`. Rule: a value
+  moved with `#move` is not read again, whatever its type, except a type that is empty after its move, as `Array` and `String`.
 - Refusal of a right program, found by the attack: two records with a text and a number of 8 bits cannot change places, since a text shows
   numbers of this type (`memory.swapped_records.swg`).
 - Evidence: a closure is one value for the checker, with its code and its captures, whatever holds it (`memoryclosure.swg`). The cases are

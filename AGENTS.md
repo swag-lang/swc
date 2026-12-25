@@ -13,6 +13,11 @@ synchronization needed to push; do not ask separately whether to merge or sync. 
 advances after a local task commit, merge fetched `origin/master` into local `master` and keep both
 histories.
 
+One exception: while the local branch `release-campaign` exists, the checkout belongs to the release
+campaign of [Prompt 1](backlog/repo.prompts.md#1-repository-health-reset), which stays on that frozen
+branch and never merges `origin/master` into it. The rules of this section that switch to `master`,
+synchronize or merge do not apply to it.
+
 At the start of every new or resumed repository session, before inspecting or changing project
 files, refresh `origin/master`, switch the main checkout to the local `master` branch (create it
 tracking `origin/master` if it does not exist), and fast-forward it to `origin/master`. Verify that

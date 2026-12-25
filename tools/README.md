@@ -166,10 +166,11 @@ python tools/tool.py wsl --release test apps --module swagscope --execution nati
 python tools/tool.py wsl exec pwd
 ```
 
-`sync` fetches committed `master` changes from the Windows checkout containing this launcher,
-then fast-forwards the Linux checkout. It never copies uncommitted edits. Commit Windows work
-before syncing, then run `build`, which is `tool.py swc` on Linux. Linux commits that diverge from Windows `master`
-need an explicit merge or rebase. Build and workspace outputs remain separate on each OS.
+`sync` fetches the committed changes of the branch that the Windows checkout containing this launcher
+is on, switches the Linux checkout to the branch of that name, and fast-forwards it. It never copies
+uncommitted edits. Commit Windows work before syncing, then run `build`, which is `tool.py swc` on Linux.
+Linux commits that diverge from that branch need an explicit merge or rebase. Build and workspace
+outputs remain separate on each OS.
 
 Defaults are distribution `Ubuntu-24.04` and source `~/swag/swc`. Override them with `SWC_WSL_DISTRO` and
 `SWC_WSL_SOURCE`, an absolute Linux path, in Windows. The source clone must already exist.

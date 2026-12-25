@@ -8,7 +8,7 @@ historical context unless the prompt says otherwise; measure again when a campai
 
 | Campaign | Target |
 | --- | --- |
-| [1. Repository health reset](#1-repository-health-reset) | Restore a clean, current, all-green baseline and release it |
+| [1. Repository health reset](#1-repository-health-reset) | Validate a frozen snapshot of master and publish it as the next official release |
 | [2. Generated-code performance](#2-generated-code-performance) | Reach or exceed comparable production compilers on representative workloads |
 | [3. Safety without annotations](#3-safety-without-annotations) | Rust-class guarantees with nothing for the user to write |
 | [4. Compilation speed](#4-compilation-speed) | The fastest thing that does this work |
@@ -33,7 +33,8 @@ devmode, and the other commands of `tools/tool.py` use it. Open work of the comp
 These rules apply to every campaign. A prompt that departs from one says so explicitly.
 
 - Work in the main checkout on `master`, as AGENTS.md requires, with its checkout-local compiler.
-  Preserve unrelated uncommitted work. Prefix every campaign commit with `[prompt N]`.
+  Preserve unrelated uncommitted work. Prefix every campaign commit with `[prompt N]`. Campaign 1
+  departs from this: it works on a frozen branch of its own.
 - Start from existing evidence and make the first useful edit promptly. Do not open with a full
   baseline build, whole test sequence, tree-wide sweep, or complete benchmark; run a command first
   only when it reproduces a specific failure or answers the next implementation question.
@@ -69,7 +70,32 @@ These rules apply to every campaign. A prompt that departs from one says so expl
 
 ```
 Read and follow the common rules in backlog/repo.prompts.md.
-Validate the repository on Windows first, then on native Linux. Use the release swc for
+Goal: publish a new, validated official release of Swag on GitHub. Running this prompt
+authorizes pushing to origin and publishing the release. The campaign ends with it.
+
+Frozen base
+
+   master moves all the time, so a campaign that follows it never ends. Synchronize once, at
+   the start, then never again.
+
+   - At the start, fetch origin, create the local branch release-campaign from origin/master,
+     and switch the main checkout to it. Record that commit as the base of the campaign. A
+     resumed session stays on this branch: the synchronization that AGENTS.md asks for at the
+     start of a session does not apply while this branch exists.
+   - From then on, never merge, rebase or pull origin/master into the campaign, whatever lands
+     there. git fetch is only for reading it and for cherry-picking.
+   - Fix every problem of the campaign on the campaign branch. Before writing a fix, look at
+     whether origin/master already has one: if it does, bring that commit alone with
+     git cherry-pick -x, never the commits around it.
+   - Send each fix that origin/master lacks to origin/master: in a temporary worktree of the
+     fetched origin/master, outside the checkout, cherry-pick the campaign commit, resolve it
+     there, run the focused check that covers it, and push. Then remove the worktree. Nothing
+     comes back from there into the campaign. A fix that no longer applies to master is
+     adapted there, or recorded in its backlog when master made it moot.
+   - The validated revision is the head of release-campaign. A commit of origin/master that
+     was not cherry-picked is left for the next release, however useful it looks.
+
+Validate that snapshot on Windows first, then on native Linux. Use the release swc for
 campaign builds and tests in the Swag workspaces. On Windows, validate both release and devmode program
 configurations. Run the Linux plan with -bc release. Treat the compiler executable and the
 program configuration as independent choices when diagnosing a failure.
@@ -79,7 +105,7 @@ Execution order
 1. Prepare once.
 
    Read AGENTS.md, modify-swag-codebase, validate-swag-changes, and the applicable launcher
-   guidance in tools/README.md. Work in the main checkout on master. Record the starting
+   guidance in tools/README.md. Set up the frozen base described above. Record the base
    commit, git status, existing local changes, and toolchain versions. Preserve local work.
    Keep logs outside the checkout.
    Review the dependency layers described in docs/portability.md when a change touches native imports.
@@ -118,7 +144,7 @@ Execution order
    master is clean.
 8. Publish an official release on GitHub from that validated commit, as described in
    Release below. The campaign ends once the release is public, the base is pinned on it
-   and that last commit is pushed.
+   on origin/master and the campaign branch is removed.
 
 When a host is unavailable, finish independent work on the available host and record
 exactly which checks remain pending. Do not publish a release while any check is pending,
@@ -257,12 +283,11 @@ Repository maintenance
 
 Release
 
-   Running this prompt authorizes pushing master and publishing the release. Follow the
-   release steps of tools/README.md, which own the details.
+   Follow the release steps of tools/README.md, which own the details.
 
-   - Push master. If origin/master has advanced, merge it, repeat the checks that the
-     merged commits invalidate, then push. Verify that origin/master is the validated commit.
-     That commit and its version in version.swg are the ones released.
+   - Push the campaign branch as origin/release/<version>, without merging anything into it.
+     Its head, the validated commit, and the version of its version.swg are the ones
+     released. origin/master being ahead of it is expected and changes nothing.
    - Skip the release, and say so, when nothing has been committed since the published
      release other than the pin of the base and the next build number.
    - On Windows, run python tools/tool.py swc package on that commit, with a clean checkout.
@@ -277,7 +302,10 @@ Release
      every file of both package directories except swc-base.json as its assets. Verify with
      gh release view that it is public and holds all of them.
    - On Windows, run python tools/tool.py swc published, commit the two files it names with
-     the [prompt 1] prefix, and push.
+     the [prompt 1] prefix, and send that commit to origin/master like any fix.
+   - Check that every fix of the campaign is on origin/master or recorded in a backlog. Then
+     switch the main checkout to master, fast-forward it to origin/master, and delete the
+     local release-campaign branch. The tag keeps the released commit.
 
 Progress and final report
 

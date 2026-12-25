@@ -13,16 +13,16 @@ struct ViewerPrivacySource
 // Owns the retention policy and cleanup work for one Scope window.
 struct ViewerPrivacy
 {
-    late window:      *ViewerWindow
-    sources:          Array!{ViewerPrivacySource}
-    scan:             ViewerPrivacyScan
-    dirty:            bool
-    cleanup:          Viewer.BackgroundOperation
-    queue:            Array!{String}
-    batch:            Array!{String}
-    musicChoices:     Array!{MusicChoice}
-    folderViews:      Array!{ExplorerFolderState}
-    savedPins:        Array!{String}     // The pins that the settings already held when they were read.
+    late window:  *ViewerWindow
+    sources:      Array!{ViewerPrivacySource}
+    scan:         ViewerPrivacyScan
+    dirty:        bool
+    cleanup:      Viewer.BackgroundOperation
+    queue:        Array!{String}
+    batch:        Array!{String}
+    musicChoices: Array!{MusicChoice}
+    folderViews:  Array!{ExplorerFolderState}
+    savedPins:    Array!{String}     // The pins that the settings already held when they were read.
 }
 
 impl ViewerPrivacy

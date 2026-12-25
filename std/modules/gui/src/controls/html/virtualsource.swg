@@ -171,8 +171,12 @@ impl HtmlView
             return
         }
 
-        let nearby = Math.abs(newY - oldY) <= viewport.height
-        .virtualPendingOffset = .virtualOffsetAt(newY, nearby or not outside)
+        let step   = Math.abs(newY - oldY)
+        let nearby = step <= viewport.height
+
+        // A step within the look-ahead is still measured from the text on screen: the estimate of
+        // the whole height can be far enough off to name a passage read long ago.
+        .virtualPendingOffset = .virtualOffsetAt(newY, step <= viewport.height * HtmlStreamLookAhead or not outside)
         .virtualPendingY      = newY
         .virtualPendingSeek   = true
         if outside and nearby

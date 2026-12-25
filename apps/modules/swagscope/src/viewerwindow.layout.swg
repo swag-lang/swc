@@ -215,12 +215,12 @@ impl ViewerWindow
             return
         }
 
-        let text      = appStrings()
-        let size      = themeRowIconSize(.themeMetrics())
-        let selected  = .acceptsViewCommands()
-        let reading   = not .isExploring() and not .fullScreen
-        let toggle    = .currentSidePanelButton
-        let outline   = .readingLine.outline
+        let text     = appStrings()
+        let size     = themeRowIconSize(.themeMetrics())
+        let selected = .acceptsViewCommands()
+        let reading  = not .isExploring() and not .fullScreen
+        let toggle   = .currentSidePanelButton
+        let outline  = .readingLine.outline
         outline.show(reading and toggle and toggle.id == OutlineToggleId)
         outline.setIcon(.scopeIcon(.DocumentOutline, size))
         outline.setToolTip(outlineTitle(), Input.formatKeyShortcut(Input.KeyModifiers.Control | .Shift, .O))

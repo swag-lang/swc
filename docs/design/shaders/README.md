@@ -592,7 +592,7 @@ Each shader has two references, compiled from its GLSL version: the compiler of 
 | What | How | Limit |
 | --- | --- | --- |
 | Latency and inverse throughput | RADV without a card, for `navi21` and `navi31` | No value more than 1% higher |
-| Registers | The same | No spilled register that the reference does not have. No more vector registers, once there are too many for the most waves that the chip runs at once: 32 on `navi21` and 48 on `navi31` |
+| Registers | The same | No spilled register that the reference does not have. The inverse throughput counts the waves that the others leave room for |
 | Instructions | The same | Less than 10% more. Their number is a size: a loop that the driver unrolls adds to it and takes less time |
 | Time on a GPU | `bench/render-benchmark`, on the Arc and the RTX that Prism already uses | Within the spread of repeated runs of the reference |
 | Time to cook a shader | In the program, once warm | None: see [the cost](#the-cost-of-a-cook), which a cook pays once |
@@ -742,7 +742,7 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | `bloom` | 4141 for 18536 | 890 for 4372 | Yes |
 | `exposure.histogram` | 1984 for 2163 | 208 for 264 | Yes |
 | `exposure.resolve` | 1520 for 1522 | 95 for 95 | Yes |
-| `exposure.local` | 10068 for 11124 | 1646 for 1670 | 72 registers for 48: to time on a GPU |
+| `exposure.local` | 10068 for 11124 | 1646 for 1670 | Yes, with 72 registers for 48: to time on a GPU first |
 | `transmissionrefresh` | 634 for 634 | 40 for 40 | Yes |
 | `jointpalette` | 5235 for 5716 | 327 for 357 | Yes |
 | `streamingdepth` | 6678 for 6692 | 417 for 418 | Yes |
@@ -754,6 +754,7 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | `gtao` | 12300 for 12350 | 2102 for 2118 | Yes |
 | `hzb` | 941 for 1279 | 64 for 90 | Yes |
 | `hzb`, for the culling | 3771 for 6955 | 236 for 435 | Yes |
+| `taa` | 2457 for 3912 | 396 for 435 | Yes |
 
 These are estimates of the driver, which counts a loop that it keeps for a fixed number of turns, whatever the real one. `bloom` has fewer such loops, so its
 real gain is smaller.

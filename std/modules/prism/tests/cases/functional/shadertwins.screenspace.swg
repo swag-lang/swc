@@ -176,3 +176,72 @@ const SceneHeight = ScreenScene.Height
         }
     }
 }
+
+// The temporal anti-aliasing, without a history, then with one, then with transparent surfaces before a cut or not.
+#test
+{
+    for kind in 10_u32
+    {
+        let scene = ScreenScene.create(kind >= 5)
+        let views:  [1] Shading.ScreenView = [scene.view]
+        var random: Random.Generator
+        var colors, opaques, history, samples: Array!{Shading.F32x4}
+        var masks:  Array!{f32}
+        for normal, i in scene.normals
+        {
+            // Thin bright lines, on a picture that has some noise.
+            let isLine  = i % 37 == 0 or i / SceneWidth == 20
+            let light   = (isLine ? 6.0_f32 : 0.3 + normal.y) * random.nextF32(0.9, 1.1)
+            let color: Shading.F32x4 = [light * normal.x, light * 0.7, light * normal.z, 1]
+            let isGlass = i % SceneWidth > 50
+            colors.add(color)
+            opaques.add(isGlass ? color * 0.6 : color)
+            history.add(color * random.nextF32(0.8, 1.2))
+            samples.add([random.nextF32(1, 60), i % 3 == 0 ? random.nextF32() : 0, light * 0.5, i % 6 == 0 ? 1.0_f32 : 0])
+            masks.add(isGlass ? random.nextF32() : 0)
+        }
+
+        var flags = Shading.AntiAliasingFlags.None
+        switch kind % 5
+        {
+        case 1: flags = .HistoryValid
+        case 2: flags = .Reactive
+        case 3: flags = .HistoryValid | .Reactive | .PreviousReactive
+        case 4: flags = .HistoryValid | .Reactive | .CutTested
+        }
+
+        let isCut: [1] f32 = [1]
+        var twins: ShaderTwins
+        twins.tolerance = 1e-3
+        twins.add(views)
+        twins.addTexture(SceneWidth, SceneHeight, .Rgba32Float, colors.toSlice())
+        twins.addTexture(SceneWidth, SceneHeight, .R32Float, scene.depth.toSlice())
+        twins.addTexture(SceneWidth, SceneHeight, .Rgba32Float, scene.motion.toSlice())
+        twins.addTexture(SceneWidth, SceneHeight, .Rgba32Float, history.toSlice())
+        twins.addTexture(SceneWidth, SceneHeight, .R32Float, scene.previous.toSlice())
+        twins.addTexture(1, 1, .R32Float, isCut)
+        twins.addTexture(SceneWidth, SceneHeight, .Rgba32Float, opaques.toSlice())
+        twins.addTexture(SceneWidth, SceneHeight, .R32Float, masks.toSlice())
+        twins.addTexture(SceneWidth, SceneHeight, .Rgba32Float, samples.toSlice())
+        twins.addImage(SceneWidth, SceneHeight, .Rgba16Float)
+        twins.addImage(SceneWidth, SceneHeight, .Rgba16Float)
+        twins.addImage(SceneWidth, SceneHeight, .R32Float)
+        let push = Shading.AntiAliasingPush{blend: 0.1, clipGamma: 1.2, depthTolerance: 0.05, flags: flags, response: 2, lockDecay: 0.125}
+        twins.compareScreen!{Shading.AntiAliasingPush}("taa.comp", ScreenSpaceLighting.TaaSource, push, func(push: *Shading.AntiAliasingPush, tables: [..] const u32)
+        {
+            push.view          = tables[0]
+            push.color         = tables[1]
+            push.depth         = tables[2]
+            push.motion        = tables[3]
+            push.history       = tables[4]
+            push.previousDepth = tables[5]
+            push.cut           = tables[6]
+            push.opaque        = tables[7]
+            push.reactive      = tables[8]
+            push.samples       = tables[9]
+            push.destination   = tables[10]
+            push.samplesOut    = tables[11]
+            push.reactiveOut   = tables[12]
+        }, [12, 8, 1])
+    }
+}

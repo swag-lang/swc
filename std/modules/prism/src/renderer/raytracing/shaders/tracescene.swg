@@ -1,0 +1,355 @@
+#global internal
+#global namespace Shading
+
+// The traced scene, as [[Prism.RayScene]] writes its buffers: a hierarchy of boxes for each primitive and one for the
+// instances, the vertices, the materials and the lights.
+
+// The tables of the scene, with which the push constants of every traced pass start.
+struct TraceScene
+{
+    geometry: U32x4     // Nodes, vertices, triangles and primitives.
+    world:    U32x4     // Nodes of the instances, instances, materials and frame constants.
+    lights:   U32x4     // Emissive triangles, their alias table, punctual lights and the shift of a vertex page.
+}
+
+// The constants of a frame.
+struct TraceFrame
+{
+    inverseViewProjection:  Columns4x4
+    viewProjection:         Columns4x4
+    previousViewProjection: Columns4x4
+    environmentRotation:    Columns4x4     // Turns world directions into environment directions.
+    cameraPosition:         F32x4          // Exposure scale in W.
+    environment:            F32x4          // Intensity, then the bits of the cube, sampler and BRDF table descriptors.
+    counts:                 U32x4          // Emissive triangles, all punctual lights, directional prefix, then the flags below.
+    top:                    u64            // Address of the acceleration structure of the scene, zero for none.
+    jitterStep:             F32x2          // Change of the sub-pixel offset of the image since the previous frame, in pixels.
+    lens:                   F32x4          // Near plane and depth range of an orthographic view, zero in perspective.
+}
+
+// Flags of `TraceFrame.counts`.
+const FrameEmittersLit    = 2_u32      // The emissive pass lights the surfaces of the image.
+const FrameSparseEmitters = 4_u32      // Cosine rays seldom find the emitting surfaces.
+const FramePanorama       = 8_u32      // The frame uses an explicit sky panorama.
+const FrameMixedEmitters  = 16_u32     // Bright sources share the hemisphere with much dimmer panels.
+
+// The rows of an affine transform.
+struct TraceRows
+{
+    x, y, z: F32x4
+}
+
+impl TraceRows
+{
+    mtd const point(p: F32x3)->F32x3
+    {
+        let v: F32x4 = [p.x, p.y, p.z, 1]
+        return [Swag.vecDot(.x, v), Swag.vecDot(.y, v), Swag.vecDot(.z, v)]
+    }
+
+    mtd const direction(d: F32x3)->F32x3 => [Swag.vecDot(.x.xyz, d), Swag.vecDot(.y.xyz, d), Swag.vecDot(.z.xyz, d)]
+
+    // Moves a normal by the transpose: the rows are those of the inverse of what moves the points.
+    mtd const normal(n: F32x3)->F32x3 => normalize(.x.xyz * n.x + .y.xyz * n.y + .z.xyz * n.z)
+}
+
+// A node of a hierarchy.
+struct TraceNode
+{
+    low:  F32x4     // Bits of the first child, or of the first element of a leaf, in W.
+    high: F32x4     // Bits of the number of elements in W, zero for an inner node.
+}
+
+// A primitive. Its words are read together.
+struct TracePrimitive
+{
+    words: U32x4     // Root of its hierarchy, first triangle, material, and how far its optional attributes are.
+    rest:  U32x4
+}
+
+struct TraceInstance
+{
+    toWorld:  TraceRows
+    toObject: TraceRows
+    info:     U32x4     // Primitive, seed of its coverage, bits of the offset of its surface, then light and pose.
+}
+
+const InstanceDeforming = 1_u32     // In the last word: a pose moves its vertices.
+
+struct TraceMaterial
+{
+    base:             F32x4          // Color and opacity.
+    emission:         F32x4          // Emitted radiance, then the bits of the flags.
+    surface:          F32x4          // Metallic, roughness, normal scale, specular factor.
+    textures:         U32x4          // Base color, metallic and roughness, normal and emission,
+    samplers:         U32x4          // then their samplers.
+    coverage:         F32x4          // Cutoff, bits of the opacity map and of its sampler, index of refraction.
+    transmission:     F32x4          // Diffuse tint and factor, or the color of a shell and its thickness over the distance of the attenuation.
+    transmissionMaps: U32x4          // Factor and its sampler, color and its sampler.
+    mappings:         [14] F32x4     // Two rows for each map: transform, then the set of coordinates in the first W.
+    absorption:       F32x4
+}
+
+// Maps of a material, in the order of their mappings.
+const MapBaseColor         = 0_u32
+const MapMetallicRoughness = 1_u32
+const MapNormal            = 2_u32
+const MapEmissive          = 3_u32
+const MapOpacity           = 4_u32
+const MapTransmission      = 5_u32
+const MapTransmissionColor = 6_u32
+
+// Flags of a material.
+const MaterialUnlit                = 1_u32
+const MaterialDoubleSided          = 2_u32
+const MaterialMasked               = 4_u32
+const MaterialDiffuseTransmission  = 8_u32
+const MaterialShadowFilter         = 16_u32
+const MaterialBlended              = 32_u32
+const MaterialSpecularTransmission = 64_u32
+const MaterialThinGlass            = 128_u32
+const MaterialMapped               = 256_u32     // Of the first map. The next bits are those of the others.
+const MaterialClosedGlass          = 32768_u32
+const MaterialShell                = 65536_u32
+const MaterialVisibleEmission      = 131072_u32
+const MaterialShadowless           = 262144_u32
+const MaterialFrontShadow          = 524288_u32
+const MaterialAlpha                = MaterialMasked | MaterialBlended
+
+// What a ray hits.
+struct TraceHit
+{
+    distance: f32     // Along the ray, or the reach of the ray when it hits nothing.
+    instance: u32     // `TraceNone` for nothing.
+    triangle: u32
+    weights:  F32x2     // Of the second and third vertices.
+}
+
+const TraceNone = 0xFFFFFFFF_u32
+
+impl TraceHit
+{
+    func none(distance: f32)->TraceHit => {distance: distance, instance: TraceNone}
+
+    mtd const isFound()->bool => .instance != TraceNone
+
+    // Tells whether another triangle at the same distance comes first.
+    //
+    // Ties follow the order of the leaves. The end of a ray without a hit stays outside of it.
+    mtd const isAfter(instance, triangle: u32)->bool
+    {
+        return .instance != TraceNone and (instance < .instance or instance == .instance and triangle < .triangle)
+    }
+}
+
+// Random numbers: PCG RXS-M-XS, from Jarzynski and Olano, "Hash Functions for GPU Rendering" (2020).
+//
+// Only the linear state transition feeds the next draw, so consecutive outputs can be permuted independently.
+struct TraceRandom
+{
+    state: u32
+}
+
+func pcgStep(state: u32)->u32 => state * #wrap 747796405 + #wrap 2891336453
+
+func pcgOutput(state: u32)->u32
+{
+    let word = ((state >> ((state >> 28) + 4)) ^ state) * #wrap 277803737
+    return (word >> 22) ^ word
+}
+
+func pcg(value: u32)->u32 => pcgOutput(pcgStep(value))
+
+impl TraceRandom
+{
+    func of(pixel: U32x2, frame, stream: u32)->TraceRandom
+    {
+        return {pcg(pixel.x + #wrap pcg(pixel.y + #wrap pcg(frame + #wrap pcg(stream))))}
+    }
+
+    // Returns the next number, from 0 to 1 without it.
+    mtd next()->f32
+    {
+        .state = pcgStep(.state)
+        return cast(f32, pcgOutput(.state) >> 8) / 16777216
+    }
+}
+
+// The attributes of a point of a triangle, to read a map.
+struct TraceCoordinates
+{
+    vertices:  U32x3
+    extra:     u32     // How far the optional attributes of the vertices are, zero for none.
+    weights:   F32x3
+    uv:        F32x2     // First set.
+    uvArea:    f32       // Area of the texture under the footprint of the ray, zero for a point.
+    footprint: f32       // What turns an area of the coordinates of the triangle into that area.
+}
+
+// A place in a map.
+struct MapPlace
+{
+    uv:   F32x2
+    area: f32
+}
+
+func edgeArea(a, b: F32x2)->f32 => Swag.abs(a.x * b.y - a.y * b.x)
+
+impl TraceScene
+{
+    mtd const frame()->*const TraceFrame                 => ref bufferAt!{TraceFrame}(.world.w)[0]
+    mtd const material(index: u32)->*const TraceMaterial => ref bufferAt!{TraceMaterial}(.world.z)[index]
+    mtd const instance(index: u32)->*const TraceInstance => ref bufferAt!{TraceInstance}(.world.y)[index]
+    mtd const primitive(index: u32)->U32x4               => bufferAt!{TracePrimitive}(.geometry.w)[index].words
+    mtd const triangle(index: u32)->U32x4                => bufferAt!{U32x4}(.geometry.z)[index]
+    mtd const materialFlags(index: u32)->u32             => cast #bit (u32, .material(index).emission.w)
+
+    // Returns a row of the vertices: each one has three, its position, normal and tangent, with the first coordinates in the W of
+    // the first two.
+    mtd const vertexRow(index: u32)->F32x4
+    {
+        let shift = .lights.w
+        if shift == 0
+        {
+            return bufferAt!{F32x4}(.geometry.y)[index]
+        }
+
+        let page = bufferAt!{U32x4}(.geometry.y)[index >> shift].x
+        return bufferAt!{F32x4}(page)[index & ((1_u32 << shift) - 1)]
+    }
+
+    mtd const position(vertex: u32)->F32x3 => .vertexRow(vertex * 3).xyz
+    mtd const firstUv(vertex: u32)->F32x2  => [.vertexRow(vertex * 3).w, .vertexRow(vertex * 3 + 1).w]
+
+    // Returns another set of coordinates of a vertex, from its optional attributes.
+    private mtd const extraUv(vertex, set: u32)->F32x2
+    {
+        let pair = .vertexRow(vertex * 3 + (set == 3 ? 1_u32 : 0_u32))
+        return set == 2 ? pair.zw : pair.xy
+    }
+
+    mtd const vertexColor(vertices: U32x3, extra: u32, weights: F32x3)->F32x4
+    {
+        if extra == 0
+        {
+            return splat4(1)
+        }
+
+        let at = (vertices + extra) * 3 + 2
+        return .vertexRow(at.x) * weights.x + .vertexRow(at.y) * weights.y + .vertexRow(at.z) * weights.z
+    }
+
+    // Returns the coordinates of a point in one of the sets.
+    //
+    // The first one is in the main vertices. Read another one only when both the primitive and the map have it.
+    private mtd const setPlace(at: *const TraceCoordinates, set: u32)->MapPlace
+    {
+        if set == 0 or at.extra == 0
+        {
+            return {at.uv, at.uvArea}
+        }
+
+        let vertices = at.vertices + at.extra
+        let a        = .extraUv(vertices.x, set)
+        let b        = .extraUv(vertices.y, set)
+        let c        = .extraUv(vertices.z, set)
+        return {a * at.weights.x + b * at.weights.y + c * at.weights.z, at.footprint * edgeArea(b - a, c - a)}
+    }
+
+    // Returns where a map of a material is read, through its transform.
+    mtd const mapPlace(at: *const TraceCoordinates, material, flags, map: u32)->MapPlace
+    {
+        if (flags & (MaterialMapped << map)) == 0
+        {
+            return {at.uv, at.uvArea}
+        }
+
+        let record   = .material(material)
+        let u        = record.mappings[map * 2]
+        let place    = .setPlace(at, cast(u32, u.w))
+        let v        = record.mappings[map * 2 + 1].xyz     // Once the coordinates are there, to hold fewer registers.
+        let p: F32x3 = [place.uv.x, place.uv.y, 1]
+        return {[Swag.vecDot(u.xyz, p), Swag.vecDot(v, p)], place.area * Swag.abs(u.x * v.y - u.y * v.x)}
+    }
+
+    // Returns the largest level of a map at a point.
+    mtd const sampleMap(texture, sampler: u32, at: *const TraceCoordinates, material, flags, map: u32)->F32x4
+    {
+        return sampleTexture(texture, sampler, .mapPlace(at, material, flags, map).uv)
+    }
+
+    // Returns a map over the patch that a ray sees.
+    //
+    // Convert the area of its coordinates to texels of the resident map, with the transform of the map. Keep level zero for
+    // points, tests of visibility and degenerate coordinates.
+    mtd const sampleHitMap(texture, sampler: u32, at: *const TraceCoordinates, material, flags, map: u32)->F32x4
+    {
+        let place = .mapPlace(at, material, flags, map)
+        if place.area == 0
+        {
+            return sampleTexture(texture, sampler, place.uv)
+        }
+
+        let size = cast(F32x2, textureExtent(texture))
+        return sampleTexture(texture, sampler, place.uv, 0.5 * Swag.log2(Swag.max(1, place.area * size.x * size.y)))
+    }
+
+    // Returns the tint and the factor of the diffuse transmission of a material.
+    mtd const diffuseTransmission(material, flags: u32, at: *const TraceCoordinates)->F32x4
+    {
+        let record = .material(material)
+        var value  = record.transmission
+        let maps   = record.transmissionMaps
+        if maps.x != 0
+        {
+            value.w *= .sampleMap(maps.x, maps.y, at, material, flags, MapTransmission).w
+        }
+
+        if maps.z != 0
+        {
+            let tint = .sampleMap(maps.z, maps.w, at, material, flags, MapTransmissionColor)
+            value *= cast(F32x4, [tint.x, tint.y, tint.z, 1])
+        }
+
+        return clamp(value, splat4(0), splat4(1))
+    }
+
+    // Returns the coverage of a material where a ray hits it, then its cutoff.
+    mtd const coverage(material, extra, flags: u32, vertices: U32x3, weights: F32x2)->F32x2
+    {
+        let record   = .material(material)
+        let w: F32x3 = [1 - weights.x - weights.y, weights.x, weights.y]
+        var alpha    = record.base.w * .vertexColor(vertices, extra, w).w
+        let color    = record.textures.x
+        let opacity  = record.coverage
+        let map      = cast #bit (u32, opacity.y)
+        if color == 0 and map == 0
+        {
+            return [alpha, opacity.x]
+        }
+
+        let uv = .firstUv(vertices.x) * w.x + .firstUv(vertices.y) * w.y + .firstUv(vertices.z) * w.z
+        let at = TraceCoordinates{vertices: vertices, extra: extra, weights: w, uv: uv}
+        if color != 0
+        {
+            alpha *= .sampleMap(color, record.samplers.x, ref at, material, flags, MapBaseColor).w
+        }
+
+        if map != 0
+        {
+            alpha *= .sampleMap(map, cast #bit (u32, opacity.z), ref at, material, flags, MapOpacity).x
+        }
+
+        return [alpha, opacity.x]
+    }
+}
+
+// Moves the start of a ray off its surface.
+//
+// Allow for rounding along the normal. A large translation parallel to a surface should not push the ray past nearby blockers.
+// The caller handles the reconstruction from a depth.
+func traceOffset(position, geometric, direction: F32x3)->F32x3
+{
+    let error = Swag.max(1e-4, Swag.vecDot(Swag.abs(position), Swag.abs(geometric)) * 9.53674316e-7)
+    return position + geometric * (Swag.vecDot(geometric, direction) >= 0 ? error : -error)
+}

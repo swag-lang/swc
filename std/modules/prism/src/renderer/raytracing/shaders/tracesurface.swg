@@ -1,0 +1,254 @@
+#global internal
+#global namespace Shading
+
+// What a pass needs to know about the surfaces that its rays hit.
+#[Swag.EnumFlags]
+enum SurfaceParts: u32
+{
+    None           = 0x00
+    Transmission   = 0x01     // The light that goes through them.
+    SharedEmission = 0x02     // Without the emission that only an image can see, for a light that several frames keep.
+}
+
+// A point of a surface, with its material.
+struct TraceSurface
+{
+    position:     F32x3
+    normal:       F32x3     // Of the shading, on the side that the ray comes from.
+    geometric:    F32x3     // Of the triangle, on the same side.
+    isFront:      bool      // The ray comes from the side of the normals of the vertices.
+    isUnlit:      bool
+    material:     u32
+    baseColor:    F32x3
+    metallic:     f32
+    roughness:    f32
+    iorF0:        f32       // Reflectance at normal incidence, before the specular factor.
+    specular:     f32       // Specular factor.
+    emission:     F32x3     // Radiance toward the ray, zero from the back of a surface with one side.
+    transmission: F32x4     // Tint and factor of the diffuse transmission.
+}
+
+// The fifth power of the Fresnel term of Schlick.
+func grazingOf(cosine: f32)->f32
+{
+    let x      = 1 - clamp(cosine, 0.0_f32, 1.0_f32)
+    let square = x * x
+    return square * square * x
+}
+
+func traceAlpha(roughness: f32)->f32
+{
+    let r = clamp(roughness, 0.03_f32, 1.0_f32)
+    return r * r
+}
+
+private func refract(direction, normal: F32x3, ratio: f32)->F32x3
+{
+    let cosine = Swag.vecDot(normal, direction)
+    let square = 1 - ratio * ratio * (1 - cosine * cosine)
+    return square < 0 ? splat3(0) : direction * ratio - normal * (ratio * cosine + Swag.sqrt(square))
+}
+
+impl TraceScene
+{
+    // Returns the surface at a hit of a ray, whose maps are averaged over the patch that `footprint` covers across the ray.
+    mtd const surface!{Parts: SurfaceParts}(hit: TraceHit, direction: F32x3, footprint = 0.0_f32)->TraceSurface
+    {
+        let record    = .instance(hit.instance)
+        let toWorld   = record.toWorld
+        let toObject  = record.toObject
+        let triangle  = .triangle(hit.triangle)
+        let primitive = .primitive(record.info.x)
+        let w: F32x3  = [1 - hit.weights.x - hit.weights.y, hit.weights.x, hit.weights.y]
+        let rows      = triangle.xyz * 3
+        let a0        = .vertexRow(rows.x)
+        let a1        = .vertexRow(rows.x + 1)
+        let b0        = .vertexRow(rows.y)
+        let b1        = .vertexRow(rows.y + 1)
+        let c0        = .vertexRow(rows.z)
+        let c1        = .vertexRow(rows.z + 1)
+        var normal    = toObject.normal(a1.xyz * w.x + b1.xyz * w.y + c1.xyz * w.z)
+
+        // Move the edges without the translation, which can be much larger than the triangle.
+        let area = Swag.vecCross(toWorld.direction(b0.xyz - a0.xyz), toWorld.direction(c0.xyz - a0.xyz))
+
+        // Follow the winding of the raster passes. A tilted normal of the shading must never change the side that emits.
+        let isMirrored = Swag.vecDot(Swag.vecCross(toWorld.x.xyz, toWorld.y.xyz), toWorld.z.xyz) < 0
+        var geometric  = normalize(area)
+        if isMirrored
+        {
+            geometric = -geometric
+        }
+
+        var result = TraceSurface{
+            position: toWorld.point(a0.xyz * w.x + b0.xyz * w.y + c0.xyz * w.z),
+            isFront: Swag.vecDot(geometric, direction) < 0,
+            material: primitive.z}
+        let uvA: F32x2 = [a0.w, a1.w]
+        let uvB: F32x2 = [b0.w, b1.w]
+        let uvC: F32x2 = [c0.w, c1.w]
+        var at         = TraceCoordinates{triangle.xyz, primitive.w, w, uvA * w.x + uvB * w.y + uvC * w.z, 0, 0}
+        if footprint > 0
+        {
+            let seen = Swag.max(Swag.abs(Swag.vecDot(area, direction)), 0.2 * Swag.sqrt(Swag.vecDot(area, area)))
+            at.footprint = footprint * footprint / Swag.max(seen, 1e-16)
+            at.uvArea    = at.footprint * edgeArea(uvB - uvA, uvC - uvA)
+        }
+
+        let material = .material(primitive.z)
+        let emission = material.emission
+        let flags    = cast #bit (u32, emission.w)
+        let values   = material.surface
+        let textures = material.textures
+        let samplers = material.samplers
+        var base     = material.base * .vertexColor(triangle.xyz, primitive.w, w)
+        if textures.x != 0
+        {
+            base *= .sampleHitMap(textures.x, samplers.x, ref at, primitive.z, flags, MapBaseColor)
+        }
+
+        if (Parts & .Transmission) != .None and (flags & MaterialDiffuseTransmission) != 0
+        {
+            result.transmission = .diffuseTransmission(primitive.z, flags, ref at)
+        }
+
+        let ior = material.coverage.w
+        let f0  = (ior - 1) / (ior + 1)
+        result.iorF0     = f0 * f0
+        result.baseColor = base.xyz
+        result.metallic  = values.x
+        result.roughness = values.y
+        result.specular  = values.w
+        result.isUnlit   = (flags & MaterialUnlit) != 0
+        if textures.y != 0
+        {
+            let map = .sampleHitMap(textures.y, samplers.y, ref at, primitive.z, flags, MapMetallicRoughness)
+            result.roughness *= map.y
+            result.metallic  *= map.z
+        }
+
+        if textures.z != 0
+        {
+            normal = .tiltedNormal(normal, rows, ref at, ref toWorld, isMirrored, primitive.z, flags, textures.z, samplers.z, values.z)
+        }
+
+        result.normal    = result.isFront ? normal : -normal
+        result.geometric = result.isFront ? geometric : -geometric
+        if result.isFront or (flags & MaterialDoubleSided) != 0
+        {
+            var emitted = emission.xyz
+            if (Parts & .SharedEmission) != .None and (flags & MaterialVisibleEmission) != 0
+            {
+                emitted = splat3(0)
+            }
+
+            if textures.w != 0
+            {
+                emitted *= .sampleHitMap(textures.w, samplers.w, ref at, primitive.z, flags, MapEmissive).xyz
+            }
+
+            result.emission = emitted
+        }
+
+        return result
+    }
+
+    // Returns the normal that the normal map of a material gives to a point.
+    private mtd const tiltedNormal(normal: F32x3, rows: U32x3, at: *const TraceCoordinates, toWorld: *const TraceRows, isMirrored: bool, material, flags, texture, sampler: u32, scale: f32)->F32x3
+    {
+        let w     = at.weights
+        let local = .vertexRow(rows.x + 2) * w.x + .vertexRow(rows.y + 2) * w.y + .vertexRow(rows.z + 2) * w.z
+        if Swag.vecDot(local.xyz, local.xyz) <= 0
+        {
+            return normal
+        }
+
+        let along   = normalize(toWorld.direction(local.xyz))
+        let tangent = normalize(along - normal * Swag.vecDot(normal, along))
+
+        // A reflection reverses the orientation of the frame of the tangent.
+        let side      = (local.w < 0) != isMirrored ? -1.0_f32 : 1.0_f32
+        let bitangent = Swag.vecCross(normal, tangent) * side
+        var mapped    = .sampleHitMap(texture, sampler, at, material, flags, MapNormal).xyz * 2 - 1
+
+        // A map of two channels can have a third one in another texture, with the same coordinates.
+        let third = cast(u32, .material(material).mappings[MapNormal * 2 + 1].w)
+        if third != 0
+        {
+            mapped.z = .sampleHitMap(third, sampler, at, material, flags, MapNormal).x * 2 - 1
+        }
+
+        // Without it, the third channel reads as zero.
+        if mapped.z == -1
+        {
+            mapped.z = Swag.sqrt(Swag.max(1 - mapped.x * mapped.x - mapped.y * mapped.y, 0))
+        }
+
+        let tilted = tangent * (mapped.x * scale) + bitangent * (mapped.y * scale) + normal * mapped.z
+        let square = Swag.vecDot(tilted, tilted)
+        return square > 1e-12 ? tilted * (1 / Swag.sqrt(square)) : normal
+    }
+}
+
+impl Tracer
+{
+    // Returns the light that goes on along a ray through a smooth sheet without thickness.
+    private mtd const sheetTransmission(sheet: TraceHit, direction: F32x3)->F32x3
+    {
+        let glass    = .scene.surface!{.None}(sheet, direction)
+        let material = .scene.material(glass.material)
+        let ior      = Swag.max(material.coverage.w, 0)
+        var fresnel  = 0.0_f32
+        if ior != 1
+        {
+            let edge = (ior - 1) / (ior + 1)
+            let f0   = edge * edge
+            fresnel = (f0 + (1 - f0) * grazingOf(Swag.abs(Swag.vecDot(glass.normal, direction)))) * clamp(glass.specular, 0.0_f32, 1.0_f32)
+        }
+
+        var color = glass.baseColor
+        var share = 1 - fresnel
+        if (Mode & .Shells) != .None and (cast #bit (u32, material.emission.w) & MaterialShell) != 0
+        {
+            // Count both sides of the shell, and the part of the texel that is not metal.
+            share *= (1 - fresnel) * (1 - glass.metallic)
+            let filter = material.transmission
+            if filter.w > 0
+            {
+                // Turn the refracted ray, of length one, into the units of the mesh, as the transmission of a volume does.
+                let normal  = Swag.vecDot(glass.normal, direction) < 0 ? glass.normal : -glass.normal
+                let path    = refract(direction, normal, 1 / Swag.max(ior, 1))
+                let rows    = .scene.instance(sheet.instance).toObject
+                let local   = rows.direction(path)
+                let through = filter.w / Swag.max(Swag.sqrt(Swag.vecDot(local, local)), 1e-8)
+                color *= Swag.exp2(Swag.log2(filter.xyz) * through)
+            }
+        }
+
+        return clamp(color, splat3(0), splat3(1)) * share
+    }
+
+    // Returns the light that goes through the panes that a ray has met before `reach`.
+    mtd const panesTransmission(reach: f32, direction: F32x3)->F32x3
+    {
+        if not .pane.isFound() or .pane.distance >= reach
+        {
+            return splat3(1)
+        }
+
+        if (Mode & .Shells) == .None
+        {
+            return .sheetTransmission(.pane, direction)
+        }
+
+        // One loop holds the material of both.
+        var result = splat3(1)
+        let count  = .secondPane.distance < reach ? 2_u32 : 1
+        for i in count
+        {
+            result *= .sheetTransmission(i == 0 ? .pane : .secondPane, direction)
+        }
+
+        return result
+    }
+}

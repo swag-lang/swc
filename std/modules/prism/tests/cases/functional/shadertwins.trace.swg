@@ -25,29 +25,14 @@ using Core
         twins.addTexture(ScreenScene.Width, ScreenScene.Height, .Rgba32Float, scene.normals.toSlice())
         twins.addLevels(ScreenScene.PyramidWidth, ScreenScene.PyramidHeight, 6, .Rgba32Float, pyramidOf(ref scene, 6).toSlice())
 
-        var reflectance, light: Array!{Shading.F32x4}
+        var reflectance: Array!{Shading.F32x4}
         for i in scene.depth.count
         {
             reflectance.add([random.nextF32(), random.nextF32(), random.nextF32(), i % 9 == 0 ? 0.0_f32 : 1])
         }
 
         twins.addTexture(ScreenScene.Width, ScreenScene.Height, .Rgba32Float, reflectance.toSlice())
-        let small = probes.volume.atlasSize(ProbeVolume.IrradianceTexels)
-        for cast(u64, small.width) * small.height
-        {
-            light.add([random.nextF32(), random.nextF32(0, 3), random.nextF32(), 1])
-        }
-
-        twins.addTexture(small.width, small.height, .Rgba32Float, light.toSlice())
-        let large = probes.volume.atlasSize(ProbeVolume.VisibilityTexels)
-        light.clear()
-        for cast(u64, large.width) * large.height
-        {
-            let distance = random.nextF32(0.3, 2)
-            light.add([distance, distance * distance + random.nextF32(0, 0.1), 0, 0])
-        }
-
-        twins.addTexture(large.width, large.height, .Rgba32Float, light.toSlice())
+        probes.addAtlases(ref twins, ref random)
         twins.addImage(ScreenScene.Width / scale, ScreenScene.Height / scale, .Rgba32Float)
         twins.addImage(ScreenScene.Width / scale, ScreenScene.Height / scale, .Rgba16Float)
 

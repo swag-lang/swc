@@ -1,0 +1,71 @@
+#global internal
+#global namespace Shading
+
+// The light that the surfaces that a reflected ray hits send back along it.
+
+impl Tracer
+{
+    // Returns the light of the punctual lights that a surface sends back toward `view`, each one with a traced shadow.
+    mtd punctualLight(surface: *const TraceSurface, view: F32x3)->F32x3
+    {
+        var result: F32x3
+        let count = .scene.frame().counts.y
+        for i in count
+        {
+            var light = .scene.lamp!{false}(i, surface.position)
+            let value = surface.reflected(view, light.direction) * light.radiance
+            if Swag.vecAll(value == 0)
+            {
+                continue
+            }
+
+            let origin = traceOffset(surface.position, surface.geometric, light.direction)
+            let reach  = light.aim(surface.position, origin)
+            if not .isBlocked(origin, light.direction, reach)
+            {
+                result += value
+            }
+        }
+
+        return result
+    }
+}
+
+impl TraceScene
+{
+    // Returns the light that a surface sends toward `view` from everything but the lights: its emission, and the light of further
+    // bounces from the probes, or from the surroundings beyond them.
+    mtd const indirectLight(surface: *const TraceSurface, view: F32x3, probeVolume: u32)->F32x3
+    {
+        let nv         = clamp(Swag.vecDot(surface.normal, view), 0.0_f32, 1.0_f32)
+        let entries    = cast #bit (U32x2, .frame().environment.zw)
+        let fab        = sampleTexture(entries.y, entries.x, [nv, surface.roughness]).xy
+        let dielectric = ggxReflectance(fab, splat3(surface.iorF0), surface.specular)
+        let metal      = ggxReflectance(fab, surface.baseColor, 1)
+        let albedo     = (1 - dielectric) * surface.baseColor * (1 - surface.metallic)
+        let mirror     = reflect(-view, surface.normal)
+        var light: ProbeLight
+        if probeVolume != 0
+        {
+            // Bias the visibility along the geometric normal, as for a hit on the screen.
+            let field = ProbeField{volume: probeVolume, data: bufferAt!{ProbeConstants}(probeVolume)[0].atlases.w}
+            light = field.gather({surface.position, surface.geometric, surface.normal, mirror, true, true, true})
+        }
+
+        var diffuse  = light.irradiance / Pi
+        var radiance = (light.specular + light.sky.xyz) / Pi
+        if light.coverage < 1
+        {
+            // A hit that the probes cover in part can already see a hidden sky. Do as the raster, so that a change between the
+            // screen and the scene does not light then shadow the same surface.
+            let confidence  = smoothstep(0, 0.02, light.coverage)
+            let environment = .surroundings(surface.normal)
+            let fallback    = mix(environment, Swag.min(environment, diffuse), confidence)
+            let visibility  = mix(1.0_f32, clamp(light.sky.w, 0.0_f32, 1.0_f32), confidence)
+            diffuse  = mix(fallback, diffuse, light.coverage)
+            radiance = mix(.surroundings(mirror) * visibility, radiance, light.coverage)
+        }
+
+        return surface.emission + albedo * diffuse + mix(dielectric, metal, surface.metallic) * radiance
+    }
+}

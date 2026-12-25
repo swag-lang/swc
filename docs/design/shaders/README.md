@@ -783,6 +783,12 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | `visibilityclassify`, clear | 429 for 429 | 27 for 27 | Yes |
 | `visibilityclassify`, pixels | 2608 for 2668 | 163 for 167 | Yes, with 23 reads for 27 |
 | `visibilityclassify`, list | 17000 for 17000 | 1062 for 1062 | Yes |
+| `tracedocclusion`, software | 199641 for 199044 | 49910 for 49761 | Yes, with 81 reads for 89 |
+| `tracedocclusion`, ray queries | 161652 for 160573 | 20206 for 20072 | Yes, with 90 reads for 99 |
+| `tracedshadow`, software | 186954 for 266112 | 46739 for 66528 | Yes, with 3919 instructions for 4478 |
+| `tracedshadow`, ray queries | 153060 for 151861 | 19132 for 18983 | Yes |
+| `tracedreflections.trace`, software | 197122 for 243485 | 49280 for 60871 | Yes, with 585 reads for 634 |
+| `tracedreflections.trace`, ray queries | 130968 for 150661 | 21828 for 30132 | Yes, with 612 reads for 662 and 120 registers for 144 |
 | `texturecook.bc7` | 9689 for 9681 | 6328 for 6319 | Yes |
 | `probecache` | 7666 for 8322 | 737 for 762 | Yes |
 | `probeschedule` | 59741 for 89652 | 15533 for 15863 | Yes |

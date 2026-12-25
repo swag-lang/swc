@@ -16,10 +16,13 @@ struct ShaderTwins
     pixels:     Array!{Array!{u8}}
     starts:     Array!{Array!{u8}}     // What each image holds before the run, or nothing
     links:      Array!{ShaderLink}
-    list:       u32     // Buffer of records of 16 bytes that groups add in any order after the first one, plus one
-    records:    u32     // Buffer that holds integers beside its floats, plus one: only words that look like a float can differ
-    strays:     u32     // Floats of a buffer that can differ by more: a ray that grazes an edge goes either way
-    tolerance:  f32     // When it is not zero, the buffers hold floats that can differ by this share of the largest one
+    device:     maybe *CpuDevice     // Runs both languages there, for a shader that reads what a renderer has prepared. It must be open for Swag
+    skipped:    u32      // Buffer that is not compared, plus one: what it holds depends on the order of the writes
+    isMean:     bool     // Compares the means of the images instead of their texels
+    list:       u32      // Buffer of records of 16 bytes that groups add in any order after the first one, plus one
+    records:    u32      // Buffer that holds integers beside its floats, plus one: only words that look like a float can differ
+    strays:     u32      // Floats of a buffer that can differ by more: a ray that grazes an edge goes either way
+    tolerance:  f32      // When it is not zero, the buffers hold floats that can differ by this share of the largest one
 }
 
 // A word of a buffer that holds the descriptor of another resource.
@@ -123,7 +126,7 @@ impl ShaderTwins
 
         let sampler = expect gpu.createSampler({magFilter: .Linear, minFilter: .Linear, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge})
         result.tables.add((expect gpu.createSamplerDescriptor(sampler)).index)
-        Swag.require(result.tables.back() == SamplerIndex)
+        Swag.require(.device != null or result.tables.back() == SamplerIndex)
 
         for link in .links
         {
@@ -139,17 +142,30 @@ impl ShaderTwins
     {
         for language in [ShaderLanguage.Glsl, .Swag]
         {
-            let device = expect CpuDevice.open({cacheDirectory: testShaderDirectory(), checkShaders: true, shaderLanguage: language})
-            defer CpuDevice.close(device)
+            let shared = .device
+            let device = shared != null ? shared : expect CpuDevice.open({cacheDirectory: testShaderDirectory(), checkShaders: true, shaderLanguage: language})
+            defer
+            {
+                if shared == null
+                {
+                    CpuDevice.close(device)
+                }
+            }
+
             let gpu: IDevice = device
             let isSwag       = isSwagStage(shaders.text(.Compute, language))
             Swag.require(isSwag == (language == .Swag), "the shader is not in the two languages")
+            var sources = shaders
+            if not isSwag
+            {
+                sources.swagCompute = ""
+            }
 
             let work      = .createWork(gpu)
             var constants = push
             place(ref constants, work.tables.toSlice())
             var list: CommandList
-            list.setPipeline(expect gpu.createComputePipeline({shaders: shaders, pushConstantBytes: cast(u32, #sizeof(T))}))
+            list.setPipeline(expect gpu.createComputePipeline({shaders: sources, pushConstantBytes: cast(u32, #sizeof(T))}))
             list.setPushConstants(constants)
             list.dispatch(groups[0], groups[1], groups[2])
             discard expect submitList(gpu, ref list)
@@ -181,9 +197,16 @@ impl ShaderTwins
     // Compares what the two runs kept.
     mtd compareRuns()
     {
-        for i in .glsl.count
+        for i in .glsl.count where .skipped != i + 1
         {
-            .compareBuffer(i)
+            if .isMean and i >= .contents.count
+            {
+                .compareMeans(i)
+            }
+            else
+            {
+                .compareBuffer(i)
+            }
         }
     }
 
@@ -221,6 +244,26 @@ impl ShaderTwins
         else
         {
             .glsl.add(#move bytes)
+        }
+    }
+
+    // Compares the mean of each channel of an image of four.
+    private mtd const compareMeans(index: u64)
+    {
+        let count  = .glsl[index].count / 4
+        let floats = cast([*] const f32, .glsl[index].toSlice().buffer)
+        let others = cast([*] const f32, .swag[index].toSlice().buffer)
+        for channel in 4_u64
+        {
+            var left, right, size: f32
+            for i in count / 4
+            {
+                left  += floats[i * 4 + channel] * 4 / cast(f32, count)
+                right += others[i * 4 + channel] * 4 / cast(f32, count)
+                size  += Math.abs(floats[i * 4 + channel]) * 4 / cast(f32, count)
+            }
+
+            Swag.require(Math.abs(left - right) <= Math.max(size, 0.1) * 0.05, Format.toString("the mean of the channel % of the buffer % is % in GLSL, % in Swag", channel, index, left, right))
         }
     }
 

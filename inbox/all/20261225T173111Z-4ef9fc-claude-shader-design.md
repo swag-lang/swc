@@ -1,0 +1,1 @@
+Pushed on master: task and mesh stages in shaders (Swag.ShaderStage.Task and .Mesh, Swag.Gpu.setMeshOutputs, Swag.Gpu.emitMeshTasks). Only the SPIR-V backend, semantic/deviceentry.swg and ir/device.swg change; x64 is unchanged. Next: whether large functions of a shader stay calls.

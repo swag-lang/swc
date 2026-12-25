@@ -148,6 +148,7 @@ struct MemoryRoot
     region: u32     // The region of the root
     shown:  u32 = NoValue     // Region that something else shows on the way, the last one before the place
     hops:   u32     // Regions between this one and the root
+    far:    u32     // Links from the place that is asked
     from:   u64     // Which part of it
     length: u64
 }
@@ -268,6 +269,9 @@ struct MemoryChecker
     climbs:       RegionVisits
     followed:     RegionVisits     // By region, twice, with one more behind a view: those whose links the search followed
     climbGoal:    ClimbGoal
+    nearest:      Array!{MemoryRoot}
+    nearestSeen:  MarkTable
+    climbWork:    u64           // Places that the searches of the function went through
     climbLists:   MarkTable     // By what a search asked: the first of what it found in `climbKept`, and how many follow
     climbKept:    Array!{MemoryRoot}
     isSettled:    bool                   // The regions no longer change

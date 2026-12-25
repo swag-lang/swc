@@ -251,6 +251,7 @@ struct MemoryChecker
     ownersFound:  MarkTable             // By type of an object: whether a call can reach one
     shownFrom:    MarkTable             // Regions, with what owns each one, from which a search noted what the function shows
     shownAround:  MarkTable             // Regions whose objects around it were noted, by type of the view
+    hiddenInside: Array!{HiddenInside}  // By type: whether one of its fields can hide something
     fieldsShown:  MarkTable             // Parts of a type whose fields the source shows, by type of the view
     hooksOfType:  MarkTable             // By type: its functions that another module can run, in the next list. This and the next ones stay
     hooksFound:   Array!{u32}
@@ -261,10 +262,12 @@ struct MemoryChecker
     typeWays:     Array!{TypeId}        // Types that a search still has to follow
     typeVisits:   RegionVisits          // Types that this search met
     silentKnown:  MarkTable             // These
-    hiddenHeld:   Array!{SelfPlace}     // Fields that they have a view of, and take as ended by no function silently
-    heldKnown:    MarkTable             // These
+    hiddenHeld:   Array!{u64}           // The fields that can hide what they have a view of, in `partHiders`. They take them as ended by no function silently
     silentFindings: Array!{SilentFinding}   // What the functions of the source owe if some fields are shown
     silentHiders: Array!{SelfPlace}     // These fields
+    endHiders:    Array!{SelfPlace}     // Fields that can hide what an event ends
+    hidersMet:    MarkTable             // These, and the parts that have them
+    numbered:     Array!{u32}           // Hidden fields around a link, while they are found
     heldCallees:  Array!{u32}           // What the calls run that can end them, or `NoValue` for code that nothing tells
     heldParts:    Array!{HeldPart}      // Where these views are, when not every object around them is known
     heldGoals:    Array!{TypeId}        // Types of what they show there, when no type tells the place

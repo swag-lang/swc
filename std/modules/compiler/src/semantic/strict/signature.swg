@@ -63,6 +63,32 @@ struct StrictSignature
     found:       Array!{StrictFact}
 }
 
+// Returns whether two judgments of the same function tell its callers the same.
+func tellsSame(left, right: *const StrictSignature)->bool
+{
+    if left.isFound != right.isFound or
+       left.leaves != right.leaves or
+       left.runsModule != right.runsModule or
+       left.found.count != right.found.count
+    {
+        return false
+    }
+
+    for ref fact, i in left.found
+    {
+        let other = ref right.found[i]
+        if fact.kind != other.kind or
+           fact.isView != other.isView or
+           not samePlace(ref fact.place, ref other.place) or
+           not samePlace(ref fact.source, ref other.source)
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
 // Holds the signatures of a program. Nothing changes them once the checkers run.
 struct StrictSignatures
 {

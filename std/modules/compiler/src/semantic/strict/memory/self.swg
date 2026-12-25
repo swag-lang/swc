@@ -168,17 +168,11 @@ impl MemoryChecker
         .selfTypes.clear()
         .selfFacts.clear()
         .tied.graphs.clear()
-        .hiddenShown.clear()
-        .shownKnown.clear()
-        .fieldsShown.clear()
         .hiddenRelied.clear()
         .hiddenKnown.clear()
-        .hiddenSilent.clear()
-        .silentKnown.clear()
         .silentFindings.clear()
         .silentHiders.clear()
         .hiddenHeld.clear()
-        .heldKnown.clear()
         .heldCallees.clear()
         .heldParts.clear()
         .heldGoals.clear()
@@ -191,7 +185,6 @@ impl MemoryChecker
         .selfTypes.clear()
         .selfFacts.clear()
         .hiddenKnown.clear()
-        .heldKnown.clear()
     }
 
     // Tells whether an address of a type can show a part of an object of this type. The function relies on what is not known yet.

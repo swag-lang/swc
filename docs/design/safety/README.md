@@ -251,6 +251,14 @@ their types, and anything when it runs code that it received, such as a callback
 writes` ends nothing, and what a private function of the same source runs is known. A constant object does not change, but an object that
 one of its pointers shows can.
 
+A call of a function of another module counts too when this function can come back: an operator such as `opCompare`, a method of an interface,
+or a public method that a generic of an imported module names, since this generic can call it on a value of the module. The answer is the same
+whoever imports the module: a generic of another module cannot name what is not public, and one that the module does not use never runs while
+a function of the module has a view.
+
+These facts are found once for the module: what the functions show, then what they end without a clause. A function is judged once with the
+thought that nothing ends without a clause, and a second time only if one of its own calls can end one of its own views in this way.
+
 A type whose objects are reached from everywhere, such as `Wnd`, does not release them where they are closed. It gives
 them to the loop that owns them, which releases them between two events. Closing a window then ends nothing, a handler
 of a click needs no clause, and `ends any Wnd` stays on the functions that run this loop: the ones that open a modal

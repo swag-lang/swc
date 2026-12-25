@@ -2458,7 +2458,7 @@ func startsPlace(place, inner: *const StrictPlace)->bool
     return true
 }
 
-private func samePlace(left, right: *const StrictPlace)->bool
+func samePlace(left, right: *const StrictPlace)->bool
 {
     if left.root != right.root or
        left.index != right.index or

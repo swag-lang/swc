@@ -342,6 +342,14 @@ struct HiddenWay
     size:   u64
 }
 
+// Tells whether a type has a field that can hide something.
+enum HiddenInside: u8
+{
+    Unknown
+    Has
+    Lacks
+}
+
 // Holds an error about a clause that is owed when each of some fields is shown.
 struct SilentFinding
 {
@@ -506,8 +514,8 @@ impl MemoryChecker
             return
         }
 
-        .silentFindings.add(SilentFinding{findings.popBack(), cast(u32, .silentHiders.count), cast(u32, .hiders.count)})
-        .silentHiders.add(.hiders.toSlice())
+        .silentFindings.add(SilentFinding{findings.popBack(), cast(u32, .silentHiders.count), cast(u32, .endHiders.count)})
+        .silentHiders.add(.endHiders.toSlice())
     }
 
     // Notes the fields that an event ends without a clause, when nobody else can have a view of them.
@@ -532,9 +540,16 @@ impl MemoryChecker
         }
 
         // Each field around it counts: another one hides it when a signature shows the first.
-        .hiders.clear()
-        .addHiders(type, place.first, 1)
+        .endHiders.clear()
+        .hidersMet.clear()
+        .addPart(type, place.first, 1)
         discard isClass or .climbHiders(region)
+        if not .isFirstTime() and not .program!.checksClauses
+        {
+            // The first judgment told what the module ends.
+            return true
+        }
+
         .addEnded(type, place.first, place.size)
         var at = event.isStorage and not isClass ? .graph.regions[region].firstLink : NoValue
         while at != NoValue
@@ -572,7 +587,7 @@ impl MemoryChecker
             }
 
             let place = SelfPlace{step.type, field.offset}
-            for ref hider in .hiders
+            for ref hider in .endHiders
             {
                 let key = mixed(keyOf(types, ref place), keyOf(types, hider))
                 if not .silentKnown.contains(key)
@@ -622,13 +637,13 @@ impl MemoryChecker
         }
     }
 
-    // Does the same for a part of a region, which can stand for objects of several types.
+    // Does the same for a part of a region, which can stand for objects of several types. Each field comes once in all.
     private mtd addHidersOf(region: u32, offset, size: u64)->bool
     {
         let item = ref .graph.regions[region]
         if not item.isVaried
         {
-            .addHiders(item.type, offset, size)
+            .addPart(item.type, offset, size)
             return true
         }
 
@@ -636,11 +651,28 @@ impl MemoryChecker
         while at != NoValue
         {
             let known = .graph.regionTypes[at]
-            .addHiders(known.type, offset, size)
+            .addPart(known.type, offset, size)
             at = known.next
         }
 
         return item.firstType != NoValue
+    }
+
+    private mtd addPart(type: TypeId, offset, size: u64)
+    {
+        let part = .hidersOfPart(type, offset, size)
+        if part & Swag.U32.Max == 0 or not .hidersMet.add(mixed(part, 1), 1)
+        {
+            return
+        }
+
+        for ref hider in rangeOf(ref .partHiders, cast(u32, part >> 32), cast(u32, part & Swag.U32.Max))
+        {
+            if .hidersMet.add(keyOf(ref .program!.types, hider), 1)
+            {
+                .endHiders.add(hider)
+            }
+        }
     }
 
     private mtd addHider(type: TypeId, index: u32)
@@ -1312,7 +1344,7 @@ impl MemoryChecker
     // not behind what the part owns.
     private mtd showFields(type: TypeId, first, size: u64, goal: TypeId, isPlace: bool)
     {
-        if not .fieldsShown.add(mixed(mixed(mixed(cast(u64, type) << 32 | goal, first), size), cast(u64, isPlace)), 1)
+        if not .hasHidden(type) or not .fieldsShown.add(mixed(mixed(mixed(cast(u64, type) << 32 | goal, first), size), cast(u64, isPlace)), 1)
         {
             return
         }
@@ -1343,6 +1375,42 @@ impl MemoryChecker
                 .showFields(field.type, step.offset > field.offset ? step.offset - field.offset : 0_u64, whole, goal, isPlace)
             }
         }
+    }
+
+    // Returns whether a type has a field that can hide something. The answer is the same for all the functions.
+    private mtd hasHidden(type: TypeId)->bool
+    {
+        let types = ref .program!.types
+        let item  = types.plainOf(type)
+        if item >= .hiddenInside.count
+        {
+            .hiddenInside.resize(item + 1)
+        }
+
+        if .hiddenInside[item] == .Unknown
+        {
+            .hiddenInside[item] = .readHidden(item) ? .Has : .Lacks
+        }
+
+        return .hiddenInside[item] == .Has
+    }
+
+    private mtd readHidden(type: TypeId)->bool
+    {
+        let types = ref .program!.types
+        var step  = SelfPlace{type, 0}
+        if not .startStruct(ref step)
+        {
+            return false
+        }
+
+        let layout = types.structOf(step.type)
+        for i in layout.firstField until layout.firstField + layout.fieldCount where .signatures!.hidden.canHide(.program, step.type, i) or .hasHidden(types.fields[i].type)
+        {
+            return true
+        }
+
+        return false
     }
 
     private mtd showField(type: TypeId, index: u32)

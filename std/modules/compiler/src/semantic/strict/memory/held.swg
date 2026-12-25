@@ -339,15 +339,17 @@ impl MemoryChecker
                     }
                 }
 
-                if item.isVaried or item.type == Native.Invalid
-                {
-                    .hiders.clear()
-                    discard .addHidersOf(holder, link.first, link.size)
-                    .noteHiders()
-                }
-                else
+                if not item.isVaried
                 {
                     .noteHidersIn(item.type, link.first, link.size, isFar[holder])
+                    continue
+                }
+
+                var known = item.firstType
+                while known != NoValue
+                {
+                    .noteHidersIn(.graph.regionTypes[known].type, link.first, link.size, false)
+                    known = .graph.regionTypes[known].next
                 }
             }
 
@@ -533,47 +535,38 @@ impl MemoryChecker
         let part = .hidersOfPart(type, first, size)
         if part & Swag.U32.Max != 0 and .partsNoted.add(part, 1)
         {
-            for ref hider in rangeOf(ref .partHiders, cast(u32, part >> 32), cast(u32, part & Swag.U32.Max))
-            {
-                .noteHider(hider)
-            }
+            .hiddenHeld.add(part)
         }
     }
 
-    private mtd noteHiders()
+    // Returns whether one of the calls of a function that was judged ends silently what a field hides, among the ones around its views.
+    mtd isHeldEnded(callees: [..] const u32, parts: [..] const u64)->bool
     {
-        for ref hider in .hiders
+        for part in parts where .canEndAny(callees, .endersOfList(part))
         {
-            .noteHider(hider)
+            return true
         }
+
+        return false
     }
 
-    // Notes a field, when a call of the function can find an object that has it.
-    private mtd noteHider(hider: *const SelfPlace)
+    // Returns the types of the objects that end silently what one of these fields hides.
+    private mtd endersOfList(part: u64)->u32
     {
-        if .canCallsFind(hider.type)
-        {
-            addHidden(ref .program!.types, ref .hiddenHeld, ref .heldKnown, hider)
-        }
-    }
-
-    private mtd canCallsFind(owner: TypeId)->bool
-    {
-        let known = .ownersFound.find(cast(u64, owner))
+        let key   = mixed(part, 5)
+        let known = .farAsked.find(key)
         if known != Swag.U64.Max
         {
-            return known == 1
+            return cast(u32, known)
         }
 
-        var result: bool
-        for at in .moduleCalls where not result and not .isTrusted[at]
+        let first = .farOwners.count
+        for ref hider in rangeOf(ref .partHiders, cast(u32, part >> 32), cast(u32, part & Swag.U32.Max)) where .signatures!.hidden.isSilent(ref .program!.types, hider)
         {
-            let callee = .callees[at]
-            result = callee == NoValue or .isEnd[at] or .canFindOwner(callee, owner)
+            .farOwners.add(hider.type)
         }
 
-        .ownersFound.set(cast(u64, owner), result ? 1_u64 : 0)
-        return result
+        return .keepFar(key, first)
     }
 
     // Finds the fields that can hide what a part of a type owns, among those of [[MemoryChecker.partHiders]]. They are the same for all the
@@ -626,16 +619,10 @@ impl MemoryChecker
                 {
                     let holder = .graph.find(link.region)
                     let item   = ref .graph.regions[holder]
-                    if item.isVaried or item.type == Native.Invalid
-                    {
-                        .hiders.clear()
-                        near.unknown[at] = not .addHidersOf(holder, link.first, link.size)
-                        near.ofLinks[at] = .numberHiders(.hiders.toSlice())
-                    }
-                    else
-                    {
-                        near.ofLinks[at] = .numberPart(item.type, link.first, link.size)
-                    }
+                    near.unknown[at] = not .isAllKnown(holder)
+                    near.ofLinks[at] = item.isVaried
+                                       ? .numberParts(item.firstType, link.first, link.size)
+                                       : .numberPart(item.type, link.first, link.size)
                 }
 
                 at = link.next
@@ -676,6 +663,28 @@ impl MemoryChecker
         let result = .numberHiders(rangeOf(ref .partHiders, cast(u32, part >> 32), cast(u32, part & Swag.U32.Max)))
         .near.parts.set(key, result)
         return result
+    }
+
+    // Does the same for the types that a region stands for.
+    private mtd numberParts(firstType: u32, first, size: u64)->u64
+    {
+        let near = ref .near
+        var at   = firstType
+        .numbered.clear()
+        while at != NoValue
+        {
+            let item  = .graph.regionTypes[at]
+            let known = .numberPart(item.type, first, size)
+            at = item.next
+            for number in rangeOf(ref near.ofParts, cast(u32, known >> 32), cast(u32, known & Swag.U32.Max))
+            {
+                .numbered.add(number)
+            }
+        }
+
+        let start = near.ofParts.count
+        near.ofParts.add(.numbered.toSlice())
+        return (start << 32) | .numbered.count
     }
 
     private mtd numberHiders(hiders: [..] const SelfPlace)->u64
@@ -884,9 +893,11 @@ impl MemoryChecker
         if near.set[0] != 0
         {
             // Which fields are around it is not known: each one that hides such a place counts.
-            for ref item in .signatures!.hidden.allHiders() where .canEndGoal(item, goal)
+            let enders = .endersOfAny(goal)
+            if enders != 0
             {
-                near.owners.add(item.type)
+                let found = .farEnds[enders - 1]
+                near.owners.add(rangeOf(ref .farOwners, found.first, found.count))
             }
         }
         else

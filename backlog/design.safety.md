@@ -272,10 +272,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence for the next question, from `pixel`: its bodies ask for 1030 clauses that they do not have. 204 are about storage that a program
   that imports it can see, and are written. The others name internal functions, or private lists as `FontCache.fonts` and `Image.workingBuffer`.
 - Decided by the owner on 2026-12-25 (decision 12 of the design): no clause is owed for storage that no signature shows, and a function that
-  holds a view of it loses this view at the calls that can end it. `strict/memory/hidden.swg` computes who shows and who ends it, then
-  judges once more the functions that relied on the contrary, so that the result does not depend on their order nor on the threads. Cases:
+  holds a view of it loses this view at the calls that can end it. `strict/memory/hidden.swg` computes who shows and who ends it, and
+  `strict/memory/held.swg` which functions this concerns: these are judged once more, so that the result does not depend on their order nor
+  on the threads. Cases:
   `memory.hidden_list.swg`, `memory.hidden_calls.swg`, `memory.hidden_ways.swg`, `memory.hidden_macro.swg`. What it does not see is what
   `memory.closure_stored.swg` of `open` shows: a function of another module that runs a closure which it keeps.
+- Right code refused by this rule: a public method counts as one that an imported generic runs as soon as this generic has the same name
+  anywhere in its body, whatever it is the name of. A method `add` that ends hidden storage thus makes each generic that names an `add` end
+  the views of this storage, if the call can find the object. Exact would be the methods that the instance of the generic calls, which
+  the program knows once the bodies are lowered.
 - Evidence: in a function as large as `Svg.Parser.parseContent`, a local list cannot be told apart from the object that it is moved into
   later, so that a change of its objects before the move asks `ends any`. A private function that builds the list solves it.
 - `Voice.codec` of `audio` can take `Swag.Owns` once `ICodec` has a method that says `drops ICodec`. Each codec has to write it.

@@ -432,7 +432,7 @@ private impl TaskChecker
             else
             {
                 // A variable that is written once, from what the call gave.
-                step = .origins.onlyWriteOf(.function.program, place)
+                step = .origins.onlyWriteOf(.function!.program, place)
                 if step == NoValue or step >= read or .origins.reaches(read, read, step)
                 {
                     return false

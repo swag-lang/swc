@@ -187,3 +187,41 @@ func countUnused(work: *const DriverWorkspace)->u64
         Swag.require(not Path.hasExtension(file.fullName, ".use"), "a part of a strict program ran")
     }
 }
+
+// The checkers of strict safety read the clauses of a method that nothing calls. The types that these name have
+// functions that nothing writes, and the program starts without them.
+#test
+{
+    const Strict = """
+        #global public
+        #global #[Swag.StrictSafety]
+        struct Kept { value: s32 }
+        struct Box!{T} { count: s32, item: T }
+        #[Swag.ConstExpr]
+        func isLarge(type: const typeinfo)->bool => type.sizeof > 100
+        impl Box
+        {
+            #static if isLarge(T)
+            {
+                mtd opDrop() {}
+            }
+        }
+        interface IShape { mtd size()->s32; mtd grow() where ends any Box!{Kept} }
+        struct Square { side: s32 }
+        impl IShape for Square
+        {
+            mtd impl size()->s32 => .side
+            mtd impl grow()
+                where ends any Box!{Kept}
+            {
+            }
+        }
+        func twice(x: s32)->s32 => x * 2
+        func half(x: s32)->s32 => x / 2
+        """
+    var work: DriverWorkspace
+    prepare(ref work)
+    work.add("modules/lib/src/lib.swg", Strict)
+    requireScript(ref work, "a.swgs", "Swag.print(Lib.twice(21), \"\\n\")", "42\nexit 0\n")
+    requireScript(ref work, "b.swgs", "Swag.print(Lib.half(8), \"\\n\")", "4\nexit 0\n")
+}

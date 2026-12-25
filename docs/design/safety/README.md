@@ -632,6 +632,7 @@ are not known.
 | Counting references everywhere, or a garbage collector | Costs at run time, and does nothing against races and deadlocks |
 | Only messages between tasks, without shared storage | Copies images and geometry that several tasks can read in place |
 | Finding deadlocks at run time | Finds the ones that happen, on the machine where they happen |
+| A closure or an interface that an object keeps shows an object, and never an element of a collection, so that `ends any T.f` leaves it | It accepts storage that ended, in two ways. The field can own the objects that it releases. And the place that keeps the closure cannot refuse an element: it does not know what its caller gave, and the caller does not see the closure. The case is `memory.kept_unknown.swg` |
 
 ## Decisions
 

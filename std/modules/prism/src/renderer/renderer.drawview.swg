@@ -1825,7 +1825,7 @@ internal impl Renderer
                 let region = volume.region
                 if not region.isEmpty() and not me.glassRefractionPipeline.isValid()
                 {
-                    me.glassRefractionPipeline = try me.optionalCompute(GlassRefractionPass.pipelineDesc(GlassRefractionPass.source()))
+                    me.glassRefractionPipeline = try me.optionalCompute(GlassRefractionPass.pipelineDesc(GlassRefractionPass.source(), me.device.features().rayQuery))
                 }
 
                 if not region.isEmpty() and me.glassRefractionPipeline.isValid()

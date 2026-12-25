@@ -943,6 +943,7 @@ private func textOfRaw(kind: RawKind)->string
     case .Slice:   return "the count of this view"
     case .Foreign: return "what a foreign function does"
     case .Memory:  return "what these bytes are"
+    case .Allocator: return "how long this allocator keeps what it gives"
     case .Bare:    return "what this function does with an address without a type"
     }
 }

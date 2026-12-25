@@ -106,6 +106,28 @@ allocator is in the context, where a signature does not show it. So in a block t
 a call returns or can write shows this arena, unless the call has `never allocates`. An owner that shows an arena is
 not moved to another task.
 
+The form, not written yet:
+
+```swag
+var arena: Memory.Arena
+Memory.withArena(ref arena)
+{
+    let tree = parse(text)     // 'tree' shows 'arena'
+    count += tree.nodes.count
+}
+arena.release()
+```
+
+- `Memory.Arena` owns blocks that grow, and gives all of them back at once: by `release()`, which `ends me`, or at its own end.
+- `Memory.withArena` is the only way for strict code to install one. An allocator that a function received can be installed again with
+  `withAllocator`, since who made it answers for it. A `Swag.IAllocator` made from any other object needs a trusted block.
+- In the block, a call that can allocate gives the arena to: its result, when it owns something; each owner that it can write, which is one
+  that a parameter leads to without `const`; and the variables of the program that it can reach, which is an error since they outlive it. An
+  owner that the block itself fills is the same. One that had storage before shows the arena too, whatever its first allocator.
+- `never allocates` on the call frees it from this rule, as `never writes` does for the owners that it only reads.
+- What shows the arena follows the rules of any view: it does not leave the function by its result, is not read after `release()`, and does
+  not go to another task. The end of such an owner after the arena is a use of it, so that it is declared after the arena or in the block.
+
 A field can show a part of its own object, as the cursor of a buffer shows its bytes. Only the source file that declares the
 struct can give a field such a view, and strict code refuses it elsewhere, whatever the way: a call, a pointer to the field,
 a copy over the object. So this is a fact of the type. A field that never receives such a view in this file shows something
@@ -550,7 +572,8 @@ A module can state a promise for everything it exports. Who imports it then know
 ```
 
 Only such a block can read or write an element of a `[*] T`, or give the address of one to something that trusts it, make a pointer from a
-number or from another type, make a slice from a pointer and a count, call a foreign function, remove `const`, or leave a `lock` to be released elsewhere. The clauses of its function are checked like any other.
+number or from another type, make a slice from a pointer and a count, call a foreign function, remove `const`, make a `Swag.IAllocator` from an object, which can
+release all that it gave at once, or leave a `lock` to be released elsewhere. The clauses of its function are checked like any other.
 The text says why the block is right, for the next reader. A `[*] T` can be moved and kept without it, and the bytes of a number can be read
 one by one.
 

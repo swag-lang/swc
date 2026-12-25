@@ -560,6 +560,44 @@ impl HandleTable
 // The raw calls of `Core.Memory`, without their checks.
 namespace Memory
 {
+    // Runs `stmt` with `allocator` installed as the context allocator, then restores the previous one.
+    //
+    // The previous allocator also comes back when an error leaves `stmt`.
+    #[Swag.Macro]
+    func withAllocator(allocator: maybe Swag.IAllocator, stmt: #code)
+    {
+        // The context also carries the raised error, so it stays the same one through the statement.
+        let context  = Swag.getContext()
+        let previous = context.allocator
+        defer context.allocator = previous
+        context.allocator = allocator
+
+        #inject(stmt)
+    }
+
+    // Installs the default allocator of the thread as the context allocator until the end of the calling scope.
+    //
+    // A table that the whole process shares fills with this: what its first caller puts there must live longer than the
+    // allocator that this caller happens to have.
+    #[Swag.Mixin]
+    func useProcessAllocator()
+    {
+        let processContext    = Swag.getContext()
+        let previousAllocator = processContext.allocator
+        defer processContext.allocator = previousAllocator
+        processContext.allocator = processContext.defaultAllocator
+    }
+
+    // Runs `stmt` with the temporary allocator installed as the context allocator, then restores the previous one.
+    #[Swag.Macro]
+    func withTemporaryAllocator(stmt: #code)
+    {
+        withAllocator(Swag.getContext().tempAllocator)
+        {
+            #inject(stmt)
+        }
+    }
+
     func new!{T}()->*T
     {
         let object = cast(*T, allocateBytes(#sizeof(T)))

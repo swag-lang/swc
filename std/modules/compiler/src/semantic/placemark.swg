@@ -93,6 +93,40 @@ func markRaw(body: *Body, kind: RawKind, node: NodeId, value = NoValue)
     body.builder.marks.raws.add({cast(u32, body.builder.target.code.count), body.unit, place.start, place.length, kind, value})
 }
 
+// Tells the same of an object taken for an allocator: strict code counts on an `IAllocator` to keep what it gives as long as somebody owns
+// it, and one that gives back everything at once does not. In a macro of another source, the call is what to trust.
+func markRawAllocator(body: *Body, target: TypeId, node: NodeId)
+{
+    let program = body.program
+    if not body.builder.isStrict or body.builder.isDead
+    {
+        return
+    }
+
+    let allocator = findAllocator(program)
+    if allocator == 0 or program.types.interfaceOf(target).type != program.types.interfaceOf(allocator).type
+    {
+        return
+    }
+
+    let own    = body.expansions.isEmpty() ? body.unit : body.expansions[0].unit
+    var place  = node
+    var number = body.unit != own ? program.expansion : 0_u32
+    while number != 0
+    {
+        let call = ref program.expansionCalls[number - 1]
+        if call.unit == own
+        {
+            place = call.node
+        }
+
+        number = call.outer
+    }
+
+    let known = program.placeOf(own, place)
+    body.builder.marks.raws.add({cast(u32, body.builder.target.code.count), own, known.start, known.length, .Allocator, NoValue})
+}
+
 // Tells the same of a cast that makes an address the language cannot answer for. A block of several objects without a bound is not trusted:
 // each access to it is an operation of its own.
 func markRawCast(body: *Body, source, target: TypeId, isUnconst: bool, node: NodeId)

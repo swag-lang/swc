@@ -197,3 +197,13 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
   `defaultTextStyle` spacing for plain text boxes. Wrapped chap2-data text still differs by face width.
 - Done when: the table cells agree with Impress on `paragraph-spacing.pptx`.
 - Related: app.scope.pptx.002, app.scope.pptx.004
+
+### app.scope.pptx.016 — Hold the worker in the test that closes a deck during a search
+
+- Tags: #test #bug
+- Evidence: the test of `pptx/search.swg` that closes the window while a search still reads the deck requires a search timer after one tick. When
+  the machine is busy, the worker can end between `start` and the test of `task.isPending` in `DocumentSearch.collect`: the first call then answers
+  that the search is over, and there is no timer. The test failed once in a full run. It fails each time at the same line with a
+  `Swag.drainWork()` after `.start()`. The answer of `collect` is right: only the test depends on the speed of the worker.
+- Next: let the test hold the worker, for example with a reader that waits for a signal, so that the window closes while the search reads.
+- Done when: the test passes with that `drainWork`, and fails when the window does not wait for the worker.

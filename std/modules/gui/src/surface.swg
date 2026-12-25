@@ -480,11 +480,12 @@ impl Surface
 
         with surface
         {
-            .flags           = flags
-            .wnd             = Memory.new!{SurfaceWnd}()
-            .wnd.isAllocated = true
-            .wnd.itf         = .wnd
-            .wnd.surface     = surface
+            .flags             = flags
+            .wnd               = Memory.new!{SurfaceWnd}()
+            .wnd.allocation    = .wnd
+            .wnd.allocatedType = SurfaceWnd
+            .wnd.itf           = .wnd
+            .wnd.surface       = surface
             .wnd.computeStyle()
             .applySurfaceFlags()
         }

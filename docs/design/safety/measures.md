@@ -268,6 +268,7 @@ the second judgment would take the regions that each call can reach, which the f
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-25 | Threads: writes behind a `const` view, tiles, pointers that move in a part, and no signature read for nothing | 3,495, 3,511 | 10,187, 10,244 | 13,020, 12,998 | 40,534, 40,561 |
 | 2026-12-25 | Threads: lanes, the part that a call shows, views in a table, and what is below a `const` | 3,659, 3,661 | 9,887, 9,893 | 11,952, 11,953 | 50,304, 50,309 |
+| 2026-12-25 | Threads: the bodies of private callees, the types, the order of the writes, and a first part that is shorter | 3,725, 3,731 | 11,763, 11,773 | 12,269, 12,276 | 37,651, 37,666 |
 | 2026-12-25 | Memory: the object of an `any` that a call gives | 6,754, 6,749 | 22,927, 22,917 | 22,537, 22,531 | 72,747, 72,733 |
 
 The first is 1.2% of `checkStrict` in `core`, and less elsewhere. The signatures that are no longer read save 25 M of 7,159 M of `sema` on

@@ -18,7 +18,7 @@ struct ViewStrip
 {
     using wnd: Wnd
 
-    chips:   ArrayPtr!{ExplorerChip}
+    chips:   Array!{*ExplorerChip}
     entries: Array!{ViewStripEntry}
 }
 
@@ -52,7 +52,7 @@ impl ViewStrip
             .chips.add(chip)
         }
 
-        for chip, index in .chips where chip
+        for chip, index in .chips
         {
             chip.show(index < .entries.count)
             if index < .entries.count
@@ -72,7 +72,7 @@ impl ViewStrip
         var x, y: f32
         for index in .entries.count
         {
-            let chip   = unwrap .chips[index]
+            let chip   = .chips[index]
             let wanted = chip.widthFor(width)
             if x > 0 and x + wanted > width
             {

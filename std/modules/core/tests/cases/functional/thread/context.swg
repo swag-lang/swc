@@ -112,3 +112,25 @@ func probeErrors(thread: *const Threading.Thread)
     Swag.require(assume forwardTwice(9) == 7)
     context.hasError = 0
 }
+
+func probeAllocator(thread: *const Threading.Thread)
+{
+    let context = Swag.getContext()
+    deref cast(*bool, unwrap thread.userParam) = context.allocator == context.defaultAllocator
+}
+
+// A thread can last longer than the block that starts it, so that it does not take the allocator of this block.
+#test
+{
+    var isRight: bool
+    var thread:  Threading.Thread
+    Memory.withTemporaryAllocator()
+    {
+        expect thread.init(ref probeAllocator, ref isRight)
+        expect thread.start()
+    }
+
+    Memory.releaseTemporaryAllocations()
+    thread.wait()
+    Swag.require(isRight)
+}

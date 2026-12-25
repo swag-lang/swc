@@ -406,7 +406,8 @@ it, so discuss the contract before the code.
 - `inliner.swg` allows more instructions to a function without calls that two places call, when it writes a variable of the
   module and one of the calls is in a loop or in a function that calls itself back: a parser then keeps its position in a
   register while it reads a text. A larger function that two loops call is copied too when the constants that it
-  gets remove a third of it, such as the direction of an image filter.
+  gets remove a third of it, such as the direction of an image filter. The frame of a function
+  called once can be large, unless its caller calls itself back.
   A small function that calls itself gets copies of itself, up to 160 instructions. What its first level keeps during the
   calls can be in memory: only one call out of several levels reads it again.
   A larger one only gets, before each of its calls to itself, a copy of the tests that make it return at once
@@ -454,6 +455,18 @@ it, so discuss the contract before the code.
   comes after them.
 - `vectorizer.swg` keeps in the frame the numbers from before a loop that find no register, and the operations read them there.
   Those that save the most reads get the registers that are left.
+- `vectorizer.swg` also takes the loops whose counter or arrays go down, with the vectors in the order of the memory. A load at
+  an address that stays the same fills a vector when the loop writes elsewhere. Whether two arrays touch is known from their
+  variables, or tested before the loop: pair by pair, or group by group when there would be too many tests.
+- `multipletester.swg` tells whether a number is a multiple of a constant with one product and a comparison, without its
+  remainder.
+- `signflipper.swg` replaces a branch between a number and its opposite by an exclusive or, when one bit of an integer tells
+  the sign. The combiner of the backend keeps the number in a register of floats.
+- `lanepacker.swg` computes four floats of a block at once when the same tree of operations gives them, such as the corners of
+  a cell. What the lanes do not share is put together, and only a tree that saves more than that is changed. A loop of one
+  block whose places in memory follow the counter is left to `vectorizer.swg`.
+- `loopstores.swg` tells which loads a loop cannot change, from the variables that its stores are in. Such a load leaves the
+  loop, and the test at its end does not need to read it again.
 - `rootpairer.swg`, in the backend, computes two square roots or two divisions of `f64` at once when they do not depend on
   each other, wherever they are in a block, and moves before the first one what the second one needs. Each result has the
   same bits.

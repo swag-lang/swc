@@ -2,8 +2,8 @@
 #global private
 using Core
 
-// Wrong code that is accepted: the clause says that a global variable keeps a parameter, and the body stores the parameter in an object that the
-// variable shows. The caller looks in the variable alone, and finds nothing.
+// The clause says that a global variable keeps a parameter, and the body stores the parameter in an object that the variable shows. The caller
+// looks in the variable alone, so that the function needs another clause.
 
 struct Leaf
 {
@@ -39,7 +39,7 @@ internal func setGlobal(leaf: *const Leaf)
     }
 }
 
-// The harm: the local goes in the global variable.
+// The caller is right: nothing in the variable itself can show the leaf.
 func keepsALocal()
 {
     var leaf: Leaf
@@ -47,7 +47,7 @@ func keepsALocal()
     setGlobal(ref leaf)
 }
 
-// Refused today: the desk is a parameter.
+// The same with a parameter.
 internal func setGiven(desk: *Desk, leaf: *const Leaf)
     where desk keeps leaf
 {

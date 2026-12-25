@@ -473,10 +473,12 @@ impl StrictWriter
         let hasSecond = .dice.chance(40)
         let isInner   = hasSecond and .dice.chance(60)
         let isLate    = .dice.chance(30)
+        let isChoice  = not isResult and .dice.chance(30)
         let holder    = isInner ? "second" : "first"
-        let leaves    = isList ? "desk.notes.add(first)" : isResult ? "" : "desk.last = first"
+        let goal      = isChoice ? "goal" : "desk"
+        let leaves    = isResult ? "" : Format.toString(isList ? "%.notes.add(first)" : "%.last = first", goal)
         .indent = 0
-        .line(Format.toString("func post%(desk: *Desk, name: *const String)%", number, isResult ? "->*Note" : ""))
+        .line(Format.toString("func post%(%desk: *Desk, name: *const String)%", number, isChoice ? "other: *Desk, " : "", isResult ? "->*Note" : ""))
         if isResult
         {
             if .dice.chance(80)
@@ -489,8 +491,24 @@ impl StrictWriter
             .line(Format.toString("    where %", .dice.chance(75) ? Clauses[isList ? 1 : 0] : .dice.pick(Clauses)))
         }
 
+        // The note goes to one of two desks, and the clause of the second one can be missing.
+        if isChoice and .dice.chance(60)
+        {
+            .line(isList ? "    where other.notes keeps name" : "    where other.last keeps name")
+        }
+
         .line("    where ends desk.notes")
+        if isChoice
+        {
+            .line("    where ends other.notes")
+        }
+
         .open()
+        if isChoice
+        {
+            .line("let goal = flips() ? desk : other")
+        }
+
         .line("let first = Memory.new!{Note}()")
         if hasSecond
         {
@@ -527,6 +545,11 @@ impl StrictWriter
         .open()
         .line("g_Dice.store(seed)")
         .line("var desk: Desk")
+        if isChoice
+        {
+            .line("var other: Desk")
+        }
+
         if isResult
         {
             .line("var note = Memory.new!{Note}()")
@@ -541,7 +564,8 @@ impl StrictWriter
         }
 
         .line("var name = String.from(\"a text that is long enough to have its own storage\")")
-        .line(Format.toString(isResult ? "note = post%(ref desk, ref name)" : "post%(ref desk, ref name)", number))
+        let desks = isChoice ? .dice.chance(50) ? "ref other, ref desk" : "ref desk, ref other" : "ref desk"
+        .line(Format.toString("%post%(%, ref name)", isResult ? "note = " : "", number, desks))
         if isBlock
         {
             .close()

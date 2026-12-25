@@ -370,10 +370,10 @@ void main()
     bool inFrame = all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0)));
     bool valid = pc.historyValid != 0u && !cut && expectedDepth > 0.0;
 
-    // A translating camera leaves the sky still while foreground moves
-    // across it. A thin-feature lock there would retain the old silhouette
-    // even after the whole neighborhood has returned to the clear color.
-    if (!moving && centerDepth >= 1.0 && lumaLow == lumaHigh && !isEyeStill(view))
+    // During a pan or a translation, a foreground lock can leave radiance
+    // in the sky and bias metering. Only the four taps enclosing the
+    // output pixel can contribute to its clamped reconstruction.
+    if (centerDepth >= 1.0 && all(equal(n.nearLow, n.nearHigh)) && (moving || !isEyeStill(view)))
         valid = false;
 
     float support = 0.0;
@@ -441,8 +441,11 @@ void main()
         // A slightly steeper cubic preserves fine lines. In a fast turn the
         // same samples survive many more resamplings, so use less overshoot
         // to avoid amplifying grain. At zero motion the center texel is exact.
+        float contrast = (lumaHigh - lumaLow) / max(lumaHigh, 1e-4);
+        float sharp = rotating ? mix(0.61, 0.565, fast) : 0.61;
+        sharp += 0.09 * stationary * keep * smoothstep(0.5, 0.9, contrast);
         history = all(equal(motion, vec2(0.0))) ? fetchTexel(pc.history, p, 0) :
-                  sampleCubicHistory(pc.history, view.samplers.y, previous, outSize, rotating ? mix(0.61, 0.565, fast) : 0.61);
+                  sampleCubicHistory(pc.history, view.samplers.y, previous, outSize, sharp);
         history = max(history, vec4(0.0));
         history.a = min(history.a, 1.0);
         history.rgb   *= view.exposure.z;

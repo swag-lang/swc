@@ -6,6 +6,7 @@ Reference product: [LibreOffice Draw Guide](https://books.libreoffice.org/en/DG7
 
 ### app.scope.odg.001 — Preserve Draw group transforms, curved paths and connectors
 
+- Tags: #feature #conformance #rendering #office
 - Evidence: unbounded groups with absolute child bounds work. The ODG
   Atlas map of France uses absolute linear contours, solid fills and strokes. Bézier curves,
   arcs, relative commands, open and self-crossing paths, partial ellipses and saved custom-shape
@@ -30,6 +31,7 @@ Reference product: [LibreOffice Draw Guide](https://books.libreoffice.org/en/DG7
 
 ### app.scope.odg.002 — Preserve per-page canvas, backgrounds and vector paint
 
+- Tags: #bug #feature #conformance #rendering #office
 - Evidence: the shared fitted panel uses a single presentation size; Draw marks a later page with
   a different master size as simplified. Solid fills, strokes, linear, axial, radial and ellipsoid
   gradients, square and rectangular gradients and hatches, including hatch page backgrounds,
@@ -44,6 +46,7 @@ Reference product: [LibreOffice Draw Guide](https://books.libreoffice.org/en/DG7
 
 ### app.scope.odg.003 — Inspect drawing pages, layers and shape descriptions
 
+- Tags: #feature #ui #office
 - Evidence: the reader keeps page names and filters authored invisible layers before presenting
   the fitted page. It offers page text and a thumbnail outline, but has no read-only layer or
   shape browser. [LibreOffice Draw Guide](https://books.libreoffice.org/en/DG75/DG75-DrawGuide.pdf).
@@ -55,6 +58,7 @@ Reference product: [LibreOffice Draw Guide](https://books.libreoffice.org/en/DG7
 
 ### app.scope.odg.004 — Keep grouped vector picture alternatives in the fitted drawing
 
+- Tags: #feature #conformance #rendering #image #office
 - Evidence: Draw shows the published tensor-network labels and diagrams together on one canvas.
   Its picture frames contain paired SVG and low-resolution PNG representations. Scope's image
   reader selects the first usable raster alternative, and a simplified page switches to the

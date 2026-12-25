@@ -6,6 +6,7 @@ Reference product: Jupyter notebook format. It is feature evidence for this view
 
 ### app.scope.notebook.001 — Address and collapse notebook cells and outputs independently
 
+- Tags: #feature #ui #markdown
 - Evidence: the reader creates one Markdown document from the parsed notebook. Its outline
   addresses rendered headings, and each cell source and output is truncated at 64 KiB for
   rendering. The parser caps complete input at 256 MiB. Shared search reads the rendered text, so
@@ -20,6 +21,7 @@ Reference product: Jupyter notebook format. It is feature evidence for this view
 
 ### app.scope.notebook.002 — Inspect notebook metadata and stored MIME alternatives
 
+- Tags: #feature #conformance #ui
 - Evidence: `Document` keeps the major format version and selected kernel/language fields.
   The reader can show bounded saved rasters and flat tables and distinguishes omitted
   representations from plain-only bundles. The notice for a mixed or rich bundle still gives no
@@ -35,6 +37,7 @@ Reference product: Jupyter notebook format. It is feature evidence for this view
 
 ### app.scope.notebook.003 — Preserve complex stored tables and more attachment markup
 
+- Tags: #feature #conformance #rendering #markdown
 - Evidence: Scope and the static nbconvert export display the same stored plots, flat
   DataFrame tables, and cell-local Markdown figures. For the published *Physical Modeling
   in MATLAB* chapter 9, the three original PNG figures match pixel for pixel. Direct
@@ -52,6 +55,7 @@ Reference product: Jupyter notebook format. It is feature evidence for this view
 
 ### app.scope.notebook.004 — Preserve passive prose markup and exact code examples
 
+- Tags: #feature #conformance #security #rendering #html #markdown
 - Evidence: Jupyter's toolbar examples use button/icon pairs for Run, Stop and Restart. The
   static nbconvert export also handles other inline emphasis and controls. Scope substitutes
   labels for the known toolbar pairs and escapes other HTML-like source as text. The same

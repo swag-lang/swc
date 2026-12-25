@@ -137,6 +137,10 @@ is the only one. Pass it when the reference renderer drops them too.
 of each pass while it moves and once it stops. `-motion-frames`, `-motion-yaw` and `-motion-travel`
 set its path, and `-clip` the animation clip a `Clip` follows.
 
+Run the [GI camera motion campaign](motion.md) to compare a candidate with a reference
+across the fixtures, including motion error, flicker, recovery, local bands and GPU time.
+The same runner accepts the external comparison inputs and optional local scenes.
+
 For coverage beyond the terrace, keep the same lights and radius and substitute either camera
 below. The oblique view includes the storefront windows and the side street. The elevated view
 shows the roofs, sunlit façades and shadowed streets.

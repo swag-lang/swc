@@ -18,6 +18,7 @@ replace the allocator; a similar architecture alone does not establish comparabl
 
 ### runtime.allocator.001 — Complete comparable allocator workload and retention measurements
 
+- Tags: #optim #test #memory
 - Evidence: allocation microbenchmarks already have a harness; application allocation and
   retention still lack a comparable quiet-host measurement.
 - Next: capture representative application allocations. Replay their sizes, lifetimes and
@@ -30,6 +31,7 @@ replace the allocator; a similar architecture alone does not establish comparabl
 
 ### runtime.allocator.002 — Close the remaining distance on the allocation hot path
 
+- Tags: #optim #memory #concurrency
 - Evidence: release `pair`, `trees`, mixed small allocations and concurrent large blocks
   trail mimalloc. In `spreadrep:8`, acquisitions beyond a class's retained spare contend on
   the segment mutex. Windows Release `Memory.free` still reserves a 112-byte request frame,
@@ -51,6 +53,7 @@ replace the allocator; a similar architecture alone does not establish comparabl
 
 ### runtime.allocator.005 — Scale the large-block cache with threads
 
+- Tags: #optim #memory #concurrency
 - Evidence: header-path blocks are freed into a best-fit cache (up to twice the request, 256
   entries inside the byte budget), behind a lock-free per-thread front of the last sixteen
   blocks under 2 MiB, with live headers sharded eight ways. On a front miss, each operation
@@ -66,6 +69,7 @@ replace the allocator; a similar architecture alone does not establish comparabl
 
 ### runtime.allocator.007 — Tune size classes from traces rather than from the table
 
+- Tags: #optim #investigate #memory
 - Classes split each power of two into four above 128 bytes, which bounds the step at a fifth of
   the class it lands in. Eight-way splitting would halve that at the cost of doubling the class
   count and the per-heap page queues.
@@ -83,6 +87,7 @@ replace the allocator; a similar architecture alone does not establish comparabl
 
 ### runtime.allocator.019 — Attribute retained bytes to pages and header caches
 
+- Tags: #feature #memory
 - Evidence: `Swag.Allocator.stats()` aggregates page slack and quarantine bytes. It reports
   process-wide commits under each allocator but leaves the global header cache and per-thread
   fronts out of the byte breakdown. A working-set trace therefore cannot tell which allocator
@@ -98,6 +103,7 @@ replace the allocator; a similar architecture alone does not establish comparabl
 
 ### runtime.allocator.021 — Use every name that the sources of the runtime declare
 
+- Tags: #refactor
 - Evidence: the Linux `allocatorHostPageRelease` reads `committedSize` only when the `ValueBorrow` check is on,
   and one loop of `core.swg` (`for x in g.count`) never reads `x`. A compiler that reports unused names has
   to make an exception for the runtime, as `swc` does now.

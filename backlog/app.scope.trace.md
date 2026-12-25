@@ -18,6 +18,7 @@ lifecycle, resource policy, and standalone delivery are covered by
 
 ### app.scope.trace.007 — Open a supported native Perfetto subset offline
 
+- Tags: #feature #conformance #build
 - Evidence: `.perfetto-trace` and `.pftrace` currently require `trace_processor_shell`. Its CSV
   projection retains basic slices, CPU scheduling slices, scalar counter samples, and flow links. Scope's
   release contract calls for an offline single executable with built-in readers.
@@ -34,6 +35,7 @@ lifecycle, resource policy, and standalone delivery are covered by
 
 ### app.scope.trace.008 — Explain scheduling gaps and wakeups
 
+- Tags: #feature #ui
 - Evidence: the Perfetto bridge labels running intervals by CPU and thread name. Its projection
   leaves out thread-state, wakeup, priority, and scheduling-reason data. Perfetto shows per-CPU
   intervals and per-thread states. A Godot case study uses Superluminal's thread activity to
@@ -48,6 +50,7 @@ lifecycle, resource policy, and standalone delivery are covered by
 
 ### app.scope.trace.009 — Inspect sampled CPU call stacks
 
+- Tags: #feature #ui
 - Evidence: Scope's parent/child links come from timed spans. The Perfetto bridge does not project
   sampling records or callsites. Superluminal examples show the per-thread timeline, call tree,
   and function-time distribution as complementary views. [NVIDIA Kit example](https://github.com/NVIDIA/omniperf/blob/c1d63d4e95dd5a4492e073a32b5a464f9cc0ddf6/dev/docs/profiling-guide.md#132-superluminal-windows)
@@ -61,6 +64,7 @@ lifecycle, resource policy, and standalone delivery are covered by
 
 ### app.scope.trace.010 — Qualify large-capture interaction on a shared corpus
 
+- Tags: #optim #test #validate #memory
 - Evidence: `tracescale.swg` generates 250,000 non-overlapping events on eight tracks and times
   opening plus 24 CPU repaints when requested. The JSON reader buffers the file and any gzip
   expansion before indexing, with a five-million-event limit and a 768 MiB JSON input limit.
@@ -80,6 +84,7 @@ lifecycle, resource policy, and standalone delivery are covered by
 
 ### app.scope.trace.011 — Compare two captures over equivalent intervals
 
+- Tags: #feature #ui
 - Evidence: Scope can open captures in separate tabs and inspect each independently. Tracy
   compares CPU/GPU zone distributions and frame statistics across a baseline and a later
   capture. [Tracy comparison workflow](https://github.com/wolfpld/tracy/blob/460c346d4ffae20469ce628e102ba13aace947e7/manual/tracy.tex#L4720-L4744)

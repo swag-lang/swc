@@ -12,6 +12,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.001 — Complete PDF password encoding and encrypted repair coverage
 
+- Tags: #test #conformance #security #i18n #pdf
 - Evidence: `Reader.open` accepts entered user passwords for Standard revisions 2–6, including
   AES-256. Independently encrypted fixtures verify missing, rejected and accepted credentials,
   metadata and later-page text. The fixtures use an ASCII password. The legacy path uses
@@ -26,6 +27,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.002 — Diagnose remaining silent omissions and unsafe PDF stream gaps
 
+- Tags: #feature #investigate #conformance #security #robustness #rendering #pdf
 - Evidence: partial pages report missing shadings, invalid pattern resources, failed soft masks,
   missing text clip outlines and font substitutes. The Scope information sheet names those kinds
   of omissions. A stray delimiter at the top level has a bounded extent and clears pending
@@ -40,6 +42,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.003 — Preserve PDF annotation flags, transformed clips, and appearances
 
+- Tags: #bug #feature #conformance #rendering #pdf
 - Evidence: `appendAnnotationAppearances` reads normal appearance streams and selects `/AS` when
   `/AP /N` is a state dictionary. Its form clip is an axis-aligned transformed bound. `/NoRotate`,
   `/NoZoom` and optional visibility remain open, and saving flattens appearances into page content.
@@ -60,6 +63,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.005 — Extend PDF shading functions, radial geometry, and soft masks
 
+- Tags: #feature #conformance #rendering #pdf
 - Evidence: direct shadings cover Type 2 functions, Type 3 stitchings of Type 2 pieces (with
   Encode reversal and hard steps), and sampled (Type 0), PostScript calculator (Type 4) and nested
   stitching functions, which are approximated by up to 256 linear pieces split where a straight
@@ -88,6 +92,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.006 — Expand PDF tiling patterns beyond bounded rectangle cells
 
+- Tags: #bug #feature #investigate #conformance #rendering #pdf
 - Evidence: `pdf.tiling.swg` covers bounded colored cells and uncolored Gray/RGB tints through
   a rectangle fast path, and general content-stream cells (multi-color, stroked, uncolored,
   overlapping XStep/YStep, turned matrices, non-rectangular fill paths) through a replay of the
@@ -105,6 +110,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.007 — A soft-masked text run takes one coverage for the whole run
 
+- Tags: #bug #design #conformance #rendering #pdf
 - Intent: a graphics-state `/SMask` now reaches every mark, but a text run cannot take a coverage
   that varies across it: a run is drawn from the glyph atlas, which is the one texture the painter
   samples for it, so the mask is folded in as its mean over the run's box. That is exact for the
@@ -119,6 +125,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.008 — Apply PDF optional-content usage rules and session overrides
 
+- Tags: #feature #conformance #rendering #api #pdf
 - Evidence: rendering, search and copy use `/BaseState`, `/ON` and `/OFF` for marked content
   and `/OC` on objects, with the standard membership policies. Usage applications, visibility
   expressions and session overrides remain unsupported. Alexander Grahn's *The animate Package*
@@ -136,6 +143,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.010 — Apply PDF text clipping and extend outline rendering
 
+- Tags: #feature #conformance #rendering #font #pdf
 - Evidence: on physical page 167 of Adobe's PDF Reference 1.0, Figure 12.4 uses mode 7
   and an embedded Type 1C glyph to limit a red image to the contours of the letter L. Okular
   renders the letter. Scope previously painted the entire red rectangle. Modes 4 to 7 now apply
@@ -156,6 +164,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.011 — Type3 glyph coverage is partial
 
+- Tags: #feature #conformance #rendering #font #pdf
 - Evidence: playback handles single-fill `d0` and `d1` glyphs, including bounded Flate
   stencils. On physical page 3 of Artifex's GhostPDL manual, Okular renders the round
   list bullets from a Type3 glyph that paints one inline 30 × 32 one-bit mask. Scope
@@ -171,6 +180,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.012 — Finish PDF DCT parameters and decode-range coverage
 
+- Tags: #feature #test #conformance #rendering #image #pdf
 - Evidence: direct Gray, RGB, and CMYK paths apply `/Decode`, including covered color keys and
   device CMYK soft and stencil masks. The terminal DCT filter reads its own parameters through
   wrappers. Other DCT parameters and ICC-resolved color paths still need coverage.
@@ -182,6 +192,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.014 — Decode additional PDF JBIG2 dictionaries and regions
 
+- Tags: #feature #conformance #security #image #pdf
 - Evidence: current references cover bounded MMR and arithmetic generic regions, template 0 and
   2 arithmetic dictionaries, and MMR halftones with OR composition. Standard Huffman tables now
   cover direct symbols in raw or MMR collective bitmaps and horizontal text with left-reference
@@ -194,6 +205,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.015 — Extend PDF JPEG 2000 beyond bounded device and tint layouts
 
+- Tags: #feature #conformance #rendering #image #pdf
 - Evidence: direct device spaces and some bounded tint functions already decode. The two-ink
   DeviceN control uses a constant-zero tint. General DeviceN, custom ink profiles, and other
   component layouts still need fixtures. Reduced previews are independent of full-size loading.
@@ -205,6 +217,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.018 — Expose common Dublin Core fields from PDF XMP
 
+- Tags: #feature #conformance #api #pdf
 - Evidence: `Reader.loadXmpPacket` exposes the packet and `Document` preserves it when saving;
   callers still need to parse it to get common fields.
 - Next: expose common Dublin Core values while preserving the original packet bytes and encoding.
@@ -213,6 +226,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.019 — Author and save composite PDF fonts beyond Windows-1252
 
+- Tags: #feature #conformance #i18n #api #font #pdf
 - Evidence: authored and edited text still use the standard faces and Windows-1252. Retained
   horizontal CID runs can preserve their program and mappings, but saving vertical runs fails.
   Inherited CMaps, additional predefined vertical maps, and general GB1 code coverage remain open.
@@ -225,6 +239,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.020 — Merge, split and reorder PDF page object graphs
 
+- Tags: #feature #conformance #api #pdf
 - Evidence: `Document.addPage` and `removePage` operate on decoded pages. Saving rewrites their
   content from items. There is no object-level import, insert or reorder operation.
   [Apache PDFBox PDFMergerUtility](https://github.com/apache/pdfbox/blob/trunk/pdfbox/src/main/java/org/apache/pdfbox/multipdf/PDFMergerUtility.java).
@@ -237,6 +252,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.022 — Retain graphical soft masks without expanding encoded PDF images
 
+- Tags: #feature #optim #conformance #memory #image #pdf
 - Evidence: `pdf.dctmaskwrite.swg` already covers a retained JPEG with fractional `/Decode`,
   explicit `/ColorTransform`, and an image `/SMask`. The remaining case is a graphics-state
   mask group, such as the painted luminosity masks in `perf_transparency_soft_masks.pdf`.
@@ -249,6 +265,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.024 — The writer lacks object streams and incremental saves
 
+- Tags: #feature #conformance #api #pdf
 - Next: add compressed object streams behind the existing binary cross-reference stream and
   incremental saves for documents opened from files. The full rewrite limitation is tracked in
   std.gui.pdf.020.
@@ -258,6 +275,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.025 — Rebaseline PDF decode cost against MuPDF
 
+- Tags: #optim #test #pdf
 - Evidence: the last whole-corpus MuPDF 1.28.2 comparison covered 360 pages across 16 files.
   Its roughly 4.9× ratio predates image sharing and XObject reuse.
 - Next: repeat the alternated Release `Reader.open` and `Reader.loadPage` comparison on a quiet
@@ -266,6 +284,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.029 — Cancel and bound PDF decoding and rendering
 
+- Tags: #optim #security #robustness #concurrency #ui #pdf
 - Evidence: page and text workers own the authenticated snapshot and parser independently of
   the viewer. Closing or replacing a document detaches those workers and prevents late
   publication. Scrolling outside the visible page range and its neighbors requests cancellation
@@ -283,6 +302,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.030 — Corpus rendering has no fixed page goldens
 
+- Tags: #test #rendering #pdf
 - Evidence: `pdf.corpus.swg` renders pages and asserts `image.isValid()`. The two golden-tagged
   cases in `pdf.prepare.swg` compare prepared and unprepared renders of the same corpus page,
   so they prove preparation parity but also pass if both paths acquire the same rendering defect.
@@ -297,6 +317,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.031 — Define a document-wide PDF resource budget
 
+- Tags: #design #security #memory #api #pdf
 - Evidence: the corpus is small. Generated tests cover cross-reference repair and incremental
   updates, and filter tests cover truncated input. Per-operation limits exist, but opening and
   indexing have no single contract for aggregate resource use.
@@ -308,6 +329,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.036 — One worker serializes visible-page decoding
 
+- Tags: #optim #concurrency #ui #pdf
 - Evidence: `PdfPageCache` owns one `Swag.Task`, one worker `Pdf.Reader` and one pending page.
   Scrolling past a slow page leaves paper placeholders until that worker catches up. A Reader
   is single-threaded; another worker needs its own mapping, object index and resource caches.
@@ -322,6 +344,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.037 — Account for all retained PDF page resources
 
+- Tags: #bug #memory #gpu #pdf
 - Evidence: `PdfResidentPage.measure` records `Page.memoryUsage`. `PdfPageCache.memoryUsage`
   adds the cached text paint bounds and tile paint index. It does not consistently include the
   text search index, resolved font storage, fitted output, tiles and textures.
@@ -333,6 +356,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.039 — PdfView cannot fit a selected region to the viewport
 
+- Tags: #feature #ui #api #pdf
 - Evidence: `PdfZoomMode` (`controls/pdf/view.swg`) exposes FitPage, FitWidth, and Free; no
   operation derives zoom and scroll position from a selected page-space region.
 - Next: define whether Fit Selection accepts text bounds, an explicit rectangle, or both, and
@@ -342,6 +366,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.040 — PdfView cannot move a text caret or extend selection from the keyboard
 
+- Tags: #feature #ui #a11y #pdf
 - Evidence: the widget already supports pointer selection across pages, double-click word
   selection, Ctrl+A and Ctrl+C. Arrow keys scroll; they do not move a text caret or extend a
   selection. `pdfview.swg` protects cross-page pointer copy.
@@ -353,6 +378,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.041 — PDF copy has no choice between logical and visual text order
 
+- Tags: #feature #design #ui #i18n #api #pdf
 - Evidence: `PdfView.selectedText` joins each selected page's indexed text with line feeds in
   one extraction order. On physical page 2 of Adobe's PDF Library SDK datasheet, Scope copies
   `Adobe PDF Library SDK benefits Functionality` on one line and interleaves the sidebar with
@@ -369,6 +395,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.042 — PdfView has no reflow reading mode
 
+- Tags: #feature #design #ui #rendering #a11y #pdf
 - Evidence: `PdfView` paints positioned page items; zoom and page layout preserve the source
   geometry. Neither the widget nor its text index composes a reading surface whose lines wrap
   to the viewport width.
@@ -380,6 +407,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.043 — Store a page item's representation in a tagged union
 
+- Tags: #refactor #memory #language #pdf
 - Evidence: `Pdf.Item` keeps its text (`String` and two arrays), path (`LinePathList`) and image
   (`Image`) storage alive whatever its `kind`, and its accessors test `kind` by hand
   ([item.swg](../std/modules/gui/src/controls/pdf/item.swg)).
@@ -392,6 +420,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.044 — Profile remaining PDF tint and 16-bit CMYK key conversion
 
+- Tags: #optim #simd #rendering #image #pdf
 - Evidence: packed device, indexed and mask paths already cover the common fixtures. Public
   indexed, RGB16, CMYK, and ICCBased loads can beat PDFium end to end even though Swag eagerly
   materializes decoded pixels. Measure conversion separately to determine its share.
@@ -403,6 +432,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.045 — Reduce remaining PDFium rendering gaps on reference pages
 
+- Tags: #optim #conformance #rendering #pdf
 - Evidence: fitted Scope rendering at 900 × 600 with three Linux CPU workers takes about 505 ms
   on the 4,000-stroke PDF.js curves and 337 ms on the nested-clip fixture. Scope records triangles;
   the bitmap-export benchmark uses scanlines, so compare both paths at matched viewports.
@@ -417,6 +447,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.047 — Extend the inert annotation and AcroForm inventory
 
+- Tags: #feature #conformance #api #pdf
 - Evidence: `Reader.loadInventory` lists every annotation with subtype, displayed bounds,
   contents, author, name, date, flags and appearance presence, and every AcroForm terminal field
   with its qualified name, kind, inherited flags, saved text or state, choices and widget page.
@@ -434,6 +465,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.048 — Read portfolio structure and related files of PDF attachments
 
+- Tags: #feature #conformance #security #api #pdf
 - Evidence: `Reader.loadInventory` enumerates catalog, associated-file and file-attachment
   annotation embedded files with their authored name, description, media type, size,
   modification date and relationship, and `Reader.readAttachment` returns the decoded bytes
@@ -449,6 +481,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.049 — Read tagged PDF structure and replacement text
 
+- Tags: #feature #conformance #a11y #api #pdf
 - Evidence: `loadPageText` builds a geometry-ordered `TextIndex`. `decodePage` has no marked-content
   text mapping or structure-tree reader, so semantic roles, `/ActualText` and `/Alt` cannot guide
   copy, reading order or assistive output. [PDF.js structure tree](https://github.com/mozilla/pdf.js/blob/master/web/struct_tree_layer_builder.js).
@@ -460,6 +493,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.050 — Verify queued PDF workers across file replacement and close
 
+- Tags: #test #validate #concurrency #windows #pdf
 - Evidence: a held native page worker still owns the original snapshot when the viewer closes
   and opens its replacement. The replacement supplies the presented geometry and searchable text,
   and the old worker is released after it exits. Existing tests also replace an encrypted file
@@ -471,6 +505,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.051 — Composite isolated and knockout PDF transparency groups
 
+- Tags: #bug #feature #conformance #rendering #pdf
 - Evidence: isolated RGB groups composite overlapping marks against transparent coverage before
   applying the outer opacity, mask and blend mode. A render that needs the isolated result stores
   at most two samples per PDF point and reduces density to fit 2,048 pixels per side. Normal
@@ -487,6 +522,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.053 — Extend PDF vector spot colors beyond sampled CMYK separations
 
+- Tags: #feature #conformance #rendering #image #pdf
 - Evidence: a vector `Separation` with a single-input, first-order sampled function now uses its
   authored `DeviceCMYK` alternate. The Pantone logo on page 1 of two Adobe guides renders blue
   in Scope and Okular. Scope uses its existing device CMYK conversion, which yields a lighter
@@ -505,6 +541,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.054 — Calibrate PDF DeviceCMYK rendering
 
+- Tags: #bug #conformance #rendering #image #pdf
 - Evidence: Figure 3 on physical page 18 of the Ghostscript color manual uses a DeviceCMYK
   vector fill beside an authored DeviceRGB control. At the center of the lower oval Scope gives
   RGB `(0, 25, 230)` and Okular gives `(42, 62, 146)`. Both show `(37, 64, 143)` at the center
@@ -522,6 +559,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.055 — Match Poppler's image sampling phase and downscale coverage
 
+- Tags: #bug #conformance #rendering #image #pdf
 - Evidence: `synthetic-image-sampling.pdf`, `synthetic-image-smooth.pdf` and `pdf.interpolation.swg`
   show the CPU path reproducing Poppler's Splash sampling: images with a soft mask, color key,
   stencil mask or rotation replicate from a fourfold magnification (any upscale for stencils),
@@ -542,6 +580,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.056 — Open large PDFs without copying the entire file before first paint
 
+- Tags: #optim #design #memory #startup #pdf
 - Evidence: the mapped PDF reader copies the complete source into a private snapshot before
   indexing the PDF or decoding its first visible page. The snapshot keeps pages, text and
   printing consistent if the original file changes.
@@ -554,6 +593,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.057 — Map non-embedded Symbol and ZapfDingbats text to its characters
 
+- Tags: #bug #conformance #rendering #i18n #font #pdf
 - Evidence: text set in a non-embedded ZapfDingbats or Symbol font, as in ReportLab check boxes,
   shows the Latin letters of its codes (`nnnnnnn`) instead of the symbols they select.
 - Next: decode both standard fonts through their built-in encodings to Unicode, then draw the
@@ -563,6 +603,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.058 — Explain a wrong fill inside an isolated PDF group
 
+- Tags: #bug #investigate #rendering #pdf
 - Evidence: on a Cairo-generated page, a path of short lines and circle curves filled inside an
   isolated group at half opacity covers a large trapezoid reaching the corner of the path's bounds.
   Poppler fills a thin sliver there. The cause is unknown.
@@ -573,6 +614,7 @@ PDF-specific evidence, investigations, and intended outcomes stay together here.
 
 ### std.gui.pdf.059 — Profile the JBIG2 bitmap pages, 40 times slower than PDFium
 
+- Tags: #optim #investigate #image #pdf
 - Evidence: in [the PDF benchmark](../bench/pdf-benchmark/reports/results.md), the `bitmap-*` pages of
   PDF.js, such as `bitmap-mmr.pdf`, take about 145 ms in Swag and 3.5 ms in PDFium. The stage that costs
   is not known.

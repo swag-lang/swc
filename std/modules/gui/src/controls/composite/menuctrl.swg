@@ -33,6 +33,9 @@ public enum MenuFlags
 // menu bar follow a language switch.
 public alias MenuLabelResolver = func()->string
 
+// Draws the picture of a column header inside 'rect', in the local coordinates of 'menu'.
+public alias MenuArtPainter = func(menu: *MenuCtrl, painter: *Pixel.Painter, rect: Math.Rectangle)
+
 // Stores one command, submenu, or separator in a [[Gui.MenuCtrl]].
 public struct PopupMenuItem
 {
@@ -43,6 +46,11 @@ public struct PopupMenuItem
 
         // Re-reads 'name' on every layout, or `null` when the label was set once.
         nameResolver: maybe MenuLabelResolver
+
+        // A second, fainter line under the label: what choosing the entry gives.
+        //
+        // Set it before the menu is shown. Only popup menus draw it.
+        detail: String
 
         late popup: *MenuCtrl     // Child menu this item opens, for a submenu item.
         pos:        f32           // Leading edge along the menu axis, set by the layout pass.
@@ -63,6 +71,12 @@ public struct PopupMenuItem
     widget:           maybe *Wnd     // Interactive child placed in this popup row.
     dismissOnClick:   bool           // Whether a click in the child dismisses the popup.
     widgetFullWidth:  bool           // Whether the child spans the popup content instead of the text column.
+    columnBreak:      bool           // Whether the entry is the marker that opens the next column.
+    art:              maybe MenuArtPainter     // Picture drawn above the label of a column header.
+    artSize:          Math.Vector2   // Width and height of that picture.
+    column:           u32            // Column the layout pass put the entry in.
+    columnLeft:       f32            // Leading edge of that column, from the content edge.
+    columnWidth:      f32            // Width of that column.
 }
 
 public impl PopupMenuItem
@@ -121,6 +135,7 @@ public struct MenuCtrl
     accessKeyRestoreFocus:   maybe *Wnd = null             // Focus to restore when an access-key-opened bar menu closes.
     ignoreNextRelease:       bool                          // Whether to ignore the release that opened the popup.
     popupHasGlyphs:          bool                          // Whether visible popup entries need the shared glyph column.
+    columnCount:             u32        = 1                // Columns the layout pass found.
     widgetHoverTarget:       maybe *Wnd                    // Deepest hosted child currently under the pointer.
     widgetPointerPos:        Math.Point                    // Last pointer position delivered to the hosted child.
 }
@@ -248,15 +263,21 @@ public impl IWnd for MenuCtrl
                 continue
             }
 
+            if it.columnBreak
+            {
+                let ruleX = clientRect.x + it.columnLeft - metrics.menuPopup_SeparatorHeight * 0.5
+                painter.drawLine(ruleX, clientRect.y, ruleX, clientRect.bottom(), Pen.createSolid(colors.menuPopup_Separator))
+                lastIsSeparator = true
+                continue
+            }
+
             if it.separator and lastIsSeparator
             {
                 continue
             }
 
-            labelPos.x      = clientRect.x
-            labelPos.y      = it.pos
-            labelPos.width  = clientRect.width
-            labelPos.height = it.size
+            labelPos      = .itemRect(i)
+            let spanRight = labelPos.right()
 
             lastIsSeparator = it.separator
             if it.separator
@@ -268,6 +289,22 @@ public impl IWnd for MenuCtrl
 
             // A heading starts with the leftmost signs of its rows: glyphs when present, or
             // wording otherwise. Submenu markers stay at the trailing edge in either direction.
+            if it.art
+            {
+                let art = Math.Rectangle{labelPos.x + (labelPos.width - it.artSize.x) * 0.5, labelPos.y, it.artSize.x, it.artSize.y}
+                it.art(me, painter, art)
+                let labelFont = theme.createDefaultFont(metrics.sectionLabel_FontSize, .SemiBold)
+                let labelText = it.name.text.toUpper(.Unicode)
+                let wording   = Painter.shapeRun(labelText, labelFont, letterSpacing: metrics.sectionLabel_LetterSpacing).metrics.width
+                var caption   = labelPos
+                caption.y      += it.artSize.y
+                caption.height -= it.artSize.y
+                caption.x      += (caption.width - wording) * 0.5
+                caption.width  = wording + 1
+                SectionLabel.paint(me, painter, caption, it.name.text)
+                continue
+            }
+
             if it.label
             {
                 labelPos.x     += metrics.menuPopup_IconMargin
@@ -308,7 +345,19 @@ public impl IWnd for MenuCtrl
             if it.popup != null
             {
                 labelPos.width -= metrics.chevron_Size + metrics.menuPopup_IconTextMargin
-                submenuMarkerX = clientRect.right() - metrics.chevron_Size + metrics.menuPopup_IconMargin * 0.5
+                submenuMarkerX = spanRight - metrics.chevron_Size + metrics.menuPopup_IconMargin * 0.5
+            }
+
+            // With a second line, the label takes the top of the row and the glyph, the mark and
+            // the submenu arrow stay centred on the whole of it.
+            let rowCenterY = labelPos.vertCenter()
+            var detailPos  = labelPos
+            if not it.detail.isEmpty()
+            {
+                let line = Math.max(.font().regular!.height, metrics.menuPopup_ItemHeight - metrics.menuPopup_SpaceLines)
+                detailPos.y      += line - metrics.menuPopup_DetailOverlap
+                detailPos.height -= line - metrics.menuPopup_DetailOverlap
+                labelPos.height  = line
             }
 
             // Text
@@ -322,7 +371,17 @@ public impl IWnd for MenuCtrl
 
             // Everything standing on the entry's line — the check mark, the glyph, the
             // submenu arrow — is levelled with the wording, not with the row.
-            let textCenterY = labelPos.vertCenter()
+            let textCenterY = it.detail.isEmpty() ? labelPos.vertCenter() : rowCenterY
+
+            if not it.detail.isEmpty()
+            {
+                let detailFont = theme.createDefaultFont(metrics.menuPopup_DetailSize)
+                var shaped     = Painter.shapeRun(it.detail.toString(), detailFont)
+                painter.pushClippingRect(detailPos)
+                painter.drawShapedRun(detailPos.x, detailFont.opticalLineTop(detailPos.vertCenter()), ref shaped, detailFont,
+                                      Brush.createSolid(it.disabled ? colors.popupItem_DisabledText : (isHot ? colors.popupItem_HotRightText : colors.popupItem_RightText)))
+                painter.popClippingRect()
+            }
 
             // Marker: a check mark for an option that is on, the dot of a radio button for the
             // entry of an exclusive group that is chosen. The other entries of the group carry
@@ -335,7 +394,7 @@ public impl IWnd for MenuCtrl
             if it.checked
             {
                 var checkPos: Math.Rectangle
-                checkPos.x = clientRect.right() - metrics.menuPopup_IconSize + metrics.menuPopup_IconMargin * 0.5
+                checkPos.x = spanRight - metrics.menuPopup_IconSize + metrics.menuPopup_IconMargin * 0.5
                 checkPos.y = opticalTop(.font(), textCenterY, metrics.menuPopup_IconSize)
                 checkPos.width, checkPos.height = metrics.menuPopup_IconSize
 
@@ -364,7 +423,7 @@ public impl IWnd for MenuCtrl
             if not .flags.has(.HideShortcuts) and not it.shortcut.isEmpty()
             {
                 let keysX = labelPos.right() - keyCapsWidth(me, it.shortcut)
-                paintKeyCaps(me, painter, keysX, textCenterY, it.shortcut, isHot or it.disabled ? colorRightText : Color{})
+                paintKeyCaps(me, painter, keysX, labelPos.vertCenter(), it.shortcut, isHot or it.disabled ? colorRightText : Color{})
             }
 
             // Submenu marker
@@ -1193,12 +1252,25 @@ impl MenuCtrl
                 continue
             }
 
+            if it.columnBreak
+            {
+                lastIsSeparator = true
+                continue
+            }
+
             if it.separator and lastIsSeparator
             {
                 continue
             }
 
-            let rect = Math.Rectangle{clientRect.x, it.pos - sl * 0.5, clientRect.width, it.size + sl}
+            var rect = Math.Rectangle{clientRect.x, it.pos - sl * 0.5, clientRect.width, it.size + sl}
+            if .columnCount > 1
+            {
+                let span = .itemRect(i)
+                rect.x     = span.x - .paddingSel
+                rect.width = span.width + 2 * .paddingSel
+            }
+
             if rect.contains(pos)
             {
                 return cast(u32, idx)
@@ -1271,11 +1343,29 @@ impl MenuCtrl
         var lastIsSeparator = true
         var hasSubmenuRows  = false
         .popupHasGlyphs = false
+
+        // The entries stand in columns: each keeps its own width, and the sheet takes the tallest.
+        var widths:     Array!{f32}
+        var rowWidth:   f32
+        var bottom:     f32
+        var firstInRun: bool = false
         for i, idx in .items
         {
             let it = unwrap i
             if it.hidden
             {
+                continue
+            }
+
+            if it.columnBreak
+            {
+                widths.add(rowWidth)
+                rowWidth        = 0
+                bottom          = Math.max(bottom, .position.height)
+                .position.height = clientRect.y
+                lastIsSeparator = true
+                firstInRun      = true
+                it.column       = cast(u32, widths.count)
                 continue
             }
 
@@ -1294,12 +1384,14 @@ impl MenuCtrl
                 it.name.set(it.nameResolver())
             }
 
-            if idx
+            if widths.isEmpty() ? idx != 0 : not firstInRun
             {
                 .position.height += metrics.menuPopup_SpaceLines
             }
 
-            it.pos = .position.height
+            firstInRun = false
+            it.column  = cast(u32, widths.count)
+            it.pos     = .position.height
 
             lastIsSeparator = it.separator
             if it.separator
@@ -1318,7 +1410,7 @@ impl MenuCtrl
             {
                 let sizeHint = it.widget.measure({})
                 it.size          = Math.max(sizeHint.preferred.y, metrics.menuPopup_ItemHeight - metrics.menuPopup_SpaceLines)
-                .position.width  = Math.max(.position.width, sizeHint.preferred.x)
+                rowWidth         = Math.max(rowWidth, sizeHint.preferred.x)
                 .position.height += it.size
                 continue
             }
@@ -1337,6 +1429,19 @@ impl MenuCtrl
                 w = Painter.shapeRun(labelText, labelFont, letterSpacing: metrics.sectionLabel_LetterSpacing).metrics.width
             }
 
+            if it.art
+            {
+                w       = Math.max(w, it.artSize.x)
+                it.size += it.artSize.y
+            }
+
+            if not it.detail.isEmpty()
+            {
+                let detailFont = .theme().createDefaultFont(metrics.menuPopup_DetailSize)
+                w       = Math.max(w, Painter.shapeRun(it.detail.toString(), detailFont).metrics.width)
+                it.size += it.size - metrics.menuPopup_DetailOverlap
+            }
+
             if not .flags.has(.HideShortcuts) and not it.shortcut.isEmpty()
             {
                 w += keyCapsWidth(me, it.shortcut) + rsf.font.regular.height * 2
@@ -1351,9 +1456,13 @@ impl MenuCtrl
                 w += metrics.chevron_Size + metrics.menuPopup_IconTextMargin
             }
 
-            .position.width  = Math.max(.position.width, w)
+            rowWidth         = Math.max(rowWidth, w)
             .position.height += it.size
         }
+
+        widths.add(rowWidth)
+        .position.height = Math.max(bottom, .position.height)
+        .columnCount     = cast(u32, widths.count)
 
         // Add shadow size
         if not .paintByFrame
@@ -1362,7 +1471,20 @@ impl MenuCtrl
         }
 
         let leadingWidth = .popupHasGlyphs ? metrics.menuPopup_IconMargin + metrics.menuPopup_IconSize + metrics.menuPopup_IconTextMargin : metrics.menuPopup_IconMargin
-        .position.width += metrics.menuPopup_IconSize + leadingWidth
+        var left         = 0_f32
+        for width, column in widths
+        {
+            let columnWidth = width + metrics.menuPopup_IconSize + leadingWidth
+            for item in .items where item!.column == column and not item.hidden
+            {
+                item.columnLeft  = left
+                item.columnWidth = columnWidth
+            }
+
+            left += columnWidth + metrics.menuPopup_SeparatorHeight
+        }
+
+        .position.width += left - metrics.menuPopup_SeparatorHeight
 
         if .hasPopupBarAnchor() and not .paintByFrame
         {
@@ -1392,8 +1514,9 @@ impl MenuCtrl
         {
             let widget    = unwrap item.widget
             let leftInset = item.widgetFullWidth ? 0 : leadingWidth
-            let widgetX   = clientRect.x + leftInset
-            let widgetW   = clientRect.width - leftInset
+            let span      = .itemRect(item)
+            let widgetX   = span.x + leftInset
+            let widgetW   = span.width - leftInset
             widget.setPosition(Math.Rectangle{widgetX, item.pos, widgetW, item.size}, computeLayout: false)
             widget.show()
         }
@@ -1402,6 +1525,24 @@ impl MenuCtrl
 
 public impl MenuCtrl
 {
+    // Gives the rectangle an entry of a popup takes, in the local coordinates of the menu.
+    //
+    // The layout must have been computed: a menu that has been shown has. An entry of a menu
+    // in one column spans the content; with column breaks it spans its own column.
+    mtd itemRect(item: *const PopupMenuItem)->Math.Rectangle
+    {
+        var content = .getPopupBodyRect()
+        content.applyPadding(.padding)
+        if .columnCount <= 1
+        {
+            return {content.x, item.pos, content.width, item.size}
+        }
+
+        let x     = content.x + item.columnLeft
+        let width = item.column == .columnCount - 1 ? content.right() - x : item.columnWidth
+        return {x, item.pos, width, item.size}
+    }
+
     // Selects whether an enclosing frame paints the popup border and shadow.
     mtd setFramePainting(enabled: bool)
     {
@@ -1438,8 +1579,10 @@ public impl MenuCtrl
 
     // Handles popup navigation when the menu or an enclosing panel owns keyboard focus.
     //
-    // Up and Down skip headings, separators, notes, hidden and disabled entries. Left and Right
-    // open a selected submenu toward its resolved side and return from a child toward its parent.
+    // Up and Down skip headings, separators, notes, hidden and disabled entries, and stay in the
+    // column of the selection. Left and Right open a selected submenu toward its resolved side;
+    // in a menu with columns they otherwise move to the neighbouring column, at the same height;
+    // and they return from a child toward its parent.
     // A hosted widget receives those arrows, Enter and Space while its row is selected. The caller
     // observes a completed choice through [[Gui.MenuCtrl.isModalEnded]] and [[Gui.MenuCtrl.modalResult]].
     mtd handleKeyboard(evt: *KeyEvent)
@@ -1494,6 +1637,12 @@ public impl MenuCtrl
 
         if evt.key == .Left or evt.key == .Right
         {
+            if not .bar and .moveKeyboardColumn(evt.key == .Right)
+            {
+                evt.accepted = true
+                return
+            }
+
             // The arrow opposite the side a child opened on returns to its parent. Preserve
             // the owning row as the parent's keyboard selection while hiding nested popups.
             if .ownerMenu and .ownerMenu.subVisible == me
@@ -1640,6 +1789,7 @@ public impl MenuCtrl
         let item = unwrap .items[index]
         return not item.hidden and
                not item.disabled and
+               not item.columnBreak and
                not item.separator and
                not item.note and
                (item.id != null or item.widget != null or item.popup != null)
@@ -1662,15 +1812,66 @@ public impl MenuCtrl
 
         let current = .selectedIdx < count ? cast(u64, .selectedIdx) :
                       (.hotIdx < count ? cast(u64, .hotIdx) : (forward ? count - 1 : 0))
+
+        // With nothing selected yet, the first column is the one walked.
+        let column = .selectedIdx < count or .hotIdx < count ? .items[current]!.column : cast(u32, 0)
         for offset in count
         {
             let index = forward ? (current + offset + 1) % count : (current + count - offset - 1) % count
-            if .canSelectKeyboard(index)
+            if .canSelectKeyboard(index) and (.columnCount <= 1 or .items[index]!.column == column)
             {
                 .setKeyboardSelection(index)
                 return
             }
         }
+    }
+
+    // Moves the selection to the entry standing beside it in the next column over, and reports
+    // whether it did. A submenu opening on the pressed side keeps the arrow.
+    private mtd moveKeyboardColumn(right: bool)->bool
+    {
+        if .columnCount <= 1 or .selectedIdx >= .items.count
+        {
+            return false
+        }
+
+        let from = unwrap .items[.selectedIdx]
+        if from.popup != null and right != from.submenuOpensLeft
+        {
+            return false
+        }
+
+        if right ? from.column + 1 >= .columnCount : from.column == 0
+        {
+            return false
+        }
+
+        let column = right ? from.column + 1 : from.column - 1
+        var best   = Swag.U64.Max
+        var near   = 0_f32
+        for index in .items.count
+        {
+            let item = unwrap .items[index]
+            if item.column != column or not .canSelectKeyboard(index)
+            {
+                continue
+            }
+
+            let distance = Math.abs(item.pos - from.pos)
+            if best == Swag.U64.Max or distance < near
+            {
+                best = index
+                near = distance
+            }
+        }
+
+        if best == Swag.U64.Max
+        {
+            return false
+        }
+
+        .setKeyboardSelection(best)
+        return true
     }
 
     private mtd selectKeyboardEdge(forward: bool)
@@ -2016,6 +2217,36 @@ public impl MenuCtrl
         return item
     }
 
+    // Ends the current column of a popup: the entries added next stand in a new one, beside it.
+    //
+    // Columns share the glyph column of the menu, a rule divides them, and the sheet is as tall
+    // as the tallest. Up and Down stay in a column; Left and Right move between them.
+    mtd addColumnBreak()
+        where ends .items
+    {
+        Swag.assert(not .bar, "columns belong in popup menus")
+        let item = .items.allocate()
+        item.columnBreak = true
+        item.disabled    = true
+        .items.add(item)
+        .dirtyLayout = true
+    }
+
+    // Adds the label that opens a column, under a picture the caller draws.
+    //
+    // 'art' paints into a rectangle of 'artSize' centred above the label, which is written as a
+    // section label. Like [[Gui.MenuCtrl.addLabel]] it is never chosen. It answers the question
+    // a column of repeated words asks, such as which side each one acts on.
+    #[Swag.Discardable]
+    mtd addColumnHeader(name: string, artSize: Math.Vector2, art: MenuArtPainter)->*PopupMenuItem
+        where ends .items
+    {
+        let item = .addLabel(name)
+        item.art     = art
+        item.artSize = artSize
+        return item
+    }
+
     // Adds a separator unless the menu is empty or already ends with one.
     //
     // Callers can therefore separate groups unconditionally without producing duplicate dividers.
@@ -2023,7 +2254,7 @@ public impl MenuCtrl
         where ends .items
     {
         let last = .items.last()
-        if not last or last.separator
+        if not last or last.separator or last.columnBreak
         {
             return
         }

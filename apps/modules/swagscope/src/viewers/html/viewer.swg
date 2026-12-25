@@ -290,12 +290,10 @@ func createViewer(host: Viewer.Host)
 
     // The page opens in a view that already has its place and its style: every later change of
     // either lays its first screens out again.
-    // Host air remains separate from authored page margins and responsive CSS.
-    let inset = result.themeMetrics().floating_Inset
+    // The page takes the whole pane: the air around its text is the one its own style sheet asks for.
     with result.view = HtmlView.createText(result, "", result.documentStyle(), progressive: true)
     {
         .dockStyle = .Center
-        .margin    = {inset, 0, inset, 0}
     }
 
     result.applyLayout()

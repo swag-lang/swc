@@ -1,3 +1,3 @@
-updated: 20261225T113821Z
-doing: generated code: fourth lot pushed (ef3caa12d); measuring, nothing being changed
-files: none for now
+updated: 20261225T121247Z
+doing: generated code: sudoku, raster, regex against -O3
+files: std/modules/compiler/src/ir/optimizer, src/backend/x64

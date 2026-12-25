@@ -810,6 +810,12 @@ impl ViewerWindow
                 return
             }
 
+            // A viewer that still opens its file has no location for any match yet: the match waits for the load to end.
+            if .isViewerLoading()
+            {
+                return
+            }
+
             // A viewer may reject an occurrence that no longer has a location to reveal.
             .searchMatches.removeAtOrdered(candidate)
             if .searchIndex == candidate
@@ -841,6 +847,27 @@ impl ViewerWindow
             {
                 return
             }
+        }
+    }
+
+    private mtd const isViewerLoading()->bool
+    {
+        if .activeChoiceIndex >= .instances.count
+        {
+            return false
+        }
+
+        let instance = ref .instances[.activeChoiceIndex]
+        return instance.view and instance.isLoading and instance.isLoading()
+    }
+
+    // Selects the first match of a search whose matches arrived while the viewer was still opening its file.
+    mtd selectLoadedSearchMatch()
+    {
+        if .searchIndex >= .searchMatches.count and not .searchKeepPosition and not .isViewerLoading()
+        {
+            .selectSearchMatch(0)
+            .refreshSearchReadout()
         }
     }
 
@@ -1292,14 +1319,6 @@ impl ViewerWindow
     {
         if .activeChoiceIndex >= .instances.count
         {
-            return
-        }
-
-        // A viewer that still opens its file cannot reveal a match, and a match it refuses is dropped for good.
-        let loading = .instances[.activeChoiceIndex].isLoading
-        if loading and .instances[.activeChoiceIndex].view and loading()
-        {
-            .searchTimer = .addTimer(Viewer.BackgroundPollInterval)
             return
         }
 

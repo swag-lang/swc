@@ -153,6 +153,7 @@ internal struct Optimizer
     numbers:   ValueNumbering
     starter:   VectorStarter
     textures:  TextureGrouper
+    laneReads: ReadSplitter
     sums:      SumOrderer
     splitter:  SlotSplitter
     deadCode:  DeadCodeEliminator
@@ -534,6 +535,9 @@ internal impl Optimizer
 
         .deadCode.run(module, function)
         .deadCode.compact(function)
+        .graph.build(function)
+        .graph.findLoops()
+        discard .laneReads.run(function, ref .graph, module.device.resources.toSlice())
         discard .sums.run(function)
         discard .textures.run(function)
         function.fit()

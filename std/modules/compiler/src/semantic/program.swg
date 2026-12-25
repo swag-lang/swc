@@ -19,11 +19,16 @@ struct SourceUnit
     isStrict:   bool                      // Has `Swag.StrictSafety`
     isCalm:     bool                      // Strict, and a function says that it never panics
     neverLocks: bool                      // Has `Swag.NeverLocks`
+    isBelow:    bool                      // Stands for a module that the others import, unless it is strict
     isLoaded:   bool                      // The setup of the module loads it, so it can import too
 }
 
 impl SourceUnit
 {
+    // Returns whether its code can name what the module declares.
+    mtd const isOfModule()->bool
+        where never writes => not .isLazy and not .isOwn and (.isStrict or not .isBelow)
+
     // Returns the list that receives the messages.
     mtd const diagnostics()->*DiagnosticList => .messages orelse ref .syntax.diagnostics
 }

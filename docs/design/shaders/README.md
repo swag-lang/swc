@@ -112,7 +112,11 @@ let sources = ShaderSources{name: "points", vertex: Swag.shaderOf(pointVertex), 
 
 - **Entry points.** `Swag.Shader` marks a function that a GPU starts. Any other function is usable from a shader when
   its code is, so a lighting formula is written once, called by a shader and by a `#test`.
-- **Parameters.** An entry point has at most three. The one marked `#[Swag.Specialize]` is its
+- **Task and mesh.** What these stages give is behind parameters that are pointers: `payload: *T` for a task, then
+  `payload: *const T`, `vertices: *[N] V`, `triangles: *[M] #simd [3] u32` and `primitives: *[M] P` for a mesh. The type
+  gives the limits that SPIR-V declares, so no attribute repeats them. `Gpu.emitMeshTasks` and `Gpu.setMeshOutputs` tell
+  how many there are.
+- **Parameters.** Without them, an entry point has at most three. The one marked `#[Swag.Specialize]` is its
   [specialization](#permutations). The one whose structure has a `ShaderField`, or that is marked
   `#[Swag.StageInput]`, is what the previous stage gives. The remaining one is the push constants.
 - **`Swag.shaderOf(f)`** is the address of a constant of type `Swag.ShaderCode`: the words, the stage, the size and the
@@ -509,6 +513,14 @@ None spills a register.
 | | `navi21` | 67 against 67 | 392 against 392 | 6275 against 6275 | 16 against 16 |
 | textures, a soft shadow | `navi31` | 1246 against 117 | 528 against 384 | 8448 against 6148 | 24 against 36 |
 | | `navi21` | 1077 against 95 | 718 against 430 | 8487 against 6182 | 24 against 24 |
+| [rays](measures/rays.swg), the nearest hit | `navi31` | 1484 against 1481 | 9082 against 9086 | 72654 against 72686 | 84 against 72 |
+| | `navi21` | 1338 against 1334 | 12633 against 12651 | 75798 against 75905 | 80 against 80 |
+| rays, the light through the transparent surfaces | `navi31` | 1346 against 1351 | 7887 against 7912 | 63097 against 63298 | 72 against 72 |
+| | `navi21` | 1236 against 1237 | 8035 against 8028 | 64279 against 64222 | 64 against 64 |
+| [meshlets](measures/meshlets.swg), the task | `navi31` | 1258 against 1184 | 447 against 976 | 3573 against 7806 | 72 against 72 |
+| | `navi21` | 1219 against 1207 | 495 against 971 | 3542 against 7766 | 64 against 64 |
+| meshlets, the mesh | `navi31` | 398 against 401 | 1367 against 1713 | 10940 against 13700 | 96 against 96 |
+| | `navi21` | 374 against 366 | 1390 against 1592 | 8342 against 9554 | 80 against 80 |
 
 `material` is the G-buffer pass of `forward.frag`. **One module serves the three materials.** Its specialization gives
 the key of each, while each reference is compiled from the GLSL with the macros of this key, as Prism does today. So a
@@ -525,6 +537,22 @@ better values. The two shapes cannot be compared with these numbers:
   within 1% on `navi31`, but it takes 97 instructions against 95 and 32 registers against 24 on `navi21`.
 - The copies make the code ten times as long, and RADV does not count what it costs to fetch it. Only the time on a GPU
   can tell whether 16 copies of this size are the right choice.
+
+**The nearest hit takes more registers on `navi31`**, 84 against 72, which is above the limit too. Mesa needs 69 of them
+before it orders the instructions, against 66, and gives them by groups of 12. Three values that `swc` computes before a
+loop make the difference. RADV finds the same throughput for both, since 84 registers still leave room for all the
+invocations that `navi31` runs at once. When these three values stay in the loop, the shader takes 72 registers, but the
+same choice costs `lights` up to 18% of its throughput.
+
+The second shader of `rays` first took 80 registers on `navi21`, and a third of its throughput. It read a row of a
+material whose last lane told which coordinates to use, then kept the other lanes while it read them. `swc` now reads
+these lanes again when they serve, as the GLSL version does.
+
+**The task is not twice as fast as these numbers say.** RADV gives a part of its cost to a choice inside another one, and
+the Swag version has more of them in one another. When only the loops count, 8 times for each level, it runs 15% fewer
+instructions than the better reference. It is also longer, by 6% on `navi31`, since `swc` writes the three turns of the
+test of the frustum one after the other. The mesh is longer by 2% on `navi21`. RADV compiles both stages without the
+extension, which it only announces for a real card.
 
 One other value is above the limit: the instructions of the cutout on `navi31`, by 1.3%. The two
 versions have the same number of computations and of reads there. The eight others are hints of the scheduler of Mesa,

@@ -246,6 +246,12 @@ private impl ValueNeeds
         reset(ref .sameness, function.values.count, Sameness.Always)
         for i in function.paramCount where shader.parameters[i].memory > .Specialization
         {
+            if shader.parameters[i].memory == .Payload and shader.stage == .Mesh
+            {
+                // The whole workgroup gets the same one.
+                continue
+            }
+
             .sameness[i] = .Varies
         }
 
@@ -327,6 +333,7 @@ private impl ValueNeeds
         case .Copy:    return .isBoolean[inst.a]
         case .And, .Or, .Xor, .Select: return .isBoolean[inst.a] and .isBoolean[inst.b]
         case .Compute: return true
+        case .Device:  return followsRay(deviceCallOf(inst.detail))
         default:       return (traitsOf(inst.op) & .Compares) != 0
         }
     }

@@ -417,6 +417,18 @@ GatherRay gatherRay(ScreenView view, GatherPoint point, uint frame, uint index, 
         weight *= polish * traceFresnel(s.baseColor, dot(-l, s.normal));
         origin = traceOffset(s.position, s.geometric, segment);
     }
+    // In a mixture of panels and intense lamps a rare path can light a
+    // whole tile, even when it reaches the lamp through a cached bounce.
+    // Allow one sample the energy of one eight-ray packet, using the
+    // receiver's probe irradiance divided by pi as the mean radiance.
+    // Preserve hue and leave receivers without a guide unconstrained.
+    if ((traceFrame.counts.w & TraceFrameMixedEmitters) != 0u && point.light > 0.0)
+    {
+        float peak  = max(light.r, max(light.g, light.b));
+        float limit = (8.0 / Pi) * point.light;
+        if (peak > limit)
+            light *= limit / peak;
+    }
     return GatherRay(l, distance, light, inverseDensity);
 }
 

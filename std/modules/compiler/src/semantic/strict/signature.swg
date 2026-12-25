@@ -62,7 +62,34 @@ struct StrictSignature
     isInferred:  bool                        // Only its source calls it, and it has no clause: `found` is what its body does
     isFound:     bool                        // Its body was read, and `found` holds what it does
     leaves:      u64                         // The same for the parameters whose objects can keep a view of a part that ended, one bit for each
+    runsModule:  bool                        // It has a call that can end storage that no signature shows
     found:       Array!{StrictFact}
+}
+
+// Returns whether two judgments of the same function tell its callers the same.
+func tellsSame(left, right: *const StrictSignature)->bool
+{
+    if left.isFound != right.isFound or
+       left.leaves != right.leaves or
+       left.runsModule != right.runsModule or
+       left.found.count != right.found.count
+    {
+        return false
+    }
+
+    for ref fact, i in left.found
+    {
+        let other = ref right.found[i]
+        if fact.kind != other.kind or
+           fact.isView != other.isView or
+           not samePlace(ref fact.place, ref other.place) or
+           not samePlace(ref fact.source, ref other.source)
+        {
+            return false
+        }
+    }
+
+    return true
 }
 
 // Holds the signatures of a program. Nothing changes them once the checkers run.
@@ -85,6 +112,7 @@ struct StrictSignatures
 
     structs: StructFacts
     selves:  SelfViews
+    hidden:  HiddenViews
 }
 
 impl StrictSignatures
@@ -229,6 +257,7 @@ impl StrictSignatures
         }
 
         .readEnders(program)
+        .hidden.read(program)
     }
 
     // Reads the facts of the structs again when what came after them added others, as the end of a value of a generic type does.

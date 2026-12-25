@@ -330,6 +330,18 @@ func discardFragment()
 // Makes the fragment write nothing from there on, but goes on, for its neighbors to compute how values change.
 func demoteFragment()
 
+// Ends a task stage, and starts `count` workgroups of the mesh stage in each direction.
+//
+// Every invocation of the workgroup must come to it once, with the same number. What the mesh stage gets is what the
+// workgroup wrote before.
+#[Swag.NoReturn]
+func emitMeshTasks(count: #simd [3] u32)
+
+// Tells how many vertices and triangles a workgroup of a mesh stage gives, at most the numbers of its parameters.
+//
+// Every invocation of the workgroup must come to it once, with the same numbers, before it writes one of them.
+func setMeshOutputs(vertices, triangles: u32)
+
 // Waits for every invocation of the workgroup to come there. What they wrote before in the memory that they share is then
 // seen by all.
 func workgroupBarrier()
@@ -348,3 +360,102 @@ enum MemoryKind: u32
 //
 // It does not wait for another invocation, as [[Swag.Gpu.workgroupBarrier]] does.
 func memoryBarrier(kinds: MemoryKind)
+
+// Walk of a ray through a scene, which only a variable of a shader can hold. A copy of one has no meaning.
+//
+// ```swag
+// var query: Gpu.RayQuery
+// Gpu.startRay(ref query, scene, .FirstHit, 0xFF, origin, 0, direction, reach)
+// while Gpu.nextCandidate(ref query)
+// {
+//     Gpu.acceptCandidate(ref query)
+// }
+//
+// let isBlocked = Gpu.hitKind(ref query, .Committed) != .None
+// ```
+struct RayQuery
+{
+    private unused: u32
+}
+
+// Names what a ray does with the surfaces of a scene. Without any, each one is as its geometry says.
+#[Swag.EnumFlags]
+enum RayFlags: u32
+{
+    None          = 0x00
+    Opaque        = 0x01     // Every surface stops the ray without being a candidate
+    NotOpaque     = 0x02     // Every surface is a candidate
+    FirstHit      = 0x04     // The ray ends at the first surface that is accepted
+    SkipBack      = 0x10     // The ray goes through a triangle that it meets from behind
+    SkipFront     = 0x20     // The same from the front
+    SkipOpaque    = 0x40     // The ray goes through what is opaque
+    SkipNotOpaque = 0x80     // The ray goes through what is not opaque
+}
+
+// Names one of the two hits that a ray query holds.
+enum RayHit: u32
+{
+    Candidate     // The one that [[Swag.Gpu.nextCandidate]] has found
+    Committed     // The nearest one that was accepted
+}
+
+// Names what a ray has hit.
+enum RayHitKind: u32
+{
+    None     // Nothing, which only the committed hit can be
+    Triangle
+    Box     // A box, around something that the shader has to intersect itself
+}
+
+// Prepares a ray, and forgets what the query held.
+//
+// `scene` is the address of the acceleration structure of the scene. The ray only meets the instances whose mask shares a
+// bit with the lowest 8 bits of `mask`. Distances are counted in lengths of `direction`, from `nearest` to `farthest`.
+func startRay(query: *RayQuery, scene: u64, flags: RayFlags, mask: u32, origin: #simd [3] f32, nearest: f32, direction: #simd [3] f32, farthest: f32)
+
+// Goes on to the next candidate, and returns false once there is none left.
+//
+// A loop that ends before that calls [[Swag.Gpu.stopRay]].
+func nextCandidate(query: *RayQuery)->bool
+
+// Accepts a triangle: what is farther is no longer met.
+func acceptCandidate(query: *RayQuery)
+
+// Accepts what the shader has found in a box, at `distance`.
+func acceptBox(query: *RayQuery, distance: f32)
+
+// Ends a ray before its last candidate.
+func stopRay(query: *RayQuery)
+
+// Returns what one of the two hits is. `hit` is a constant, here and in the next functions.
+//
+// They read a committed hit only once [[Swag.Gpu.nextCandidate]] has returned false, and when there is one.
+func hitKind(query: *const RayQuery, hit: RayHit)->RayHitKind
+
+// Returns the distance of a triangle along the ray.
+func hitDistance(query: *const RayQuery, hit: RayHit)->f32
+
+// Returns the number that the scene gives to the instance, on 24 bits.
+func hitCustomIndex(query: *const RayQuery, hit: RayHit)->u32
+
+// Returns the place of the instance in the scene.
+func hitInstance(query: *const RayQuery, hit: RayHit)->u32
+
+// Returns the offset of the instance in a table of shaders, on 24 bits, which a query leaves free for another use.
+func hitTableOffset(query: *const RayQuery, hit: RayHit)->u32
+
+// Returns the place of the geometry in its instance.
+func hitGeometry(query: *const RayQuery, hit: RayHit)->u32
+
+// Returns the place of the triangle or of the box in its geometry.
+func hitPrimitive(query: *const RayQuery, hit: RayHit)->u32
+
+// Returns the weights of the second and of the third vertices of the triangle.
+func hitWeights(query: *const RayQuery, hit: RayHit)->#simd [2] f32
+
+// Tells whether the ray hits the front of the triangle.
+func isHitFrontFacing(query: *const RayQuery, hit: RayHit)->bool
+
+// Returns the origin and the direction of the ray in the space of the instance.
+func hitObjectOrigin(query: *const RayQuery, hit: RayHit)->#simd [3] f32
+func hitObjectDirection(query: *const RayQuery, hit: RayHit)->#simd [3] f32

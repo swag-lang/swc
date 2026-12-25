@@ -37,6 +37,7 @@ impl MemoryChecker
             .circles.clear()
             .drops.clear()
             .findings!.resize(.firstFinding)
+            .silentFindings.resize(.firstSilent)
             reset(ref .changedAt, .regionOf.count, 0_u32)
             .readCode()
             let count = .countKnown()
@@ -234,11 +235,6 @@ impl MemoryChecker
                 {
                     .judgeGiven(at, .given[inst.dst])
                 }
-
-            case .Store where .isCopy(inst):
-
-                // It tells a debugger where a variable is.
-                break
 
             case .Store, .AtomicStore:
                 if inst.type == .I64 and .given[inst.b] != NoValue and .isAddress(inst.a)
@@ -534,13 +530,6 @@ impl MemoryChecker
         .bind(target, found.target, found.shift)
     }
 
-    // Returns whether a store only tells a debugger where a variable is.
-    private mtd const isCopy(inst: *const IrInst)->bool
-    {
-        let slot = inst.op == .Store ? .slotOf[inst.a] : NoValue
-        return slot != NoValue and .code!.slots[slot].isCopy
-    }
-
     // Returns whether a debugger is the only one to read a value.
     private mtd const isOnlyShown(value: IrValue)->bool
     {
@@ -554,12 +543,12 @@ impl MemoryChecker
         {
             switch inst.op
             {
-            case .Jump, .Branch, .Call, .CallHost, .Const,
+            case .Nop, .Jump, .Branch, .Call, .CallHost, .Const,
                  .FuncAddress, .HostAddress, .SlotAddress, .GlobalAddress:
                 break
 
             default:
-                if inst.a == value or inst.b == value and not .isCopy(inst)
+                if inst.a == value or inst.b == value
                 {
                     return false
                 }

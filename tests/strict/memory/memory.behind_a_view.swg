@@ -6,7 +6,7 @@ using Core
 // body needs 'ends pair.item', or 'ends any Item'.
 struct Item
 {
-    text: String
+    public text: String
 }
 
 struct List
@@ -99,4 +99,28 @@ func readLocalList()->u64
     let text = item.text.toString()
     byAList(ref list)
     return text.count ? text[0] : 0
+}
+
+struct HiddenItem
+{
+    text: String
+}
+
+struct HiddenPair
+{
+    #[Swag.View]
+    item: *HiddenItem
+}
+
+// Right: nothing shows the text, wherever the item is.
+func wipeHidden(pair: *HiddenPair)
+{
+    pair.item.text.clear()
+}
+
+func readWhileWiped(pair: *HiddenPair)->u64
+{
+    let text = pair.item.text.toString()
+    wipeHidden(pair)
+    return text.count     // swc-expected-error {{strict_err_ended_view}}
 }

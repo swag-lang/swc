@@ -6,7 +6,7 @@ using Core
 
 struct Thing
 {
-    items: Array!{u64}
+    public items: Array!{u64}
 }
 
 struct Inner
@@ -54,4 +54,33 @@ func endsOneOfTwo(object: #move Outer, isOwn: bool)
     {
         first.next.kept.items.clear()     // swc-expected-error {{strict_err_missing_clause}}
     }
+}
+
+struct HiddenThing
+{
+    items: Array!{u64}
+}
+
+struct HiddenHolder
+{
+    #[Swag.View]
+    kept: maybe *HiddenThing
+}
+
+// Right: the thing is the caller's, and nothing shows its list.
+func endsWhatIsHidden(object: #move HiddenHolder)
+{
+    var first = #move object
+    if first.kept
+    {
+        first.kept.items.clear()
+    }
+}
+
+func endsWhileHeld(thing: *HiddenThing)
+{
+    let item   = ref thing.items[0]
+    var holder = HiddenHolder{thing}
+    endsWhatIsHidden(#move holder)
+    discard deref item     // swc-expected-error {{strict_err_ended_view}}
 }

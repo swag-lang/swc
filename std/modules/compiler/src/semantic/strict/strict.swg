@@ -85,9 +85,16 @@ private struct StrictUnit
     functions: Array!{u32}
     findings:  Array!{StrictFinding}
     stores:    Array!{SelfStore}
-    relied:    Array!{SelfPlace}        // Fields that the functions take as showing nothing of their object
-    judged:    Array!{StrictJudged}     // The functions, in the order in which they were judged
-    tied:      TiedGraphs               // Of these functions
+    relied:    Array!{SelfPlace}       // Fields that the functions take as showing nothing of their object
+    judged:    Array!{StrictJudged}    // The functions, in the order in which they were judged
+    tied:      TiedGraphs              // Of these functions
+    hidden:    Array!{SelfPlace}       // Fields whose storage they take as shown to nobody
+    held:      Array!{u64}           // The fields that can hide what they have a view of, in the lists of the thread. They take them as ended by no function silently
+    owed:      Array!{SilentFinding} // Clauses that they owe if some fields are shown
+    owedBy:    Array!{SelfPlace}     // These fields
+    callees:   Array!{u32}           // What their calls run that can end these views, or `NoValue`
+    parts:     Array!{HeldPart}      // Where the views are around which they do not know every object
+    goals:     Array!{TypeId}        // What these views show, when no type tells the place
     isDone:    bool
 }
 
@@ -99,6 +106,19 @@ private struct StrictJudged
     firstFinding: u32     // In `findings`
     reliedCount:  u32
     findingCount: u32
+    firstHidden:  u32      // In `hidden` of the source
+    hiddenCount:  u32
+    firstHeld:    u32      // In `held` of the source
+    heldCount:    u32
+    firstCallee:  u32      // In `callees` of the source
+    calleeCount:  u32
+    firstPart:    u32      // In `parts` of the source
+    partCount:    u32
+    firstGoal:    u32      // In `goals` of the source
+    goalCount:    u32
+    firstSilent:  u32      // In `owed` of the source
+    silentCount:  u32
+    isAgain:      bool     // It relied on something false
 }
 
 // Tells whether a body comes from a source, and not from the compiler or from another library.
@@ -224,14 +244,26 @@ func checkStrict(program: *Program, workers = 0_u32)
 
     checkUnits(program, ref states, ref units, ref signatures, ref effects)
 
+    for ref state in states
+    {
+        signatures.hidden.add(ref program.types, ref state.memory.hiddenShown)
+    }
+
+    for ref state in states
+    {
+        signatures.hidden.addEnds(ref program.types, ref state.memory.hiddenSilent)
+    }
+
     if program.checksClauses
     {
+        // A clause is owed for the storage that some function shows, wherever this one is.
+        checkClausesAgain(program, ref states[0], ref units[0], ref signatures, ref effects)
         var check = ClauseCheck{program: program, signatures: ref signatures}
         check.run(ref list)
         return
     }
 
-    // A function that relied on a field that shows its own object is judged again, now that all of these are known.
+    // A function that relied on a field that shows its own object, or on hidden storage, is judged again, now that all of it is known.
     var stores: Array!{SelfStore}
     for ref unit in units
     {
@@ -243,11 +275,19 @@ func checkStrict(program: *Program, workers = 0_u32)
 
     signatures.selves.add(ref program.types, ref stores)
     var isAgain: bool
-    for ref unit in units
+    for ref unit, at in units
     {
-        for ref place in unit.relied where signatures.selves.has(ref program.types, place)
+        // The lists of the source are the ones of the thread that judged it.
+        let memory = ref states[at % states.count].memory
+        for ref judged in unit.judged where isJudgedAgain(program, ref signatures, memory, unit, judged)
         {
-            unit.isDone = false
+            judged.isAgain = true
+            unit.isDone    = false
+        }
+
+        for ref item in unit.owed where unit.isDone
+        {
+            unit.isDone = shownCount(program, ref signatures, unit, item) == 0
         }
 
         isAgain = isAgain or not unit.isDone
@@ -366,18 +406,33 @@ private func checkUnits(program: *const Program, states: *Array!{StrictWorker}, 
                 {
                     // Nothing was known of those that call each other in a circle.
                     let function = functionOf(program, signatures, index, effects)
+                    let first    = cast(u32, state.memory.hiddenRelied.count)
                     signatures.change(index).isInferred = not isTrustedWhole(function.info)
+                    state.memory.startFunction()
                     state.memory.check(ref function, ref unit.findings)
                     state.memory.tell(signatures.change(index))
+                    unit.judged.add(StrictJudged{function: index, firstHidden: first, hiddenCount: cast(u32, state.memory.hiddenRelied.count) - first})
+
+                    // The second time, one of them is judged from the start.
+                    state.memory.tied.forget(index)
                     continue
                 }
 
-                var judged = StrictJudged{function: index, firstRelied: cast(u32, state.memory.relied.count), firstFinding: cast(u32, unit.findings.count)}
+                var judged = StrictJudged{function: index, firstRelied: cast(u32, state.memory.relied.count), firstFinding: cast(u32, unit.findings.count),
+                                          firstHidden: cast(u32, state.memory.hiddenRelied.count), firstHeld: cast(u32, state.memory.hiddenHeld.count),
+                                          firstCallee: cast(u32, state.memory.heldCallees.count), firstPart: cast(u32, state.memory.heldParts.count),
+                                          firstGoal: cast(u32, state.memory.heldGoals.count), firstSilent: cast(u32, state.memory.silentFindings.count)}
                 state.judge(program, signatures, index, effects, ref unit.findings)
                 judged.reliedCount  = cast(u32, state.memory.relied.count) - judged.firstRelied
                 judged.findingCount = cast(u32, unit.findings.count) - judged.firstFinding
+                judged.hiddenCount  = cast(u32, state.memory.hiddenRelied.count) - judged.firstHidden
+                judged.heldCount    = cast(u32, state.memory.hiddenHeld.count) - judged.firstHeld
+                judged.calleeCount  = cast(u32, state.memory.heldCallees.count) - judged.firstCallee
+                judged.silentCount  = cast(u32, state.memory.silentFindings.count) - judged.firstSilent
+                judged.partCount    = cast(u32, state.memory.heldParts.count) - judged.firstPart
+                judged.goalCount    = cast(u32, state.memory.heldGoals.count) - judged.firstGoal
                 unit.judged.add(judged)
-                if judged.reliedCount == 0
+                if judged.reliedCount == 0 and judged.hiddenCount == 0 and judged.heldCount == 0 and judged.partCount == 0 and judged.goalCount == 0 and judged.silentCount == 0
                 {
                     state.memory.tied.forget(index)
                 }
@@ -387,12 +442,99 @@ private func checkUnits(program: *const Program, states: *Array!{StrictWorker}, 
             unit.stores = #move state.memory.selfStores
             unit.relied = #move state.memory.relied
             unit.tied   = #move state.memory.tied
+            unit.hidden = #move state.memory.hiddenRelied
+            unit.held   = #move state.memory.hiddenHeld
+            unit.owed   = #move state.memory.silentFindings
+            unit.owedBy = #move state.memory.silentHiders
+            unit.callees = #move state.memory.heldCallees
+            unit.parts   = #move state.memory.heldParts
+            unit.goals   = #move state.memory.heldGoals
         }
     })
 }
 
-// Judges again the functions that relied on a field that shows its own object, and those that call one without clause that was judged again.
+// Returns how many of the fields that hide what a function ends are shown by some function.
+private func shownCount(program: *const Program, signatures: *const StrictSignatures, unit: *const StrictUnit, item: *const SilentFinding)->u32
+{
+    var result: u32
+    for ref place in rangeOf(ref unit.owedBy, item.firstHider, item.hiderCount) where signatures.hidden.isShown(ref program.types, place)
+    {
+        result += 1
+    }
+
+    return result
+}
+
+// Tells whether what a function relied on is false, now that each function was judged.
+private func isJudgedAgain(program: *const Program, signatures: *StrictSignatures, memory: *MemoryChecker, unit: *const StrictUnit, judged: *const StrictJudged)->bool
+{
+    if signatures.selves.hasAny(ref program.types, rangeOf(ref unit.relied, judged.firstRelied, judged.reliedCount))
+    {
+        return true
+    }
+
+    for ref place in rangeOf(ref unit.hidden, judged.firstHidden, judged.hiddenCount) where signatures.hidden.isShown(ref program.types, place)
+    {
+        return true
+    }
+
+    // A clause that only some of these fields owe is not told: another field may still hide the storage.
+    for ref item in rangeOf(ref unit.owed, judged.firstSilent, judged.silentCount)
+    {
+        let shown = shownCount(program, signatures, unit, item)
+        if shown != 0 and shown != item.hiderCount
+        {
+            return true
+        }
+    }
+
+    return signatures.hidden.isAnySilent() and
+           memory.isHeldEnded(rangeOf(ref unit.callees, judged.firstCallee, judged.calleeCount),
+                              rangeOf(ref unit.held, judged.firstHeld, judged.heldCount)) or
+           signatures.hidden.isAnySilent() and
+           memory.isFarEnded(rangeOf(ref unit.callees, judged.firstCallee, judged.calleeCount),
+                             rangeOf(ref unit.parts, judged.firstPart, judged.partCount),
+                             rangeOf(ref unit.goals, judged.firstGoal, judged.goalCount))
+}
+
+// Reads again what a function does when it ends storage that another one shows, and the callers of those that do something else then.
+private func checkClausesAgain(program: *const Program, state: *StrictWorker, unit: *StrictUnit, signatures: *StrictSignatures, effects: *const ThreadEffects)
+{
+    state.memory.startUnit()
+    state.visits.clear()
+    for ref judged in unit.judged
+    {
+        var isAgain = state.callsChanged(program, signatures, judged.function)
+        for ref place in rangeOf(ref unit.hidden, judged.firstHidden, judged.hiddenCount) where signatures.hidden.isShown(ref program.types, place)
+        {
+            isAgain = true
+            break
+        }
+
+        if not isAgain
+        {
+            continue
+        }
+
+        let function = functionOf(program, signatures, judged.function, effects)
+        let known    = deref signatures.of(judged.function)
+        state.memory.startFunction()
+        state.memory.check(ref function, ref unit.findings)
+        state.memory.tell(signatures.change(judged.function))
+        state.memory.tied.forget(judged.function)
+        if not tellsSame(ref known, signatures.of(judged.function))
+        {
+            state.visits.set(judged.function, 1)
+        }
+    }
+}
+
+// Judges again the functions that relied on something false, as [[isJudgedAgain]] says, and those that call one without clause that was judged again.
 // What was said of the others stays.
+//
+// Nothing needs a third judgment. The first one tells what the module shows, what it ends without a clause, and which fields show their own object,
+// and these facts do not change after it. A function that is judged again reads them as they are, whatever the order: what it learns goes only to
+// its callers in the same source, by its signature, and they come after it in this list: in a circle, one of the functions says all in clauses.
 private func checkAgain(program: *const Program, states: *Array!{StrictWorker}, units: *Array!{StrictUnit}, signatures: *StrictSignatures, effects: *const ThreadEffects)
 {
     let threads = cast(u32, states.count)
@@ -416,7 +558,7 @@ private func checkAgain(program: *const Program, states: *Array!{StrictWorker}, 
             for ref judged in unit.judged
             {
                 let isChanged = state.callsChanged(program, signatures, judged.function)
-                if isChanged or signatures.selves.hasAny(ref program.types, rangeOf(ref unit.relied, judged.firstRelied, judged.reliedCount))
+                if isChanged or judged.isAgain
                 {
                     if isChanged
                     {
@@ -424,8 +566,10 @@ private func checkAgain(program: *const Program, states: *Array!{StrictWorker}, 
                         state.memory.tied.forget(judged.function)
                     }
 
+                    let isInferred = signatures.of(judged.function).isInferred
+                    let known      = isInferred ? deref signatures.of(judged.function) : StrictSignature{}
                     state.judge(program, signatures, judged.function, effects, ref findings)
-                    if signatures.of(judged.function).isInferred
+                    if isInferred and not tellsSame(ref known, signatures.of(judged.function))
                     {
                         state.visits.set(judged.function, 1)
                     }
@@ -436,6 +580,11 @@ private func checkAgain(program: *const Program, states: *Array!{StrictWorker}, 
                 for i in judged.firstFinding until judged.firstFinding + judged.findingCount
                 {
                     findings.add(#move unit.findings[i])
+                }
+
+                for ref item in rangeOf(ref unit.owed, judged.firstSilent, judged.silentCount) where shownCount(program, signatures, unit, item) != 0
+                {
+                    findings.add(item.finding)
                 }
             }
 

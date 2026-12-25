@@ -116,6 +116,51 @@ func lightVolume(push: LightPush)
 }
 
 /**
+A shader can follow a ray through a scene. 'Swag.Gpu.startRay' starts it in a variable of type
+'Swag.Gpu.RayQuery', which only the functions of 'Swag.Gpu' read and write. The address of the
+scene is the one that Vulkan gives for an acceleration structure.
+
+'nextCandidate' goes to the next surface that the ray meets and that the shader has to judge.
+'acceptCandidate' keeps it, and 'stopRay' ends the search. The functions whose name starts with
+'hit' describe either the surface to judge, '.Candidate', or the nearest one that was kept,
+'.Committed'. Which one is a constant.
+*/
+
+struct ShadePush
+{
+    scene:         u64     // Address of the scene
+    rays, shadows: u32     // Places in the table of buffers
+}
+
+struct ShadowRay
+{
+    origin:    #simd [3] f32
+    reach:     f32
+    direction: #simd [3] f32
+    padding:   u32
+}
+
+#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+func traceShadows(push: ShadePush)
+{
+    let index = Swag.Gpu.globalInvocationId().x
+    let ray   = Swag.Gpu.readBuffer!{ShadowRay}(0, 2, push.rays)[index]
+    var query: Swag.Gpu.RayQuery
+    Swag.Gpu.startRay(ref query, push.scene, .FirstHit, 0xFF, ray.origin, 0, ray.direction, ray.reach)
+    while Swag.Gpu.nextCandidate(ref query)
+    {
+        // A surface seen from behind does not stop the light.
+        if Swag.Gpu.hitKind(ref query, .Candidate) == .Triangle and Swag.Gpu.isHitFrontFacing(ref query, .Candidate)
+        {
+            Swag.Gpu.acceptCandidate(ref query)
+        }
+    }
+
+    let isLit = Swag.Gpu.hitKind(ref query, .Committed) == .None
+    Swag.Gpu.buffer!{f32}(0, 2, push.shadows)[index] = isLit ? 1 : 0
+}
+
+/**
 # Drawing
 
 A '.Vertex' shader runs for each vertex of a draw, and a '.Fragment' shader for each pixel
@@ -276,6 +321,73 @@ func countPositive(push: CountPush)
     {
         Swag.Gpu.atomicAdd(ref Swag.Gpu.buffer!{u32}(0, 2, push.total)[0], GroupCount)
     }
+}
+
+/**
+# Task and Mesh Stages
+
+A '.Mesh' entry point replaces the vertex stage. Its invocations run by workgroups, and each
+workgroup gives some vertices and triangles. A '.Task' entry point can come before it, to tell
+how many of these workgroups to run.
+
+They return nothing, and write behind parameters that are pointers. The type of each one tells
+what it is:
+
+- '*T' is what a task gives to the meshes that it starts, which get it as a '*const T'.
+- '*[N] T' is at most 'N' vertices, when a field of 'T' is a position.
+- '*[N] #simd [3] u32' is at most 'N' triangles, each one the places of its vertices.
+- '*[N] T' of another structure is what each triangle has of its own. A fragment reads such a
+  value in a field that is '.PerPrimitive'.
+
+'Swag.Gpu.setMeshOutputs' tells how many vertices and triangles there are, before the first one
+is written. 'Swag.Gpu.emitMeshTasks' ends a task.
+*/
+
+struct BladePush
+{
+    blades, count: u32     // The buffer of the blades of grass, and how many it has
+}
+
+struct BladeTasks
+{
+    first: u32
+}
+
+struct BladeSide
+{
+    color: #simd [4] f32
+}
+
+#[Swag.Shader(.Task)]
+func launchBlades(push: BladePush, payload: *BladeTasks)
+{
+    let group = Swag.Gpu.workgroupId().x * 16
+    payload.first = group
+    Swag.Gpu.emitMeshTasks([Swag.min(push.count - group, 16), 1, 1])
+}
+
+#[Swag.Shader(.Mesh)]
+func buildBlade(push: BladePush, payload: *const BladeTasks, vertices: *[3] DiscVarying, triangles: *[1] #simd [3] u32, sides: *[1] BladeSide)
+{
+    let index = payload.first + Swag.Gpu.workgroupId().x
+    let foot  = Swag.Gpu.readBuffer!{#simd [4] f32}(0, 2, push.blades)[index]
+    Swag.Gpu.setMeshOutputs(3, 1)
+    for corner in 3_u32
+    {
+        let side   = cast(f32, corner) - 1
+        let vertex = ref (deref vertices)[corner]
+        vertex.position = [foot.x + side * 0.01, corner == 1 ? foot.y + foot.w : foot.y, foot.z, 1]
+        vertex.local    = [side, 0]
+    }
+
+    (deref triangles)[0]   = [0, 1, 2]
+    (deref sides)[0].color = [0.1, 0.5 + foot.w, 0.1, 1]
+}
+
+#test
+{
+    Swag.require(Swag.shaderOf(launchBlades).stage == .Task)
+    Swag.require(Swag.shaderOf(buildBlade).stage == .Mesh)
 }
 
 /**

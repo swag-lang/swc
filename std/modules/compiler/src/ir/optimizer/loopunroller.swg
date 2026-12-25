@@ -95,7 +95,7 @@ impl LoopUnroller
             var turns: u32
             let size  = .measure(function, graph, loop, ref turns)
             let limit = .firstInner[loop] != NoValue ? MaxNestSize : .isBranched[loop] ? MaxBranchedSize : MaxSize
-            if size > limit or growth + size > MaxGrowth or .suitsVectors(function, graph, loop, turns)
+            if size > limit or growth + size > MaxGrowth or .suitsVectors(function, graph, loop, turns) or turns == TotalTurns and .writesLanes(function, graph, loop)
             {
                 continue
             }
@@ -495,6 +495,55 @@ private impl LoopUnroller
         return hasTotal and hasProduct
     }
 
+    // Returns whether each turn of `loop` computes the next element of the arrays it writes, from the next one of those
+    // it reads: one vector holds them all. The loops inside have a constant number of turns, and disappear.
+    mtd writesLanes(function: *IrFunction, graph: *const FlowGraph, loop: u32)->bool
+    {
+        var hasStore:   bool
+        var hasProduct: bool
+        for ref block, i in function.blocks where graph.isInLoop(cast(u32, i), loop)
+        {
+            for at in block.first until block.first + block.count
+            {
+                let inst = ref function.code[at]
+                switch inst.op
+                {
+                case .Load, .Store:
+                    let isStore = inst.op == .Store
+                    let step    = .stepOf(function, graph, inst.a, loop, 0)
+                    if step != sizeOf(inst.type) and (isStore or step != 0)
+                    {
+                        return false
+                    }
+
+                    hasStore = hasStore or isStore
+
+                case .Branch:
+                    let inner = graph.loopOf[i]
+                    if .counters[inner].latch != i
+                    {
+                        return false
+                    }
+
+                case .Mul:
+                    hasProduct = hasProduct or inst.type == .I32 and .stepOf(function, graph, inst.dst, loop, 0) == UnknownStep
+
+                case .MulF:
+                    hasProduct = true
+
+                default:
+                    let traits = traitsOf(inst.op)
+                    if (traits & .Divides) or (traits & .Effect and not (traits & .Ends))
+                    {
+                        return false
+                    }
+                }
+            }
+        }
+
+        return hasStore and hasProduct
+    }
+
     // Returns how much `value` grows at each turn of `loop`, or `UnknownStep`.
     mtd stepOf(function: *IrFunction, graph: *const FlowGraph, value, loop, depth: u32)->u64
     {
@@ -508,6 +557,12 @@ private impl LoopUnroller
         let at = .definitions!.at[value]
         if .definitions.isVariable[value]
         {
+            // The turns of a loop inside are the same each time.
+            for ref counter, i in .counters where counter.value == value and graph.loops[i].parent == loop
+            {
+                return 0
+            }
+
             // The counters of the loops around stay the same.
             for ref block, i in function.blocks where graph.isInLoop(cast(u32, i), loop)
             {

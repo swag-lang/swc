@@ -458,6 +458,8 @@ it, so discuss the contract before the code.
 - `vectorizer.swg` also takes the loops whose counter or arrays go down, with the vectors in the order of the memory. A load at
   an address that stays the same fills a vector when the loop writes elsewhere. Whether two arrays touch is known from their
   variables, or tested before the loop: pair by pair, or group by group when there would be too many tests.
+- `multipletester.swg` tells whether a number is a multiple of a constant with one product and a comparison, without its
+  remainder.
 - `signflipper.swg` replaces a branch between a number and its opposite by an exclusive or, when one bit of an integer tells
   the sign. The combiner of the backend keeps the number in a register of floats.
 - `lanepacker.swg` computes four floats of a block at once when the same tree of operations gives them, such as the corners of

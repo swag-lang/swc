@@ -560,6 +560,7 @@ struct Vectorizer
         isTwice:   bool                // The loop writes the same value several times
         isWoven:   bool                // Neighbor elements can be written together
         isMixed:   bool                // The lanes of an element with several fields can have several sizes
+        isShort:   bool                // The lanes are as large as the largest elements, for a loop that has few turns
         hasWeave:  bool                // The loop writes elements apart from each other
         mask:      u32                 // Truth value on which the current instruction depends, or `NoValue`
         first:     u32                 // Its instructions
@@ -646,6 +647,11 @@ impl Vectorizer
                 if not isBuilt and .delayLoads()
                 {
                     isBuilt = .build(copies) or (.fields != 3 and copies > 1 and .build(copies / 2))
+                }
+
+                if not isBuilt and .analyzeShort()
+                {
+                    isBuilt = .build(1)
                 }
 
                 if .isFlat
@@ -973,6 +979,7 @@ private impl Vectorizer
         .isTwice  = false
         .isWoven  = false
         .isMixed  = false
+        .isShort  = false
         .hasWeave = false
         .stride   = 0
         if .analyzeLoop(1) or (not .isFlat and .stride and .analyzeFields(.stride))
@@ -990,6 +997,23 @@ private impl Vectorizer
         .isWoven = .hasWeave
         return .isWoven and .analyzeLoop(1)
     }
+
+    // Analyzes again a loop that had too few turns for lanes of several sizes.
+    mtd analyzeShort()->bool
+    {
+        if .fields > 1 or .isFlat or .laneSize > 1
+        {
+            return false
+        }
+
+        .body().vectorOps.resize(.firstOp)
+        .isShort = true
+        return .analyzeLoop(1)
+    }
+
+    // Returns whether an operation keeps the size of the lanes, whatever the elements in memory have.
+    #[Swag.Inline]
+    mtd const hasOneSize()->bool => .isShort or (.fields > 1 and not .isMixed)
 
     // Analyzes the loop on elements of `fields` fields.
     mtd analyzeFields(fields: u32)->bool
@@ -1125,7 +1149,7 @@ private impl Vectorizer
 
         if .body().vectorOps.count == .firstOp or
            not .checkResults() or
-           not (fields == 1 ? .lower() : .haveAllFields() and (.isMixed ? .lower() : .haveSameSize()))
+           not (.isShort ? .haveSameSize() : fields == 1 ? .lower() : .haveAllFields() and (.isMixed ? .lower() : .haveSameSize()))
         {
             .body().vectorOps.resize(.firstOp)
             return false
@@ -2730,7 +2754,7 @@ private impl Vectorizer
                 return false
             }
 
-            if .fields == 1 or .isMixed
+            if not .hasOneSize()
             {
                 return .setVector(inst.dst, .extendLow(index, from, inst.type, isSigned))
             }
@@ -2744,14 +2768,14 @@ private impl Vectorizer
             return false
         }
 
-        if .fields == 1 or .isMixed
+        if not .hasOneSize()
         {
             return .setVector(inst.dst, fact.isMask ? .numberOf(fact, inst.type) : .extendLow(fact.index, from, inst.type, isSigned))
         }
 
         // An extension belongs to the load it follows.
         let op = ref .body().vectorOps[fact.index]
-        if op.shape != .Load or op.from != from
+        if (op.shape != .Load and op.shape != .Spread) or op.from != from
         {
             return false
         }
@@ -2775,6 +2799,11 @@ private impl Vectorizer
     mtd extendLoad(index: u32, type: IrType, isSigned: bool)->bool
     {
         let op = ref .body().vectorOps[index]
+        if op.shape != .Load and op.shape != .Spread
+        {
+            return false
+        }
+
         if .field != NoValue and
            (op.fields & ~(1_u32 << .field)) and
            (op.type != type or op.isSigned != isSigned)
@@ -2872,7 +2901,7 @@ private impl Vectorizer
     {
         const MostSteps = 64_u32     // An operation read several times is visited as often
 
-        if .fields > 1 and not .isMixed
+        if .hasOneSize()
         {
             return index
         }
@@ -3050,7 +3079,7 @@ private impl Vectorizer
         while at != NoValue and sizeLog2(.body().vectorOps[at].type) > size
         {
             let from = .body().vectorOps[at]
-            if (.fields > 1 and not .isMixed) or isFloat(from.type)
+            if .hasOneSize() or isFloat(from.type)
             {
                 return NoValue
             }

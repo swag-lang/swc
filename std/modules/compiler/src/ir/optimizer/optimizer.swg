@@ -187,6 +187,7 @@ internal struct Optimizer
     ranges:    RangeSplitter
     threader:  JumpThreader
     divisions: DivisionMerger
+    multiples: MultipleTester
     reducer:   StrengthReducer
     strides:   StrideReducer
 
@@ -352,6 +353,11 @@ internal impl Optimizer
                 .graph.forgetValues()
             }
 
+            if .multiples.run(function)
+            {
+                .graph.forgetValues()
+            }
+
             if .chains.run(function)
             {
                 .graph.forgetValues()
@@ -395,6 +401,9 @@ internal impl Optimizer
                     .numberValues(module, function)
                     discard .cfg.run(function)
                 }
+
+                // What is left of two sides can be short enough for a selection.
+                discard .convertBranches(function, isLate: true)
             }
         }
 

@@ -37,6 +37,7 @@ struct MemoryFlow
     flags:       MemoryFlags
     fresh:       MemoryFresh
     isWaiting:   Array!{bool}
+    isAfter:     Array!{bool}     // By block: the code can reach it after one where something ends or moves
     indexed:     RegionVisits     // The regions of blocks whose elements are not told apart
     next:        Array!{u32}
     inner:       Array!{u32}     // Bits of the addresses of the values of a case that each event ends
@@ -104,16 +105,16 @@ impl MemoryChecker
             return
         }
 
+        .findAfter()
         .readFresh()
         reset(ref .flow.entries, blocks * width, 0_u64)
         reset(ref .flow.ends, blocks * width, 0_u64)
         reset(ref .flow.keeps, blocks * width, 0_u64)
-        for ref block, b in code.blocks
+        for ref block, b in code.blocks where .flow.isActive[b] or .flow.isAfter[b]
         {
             reset(ref .flow.low, width, 0_u64)
             reset(ref .flow.high, width, Swag.U64.Max)
-            .flow.fresh.enter(b)
-            for i in block.first until block.first + block.count
+            for i in .startBlock(b, .flow.isAfter[b]) until block.first + block.count
             {
                 .follow(i, false)
             }
@@ -127,9 +128,10 @@ impl MemoryChecker
 
         // A block goes again to the ones after it only when it has more to say.
         .flow.waiting.clear()
-        reset(ref .flow.isWaiting, blocks, true)
-        for b in reversed(blocks)
+        reset(ref .flow.isWaiting, blocks, false)
+        for b in reversed(blocks) where .flow.isActive[b]
         {
+            .flow.isWaiting[b] = true
             .flow.waiting.add(cast(u32, b))
         }
 
@@ -165,24 +167,75 @@ impl MemoryChecker
 
         for ref block, b in code.blocks
         {
-            var isActive = .flow.isActive[b]
+            var hasEnded: bool
             for k in width
             {
                 .flow.low[k] = .flow.entries[b * width + k]
-                isActive     = isActive or .flow.low[k] != 0
+                hasEnded     = hasEnded or .flow.low[k] != 0
             }
 
-            if not isActive
+            if not hasEnded and not .flow.isActive[b]
             {
                 continue
             }
 
-            .flow.fresh.enter(b)
-            for i in block.first until block.first + block.count
+            for i in .startBlock(b, hasEnded) until block.first + block.count
             {
                 .follow(i, true)
             }
         }
+    }
+
+    // Finds the blocks that the code can reach after one where something ends or moves. In the others, everything is good at the start.
+    private mtd findAfter()
+    {
+        let code = unwrap .code
+        reset(ref .flow.isAfter, code.blocks.count, false)
+        .flow.waiting.clear()
+        for b in code.blocks.count where .flow.isActive[b]
+        {
+            .flow.waiting.add(cast(u32, b))
+        }
+
+        while not .flow.waiting.isEmpty()
+        {
+            let block = ref code.blocks[.flow.waiting.popBack()]
+            let next  = successorsOf(ref code.code[block.first + block.count - 1])
+            for goal in [next.first, next.second] where goal != NoValue and not .flow.isAfter[goal]
+            {
+                .flow.isAfter[goal] = true
+                .flow.waiting.add(goal)
+            }
+        }
+    }
+
+    // Gets ready to follow a block. Returns its first instruction, or the first one where something ends or moves when nothing did before.
+    private mtd startBlock(index: u64, hasEnded: bool)->u32
+    {
+        .flow.fresh.enter(index)
+        let block = ref .code!.blocks[index]
+        if hasEnded
+        {
+            return block.first
+        }
+
+        var result = block.first
+        while result < block.first + block.count and .flow.eventStart[result] == .flow.eventStart[result + 1]
+        {
+            result += 1
+        }
+
+        for at in .moveAts where block.first <= at and at < result
+        {
+            result = at
+        }
+
+        if result > block.first
+        {
+            .flow.fresh.pass(result - 1)
+        }
+
+        return result
     }
 
     // Finds the blocks where something ends or moves. Returns false when there is none: every read is then a good one.

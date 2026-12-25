@@ -428,12 +428,30 @@ private func readPlace(body: *Body, index: u32, node: NodeId, word: string, plac
     }
 
     place.type = type
+    var isOwned: bool
     for i in reversed(nodes.count)
     {
         let field  = nodes[i]
         let owner  = place.type
         let holder = TypeTable.isAddress(program.types.kindOf(owner)) ? program.types.get(owner).element : owner
+        let count  = names.count
         place.type = findFields(body, owner, body.nameOf(field), ref names)
+        if place.type != Native.Invalid
+        {
+            isOwned = isOwnedField(program, owner, names.toSlice()[count until names.count])
+            continue
+        }
+
+        // After a list that owns its objects, the name is one of their fields.
+        names.resize(count)
+        let item = isOwned ? ownedItemOf(program, owner, ref names) : Native.Invalid
+        if item != Native.Invalid
+        {
+            let start = names.count
+            place.type = findFields(body, item, body.nameOf(field), ref names)
+            isOwned    = place.type != Native.Invalid and isOwnedField(program, item, names.toSlice()[start until names.count])
+        }
+
         if place.type == Native.Invalid
         {
             body.report(.SemaErrMissingStructMember, field, {"requested-type", program.typeName(holder)}, {"value", program.names.get(body.nameOf(field))})
@@ -443,6 +461,74 @@ private func readPlace(body: *Body, index: u32, node: NodeId, word: string, plac
 
     keepFields(program, place, ref names)
     return true
+}
+
+// Returns whether the last of the fields that names read one after the other owns what it shows.
+private func isOwnedField(program: *Program, owner: TypeId, names: [..] const NameId)->bool
+{
+    var item = program.types.plainOf(owner)
+    for name, k in names
+    {
+        item = TypeTable.isAddress(program.types.kindOf(item)) ? program.types.plainOf(program.types.get(item).element) : item
+        if program.types.kindOf(item) != .Struct and program.types.kindOf(item) != .Record
+        {
+            return false
+        }
+
+        let layout = program.types.structOf(item)
+        for i in layout.firstField until layout.firstField + layout.fieldCount where program.types.fields[i].name == name
+        {
+            if k + 1 == names.count
+            {
+                return hasOwner(program, ref program.types.fields[i])
+            }
+
+            item = program.types.plainOf(program.types.fields[i].type)
+            break
+        }
+    }
+
+    return false
+}
+
+// Goes from a list to its elements, for a field of the objects that this list owns: `items.name` is the name of each one. Adds to `names`
+// the fields of the list that lead to the elements, and returns the type of the pointers, or `Invalid`.
+private func ownedItemOf(program: *const Program, list: TypeId, names: *Array!{NameId})->TypeId
+{
+    let types = ref program.types
+    let item  = types.plainOf(list)
+    let kind  = types.kindOf(item)
+    if kind != .Struct
+    {
+        return Native.Invalid
+    }
+
+    let layout = types.structOf(item)
+    for i in layout.firstField until layout.firstField + layout.fieldCount
+    {
+        let field = ref types.fields[i]
+        let type  = types.plainOf(field.type)
+        if types.kindOf(type) == .BlockPointer and types.kindOf(types.plainOf(types.get(type).element)) == .Pointer
+        {
+            names.add(field.name)
+            return types.plainOf(types.get(type).element)
+        }
+
+        if i == layout.firstField
+        {
+            let count = names.count
+            names.add(field.name)
+            let found = ownedItemOf(program, type, names)
+            if found != Native.Invalid
+            {
+                return found
+            }
+
+            names.resize(count)
+        }
+    }
+
+    return Native.Invalid
 }
 
 // Adds fields to `names`, with the `using` fields that lead to them. Returns the type of the last one, or `Invalid`.

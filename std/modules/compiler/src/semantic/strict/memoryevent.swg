@@ -5,19 +5,111 @@ using Core
 
 // What each event ends, where each place comes from, and whether the signature says what the body does.
 
+// Steps from which the ties of a function are worth a copy of its regions.
+private const KeptSteps = 1_000_u64
+
+// Holds the regions of the functions of a source once they are tied, for those that are judged again.
+struct TiedGraphs
+{
+    graphs: Array!{TiedGraph}
+}
+
+struct TiedGraph
+{
+    function: u32
+    graph:    RegionGraph
+}
+
+impl TiedGraphs
+{
+    mtd find(function: u32)->maybe *TiedGraph
+        where result from me
+    {
+        for ref item in .graphs where item.function == function
+        {
+            return item
+        }
+
+        return null
+    }
+
+    // Forgets the regions of a function.
+    mtd forget(function: u32)
+        where ends .graphs
+        where ends any TiedGraph
+    {
+        for i in .graphs.count where .graphs[i].function == function
+        {
+            .graphs.removeAt(i)
+            return
+        }
+    }
+}
+
 impl MemoryChecker
 {
     // Ends the first walk: the regions are the last ones from here.
     private mtd finish()
     {
-        .joinLoose()
-        .tieWays()
-        .graph.trim()
+        .tieRegions()
         .climbLists.clear()
         .climbKept.clear()
         .isSettled = true
         .hasRoots  = false
         .findNamed()
+        .hasLeading = false
+        .lentOut.clear()
+        if .events.isEmpty() and .stores.isEmpty() and .items.isEmpty()
+        {
+            // Nothing ends, and nothing is written: only the reads of what the caller has are left, which ask none of this.
+            reset(ref .outside, .graph.regions.count, OnlyLocal)
+            reset(ref .backStart, .graph.regions.count + 1, 0_u32)
+        }
+        else
+        {
+            .readBackLinks()
+            .readOutside()
+            .readLentOut()
+        }
+
+        .foundParts.clear()
+        .flow.wordOwner.clear()
+        for i in .events.count where not .graph.isOver()
+        {
+            let event = .events.opIndexPtr(i)
+            if .isOfCaller(event)
+            {
+                event.isGiven = true
+                continue
+            }
+
+            .spread(event)
+        }
+    }
+
+    // Ties the regions, or takes those of the last time that the function was judged: what the fields show of their own object only
+    // counts from here.
+    private mtd tieRegions()
+    {
+        if let kept = .tied.find(.index)
+        {
+            .graph = kept.graph
+            return
+        }
+
+        let steps = .graph.steps
+        .joinLoose()
+        .tieWays()
+        .graph.trim()
+        if .graph.steps - steps > KeptSteps and not .graph.isOver()
+        {
+            .tied.graphs.add({.index, .graph})
+        }
+    }
+
+    // Lists, by region, those that can be a part of it.
+    private mtd readBackLinks()
+    {
         let count = .graph.regions.count
         reset(ref .backStart, count + 1, 0_u32)
         for ref region, i in .graph.regions where region.up == i
@@ -60,22 +152,6 @@ impl MemoryChecker
 
                 at = link.next
             }
-        }
-
-        .readOutside()
-        .readLentOut()
-        .foundParts.clear()
-        .flow.wordOwner.clear()
-        for i in .events.count where not .graph.isOver()
-        {
-            let event = .events.opIndexPtr(i)
-            if .isOfCaller(event)
-            {
-                event.isGiven = true
-                continue
-            }
-
-            .spread(event)
         }
     }
 
@@ -209,6 +285,7 @@ impl MemoryChecker
         .climbs.start(.graph.regions.count)
         .climbCount.resize(.graph.regions.count)
         .climbParts.clear()
+        .climbWhole.start(2 * .graph.regions.count)
         .followed.start(2 * .graph.regions.count)
         discard .addPlace(ref start)
         var at = 0_u64
@@ -326,10 +403,14 @@ impl MemoryChecker
             .climbCount[place.region] = 0
         }
 
-        let start = 2 * cast(u64, place.region) + (place.shown != NoValue ? 1_u64 : 0)
-        let whole = mixed(start, WholeSize)
-        let part  = mixed(mixed(mixed(start, 1), place.first), place.size)
-        if .climbParts.contains(whole) or .climbParts.contains(part)
+        let start = 2 * place.region + (place.shown != NoValue ? 1_u32 : 0)
+        if .climbWhole.contains(start)
+        {
+            return false
+        }
+
+        let isWhole = place.first == 0 and place.size == WholeSize
+        if not isWhole and not .climbParts.add(mixed(mixed(start, place.first), place.size), 1)
         {
             return false
         }
@@ -342,7 +423,11 @@ impl MemoryChecker
         }
 
         .climbCount[place.region] += 1
-        .climbParts.set(place.first == 0 and place.size == WholeSize ? whole : part, 1)
+        if place.first == 0 and place.size == WholeSize
+        {
+            discard .climbWhole.add(start)
+        }
+
         return true
     }
 
@@ -365,12 +450,119 @@ impl MemoryChecker
         .climbed.add(root)
     }
 
+    // Returns whether each object that the way of a clause goes through is the one that the clause names.
+    //
+    // A region can stand for the objects of two parameters, or of two fields, when a variable has the one or the other.
+    private mtd isOnlyWay(index: u32)->bool
+    {
+        let said = ref .allowedPlace[index]
+        if said.root != .Param and said.root != .Global
+        {
+            return true
+        }
+
+        let start   = said.root == .Global ? .globalRegion(said.index) : .paramPlace[said.index].region
+        var region  = .graph.find(start)
+        var first   = said.root == .Global ? 0_u64 : .paramPlace[said.index].first
+        var holder  = NoValue
+        var from    = 0_u64
+        for k in said.count - 1
+        {
+            if holder == NoValue ? not .areNamesSaid(region, said) : not .isOnlyIn(region, holder, from)
+            {
+                return false
+            }
+
+            first = shifted(first, said.steps[k].first)
+            let word = ref .graph.words[.graph.wordAt(region, first, ref .types)]
+            holder = region
+            from   = word.offset
+            region = .graph.find(word.target)
+            first  = word.shift
+        }
+
+        return true
+    }
+
+    // Returns whether the clauses say the same part of each parameter and global that a region stands for.
+    private mtd areNamesSaid(region: u32, said: *const StrictPlace)->bool
+    {
+        var other = .graph.regions[region].firstAlias
+        if other == NoValue
+        {
+            return true
+        }
+
+        if not .isNameSaid(.graph.regions[region].flags, .graph.regions[region].root, said)
+        {
+            return false
+        }
+
+        while other != NoValue
+        {
+            let named = .graph.aliases[other]
+            if not .isNameSaid(named.flags, named.root, said)
+            {
+                return false
+            }
+
+            other = named.next
+        }
+
+        return true
+    }
+
+    private mtd isNameSaid(flags: RegionFlags, root: u32, said: *const StrictPlace)->bool
+    {
+        if not (flags & .Param) and not (flags & .Global)
+        {
+            return true
+        }
+
+        let goal = flags & .Global ? PlaceRoot.Global : .Param
+        for ref place in .allowedPlace where place.root == goal and place.index == root and place.count == said.count
+        {
+            if startsPlace(place, said)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Returns whether only one place has the objects of a region, whatever the variables of the function that show them.
+    private mtd const isOnlyIn(region, holder: u32, from: u64)->bool
+    {
+        let item = ref .graph.regions[region]
+        if item.firstAlias != NoValue or item.flags & .Param or item.flags & .Global
+        {
+            return false
+        }
+
+        var link = item.firstLink
+        while link != NoValue
+        {
+            let part  = ref .graph.links[link]
+            let other = .graph.find(part.region)
+            link = part.next
+            if .graph.regions[other].flags == .Local or other == holder and (part.first == from or from == AnyOffset)
+            {
+                continue
+            }
+
+            return false
+        }
+
+        return true
+    }
+
     // Returns whether a link is the one that leads to one of the `allowed` places.
     private mtd isStatedWay(step: *const MemoryRoot, link: *const RegionLink, allowed: [..] const MemoryPlace)->bool
     {
-        for ref place in allowed where place.holder != NoValue and (place.from == link.first or place.from == AnyOffset)
+        for ref place, i in allowed where place.holder != NoValue and (place.from == link.first or place.from == AnyOffset)
         {
-            if .graph.find(place.holder) == .graph.find(link.region) and .covers(place, step)
+            if .graph.find(place.holder) == .graph.find(link.region) and .covers(place, step) and .isOnlyWay(cast(u32, i))
             {
                 return true
             }
@@ -512,10 +704,11 @@ impl MemoryChecker
             at += 1
             .graph.steps += 1
             .pushWords(region, 0, WholeSize, event)
+            let isAll = .endsItems(event) or not .hasItem(region)
             for i in .backStart[region] until .backStart[region + 1]
             {
                 let part = .backLinks[i].region
-                if .endsItems(event) or not .isItemOf(region, part)
+                if isAll or not .isItemOf(region, part)
                 {
                     .push(part)
                 }

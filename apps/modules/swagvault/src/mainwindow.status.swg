@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 impl MainWindow
 {
     // Puts the spinner in the place of the notice's dot while an operation runs, and takes it back
@@ -197,11 +199,9 @@ impl MainWindow
 
     // Opens an error box and keeps its summary and cause on the notice line.
     mtd showError(key: *const string, err: maybe any = null, shortTitle = false, number = 0_u64)
-        where .statusHeadline.key keeps key
+        where waits
+        where .statusHeadline keeps key
         where ends any Application.timersToDelete
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches
-        where ends any Theme.res.icons.lists
     {
         .statusHeadline = {key, number}
         let failure = describeFailure(err)

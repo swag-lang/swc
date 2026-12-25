@@ -23,9 +23,9 @@ func clickAction(host: *Testing.HeadlessHost, toast: *Toast)
     defer host.shutdown()
 
     var installed: bool
-    let steps = UpdateSteps{
+    let steps = Env.UpdateSteps{
         check: func||()->String fail => String.from("1.2"),
-        prepare: func||(progress: *UpdateProgress) fail { progress.report(5, 10) },
+        prepare: func||(progress: *Env.UpdateProgress) fail { progress.report(5, 10) },
         install: func|installed = ref installed|() fail { deref installed = true }}
 
     let button = IconButton.createQuiet(ref host.root, menu: false)
@@ -54,9 +54,9 @@ func clickAction(host: *Testing.HeadlessHost, toast: *Toast)
     host.setup(640, 360)
     defer host.shutdown()
 
-    var steps = UpdateSteps{
+    var steps = Env.UpdateSteps{
         check: func||()->String fail => String.from(""),
-        prepare: func||(_: *UpdateProgress) fail {},
+        prepare: func||(_: *Env.UpdateProgress) fail {},
         install: func||() fail {}}
 
     let current = UpdateNotice.create(ref host.root, steps)
@@ -75,4 +75,25 @@ func clickAction(host: *Testing.HeadlessHost, toast: *Toast)
     broken.check(quiet: false)
     settle(ref host, broken)
     Swag.require(broken.toast.message == "The update failed" and broken.toast.detail == "no answer")
+}
+
+// One call gives the appearance button its updates; a build that cannot update itself gets none.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(640, 360)
+    defer host.shutdown()
+
+    let button = AppearanceButton.create(unwrap host.root.surface, "test.appearance")
+    var steps  = Env.UpdateSteps{
+        check: func||()->String fail => String.from("1.2"),
+        prepare: func||(_: *Env.UpdateProgress) fail {},
+        install: func||() fail {}}
+    Swag.require(button.enableUpdates(steps) == null)
+
+    steps.available = true
+    let notice = unwrap button.enableUpdates(steps)
+    notice.check()
+    settle(ref host, notice)
+    Swag.require(notice.state == .Available and button.button.hasMark)
 }

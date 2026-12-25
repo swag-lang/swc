@@ -316,6 +316,22 @@ struct SharedPlace
     end:   u64     // Where this array ends, or zero when there is none
 }
 
+// Holds what values have inside. All of what a type has is found once, whatever is asked of it first.
+private struct TypeFinds
+{
+    known: MarkTable     // By type: 1 once what it has is in `items`, and 2 when it can have anything
+    items: MarkTable     // By type and type inside
+}
+
+impl TypeFinds
+{
+    mtd clear()
+    {
+        .known.clear()
+        .items.clear()
+    }
+}
+
 // Answers the questions about types of one thread, each one once.
 struct MemoryTypes
 {
@@ -323,14 +339,16 @@ struct MemoryTypes
     {
         program: maybe *const Program
         facts:   maybe *const StructFacts
-        owned:   HashTable!{u64, bool}     // What a value has inside, itself included
-        content: HashTable!{u64, bool}     // The same, behind the addresses that it owns
-        reached: HashTable!{u64, bool}     // The same, behind every address
-        met:     HashTable!{u64, bool}     // The same, and what the tables of handles find
-        ended:   HashTable!{u64, bool}     // The same as `owned`, for an object that can only start with the type
+        owned:   TypeFinds                  // What a value has inside, itself included
+        content: TypeFinds                  // The same, behind the addresses that it owns
+        reached: TypeFinds                  // The same, behind every address
+        met:     TypeFinds                  // The same, and what the tables of handles find
+        ended:   TypeFinds                  // The same as `owned`, for an object that can only start with the type
         viewing: HashTable!{u32, bool}
         unions:  HashTable!{u32, bool}     // Whether a value of a type has a tagged union
-        longs:   MarkTable     // By type: whether a value has a long array
+        longs:   Array!{u8}    // By type: 1 when a value has a long array, 2 when it has none, and 0 as long as this is not known
+        shares:  MarkTable     // By type and offset: the place in `shared`
+        shared:  Array!{SharedPlace}
         whole:   MarkTable     // By type: the place in `wholes`
         wholes:  Array!{WholeWord}
         targets: Array!{TypeId}
@@ -365,6 +383,8 @@ impl MemoryTypes
             .viewing.clear()
             .unions.clear()
             .longs.clear()
+            .shares.clear()
+            .shared.clear()
             .whole.clear()
             .wholes.clear()
             .targets.clear()
@@ -562,7 +582,7 @@ impl MemoryTypes
         return false
     }
 
-    private mtd find(known: *HashTable!{u64, bool}, type, item: TypeId, isContent, isAny, isOpen: bool)->bool
+    private mtd find(finds: *TypeFinds, type, item: TypeId, isContent, isAny, isOpen: bool)->bool
     {
         if .isOpaque(type) or .isOpaque(item)
         {
@@ -572,23 +592,22 @@ impl MemoryTypes
         let types  = ref .program!.types
         let first  = types.plainOf(type)
         let goal   = item == TextBytes ? TextBytes : types.plainOf(item)
-        let key    = cast(u64, first) << 32 | goal
-        let answer = known.tryFind(key)
-        if answer != null
+        var answer = finds.known.find(first)
+        if answer == Swag.U64.Max
         {
-            return answer.value
+            answer = .search(ref finds.items, first, isContent, isAny, isOpen) ? 2_u64 : 1
+            finds.known.set(first, answer)
         }
 
-        let result = .search(first, goal, isContent, isAny, isOpen)
-        known.add(key, result)
-        return result
+        return answer == 2 or finds.items.contains(cast(u64, first) << 32 | goal)
     }
 
-    private mtd search(type, goal: TypeId, isContent, isAny, isOpen: bool)->bool
+    private mtd search(items: *MarkTable, type: TypeId, isContent, isAny, isOpen: bool)->bool
     {
         let program = unwrap .program
         let types   = ref program.types
         let facts   = unwrap .facts
+        let row     = cast(u64, type) << 32
         .seen.clear()
         .waiting.clear()
         .waiting.add({type, not isContent})
@@ -601,9 +620,13 @@ impl MemoryTypes
         {
             let step   = .waiting.popBack()
             let record = types.get(step.type)
-            if step.isContent and (step.type == goal or goal == TextBytes and step.type == Native.U8)
+            if step.isContent
             {
-                return true
+                items.set(row | step.type, 1)
+                if step.type == Native.U8
+                {
+                    items.set(row | TextBytes, 1)
+                }
             }
 
             switch record.kind
@@ -630,16 +653,21 @@ impl MemoryTypes
                     }
                     else if use == .None
                     {
-                        if step.isContent and types.plainOf(types.fields[i].type) == goal or isAny and isOpen and facts.finds(i) and .follow(types.fields[i].type)
+                        if step.isContent
+                        {
+                            items.set(row | types.plainOf(types.fields[i].type), 1)
+                        }
+
+                        if isAny and isOpen and facts.finds(i) and .follow(types.fields[i].type)
                         {
                             return true
                         }
                     }
                     else
                     {
-                        if step.isContent and types.plainOf(types.fields[i].type) == goal
+                        if step.isContent
                         {
-                            return true
+                            items.set(row | types.plainOf(types.fields[i].type), 1)
                         }
 
                         if (isAny or use == .Owned or use == .Unknown) and .follow(types.fields[i].type, step.isOwner)
@@ -900,14 +928,13 @@ impl MemoryTypes
     private mtd hasLongArray(type: TypeId)->bool
         where ends .longs
     {
-        let types = ref .program!.types
-        let item  = types.plainOf(type)
-        let known = .longs.find(item)
-        if known != Swag.U64.Max
+        if type < .longs.count and .longs[type] != 0
         {
-            return known != 0
+            return .longs[type] == 1
         }
 
+        let types  = ref .program!.types
+        let item   = types.plainOf(type)
         let record = deref types.get(item)
         var result: bool
         if record.kind == .Array
@@ -924,13 +951,19 @@ impl MemoryTypes
             }
         }
 
-        .longs.set(item, result ? 1_u64 : 0_u64)
+        if type >= .longs.count
+        {
+            .longs.resize(2 * (cast(u64, type) + 1))
+        }
+
+        .longs[type] = result ? 1_u8 : 2_u8
         return result
     }
 
     // Returns where the part of a value at an offset is. All the elements of a long array have the place of the first one.
     mtd sharedPlace(type: TypeId, offset: u64)->SharedPlace
         where ends .longs
+        where ends .shared
     {
         let plain = SharedPlace{first: offset}
         if type == Native.Invalid or offset == AnyOffset or .isOpaque(type) or not .hasLongArray(type)
@@ -938,6 +971,26 @@ impl MemoryTypes
             return plain
         }
 
+        let key   = cast(u64, type) << 32 ^ offset
+        let known = offset <= Swag.U32.Max ? .shares.find(key) : Swag.U64.Max
+        if known != Swag.U64.Max
+        {
+            return .shared[known]
+        }
+
+        let result = .readShared(type, offset)
+        if offset <= Swag.U32.Max
+        {
+            .shares.set(key, .shared.count)
+            .shared.add(result)
+        }
+
+        return result
+    }
+
+    private mtd readShared(type: TypeId, offset: u64)->SharedPlace
+    {
+        let plain = SharedPlace{first: offset}
         let types = ref .program!.types
         var item  = types.plainOf(type)
         let width = types.sizeOf(item)
@@ -1088,23 +1141,35 @@ impl MemoryTypes
         return false
     }
 
+    // Finds the addresses of a type, each one once. Returns where they start in `words`, in the high half, and how many there are.
+    mtd placeWords(type: TypeId)->u64
+        where ends .words
+    {
+        let known = .listed.find(type)
+        if known != Swag.U64.Max
+        {
+            return known
+        }
+
+        let first = .words.count
+        .listWords(type, 0, ref .words)
+        let result = first << 32 | .words.count - first
+        .listed.set(type, result)
+        return result
+    }
+
+    // Returns one of the addresses that `placeWords` found.
+    #[Swag.Inline]
+    mtd const wordOf(index: u64)->AddressWord => .words[index]
+
     // Adds the addresses that a value of `type` has at `offset`. Those of a long array are not told apart.
     mtd addWords(type: TypeId, offset: u64, words: *Array!{AddressWord})
         where ends .words
         where ends words
     {
-        let known = .listed.find(type)
-        var first = known >> 32
-        var count = known & 0xFFFFFFFF
-        if known == Swag.U64.Max
-        {
-            first = .words.count
-            .listWords(type, 0, ref .words)
-            count = .words.count - first
-            .listed.set(type, first << 32 | count)
-        }
-
-        for i in first until first + count
+        let known = .placeWords(type)
+        let first = known >> 32
+        for i in first until first + (known & 0xFFFFFFFF)
         {
             var word = .words[i]
             word.offset = shifted(word.offset, offset)

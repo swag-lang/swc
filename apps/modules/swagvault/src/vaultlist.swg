@@ -597,8 +597,6 @@ impl VaultList
 
     // Draws the hint below the hairline on the home page.
     mtd paintHomeFoot(painter: *Painter)
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches
         where ends painter
     {
         let colors = .themeColors()
@@ -615,8 +613,6 @@ impl VaultList
     // Draws the section label of a group in `rect`, and its count after it in faint mono. An empty
     // `rect` is a group with no vault, which says nothing.
     mtd paintGroupHead(painter: *Painter, rect: Math.Rectangle, label: string, count: u64)
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches
         where ends painter
     {
         if rect.width <= 0

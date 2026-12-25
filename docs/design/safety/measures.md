@@ -160,26 +160,113 @@ parent has to come with the first checker, since most of the refusals come from 
 
 ## 5. The time of each change of a checker
 
-What the three checkers and the tables that they share take in `sema`, with one thread and every source of the module strict, imports
-too. Each line compares a commit with its parent, one run after the other, and keeps the best of three to five. The machine runs other
-work, so that only the two numbers of one line compare.
+Instructions of `checkStrict`, which holds the three checkers and the tables that they share, in millions. They are counted by
+`callgrind`, with one thread, in a build of the compiler with symbols, on `sema` of a module with every source strict, those that it
+imports too. Seconds change by a factor of two with what else the machine runs, so that nothing is judged by them. Each push that
+touches a checker adds a line. The sources that are measured stay the same from line to line.
 
-| Change | `core` | `compiler` | `gui` | `swagvault` |
+| After | `core` | `compiler` | `swagvault` | `gui` |
 | --- | --- | --- | --- | --- |
-| `8f2422a269`: the largest functions are judged | 0.12 to 0.16 s | 0.80 to 1.68 s | 7.7 to 13.9 s | 0.65 to 3.0 s |
-| Only what relied on a field is judged again | 0.13 to 0.11 s | 1.79 to 1.41 s | 14.2 to 10.2 s | 2.96 to 2.13 s |
+| Limit: half of the analyses that the checkers replace | 530 | 1,795 | 2,638 | 4,074 |
+| `8f2422a269`: the largest functions are judged | 2,011 | 16,438 | 26,949 | 110,682 |
+| Only what relied on a field is judged again, only the ways whose regions changed are followed again | 1,818 | | 13,255 | |
+| Ended views are followed from the first event on, what a type has inside is found once | | 12,698 | 12,105 | |
+| The questions on a field are answered once, a store is followed when it ties something new | 1,354 | 10,046 | 11,001 | |
 
-**`8f2422a269` is slower, and why.** Before it, a function above a limit of work was refused. All
-functions are now judged to the end. The time goes to three things:
+An empty cell was not measured. The limit of `gui` comes from its analyses of today: 6,519 for the views and 1,629 for the releases.
 
-- Ten functions that make windows take 82% of the time of the memory checker in `swagvault`, and 41% in `gui`.
-- In these, 77 to 99% goes to `tieWays`: each object that a call made is compared with each place that can hold it.
+**The limit is not met**: the checkers are at 2.6 times the limit in `core`, 5.6 times in the compiler and 4.2 times in `swagvault`.
+Every line gives the same errors as the one before it, on the compiler, `pixel`, `swagvault` and `gui`.
+
+**`8f2422a269` was slower, and why.** Before it, a function above a limit of work was refused. All functions are now judged to the
+end. The time went to three things:
+
+- Ten functions that make windows took 82% of the time of the memory checker in `swagvault`, and 41% in `gui`.
+- In these, 77 to 99% went to `tieWays`: each object that a call made is compared with each place that can hold it.
 - A source with a field that can show its own object had all its functions judged twice: 49% of the steps in `swagvault`, 50% in `gui`,
   38% in `core`, 24% in the compiler.
 
-**The third one is corrected by the second line.** The regions of a function do not depend on what such a field shows, so that the second
-judgement starts from the regions that are already tied. The errors are the same, in the same order, with one, two and four threads.
-Deciding the fields before any judgement, from the stores of the source alone, was tried: taking all of those that could show their
-object as if they did changes hundreds of errors in the compiler, so this can only be a guess to verify.
+The regions of a function do not depend on what such a field shows, so that the second judgement starts from the regions that are
+already tied. Deciding the fields before any judgement, from the stores of the source alone, was tried: taking all of those that could
+show their object as if they did changes hundreds of errors in the compiler, so this can only be a guess to verify.
 
-What stays above the time of before is `tieWays`, in [design.safety.004](../../../backlog/design.safety.md).
+**Where it goes now**, in the memory checker, with what each part calls:
+
+| Part | `compiler` | `swagvault` |
+| --- | --- | --- |
+| `tieWays` | 1,846 | 6,639 |
+| `readAll` | 2,357 | 1,877 |
+| `followViews` | 1,675 | 741 |
+| `findSelfStores` | 1,407 | 149 |
+| `spread` | 594 | 564 |
+
+What stays is in [design.safety.004](../../../backlog/design.safety.md).
+
+## 6. The three checkers, on the code of today
+
+Taken on 2026-12-25 for the gate of [step 2](migration.md#step-2-the-checkers), before the changes of section 5, when a function above
+a limit of work was still refused. A switch that is not in this repository made every source strict, and did not print the errors.
+Instructions are counted by `callgrind`, with one thread.
+
+**`sema` as a whole.** What the strict functions do not need of today's analyses does not run for them: only the functions that
+are not strict, and those that they call, are analyzed. `ValueAnalyzer` still runs, since nothing replaces its errors.
+
+| `sema` on | Today | Its own sources strict |
+| --- | --- | --- |
+| `core` | 5,417 M | 5,731 M, 6% more |
+| `compiler` | 12,019 M | 14,369 M, 20% more |
+| `swagvault` | 14,612 M | 19,229 M, 32% more |
+
+**Where it goes**, in millions of instructions, with the sources of the module strict:
+
+| Part | `core` | `compiler` | `swagvault` |
+| --- | --- | --- | --- |
+| Today's analyses of the views and the releases | 1,059 | 3,590 | 5,276 |
+| What is left of them | 206 | 853 | 5,024 |
+| All that is strict | 1,093 | 4,910 | 4,857 |
+| Memory | 750 | 4,223 | 4,507 |
+| Threads, one function at a time | 153 | 226 | 25 |
+| Threads, summaries of the program | 123 | 292 | 150 |
+| Values | 13 | 17 | 1 |
+| Signatures, globals, order of the functions and of the errors | 53 | 152 | 174 |
+| `ValueAnalyzer`, which stays | 541 | 832 | 650 |
+
+What is left of today's analyses comes from the runtime in `core`, and from `gui` in `swagvault`. The marks that the lowering
+adds for the checkers take about 75 M in `core` and 180 M in the compiler.
+
+**A program without a strict source pays nothing**: `checkStrict` takes 1.2 M, 2.7 M and 2.4 M, which is 0.02%.
+
+**One strict source.** `collections/array.swg` of `core` alone costs 7 ms of memory, 2 of threads, 1 of values, and 9 to 12 ms
+of tables for the whole program. `vaultlist.swg` of `swagvault` costs 120 to 150 ms of memory, for one source of windows.
+
+**The slowest functions of each checker**, with what they call, in millions, on `core` and on the compiler:
+
+| Memory | | Threads | | Values | |
+| --- | --- | --- | --- | --- | --- |
+| `readCode` | 239, 1,747 | `ThreadEffects.read` | 100, 238 | `EffectReader.check` | 7, 7 |
+| `readCall` | 143, 1,503 | `walk` | 83, 95 | `checkHiddenEnds` | 6, 11 |
+| `showParts` | 51, 1,170 | `nextCall` | 52, 133 | `prove` | 5, 4 |
+| `addShownParts` | 30, 1,031 | `visit` | 52, 62 | `buildGraph` | 1, 1 |
+| `finish` | 98, 1,000 | `search` | 52, 119 | `findCalls` | 1, 1 |
+| `followViews` | 156, 895 | `ThreadPlaces.read` | 48, 58 | `effectsAlone` | 0, 1 |
+| `show` | 31, 780 | `readClosure` | 46, 57 | `effectsOf` | 0, 1 |
+| `follow` | 94, 685 | `readUse` | 34, 42 | | |
+| `readMarks` | 57, 104 | `visitCall` | 31, 42 | | |
+| `readScopes` | 55, 72 | `isStated` | 25, 50 | | |
+
+**After an edit in one body.** Nothing keeps the results of the checkers today, nor those of the front end: `sema` keeps no
+record, and reads every source again. Kept with a hash of the body and of the signatures that it read, the results of a
+strict function would save the time of the three checkers for all the functions that did not change: about 0.35 s of 1.4 s in
+the compiler with one thread, and 0.1 s with four. The hash would take 5 to 10 ms, and the tables of the whole program, about 60 ms, stay.
+The functions of the source that changed take half a millisecond in `compiler`, and up to 0.1 s for a source of windows. So this
+gives a quarter at most: the other three quarters are the reading and the lowering, which are not a matter of safety.
+
+**What the checkers could take over from `ValueAnalyzer`: very little today.** It is 10% of `sema` in `core`, 7% in the compiler and
+4% in `swagvault`. Its errors prove that an operation always fails: a division by zero, an overflow, an index out of bounds, a null
+address read or called, an argument that the runtime refuses, and a value read or written after it moved.
+
+- In a function that `never panics`, the values checker proves that the operations that can panic do not fail. The other strict
+  functions have nothing else that gives these errors.
+- The memory checker had taken over the moved values only for a type that owns one object, as `Own` does. With `ValueAnalyzer` left
+  out, the six sources of `tests/sanity` about moved values, made strict, had none of their 22 errors. Since then it also refuses
+  an address read after its value moved (`tests/strict/memory/memory.moved_address.swg`), and this count was not taken again.

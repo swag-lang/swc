@@ -347,3 +347,13 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 - Done when: readers can copy the recognized text in reading order, return to its source region,
   and cancel an extraction. Missing providers and uncertain or empty results have distinct states.
 - Related: platform.portability.069
+
+### app.capture.051 — Capture and record without releasing windows inside a command
+
+- Tags: #bug #robustness #ui
+- Evidence: `waitForCapture` in `screenshot.swg` and the three loops of `recorder.swg` call `Application.runFrame` from a command, outside of any
+  modal loop. Each frame releases the windows that closed, although the command, and what called it, can still hold one of them.
+- Next: run these loops as a modal loop of `gui` does, with frames that release nothing. The recorder can last for hours:
+  see std.gui.078 first.
+- Done when: a window that closes during a capture or a recording is still in memory when the command returns, and a test shows it.
+- Related: std.gui.078

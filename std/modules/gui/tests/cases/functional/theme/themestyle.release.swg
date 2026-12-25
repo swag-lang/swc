@@ -49,20 +49,27 @@ func retiredCount(app: *Application)->u32
 // A modal loop runs inside an event, which can still read the themes that were replaced.
 #test
 {
-    var app:   Application
+    var host: Testing.HeadlessHost
+    host.setup(200, 120)
+    host.pump()
+
     var style: ThemeStyle
-    style.own(Memory.new!{Theme}(), ref app)
+    let app      = ref host.app
+    let refCount = app.themeQueue().refCount
+    style.own(Memory.new!{Theme}(), app)
     let first = style.refr!.theme
-    style.own(Memory.new!{Theme}(), ref app)
+    style.own(Memory.new!{Theme}(), app)
     app.inModalLoop = 1
-    app.deletePointers()
-    Swag.require(retiredCount(ref app) == 1)
+    app.runModalFrame()
+    app.runFrame()
+    host.pump()
+    Swag.require(retiredCount(app) == 1)
     Swag.require(app.themeQueue().retired!.theme == first)
     app.inModalLoop = 0
     app.deletePointers()
-    Swag.require(retiredCount(ref app) == 0)
+    Swag.require(retiredCount(app) == 0)
     style.release()
-    Swag.require(app.themeQueue().refCount == 1)
+    Swag.require(app.themeQueue().refCount == refCount + 1)
 }
 
 // A style can take a theme again as long as the theme waits for its release.

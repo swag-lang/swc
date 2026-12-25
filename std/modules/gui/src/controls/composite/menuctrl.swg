@@ -2422,7 +2422,7 @@ public impl MenuCtrl
         let srf = unwrap .surface
         while not .endModal
         {
-            srf.app.runFrame()
+            srf.app.runModalFrame()
         }
 
         .app().inModalLoop -= 1

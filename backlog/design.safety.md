@@ -248,7 +248,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Refused on purpose: `Memory.delete(.item)` then `.item = Memory.new!{Item}()`, for a field with `Swag.Owns`. The program can have a handle or
   a closure that leads to the struct, so that the second call could read the field. Make the new object first, or write null before.
 - Next: declare `released` in `gui` with `Swag.EndsGroup`, once the clauses for storage that no signature shows are gone, and use it in the
-  functions that run the loop of the events.
+  five public functions that release what closed (decision 14 of the design). `runFrame` and `runHostedFrame` release nothing
+  inside a modal loop, by a test at run time: the check of a caller has to refuse them in a handler.
 - The help of `strict_err_missing_clause` can propose `where any Run.f keeps l`, for a store through an address that a parameter shows. The
   parser refuses this clause. `t.r.f keeps l` says it when a field leads there. No clause does for an element of a list, so that the store
   has to be in the function that owns the list. The help has to name the path, or say that there is no clause. The help of

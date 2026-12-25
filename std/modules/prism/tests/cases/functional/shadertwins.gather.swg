@@ -128,7 +128,7 @@ using Core
             push.history = [tables[6], tables[7], tables[9], push.history.w]
         }, [GatherScene.TilesX, GatherScene.TilesY, 1])
 
-        // Some probes find the previous ones, and the cache guides others.
+        // Some probes find the previous ones, and the cache guides others. How many depends on the order of the workgroups.
         var placed, matched, guided: u32
         let rows = Swag.makeSlice(cast([*] const Shading.F32x4, twins.swag[4].toSlice().buffer), GatherScene.Width * GatherScene.TilesY * 10)
         for tile in GatherScene.TilesY
@@ -142,6 +142,6 @@ using Core
             }
         }
 
-        Swag.require(placed > 50 and (matched > 3) == (phase == 1 or phase == 2 or phase == 4) and guided > 2, Format.toString("% probes, % with a history, % with a guide", placed, matched, guided))
+        Swag.require(placed > 50 and (matched > 0) == (phase == 1 or phase == 2 or phase == 4) and guided > 2, Format.toString("% probes, % with a history, % with a guide", placed, matched, guided))
     }
 }

@@ -532,7 +532,44 @@ impl MemoryChecker
 
         if isDropping
         {
+            .endItems(at, callee, ref found)
             .endValue(at, found)
+        }
+    }
+
+    // Ends the objects of the lists in a place that a call ends, when the call says or shows that it ends such objects too. What the call
+    // receives can lead to the list through a view or a captured variable, which `drops` alone does not reach.
+    private mtd endItems(at, callee: u32, place: *const MemoryPlace)
+    {
+        if not .signatures!.structs.hasLists or place.type == Native.Invalid or place.first == AnyOffset
+        {
+            return
+        }
+
+        let types  = ref .program!.types
+        let holder = .graph.regions[.graph.find(place.region)].type
+        var words: Array!{AddressWord}
+        .listWords(place.type, 0, ref words)
+        for ref word in words
+        {
+            let offset = shifted(place.first, word.offset)
+            let known  = holder != Native.Invalid and offset != AnyOffset ? .types.wordAt(holder, offset) : word
+            if not known.isList and not known.isItem
+            {
+                continue
+            }
+
+            for drop in .drops where drop.at == at and drop.type != Native.Invalid and .isListOf(ref known, drop.type)
+            {
+                .events.add(MemoryEvent{
+                    at: at,
+                    kind: .Ends,
+                    place: {region: place.region, first: offset, size: word.size, type: .typeAt(place.type, word.offset, word.size), base: place.base},
+                    callee: callee,
+                    drops: types.plainOf(drop.type),
+                    isList: true,
+                    hasItems: true})
+            }
         }
     }
 

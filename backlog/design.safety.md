@@ -277,10 +277,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   addresses of two regions are compared through lists by offset and type (`memoryways.swg`). A function can use 16 million steps, and no
   function of `core`, `compiler`, `pixel`, `gui` and `swagvault` needs more than 10. The checker takes 2.7 s of one thread on
   `swagvault` and 12 s on `gui`, mostly to tie the objects that calls made to the places that they can be.
-- Evidence: a hole is left, and does not depend on the above. A closure that empties a list with `Swag.Owns` does not end its objects for
-  the function that calls it, even by its name: `let kid = root.create()`, `let end = func|ref root|() { root.clear(); }`, `end()`, then
-  `kid.name.length` is accepted, where `root.clear()` in place of `end()` is refused.
+- Evidence: a call ends the objects of a list with `Swag.Owns` that it reaches through a closure, a private function or a view, as
+  `drops` says (`memory.owned_closure.swg`).
+- Evidence: the copies of the variables that a debugger reads (`--debug`) say nothing to the memory checker. `strict` with `--debug` passes, but for
+  `values.writes_new.swg:49` and `values.wrong_callee.swg:10`, where the checker of the values gives another answer.
 - Evidence: right code is refused: `node.name = value` on the result of `Memory.new!{Node}()` asks for `ends any Node.name`.
+- Evidence: right code is refused: a variable that can have one of two closures joins what they captured, so that a call of one of them ends
+  what the other captured too (`tests/strict/open/memory.two_closures.swg`).
 - Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
 - Related: design.safety.003, design.safety.007

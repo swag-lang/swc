@@ -1141,23 +1141,35 @@ impl MemoryTypes
         return false
     }
 
+    // Finds the addresses of a type, each one once. Returns where they start in `words`, in the high half, and how many there are.
+    mtd placeWords(type: TypeId)->u64
+        where ends .words
+    {
+        let known = .listed.find(type)
+        if known != Swag.U64.Max
+        {
+            return known
+        }
+
+        let first = .words.count
+        .listWords(type, 0, ref .words)
+        let result = first << 32 | .words.count - first
+        .listed.set(type, result)
+        return result
+    }
+
+    // Returns one of the addresses that `placeWords` found.
+    #[Swag.Inline]
+    mtd const wordOf(index: u64)->AddressWord => .words[index]
+
     // Adds the addresses that a value of `type` has at `offset`. Those of a long array are not told apart.
     mtd addWords(type: TypeId, offset: u64, words: *Array!{AddressWord})
         where ends .words
         where ends words
     {
-        let known = .listed.find(type)
-        var first = known >> 32
-        var count = known & 0xFFFFFFFF
-        if known == Swag.U64.Max
-        {
-            first = .words.count
-            .listWords(type, 0, ref .words)
-            count = .words.count - first
-            .listed.set(type, first << 32 | count)
-        }
-
-        for i in first until first + count
+        let known = .placeWords(type)
+        let first = known >> 32
+        for i in first until first + (known & 0xFFFFFFFF)
         {
             var word = .words[i]
             word.offset = shifted(word.offset, offset)

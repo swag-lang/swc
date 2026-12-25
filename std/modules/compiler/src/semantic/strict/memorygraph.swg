@@ -1033,10 +1033,11 @@ impl RegionGraph
                 .joinTypes(into, ref item)
             }
 
+            let isKnown = kept.isMixed and item.isMixed     // What the two show is mixed already
             let isMixed = kept.isMixed or item.isMixed or not kept.isEmpty and not item.isEmpty and (kept.flags == .Zero or item.flags == .Zero)
             kept.isLost    = kept.isLost or item.isLost or not kept.isEmpty and not item.isEmpty and (kept.flags == .Zero and not .hasPlace(into) or item.flags == .Zero and not .hasPlace(from))
             kept.isEmpty   = kept.isEmpty and item.isEmpty
-            kept.isMixed   = false
+            kept.isMixed   = isKnown
             kept.isLoose   = kept.isLoose or item.isLoose
             kept.isShowing = kept.isShowing and item.isShowing
             let isOwner = kept.isOwner != item.isOwner
@@ -1116,7 +1117,7 @@ impl RegionGraph
                 .ownItems(into)
             }
 
-            if isMixed
+            if isMixed and not isKnown
             {
                 .mix(into)
             }

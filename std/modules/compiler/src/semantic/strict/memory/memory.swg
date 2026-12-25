@@ -258,6 +258,8 @@ struct MemoryChecker
     shownLists:   MarkTable     // By what a search asked: its place in `lists`
     lists:        Array!{ShownList}
     listed:       Array!{ShownPart}
+    seen:         Array!{SeenRegion}     // What the searches of `lists` read without a type
+    seenNow:      Array!{SeenRegion}     // The same, for the last one
     unlisted:     u64              // Types for which the search read more than types, so that its answer can change
     shared:       RegionVisits     // Outlines that another region took during the same search
     far:          MarkTable        // By type: region of the objects that no name leads to
@@ -437,6 +439,7 @@ impl MemoryChecker
         .shownLists.clear()
         .lists.clear()
         .listed.clear()
+        .seen.clear()
         .events.clear()
         .stores.clear()
         .items.clear()

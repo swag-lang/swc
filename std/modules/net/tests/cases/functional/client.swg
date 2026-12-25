@@ -318,3 +318,58 @@ func cancelDuringRequest(thread: *const Threading.Thread)
     thread.wait()
     Swag.require(hasText(fixture.requests[0], "GET /repos/someone/tool/releases/latest HTTP/1.1"))
 }
+
+// A download follows its redirect and is kept only when its size and digest hold.
+#test
+{
+    const Digest = "BC4A71180870F7945155FBB02F4B0A2E3FAA2A62D6D31B7039013055ED19869A"
+    const Wrong  = "0000000000000000000000000000000000000000000000000000000000000000"
+    let replies: [?] ScriptedReply = [
+        {"HTTP/1.1 302 Found\r\nLocation: /file\r\nContent-Length: 5\r\n\r\nmoved",  false},
+        {"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\npackage", true},
+        {"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\npackage", true},
+        {"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\npackage", true},
+        {"HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\npackage", true},
+        {"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n", true}]
+    var listener = expect TcpListener.listen({address: [127, 0, 0, 1], port: 0})
+    var fixture  = ScriptedServer{listener: ref listener, replies: replies}
+    var thread: Threading.Thread
+    expect thread.init(ref serveScript, ref fixture)
+    expect thread.start()
+
+    let endpoint = expect listener.localEndpoint()
+    let target   = Path.combine(Env.getSpecialDirectory(.Temp).toString(), Format.toString("swag-download-%", Guid128.random()))
+    defer discard catch File.delete(target)
+
+    var asset: ReleaseAsset
+    asset.name = "file"
+    asset.url  = Format.toString("http://127.0.0.1:%/start", endpoint.port)
+    asset.size = 7
+
+    requireError(try downloadAsset(asset, target), Errors.InvalidFormatError)
+
+    var received = 0_u64
+    var options: DownloadOptions
+    options.allowUnverified = true
+    options.progress        = func|total = ref received|(count: u64, _: u64)
+    {
+        deref total = count
+    }
+
+    expect downloadAsset(asset, target, options)
+    Swag.require(expect File.readAllText(target) == "package" and received == 7)
+    expect File.delete(target)
+
+    // The digest is compared whatever the case of its letters.
+    asset.sha256 = Digest
+    expect downloadAsset(asset, target)
+    expect File.delete(target)
+    asset.sha256 = Wrong
+    requireError(try downloadAsset(asset, target), Errors.InvalidFormatError)
+    asset.size = 8
+    asset.sha256.clear()
+    requireError(try downloadAsset(asset, target, options), Errors.InvalidFormatError)
+    requireError(try downloadAsset(asset, target, options), NetworkError)
+    Swag.require(not File.exists(target))
+    thread.wait()
+}

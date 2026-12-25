@@ -164,6 +164,7 @@ impl Explorer
         .sortButton.setIcon(.sortDirectionIcon())
         .sortButton.toolTip = Format.toString("% · %", sortCommandName(.sortColumn), direction)
         .sortButton.setQuietText(.sortLabel())
+        .sortButton.resize(Math.ceil(.sortButton.itf.measureContent({}).x), ControlSize)
         .searchButton.show(listing)
         // Among several panes, only the one the keys act on, or under the pointer, offers its
         // actions; an open search keeps its own.
@@ -192,22 +193,14 @@ impl Explorer
         let historyCount = .treeMode and places and not .history.canGoForward() ? 0_u64 : 3_u64
         var toolsWidth   = 0.0
         let fieldMinimum = ViewerWindow.SearchFieldWidth * .deviceScale()
-        for tier in 4
+        .modeMenu.setArrowPosition(.None)
+        .modeMenu.setQuietText("")
+        .modeMenu.resize(ControlSize, ControlSize)
+        for tier in 2
         {
-            let square  = tier >= 2
-            let padding = square ? Math.max((ControlSize - modeIcon.sizeX) * 0.5, 0) : metrics.btnIcon_Padding
-            .modeMenu.padding.x = padding
-            .modeMenu.padding.z = padding
-            .modeMenu.setArrowPosition(.None)
-            .modeMenu.setQuietText("")
             if tier >= 1
             {
                 .extractAll.hide()
-            }
-
-            if tier >= 3
-            {
-                .sortButton.hide()
             }
 
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
@@ -268,7 +261,7 @@ impl Explorer
             room = right - HeaderGap - .navigationWidth(navCount)
         }
 
-        for button in [.searchButton, .moreButton, .modeMenu, .closeButton] where open and room < fieldMinimum
+        for button in [.searchButton, .moreButton, .closeButton] where open and room < fieldMinimum
         {
             button.hide()
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
@@ -694,6 +687,23 @@ impl Explorer
         .storeMark  = createPaneMark(.foot, "scope.explorer.filestore")
         .readButton = createPaneToolButton(.foot, .window, ViewerCommands.ExploreContents, "scope.explorer.read")
 
+        // The tools of the listing end the line: views without column headers choose their sort here,
+        // and one quiet glyph opens the options of the page.
+        with .sortButton = IconButton.createQuiet(.foot, menu: false, id: "scope.explorer.sort")
+        {
+            .resize(0, ControlSize)
+            .setTextPosition(.Left)
+            .sigPressed += func|view = me|(_) { view.showSortMenu() }
+            .hide()
+        }
+
+        with .modeMenu = IconButton.createQuiet(.foot, id: "scope.explorer.view")
+        {
+            .resize(0, ControlSize)
+            .toolTip    = appStrings().explore_View
+            .sigPressed += func|view = me|(_) { view.showModeMenu() }
+        }
+
         with .skippedLink = IconButton.createQuiet(.foot, menu: true)
         {
             .sigPressed += func|view = me|(_) { discard view.window.runCommand(ViewerCommands.SkippedPlaces) }
@@ -828,6 +838,14 @@ impl Explorer
         }
 
         var right = Math.max(.clientRect().width - .foot.padding.z, left)
+        for tool in [.modeMenu, .sortButton] where tool.isLocallyVisible()
+        {
+            let width = tool.position.width
+            right -= width
+            tool.setPosition({Math.max(right, left), top, width, ControlSize})
+            right -= ControlGap
+        }
+
         if .readButton
         {
             let inContents = .window.exploredDocument().count != 0

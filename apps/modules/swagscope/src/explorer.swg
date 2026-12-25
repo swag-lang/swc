@@ -788,25 +788,6 @@ impl Explorer
             .hide()
         }
 
-        // Views without column headers open their sort options from the toolbar.
-        with .sortButton = IconButton.createQuiet(.tools, menu: false)
-        {
-            .layoutSpec.alignY = .Center
-            .resize(0, ControlSize)
-            .setTextPosition(.Left)
-            .sigPressed += func|view = me|(_) { view.showSortMenu() }
-            .hide()
-        }
-
-        // One quiet glyph opens the options of the page.
-        with .modeMenu = IconButton.createQuiet(.tools)
-        {
-            .layoutSpec.alignY = .Center
-            .resize(0, ControlSize)
-            .toolTip    = appStrings().explore_View
-            .sigPressed += func|view = me|(_) { view.showModeMenu() }
-        }
-
         // The command names the pin for menus and the lens: the bar shows its glyph alone.
         with .pinFolder = IconButton.createQuiet(.tools, ViewerCommands.PinFolder, menu: false)
         {

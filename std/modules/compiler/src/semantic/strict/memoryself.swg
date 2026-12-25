@@ -165,6 +165,7 @@ impl MemoryChecker
         .selfStores.clear()
         .relied.clear()
         .reliedKnown.clear()
+        .selfTypes.clear()
         .tied.graphs.clear()
     }
 
@@ -172,6 +173,7 @@ impl MemoryChecker
     mtd startFunction()
     {
         .reliedKnown.clear()
+        .selfTypes.clear()
     }
 
     // Tells whether an address of a type can show a part of an object of this type. The function relies on what is not known yet.
@@ -238,17 +240,26 @@ impl MemoryChecker
             return false
         }
 
+        let known = .selfTypes.find(type)
+        if known != Swag.U64.Max
+        {
+            return known == 1
+        }
+
         var words: Array!{AddressWord}
         .listWords(type, 0, ref words)
+        var result: bool
         for ref word in words where word.use == .View and .canOwn(type, word.target)
         {
             if .factOf(type, word.offset) == .Itself
             {
-                return true
+                result = true
+                break
             }
         }
 
-        return false
+        .selfTypes.set(type, result ? 1_u64 : 0)
+        return result
     }
 
     // Lists in `heldTypes` the types of the objects that a region stands for. Returns false when one of them is not known.

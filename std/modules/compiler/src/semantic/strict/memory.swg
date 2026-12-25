@@ -216,6 +216,7 @@ struct MemoryChecker
     selfAccepted: MarkTable             // Those that give an object a view of itself, in the source of its type
     relied:       Array!{SelfPlace}     // Fields that the functions of the source take as showing nothing of their object
     reliedKnown:  MarkTable             // These
+    selfTypes:    MarkTable             // By type: 1 when one of its objects can have a view of itself that a call gave it
     leaves:       u64                   // Parameters whose objects can keep a view that ended, one bit for each
     indexed:      Array!{IrValue}       // Addresses that a number moved, which no longer tell which element they show
     ended:        Array!{u32}

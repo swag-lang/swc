@@ -60,7 +60,7 @@ using Core, Gui, Pixel, Video
     journey.waitFor("privacy restored", func|reading|()->bool => reading.isLocallyVisible())
     window.openExplorer(publicFolder)
     journey.waitFor("public folder", func|window|()->bool => window.isExploring() and
-                                                                      not window.explorer!.load.started and
-                                                                      window.explorer!.entries.isEmpty() and
-                                                                      not window.privacy.lockMark()!.isLocallyVisible())
+                                                             not window.explorer!.load.started and
+                                                             window.explorer!.entries.isEmpty() and
+                                                             not window.privacy.lockMark()!.isLocallyVisible())
 }

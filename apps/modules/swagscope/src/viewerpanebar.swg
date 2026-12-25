@@ -161,12 +161,12 @@ struct PaneBar
     using wnd:    Wnd
     late window:  *ViewerWindow
     late form:    *PaneSelector
-    late address:  *PathBar
-    late choices:  *IconButton     // The chip naming the viewer that reads the file.
-    late more:     *IconButton     // The other actions of the pane.
+    late address: *PathBar
+    late choices: *IconButton     // The chip naming the viewer that reads the file.
+    late more:    *IconButton     // The other actions of the pane.
     late back:    *IconButton     // Goes back to the listing this file was opened from.
-    late close:    *IconButton
-    shown:         String     // The path the breadcrumb names.
+    late close:   *IconButton
+    shown:        String     // The path the breadcrumb names.
 }
 
 impl PaneBar
@@ -213,7 +213,6 @@ impl PaneBar
 
                 return false
             }
-
         }
 
         with bar.choices = IconButton.createQuiet(bar, id: "scope.pane.viewAs")
@@ -223,9 +222,9 @@ impl PaneBar
             .sigPressed += func|window|(_) { window.showViewerChoicesMenu() }
         }
 
-        bar.more = glyph(bar, .More, "scope.pane.more")
-        bar.more.sigPressed += func|bar|(_) { bar.window.showPaneMenu(bar.more) }
-        bar.close = glyph(bar, .WndClose, "scope.pane.close")
+        bar.more             = glyph(bar, .More, "scope.pane.more")
+        bar.more.sigPressed  += func|bar|(_) { bar.window.showPaneMenu(bar.more) }
+        bar.close            = glyph(bar, .WndClose, "scope.pane.close")
         bar.close.sigPressed += func|bar|(_)
         {
             let window = bar.window
@@ -292,14 +291,16 @@ impl PaneBar
             .bringToFront()
         }
 
-        let width   = .clientRect().width
+        let width = .clientRect().width
         .form.refresh(width < 600, width < PaneSelector.FoldWidth)
         let workspace = window.workspace
 
         // Among several panes, only the one the keys act on, or the one under the pointer, offers
         // its actions. A narrow pane folds the chip into the menu.
         let acting = window.paneActsShown()
-        let chip   = acting and width >= PaneChipMinWidth and not card and
+        let chip   = acting and
+                     width >= PaneChipMinWidth and
+                     not card and
                      window.activeChoiceIndex < window.choices.count
         .choices.show(chip)
         .more.show(acting)
@@ -335,7 +336,7 @@ impl PaneBar
         let size   = themeRowIconSize(.themeMetrics())
         var icon   = window.pluginIcon(plugin)
         icon.sizeX, icon.sizeY = size
-        icon.color             = .theme().fileGlyph(path, false, size).color
+        icon.color = .theme().fileGlyph(path, false, size).color
         .choices.setIcon(icon)
         .choices.setIconColor(window.activeChoiceIndex != 0 ? .themeColors().signature : Color{})
         .choices.setQuietText(plugin.displayName())
@@ -447,8 +448,10 @@ impl ViewerWindow
         }
 
         let scene = workspace.scene()
-        return not scene or scene.cellCount() <= 1 or
-               workspace.activeDocument() == me or workspace.isHoveredDocument(me)
+        return not scene or
+               scene.cellCount() <= 1 or
+               workspace.activeDocument() == me or
+               workspace.isHoveredDocument(me)
     }
 
     // Draws the line that marks the pane the keys act on, along the top of its bar, when the tab
@@ -462,7 +465,10 @@ impl ViewerWindow
         }
 
         let scene = workspace.scene()
-        if not scene or scene.cellCount() <= 1 or workspace.activeDocument() != me or workspace.focusOnGrid
+        if not scene or
+           scene.cellCount() <= 1 or
+           workspace.activeDocument() != me or
+           workspace.focusOnGrid
         {
             return
         }
@@ -489,10 +495,10 @@ impl ViewerWindow
     // Offers what else applies to the pane.
     mtd showPaneMenu(anchor: *Wnd)
     {
-        let menu = MenuCtrl.createPopup(me, owner: me)
-        let card = not .cardFolder.isEmpty()
+        let menu      = MenuCtrl.createPopup(me, owner: me)
+        let card      = not .cardFolder.isEmpty()
         let exploring = .isExploring()
-        let archive = exploring and .explorer and .explorer.listing.isArchive
+        let archive   = exploring and .explorer and .explorer.listing.isArchive
         if archive or not exploring and not card and not (.paneBar.choices.isLocallyVisible())
         {
             menu.addItem(ViewerCommands.ViewAs)

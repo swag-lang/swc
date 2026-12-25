@@ -6,6 +6,7 @@ Reference product: [Word Read Mode](https://support.microsoft.com/en-gb/word/rea
 
 ### app.scope.rtf.003 — Lay out RTF columns, frames and drawn shapes
 
+- Tags: #feature #refactor #conformance #rendering #office
 - Evidence: sheets, running texts, notes, comments, fields, tracked changes and table geometry
   follow the document. A section in several columns reads as one and says so. The paragraphs of a
   positioned frame (`\posx`, `\absw`) and the words of a text box stay in reading order instead of

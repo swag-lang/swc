@@ -27,6 +27,7 @@ products.
 
 ### platform.portability.001 — Complete the Linux repository test gate
 
+- Tags: #test #linux #build #tooling
 - Evidence: `tools/linux-tests.py all` covers compiler suites, workspace fixtures, standard
   modules, examples, applications and reference through shared Windows/Linux command builders.
   Remaining recorded GUI leads include strict Mesa contour differences at floating-sheet edges
@@ -47,6 +48,7 @@ products.
 
 ### platform.portability.003 — Finish the runtime host ABI boundary
 
+- Tags: #refactor #design #api #windows
 - Evidence: `runtime/os.win32.swg` already provides named `__hostTls*`, thread-storage,
   `__hostThread*`, lock/condition, page-allocation, and image/debug-section hooks. The remaining
   boundary is not a missing host API from scratch: the leaf still combines those mechanisms with
@@ -60,6 +62,7 @@ products.
 
 ### platform.portability.004 — Define allocator release for allocations inherited across Linux fork
 
+- Tags: #design #memory #linux
 - Evidence: the reservation registry uses process-specific storage after fork. The child cannot
   publish private reservation addresses into the parent's registry. Releasing inherited memory
   in the child currently has no defined contract.
@@ -71,6 +74,7 @@ products.
 
 ### platform.portability.008 — Validate the argv-first process API
 
+- Tags: #validate #api #linux #windows
 - Evidence: `StartInfo.arguments` is a borrowed nullable string slice; null/empty supplies no
   arguments after argv[0]. Windows serializes vectors with C-runtime quoting, while callers
   needing another grammar explicitly use Windows-only `nativeArguments`. Linux rejects that
@@ -83,6 +87,7 @@ products.
 
 ### platform.portability.009 — Finish shared process orchestration and conformance
 
+- Tags: #refactor #dedup #test #robustness #concurrency
 - Evidence: common `process.swg` owns validation, lifetime dispatch, paired output draining,
   waits, monotonic timeout budgets and termination policy. Ordinary drains cap each stream at
   64 KiB; final drains snapshot available bytes so descendant-held pipes do not delay waiting
@@ -96,6 +101,7 @@ products.
 
 ### platform.portability.010 — Early argument lookup retains a Windows command-line fallback
 
+- Tags: #refactor #startup #windows
 - Evidence: Windows early startup falls back from `Swag.args()` to `GetCommandLineA`.
   `findRunArgumentIn` already provides the shared lookup over a populated vector.
 - Next: publish Windows argv before native module initialization, then remove the fallback.
@@ -105,6 +111,7 @@ products.
 
 ### platform.portability.011 — Account for process-tree resources on Linux
 
+- Tags: #feature #design #api #linux
 - Evidence: `Process.supportsResourceMeasurement` is true on Windows and false on Linux.
   Linux rejects `StartInfo.measureResources` with `ENOTSUP` before launch; unmeasured resources
   remain zero. Linux tree accounting has no implementation.
@@ -116,6 +123,7 @@ products.
 
 ### platform.portability.012 — Complete cross-host filesystem conformance
 
+- Tags: #test #conformance #linux #windows
 - Evidence: common file, stream, directory and watcher suites coexist with host-specific
   interruption and link tests. There is no single capability matrix for equivalent inputs.
 - Next: use the common suites to build a two-host matrix for Unicode names, links, permissions,
@@ -125,6 +133,7 @@ products.
 
 ### platform.portability.013 — Paths have no target-independent lexical conformance suite
 
+- Tags: #test #api
 - Evidence: `core/tests/cases/functional/filesystem/path.swg` already tests lexical Windows path behavior
   without touching the filesystem.
 - Next: extend that coverage to independent target-policy tables for Windows and Unix: root forms,
@@ -136,6 +145,7 @@ products.
 ### platform.portability.014 — The Windows virtual-key alias remains in portable input declarations
 
 
+- Tags: #refactor #api #windows
 - Evidence: image handle conversions and `Surface.win32Handle` already live in Windows
   adapter files. Their native signatures are intentional optional interoperability.
   `Input.VirtualKey`, however, is still declared in neutral `key.swg` and exercised in
@@ -147,6 +157,7 @@ products.
 
 ### platform.portability.015 — Desktop actions and application registration share one environment API
 
+- Tags: #refactor #design #api #windows
 - Next: separate generic desktop actions (`openUrl`, reveal a path, enumerate monitors, locale,
   special directories) from platform registration (`registerApplication`, file associations, native
   window creation). Registration belongs in an application-integration module with an explicit
@@ -156,6 +167,7 @@ products.
 
 ### platform.portability.021 — Application-message payloads have no ownership contract
 
+- Tags: #design #safety #api
 - Evidence: application-message identifiers are platform-neutral, but `SysUserEvent.param` carries
   one opaque `u64` by value. It supplies no ownership or lifetime contract for any data the caller
   encodes through that integer.
@@ -166,6 +178,7 @@ products.
 
 ### platform.portability.022 — Application-to-application messaging has no portable contract
 
+- Tags: #feature #design #api
 - Evidence: Swag Scope is a concrete consumer: an association launch currently creates another
   process.
 - Next: give single-instance/application messaging a portable contract. The Windows backend may keep
@@ -177,6 +190,7 @@ products.
 
 ### platform.portability.023 — System-icon retrieval and caching are coupled in native GUI code
 
+- Tags: #refactor #dedup #ui #windows
 - Next: split `Application`'s system-icon code into a native operation that obtains one image and
   common Swag that caches it, resizes it, appends it to an atlas, and returns a GUI `Icon`. Do the
   same for each cache consumer without making unrelated shell behavior part of this entry.
@@ -184,6 +198,7 @@ products.
 
 ### platform.portability.025 — Drag-preview premultiplication still lives in the Windows adapter
 
+- Tags: #refactor #dedup #rendering #windows #image
 - Evidence: clipboard and OLE DIB payloads now use `Pixel.Bmp.EncodeOptions{fileHeader: false}`;
   the shared encoder owns row alignment, channel ordering, and straight-alpha conversion.
   `buildDragBitmap` still walks pixels, premultiplies channels, and writes a top-down native
@@ -196,6 +211,7 @@ products.
 
 ### platform.portability.026 — Portable surface policy remains in native leaves
 
+- Tags: #refactor #ui #linux #windows
 - Next: keep `Surface` position clamping, headless fallbacks, state updates, and command posting
   common. A native surface backend should only create/destroy/show/move the host window, translate
   input and window-manager events, manage clipboard/drag/drop/tray integration, and expose an opaque
@@ -205,6 +221,7 @@ products.
 
 ### platform.portability.027 — Audio backend selection is repeated compile-time dispatch
 
+- Tags: #refactor #design #api #audio
 - Next: replace the repeated `#os == Windows` dispatch in `driver/backend.swg` with a backend
   interface or operation table. Driver selection, validation, voice/bus lifecycle, streaming-buffer
   rotation, gain conversion, state transitions, and codec work stay common; XAudio2 is one
@@ -214,6 +231,7 @@ products.
 
 ### platform.portability.029 — Validate common periodic scheduling and cancellation
 
+- Tags: #test #validate #concurrency
 - Evidence: `time/timer.worker.swg` owns a worker per timer, monotonic deadlines, serialized
   periodic callbacks, skipped missed periods, cancellation and join-before-free. Native leaves
   only create/join threads. Distinct timers can overlap; a single timer cannot overlap its own
@@ -225,6 +243,7 @@ products.
 
 ### platform.portability.032 — Validate Linux process ownership and lifecycle
 
+- Tags: #test #validate #robustness #concurrency #linux
 - Evidence: Linux uses `posix_spawnp` with owned argv/environment values and native file
   actions. Pipe sources stay above descriptor 2; only parent endpoints are nonblocking.
   Search uses the parent PATH. Raw native arguments, pre-exec affinity and tree accounting
@@ -244,6 +263,7 @@ products.
 
 ### platform.portability.033 — Close remaining Linux filesystem ownership and interruption checks
 
+- Tags: #test #validate #robustness #linux
 - Evidence: Linux raw and public filesystem suites cover partial stream I/O, mapped ownership,
   root symlink handling, and inotify cancellation. POSIX sharing flags preserve the documented
   nonexclusive behavior; `Inheritable` controls exec inheritance. Real NFS/SMB mount recognition,
@@ -255,6 +275,7 @@ products.
 
 ### platform.portability.034 — Finish the Linux thread lifecycle backend
 
+- Tags: #test #validate #concurrency #linux
 - Evidence: the pthread backend gates startup, publishes the kernel TID before initialization
   returns, retains allocator ownership and remembers nonblocking joins. Resource-pressure and
   broader lifetime behavior still need validation.
@@ -268,6 +289,7 @@ products.
 
 ### platform.portability.035 — Named Linux events and synchronization stress remain
 
+- Tags: #feature #test #concurrency #linux
 - Evidence: unnamed Linux events use pthread mutexes and conditions. Their status paths must
   remain hook-free for the temporary-borrow retirement contract of Pixel's synchronous requests.
 - Next: implement interprocess events behind `Sync.Event.initNamed` and stress locks, conditions
@@ -278,6 +300,7 @@ products.
 
 ### platform.portability.038 — Finish Linux environment services and validation
 
+- Tags: #validate #api #linux
 - Evidence: Linux provides argv, case-sensitive environment queries, locale precedence and
   special-directory resolution. XDG assignments are data, never shell commands; unsupported
   shared media directories return unavailable paths, and sandbox redirection remains common.
@@ -295,6 +318,7 @@ products.
 
 ### platform.portability.040 — Validate Linux sandbox enforcement and startup
 
+- Tags: #test #validate #security #linux
 - Evidence: Linux canonicalizes existing prefixes before normalizing missing suffixes and fails
   closed on unresolved paths. Containment preserves host case/link semantics; unlinking a final
   link checks its parent without following that link. Remaining conformance must distinguish
@@ -307,6 +331,7 @@ products.
 
 ### platform.portability.041 — Finish Linux hardware discovery validation
 
+- Tags: #validate #api #linux
 - Evidence: Linux CPU counts use thread affinity, not bandwidth quotas; unavailable affinity
   falls back to one processor. MAC lookup returns the first nonzero six-byte address in native
   order, without promising stable machine identity. Process and thread identity use native IDs.
@@ -316,6 +341,7 @@ products.
 
 ### platform.portability.045 — Define debugger launch and attachment on Linux
 
+- Tags: #feature #design #linux
 - Evidence: `Debugger.isAttached` uses the calling thread's `TracerPid`. Launching or attaching
   a debugger has no Linux contract.
 - Next: define and implement launch and attach outcomes for available, refused and unsupported
@@ -326,6 +352,7 @@ products.
 
 ### platform.portability.046 — Finish Linux input backends and hardware validation
 
+- Tags: #feature #validate #ui #linux
 - Evidence: Linux evdev enumeration and normalized state queries support sticks, triggers,
   D-pad and optional neutral controls. There is no device remapping/dead-zone database or atomic
   multi-ioctl snapshot; hotplug and permissions can change enumeration indices.
@@ -338,6 +365,7 @@ products.
 
 ### platform.portability.048 — Accessibility has no portable semantic tree or Windows adapter
 
+- Tags: #feature #ui #a11y #api #windows
 - Evidence: the GUI module has no `WM_GETOBJECT` handler, UI Automation provider or MSAA adapter.
   `Gui.Accessibility.ISource` describes the virtual nodes of one control, with roles for grids,
   graphics and buttons only. Swag Scope implements it for four viewers. Ordinary controls expose no
@@ -350,6 +378,7 @@ products.
 
 ### platform.portability.049 — Text composition has no portable contract or Windows IME adapter
 
+- Tags: #feature #ui #i18n #api #windows
 - Problem: no `WM_IME_STARTCOMPOSITION`, `WM_IME_COMPOSITION`, `WM_IME_ENDCOMPOSITION`,
   `WM_IME_SETCONTEXT` or `WM_IME_NOTIFY`. Text input is `WM_CHAR` and `WM_KEYDOWN` only.
 - Missing behavior: editors have no representation of an active composition, its clauses, or the
@@ -363,6 +392,7 @@ products.
 
 ### platform.portability.050 — Finish Linux surface, presentation and device-loss validation
 
+- Tags: #feature #validate #robustness #gpu #ui #linux
 - Evidence: the Linux XCB/X11 and EGL adapters provide windows, presentation, input, clipboard
   and drag/drop mechanisms. Headless Core consumers retain optional desktop/GL dependencies.
   Complete application workflows, physical GPUs, connection-loss and module-unload stress remain
@@ -398,6 +428,7 @@ products.
 
 ### platform.portability.051 — Finish Linux monitor and DPI integration
 
+- Tags: #feature #ui #linux
 - Evidence: Linux enumerates RandR 1.5 monitors, clips the EWMH work area and falls back to root
   geometry. Coordinates are physical pixels with scale one; dimensions do not imply a scale.
   Query extension presence before any RandR opcode, because an absent-extension request can
@@ -409,6 +440,7 @@ products.
 
 ### platform.portability.052 — Finish Linux keyboard and input-method routing
 
+- Tags: #feature #validate #ui #i18n #linux
 - Evidence: Linux routes physical transitions, modifiers, XKB composition and detectable repeat;
   map/group changes refresh portable layout notifications. Held keys retain release identity
   across remaps, while subsequent presses use the new map. Polling snapshots are separate native
@@ -420,6 +452,7 @@ products.
 
 ### platform.portability.054 — Add portable touch, pen and pointer capture events
 
+- Tags: #feature #ui #api
 - Evidence: `WindowCallbacks.onPointer` carries mouse events and wheel deltas. It lacks
   modifier snapshots, device identity, capture ownership and contact cancellation.
 - Next: implement the contract in std.gui.011. Map Windows `WM_POINTER`, `WM_TOUCH` and
@@ -431,6 +464,7 @@ products.
 
 ### platform.portability.056 — Complete Linux high-contrast and desktop settings notifications
 
+- Tags: #feature #ui #a11y #linux
 - Evidence: the Linux XSETTINGS adapter tracks live light/dark and reduced-motion preferences,
   including owner loss and replacement. High-contrast policy and other desktop setting sources
   still need an explicit contract and integration validation.
@@ -441,6 +475,7 @@ products.
 
 ### platform.portability.057 — Validate Linux GUI packaging on a clean target
 
+- Tags: #test #validate #ui #linux #build
 - Evidence: `tools/package-linux.py` stages Capture or Scope ELF files, sibling libraries,
   desktop launchers and shipped icons under an install prefix. Required desktop dependencies
   and behavior on a clean target still need validation.
@@ -451,6 +486,7 @@ products.
 
 ### platform.portability.058 — Finish Linux mixed-script font validation
 
+- Tags: #validate #rendering #i18n #linux #font
 - Evidence: Linux family selection uses the shared catalog's typographic/legacy names, file
   paths, collection indices and style metadata. Synthetic faces have independent cached glyph
   workspaces. Installed fallback is cached, while the multilingual HTML golden deliberately
@@ -464,6 +500,7 @@ products.
 
 ### platform.portability.060 — Accessibility has no second-platform integration
 
+- Tags: #feature #ui #a11y #linux
 - Next: map the platform's native assistive-technology service to the accessibility contract from
   platform.portability.048.
 - Related: platform.portability.048, platform.portability.050, platform.portability.061
@@ -471,6 +508,7 @@ products.
 
 ### platform.portability.061 — IME has no second-platform integration
 
+- Tags: #feature #ui #i18n #linux
 - Next: map the platform's composition and candidate-window service to the input-method contract
   from platform.portability.049.
 - Related: platform.portability.049, platform.portability.050
@@ -478,6 +516,7 @@ products.
 
 ### platform.portability.063 — Spatialization has no portable model
 
+- Tags: #feature #design #api #audio
 - No driver places a sound in space. `src/driver/native/xaudio2.swg` declares X3DAudio types that
   nothing uses.
 - Next: define portable listener, source-position, distance-attenuation, and channel-matrix
@@ -488,6 +527,7 @@ products.
 
 ### platform.portability.064 — Voice filters are specified only by XAudio2 capabilities
 
+- Tags: #feature #design #api #audio
 - Submix voices are created with `XAUDIO2_VOICE_USEFILTER` in `src/driver/xaudio2.swg`. The
   capability is requested and no API exposes it.
 - XAudio2 gives a per-voice low-pass, high-pass, band-pass and notch filter once that flag is set.
@@ -499,6 +539,7 @@ products.
 
 ### platform.portability.065 — Validate Linux audio on a physical output device
 
+- Tags: #validate #robustness #linux #audio
 - Evidence: Swag Scope playback has passed with the FAudio SDL disk driver. Physical-device
   switching and loss/recovery remain unverified.
 - Next: exercise playback and device loss on physical Linux output, including an unavailable-device
@@ -509,6 +550,7 @@ products.
 
 ### platform.portability.066 — Renderer backend choice has no target matrix
 
+- Tags: #design #validate #gpu #rendering #linux
 - Evidence: CPU and OpenGL are available. Linux EGL/XCB software tests establish one configuration
   and leave production fallback and physical hardware coverage open.
 - Next: measure which renderer presents on each intended OS/GPU target. Choose the next backend
@@ -518,6 +560,7 @@ products.
 
 ### platform.portability.068 — Capture clipboard files are specified as OLE data
 
+- Tags: #feature #refactor #ui #api #windows
 - Evidence: a capture leaves as a file, bitmap clipboard data, or an outgoing drag, but cannot be
   copied as a virtual file. The obvious current implementation reuses `DragData` through
   `OleSetClipboard`, which would make OLE the application contract.
@@ -529,6 +572,7 @@ products.
 
 ### platform.portability.069 — Expose a portable local OCR provider for Capture
 
+- Tags: #feature #api #windows #image
 - Evidence: Capture has no OCR command or recognizer. Windows Snipping Tool, Snagit and ShareX
   can recognize text from a capture.
 - Next: define an OCR provider contract over a pixel selection, bind the Windows OS engine as the
@@ -540,6 +584,7 @@ products.
 
 ### platform.portability.070 — Scrolling capture has no portable scroll-driving backend
 
+- Tags: #feature #design #ui #image
 - Snagit's most-cited feature; ShareX has it too. Capture a window taller or wider than the screen
   by scrolling it and stitching the frames.
 - Cost: real. Windows can drive scrolling through UI Automation or synthesized messages, while
@@ -553,6 +598,7 @@ products.
 
 ### platform.portability.071 — Cross-platform capture backend
 
+- Tags: #feature #validate #ui #linux #image
 - Evidence: Linux has X11 screen, region, cursor and window capture with editor publication.
   Isolated X11 checks do not establish decorated-window focus, a physical compositor session
   or native Wayland behavior. X11 pointer capture must start after the selection overlay is shown.
@@ -565,6 +611,7 @@ products.
 
 ### platform.portability.072 — Swag Scope has no portable preview-provider boundary
 
+- Tags: #feature #design #security #ui #windows
 - Intent: the shipped viewers are reachable from where a file is selected. This is the whole reason
   Quick Look won its category: select, look, move on, without launching an application.
 - Evidence: Apple exposes Quick Look from Finder with Space and adjacent-item navigation. Windows
@@ -584,6 +631,7 @@ products.
 
 ### platform.portability.073 — Swag Scope has no portable thumbnail-provider boundary
 
+- Tags: #feature #ui #api #windows
 - Evidence: Swag Scope Explorer has built-in content thumbnails. The Windows file manager
   and other host thumbnail services cannot request those renders through an adapter.
 - Next: define a bounded thumbnail request over the common viewer renderer, then implement the
@@ -594,6 +642,7 @@ products.
 
 ### platform.portability.074 — Validate desktop registration from packaged Linux applications
 
+- Tags: #validate #linux #build
 - Evidence: Linux Env registration creates per-user XDG desktop entries and offers or claims
   MIME associations through optional GIO. Isolated native tests cover preserved defaults,
   custom MIME definitions, exact executable/filename quoting, unavailable GIO, failed writes
@@ -607,6 +656,7 @@ products.
 
 ### platform.portability.075 — Keys live in pageable memory
 
+- Tags: #feature #security #memory #api
 - Owner: `std` for the locked allocation, Swag Vault for the policy
 - Problem: `Crypto.Keys` and the unwrapped master key are ordinary memory. The page file or a crash
   minidump can capture the master key. VeraCrypt locks its key pages.
@@ -619,6 +669,7 @@ products.
 
 ### platform.portability.076 — Crash-dump exclusion has only a Windows-specific design
 
+- Tags: #feature #design #security #windows
 - Owner: Swag Vault
 - Next: define the portable security capability and its unsupported behavior, register key regions
   with Windows Error Reporting as the first backend, and verify the configured dump policy. Add
@@ -628,6 +679,7 @@ products.
 
 ### platform.portability.077 — Release signing and elevation policy are Windows-only
 
+- Tags: #feature #design #security #build
 - Owner: release process
 - Problem: the application requests UAC elevation to start the driver. Unsigned, the consent dialog
   reads "Unknown publisher" for an encryption tool. This is a larger adoption obstacle than any
@@ -644,6 +696,7 @@ products.
 
 ### platform.portability.078 — Complete Linux FUSE and session integration
 
+- Tags: #feature #validate #robustness #linux
 - Owner: Swag Vault
 - The existing boundary includes system backends for `Core.Crypto`, `Core.Time` and
   `Core.File`, the WinFsp layer and mount-point selector, and `autounmount.win32.swg` for session
@@ -667,6 +720,7 @@ products.
 
 ### platform.portability.079 — No macOS filesystem backend
 
+- Tags: #feature #build
 - Owner: Swag Vault
 - Next: add the macOS mount backend and packaging independently of Linux, choosing the supported
   FUSE or native filesystem mechanism explicitly.
@@ -675,6 +729,7 @@ products.
 
 ### platform.portability.080 — Finish shell and desktop `.swgs` execution contracts
 
+- Tags: #design #validate #linux #windows #build
 - Evidence: `python tools/tool.py setup` registers the current user's compiler path and `SWAG_PATH`, but
   does not claim a file association. `tools/setup.sh` maintains a marked Bash/Zsh profile block
   and reports bare `.swgs` execution as unsupported, with an explicit compiler command.
@@ -693,6 +748,7 @@ products.
 
 ### platform.portability.081 — Foreign vector ABIs are unavailable
 
+- Tags: #feature #conformance #language #compiler
 - Intent: support explicitly selected platform vector ABIs for foreign declarations where the ABI
   is stable, while continuing to reject an ambiguous bare C-vector contract.
 - Next: choose the first explicit foreign vector-ABI annotation and the C/C++ fixtures for
@@ -703,6 +759,7 @@ products.
 
 ### platform.portability.082 — System theme changes are ignored
 
+- Tags: #bug #feature #ui #windows
 - Owner: std/gui
 - Evidence: `gui/src/surface.win32.swg` handles `WM_SETTINGCHANGE` only by calling `refreshSystemMotionPreference`; it does not refresh theme policy.
 - Next: handle the platform settings-change notification and update live light/dark policy without
@@ -712,6 +769,7 @@ products.
 
 ### platform.portability.083 — System high-contrast changes are ignored
 
+- Tags: #bug #feature #ui #a11y #windows
 - Owner: std/gui
 - Evidence: `gui/src/surface.win32.swg` handles settings changes for reduced motion, but neither that handler nor `application.swg` refreshes high-contrast policy.
 - Next: refresh high-contrast policy on the platform settings notification and ensure it overrides
@@ -721,6 +779,7 @@ products.
 
 ### platform.portability.084 — Display-topology changes are ignored
 
+- Tags: #bug #feature #ui #windows
 - Owner: std/gui
 - Evidence: `gui/src/surface.win32.swg` has no `WM_DISPLAYCHANGE` route; monitor enumeration is not refreshed from a topology notification.
 - Next: refresh monitor enumeration, placement constraints, and dependent application state when a
@@ -730,6 +789,7 @@ products.
 
 ### platform.portability.085 — Validate Windows input-language transitions
 
+- Tags: #test #validate #ui #i18n #windows
 - Owner: std/gui
 - Evidence: `KeyboardLayoutChanged` is distinct from application-string `LanguageChanged`.
   Windows `WM_INPUTLANGCHANGE` forwards it through the surface tree; Linux XKB map/group
@@ -742,6 +802,7 @@ products.
 
 ### platform.portability.086 — Validate native printing with installed drivers
 
+- Tags: #validate #robustness #ui #linux #windows
 - Owner: std/gui
 - Evidence: a simulated CUPS queue captures page sizes and job options. Landscape rotation,
   asymmetric margins, and copy counts still need verification on installed drivers. The
@@ -758,6 +819,7 @@ products.
 
 ### platform.portability.089 — Allocator stress is not run under Windows heap instrumentation
 
+- Tags: #test #memory #windows
 - Next: run the allocator stress suite under Windows Application Verifier and page heap, and make
   the invocation reproducible without folding it into failure injection.
 - Related: runtime.allocator.001
@@ -765,6 +827,7 @@ products.
 
 ### platform.portability.090 — A COM object's ABI header is held first by a comment, not by the language
 
+- Tags: #refactor #design #safety #language #windows
 - Evidence: the four OLE objects in `std/modules/gui/src/dragdrop.win32.swg` copy their
   interface header as a first `lpVtbl` field commented "must stay first", and
   `dropTargetOf`, `dataObjectOf`, `formatEnumOf`, and `dropSourceOf` recover the Swag object
@@ -784,6 +847,7 @@ products.
 
 ### platform.portability.091 — Finish the validation of the fault boundary on Linux
 
+- Tags: #test #validate #robustness #linux #compiler
 - Evidence: `faults.linux.swg` of the compiler module sends a fault of machine code to the routine that stops
   its program, and gives any other signal back to the handler that was there before. A fault inside a native
   callback, or in code that runs while another program of the JIT runs, has no known test. The script cache
@@ -794,6 +858,7 @@ products.
 
 ### platform.portability.093 — Finish Linux native debug support
 
+- Tags: #feature #linux #build #compiler #tooling
 - Missing: register locations, precise lexical lifetimes, inline records, global/constant DIEs
   and enum names in native DWARF. Optimized variables without recorded stack homes are absent;
   unsupported composite types retain opaque names/sizes. GDB expression probes require C because
@@ -805,6 +870,7 @@ products.
 
 ### platform.portability.095 — Extend foreign ELF archive ABI coverage
 
+- Tags: #feature #conformance #linux #build #compiler
 - Evidence: the integrated ELF image writer rejects foreign static TLS sections, direct
   TLS-variable imports and local IFUNC resolvers. Swag-generated objects use pthread-based
   TLS and ordinary functions, so these input forms require separate foreign-ABI support.
@@ -816,6 +882,7 @@ products.
 
 ### platform.portability.097 — Finish GPU screen frame processing and recovery on Windows
 
+- Tags: #feature #optim #validate #robustness #gpu #windows #video
 - Evidence: the D3D11/DXGI source uses Desktop Duplication and reads changed and moved rectangles.
   Excluding overlays uses `SetWindowDisplayAffinity`. GPU-side transforms, separable pointer data
   and sustained recovery across display and desktop changes remain open.
@@ -829,6 +896,7 @@ products.
 
 ### platform.portability.098 — An occluded window cannot be captured
 
+- Tags: #feature #windows #video
 - Next: add Windows.Graphics.Capture (WinRT activation, a frame pool on Direct3D 11) as a window
   source behind platform.portability.097, without the capture border where the system allows it.
 - Done when: a window covered by another one, or partly off screen, records its own content.
@@ -836,6 +904,7 @@ products.
 
 ### platform.portability.099 — No Media Foundation bindings
 
+- Tags: #feature #optim #design #windows #audio #video
 - Evidence: software H.264 and full-band AAC-LC encoders now exist in Swag without an external
   codec dependency. Windows also offers Media Foundation transforms, including vendor hardware
   encoders, but no binding is needed to produce a playable software recording. Current 4K I_PCM
@@ -849,6 +918,7 @@ products.
 
 ### platform.portability.100 — No camera source
 
+- Tags: #feature #api #linux #windows #video
 - Next: add camera enumeration and capture (Media Foundation source reader on Windows, V4L2 or
   PipeWire on Linux) delivering timestamped frames.
 - Done when: a caller can list cameras, choose a resolution and receive frames with timestamps on
@@ -857,6 +927,7 @@ products.
 
 ### platform.portability.101 — Finish Wayland screen capture, X11 damage tracking and Linux capture audio
 
+- Tags: #feature #optim #linux #audio #video
 - Evidence: X11 area capture reads the root through MIT-SHM when available. Occlusion remains
   visible in that source and software OpenGL has delayed the Stop action by several seconds.
 - Next: add X11 damage-based acquisition and keep Stop responsive. Use the portal/PipeWire
@@ -868,6 +939,7 @@ products.
 
 ### platform.portability.102 — The notification-area icon cannot notify on Linux
 
+- Tags: #feature #ui #linux
 - Evidence: `Gui.Surface.showTrayMessage` shows a notification through `Shell_NotifyIconW` on
   Windows and does nothing on Linux. Swag Capture uses it to say that it keeps running behind
   its icon once its hub or its window is closed, so a Linux reader is not told.
@@ -878,6 +950,7 @@ products.
 
 ### platform.portability.103 — Optional SIMD beyond the baseline has no shared dispatch contract
 
+- Tags: #feature #optim #design #simd #compiler
 - Evidence: the supported compiler/runtime baseline is x86-64-v3 and startup rejects older
   hosts; there is no lower-ISA build mode. Standard modules still have no common contract for
   optional features beyond that baseline.
@@ -891,6 +964,7 @@ products.
 
 ### platform.portability.105 — Verify native binding signatures against platform headers
 
+- Tags: #test #safety #windows #build #tooling
 - Evidence: Scope's thumbnail worker released an unacquired SRW lock and crashed in
   `RtlReleaseSRWLockExclusive`. The two `TryAcquireSRWLock` bindings declared the Windows SDK's
   8-bit `BOOLEAN` result as a 32-bit `BOOL`, so generated code could treat a failed acquisition
@@ -905,6 +979,7 @@ products.
 
 ### platform.portability.106 — Offer a native Wayland GUI backend
 
+- Tags: #feature #ui #linux
 - Evidence: GUI surfaces, input, clipboard, drag/drop and window state on Linux use XCB/EWMH.
   The X11 drag/drop peer tests already cover incoming text and files and deferred outgoing data.
   Wayland clients require compositor-driven surface configuration, per-output scale and
@@ -919,6 +994,7 @@ products.
 
 ### platform.portability.107 — Validate native import boundaries in routine checks
 
+- Tags: #test #build #tooling
 - Evidence: docs/portability.md names approved host leaves, while the current portability
   command checks only for retired Swag script launchers. Portable source can acquire a native
   dependency without a dedicated failure in this check.
@@ -930,6 +1006,7 @@ products.
 
 ### platform.portability.108 — Enumerate NTFS volumes and read their change journal
 
+- Tags: #feature #optim #validate #windows
 - Evidence: walking a Windows volume folder by folder takes minutes for a million files. NTFS
   exposes every entry through
   [`FSCTL_ENUM_USN_DATA`](https://learn.microsoft.com/en-us/windows/win32/api/winioctl/ni-winioctl-fsctl_enum_usn_data)
@@ -954,6 +1031,7 @@ products.
 
 ### platform.portability.109 — Watch whole Linux file systems without per-folder watches
 
+- Tags: #feature #optim #linux
 - Evidence: `Core.Directory.Watcher` uses inotify on Linux, which needs one watch per folder and
   is limited by `fs.inotify.max_user_watches`. [fanotify](https://man7.org/linux/man-pages/man7/fanotify.7.html)
   with `FAN_MARK_FILESYSTEM` and `FAN_REPORT_DFID_NAME` reports creations, deletions and renames

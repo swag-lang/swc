@@ -71,6 +71,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.004 — Validate GPU presentation on Linux
 
+- Tags: #test #validate #gpu #linux #3d
 - Evidence: Scope alternates two `Prism.View` targets imported by OpenGL. The Windows main
   window swaps its own OpenGL back buffer, so the model and the composed frame stay on the GPU.
   The Linux path uses opaque file descriptors and the existing OpenGL window back buffer.
@@ -83,6 +84,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.006 — Complete glTF 2.0 import
 
+- Tags: #feature #conformance #3d
 - Evidence: `Prism.Scene.load` selects an importer from a registry shaped like the `std/pixel`
   codecs. The built-in `Prism.Gltf.Importer` reads `.gltf` and `.glb` into a scene model that
   carries what modern glTF content uses: the node tree with cameras, punctual lights,
@@ -117,6 +119,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.008 — Prove the deterministic CPU render on Windows
 
+- Tags: #test #validate #rendering #windows #3d
 - Evidence: `Prism.CpuDevice` renders through `Prism.SoftGpu` and the CPU goldens under
   `std/modules/prism/tests/goldens` pass in Release on Linux. No Windows run exists, and the
   recorded images and hashes come from Linux only.
@@ -128,6 +131,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.010 — Share the Vulkan frames of Prism with the OpenGL GUI (done)
 
+- Tags: #feature #optim #gpu #3d
 - Outcome: Prism exports dedicated color allocations and two binary semaphores per slot. Pixel
   imports them on a matching OpenGL driver and GPU and releases each image after its last draw.
   Scope uses shared images whenever both APIs support the exchange and retains CPU frames for
@@ -136,6 +140,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.011 — Add a Direct3D 12 device backend
 
+- Tags: #feature #gpu #windows #3d
 - Evidence: Direct3D 12 is the native explicit API on Windows and the reference for some
   drivers and tools.
 - Next: implement `Prism.IDevice` in `src/device/d3d12/` and share its output with the OpenGL GUI
@@ -146,6 +151,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.013 — Draw alpha modes and vertex colors (done)
 
+- Tags: #feature #conformance #rendering #3d
 - Evidence: the importer fills `Prism.Material.alphaMode` and `alphaCutoff` and
   `Prism.Primitive.colors` (`COLOR_0`, linear RGBA), but `Prism.Renderer` drew every primitive
   opaque and ignored vertex colors, so masked foliage, glass and vertex-painted models rendered
@@ -165,6 +171,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.014 — Record draw commands in parallel
 
+- Tags: #optim #concurrency #3d
 - Evidence: `Prism.Renderer.render` walks every node and records every draw into one
   `Prism.CommandList` on one thread. `CommandList` is plain backend-neutral data, so lists can
   already be recorded anywhere and submitted later.
@@ -278,6 +285,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.021 — Compile shaders and pipeline states without hitches
 
+- Tags: #optim #concurrency #gpu #startup #3d
 - Evidence: the renderer compiles one GLSL program per pipeline on the device thread. A material
   model with extensions, skinning, morphing and alpha modes needs many permutations, and
   compiling them on first use stalls a frame.
@@ -393,6 +401,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.025 — Animate skins, morph targets and nodes
 
+- Tags: #feature #optim #gpu #rendering #3d
 - Evidence: the importer reads animations (LINEAR, STEP and CUBICSPLINE samplers on
   translation, rotation, scale and morph weights), skins, morph targets (position, normal and
   tangent deltas with default weights) and joint influences into `Scene.animations`,
@@ -485,6 +494,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.026 — Report the cost of every pass and job
 
+- Tags: #feature #optim #test #3d
 - Evidence: `Prism.FrameProfiler` (`src/debug/profile/`, guide `help/02-frame-profiling.md`) measures
   every frame of a `Prism.Renderer`. CPU jobs are scoped marks (`beginJob`, `beginWait`, `endJob`)
   that cost one atomic increment, no lock and no allocation, from any worker, with thread, start
@@ -543,6 +553,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.027 — Keep debug drawing apart from the renderer
 
+- Tags: #refactor #design #api #3d
 - Evidence: tools need drawings a shipped game never shows: the reference grid of Swag Scope,
   and later bounds, normals, light volumes, wireframes, collision meshes, cascade and cluster
   views, and the pass timings of std.prism.026. Drawn inside the renderer, each of them would add
@@ -700,6 +711,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.030 — Ground the Vulkan backend on generated bindings and a shader toolchain
 
+- Tags: #refactor #gpu #build #3d
 - Evidence: the owner made Vulkan the one backend of Prism and removed OpenGL (Direct3D 12 may
   follow, MoltenVK for macOS). `Prism.Vulkan` (`src/device/vulkan/api/`) holds bindings generated by `tools/std/vulkan/generate-bindings.py`
   from the Khronos `vk.xml` pinned by tag `v1.4.309` and SHA-256; `Vulkan.Loader` builds global,
@@ -748,6 +760,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.032 — Light outdoor scenes with a physical sky, aerial perspective and fog
 
+- Tags: #feature #gpu #rendering #3d
 - Evidence: `RenderSettings.solarSky` supplies a Preetham clear sky and an attenuated directional
   sun to raster and traced lighting. At noon it follows the first authored directional light's
   bearing. It has no view-dependent atmospheric scattering along the ray to geometry.
@@ -797,6 +810,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.039 — Draw volumetric clouds
 
+- Tags: #feature #gpu #rendering #3d
 - Evidence: a physical sky (std.prism.032) still shows an empty sky; outdoor scenes of current
   engines raymarch clouds that shade the sun and the sky.
 - Next: raymarch a cloud layer from weather and detail noise textures (after Schneider's Nubis
@@ -809,6 +823,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.044 — Overlap compute with graphics and alias transient memory
 
+- Tags: #optim #memory #concurrency #gpu #3d
 - Evidence: the render graph derives cross-queue waits, and the Vulkan device uses a dedicated
   compute queue when available. Independent graphics passes can submit ahead of the first pass
   that waits on compute. A consumer waits for its latest required producer on each queue,
@@ -871,6 +886,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.050 — Describe the view's settings and diagnostics to the host that shows them
 
+- Tags: #refactor #dedup #ui #api #3d
 - Evidence: Swag Scope's model viewer restates Prism's vocabulary by hand: the cases of
   `Prism.ScreenSpaceDebugView`, `Prism.ProbeDebugView` and `Prism.RenderQuality`, their labels,
   their availability on the device and the command names that select them
@@ -910,6 +926,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.057 — Recover from device loss and locate GPU faults
 
+- Tags: #bug #crash #investigate #robustness #gpu #3d
 - Evidence: a GPU hang, a driver reset or a removed device ends the Vulkan device with no record
   of the pass or draw that faulted, and the view cannot continue.
 - Evidence: on Windows Release at `3758a2402c`, the Bistro exterior loses the Intel Arc device
@@ -967,6 +984,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.058 — Pace frames and bound the latency from input to display
 
+- Tags: #optim #concurrency #gpu #3d
 - Evidence: frames are timed by the GPU passes they contain (std.prism.026), but the interval
   at which they reach the display and the delay between input and the frame that shows it are
   not measured or controlled, which decides whether interaction feels smooth.
@@ -1008,6 +1026,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.059 — Render stereo views for XR headsets
 
+- Tags: #feature #gpu #rendering #3d
 - Evidence: `Prism.View` renders one camera per target, while headsets need two views per frame
   with their own projections, at a fixed refresh rate.
 - Next: render both eyes in one pass through `VK_KHR_multiview`, share culling, shadows and
@@ -1019,6 +1038,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.062 — Run Prism on macOS through MoltenVK
 
+- Tags: #feature #gpu #build #3d
 - Evidence: Vulkan is the only backend, and macOS exposes Metal only. std.prism.030 lists
   MoltenVK through the portability enumeration extension, but no target owns the port.
 - Next: open the device through MoltenVK with `VK_KHR_portability_enumeration` and
@@ -1030,6 +1050,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.082 — Finish the quality levels: techniques that no level enables yet
 
+- Tags: #feature #optim #gpu #rendering #3d
 - Evidence: every level of `RenderSettings.setQuality` enables what a scene or a device can make
   free (fog only where a medium exists, emissive lighting only where a surface emits, the GPU
   culling and light clusters only on a device with compute), `High` and `UltraHigh` add temporal
@@ -1050,6 +1071,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.088 — Isolate renderer history between scenes
 
+- Tags: #bug #design #test #rendering #api #3d
 - Evidence: a `Renderer` keeps probe state and the temporal screen-space and fog histories when
   another scene is uploaded, so a second image on the same renderer differs from the same image on
   a new one. The goldens that depend on history therefore create a renderer per image, and the
@@ -1061,6 +1083,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.141 — Stop redoing the work of a still, converged frame
 
+- Tags: #optim #gpu #rendering #3d
 - Evidence: with the clip paused and the camera still, every frame of the Bistro exterior repeats
   work that cannot change the image: the adaptive final gather traces every tile, sky included,
   each frame (15.7 ms), its cell refresh dispatches a fixed `GatherClaims / 64` groups
@@ -1077,12 +1100,14 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.147 — Reuse per-view pass storage
 
+- Tags: #optim #memory #rendering #3d
 - Outcome: `Renderer.resetViewPasses` clears the recorder, pane, blend, shadow and filter arrays
   after the preceding view has submitted its lists. The next view keeps their buffers and starts
   with cleared per-view state. The renderer tests check buffer reuse and multiview submission.
 
 ### std.prism.148 — Reduce the time to open a graphics device for an interactive view
 
+- Tags: #optim #gpu #startup #3d
 - Evidence: a warm-cache Bistro opening in a fresh Swag Scope process on Windows presented its
   first frame at 2.32 s. The Prism View thread spent 867 ms inside `vkCreateInstance`, 220 ms
   reading the graphics pipeline cache file, and 98 ms creating the native pipeline cache object.
@@ -1104,6 +1129,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.187 — Prepare eager scene resources before device upload
 
+- Tags: #optim #concurrency #gpu #startup #image #3d #streaming
 - Evidence: the first Crytek Sponza frame in a Release Vulkan view on Intel Arc at
   1280x720 spent 4.69 s in `Upload scene resources` with eager import. `Renderer.uploadScene`
   converts and flips decoded images and builds vertex streams in the same loops that
@@ -1119,6 +1145,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.188 — Prepare draw data in batches before device work
 
+- Tags: #optim #concurrency #gpu #rendering #3d
 - Evidence: `prepareDraws` compacts draws and builds sort keys on the device thread while
   resolving pipeline variants. In a Release Crytek Sponza camera orbit on Intel Arc at
   1280x720 the median `draw slots` job was 0.25 ms and submission was 1.48 ms. Pass
@@ -1134,6 +1161,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.189 — Prepare HUD draw records outside frame declaration
 
+- Tags: #optim #concurrency #ui #rendering #3d
 - Evidence: `Overlay.declare` calls the HUD emitter on the device thread. The emitter copies
   the log and statistics, lays out text and writes glyph and rectangle records before upload.
   `Declare overlays` was 0.04 ms at the median in a Release Crytek Sponza orbit on Intel Arc
@@ -1149,6 +1177,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.193 — Finish FBX import
 
+- Tags: #feature #conformance #rendering #3d
 - Evidence: `Prism.Fbx.Importer` leaves out patches, volume lights, reflection maps and the texture
   layers over the first one, and names them in `Scene.ignoredExtensions`. The scene has no light in a
   volume, no reflection image of its own and one texture per slot.
@@ -1169,6 +1198,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.194 — Import the USD features a scene still loses
 
+- Tags: #feature #investigate #conformance #rendering #3d
 - Evidence: `Prism.Usd.Importer` leaves these out, and names most of them in
   `Scene.ignoredExtensions`: the animation of dome lights, the trims of NURBS patches and curves, and
   volumes. The environment of a scene is one still panorama. The size of a solid, the faces of a mesh,
@@ -1199,6 +1229,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.196 — Share one mechanism that collects changed objects for batch work
 
+- Tags: #optim #refactor #dedup #concurrency #3d
 - Evidence: several systems collect what changed before processing it in a batch, each its own way.
   `RenderWorld` appends slots to a change ring that jobs write with an atomic cursor. `DirtyRecords`
   collects marked table records on one thread, keeps duplicates and sorts them when it writes.
@@ -1216,6 +1247,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.198 — Finish the points and lines of a scene
 
+- Tags: #feature #validate #rendering #3d
 - Evidence: `Mesh.marks` holds the points and lines of glTF, OBJ, FBX and colored point clouds,
   drawn by `src/renderer/marks/` in one pass and one draw call per set and instance. They are
   unlit even when the file gives normals, ignore the base color texture and the fog, keep their rest position
@@ -1235,6 +1267,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.202 — Explain the rare frames that take twenty times longer on the Arc
 
+- Tags: #bug #optim #investigate #gpu #3d
 - Evidence: in one of ten Swag Scope measures of the still Bistro and its camera path, Prism fell to
   0.8 frames per second for the six seconds of the capture. All passes slowed together: 1,406 ms for
   a frame of about 55, with 286 ms of final gather, 193 of forward and 79 of anti-aliasing. The next
@@ -1248,6 +1281,7 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
 
 ### std.prism.204 — One plain number parser for the importers
 
+- Tags: #refactor #dedup #3d
 - Next: make `import/usd/textarray.swg` use `import/plainnumber.swg`.
 - Done when: one parser remains and the importer tests pass.
 - Evidence: the same module has two.

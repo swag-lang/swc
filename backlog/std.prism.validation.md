@@ -6,6 +6,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 
 ### std.prism.validation.001 — Measure Prism against a ladder of reference scenes and other engines
 
+- Tags: #test #conformance #rendering #3d
 - Evidence: `bench/render-benchmark` pins 90 scenes of the Khronos glTF-Sample-Assets
   repository in `scenes.json` (commit, SHA-256 of every file, licences, required extensions,
   reference image) in seven tiers: conformance, assets, animation, materials, lighting,
@@ -184,6 +185,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 
 ### std.prism.validation.002 — Render a path-traced reference inside Prism
 
+- Tags: #feature #test #gpu #rendering #3d
 - Evidence: global illumination is judged against Mitsuba renders of pinned rigs
   (std.prism.validation.001), which requires a conversion per scene and cannot judge an arbitrary view in
   Swag Scope.
@@ -201,6 +203,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 
 ### std.prism.validation.004 — Fit the Prism CPU goldens to the repository golden layout
 
+- Tags: #refactor #test #3d
 - Evidence: `pixel`, `gui` and the applications name goldens `topic.variant.png` or `.txt` in one
   flat `tests/goldens` folder and keep one `cases/golden/<topic>.swg` per topic. The Prism goldens
   use `cpu/<family>/<name>.png`, `graph/<name>.txt`, test files named both `cpu.<family>.swg` and
@@ -216,6 +219,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 
 ### std.prism.validation.005 — Keep the CPU-device functional tests valid and cheap in DevMode
 
+- Tags: #test #3d
 - Evidence: `cpudevice.draw`, `cpudevice.render`, `cpudevice.resources` and `cpudevice.targets`
   carry no tag, so the default `functional` pass runs them in DevMode, where they were never run.
   `cpudevice.render` bakes the studio environment and renders frames through the interpreter, which
@@ -228,6 +232,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 
 ### std.prism.validation.006 — Take the CPU-versus-Vulkan oracle out of the default passes
 
+- Tags: #test #3d
 - Evidence: `cpuoracle.swg` and `cpugi.oracle.swg` carry `integration.renderer.vulkan.long`, which the
   default integration selection of Windows runs, and `cpuexplore.swg` (`integration.renderer.cpu`) writes
   scratch PNGs into `tests/goldens/scratch` inside the module tree. A comparison tool should not
@@ -240,6 +245,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 
 ### std.prism.validation.007 — Add the Prism goldens the first set does not cover
 
+- Tags: #test #rendering #3d
 - Evidence: no image golden turns on `visibilityBuffer` or `softwareRaster`. Ray queries and
   mesh shaders are not reported by the CPU device, so traced shadows and reflections draw
   nothing. The Draco fixture exists only as a raw `.drc` without a glTF that references it.
@@ -253,6 +259,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 
 ### std.prism.validation.008 — Cover the production BRDF table and studio environment with a golden
 
+- Tags: #optim #test #rendering #3d
 - Evidence: the CPU goldens use `RendererOptions.brdfTableSize 64` with 128 samples because the
   default 256 by 256 table with 512 samples takes about a minute on the CPU device, and the studio
   environment bake dominates every first frame. The goldens therefore do not cover the shipped table.
@@ -263,6 +270,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 
 ### std.prism.validation.009 — Explain six large benchmark errors
 
+- Tags: #bug #test #investigate #rendering #3d
 - Evidence: six scenes stay far from Cycles and do not change with the visibility buffer or the virtual
   shadow maps: Canopy 23.02 (bias -17.98), ExhibitWide 12.65 (-12.00), UplinkSilver 10.56 (-7.93),
   RelaySilver 10.30 (+0.51), WhiteLamp 8.83 (+6.02) and BounceLamp 8.21 (-4.82).
@@ -282,6 +290,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 
 ### std.prism.validation.010 — Explain the look of the Bistro exterior
 
+- Tags: #bug #investigate #rendering #3d
 - Evidence: the scene draws flat in Swag Scope (procedural sky, noon): no shadow of the sun on
   the street, bright lines along the foot of the walls and the kerbs. The shadow pages are not the
   cause: with the clip paused every asked page is cached (432 of 432) and the look is the same.
@@ -310,6 +319,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 
 ### std.prism.validation.011 — Let the shader boundary test run on Linux
 
+- Tags: #bug #test #investigate #linux #3d
 - Evidence: `boundary.swg:115` stops with an uncaught `InvalidFileNameError` in native Linux release code, and the
   tests after it do not run. Every other functional test of the module passes when it is left out.
 - Next: find which path of the test is refused, and whether the test or `Core.Path` is wrong.
@@ -317,6 +327,7 @@ Reference images, benchmark scenes, software oracles, and renderer test coverage
 
 ### std.prism.validation.014 — Explain a cook lookup that misses a shared result
 
+- Tags: #bug #test #flaky #investigate #windows #3d #streaming
 - Evidence: on 2026-12-23, `cook/tiers.swg` failed twice in full devmode passes on Windows, at
   `missing.tier == 1`: a pack evicted from the local tier was not found in the shared one. The second time,
   the lookup already waited 60 seconds, so its timeout is not the cause.

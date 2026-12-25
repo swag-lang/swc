@@ -7,6 +7,7 @@ These entries track the GUI toolkit, standard applications and examples against
 
 ### design.silence.006 — Fit file-box rows and columns to the dialog
 
+- Tags: #bug #ui
 - Evidence: `FileBrowserCtrl` measures the date column and hides the size column in folder mode.
   The list still fills the central area for very few rows, and its normal columns can overflow at
   narrow widths. All modes share `browser_FilterHint`. Recent places already have a History glyph.
@@ -18,6 +19,7 @@ These entries track the GUI toolkit, standard applications and examples against
 
 ### design.silence.007 — Verify the remaining viewer compositions against Silence
 
+- Tags: #test #validate #ui
 - Evidence: several Explorer and grid pictures differ from the current Scope goldens. Run
   `python3 tools/design/refresh-charter-images.py --check` to identify them. Film resume is
   covered by `playrecentvideo.swg`, chapter ticks have
@@ -33,6 +35,7 @@ These entries track the GUI toolkit, standard applications and examples against
 
 ### design.silence.017 — Use Swag-drawn caption and border chrome in examples
 
+- Tags: #refactor #ui
 - Evidence: GUI examples use `Gui.Surface` with `SurfaceWnd` chrome. Pixel and OpenGL examples
   still call `Core.Env.createWindow` and rely on the operating system for the title and border.
 - Next: move the low-level rendering examples into a host that preserves their renderer-specific
@@ -43,6 +46,7 @@ These entries track the GUI toolkit, standard applications and examples against
 
 ### design.silence.018 — Reconcile remaining charter measures and remove unused band styles
 
+- Tags: #refactor #design #doc #ui
 - Evidence: the charter specifies a floating shadow of `0 30px 80px` at 45–60 % on Encre and
   12–16 % on Papier. `ThemeMetrics` instead specifies a 64 px blur and 24 px offset, with palette
   shadow scaling in `ThemeColors`. The charter calls for a 10.5 px section label and a 16 px

@@ -18,6 +18,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.001 — Preserve vector annotations in print output
 
+- Tags: #feature #conformance #rendering #image
 - Evidence: the shared print dialog receives a composed image from the Capture editor. At
   print resolution, the source capture is still a raster image, and its annotations are already
   flattened into the same pixels.
@@ -29,6 +30,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.002 — No capture-level effect pipeline
 
+- Tags: #feature #design #ui #image
 - Evidence: `Capture` has geometry, a background image and forms, but nowhere to store and
   order capture-level effects; only individual forms carry a shadow. [ShareX](https://github.com/ShareX/ShareX#built-in-image-editor)
   provides image-wide effects alongside area annotations.
@@ -40,6 +42,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.003 — No capture border effect
 
+- Tags: #feature #ui #rendering #image
 - Next: add border width, color, placement and corner interaction as the first app.capture.002
   effect.
 - Done when: each placement renders correctly with rounded and square corners in preview and
@@ -48,6 +51,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.004 — No capture drop-shadow effect
 
+- Tags: #feature #ui #rendering #image
 - Next: add a drop shadow with offset, blur, spread and color through Pixel's effect graph, as
   an app.capture.002 effect.
 - Done when: the shadow parameters are editable and render identically in preview and export.
@@ -55,6 +59,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.005 — No torn-edge capture effect
 
+- Tags: #feature #rendering #image
 - Next: add deterministic torn-edge mask generation with scale-independent parameters as an
   app.capture.002 effect.
 - Done when: the same parameters give the same edge at every zoom and export scale.
@@ -62,6 +67,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.006 — No faded-edge capture effect
 
+- Tags: #feature #rendering #image
 - Next: add a faded-edge mask as an app.capture.002 effect, independent of torn-edge generation.
 - Done when: the fade width and edges are configurable and render identically in preview and
   export.
@@ -69,6 +75,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.007 — No capture perspective effect
 
+- Tags: #feature #rendering #image
 - Next: add a perspective transformation effect with explicit output bounds and resampling.
 - Done when: the transformed capture fits its declared bounds and resamples identically in
   preview and export.
@@ -76,6 +83,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.008 — No capture watermark effect
 
+- Tags: #feature #ui #rendering #image
 - Next: add reusable image and text watermarks with placement, opacity and scale as an
   app.capture.002 effect.
 - Done when: a watermark persists with the capture and appears identically in export.
@@ -83,6 +91,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.010 — Save named capture workflows and bind shortcuts
 
+- Tags: #feature #ui
 - Evidence: `CaptureOptions` stores current capture choices, and quick styles save annotation
   appearance. [ShareX](https://github.com/ShareX/ShareX#custom-workflows-and-hotkeys) binds a capture method and
   post-capture tasks to a hotkey.
@@ -93,6 +102,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.011 — Prove two-hour capture endurance and interrupted-recording recovery
 
+- Tags: #test #validate #robustness #memory #windows #audio #video
 - Evidence: fabricated long media covers two-hour seeking and trimming, the recovery journey
   reopens an interrupted fixture, and `VideoCaptureSession` already stops when storage is low.
   Sustained native 1080p I/O, audio drift, separate-process termination, device loss and partial
@@ -109,6 +119,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.013 — Verify long-session audio alignment and expose source health
 
+- Tags: #feature #test #validate #robustness #ui #windows #audio #video
 - Evidence: native sound sources and key encoders run on separate workers while the target is
   hidden. The browser integration verifies a replayed tone, but that does not check two-hour
   drift. The UI can delay error polling, and a device-open or pump failure can contribute silence
@@ -125,6 +136,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.014 — A passage cannot be cut out of the middle of a recording
 
+- Tags: #feature #ui #video
 - Evidence: an animation keeps the part between an in point and an out point (`Capture.setTrim`,
   the brackets of the timeline). Video export likewise consumes one kept span. An interior cut
   still needs a list of kept spans and a joined output clock.
@@ -136,6 +148,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.015 — Assembling complete captures has no layout command
 
+- Tags: #feature #ui
 - Evidence: `Capture.paste` inserts clipboard images or form groups into the active canvas with
   remapped group identities and undo, but no command places several saved captures, each with
   its background and editable annotations, on a canvas sized for the composition.
@@ -147,6 +160,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.016 — No reusable capture layout templates
 
+- Tags: #feature #ui
 - Next: persist named layout descriptions produced by app.capture.015 and apply them to a new
   selection of captures.
 - Done when: a saved template survives restart and reproduces its ordering, spacing and bounds.
@@ -154,12 +168,14 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.017 — Stamp library
 
+- Tags: #feature #design #ui #image
 - Next: design a reusable stamp set following `design-swag-identity` and place stamps as
   `FormImage` instances.
 - Done when: stamps can be browsed and placed from the editor and remain editable images.
 
 ### app.capture.019 — A combined move-and-resize across monitors may kill Swag Capture
 
+- Tags: #bug #crash #investigate #ui #windows
 - Evidence: from a maximized window on a two-monitor desktop with different scales,
   `SetWindowPos(hwnd, HWND_TOPMOST, 40, 40, 2400, 1500, 0)` killed the packaged process in
   three of four attempts; move-only (`SWP_NOSIZE`) and hand-dragging never did. `Surface` now
@@ -174,6 +190,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.025 — Capture image chunks have no measured alternative to deflate
 
+- Tags: #optim #test #conformance #memory #image #archive
 - Evidence: capture persistence reuses unchanged stored background blocks and uses `Core.Scc`
   deflate for new editable image blocks. On one photographed capture, BestSpeed stored 17.0 MB
   as 12.8 MB and slower levels gained 0.3 MB. A representative corpus is needed for an encoding rule.
@@ -184,6 +201,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.030 — Assert recording-control exclusion in Windows capture pixels
 
+- Tags: #test #validate #windows #video #image
 - Evidence: the native Windows runner checks accepted affinity `0x11` and can overlap the recording
   pill with the selected desktop. It still lacks a pixel assertion for the pill and frame.
 - Next: assert both controls are absent in captured frames for single-monitor and virtual-desktop
@@ -193,6 +211,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.034 — The cursor is burned into the recorded pixels
 
+- Tags: #feature #ui #rendering #windows #video
 - Evidence: `drawCursorInto` in `src/screenshot/screenshot.win32.swg` paints the cursor into the
   grabbed pixels; Desktop Duplication delivers pointer shape and position separately.
 - Next: keep the cursor as a track (position, shape, clicks) beside the frames. Burn it in at
@@ -204,6 +223,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.035 — No scrolling capture
 
+- Tags: #feature #memory #ui #image
 - Evidence: the picture mode grabs a selected viewport once. [ShareX](https://github.com/ShareX/ShareX#screenshot-and-screen-recording-features)
   also captures scrolling documents.
 - Next: register overlapping frames obtained through platform.portability.070, preserving a
@@ -215,6 +235,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.036 — No camera overlay
 
+- Tags: #feature #ui #video
 - Next: after app.capture.011, add a camera source (platform.portability.100) drawn as a movable,
   resizable overlay over the recording and kept as its own track until export.
 - Done when: a recording with a camera overlay exports it where it was placed, and the overlay can
@@ -223,6 +244,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.037 — Make export conversion explicit and cancellable
 
+- Tags: #feature #optim #robustness #memory #ui #audio #video
 - Evidence: worker exports now distinguish copying, retaining compatible compressed passages
   and conversion in the timeline status, with progress and cancellation; copies stream through a
   bounded buffer, and cancellation leaves the destination untouched. Conversion uses the video
@@ -239,6 +261,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.038 — The kind menu still needs sound-only and scrolling capture
 
+- Tags: #feature #ui #video #image
 - Evidence: `KindMedia` contains Picture, Animation and Video and already has distinct
   per-kind options.
 - Next: add the app.capture.035 and app.capture.043 modes to the existing menu as their capture
@@ -249,6 +272,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.043 — Record sound without a picture track
 
+- Tags: #feature #robustness #ui #audio
 - Evidence: `VideoRecordingAudio` acquires microphone and system output separately but feeds
   an MP4 video session. `CaptureMedia` has no sound-only document; the workspace already has
   native WAV and FLAC writers for a bounded audio path.
@@ -261,6 +285,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.044 — Export an irreversible redacted derivative
 
+- Tags: #feature #security #ui #video #image
 - Evidence: opaque forms, blur and pixelation are editable. An editable SCC with companion media
   can retain original pixels or recorded audio even when the preview obscures them.
   [ShareX](https://github.com/ShareX/ShareX#built-in-image-editor)
@@ -275,6 +300,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.045 — Mark recording moments and carry them through edits
 
+- Tags: #feature #ui #audio #video
 - Evidence: `CaptureTimeline` persists duration and in/out only. Timed annotations have ranges
   but there is no lightweight transport bookmark or recording-time marker command.
   [OBS Studio](https://github.com/obsproject/obs-studio/blob/master/frontend/data/locale/en-US.ini)
@@ -287,6 +313,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.046 — Monitor and route independent audio sources
 
+- Tags: #feature #ui #audio
 - Evidence: the recording HUD toggles the microphone and system source; the native recorder
   writes independent tracks. Capture cannot audition an individual source, choose track gain,
   or add an explicit compatibility mix. [OBS Studio](https://github.com/obsproject/obs-studio/blob/master/frontend/data/locale/en-US.ini)
@@ -299,6 +326,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.047 — Save the last interval from an explicitly armed replay buffer
 
+- Tags: #feature #memory #ui #audio #video
 - Evidence: the recorder starts from the recording command and the editor can keep a selected
   span after stopping. There is no bounded pre-roll source. [OBS Studio](https://github.com/obsproject/obs-studio/blob/master/frontend/data/locale/en-US.ini)
   provides a replay buffer with a separate save command.
@@ -310,6 +338,7 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 
 ### app.capture.048 — Review extracted text in its capture context
 
+- Tags: #feature #ui #i18n #image #font
 - Evidence: the editor already has pixel selections, but no text extraction or selectable OCR
   result surface. [ShareX](https://github.com/ShareX/ShareX#screenshot-and-screen-recording-features) can extract text
   during the screenshot workflow.

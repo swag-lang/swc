@@ -12,6 +12,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.001 — DTS high-frequency vector bands are silent
 
+- Tags: #bug #feature #design #conformance #audio
 - Evidence: the decoder consumes the ten-bit addresses of the bands that a Core codes with vectors, and leaves
   these bands silent, as ETSI TS 102 114 permits for a constrained decoder. The codebook, 1024 vectors of 32 values,
   is in no version of the document from 1.1.1 to 1.6.1, which only refers to it. The sound above about 15 to 20 kHz
@@ -23,6 +24,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.003 — Gain changes have no sample-based ramp
 
+- Tags: #feature #api #audio
 - Evidence: `Voice.setVolumeDb` and `Bus.setVolume` write the gain straight to the backend,
   with no ramp owned by this module. A caller cannot request a timed fade or ducking envelope,
   and an abrupt gain change on a nonzero sample can introduce a discontinuity. Miniaudio exposes
@@ -35,6 +37,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.004 — No output-device enumeration
 
+- Tags: #feature #api #audio
 - Evidence: `createEngine` takes a backend kind and exposes no device descriptor; miniaudio's
   context enumerates playback and capture devices with IDs and format capabilities.
   [Miniaudio device API](https://github.com/mackron/miniaudio/blob/master/miniaudio.h)
@@ -46,6 +49,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.005 — The engine cannot select an output device
 
+- Tags: #feature #robustness #api #audio
 - Next: allow `createEngine` or a dedicated switch operation to target one identifier returned
   by std.audio.004, with a defined fallback when that device is unavailable.
 - Done when: playback can be started on a chosen device, and an unavailable choice follows the
@@ -54,6 +58,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.006 — Output-device loss is not reported or recovered
 
+- Tags: #feature #robustness #audio
 - Evidence: the XAudio2 binding exposes engine callbacks, and the backend does not register one.
   Miniaudio exposes device-stop, reroute and interruption notifications.
   [Miniaudio device API](https://github.com/mackron/miniaudio/blob/master/miniaudio.h)
@@ -65,6 +70,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.008 — No reverb effect
 
+- Tags: #feature #api #audio
 - Next: expose a reverb effect independently of the basic voice filters and of a general
   effects graph.
 - Done when: a voice or bus can enable and parameterize reverb through the public API.
@@ -72,12 +78,14 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.009 — No echo effect
 
+- Tags: #feature #api #audio
 - Next: expose an echo/delay effect independently of reverb and the general effects graph.
 - Done when: a voice or bus can enable and parameterize echo through the public API.
 - Related: platform.portability.064, std.audio.014
 
 ### std.audio.010 — Engine creation cost on the startup path
 
+- Tags: #optim #concurrency #startup #audio
 - Evidence: `XAudio2DriverNative.createXAudio2` (`src/driver/xaudio2.swg`) does COM
   initialization, `XAudio2Create`, and mastering-voice creation on the calling thread.
   The Flappy, Invaders and Pacman scripts exercise that startup path.
@@ -89,6 +97,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.011 — Audio capture input needs device lifecycle validation
 
+- Tags: #feature #validate #robustness #windows #audio
 - Evidence: the WASAPI microphone source opens the default endpoint. Physical capture-device
   selection and loss/recovery remain unverified.
 - Next: add capture-device enumeration and validate capture on Windows hardware. Verify that
@@ -100,6 +109,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.012 — No full-duplex audio session
 
+- Tags: #feature #audio
 - Next: allow synchronized input and output in one engine session.
 - Done when: one session captures and plays with a shared clock suitable for voice
   communication and live processing.
@@ -107,6 +117,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.013 — System loopback needs per-process capture and device validation
 
+- Tags: #feature #validate #windows #audio
 - Evidence: the WASAPI source exposes the endpoint mix. It cannot isolate one recording target's
   process tree.
 - Next: validate the default endpoint on Windows hardware, then expose WASAPI process loopback on
@@ -117,6 +128,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.014 — Effects graph
 
+- Tags: #feature #design #api #audio
 - Evidence: buses route and scale gain but do not process; FMOD, Wwise, SoLoud and miniaudio
   expose a DSP or node graph where an effect can be inserted on a bus.
   [Miniaudio node graph](https://github.com/mackron/miniaudio/blob/master/miniaudio.h)
@@ -129,6 +141,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.015 — Improve capped AAC allocation and portable recording end edits
 
+- Tags: #optim #validate #conformance #audio #video
 - Evidence: FDK leads FileSamples waveform SNR by about 1.90 dB at 126 kb/s. The native reader
   honors the exact audible final frame count; FFmpeg can expose up to 1,023 AAC padding frames
   on fragmented MP4 despite the presentation edit.
@@ -140,6 +153,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.016 — Capture resampler drift needs real-device validation
 
+- Tags: #test #validate #audio
 - Evidence: simulated clock drift is covered, including a four-hour phase-only test. Sustained
   filtering and A/V alignment still need measured validation against device clocks.
 - Next: measure real Windows input and output drift on representative long recordings, isolating
@@ -150,6 +164,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.017 — Recheck remaining single-core audio decode gaps
 
+- Tags: #optim #test #audio
 - Evidence: DTS 5.1 still trailed FFmpeg by about 15.85% in the packed Huffman comparison.
   Earlier direct PCM destination results cover generated WAV fixtures, so remeasure the
   remaining FileSamples WAV and AAC shapes.
@@ -161,6 +176,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.018 — Render engine mixes into an offline PCM destination
 
+- Tags: #feature #test #api #audio
 - Evidence: `DriverKind.NoSound` advances voice state without producing samples. Miniaudio can
   run the same engine graph without a device and pull explicitly sized PCM blocks.
   [Miniaudio engine API](https://github.com/mackron/miniaudio/blob/master/miniaudio.h)
@@ -172,6 +188,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.019 — Schedule playback by sample frame
 
+- Tags: #feature #api #audio
 - Evidence: `Voice.play` starts immediately. `Voice.setLoopRange` repeats a range by its frames, and
   always forward. Changing the range of a running voice restarts it from the frame it plays, which can
   be heard. Miniaudio supports scheduled start and stop times.
@@ -183,6 +200,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.022 — Decode the rare forms of AAC
 
+- Tags: #feature #conformance #audio
 - Evidence: `Audio.Aac` decodes AAC-LC, Main, LTP and HE-AAC, and refuses with a reason what no stream at hand has:
   coupling channels that join the decoded samples of HE-AAC, any coupling channel with LTP, band replication at a rate
   that no index names, and frames of 960 samples with Main or LTP.
@@ -191,6 +209,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.024 — Finish the lossless DTS-HD sound
 
+- Tags: #feature #conformance #audio
 - Evidence: XLL decodes with and without a Core, with all of its bits in `SoundFile.decodeFloat32`. It is
   bit-exact where the Core has no vector band (std.audio.001) and no low frequency channel. Two filters are missing from ETSI TS 102 114:
   - Sound above 96 kHz plays the first frequency band at 96 or 88.2 kHz. Clause 8.1 describes the
@@ -204,6 +223,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.026 — Compare the markers of Core Audio files and write markers
 
+- Tags: #feature #validate #conformance #audio
 - Evidence: `SoundMarkers.read` gives the cue points, labels and `smpl` loops of WAVE files, the `MARK` points
   and `INST` loops of AIFF files, and the `mark`, `regn` and `strg` chunks of CAF files (`src/file/markers.swg`).
   The CAF ones follow Apple's specification and synthetic files: no sample and no other reader was at hand.
@@ -214,6 +234,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.027 — Read the remaining codecs of Apple Core Audio Format
 
+- Tags: #feature #validate #conformance #audio
 - Evidence: `SoundFile` reads PCM, G.711, AAC through 7.1, ALAC, FLAC, IMA ADPCM, Opus, AC-3, E-AC-3 and MPEG
   layers in CAF (`src/file/caf/caf.swg`), and refuses the rest by name. iLBC, USAC and AAC-ELD need a
   decoder. Opus with more than two channels plays when each packet holds one mono stream for each channel, as
@@ -225,6 +246,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.030 — Decode the last E-AC-3 tools: enhanced coupling, pre-noise, more than eight channels
 
+- Tags: #feature #conformance #audio
 - Evidence: enhanced coupling is refused by `SoundFile.load` with its name. FFmpeg does not decode it either,
   and no public sample is known. Transient pre-noise data is skipped, as FFmpeg does, which leaves the
   pre-echo it would hide. Dependent substreams play through eight channels. One that would add more, or
@@ -238,6 +260,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.034 — Audio formats the module leaves out
 
+- Tags: #feature #design #conformance #audio
 - Evidence: `SoundFile` refuses by their extension the other formats of the FATE suite: TTA, TAK, Shorten,
   MPEG-4 ALS, MLP and TrueHD, Musepack, Windows Media Audio, QOA and Wave64 (`.w64`). It refuses by their
   names DSD sound in WavPack files, and Monkey's Audio files older than version 3.99, with more than two
@@ -252,6 +275,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.038 — Decode DTS Express (LBR) sound
 
+- Tags: #feature #conformance #audio
 - Evidence: a DTS-HD substream with the LBR coder and no Core fails when it opens, with "DTS low bit-rate sound is not
   supported". Clause 9 of ETSI TS 102 114 V1.6.1 describes the coder, but its pseudo-code contradicts itself: the
   second scale-factor grid covers subbands 4 to 9, 10 to 17 and 18 to 31 in clause 9.6.3.3.3, and 4 to 7, 8 to 15 and
@@ -263,6 +287,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.039 — Carry the Float32 precision to capture and AAC encoding
 
+- Tags: #feature #conformance #api #audio
 - Evidence: decoders, voices, computed sounds, the resampler and the WAVE and FLAC writers keep 24 bits. What still
   works in 16 bits:
   - `Aac.Encoder`, whose transforms read `s16` in vectors, and the capture queue and its feeders. A device that
@@ -276,6 +301,7 @@ owned by `std/modules/audio` together. [README.md](README.md) has the whole layo
 
 ### std.audio.040 — Choose one float to PCM16 convention
 
+- Tags: #refactor #dedup #design #conformance #simd #audio
 - Next: check which codecs must mirror a reference decoder, then share one SIMD converter for the
   others.
 - Done when: every difference of scale or rounding is justified by a test.

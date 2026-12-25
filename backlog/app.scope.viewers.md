@@ -74,6 +74,7 @@ are separate product capabilities.
 
 ### app.scope.viewers.002 — Paginate additional Scope formats
 
+- Tags: #feature #pdf #office
 - Evidence: Print paginates PDF, source text and hexadecimal documents. An active XLSX or ODS
   worksheet can print its visible saved values in labelled grid bands using the shared page ranges.
   Workbook-authored print settings remain in app.scope.xlsx.028. PPTX and ODP slides and ODG pages
@@ -99,6 +100,7 @@ are separate product capabilities.
 
 ### app.scope.viewers.003 — Per-file viewer state is incomplete or pixel-based
 
+- Tags: #feature #ui
 - Evidence: EPUB saves a reading line and PDF saves a point on the page. A comic resumes its
   page and reading direction for the same archive revision, independently of viewport size.
   Hexadecimal inspection restores its first visible byte and caret across reflow, automatic reload
@@ -119,6 +121,7 @@ are separate product capabilities.
 
 ### app.scope.viewers.004 — Long viewer operations have no common progress and cancellation contract
 
+- Tags: #feature #refactor #design #robustness #concurrency
 - Evidence: `Viewer.LifecycleApi` lets a loading viewer report a phase and determinate or
   indeterminate progress to the host. PDF reports bytes copied into its private snapshot, followed
   by structure indexing and first-page rendering. A cancelled snapshot retires without an error.
@@ -141,6 +144,7 @@ are separate product capabilities.
 
 ### app.scope.viewers.005 — Add permission, append, and snapshot policies to automatic reload
 
+- Tags: #feature #robustness
 - Evidence: `ViewerFileWatch` uses native identity to detect replacement. A background probe
   distinguishes a regular file it cannot open for reading from a missing target. The current view
   remains usable through temporary loss of access, and polling reloads when the source returns.
@@ -156,6 +160,7 @@ are separate product capabilities.
 
 ### app.scope.viewers.006 — File facts have no common host-wide inspection contract
 
+- Tags: #feature #design #ui
 - Evidence: the information sheet shows how the active viewer was offered. For a directly opened
   file, classification on the worker also captures the size and available timestamps. The sheet
   keeps those facts if the file disappears and avoids pairing a link's timestamp with its target's
@@ -174,6 +179,7 @@ are separate product capabilities.
 
 ### app.scope.viewers.007 — Expose a semantic model for custom-painted viewers
 
+- Tags: #feature #ui #a11y #audio #video
 - Evidence: the hexadecimal grid exposes visible rows and bytes through `Gui.Accessibility.ISource`.
   Stable byte keys keep the focused cell addressable across scrolling. The model exposes byte
   values, characters, the caret and selection, and uses the grid's existing focus, selection and
@@ -209,6 +215,7 @@ immediately, and coalesce elapsed-time updates independently of painting.
 
 ### app.scope.viewers.008 — Viewer commands need consistent discovery and state
 
+- Tags: #refactor #ui
 - Evidence: Keyboard Shortcuts lists application commands and named actions in the active viewer.
   First and last destinations in presentations, drawings and comic books share availability with
   their navigation keys. Sound exposes volume and restart, and its seek actions share button
@@ -237,6 +244,7 @@ immediately, and coalesce elapsed-time updates independently of painting.
 
 ### app.scope.viewers.009 — Complete the cross-viewer content and resource matrix
 
+- Tags: #optim #test #robustness #a11y
 - Evidence: the fixture matrix checks first-viewer selection and image decoding. The native Office
   journey checks visible content and navigation in Word, Excel, PowerPoint, Draw and PDF. On
   Linux Release at `677526a0fe`, three native journeys timed the open request through the first
@@ -267,6 +275,7 @@ immediately, and coalesce elapsed-time updates independently of painting.
 
 ### app.scope.viewers.011 — Attacker-controlled decoders share the application process
 
+- Tags: #feature #security #robustness
 - Evidence: every registered viewer is a direct function callback compiled into `swagscope.exe`.
   A malformed image, font, document, archive, or media stream therefore reaches its decoder in the
   process that owns the window, history, clipboard access, and ordinary user token. Read-only and
@@ -302,6 +311,7 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 ### app.scope.viewers.013 — Recognize more media from a bounded file prefix
 
+- Tags: #feature #audio #video #image
 - Evidence: raster, video and sound registries can all route distinctive signatures without a
   claimed extension. Video covers AVI and Y4M by content. ISO-BMFF files qualify when their first
   4,096 bytes contain a complete file type and movie box with a supported video track. Audio-only,
@@ -317,6 +327,7 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 ### app.scope.viewers.014 — Verify the standalone Windows release
 
+- Tags: #test #validate #windows #build
 - Evidence: the Linux Release executable opens all registered viewer fixtures with only system
   libraries in an isolated offline run. The [Windows artifact audit](../tools/apps/swagscope/audit-release.py)
   checks an otherwise empty staging directory and validates normal and delay-loaded PE imports.
@@ -340,6 +351,7 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 ### app.scope.viewers.015 — Widen Explorer thumbnails past their size and page limits
 
+- Tags: #feature #optim #ui #office #archive
 - Evidence: every registered reader draws its own thumbnail in the chosen theme. Rich documents,
   presentations and workbooks above 16 MiB have none, nor do structured binary reports above 4 MiB
   and archives above 8 MiB. The archive thumbnail reads ZIP alone. The information sheet scrolls
@@ -355,6 +367,7 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 ### app.scope.viewers.017 — Bound regular-expression search in viewer-owned content
 
+- Tags: #feature #optim #security #robustness
 - Evidence: generic file search runs on a cancellable worker with limits for the source, pattern,
   engine work, and results. Explorer filename filtering uses a single bounded regex budget across
   the listing. Pattern and work exhaustion are visible separately from an empty result. A Linux
@@ -379,6 +392,7 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 ### app.scope.viewers.020 — Bound sibling and retained container previews and expose member provenance
 
+- Tags: #feature #security #memory #archive
 - Evidence: Explorer composes a nested archive path and caps the number and extracted size of
   ancestors on each active route. The information sheet shows the member path, compression,
   exact sizes, stored range and checksum where available. ZIP, uncompressed TAR and standalone
@@ -403,6 +417,7 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 ### app.scope.viewers.021 — Explain partial, unsupported and damaged content consistently
 
+- Tags: #refactor #robustness #ui
 - Evidence: the shared message distinguishes format errors, unsupported features and limits.
   The PDF loading worker now gives the foreground or embedded host a structured failure with its
   category and decoder detail. EPUB also reports structured failures, including its 512 MiB
@@ -430,6 +445,7 @@ and open one ordinary file through the real decoder before enabling it in the ap
 
 ### app.scope.viewers.022 — Qualify additional reader families with representative local files
 
+- Tags: #feature #design #investigate #pdf #office
 - Evidence: PDF and Office readers have dedicated surfaces. Mail, XPS, DjVu, DICOM and common
   CAD formats do not. File Viewer Plus lists mail, XPS and CAD among its supported families,
   while SumatraPDF's reader scope includes XPS and DjVu. [File Viewer Plus format list](https://fileviewerplus.com/support/supported_file_formats), [SumatraPDF](https://github.com/sumatrapdfreader/sumatrapdf)
@@ -517,6 +533,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 
 ### app.scope.viewers.023 — Open flat and template OpenDocument files
 
+- Tags: #feature #conformance #office
 - Evidence: the ODF readers claim `.odt`, `.ods`, `.odp`, `.odg` and `.fodg`. Flat `.fodt`, `.fods` and
   `.fodp` files and `.ott`, `.ots`, `.otp` and `.otg` templates hold the same content, but no reader
   claims them. Draw already reads the flat form.
@@ -527,6 +544,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 
 ### app.scope.viewers.024 — Let the tests of the model view pass on a loaded machine
 
+- Tags: #test #flaky #linux #3d
 - Owner: the session "Release officielle GitHub", which changes the tests whose result depends on the load.
 - Evidence: 11 tests tagged `integration.renderer.vulkan`, on Linux with the software driver, on one processor and a
   load of 11 to 25, gave 0 good runs of 20 on b49ca94cdc. The causes found are in the tests:
@@ -547,12 +565,14 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 
 ### app.scope.viewers.025 — One Wingdings mapping for all office viewers
 
+- Tags: #bug #dedup #conformance #font #office
 - Next: check the two tables against the font and keep one.
 - Done when: DOCX, RTF and PPTX show the same glyph for every code, with a test.
 - Evidence: `docx/symbols.swg` and `datas/codepages.bin` differ on 35 of the 55 codes DOCX maps.
 
 ### app.scope.viewers.026 — One DrawingML color and line resolver
 
+- Tags: #bug #dedup #conformance #rendering #office
 - Next: check against Office the tint color space and the `dot` pattern, then move the resolver to
   `viewers/package`.
 - Done when: a slide shape, its chart and a worksheet shape resolve the same color and dash.
@@ -561,6 +581,7 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 
 ### app.scope.viewers.027 — One chart model for the office viewers
 
+- Tags: #refactor #dedup #rendering #office
 - Next: give PPTX and XLSX one `c:chartSpace` parser and model, starting with a shared axis step,
   then converge the painters.
 - Done when: a chart fix is made once.

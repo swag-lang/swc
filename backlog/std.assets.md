@@ -17,6 +17,7 @@ acting on an entry that proposes a boundary change.
 
 ### std.assets.001 — Cook assets once, by content, into tiers shared between machines
 
+- Tags: #feature #optim #design #gpu #build #3d #streaming
 - Decision: cooking is an engine service, `Prism.Cook` in `std/prism` (`src/assets/cook/`), beside
   `Prism.Streaming`, whose pack is its result format and whose loader runs its asynchronous
   work; Prism, and later the game engine, audio and thumbnails, only declare cookers. It lived in
@@ -144,6 +145,7 @@ acting on an entry that proposes a boundary change.
 
 ### std.assets.002 — Batch OS reads on every platform
 
+- Tags: #optim #validate #windows #streaming
 - Evidence: `Prism.Streaming.FileSource` submits batches to an `io_uring` ring on Linux
   (`src/assets/streaming/filesource.linux.swg`) and to I/O threads of its own elsewhere; the loader and
   the pack source above it do not change with the backend (std.prism.streaming.001, Stage 6). What
@@ -196,6 +198,7 @@ acting on an entry that proposes a boundary change.
 
 ### std.assets.003 — Repair unreadable packs in writable shared cook tiers
 
+- Tags: #bug #optim #robustness #streaming
 - Evidence: a shared lookup rejects an incomplete pack and
   a recook can publish a valid local replacement. The shared
   write job skips the existing path without checking the pack,
@@ -209,6 +212,7 @@ acting on an entry that proposes a boundary change.
 
 ### std.assets.004 — Preserve a shared cache hit when the local copy cannot be kept
 
+- Tags: #bug #robustness #streaming
 - Evidence: the shared tier can yield a valid pack larger
   than the local cache budget. Installing it invokes eviction
   immediately, but the lookup still returns the deleted local
@@ -223,6 +227,7 @@ acting on an entry that proposes a boundary change.
 
 ### std.assets.005 — Skip shared cache lookups abandoned before they start
 
+- Tags: #bug #optim #concurrency #streaming
 - Evidence: a shared lookup can time out while waiting behind
   another NAS request. The tier worker runs each queued job
   before checking if the caller abandoned it. Whole-pack reads
@@ -238,6 +243,7 @@ acting on an entry that proposes a boundary change.
 
 ### std.assets.006 — Keep the local cook budget accurate during concurrent eviction
 
+- Tags: #bug #memory #concurrency #streaming
 - Evidence: concurrent publications can trigger overlapping
   eviction scans. Each scan replaces the tier's used-byte
   counter from its own disk snapshot. An older scan can
@@ -254,6 +260,7 @@ acting on an entry that proposes a boundary change.
 
 ### std.assets.007 — Account for pack replacement and removal in local cache size
 
+- Tags: #bug #streaming
 - Evidence: publishing a replacement adds its entire size
   to the local tier's counter. Removing a damaged result
   clears its file and recency record without subtracting its
@@ -270,6 +277,7 @@ acting on an entry that proposes a boundary change.
 
 ### std.assets.010 — Bound loader bookkeeping for highly shared source ranges
 
+- Tags: #optim #3d #streaming
 - Evidence: attaching a ticket or decode dependency to a
   keyed read rescans all current tickets to recompute its
   priority, even for equal priorities. Retiring dependents
@@ -287,6 +295,7 @@ acting on an entry that proposes a boundary change.
 
 ### std.assets.011 — Skip cancelled file-lane reads that have not started
 
+- Tags: #optim #concurrency #3d #streaming
 - Evidence: the loader checks cancellation before submitting
   a group to the source. A threaded file lane queues that
   group and performs its reads without another check. When a
@@ -304,6 +313,7 @@ acting on an entry that proposes a boundary change.
 
 ### std.assets.012 — Keep recently read files in the streaming handle cache
 
+- Tags: #optim #streaming
 - Evidence: threaded file lanes return an open-file hit
   without promoting it and evict from the oldest opening.
   The Linux ring cache similarly closes the first idle file
@@ -321,6 +331,7 @@ acting on an entry that proposes a boundary change.
 
 ### std.assets.013 — Deliver cooked pack ranges into GPU buffers
 
+- Tags: #feature #optim #gpu #api #3d #streaming
 - Next: use a fake batch source to exercise reads into an opaque GPU buffer and byte offset.
   Extend the loader and pack source to forward the destination, stored file range, codec and
   output size, and to report completion without returning a CPU byte slice. Make source and

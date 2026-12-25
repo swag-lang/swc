@@ -13,6 +13,7 @@ belong to platform.portability.108 and platform.portability.109.
 
 ### app.scope.files.001 — Accelerate initial volume indexing
 
+- Tags: #optim #test #memory #startup #windows
 - Evidence: `Core.FileIndex` supports snapshots, bounded parallel directory reads and
   bulk NTFS name enumeration for accessible volume roots. Disk Usage can hydrate
   volume records with parallel metadata reads and hard-link enumeration. Reopening Disk
@@ -31,6 +32,7 @@ belong to platform.portability.108 and platform.portability.109.
 
 ### app.scope.files.002 — Measure and accelerate name search at scale
 
+- Tags: #optim #test #concurrency #simd #ui
 - Evidence: `Core.FileIndex.search` scans pre-folded names in memory and bounds returned
   identifiers. Scope exposes the operation through its command catalog. The Lens file
   prefix searches published indexes in the background and refreshes when they change.
@@ -46,6 +48,7 @@ belong to platform.portability.108 and platform.portability.109.
 
 ### app.scope.files.003 — Keep the shared index current
 
+- Tags: #feature #optim #concurrency #linux #windows
 - Evidence: Explorer warms one shared index per local NTFS volume. Its throttled worker
   pauses for realtime viewers and resumes unfinished MFT enumeration from saved packets.
   NTFS name changes are replayed after enumeration, when reopening a saved index, and
@@ -64,6 +67,7 @@ belong to platform.portability.108 and platform.portability.109.
 
 ### app.scope.files.004 — Search with a filter syntax and present results in Explorer
 
+- Tags: #feature #ui
 - Evidence: Explorer and the indexed search share `Text.NameFilter`: spaces as AND, `|` as OR, `!`
   as NOT, quoted phrases and wildcards. The indexed search also takes folder terms. Explorer adds
   `ext:`, `size:`, `modified:` and a bounded regular expression, for the current listing or for the
@@ -81,6 +85,7 @@ belong to platform.portability.108 and platform.portability.109.
 
 ### app.scope.files.005 — Let users choose what is indexed
 
+- Tags: #feature #security #memory #ui
 - Evidence: on Windows, Scope indexes by itself, whenever it can read them, the names of the whole
   local volume, removable ones included, that holds a folder visited in Explorer. A file search
   from the Lens does the same for the volume of the user's application data. No setting limits this,
@@ -95,6 +100,7 @@ belong to platform.portability.108 and platform.portability.109.
 
 ### app.scope.files.006 — Restart in administrator mode from file search
 
+- Tags: #validate #security #windows
 - Implementation: On Windows, file search offers `scope.files.restartAsAdministrator` when
   volume enumeration encounters an access denial on local NTFS. The same executable reopens
   the saved session and acknowledges its first window. The standard instance stays open on
@@ -106,6 +112,7 @@ belong to platform.portability.108 and platform.portability.109.
 
 ### app.scope.files.007 — Explain a folder mark that did not follow its drive
 
+- Tags: #bug #test #flaky #investigate #ui #windows
 - Evidence: on 2026-12-24, on Windows, the test of `foldertree.swg:1400` failed once in a release run of twelve
   processes. After the only subfolder of `Disk/Full` was deleted, its row still offered to unfold ten seconds
   later, with no work pending in the tree. The other marks were right. Two runs of the whole file did not

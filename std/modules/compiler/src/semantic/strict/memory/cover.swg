@@ -28,6 +28,9 @@ private struct CoverPlace
     bit:       u32     // Its own number, or `NoValue`
     firstPart: u32
     set:       u64     // The regions of all its parts
+    fresh:     u64     // Those that did not go further yet
+    isQueued:  bool
+    hasSame:   bool     // Another region stands for the same place
 }
 
 // Holds what an address of a region shows, with the number of this region.
@@ -56,22 +59,24 @@ struct WayCover
 {
     private
     {
-        width:   u64                // Words of a set
-        bits:    Array!{u64}        // The sets, one after the other
+        sets:    RegionSets
         regions: Array!{u32}        // By bit
         bitOf:   Array!{u32}        // By region
         placeOf: Array!{u32}        // By region: its number in `places`
         places:  Array!{CoverPlace}
         parts:   Array!{CoverPart}
         partOf:  MarkTable
-        queue:   Array!{u32}
+        queue:   Array!{u32}        // Twice the number of a place, or that of a part and one more
         types:   Array!{CoverType}
         typeOf:  MarkTable
         fitOf:   MarkTable          // By type of what a place owns: the regions that it can be
         shown:   Array!{CoverShown}
         kinds:   Array!{CoverKind}
         kindOf:  MarkTable
+        inner:   Array!{u32}        // Addresses of the place being tied
     }
+
+    tied: MarkTable     // By place and by what can be there: when they were tied
 }
 
 private const KindFree  = 0_u64     // An address that can be any other
@@ -85,44 +90,14 @@ private func kindKey(kind, type: u64, offset: u64 = 0)->u64 => mixed(mixed(kind,
 
 impl WayCover
 {
-    private mtd addSet()->u64
+
+
+    private mtd addPlace(region: u32, hasSame: bool)
     {
-        let result = .bits.count
-        for .width
-        {
-            .bits.add(0)
-        }
-
-        return result
-    }
-
-    private mtd putBit(set: u64, bit: u32)
-    {
-        .bits[set + (bit >> 6)] |= 1_u64 << (bit & 63)
-    }
-
-    private mtd const hasBit(set: u64, bit: u32)->bool => .bits[set + (bit >> 6)] >> (bit & 63) & 1 != 0
-
-    private mtd const isShared(set, other: u64)->bool
-    {
-        for i in .width where .bits[set + i] & .bits[other + i] != 0
-        {
-            return true
-        }
-
-        return false
-    }
-
-    private mtd placeFor(region: u32)->u32
-    {
-        if .placeOf[region] == NoValue
-        {
-            .placeOf[region] = cast(u32, .places.count)
-            let set = .addSet()
-            .places.add({region, .bitOf[region], NoValue, set})
-        }
-
-        return .placeOf[region]
+        .placeOf[region] = cast(u32, .places.count)
+        let set   = .sets.add()
+        let fresh = .sets.add()
+        .places.add({region, .bitOf[region], NoValue, set, fresh, false, hasSame})
     }
 
     private mtd partFor(region: u32, first, size: u64)->u32
@@ -134,10 +109,10 @@ impl WayCover
             return cast(u32, known)
         }
 
-        let place  = .placeFor(region)
+        let place  = .placeOf[region]
         let result = cast(u32, .parts.count)
-        let set    = .addSet()
-        let fresh  = .addSet()
+        let set    = .sets.add()
+        let fresh  = .sets.add()
         .parts.add({place, first, size, .places[place].firstPart, set, fresh, false})
         .places[place].firstPart = result
         .partOf.set(key, result)
@@ -148,14 +123,16 @@ impl WayCover
     private mtd give(part: u32, set, mask: u64, isNear: bool)
     {
         let item  = .parts[part]
-        let bit   = .places[item.place].bit
+        let place = .places[item.place]
+        let bit   = place.bit
         var isNew = false
-        for i in .width
+        var isFar = false
+        for i in .sets.width
         {
-            var added = .bits[set + i] & ~.bits[item.set + i]
+            var added = .sets.bits[set + i] & ~.sets.bits[item.set + i]
             if mask != Swag.U64.Max
             {
-                added &= .bits[mask + i]
+                added &= .sets.bits[mask + i]
             }
 
             // Nothing is inside itself.
@@ -166,18 +143,29 @@ impl WayCover
 
             if added != 0
             {
-                .bits[item.set + i]   |= added
-                .bits[item.fresh + i] |= added
-                isNew = true
+                .sets.bits[item.set + i]   |= added
+                .sets.bits[item.fresh + i] |= added
+                isNew  = true
+                added &= ~.sets.bits[place.set + i]
+                .sets.bits[place.set + i]   |= added
+                .sets.bits[place.fresh + i] |= added
+                isFar = isFar or added != 0
             }
         }
 
         if isNew and isNear and not item.isQueued
         {
             .parts[part].isQueued = true
-            .queue.add(part)
+            .queue.add(part * 2 + 1)
+        }
+
+        if isFar and isNear and not place.isQueued
+        {
+            .places[item.place].isQueued = true
+            .queue.add(item.place * 2)
         }
     }
+
 
     private mtd addShown(key: u64, bit, target: u32)
     {
@@ -186,7 +174,7 @@ impl WayCover
         if known == Swag.U64.Max
         {
             kind = cast(u32, .kinds.count)
-            let set = .addSet()
+            let set = .sets.add()
             .kinds.add({NoValue, set})
             .kindOf.set(key, kind)
         }
@@ -199,7 +187,7 @@ impl WayCover
 
         .shown.add({bit, target, first})
         .kinds[kind].first = cast(u32, .shown.count) - 1
-        .putBit(.kinds[kind].set, bit)
+        .sets.put(.kinds[kind].set, bit)
     }
 }
 
@@ -209,7 +197,6 @@ impl MemoryChecker
     private mtd tieCover()
     {
         let cover = ref .cover
-        cover.bits.clear()
         cover.regions.clear()
         cover.places.clear()
         cover.parts.clear()
@@ -232,7 +219,7 @@ impl MemoryChecker
             return
         }
 
-        cover.width = cover.regions.count + 63 >> 6
+        cover.sets.start(cover.regions.count)
         reset(ref cover.bitOf, .graph.regions.count, NoValue)
         reset(ref cover.placeOf, .graph.regions.count, NoValue)
         for region, bit in cover.regions
@@ -262,12 +249,12 @@ impl MemoryChecker
         if known == Swag.U64.Max
         {
             index = cover.types.count
-            let set = cover.addSet()
+            let set = cover.sets.add()
             cover.types.add({type, set})
             cover.typeOf.set(type, index)
         }
 
-        cover.putBit(cover.types[index].set, bit)
+        cover.sets.put(cover.types[index].set, bit)
         .listWords(region, ref .ways.own)
         .graph.steps += .ways.own.count
         for i in .ways.own
@@ -302,15 +289,12 @@ impl MemoryChecker
     private mtd spreadCover()
     {
         let cover = ref .cover
-        let one   = cover.addSet()
+        let one   = cover.sets.add()
         for region, bit in cover.regions
         {
-            for i in cover.width
-            {
-                cover.bits[one + i] = 0
-            }
+            cover.sets.empty(one)
 
-            cover.putBit(one, cast(u32, bit))
+            cover.sets.put(one, cast(u32, bit))
             var at = .graph.regions[region].firstLink
             while at != NoValue
             {
@@ -324,69 +308,114 @@ impl MemoryChecker
             }
         }
 
-        let further = cover.addSet()
-        let fresh   = cover.addSet()
-        while not cover.queue.isEmpty()
+        // First what is new for the places, then for their parts: a place receives its regions together as often as possible.
+        let fresh = cover.sets.add()
+        var next  = 0_u64
+        while next < cover.queue.count
         {
-            let index = cover.queue.popBack()
-            cover.parts[index].isQueued = false
-            let part  = cover.parts[index]
-            let place = cover.places[part.place]
-            var isFurther = false
-            for i in cover.width
+            let entry = cover.queue[next]
+            next += 1
+            if entry % 2 == 0
             {
-                let added = cover.bits[part.fresh + i]
-                cover.bits[part.fresh + i] = 0
-                cover.bits[fresh + i]      = added
-                cover.bits[further + i]    = added & ~cover.bits[place.set + i]
-                cover.bits[place.set + i] |= added
-                isFurther = isFurther or cover.bits[further + i] != 0
+                .spreadPlace(entry / 2, fresh)
             }
-
-            // Which part of the place it is only matters when another region stands for the same place.
-            var at = .graph.regions[place.region].firstLink
-            while at != NoValue
+            else
             {
-                let link = .graph.links[at]
-                at = link.next
-                .graph.steps += 1
-                if link.kind == .Same
-                {
-                    .givePart(link.region, part.first, part.size, fresh, Swag.U64.Max)
-                }
-                else if link.kind == .Inside and isFurther
-                {
-                    .givePart(link.region, link.first, link.size, further, Swag.U64.Max)
-                }
-            }
-
-            // The region can also be something that the place owns.
-            let pair  = WayPair{place.region, place.region, part.first, part.size}
-            var group = .groupOwned(ref pair, .sortWords(place.region, false))
-            while group != NoValue
-            {
-                let kind = .ways.groups[group]
-                let fits = .fitsFor(kind.type)
-                group = kind.next
-                if not cover.isShared(fresh, fits)
-                {
-                    continue
-                }
-
-                var item = kind.first
-                while item != NoValue
-                {
-                    .givePart(.ways.items[item].target, 0, WholeSize, fresh, fits)
-                    item = .ways.items[item].next
-                }
+                .spreadPart(entry / 2, fresh)
             }
         }
+    }
+
+    // Gives the new regions of a place to the places that it is inside.
+    private mtd spreadPlace(index: u32, fresh: u64)
+    {
+        let cover = ref .cover
+        let place = cover.places[index]
+        cover.places[index].isQueued = false
+        cover.sets.take(place.fresh, fresh)
+        var at = .graph.regions[place.region].firstLink
+        while at != NoValue
+        {
+            let link = .graph.links[at]
+            at = link.next
+            .graph.steps += 1
+            if link.kind == .Inside
+            {
+                .givePart(link.region, link.first, link.size, fresh, Swag.U64.Max)
+            }
+        }
+    }
+
+    // Gives the new regions of a part to what stands for the same place, and to what the place owns there.
+    private mtd spreadPart(index: u32, fresh: u64)
+    {
+        let cover = ref .cover
+        let part  = cover.parts[index]
+        let place = cover.places[part.place]
+        cover.parts[index].isQueued = false
+        cover.sets.take(part.fresh, fresh)
+
+        // Which part of the place it is only matters here.
+        var at = place.hasSame ? .graph.regions[place.region].firstLink : NoValue
+        while at != NoValue
+        {
+            let link = .graph.links[at]
+            at = link.next
+            .graph.steps += 1
+            if link.kind == .Same
+            {
+                .givePart(link.region, part.first, part.size, fresh, Swag.U64.Max)
+            }
+        }
+
+        // The region can also be something that the place owns.
+        let pair  = WayPair{place.region, place.region, part.first, part.size}
+        var group = .groupOwned(ref pair, .sortWords(place.region, false))
+        while group != NoValue
+        {
+            let kind = .ways.groups[group]
+            let fits = .fitsFor(kind.type)
+            group = kind.next
+            if not cover.sets.isShared(fresh, fits)
+            {
+                continue
+            }
+
+            var item = kind.first
+            while item != NoValue
+            {
+                .givePart(.ways.items[item].target, 0, WholeSize, fresh, fits)
+                item = .ways.items[item].next
+            }
+        }
+    }
+
+    // Tells whether another region stands for the same place.
+    private mtd hasSame(region: u32)->bool
+    {
+        var at = .graph.regions[region].firstLink
+        while at != NoValue
+        {
+            if .graph.links[at].kind == .Same
+            {
+                return true
+            }
+
+            at = .graph.links[at].next
+        }
+
+        return false
     }
 
     private mtd givePart(place: u32, first, size, set, mask: u64)
     {
         let region = .graph.find(place)
         .graph.steps += 1
+        if .cover.placeOf[region] == NoValue
+        {
+            .cover.addPlace(region, .hasSame(region))
+        }
+
         .cover.give(.cover.partFor(region, first, size), set, mask, .ways.isNear[region])
     }
 
@@ -400,15 +429,15 @@ impl MemoryChecker
             return known
         }
 
-        let result = cover.addSet()
+        let result = cover.sets.add()
         for item in cover.types
         {
             .graph.steps += 1
             if item.type == Native.Invalid or type == Native.Invalid or .types.holds(type, item.type) or .types.ownsInside(type, item.type)
             {
-                for i in cover.width
+                for i in cover.sets.width
                 {
-                    cover.bits[result + i] |= cover.bits[item.set + i]
+                    cover.sets.bits[result + i] |= cover.sets.bits[item.set + i]
                 }
             }
         }
@@ -421,15 +450,15 @@ impl MemoryChecker
     private mtd tiePlace(place: CoverPlace)
     {
         let cover = ref .cover
-        if .outside[place.region] != OnlyLocal
+        if .outside[place.region] != OnlyLocal or .isTied(ref place)
         {
             return
         }
 
         let held  = .graph.regions[place.region].type
         let same  = held == Native.Invalid ? Swag.U64.Max : cover.typeOf.find(held)
-        let exact = cover.addSet()
-        let other = cover.addSet()
+        let exact = cover.sets.add()
+        let other = cover.sets.add()
         if same != Swag.U64.Max
         {
             // One that starts where the place starts and has its type has the same addresses at the same offsets.
@@ -437,19 +466,18 @@ impl MemoryChecker
             while part != NoValue
             {
                 let item = cover.parts[part]
-                for i in cover.width where item.first == 0
+                for i in cover.sets.width where item.first == 0
                 {
-                    cover.bits[exact + i] |= cover.bits[item.set + i] & cover.bits[cover.types[same].set + i]
+                    cover.sets.bits[exact + i] |= cover.sets.bits[item.set + i] & cover.sets.bits[cover.types[same].set + i]
                 }
 
                 part = item.next
             }
         }
 
-        var words: Array!{u32}
-        .listWords(place.region, ref words)
-        .graph.steps += words.count
-        for index in words where not .graph.isOver()
+        .listWords(place.region, ref cover.inner)
+        .graph.steps += cover.inner.count
+        for index in cover.inner where not .graph.isOver()
         {
             let word = .graph.words[index]
             if same != Swag.U64.Max
@@ -463,10 +491,13 @@ impl MemoryChecker
 
             let isLoose = held == Native.Invalid or word.offset == AnyOffset
             let shown   = isLoose ? Native.Invalid : .types.wordAt(held, word.offset).target
-            for i in cover.width
+            let typed   = shown == Native.Invalid ? KindBlank : kindKey(KindTyped, shown)
+            if not .hasKind(KindFree, place.set) and not .hasKind(typed, place.set) and not (isLoose and .hasKind(KindPlain, place.set))
             {
-                cover.bits[other + i] = 0
+                continue
             }
+
+            cover.sets.empty(other)
 
             var part = place.firstPart
             while part != NoValue
@@ -476,10 +507,10 @@ impl MemoryChecker
                 .graph.steps += 1
                 if meets(word.offset, 8, item.first, item.size)
                 {
-                    for i in cover.width
+                    for i in cover.sets.width
                     {
-                        let whole = item.first == 0 and same != Swag.U64.Max ? cover.bits[cover.types[same].set + i] : 0_u64
-                        cover.bits[other + i] |= cover.bits[item.set + i] & ~whole
+                        let whole = item.first == 0 and same != Swag.U64.Max ? cover.sets.bits[cover.types[same].set + i] : 0_u64
+                        cover.sets.bits[other + i] |= cover.sets.bits[item.set + i] & ~whole
                     }
                 }
             }
@@ -487,7 +518,7 @@ impl MemoryChecker
             .tieKind(KindFree, other, index)
             if not isLoose
             {
-                .tieKind(shown == Native.Invalid ? KindBlank : kindKey(KindTyped, shown), other, index)
+                .tieKind(typed, other, index)
                 continue
             }
 
@@ -495,13 +526,70 @@ impl MemoryChecker
 
             // Nothing tells the type of the place. When its address leads to such regions, the region is there, and not in the place itself.
             let type = cover.typeOf.find(.typeShown(index))
-            for i in cover.width where type != Swag.U64.Max
+            for i in cover.sets.width where type != Swag.U64.Max
             {
-                cover.bits[other + i] &= ~cover.bits[cover.types[type].set + i]
+                cover.sets.bits[other + i] &= ~cover.sets.bits[cover.types[type].set + i]
             }
 
             .tieKind(KindBlank, other, index)
         }
+    }
+
+    // Tells whether a region of a set has an address of one kind.
+    private mtd hasKind(key, set: u64)->bool
+    {
+        let known = .cover.kindOf.find(key)
+        .graph.steps += 1
+        return known != Swag.U64.Max and .cover.sets.isShared(set, .cover.kinds[known].set)
+    }
+
+    // Returns whether a place, its parts and the regions that can be there are what they were when they were tied, and remembers them.
+    private mtd isTied(place: *const CoverPlace)->bool
+    {
+        let cover = ref .cover
+        var key   = mixed(.keyOfWords(place.region), 0)
+        var last  = .ways.changed[place.region]
+        for i in cover.sets.width
+        {
+            var bits = cover.sets.bits[place.set + i]
+            while bits != 0
+            {
+                let region = cover.regions[(i << 6) + Swag.trailingZeros(bits)]
+                bits &= bits - #wrap 1
+                last  = Math.max(last, .ways.changed[region])
+                .graph.steps += 1
+            }
+        }
+
+        // The number of a region is not the same each time.
+        var part = place.firstPart
+        while part != NoValue
+        {
+            let item = cover.parts[part]
+            var one  = mixed(item.first, item.size)
+            for i in cover.sets.width
+            {
+                var bits = cover.sets.bits[item.set + i]
+                while bits != 0
+                {
+                    one   = mixed(one, cover.regions[(i << 6) + Swag.trailingZeros(bits)])
+                    bits &= bits - #wrap 1
+                }
+            }
+
+            key   = key + #wrap one
+            part  = item.next
+            .graph.steps += 1
+        }
+
+        let known = cover.tied.find(key)
+        if known != Swag.U64.Max and last <= known
+        {
+            return true
+        }
+
+        cover.tied.set(key, .graph.clock)
+        return false
     }
 
     // Ties an address to those of one kind of the regions of a set.
@@ -510,7 +598,7 @@ impl MemoryChecker
         let cover = ref .cover
         let known = cover.kindOf.find(key)
         .graph.steps += 1
-        if known == Swag.U64.Max or not cover.isShared(set, cover.kinds[known].set)
+        if known == Swag.U64.Max or not cover.sets.isShared(set, cover.kinds[known].set)
         {
             return
         }
@@ -521,7 +609,7 @@ impl MemoryChecker
             let item = cover.shown[at]
             at = item.next
             .graph.steps += 1
-            if cover.hasBit(set, item.bit)
+            if cover.sets.has(set, item.bit)
             {
                 .tieTargets(item.target, .graph.words[word].target)
             }

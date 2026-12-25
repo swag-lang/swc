@@ -302,6 +302,7 @@ struct MemoryChecker
     nextOf:  Array!{u32}     // By region: where its next link goes
     ways:    WayTable
     cover:        WayCover
+    written:      WayWritten
 
     partSteps:   Array!{MemoryRoot}     // Places above the content that ends
     partSeen:    RegionVisits           // Regions of these

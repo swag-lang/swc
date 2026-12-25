@@ -131,6 +131,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   to the local that it shows (`tests/strict/open/memory.two_ways.swg`). With the real `Array`, the program reads storage that was
   released in `release`, `devmode` and `release-safe`. With one such field, the error comes. A parameter is judged by its type, and is not
   concerned.
+- Hole: in a body, `ends pair`, `ends me` or `ends .items` also covers what a pointer in this place only shows, and the caller, who knows
+  that `pair` does not own it, keeps its views of it (`tests/strict/open/memory.behind_a_view.swg`). Proposal: such a clause covers what the
+  place owns, and the body needs `ends pair.item` or `ends any Item` for the rest, as it does when it has no clause at all.
 - Evidence: a closure is one value for the checker, with its code and its captures, whatever holds it (`memoryclosure.swg`). The cases are
   `memory.closure_value.swg`, `memory.closure_values.swg`, `memory.closure_capture.swg`, `memory.closure_argument.swg`,
   `memory.taken_again.swg` and `memory.move_capture.swg`. `strictwatch.swg` with 40 seeds and every form accepts none of 342 with an

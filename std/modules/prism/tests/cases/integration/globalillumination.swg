@@ -107,6 +107,48 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
     return result
 }
 
+// Outside probes see a bright panorama. The two-sided walls must keep that
+// light out even when the probe spacing is close to the room's radius.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: IDevice = device
+    if not GlobalIllumination.isSupported(gpu)
+    {
+        reportSkippedCase()
+        return
+    }
+
+    var scene = cornellRoom(0)
+    for ref material in scene.materials
+    {
+        material.doubleSided = true
+        material.ior         = 1
+    }
+
+    var renderer = expect giRenderer(gpu, [6, 6, 6], 0.85)
+    renderer.settings.environmentIntensity = 1
+    var sky = uniformEnvironment(4)
+    expect renderer.setEnvironment(sky, {cubeSize: 16, specularSize: 16, specularLowestSize: 4, specularSamples: 16,
+                                         irradianceSize: 8, sheenSize: 8, sheenSamples: 8})
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let target = expect gpu.createTarget({width: GiSize, height: GiSize})
+    defer gpu.destroyTarget(target)
+    let camera = giCamera({}, 1.2)
+    for 24
+    {
+        expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
+    }
+
+    let pixel = (expect gpu.readTarget(target)).pixelColor(GiSize / 2, GiSize / 2)
+    Console.printf("closed room under panorama % % %\n", pixel.r, pixel.g, pixel.b)
+    Swag.require(pixel.r < 10 and pixel.g < 10 and pixel.b < 10, "outdoor probes light a sealed room")
+}
+
 // The red cloth is black under its sheen. It sees only the ceiling, even with a bright sky.
 #[Swag.TestTag("integration.renderer.vulkan")]
 #test

@@ -107,6 +107,7 @@ struct Renderer
     clampSampler:                        SamplerHandle     // Trilinear and clamped, for the transmission copy.
     clampEntry:                          Descriptor        // Sampler table entry of `clampSampler`, for the full-screen passes and thin shadow maps.
     baker:                               EnvironmentBaker
+    panoramaSelected:                    bool                   // Explicit sky radiance, as opposed to the automatic studio fill.
     environment:                         maybe *Environment     // Environment of following frames, one of `environments`; the studio when the first frame finds none.
     environments:                        Array!{CachedEnvironment}
     frameEnvironment:                    maybe *Environment           // Panorama or solar sky selected for the current frame.

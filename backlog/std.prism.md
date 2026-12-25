@@ -1246,6 +1246,13 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   with its neighbors. A clock at its floor points to power; a full clock points to the memory traffic.
 - Done when: the cause is known, and Prism avoids it if its submissions trigger it.
 
+### std.prism.204 — One plain number parser for the importers
+
+- Next: make `import/usd/textarray.swg` use `import/plainnumber.swg`.
+- Done when: one parser remains and the importer tests pass.
+- Evidence: the same module has two.
+- Related: std.core.086
+
 ## Previous entry identifiers
 
 Moved entries have file-scoped identifiers. Use this index to find references that still use their previous identifiers.

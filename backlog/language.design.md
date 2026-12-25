@@ -772,3 +772,17 @@ propose language declarations where they can express facts that the compiler can
 - Next: count the destructuring statements without `let` or `var`, and the one-argument forms of `cast`.
 - Done when: these two scans are gone.
 - Related: language.design.078, language.design.079.
+
+### language.design.100 — Reconsider `%` as the placeholder of formatted text
+
+- Evidence: in [format.swg](../std/modules/core/src/text/format.swg) a single `%` takes the next argument
+  and `%%` writes one `%`. `%` is ordinary text in addresses, percentages and CSS, and `"%%"` reads
+  as two placeholders: `Format.toString("http://127.0.0.1:%%", port, path)` writes a `%` after the
+  port and drops `path`. That mistake was made twice in one day while writing HTML and HTTP tests.
+  Nothing reports it at compile time.
+- Next: compare a placeholder that ordinary text does not contain, such as `{}`, with keeping `%` and
+  having the compiler check a constant format string against its arguments.
+- Done when: the placeholder is kept or replaced on stated grounds, and a constant format string whose
+  placeholders do not match its arguments is refused.
+- Related: std.core.037
+

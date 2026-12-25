@@ -57,11 +57,12 @@ whole layout.
 
 ### std.net.013 — Verify and bound the HTTP client session
 
-- Evidence: `Http.Client` is built and type-checked for Windows, but its cases ran on Linux only.
+- Evidence: `Http.Client` and `Http.FetchQueue` are built and type-checked for Windows, but their
+  cases ran on Linux only.
   It keeps up to eight idle libcurl handles without an idle lifetime, gives no per-origin
   connection limit, speaks HTTP/1.1 only, and has no explicit proxy or shutdown contract.
   [Go HTTP transport](https://github.com/golang/go/blob/master/src/net/http/transport.go)
-- Next: run the module tests on Windows, then decide which pool limits and protocol a page with
+- Next: run the module tests and the example `web1` on Windows, then decide which pool limits and protocol a page with
   many resources needs, from measurements.
 - Done when: local peers exercise method semantics and connection reuse on both hosts, and idle
   eviction and pool shutdown have a documented contract.
@@ -116,4 +117,14 @@ whole layout.
 - Next: add an opt-in bounded memory cache to the client, with conditional requests.
 - Done when: local peers show fresh hits, revalidation with 304, `no-store`, `Vary` and eviction
   under the size limit.
+- Related: std.net.013
+
+### std.net.020 — Order and stream the requests of a fetch queue
+
+- Evidence: `Http.FetchQueue` starts requests in the order they were added, limits them as a whole
+  and not by host, keeps every body in memory and reports no progress.
+- Next: let a caller put a request ahead of others, then deliver a large body to a file with its
+  byte count as it arrives.
+- Done when: a local server shows that a style sheet added late starts before waiting pictures, and
+  that a download larger than the memory limit is written, reported and cancelled.
 - Related: std.net.013

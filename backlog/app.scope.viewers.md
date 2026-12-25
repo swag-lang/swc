@@ -545,6 +545,29 @@ product parsing offline in Swag, and carry the byte limits and cancellation cont
 - Next: apply the patch or write the same waits, then run these tests in devmode too.
 - Done when: the tests tagged `integration.renderer.vulkan` pass in both configurations beside four other heavy programs.
 
+### app.scope.viewers.025 — One Wingdings mapping for all office viewers
+
+- Next: check the two tables against the font and keep one.
+- Done when: DOCX, RTF and PPTX show the same glyph for every code, with a test.
+- Evidence: `docx/symbols.swg` and `datas/codepages.bin` differ on 35 of the 55 codes DOCX maps.
+
+### app.scope.viewers.026 — One DrawingML color and line resolver
+
+- Next: check against Office the tint color space and the `dot` pattern, then move the resolver to
+  `viewers/package`.
+- Done when: a slide shape, its chart and a worksheet shape resolve the same color and dash.
+- Evidence: PPTX tints in linear light and XLSX in sRGB without `prstClr`, `scrgbClr` and `hslClr`;
+  `dot` is [1,1] in PPTX and [1,3] in XLSX.
+
+### app.scope.viewers.027 — One chart model for the office viewers
+
+- Next: give PPTX and XLSX one `c:chartSpace` parser and model, starting with a shared axis step,
+  then converge the painters.
+- Done when: a chart fix is made once.
+- Evidence: two engines exist and the 1/2/5 axis step is written three times, the trace timeline
+  included.
+- Related: app.scope.viewers.026
+
 ## Format coverage
 
 `Today` uses **full** for a dedicated renderer, **structure** for a decoded `Binary` tree,

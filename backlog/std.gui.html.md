@@ -452,12 +452,64 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 ### std.gui.html.044 — Refine the loading of host-supplied resources
 
 - Evidence: `HtmlView.setRemoteText` lays out a page whose sheets, pictures and fonts its host
-  supplies. The media type and `@charset` of a sheet are not read, so a sheet that is not UTF-8 is
-  taken as code page 1252. Pictures, including SVG, are decoded by the pass that lays them out, and
-  each batch of sheets or fonts reads the rules and lays the page out again. No official
-  application hosts such a page yet.
-- Next: connect a host that fetches over `net`, then measure on real pages the cost of the repeated
-  layouts and of the decoding before changing either.
-- Done when: a fetched sheet is read in its declared encoding, and a page with many resources stays
-  responsive while they arrive.
+  supplies. Pictures, including SVG, are decoded by the pass that lays them out, and
+  each batch of sheets or fonts reads the rules and lays the page out again. Only the example
+  `web1` hosts such a page, and no official application does. On a virtual display without a
+  graphics card, `web1` took seconds to show its first page; the resources then came in 16 ms, and
+  the time of the window start and of the first layout were not separated.
+- Next: measure on real pages, through `web1`, the cost of the repeated layouts and of the decoding
+  before changing either.
+- Done when: a page with many resources stays responsive while they arrive.
+- Related: std.core.075
 
+### std.gui.html.045 — Let HTML forms be filled and submitted
+
+- Evidence: `form`, `input`, `select`, `textarea` and `button` are parsed, but no control takes
+  input and nothing is submitted, so a web page offers no search and no sign-in.
+- Next: show text fields, checkboxes, radio buttons, lists and buttons with their state and
+  keyboard focus, then hand the host the method, URL and encoded fields of a submission.
+- Done when: a search form and a sign-in form of a local server work by keyboard and pointer, and
+  the view still opens no connection.
+- Related: std.gui.html.036
+
+### std.gui.html.046 — Choose the picture of `srcset` and `picture`
+
+- Evidence: the engine reads the `src` of a picture only; it reads neither `srcset` nor the
+  `source` elements of `picture`, which web pages use for resolution and format.
+- Next: select one candidate from the density, the laid-out width and the media and type
+  conditions, and request that one only.
+- Done when: the cases of the HTML standard for width and density descriptors pick one candidate
+  each, and a page that gives only `srcset` shows its picture.
+
+### std.gui.html.047 — Show what stands for embedded content
+
+- Evidence: `iframe`, `video`, `audio`, `object` and `canvas` are recognized and not played or
+  loaded.
+- Next: draw each with its size, its poster or fallback content and its address, which activates
+  as a link.
+- Done when: a page with a frame and a video keeps its layout and lets the reader reach both.
+
+### std.gui.html.048 — Print a host-supplied page with its resources
+
+- Evidence: `HtmlPrintLayout` lays a print out from the source text alone, so a page set by
+  `HtmlView.setRemotePage` would print without its sheets and pictures.
+- Next: hand the print layout the resources the view already holds.
+- Done when: printing a page from a local server gives its sheets, pictures and fonts, and asks the
+  host for nothing already held.
+- Related: std.gui.html.030
+
+### std.gui.html.049 — Show the settled state of CSS animations and transitions
+
+- Evidence: the engine reads no `@keyframes`. Content that a page hides until an animation reveals
+  it can stay hidden.
+- Next: collect such pages, then apply the final values of a finite animation that keeps them.
+- Done when: the collected pages show their content, without any motion.
+
+### std.gui.html.050 — Decide whether pages run scripts
+
+- Evidence: the engine runs no script, so a page built by script shows empty or partial. Running
+  scripts needs a JavaScript engine, a document model they can change, event and network
+  interfaces and a sandbox, each far larger than the rest of this backlog.
+- Next: measure on the pages the readers want how many are unreadable without scripts, then decide:
+  stay script-free, or adopt an existing engine.
+- Done when: the decision and its grounds are written in the header of this file.

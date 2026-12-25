@@ -492,3 +492,171 @@ acting on an entry that proposes a boundary change.
   two functions of the compiler stopped in `devmode` and not in `release` until they went through `toSlice()`.
 - Next: accept `lower == .count` for an empty range in `Array.opSlice` and in `StaticArray.opSlice`, as slices do.
 - Done when: a test takes the empty range at the end of both, in `devmode`.
+
+### std.core.075 — Decode the legacy encodings of the web
+
+- Evidence: `Text.Encoding` has UTF-8, UTF-16, UTF-32 and Windows-1252. A web page or file in
+  another Windows code page, ISO 8859, KOI8, Shift-JIS, GB18030, Big5 or EUC-KR cannot be read.
+- Next: add the single-byte encodings of the [WHATWG encoding standard](https://encoding.spec.whatwg.org/),
+  with its label table, then the East Asian ones.
+- Done when: the published index of each encoding decodes, its labels resolve, and `HtmlView` reads
+  a page that declares it.
+- Related: app.scope.text.004, std.gui.html.044
+
+### std.core.076 — One public JSON string escaper
+
+- Next: expose the escaper of `serialization/write/json.swg` and call it from `jsonText` in
+  `system/commandarguments.swg`, from the documentation search of `swc`, from the table export of
+  Scope and from the Prism frame trace.
+- Done when: a test writes every character below 0x20 through command arguments and reads it back,
+  and no other JSON escaper remains.
+- Evidence: `jsonText` escapes only quote, backslash, line feed, carriage return and tab, so other
+  control characters give invalid JSON. `compiler/src/doc/search.swg` does the same.
+
+### std.core.077 — Publish a file atomically through one operation
+
+- Next: add to `Core.File` a publication that writes a temporary peer, flushes it, renames it over
+  the target and removes it on failure, with one naming scheme and an optional no-replace; migrate
+  the copies.
+- Done when: no application or module writes its own temporary-then-rename sequence, direct
+  overwrites of user files (`Pixel.Image.save` included) go through it, and the explorer hides its
+  temporaries by one predicate.
+- Evidence: about 25 copies exist in Capture, Scope, Core, Video and Prism. Only `scc.swg`, the
+  Linux session startup and printing flush before the rename, so a power loss can leave an empty
+  file elsewhere.
+
+### std.core.078 — Resolve untrusted relative paths in one place
+
+- Next: add dot-segment removal and a contained resolve to `Core.Path` next to `isContainedPath`,
+  then replace the private checks of `resources/bundle.swg`, the Scope explorer extraction and
+  package paths, the Prism glTF, OBJ and USD importers and the GUI HTML images. Give the explorer
+  extraction the size and count limits of `Compress.ExtractPlan`.
+- Done when: one tested rule rejects traversal for every consumer.
+- Evidence: `isContainedPath` has a single user; `Path.normalize` only converts separators.
+
+### std.core.079 — Percent encoding and file URIs in Core
+
+- Next: move the percent codec below Net and add conversions between a path and a `file://` URI;
+  migrate the glTF, Collada, HTML image, shortcut viewer, Linux drag and drop, clipboard and
+  environment copies.
+- Done when: one decoder and one set of rejection rules remain.
+- Evidence: five decoders and three identical URI encoders exist with different rules for NUL and
+  hosts; the HTML image one allocates per escape.
+
+### std.core.080 — Encode and decode hexadecimal bytes in Core
+
+- Next: add `Hex.encode` and `Hex.decode` and use them for digests and the private digit readers.
+- Done when: no module keeps its own digit reader or digest formatter outside `runtime/`.
+- Evidence: the hex digit value is rewritten five times beside `Latin1.hexValue`, and about 25 local
+  digit tables exist.
+
+### std.core.081 — One XXH32 and one XXH64
+
+- Next: move the SIMD loop of `compress/lz4/frame.swg` into `Hash.xxHash32`, and replace
+  `compress/zstd/checksum.swg` by `Hash.xxHash64` truncated to 32 bits.
+- Done when: LZ4 and Zstandard call `Core.Hash`, and their checksum tests pass at no lower speed.
+- Evidence: both algorithms are written twice inside Core.
+
+### std.core.082 — Offer the MSB-first CRCs in Core.Hash
+
+- Next: move the sliced and carry-less implementation of the Ogg reader to `Core.Hash` with
+  polynomial and initial value, and use it in bzip2, MPEG-TS and FLAC (whose CRC-8 is written
+  twice).
+- Done when: one implementation per polynomial family remains.
+- Evidence: polynomial 0x04C11DB7 is computed by slices in Ogg, byte by byte in bzip2 and bit by bit
+  in MPEG-TS.
+
+### std.core.083 — One XML pull parser and one escaper
+
+- Next: promote `prism/src/import/xmlreader.swg` into Core, migrate the Scope package, SVG and TTML
+  scanners, and expose the writer escaping for XML and HTML text.
+- Done when: those consumers share one scanner that rejects forbidden character references, and no
+  private escaper remains.
+- Evidence: five parsers exist; the Scope and TTML ones accept references such as `&#1;`. Five or
+  more escapers differ in the characters they cover.
+- Related: std.core.076
+
+### std.core.084 — Decode HTML entities from Core
+
+- Next: move the HTML5 table and decoder of `gui/src/controls/html/entity.swg` to Core.
+- Done when: the HTML engine, Markdown and the subtitle readers decode through it.
+- Evidence: only the HTML engine can reach the complete decoder.
+
+### std.core.085 — Add the missing UTF helpers
+
+- Next: add rune boundary floor and ceiling, surrogate combination with a stated policy for unpaired
+  values, and a public BOM skip; migrate the hand-written loops.
+- Done when: no module outside `runtime/` walks continuation bytes or pairs surrogates itself.
+- Evidence: 35 boundary loops exist (22 in Scope), surrogate pairing has several policies, the RTF
+  font catalog drops pairs, and the BOM is tested by hand about 15 times.
+
+### std.core.086 — Read file formats with invariant number parsing
+
+- Next: use `parseF32Invariant` and `parseF64Invariant` in every file format reader, and replace the
+  private parsers of PDF content and Type 1.
+- Done when: a test under another culture reads SVG, HTML, PDF and office numbers unchanged.
+- Evidence: `toF32` and `toF64` follow the current culture and are used to read files.
+  `gui/src/controls/pdf/decode.swg` accumulates in `f32`; `truetype/src/type1.swg` has no exponent.
+
+### std.core.087 — Convert FILETIME, DOS, Unix and civil days in Core
+
+- Next: add those conversions with validation and migrate the Scope copies and the ZIP records.
+- Done when: each conversion exists once.
+- Evidence: civil-day arithmetic and DOS decoding each exist three times, one DOS copy without
+  validation; the ODS date reader does not check the month length.
+
+### std.core.088 — One registry of file signatures and media types
+
+- Next: define the shared table of extensions, media types and signatures, keeping codec detection
+  in its module; migrate the Scope tables.
+- Done when: the same file is classified the same way by every consumer.
+- Evidence: half a dozen extension tables in Scope disagree on `.jfif` and `.jpe`.
+
+### std.core.089 — One display of byte sizes and durations
+
+- Next: choose between `Format.byteSize` and `StrConv.toDisplaySize`, give it localization, and
+  apply it to the file dialogs, Scope, Prism warnings and the media clocks of Scope and Capture.
+- Done when: one file shows the same size and duration everywhere.
+- Evidence: the file dialog can show 4.10 KB where Scope shows 4 KB.
+
+### std.core.090 — One ISO base media box header reader
+
+- Next: put a slice-based header reader in Core and use it from Audio, the JPEG 2000, JPEG XL and
+  CR3 readers and the Scope archive view.
+- Done when: sizes 0 and 1 are handled in one place.
+- Evidence: five readers exist; Pixel cannot import the public one of Audio.
+
+### std.core.091 — Own the legacy code page tables
+
+- Next: move the tables of the Scope RTF reader to Core and share MacRoman and `uniXXXX` glyph names
+  between TrueType and PDF.
+- Done when: no viewer or module carries its own code page table.
+- Evidence: Core has only Windows-1252; MacRoman exists twice.
+
+### std.core.092 — Fold the small text duplicates
+
+- Next: let Core own the wildcard with escapes, the edit distance, digit grouping, CSV quoting and
+  line splitting that Scope, `swc`, the XLSX filter and the golden store rewrite.
+- Done when: each has one implementation, or its reason to differ is stated beside it.
+- Evidence: the Scope online movie distance is byte-wise; two digit grouping functions in Scope
+  share a name.
+
+### std.core.093 — One half-float conversion
+
+- Next: compare the NaN, subnormal and rounding behavior of the copies, publish one in Core and
+  migrate Pixel and Prism.
+- Done when: one tested conversion remains outside shaders.
+- Evidence: about seven CPU conversions exist; their equivalence is not established.
+
+### std.core.094 — Decide whether codecs share a bit reader
+
+- Next: benchmark the FLAC, Vorbis, VP9 header and MPEG-4 readers against a cached 64-bit MSB
+  reader; do the same review for RIFF chunk walking.
+- Done when: those readers share a primitive, or the measurements justify keeping them.
+- Evidence: about twenty bit readers exist; bit order and overrun rules justify many of them.
+
+### std.core.095 — Give Core threads the runtime stack minimum
+
+- Next: apply in `thread/thread.linux.swg` the 8 MB minimum of `runtime/os.linux.process.swg`.
+- Done when: both creation paths reserve the same minimum.
+- Evidence: Core calls `pthread_create` with default attributes.

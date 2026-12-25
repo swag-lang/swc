@@ -165,3 +165,8 @@ runtime dependencies.
   the restore rounds it.
 - Done when: the same scroll position is restored whatever the height of the view.
 
+### app.scope.epub.011 — Orient EPUB covers as comic covers are
+
+- Next: share the cover reduction with the comic viewer, EXIF orientation included.
+- Done when: a rotated JPEG cover is upright, with a test.
+- Evidence: only the comic path applies the orientation.

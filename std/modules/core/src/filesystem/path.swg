@@ -181,6 +181,43 @@ func isValidFileName(path: string)->bool
     return true
 }
 
+// Returns whether `path`, a `/`-separated name from an untrusted source, stays below the
+// directory it is combined with.
+//
+// Every component must be a valid file name of the selected target, so the path is relative, has
+// no `.`, `..` or empty component, and no backslash. A trailing `/` is refused. The check is
+// lexical: it does not follow links that already exist on disk.
+func isContainedPath(path: string)->bool
+{
+    if path.count == 0
+    {
+        return false
+    }
+
+    var start = 0_u64
+    for index in path.count + 1
+    {
+        if index < path.count and path[index] != '/'
+        {
+            if path[index] == '\\'
+            {
+                return false
+            }
+
+            continue
+        }
+
+        if not isValidFileName(path[start until index])
+        {
+            return false
+        }
+
+        start = index + 1
+    }
+
+    return true
+}
+
 // Returns the length of the root prefix under the selected target's lexical policy.
 func rootLength(path: string)->u32
 {

@@ -27,7 +27,7 @@ func paintPreparedClips(page: *Page)->Image
     fonts.prepare(0)
     var painter = Painter.create(renderer)
     painter.begin()
-    let textures  = func(_: *const Item, _: u64, _: PageImageSize)->Texture { return {} }
+    let textures  = func(_: *const Pdf.Item, _: u64, _: PageImageSize)->Texture { return {} }
     let placement = Math.Transform2.createTranslation(0, 0)
     expect drawPageItems(ref painter, page, placement, 1, 1, ref fonts, "", textures)
     painter.end()

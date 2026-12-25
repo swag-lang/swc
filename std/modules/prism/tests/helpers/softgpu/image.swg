@@ -14,9 +14,9 @@ func requireBytes(actual: [..] const u8, expected: [..] const u8)
 }
 
 // Creates a single-level 2D texture, or stops the test.
-func makeTexture2D(format: Image.Format, width, height: u32, levels: u32 = 1)->Texture
+func makeTexture2D(format: Image.Format, width, height: u32, levels: u32 = 1)->Image.Texture
 {
-    return expect Texture.create({format: format, width: width, height: height, levels: levels})
+    return expect Image.Texture.create({format: format, width: width, height: height, levels: levels})
 }
 
 // Returns the float bits of a value, to compare floats exactly.
@@ -24,7 +24,7 @@ func bits(value: f32)->u32 => cast #bit (u32, value)
 
 // Creates a float texture whose texel `(x, y)` of level zero holds `x + 10 * y` in every channel
 // but alpha, and a constant `100 * (level + 1)` in the deeper levels.
-func makeRamp(width, height, levels: u32)->Texture
+func makeRamp(width, height, levels: u32)->Image.Texture
 {
     var texture = makeTexture2D(.Rgba32Float, width, height, levels)
     for y in height
@@ -46,7 +46,7 @@ func makeRamp(width, height, levels: u32)->Texture
 }
 
 // Samples at normalized coordinates with an explicit level of detail and returns the first channel.
-func sampleLod(texture: *const Texture, sampler: *const Sampler, u, v: f32, lod: f32 = 0)->f32
+func sampleLod(texture: *const Image.Texture, sampler: *const Image.Sampler, u, v: f32, lod: f32 = 0)->f32
 {
     let request: SampleRequest = {coord: {u, v, 0}, lodMode: .Explicit, lod: lod}
     return Sampling.sample(texture, sampler, request).x

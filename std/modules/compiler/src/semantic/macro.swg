@@ -1119,9 +1119,45 @@ func swapParamNames(body: *Body, names: *Array!{NameId})
 private func isKnownMixin(body: *Body, function: u32)->bool
 {
     let program = body.program
+    let holder  = ref program.symbols[program.function(function).container]
+    if holder.kind == .Block and not isInside(body, cast(u32, holder.value.count))
+    {
+        return false
+    }
+
     return program.instance != 0 or
            not program.units[body.unit].isOwn or
            program.units[program.function(function).unit].isOwn
+}
+
+// Returns whether the code being checked is the one of a function, or of a function declared inside it.
+//
+// What a body declares has no name elsewhere. Counting it there would make the verdict on a function depend on the bodies checked before it.
+private func isInside(body: *const Body, function: u32)->bool
+{
+    let program = body.program
+    var item    = body.function
+    while item != function
+    {
+        if item == NoValue
+        {
+            return false
+        }
+
+        let info      = deref program.function(item)
+        let container = info.bindings != 0
+                        ? program.generics[program.instances[info.bindings - 1].generic].parent
+                        : info.container
+        let holder    = ref program.symbols[container]
+        if holder.kind != .Block
+        {
+            return false
+        }
+
+        item = cast(u32, holder.value.count)
+    }
+
+    return true
 }
 
 // Returns the macros and the mixins that a node calls by name, one after the other from `start`.

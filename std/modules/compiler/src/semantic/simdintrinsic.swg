@@ -31,8 +31,8 @@ func lowerCpu(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u
     return Operand.nothing()
 }
 
-// Returns whether an intrinsic for numbers also works on vectors.
-func hasVectorForm(kind: IntrinsicKind)->bool
+// Returns whether an intrinsic for numbers has instructions for whole vectors, rather than for one lane at a time.
+private func hasVectorForm(kind: IntrinsicKind)->bool
 {
     switch kind
     {
@@ -135,6 +135,16 @@ func lowerVector(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] cons
         return rejectArgument(body, value, node)
     }
 
+    if kind == .VecCross or kind == .VecDot or kind == .VecLength or kind == .VecNormalized
+    {
+        return lowerGeometry(body, kind, node, list, value)
+    }
+
+    if shapeOf(body, value.type).isSmall
+    {
+        return lowerSmallVector(body, kind, node, list, value)
+    }
+
     // The next arguments can change what the first one names.
     let isLast = list.count == 1 or not actsBetween(body, list[0], list[list.count - 1])
     return lowerLanes(body, kind, node, list, isLast ? value : heldVector(body, value))
@@ -143,21 +153,29 @@ func lowerVector(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] cons
 // Lowers a call to an intrinsic that also works on scalars, when its first argument is a vector.
 func lowerNumberVector(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
 {
-    let shape  = shapeOf(body, values[0].type)
-    let isTurn = kind == .Rol or kind == .Ror
+    let shape   = shapeOf(body, values[0].type)
+    let isTurn  = kind == .Rol or kind == .Ror
+    let isWhole = hasVectorForm(kind) and not shape.isSmall
     for i in 1 until values.count
     {
-        values[i] = convert(body, values[i], isTurn ? Native.U8 : shape.type, list[i], {role: .Argument, index: cast(u32, i + 1)})
+        // A number stands for a vector filled with it.
+        let isFilled = not isTurn and TypeTable.isNumeric(body.kindOf(values[i].type))
+        let wanted   = isTurn ? Native.U8 : isFilled ? shape.lane : shape.type
+        values[i] = body.detach(convert(body, values[i], wanted, list[i], {role: .Argument, index: cast(u32, i + 1)}))
         if values[i].isError()
         {
             return values[i]
+        }
+
+        if isFilled and isWhole
+        {
+            values[i] = vectorAt(shape.type, splat(body, shape, values[i]))
         }
     }
 
     body.locate(node)
     var code     = codeOf(body, shape)
     let type     = shape.machine
-    let a        = body.addressOf(values[0])
     let isPlain  = not shape.isFloat and not shape.isSigned
     let isLikely = isTurn or
                    kind == .CountOnes or
@@ -172,6 +190,12 @@ func lowerNumberVector(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
         return rejectArgument(body, values[0], node)
     }
 
+    if not isWhole
+    {
+        return lowerNumberLanes(body, kind, shape, node, list, values)
+    }
+
+    let a = body.addressOf(values[0])
     var result: IrValue
     switch kind
     {
@@ -607,7 +631,7 @@ private func lowerReduce(call: *VectorCall)->Operand
     return Operand.value(shape.lane, lanes[0])
 }
 
-private func combineLanes(body: *Body, kind: IntrinsicKind, shape: VectorShape, a, b: IrValue)->IrValue
+func combineLanes(body: *Body, kind: IntrinsicKind, shape: VectorShape, a, b: IrValue)->IrValue
 {
     let builder = ref body.builder
     let type    = shape.machine

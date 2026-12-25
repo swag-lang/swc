@@ -1077,3 +1077,231 @@ func atomicStore(addr: *u64, value: u64)
     func atan2(value1, value2: f32)->f32
     func atan2(value1, value2: f64)->f64
 }
+
+// Vectors of two and three 32-bit lanes, which take 8 and 12 bytes, and the functions that compute one lane
+// after the other for every size. A number given beside a vector stands for a vector filled with it.
+{
+    // Element-wise minimum and maximum.
+    func min(value1, value2: #simd [2] f32)->#simd [2] f32
+    func min(value1, value2: #simd [3] f32)->#simd [3] f32
+    func min(value1, value2: #simd [2] s32)->#simd [2] s32
+    func min(value1, value2: #simd [3] s32)->#simd [3] s32
+    func min(value1, value2: #simd [2] u32)->#simd [2] u32
+    func min(value1, value2: #simd [3] u32)->#simd [3] u32
+    func max(value1, value2: #simd [2] f32)->#simd [2] f32
+    func max(value1, value2: #simd [3] f32)->#simd [3] f32
+    func max(value1, value2: #simd [2] s32)->#simd [2] s32
+    func max(value1, value2: #simd [3] s32)->#simd [3] s32
+    func max(value1, value2: #simd [2] u32)->#simd [2] u32
+    func max(value1, value2: #simd [3] u32)->#simd [3] u32
+
+    // Element-wise absolute value. The minimum integer wraps back to itself.
+    func abs(value: #simd [2] f32)->#simd [2] f32
+    func abs(value: #simd [3] f32)->#simd [3] f32
+    func abs(value: #simd [2] s32)->#simd [2] s32
+    func abs(value: #simd [3] s32)->#simd [3] s32
+
+    // Element-wise square root and rounding.
+    func sqrt(value: #simd [2] f32)->#simd [2] f32
+    func sqrt(value: #simd [3] f32)->#simd [3] f32
+    func floor(value: #simd [2] f32)->#simd [2] f32
+    func floor(value: #simd [3] f32)->#simd [3] f32
+    func ceil(value: #simd [2] f32)->#simd [2] f32
+    func ceil(value: #simd [3] f32)->#simd [3] f32
+    func trunc(value: #simd [2] f32)->#simd [2] f32
+    func trunc(value: #simd [3] f32)->#simd [3] f32
+
+    // Element-wise rounding to the nearest integer, halfway cases away from zero.
+    func round(value: #simd [2] f32)->#simd [2] f32
+    func round(value: #simd [3] f32)->#simd [3] f32
+    func round(value: #simd [4] f32)->#simd [4] f32
+    func round(value: #simd [8] f32)->#simd [8] f32
+    func round(value: #simd [2] f64)->#simd [2] f64
+    func round(value: #simd [4] f64)->#simd [4] f64
+
+    // Element-wise product and sum, rounded twice, then rounded once.
+    func mulAdd(value1, value2, value3: #simd [2] f32)->#simd [2] f32
+    func mulAdd(value1, value2, value3: #simd [3] f32)->#simd [3] f32
+    func fusedMulAdd(value1, value2, value3: #simd [2] f32)->#simd [2] f32
+    func fusedMulAdd(value1, value2, value3: #simd [3] f32)->#simd [3] f32
+
+    // Element-wise operations on the bits.
+    func countOnes(value: #simd [2] u32)->#simd [2] u32
+    func countOnes(value: #simd [3] u32)->#simd [3] u32
+    func trailingZeros(value: #simd [2] u32)->#simd [2] u32
+    func trailingZeros(value: #simd [3] u32)->#simd [3] u32
+    func leadingZeros(value: #simd [2] u32)->#simd [2] u32
+    func leadingZeros(value: #simd [3] u32)->#simd [3] u32
+    func byteSwap(value: #simd [2] u32)->#simd [2] u32
+    func byteSwap(value: #simd [3] u32)->#simd [3] u32
+    func rol(value: #simd [2] u32, num: u8)->#simd [2] u32
+    func rol(value: #simd [3] u32, num: u8)->#simd [3] u32
+    func ror(value: #simd [2] u32, num: u8)->#simd [2] u32
+    func ror(value: #simd [3] u32, num: u8)->#simd [3] u32
+
+    // Element-wise powers, exponentials, logarithms and trigonometry.
+    func pow(value1, value2: #simd [2] f32)->#simd [2] f32
+    func pow(value1, value2: #simd [3] f32)->#simd [3] f32
+    func pow(value1, value2: #simd [4] f32)->#simd [4] f32
+    func pow(value1, value2: #simd [8] f32)->#simd [8] f32
+    func pow(value1, value2: #simd [2] f64)->#simd [2] f64
+    func pow(value1, value2: #simd [4] f64)->#simd [4] f64
+    func atan2(value1, value2: #simd [2] f32)->#simd [2] f32
+    func atan2(value1, value2: #simd [3] f32)->#simd [3] f32
+    func atan2(value1, value2: #simd [4] f32)->#simd [4] f32
+    func atan2(value1, value2: #simd [8] f32)->#simd [8] f32
+    func atan2(value1, value2: #simd [2] f64)->#simd [2] f64
+    func atan2(value1, value2: #simd [4] f64)->#simd [4] f64
+    func sin(value: #simd [2] f32)->#simd [2] f32
+    func sin(value: #simd [3] f32)->#simd [3] f32
+    func sin(value: #simd [4] f32)->#simd [4] f32
+    func sin(value: #simd [8] f32)->#simd [8] f32
+    func sin(value: #simd [2] f64)->#simd [2] f64
+    func sin(value: #simd [4] f64)->#simd [4] f64
+    func cos(value: #simd [2] f32)->#simd [2] f32
+    func cos(value: #simd [3] f32)->#simd [3] f32
+    func cos(value: #simd [4] f32)->#simd [4] f32
+    func cos(value: #simd [8] f32)->#simd [8] f32
+    func cos(value: #simd [2] f64)->#simd [2] f64
+    func cos(value: #simd [4] f64)->#simd [4] f64
+    func tan(value: #simd [2] f32)->#simd [2] f32
+    func tan(value: #simd [3] f32)->#simd [3] f32
+    func tan(value: #simd [4] f32)->#simd [4] f32
+    func tan(value: #simd [8] f32)->#simd [8] f32
+    func tan(value: #simd [2] f64)->#simd [2] f64
+    func tan(value: #simd [4] f64)->#simd [4] f64
+    func asin(value: #simd [2] f32)->#simd [2] f32
+    func asin(value: #simd [3] f32)->#simd [3] f32
+    func asin(value: #simd [4] f32)->#simd [4] f32
+    func asin(value: #simd [8] f32)->#simd [8] f32
+    func asin(value: #simd [2] f64)->#simd [2] f64
+    func asin(value: #simd [4] f64)->#simd [4] f64
+    func acos(value: #simd [2] f32)->#simd [2] f32
+    func acos(value: #simd [3] f32)->#simd [3] f32
+    func acos(value: #simd [4] f32)->#simd [4] f32
+    func acos(value: #simd [8] f32)->#simd [8] f32
+    func acos(value: #simd [2] f64)->#simd [2] f64
+    func acos(value: #simd [4] f64)->#simd [4] f64
+    func atan(value: #simd [2] f32)->#simd [2] f32
+    func atan(value: #simd [3] f32)->#simd [3] f32
+    func atan(value: #simd [4] f32)->#simd [4] f32
+    func atan(value: #simd [8] f32)->#simd [8] f32
+    func atan(value: #simd [2] f64)->#simd [2] f64
+    func atan(value: #simd [4] f64)->#simd [4] f64
+    func sinh(value: #simd [2] f32)->#simd [2] f32
+    func sinh(value: #simd [3] f32)->#simd [3] f32
+    func sinh(value: #simd [4] f32)->#simd [4] f32
+    func sinh(value: #simd [8] f32)->#simd [8] f32
+    func sinh(value: #simd [2] f64)->#simd [2] f64
+    func sinh(value: #simd [4] f64)->#simd [4] f64
+    func cosh(value: #simd [2] f32)->#simd [2] f32
+    func cosh(value: #simd [3] f32)->#simd [3] f32
+    func cosh(value: #simd [4] f32)->#simd [4] f32
+    func cosh(value: #simd [8] f32)->#simd [8] f32
+    func cosh(value: #simd [2] f64)->#simd [2] f64
+    func cosh(value: #simd [4] f64)->#simd [4] f64
+    func tanh(value: #simd [2] f32)->#simd [2] f32
+    func tanh(value: #simd [3] f32)->#simd [3] f32
+    func tanh(value: #simd [4] f32)->#simd [4] f32
+    func tanh(value: #simd [8] f32)->#simd [8] f32
+    func tanh(value: #simd [2] f64)->#simd [2] f64
+    func tanh(value: #simd [4] f64)->#simd [4] f64
+    func exp(value: #simd [2] f32)->#simd [2] f32
+    func exp(value: #simd [3] f32)->#simd [3] f32
+    func exp(value: #simd [4] f32)->#simd [4] f32
+    func exp(value: #simd [8] f32)->#simd [8] f32
+    func exp(value: #simd [2] f64)->#simd [2] f64
+    func exp(value: #simd [4] f64)->#simd [4] f64
+    func exp2(value: #simd [2] f32)->#simd [2] f32
+    func exp2(value: #simd [3] f32)->#simd [3] f32
+    func exp2(value: #simd [4] f32)->#simd [4] f32
+    func exp2(value: #simd [8] f32)->#simd [8] f32
+    func exp2(value: #simd [2] f64)->#simd [2] f64
+    func exp2(value: #simd [4] f64)->#simd [4] f64
+    func log(value: #simd [2] f32)->#simd [2] f32
+    func log(value: #simd [3] f32)->#simd [3] f32
+    func log(value: #simd [4] f32)->#simd [4] f32
+    func log(value: #simd [8] f32)->#simd [8] f32
+    func log(value: #simd [2] f64)->#simd [2] f64
+    func log(value: #simd [4] f64)->#simd [4] f64
+    func log2(value: #simd [2] f32)->#simd [2] f32
+    func log2(value: #simd [3] f32)->#simd [3] f32
+    func log2(value: #simd [4] f32)->#simd [4] f32
+    func log2(value: #simd [8] f32)->#simd [8] f32
+    func log2(value: #simd [2] f64)->#simd [2] f64
+    func log2(value: #simd [4] f64)->#simd [4] f64
+    func log10(value: #simd [2] f32)->#simd [2] f32
+    func log10(value: #simd [3] f32)->#simd [3] f32
+    func log10(value: #simd [4] f32)->#simd [4] f32
+    func log10(value: #simd [8] f32)->#simd [8] f32
+    func log10(value: #simd [2] f64)->#simd [2] f64
+    func log10(value: #simd [4] f64)->#simd [4] f64
+
+    // Lanes chosen by a mask, and what the lanes of a mask or of a vector give together.
+    func vecSelect(mask: #simd [2] u32, ifTrue, ifFalse: #simd [2] f32)->#simd [2] f32
+    func vecSelect(mask: #simd [2] u32, ifTrue, ifFalse: #simd [2] s32)->#simd [2] s32
+    func vecSelect(mask: #simd [2] u32, ifTrue, ifFalse: #simd [2] u32)->#simd [2] u32
+    func vecSelect(mask: #simd [3] u32, ifTrue, ifFalse: #simd [3] f32)->#simd [3] f32
+    func vecSelect(mask: #simd [3] u32, ifTrue, ifFalse: #simd [3] s32)->#simd [3] s32
+    func vecSelect(mask: #simd [3] u32, ifTrue, ifFalse: #simd [3] u32)->#simd [3] u32
+    func vecMask(value: #simd [2] u32)->u32
+    func vecMask(value: #simd [3] u32)->u32
+    func vecAny(value: #simd [2] u32)->bool
+    func vecAny(value: #simd [3] u32)->bool
+    func vecAll(value: #simd [2] u32)->bool
+    func vecAll(value: #simd [3] u32)->bool
+    func vecReduceAdd(value: #simd [2] f32)->f32
+    func vecReduceAdd(value: #simd [3] f32)->f32
+    func vecReduceAdd(value: #simd [2] s32)->s32
+    func vecReduceAdd(value: #simd [3] s32)->s32
+    func vecReduceAdd(value: #simd [2] u32)->u32
+    func vecReduceAdd(value: #simd [3] u32)->u32
+    func vecReduceMin(value: #simd [2] f32)->f32
+    func vecReduceMin(value: #simd [3] f32)->f32
+    func vecReduceMin(value: #simd [2] s32)->s32
+    func vecReduceMin(value: #simd [3] s32)->s32
+    func vecReduceMin(value: #simd [2] u32)->u32
+    func vecReduceMin(value: #simd [3] u32)->u32
+    func vecReduceMax(value: #simd [2] f32)->f32
+    func vecReduceMax(value: #simd [3] f32)->f32
+    func vecReduceMax(value: #simd [2] s32)->s32
+    func vecReduceMax(value: #simd [3] s32)->s32
+    func vecReduceMax(value: #simd [2] u32)->u32
+    func vecReduceMax(value: #simd [3] u32)->u32
+    func vecReduceAnd(value: #simd [2] s32)->s32
+    func vecReduceAnd(value: #simd [3] s32)->s32
+    func vecReduceAnd(value: #simd [2] u32)->u32
+    func vecReduceAnd(value: #simd [3] u32)->u32
+    func vecReduceOr(value: #simd [2] s32)->s32
+    func vecReduceOr(value: #simd [3] s32)->s32
+    func vecReduceOr(value: #simd [2] u32)->u32
+    func vecReduceOr(value: #simd [3] u32)->u32
+    func vecReduceXor(value: #simd [2] s32)->s32
+    func vecReduceXor(value: #simd [3] s32)->s32
+    func vecReduceXor(value: #simd [2] u32)->u32
+    func vecReduceXor(value: #simd [3] u32)->u32
+
+    // Sum of the products of the lanes.
+    func vecDot(value1, value2: #simd [2] f32)->f32
+    func vecDot(value1, value2: #simd [3] f32)->f32
+    func vecDot(value1, value2: #simd [4] f32)->f32
+    func vecDot(value1, value2: #simd [2] f64)->f64
+    func vecDot(value1, value2: #simd [4] f64)->f64
+
+    // Cross product.
+    func vecCross(value1, value2: #simd [3] f32)->#simd [3] f32
+
+    // Square root of the sum of the squares of the lanes. It is infinite when that sum overflows.
+    func vecLength(value: #simd [2] f32)->f32
+    func vecLength(value: #simd [3] f32)->f32
+    func vecLength(value: #simd [4] f32)->f32
+    func vecLength(value: #simd [2] f64)->f64
+    func vecLength(value: #simd [4] f64)->f64
+
+    // Vector divided by its length. A zero vector gives lanes that are not numbers.
+    func vecNormalized(value: #simd [2] f32)->#simd [2] f32
+    func vecNormalized(value: #simd [3] f32)->#simd [3] f32
+    func vecNormalized(value: #simd [4] f32)->#simd [4] f32
+    func vecNormalized(value: #simd [2] f64)->#simd [2] f64
+    func vecNormalized(value: #simd [4] f64)->#simd [4] f64
+}

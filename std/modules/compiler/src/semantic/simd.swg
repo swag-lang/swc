@@ -5,8 +5,8 @@ using Core, Core.Math
 
 // Holds what the operations on a `#simd` type need to know about it.
 //
-// Such a type is an array of 16 or 32 bytes with [[TypeFlags.Simd]]. A vector is a value: it lives in
-// memory of its own, that the operations read and never change.
+// Such a type is an array of 16 or 32 bytes with [[TypeFlags.Simd]], or of 2 or 3 lanes of 32 bits. A vector is a
+// value: it lives in memory of its own, that the operations read and never change.
 struct VectorShape
 {
     type:     TypeId     // The vector
@@ -15,6 +15,7 @@ struct VectorShape
     count:    u64        // Number of lanes
     bits:     u32        // Width of a lane
     isWide:   bool       // It has 32 bytes
+    isSmall:  bool       // It has less than 16 bytes: no operation of [[VectorCode]] works on it
     isFloat:  bool       // Its lanes are floats
     isSigned: bool       // Its lanes are signed integers
 }
@@ -37,6 +38,7 @@ func shapeOf(body: *Body, type: TypeId)->VectorShape
         count: record.count,
         bits: bitWidth(kind),
         isWide: record.size == 32,
+        isSmall: record.size < 16,
         isFloat: TypeTable.isFloat(kind),
         isSigned: TypeTable.isSigned(kind) and not TypeTable.isFloat(kind)}
 }
@@ -45,6 +47,13 @@ func vectorOf(body: *Body, lane: TypeId, count: u64)->VectorShape
     where ends any Program.types
 {
     return shapeOf(body, body.program.types.arrayOf(lane, count, .Simd))
+}
+
+// Returns whether a vector can have `count` lanes of `bits` bits.
+func isVectorSize(bits: u32, count: u64)->bool
+{
+    let size = bits / 8 * count
+    return size == 16 or size == 32 or bits == 32 and (count == 2 or count == 3)
 }
 
 // Returns the integer type of `bits` bits.
@@ -98,7 +107,7 @@ func resolveVector(body: *Body, node: NodeId)->TypeId
         return Native.Invalid
     }
 
-    if record.size != 16 and record.size != 32
+    if not isVectorSize(bitWidth(kind), record.count)
     {
         body.report(.SemaErrSimdShape, node, {"type", body.program.typeName(type)})
         return Native.Invalid
@@ -108,7 +117,7 @@ func resolveVector(body: *Body, node: NodeId)->TypeId
 }
 
 // Tells how a value becomes a vector, or a vector something else.
-func planVector(program: *const Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
+func planVector(program: *Program, value: Operand, target: TypeId, context: CastContext)->CastPlan
 {
     let types  = ref program.types
     let source = types.get(value.type)
@@ -133,8 +142,48 @@ func planVector(program: *const Program, value: Operand, target: TypeId, context
         return isSimd or context.role == .Explicit ? plan(.Retype) : refuse()
     }
 
+    if context.role == .Explicit
+    {
+        // Each lane becomes a number of the other type.
+        let isNumeric = isBoth and
+                        TypeTable.isNumeric(types.kindOf(source.element)) and
+                        TypeTable.isNumeric(types.kindOf(result.element))
+        if isNumeric and source.count == result.count
+        {
+            return plan(.Elements)
+        }
+
+        let isStruct = source.kind == .Struct or result.kind == .Struct
+        if isStruct and hasSameLanes(program, isVector(program, target) ? value.type : target, isVector(program, target) ? target : value.type)
+        {
+            return plan(.Retype)
+        }
+    }
+
     let isScalar = TypeTable.isNumeric(source.kind) or source.kind == .Bool
     return refuse(isScalar and context.role == .Explicit ? .SemaErrSimdScalarCast : .SemaErrCannotCast)
+}
+
+// Returns whether the fields of a struct are the lanes of a vector, in the same places.
+private func hasSameLanes(program: *Program, type, vector: TypeId)->bool
+{
+    completeType(program, type)
+    let types  = ref program.types
+    let record = deref types.get(vector)
+    let layout = deref types.structOf(type)
+    if types.get(type).flags & .Union or
+       layout.fieldCount != record.count or
+       types.sizeOf(type) != record.size
+    {
+        return false
+    }
+
+    for i in layout.fieldCount where types.fields[layout.firstField + i].type != record.element
+    {
+        return false
+    }
+
+    return true
 }
 
 // ------------------------------------------------------------------------------------------------
@@ -571,6 +620,11 @@ func applyVector(body: *Body, operator: TokenKind, left, right: Operand, node, l
         return divideVector(body, operator == .SymSlash, shape, a, b, node, rightNode)
     }
 
+    if shape.isSmall
+    {
+        return applyLanes(body, operator, shape, a, b, node, leftNode, rightNode)
+    }
+
     var code    = codeOf(body, shape)
     let first   = isLeft ? body.addressOf(a) : splat(body, shape, a)
     let second  = isRight ? body.addressOf(b) : splat(body, shape, b)
@@ -605,6 +659,11 @@ private func shiftVector(body: *Body, isLeft: bool, shape: VectorShape, value, c
     }
 
     body.locate(node)
+    if shape.isSmall
+    {
+        return shiftLanes(body, isLeft, shape, value, amount)
+    }
+
     var code = codeOf(body, shape)
     var by: IrValue
     if amount.kind == .Constant
@@ -694,12 +753,21 @@ func applyUnaryVector(body: *Body, operator: TokenKind, value: Operand, node: No
 
     if operator == .SymTilde
     {
-        return shape.isFloat ? rejectOperator(body, value.type, node) : vectorAt(value.type, code.invert(body.addressOf(value)))
+        return shape.isFloat
+               ? rejectOperator(body, value.type, node)
+               : shape.isSmall
+               ? applyUnaryLanes(body, operator, shape, value, node)
+               : vectorAt(value.type, code.invert(body.addressOf(value)))
     }
 
     if operator != .SymMinus
     {
         return rejectOperator(body, value.type, node)
+    }
+
+    if shape.isSmall and (shape.isFloat or shape.isSigned)
+    {
+        return applyUnaryLanes(body, operator, shape, value, node)
     }
 
     if shape.isFloat
@@ -716,21 +784,37 @@ func applyUnaryVector(body: *Body, operator: TokenKind, value: Operand, node: No
     return vectorAt(value.type, code.run(.Sub, shape.machine, code.zero(), body.addressOf(value)))
 }
 
-// Compares two vectors lane by lane. The lanes of the result have all their bits where it holds.
+// Compares two vectors lane by lane, where a scalar stands for a vector filled with it. The lanes of the result have
+// all their bits where it holds.
 func compareVectors(body: *Body, operator: TokenKind, left, right: Operand, node, leftNode, rightNode: NodeId)->Operand
 {
-    if left.type != right.type
+    let isLeft  = isVector(body.program, left.type)
+    let isRight = isVector(body.program, right.type)
+    let other   = isLeft ? right : left
+    if isLeft and isRight ? left.type != right.type : not TypeTable.isNumeric(body.kindOf(other.type))
     {
         return rejectOperands(body, left, right, node, leftNode, rightNode, .SemaErrCompareOperandType)
     }
 
-    let shape      = shapeOf(body, left.type)
+    let shape  = shapeOf(body, isLeft ? left.type : right.type)
+    let first  = isLeft ? left : body.detach(convert(body, left, shape.lane, leftNode))
+    let second = isRight ? right : body.detach(convert(body, right, shape.lane, rightNode))
+    if first.isError() or second.isError()
+    {
+        return Operand.error()
+    }
+
     let type       = shape.machine
     let isUnsigned = not shape.isSigned and not shape.isFloat
     var code       = codeOf(body, shape)
     body.locate(node)
-    let a = body.addressOf(left)
-    let b = body.addressOf(right)
+    if shape.isSmall
+    {
+        return compareLanes(body, operator, shape, first, second, node, leftNode, rightNode)
+    }
+
+    let a = isLeft ? body.addressOf(first) : splat(body, shape, first)
+    let b = isRight ? body.addressOf(second) : splat(body, shape, second)
     var result: IrValue
     switch operator
     {
@@ -740,7 +824,7 @@ func compareVectors(body: *Body, operator: TokenKind, left, right: Operand, node
     case .SymGreater:      result = code.above(type, a, b, isUnsigned)
     case .SymLessEqual:    result = shape.isFloat ? code.run(.Ge, type, b, a) : code.invert(code.above(type, a, b, isUnsigned))
     case .SymGreaterEqual: result = shape.isFloat ? code.run(.Ge, type, a, b) : code.invert(code.above(type, b, a, isUnsigned))
-    default:               return rejectOperator(body, left.type, node)
+    default:               return rejectOperator(body, shape.type, node)
     }
 
     return vectorAt(maskShape(body, shape).type, result)

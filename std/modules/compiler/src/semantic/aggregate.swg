@@ -916,9 +916,7 @@ private func buildArray(body: *Body, node: NodeId, children: [..] const u32, exp
 
     if isArray and wanted.flags & .Simd and children.count != wanted.count
     {
-        let given = Format.toString("%", children.count)
-        let count = Format.toString("%", wanted.count)
-        return body.reject(.SemaErrSimdLaneCount, node, {"requested-type", program.typeName(expected)}, {"value", count}, {"count", given})
+        return joinVector(body, node, children, expected)
     }
 
     if isArray and wanted.count != OpenCount

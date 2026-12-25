@@ -95,12 +95,12 @@
         """
             #main
             {
-                var a: #simd [3] f32
+                var a: #simd [5] f32
                 discard a
             }
             """
     let expected =
-        """3:12 sema_err_simd_shape: a '#simd' vector accepts one-dimensional 16-byte or 32-byte shapes, found '[3] f32'; [help] use a supported shape such as '#simd [4] f32' or '#simd [8] f32'"""
+        """3:12 sema_err_simd_shape: a '#simd' vector accepts one-dimensional 16-byte or 32-byte shapes, and 2 or 3 lanes of 32 bits, found '[5] f32'; [help] use a supported shape such as '#simd [3] f32', '#simd [4] f32' or '#simd [8] f32'"""
     expectMessages(source, expected)
 }
 

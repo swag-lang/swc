@@ -38,6 +38,34 @@ A 32-byte vector uses indirect storage at function boundaries.
 }
 
 /**
+# Short Vectors
+
+Two or three lanes of 32 bits also make a vector: '#simd [2] f32' takes 8 bytes and
+'#simd [3] f32' takes 12, with the alignment of one lane. Such a vector is thus the
+same in memory as a struct of two or three numbers, and 'cast' turns one into the
+other at no cost. Nothing is read past its last lane.
+
+The operators, the comparisons and the functions of this chapter that work on
+numbers accept the short vectors. The operations that move lanes between
+registers, such as 'Swag.vecInterleaveLo', do not.
+*/
+#test
+{
+    struct Position
+    {
+        x, y, z: f32
+    }
+
+    alias F32x3 = #simd [3] f32
+    #assert(#sizeof(F32x3) == 12 and #alignof(F32x3) == 4)
+
+    let origin:  F32x3 = [1, 2, 3]
+    let forward: F32x3 = [0, 0, 1]
+    let position       = cast(Position, origin + forward * 10)
+    Swag.require(position.x == 1 and position.z == 13)
+}
+
+/**
 # Construction
 
 A vector builds from an array literal with one value per lane, or reinterprets
@@ -79,6 +107,28 @@ like the other forms, which is what lets a vector be declared 'const'.
     let vector         = cast #bit (#simd [8] u32, words)
     let pairs          = cast #bit (#simd [4] u64, vector)
     Swag.require(pairs[3] == 0x0000_0008_0000_0007)
+}
+
+/**
+An element of the literal can be a vector with the same type of lanes, which gives
+all of its lanes. The literal still has one value for each lane of the result.
+*/
+#test
+{
+    let color: #simd [3] f32 = [1, 0.5, 0.25]
+    let pixel: #simd [4] f32 = [color, 1]
+    Swag.require(pixel[1] == 0.5 and pixel[3] == 1)
+}
+
+/**
+A 'cast' to a vector with as many lanes converts each lane, as the 'cast' of a number
+does. '#bit' keeps the bits instead.
+*/
+#test
+{
+    let counts: #simd [4] s32 = [1, 2, 3, 4]
+    let ratios = cast(#simd [4] f32, counts) / 4
+    Swag.require(ratios[0] == 0.25 and ratios[3] == 1)
 }
 
 /**
@@ -178,7 +228,8 @@ lowerings. Unary '+' is the identity for every vector shape.
 # Comparisons And Masks
 
 An element-wise comparison produces a mask vector, not a bool: unsigned lanes
-of the same geometry, all-ones where the compare holds. 'Swag.vecSelect' blends
+of the same geometry, all-ones where the compare holds. A scalar compares with
+every lane. 'Swag.vecSelect' blends
 two vectors through a mask, 'Swag.vecMask' gathers the lane sign bits into an
 integer, and 'Swag.vecAny'/'Swag.vecAll' reduce a mask to a bool.
 */
@@ -196,6 +247,7 @@ integer, and 'Swag.vecAny'/'Swag.vecAll' reduce a mask to a bool.
 
     Swag.require(Swag.vecMask(mask) == 0b1010)
     Swag.require(Swag.vecAny(mask) and not Swag.vecAll(mask))
+    Swag.require(Swag.vecAll(a > 0))
 }
 
 /**
@@ -212,6 +264,59 @@ time like an array index.
     v[3] = 99
     var i: u64 = 3
     Swag.require(v[i] == 99)
+}
+
+/**
+The lanes of a vector of two to four lanes also have names: 'x', 'y', 'z' and 'w', or
+'r', 'g', 'b' and 'a'. Several names of the same family give a vector of these lanes, in
+any order and with repetitions.
+*/
+#test
+{
+    let v: #simd [4] f32 = [1, 2, 3, 4]
+    Swag.require(v.x == 1 and v.a == 4)
+
+    let reversed = v.zyx
+    Swag.require(reversed[0] == 3 and reversed[2] == 1)
+    let repeated = v.xxyy
+    Swag.require(repeated[1] == 1 and repeated[3] == 2)
+}
+
+/**
+Named lanes can be assigned when none of them is repeated. Lanes that follow each
+other are a part of the vector, which has an address. The other ones are read as a
+copy, so no pointer can refer to them.
+*/
+#test
+{
+    var v: #simd [4] f32 = [1, 2, 3, 4]
+    v.xyz *= 10
+    Swag.require(v[2] == 30 and v[3] == 4)
+    v.xw = v.wx
+    Swag.require(v[0] == 4 and v[3] == 10)
+}
+
+/**
+# Geometry
+
+'Swag.vecDot' is the sum of the products of the lanes of two vectors, 'Swag.vecLength'
+the square root of the one of a vector with itself, and 'Swag.vecNormalized' the vector
+divided by its length. They accept two to four float lanes. 'Swag.vecCross' is the
+cross product of two vectors of three lanes.
+
+These are the plain formulas: a length overflows when the sum of the squares does, and
+a zero vector has no direction, so its normalized lanes are not numbers.
+*/
+#test
+{
+    let right: #simd [3] f32 = [1, 0, 0]
+    let up:    #simd [3] f32 = [0, 1, 0]
+    Swag.require(Swag.vecDot(right, up) == 0)
+    Swag.require(Swag.vecCross(right, up).z == 1)
+
+    let diagonal: #simd [2] f32 = [3, 4]
+    Swag.require(Swag.vecLength(diagonal) == 5)
+    Swag.require(Swag.vecNormalized(diagonal).x == 3.0_f32 / 5)
 }
 
 /**
@@ -232,7 +337,9 @@ toward zero, 'Swag.vecGather' loads four 's32' values through four '_u32' indice
 and 'Swag.vecPermute' permutes bytes through a dynamic table. NaN and
 values outside the 's32' range become 's32.Min'. 'Swag.min',
 'Swag.max', 'Swag.abs', 'Swag.sqrt', 'Swag.mulAdd', 'Swag.fusedMulAdd', 'Swag.floor', 'Swag.ceil' and 'Swag.trunc' also accept
-vectors and compute per lane. Integer 'Swag.abs' wraps the minimum lane value back
+vectors and compute per lane, and a number after the first argument stands for a vector
+filled with it. So do the other functions on floats, such as 'Swag.pow', 'Swag.sin' or
+'Swag.exp', which compute one lane after the other. Integer 'Swag.abs' wraps the minimum lane value back
 to itself, like unary minus, while a float lane clears its sign bit, so a NaN
 stays that NaN and a negative zero becomes a positive one.
 A gather uses 'vpgatherdd' on the supported x86-64-v3 baseline; every index must

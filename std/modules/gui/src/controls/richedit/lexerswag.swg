@@ -161,7 +161,7 @@ impl RichEditLexerSwag
             "Swag.postMove", "Swag.postCopy", "Swag.kindOf", "Swag.makeSlice", "Swag.makeString",
             "Swag.makeAny", "Swag.makeInterface", "Swag.tableOf", "Swag.args", "Swag.jit",
             "Swag.runtimeFlags", "Swag.processInfo", "Swag.modules",
-            "Swag.vecDotAddPairs"])
+            "Swag.vecDotAddPairs", "Swag.vecCross", "Swag.vecDot", "Swag.vecLength", "Swag.vecNormalized"])
 
         .addWords(.Builtin, [
             "Swag.byteSwap", "Swag.countOnes", "Swag.trailingZeros", "Swag.leadingZeros", "Swag.rol",

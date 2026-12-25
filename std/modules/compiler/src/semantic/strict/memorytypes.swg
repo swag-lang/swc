@@ -113,6 +113,9 @@ impl StructFacts
         }
     }
 
+    // Returns whether the facts are about all the structs of the program.
+    mtd const isComplete(program: *const Program)->bool => .uses.count == program.types.fields.count and .isReset.count == program.types.structs.count
+
     // Returns whether the objects of a type show their owner.
     mtd const hasUp(program: *const Program, type: TypeId)->bool
         where never writes
@@ -718,6 +721,9 @@ impl MemoryTypes
     {
         return .isOpaque(type) ? AddressWord{use: .Unknown} : .wholeOf(type).word
     }
+
+    // Returns whether a value of a type has an address by itself, whoever owns what it shows.
+    mtd hasWord(type: TypeId)->bool => .isOpaque(type) or .anyWord(type).use != .None
 
     // Returns the types that the addresses of a value show, without those that have none.
     mtd targetsOf(type: TypeId)->[..] const TypeId

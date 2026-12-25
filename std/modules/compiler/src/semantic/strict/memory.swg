@@ -44,6 +44,8 @@ struct MemoryEvent
     isGiven:     bool                   // The caller of the function does not see it: a value that goes away at its end
     callee:      u32    = NoValue       // Function of the program that does it
     param:       u32    = NoValue       // Its parameter that the place is a part of
+    wayFirst:    u64    = AnyOffset     // Field of this parameter that shows the place, when it only shows it
+    waySize:     u64
     given:       u32    = NoValue       // Parameter of the called function that receives the closure that does it
     closure:     u32    = NoValue       // Region that has the closure that does it
     closureAt:   u64                    // Where in this region
@@ -206,6 +208,7 @@ struct MemoryChecker
     ownViews:     Array!{OwnView}
     chain:        Array!{u32}           // Regions that have the one under judgment as a part, itself first
     selfStores:   Array!{SelfStore}     // Of all the functions of the source
+    laterObjects: Array!{u32}           // Object of each end that a method can do later
     heldTypes:    Array!{TypeId}        // Types of the objects that a region stands for
     shownBy:      Array!{u64}           // Fields of an object that show the region under judgment
     selfKnown:    MarkTable             // Stores that were looked at for them
@@ -335,9 +338,13 @@ impl MemoryChecker
         .readAll()
         .readScopes()
         .readCases()
+        .readOwnersEnd()
         .readShared()
         .nameOwnViews()
+        let known = .events.count
+        .addLaterEnds()
         .finish()
+        .judgeLaterEnds(known)
         if not .graph.isOver()
         {
             .findSelfStores()

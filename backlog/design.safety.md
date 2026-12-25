@@ -194,6 +194,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   gives the addresses of a type that lead to another one, listed once, and `addPartsBehind` keeps what a search found for the next call.
   A region with an outline has the words of this one after its own, from a head without a use (`HeadOffset`), so a walk of the
   words has to test their use. `climb` follows the links of a region once. The tables use `MarkTable`, which forgets its keys at once.
+- Speed: what is left is the limit of the design, 530, 1,795 and 2,638 M instructions of `checkStrict` for `core`, `compiler` and
+  `swagvault`, and 4,074 for `gui` ([measures](../docs/design/safety/measures.md#5-the-time-of-each-change-of-a-checker)). `tieWays` follows
+  again only the ways whose regions changed, and is still 60% of `swagvault`; `readAll`, `followViews` and `findSelfStores` are half of
+  `compiler`. No approximation: one that left objects apart lost 34 errors in `gui` and `swagvault`. Ideas not tried: open the fields of
+  an object only when the code names one of them, and do not compare a pair of regions twice before it waits. Tried without a gain: a
+  shorter search of a region or of a key, and one answer for the stores that say the same of a field.
 - For the Memory agent: no function of `swagvault` is too large now. Once the first walk is done, `RegionGraph.trim` leaves one link of
   those that say the same, `climb` keeps its answers (`climbLists`), and stops at the first place that its caller looks for
   (`climbGoal`). `joinLoose` walks the links once. Three functions of `gui` that were too large are judged too.
@@ -278,6 +284,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the copies of the variables that a debugger reads (`--debug`) say nothing to the memory checker. `strict` with `--debug` passes, but for
   `values.writes_new.swg:49` and `values.wrong_callee.swg:10`, where the checker of the values gives another answer.
 - Evidence: right code is refused: `node.name = value` on the result of `Memory.new!{Node}()` asks for `ends any Node.name`.
+- Evidence: right code is refused: a variable that can have one of two closures joins what they captured, so that a call of one of them ends
+  what the other captured too (`tests/strict/open/memory.two_closures.swg`).
 - Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
 - Related: design.safety.003, design.safety.007

@@ -189,8 +189,6 @@ impl VaultRow
     // choosing the vault does while the pointer or the keyboard is on it. Returns where the words
     // of the row must stop, the widest the edge can take, so they never move under the hand.
     mtd paintOpenHint(painter: *Painter, room: Math.Rectangle)->f32
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches
         where ends painter
     {
         let colors  = .themeColors()
@@ -218,8 +216,6 @@ impl VaultRow
     // Draws how full a mounted vault is: an Arc thread across the room of its words, the used
     // part filled, and under it the room left of the whole.
     mtd paintSpace(painter: *Painter, room: Math.Rectangle, textRight: f32, drive: *MountedDrive)
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches
         where ends painter
     {
         if not drive.totalBytes

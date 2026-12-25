@@ -1527,7 +1527,6 @@ impl LibraryWnd
     mtd completeAsyncExport(source: String, failed: bool)->bool
         where ends .exportFiles
         where ends any Application
-        where ends any Gui.Timer
     {
         if not .exporting
         {
@@ -1552,7 +1551,6 @@ impl LibraryWnd
     mtd cancelExport()
         where ends .exportFiles
         where ends any Application
-        where ends any Gui.Timer
     {
         if .exporting
         {

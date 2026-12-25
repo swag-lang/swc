@@ -529,7 +529,6 @@ impl Explorer
     mtd dropSearch()
         where ends .search.skipped
         where ends any Application
-        where ends any Timer
     {
         .search.traversal.task.cancel()
         .search.active   = false

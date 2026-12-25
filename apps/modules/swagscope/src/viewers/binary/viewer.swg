@@ -1295,7 +1295,6 @@ impl Panel
     // Asks the background read to stop, and returns whether it has ended so the viewer can be released.
     mtd retire()->bool
         where ends any Application
-        where ends any Timer
     {
         if .retired
         {

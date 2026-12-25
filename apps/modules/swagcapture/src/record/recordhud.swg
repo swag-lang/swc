@@ -719,7 +719,6 @@ impl RecordScreenChoices
 
     mtd close()
         where ends any Application
-        where ends any Gui.Timer
     {
         .stopTimer(ref .watch)
         .hud.screenChoices = null

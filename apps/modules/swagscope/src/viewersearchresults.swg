@@ -632,7 +632,6 @@ impl ViewerSearchResults
 
     mtd tick()
         where ends any Application
-        where ends any Timer
     {
         .window.stopTimer(ref .timer)
         .advance()

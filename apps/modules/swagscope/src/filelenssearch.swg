@@ -93,7 +93,6 @@ impl FileLensSearch
 
     mtd tick(window: *ViewerWindow)
         where ends any Application
-        where ends any Timer
     {
         if not .isSearching(window)
         {
@@ -162,7 +161,6 @@ impl FileLensSearch
 
     mtd close(window: *ViewerWindow)
         where ends any Application
-        where ends any Timer
     {
         window.stopTimer(ref .timer)
         .load.task.cancel()

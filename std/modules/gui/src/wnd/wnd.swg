@@ -168,7 +168,6 @@ interface IWnd
     mtd onHookEvent(evt: IEvent)
         where ends any Application.hookOnEvent
         where ends any Application.timersToDelete
-        where ends any Timer
 
     // Handles attachment to a surface and completion of construction.
     mtd onCreateEvent(evt: *CreateEvent)
@@ -227,9 +226,7 @@ interface IWnd
     mtd onFocusEvent(evt: *FocusEvent)
         where me keeps evt
         where ends any Application.timers
-        where ends any Application.timersToAdd
         where ends any Application.timersToDelete
-        where ends any Timer
 
     // Handles a command not consumed by an attached action.
     mtd onCommandEvent(evt: *CommandEvent)
@@ -3173,14 +3170,12 @@ impl Wnd
     //
     // See [[Gui.Application.addTimer]] for ownership.
     mtd addTimer(time: Time.Duration)->*Timer
-        where ends any Application.timers
-        where ends any Application.timersToAdd => .app().addTimer(time, me)
+        where ends any Application.timers => .app().addTimer(time, me)
 
     // Removes a timer previously created for this window.
     mtd removeTimer(timer: *Timer)
         where me keeps timer
         where ends any Application.timersToDelete
-        where ends timer
     {
         let app = .app()
         if app.ownsTimer(timer) and timer.target == me
@@ -3197,7 +3192,6 @@ impl Wnd
     mtd stopTimer(timer: *maybe *Timer)
         where me keeps timer
         where ends any Application.timersToDelete
-        where ends any Timer
     {
         if let running = deref timer
         {

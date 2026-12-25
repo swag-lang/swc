@@ -90,6 +90,7 @@ impl MemoryChecker
 
         let code = unwrap .code
         .startFlow()
+        .findOwnViews()
         if not .findActive()
         {
             return
@@ -104,7 +105,6 @@ impl MemoryChecker
         }
 
         .readFresh()
-        .findOwnViews()
         reset(ref .flow.entries, blocks * width, 0_u64)
         reset(ref .flow.ends, blocks * width, 0_u64)
         reset(ref .flow.keeps, blocks * width, 0_u64)

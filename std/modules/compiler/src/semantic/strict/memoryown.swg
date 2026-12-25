@@ -62,7 +62,7 @@ impl MemoryChecker
                .ownerOf(word) == region
     }
 
-    // Gives a region to what each parameter can show of itself, even when the function never reads it.
+    // Gives a region to what a field of a parameter can show of this parameter, when the function only writes the field.
     private mtd nameOwnViews()
     {
         if .events.isEmpty()
@@ -88,7 +88,7 @@ impl MemoryChecker
                 isOwner = isOwner or word.use == .Owned or word.use == .Unknown
             }
 
-            for ref word in words where isOwner and canShowItself(word.use) and word.offset != AnyOffset
+            for ref word in words where isOwner and canShowItself(word.use) and word.offset != AnyOffset and .isWritten(ref place, word.offset)
             {
                 if word.target == Native.Invalid or word.target == Native.Void or .types.ownsInside(place.type, word.target)
                 {
@@ -96,6 +96,26 @@ impl MemoryChecker
                 }
             }
         }
+    }
+
+    // Returns whether the function gives a value to a field of a parameter, alone or with the ones around it.
+    private mtd isWritten(place: *const MemoryPlace, offset: u64)->bool
+    {
+        let region = .graph.find(place.region)
+        for ref inst in .code!.code where inst.op == .Store or inst.op == .MemZero or inst.op == .MemCopy
+        {
+            if .isAddress(inst.a) and .graph.find(.regionOf[inst.a]) == region
+            {
+                let first = inst.op == .Store ? shifted(.shiftOf[inst.a], inst.imm) : .shiftOf[inst.a]
+                let size  = inst.op == .Store ? cast(u64, widthOf(inst.type)) : inst.imm
+                if meets(offset, 8, first, size)
+                {
+                    return true
+                }
+            }
+        }
+
+        return false
     }
 
     // Finds the addresses that the function must renew.
@@ -131,7 +151,13 @@ impl MemoryChecker
 
         let event  = ref .events[index]
         let region = .graph.find(place.region)
-        var word   = .graph.regions[region].firstWord
+        .judgeUnnamed(event, root, ref place)
+        if .graph.regions[region].outline != NoValue
+        {
+            return
+        }
+
+        var word = .graph.regions[region].firstWord
         while word != NoValue
         {
             let item = ref .graph.words[word]
@@ -148,6 +174,68 @@ impl MemoryChecker
                 .ownViews.add({at, index, param, place.type, false})
             }
         }
+    }
+
+    // Does the same for the addresses that the function never names, and so never renews: their types tell what they can show.
+    private mtd judgeUnnamed(event: *const MemoryEvent, root: *const MemoryRoot, place: *const MemoryPlace)
+    {
+        let isDone = event.object != NoValue and .graph.find(event.object) == .graph.find(place.region)
+        var words: Array!{AddressWord}
+        .listWords(place.type, 0, ref words)
+        for ref word in words where canShowItself(word.use) and word.offset != AnyOffset
+        {
+            let isNamed  = .isNamed(.graph.find(place.region), word.offset)
+            let isCalled = isNamed or isDone and word.offset >= event.objectFirst and word.offset - event.objectFirst < event.objectSize
+            if isCalled or not .canStayTogether(place.type, word.offset, root.first, root.size) or not .endsType(event, word.target)
+            {
+                continue
+            }
+
+            if .isInferred()
+            {
+                .leaves |= 1_u64 << Math.min(root.index, 63)
+                return
+            }
+
+            .reportOwnView(event, place.type, word.offset, word.size)
+        }
+    }
+
+    // Returns whether a region has an address of its own at an offset.
+    private mtd const isNamed(region: u32, offset: u64)->bool
+    {
+        var word = .graph.regions[region].outline == NoValue ? .graph.regions[region].firstWord : NoValue
+        while word != NoValue
+        {
+            if .graph.words[word].offset == offset
+            {
+                return true
+            }
+
+            word = .graph.words[word].next
+        }
+
+        return false
+    }
+
+    // Returns whether an event ends an object that an address can show, by its type.
+    private mtd endsType(event: *const MemoryEvent, target: TypeId)->bool
+    {
+        for region in .endedBy(event)
+        {
+            let type = .graph.regions[region].type
+            if .types.isOpaque(target) or type == .program!.types.plainOf(target) or .types.endsWith(type, target)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    private mtd reportOwnView(event: *const MemoryEvent, type: TypeId, offset, size: u64)
+    {
+        .report(.StrictErrEndedView, event.at, {"field", .fieldText(type, offset, size)}, {"what", String.from(.eventName(event))})
     }
 
     // Returns whether an object can have an address at an offset and a part at a place at the same time. Two cases of a union cannot.
@@ -214,7 +302,7 @@ impl MemoryChecker
 
             let item  = .graph.words[view.word]
             let event = ref .events[view.event]
-            .report(.StrictErrEndedView, event.at, {"field", .fieldText(view.type, item.offset, item.size)}, {"what", String.from(.eventName(event))})
+            .reportOwnView(event, view.type, item.offset, item.size)
         }
     }
 

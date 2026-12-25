@@ -111,6 +111,14 @@ void main()
         vec3  radiance = result.w < 0.0 ? vec3(0.0) : result.rgb;
         // Mark sky misses independently of their radiance, including a black sky.
         vec3 direct = probeRaySurface(slot, ray).yzw;
+        // Only direct sky misses depend on the cell connection. Keep the
+        // hit radiance, including local emission and all indirect bounces.
+        if (result.w >= ProbeMissDistance && probeRaySurface(slot, rays.y).x < 0.0)
+        {
+            direct = vec3(0.0);
+            radiance = vec3(0.0);
+            result.w = 0.0;
+        }
         sharedSettled[index] = vec4(direct, result.w >= ProbeMissDistance ? 1.0 : 0.0);
         float odd      = float(index & 1u);
         sharedDirections[index] = vec4(probeRayDirection(probe, ray), odd);
@@ -124,7 +132,7 @@ void main()
         // behind it, so that the points of that surface stay visible from the probe.
         // Store both moments in cell units. Squared world distances overflow half
         // precision on wide grids and lose precision on miniature scenes.
-        float travel = result.w >= 0.0 ? result.w + probeRaySurface(slot, ray).x : -result.w;
+        float travel = result.w >= 0.0 ? result.w + abs(probeRaySurface(slot, ray).x) : -result.w;
         float distance = min(travel * inverseSpacing, 2.52);
         // After resolving front and back faces, use the sign to mark a sky miss.
         sharedDirections[index] = vec4(probeRayDirection(probe, ray), result.w >= ProbeMissDistance ? -distance : distance);

@@ -59,7 +59,20 @@ using Core, Core.Math
 
 #test
 {
+    let scene = expect Scene.decode(#raw """
+        {"asset":{"version":"2.0"},"extensions":{
+         "KHR_lights_punctual":{"lights":[{"type":"point","intensity":80}]},
+         "PRISM_lighting":{"rectangles":[{"light":0,"width":2,"height":4,"visibleFraction":0.25}]}}}
+        """, "")
+    Swag.require(scene.lights[0].intensity == 2.5)
+    let traced = TracedLight.from(RenderLight.from(scene.lights[0]))
+    Swag.require(traced.area == 8 and traced.radiance.x == 20)
+}
+
+#test
+{
     let invalid = [
+        #raw """{"KHR_lights_punctual":{"lights":[{"type":"point"}]},"PRISM_lighting":{"rectangles":[{"light":0,"width":1,"height":1,"visibleFraction":1.1}]}}""",
         #raw """{"PRISM_decals":{"decals":[{"material":0,"matrix":[1,2]}]}}""",
         #raw """{"PRISM_decals":{"decals":[{"material":0,"matrix":[0,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}]}}""",
         #raw """{"PRISM_decals":{"decals":[{"material":1,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}]}}""",

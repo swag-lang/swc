@@ -30,8 +30,8 @@ impl Decoder
             let blocks     = cast(u64, blkNumX) * cast(u64, blkNumY)
             let valueCount = blocks * 64
             .values.reserve(valueCount)
-            clearCoefficients(.values.toSlice()[until valueCount])
             .values.count = valueCount
+            clearCoefficients(.values.toSlice())
             .nonzeroAc.reserve(blocks)
             Memory.clear(.nonzeroAc.storage(), blocks * #sizeof(u64))
             .nonzeroAc.count = blocks

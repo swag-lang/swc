@@ -473,6 +473,7 @@ starts about five times slower than today. It is paid once for each shader and p
 a baked set. What it makes longer is the first launch without one. A shader saved as Swag leaves the cooking: the
 program ships one module and [specializes](#permutations) it. Phase 0 measures the three shaders and sets the limit of
 the rule.
+
 ### The GLSL codec
 
 The lexer, the preprocessor and the reader of literals of the GLSL compiler of Prism move into it. Its parser does

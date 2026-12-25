@@ -316,8 +316,42 @@ tree.clear()           // Error: 'clear' releases what 'root' owns...
 Console.print(node.value)   // ...and this reads it
 ```
 
-The mark is held to its word at the declaration: it needs a pointer field, and a struct
-that declares an 'opDrop', the one place where what the field owns can be released.
+The mark is held to its word at the declaration: it needs a field that is a pointer, a list
+of pointers or an interface, and a struct that declares an 'opDrop', the one place where what
+the field owns can be released.
+
+A list of pointers with the mark, as an 'Array!{*Node}', owns the objects too. A clause can name
+a field of each of them after the list: the call then ends what this field owns in any object
+of this list, and in no other object of the same type.
+
+```swag
+struct Forest
+{
+    #[Swag.Owns]
+    trees: Array!{*Node}
+}
+
+mtd clearNames()
+    where ends .trees.name      // The name of each node of the list, and not the nodes
+```
+
+An interface with the mark owns its object. The interface must have a method that releases this
+object, which says 'drops' of the interface itself.
+
+```swag
+interface IDecoder
+{
+    mtd destroy()
+        where ends me
+        where drops IDecoder
+}
+
+struct Player
+{
+    #[Swag.Owns]
+    decoder: maybe IDecoder     // 'opDrop' calls 'destroy'
+}
+```
 
 A pointer handed to the field joins what the struct owns. A method that allocates a node,
 stores it in the marked field and returns it therefore returns a view of its receiver,

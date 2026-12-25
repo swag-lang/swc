@@ -25,6 +25,23 @@ impl MemoryChecker
         return false
     }
 
+    // Returns the interface whose object a call to one of its methods releases, as `drops` of this interface says, or `Invalid`.
+    private mtd releases(method: u32, isMe: bool)->TypeId
+    {
+        let types = ref .program!.types
+        for ref clause in .signatures!.of(method).clauses where isMe and clause.kind == .Drops
+        {
+            let type   = types.plainOf(.program.clausePlaces[clause.firstPlace].type)
+            let layout = types.kindOf(type) == .Interface ? types.interfaceOf(type) : null
+            if layout != null and method >= layout.firstMethod and method < layout.firstMethod + layout.methodCount
+            {
+                return type
+            }
+        }
+
+        return Native.Invalid
+    }
+
     // Returns whether a function gives an element that it takes out of its list: what it shows is what the element did.
     private mtd givesElement(callee: u32)->bool
     {
@@ -122,6 +139,13 @@ impl MemoryChecker
         let types = ref .program!.types
         let type  = types.plainOf(info.returnType)
         let goal  = types.kindOf(type) == .Pointer ? .types.targetOf(type) : Native.Invalid
+        if returnsInMemory(.program, info.returnType)
+        {
+            // What the variable that receives it has comes from this call.
+            .gives.add(at)
+            return
+        }
+
         if inst.dst == NoValue or inst.type != .I64 or not TypeTable.isAddress(types.kindOf(type)) or types.get(type).flags & .Const
         {
             return
@@ -383,6 +407,32 @@ impl MemoryChecker
             }
         }
 
+        // A call that returns a whole value writes it there.
+        let code    = unwrap .code
+        let program = unwrap .program
+        for ref inst, i in code.code where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
+        {
+            let args   = rangeOf(ref code.arguments, inst.b, inst.imm)
+            let callee = .callees[i]
+            if args.count == 0 or
+               not .isAddress(args[0]) or
+               .graph.find(.regionOf[args[0]]) != region or
+               callee != NoValue and not returnsInMemory(program, program.functions[callee].returnType)
+            {
+                continue
+            }
+
+            if not .gives.contains(cast(u32, i))
+            {
+                return false
+            }
+
+            if not .origins.contains(cast(u32, i))
+            {
+                .origins.add(cast(u32, i))
+            }
+        }
+
         return true
     }
 
@@ -485,9 +535,13 @@ impl MemoryChecker
 
     private mtd saysDrops(type: TypeId)->bool
     {
+        let types = ref .program!.types
         for ref clause in .signatures!.of(.index).clauses where clause.kind == .Drops
         {
-            if .types.endsWith(.program!.clausePlaces[clause.firstPlace].type, type)
+            // The method of an object that releases it says 'drops' of the interface.
+            let said      = .program.clausePlaces[clause.firstPlace].type
+            let isRelease = types.kindOf(types.plainOf(said)) == .Interface and .info!.paramCount != 0 and types.plainOf(.info!.receiver) == types.plainOf(type)
+            if isRelease or .types.endsWith(said, type)
             {
                 return true
             }
@@ -585,7 +639,7 @@ impl MemoryChecker
                 return false
             }
 
-            .judgeItemDrop(event, .graph.regions[region].type)
+            .judgeItemDrop(event, event.released != Native.Invalid ? event.released : .graph.regions[region].type)
             return true
         }
 

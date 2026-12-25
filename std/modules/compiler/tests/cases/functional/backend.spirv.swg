@@ -1197,3 +1197,55 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
         """)
     Swag.require(report.count(.LoopMerge) == 1 and report.count(.AtomicIAdd) == 1)
 }
+
+// What gives the same result at each turn leaves a short loop, but not a long one, where it would hold a register for the time
+// of many operations. What gives the address of a load leaves both.
+#test
+{
+    const Start =
+        """
+            #[Swag.Shader(.Compute)]
+            func follow(push: Push)
+            {
+                let source = Gpu.buffer!{f32}(0, 2, push.source)
+                let id     = Gpu.globalInvocationId()
+                let width  = cast(f32, id.x) + push.scale
+                var sum    = id.y
+                var total  = 0.0
+                var i      = 0_u32
+                while true
+                {
+                    total += source[(id.z ^ id.x) & 15]
+                    total += Swag.sqrt(width) * cast(f32, sum & 7)
+        """
+    const Turn = "\nsum = (sum ^ (sum >> 3)) * #wrap 73856093 + #wrap i\n"
+    const End  =
+        """
+                    i += 1
+                    if i >= push.count
+                    {
+                        break
+                    }
+                }
+
+                Gpu.buffer!{f32}(0, 2, push.target)[id.x] = total
+            }
+        """
+    for turns in [1_u32, 200]
+    {
+        var text = String.from(Start)
+        for turns
+        {
+            text += Turn
+        }
+
+        text += End
+        let report = shaders(text.toString())
+        let loop   = report.placesOf(.LoopMerge)
+        let roots  = report.placesOf(.ExtInst)     // The root comes before the other ones.
+        let xors   = report.placesOf(.BitwiseXor)
+        Swag.require(loop.count == 1)
+        Swag.require((roots[0] < loop[0]) == (turns == 1))
+        Swag.require(xors[0] < loop[0])
+    }
+}

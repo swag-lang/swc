@@ -525,6 +525,7 @@ internal impl Optimizer
 
         .rotator.isForDevice  = true
         .unroller.isForDevice = true
+        .mover.isForDevice    = true
         if .rotateLoops(function)
         {
             .numberVectors(module, function)

@@ -195,7 +195,10 @@ func parseS32(str: string)->{ value: s32, eat: u32, ovf: bool } fail
 // [[Core.Errors.ParseIncompleteError]] when `str` holds only a sign, and with
 // [[Core.Errors.SyntaxError]] when no digit follows.
 func parseS64(str: string)->{ value: s64, eat: u32, ovf: bool } fail
-    => try parseS64WithSigns(str, g_CultureInfo.numberFormat.negativeSign, g_CultureInfo.numberFormat.positiveSign)
+{
+    let format = currentNumberFormat()
+    return try parseS64WithSigns(str, format.negativeSign, format.positiveSign)
+}
 
 // Parses XML's ASCII signs or the localized signs written by earlier encoders.
 internal func parseS64ForXml(str: string)->{ value: s64, eat: u32, ovf: bool } fail
@@ -246,7 +249,7 @@ private func parseS64WithSigns(str: string, negativeSign, positiveSign: u8)->{ v
 // [[Core.StrConv.parseF64]] treats an `f64`: every `f32` written with enough digits reads back
 // unchanged. A magnitude above `Swag.F32.Max` saturates to that bound and sets `ovf`.
 func parseF32(str: string)->{ value: f32, eat: u32, ovf: bool } fail
-    => try parseF32WithFormat(str, g_CultureInfo.numberFormat)
+    => try parseF32WithFormat(str, deref currentNumberFormat())
 
 // Parses an invariant-culture floating-point number as an `f32`.
 public func parseF32Invariant(str: string)->{ value: f32, eat: u32, ovf: bool } fail

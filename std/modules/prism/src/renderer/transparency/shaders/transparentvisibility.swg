@@ -1,0 +1,458 @@
+#global internal
+#global namespace Shading
+
+// The push constants of [[traceTransparentVisibility]], with the bytes of `TraceConstants`.
+struct TransparentVisibilityPush
+{
+    scene:       TraceScene
+    destination: u32     // Two grids side by side, one for each receiver.
+    reach:       f32
+    low:         u32       // First cell of the blended surfaces, X in the low half,
+    high:        u32       // and the one after the last.
+    size:        U32x2     // Cells of a grid.
+    frame:       u32
+    flags:       u32     // [[VisibilityGuarded]] and [[VisibilityTemporal]].
+}
+
+private const VisibilityGuarded  = 1_u32     // Simplified geometries are traced: see [[Tracer.guard]].
+private const VisibilityTemporal = 2_u32     // The filter keeps the light of the past frames.
+
+// The two blended surfaces that a pixel sees first.
+private struct Receivers
+{
+    front:     TraceHit
+    rear:      TraceHit
+    opacity:   F32x2
+    isOrdered: bool     // False when a dense stack needs one receiver drawn by its coverage.
+}
+
+// Of the rays that a receiver sends.
+private struct RayDraw
+{
+    radial:    f32
+    azimuth:   f32
+    count:     u32
+    isOrdered: bool
+}
+
+private func isSameReceiver(a, b: *const TraceHit)->bool => a.instance == b.instance and a.distance == b.distance
+
+// Returns how far a reflection finds the emitters.
+//
+// Around the mirror direction, the usual footprint of a reflection grows at twice the slope of the facets. Find the emitters while
+// that footprint fits the near field, and at most four times as far, even for a perfect mirror.
+private func emitterReach(reach, roughness: f32)->f32 => reach / clamp(2 * roughness * roughness, 0.25_f32, 1.0_f32)
+
+// Returns how many of the two rays the front receiver gets.
+//
+// Each layer that counts has one. A layer with less than half the weight of the other keeps its part of the second ray over the
+// footprint of the filter.
+private func frontRays(opacity: F32x2, jitter: f32)->u32
+{
+    let front = opacity.x
+    let rear  = (1 - opacity.x) * opacity.y
+    if jitter < 2 * Swag.min(front, rear) / Swag.max(front, rear)
+    {
+        return 1
+    }
+
+    return front > rear ? 2 : 0
+}
+
+private func cosineDirection(normal: F32x3, u, phi: f32)->F32x3
+{
+    let up: F32x3 = Swag.abs(normal.z) < 0.999 ? cast(F32x3, [0, 0, 1]) : [1, 0, 0]
+    let tangent   = normalize(Swag.vecCross(up, normal))
+    return (tangent * Swag.cos(phi) + Swag.vecCross(normal, tangent) * Swag.sin(phi)) * Swag.sqrt(u) + normal * Swag.sqrt(1 - u)
+}
+
+impl Tracer
+{
+    // Returns the light that comes through the blended surfaces along a ray, one for an open one.
+    //
+    // The coverage of a few layers is exact. For deeper stacks, one threshold gives the same mean as independent draws, whatever
+    // the order of the layers.
+    private mtd visibility(origin, direction: F32x3, reach, threshold: f32)->f32
+    {
+        const ExactLayers = 4_u32
+        var query: Swag.Gpu.RayQuery
+        Swag.Gpu.startRay(ref query, .scene.frame().top, .FirstHit, 3, origin, Swag.min(reach, 1e-6), direction, reach)
+        var result = 1.0_f32
+        var layers: u32
+        while Swag.Gpu.nextCandidate(ref query)
+        {
+            if .isCandidateGuarded(ref query, direction)
+            {
+                continue
+            }
+
+            let flags = Swag.Gpu.hitTableOffset(ref query, .Candidate) & (TopSimplified - 1)
+            if (flags & MaterialAlpha) == 0
+            {
+                Swag.Gpu.acceptCandidate(ref query)
+                continue
+            }
+
+            let instance  = Swag.Gpu.hitCustomIndex(ref query, .Candidate)
+            let primitive = .scene.primitive(.scene.instance(instance).info.x)
+            let triangle  = .scene.triangle(primitive.y + Swag.Gpu.hitPrimitive(ref query, .Candidate))
+            let coverage  = .scene.coverage(primitive.z, primitive.w, flags, triangle.xyz, Swag.Gpu.hitWeights(ref query, .Candidate))
+            let isMasked  = (flags & MaterialMasked) != 0
+            if coverage.x >= (isMasked ? coverage.y : 1.0_f32)
+            {
+                Swag.Gpu.acceptCandidate(ref query)
+                continue
+            }
+
+            if isMasked or coverage.x <= 0
+            {
+                continue
+            }
+
+            result *= 1 - coverage.x
+            layers += 1
+            if layers > ExactLayers and result <= threshold
+            {
+                Swag.Gpu.stopRay(ref query)
+                return 0
+            }
+        }
+
+        if Swag.Gpu.hitKind(ref query, .Committed) != .None
+        {
+            return 0
+        }
+
+        return layers <= ExactLayers ? result : 1.0_f32
+    }
+
+    // Tells whether a hit comes before another, by its distance and then by the name of its placement.
+    private mtd const isReceiverBefore(candidate, other: *const TraceHit, seed: u32)->bool
+    {
+        if not other.isFound() or candidate.distance != other.distance
+        {
+            return not other.isFound() or candidate.distance < other.distance
+        }
+
+        let name = .scene.instance(other.instance).info.y
+        return seed != name ? seed < name : candidate.triangle < other.triangle
+    }
+
+    // Returns the two lit blended surfaces that a ray meets first.
+    //
+    // The coverage still tells whether a surface is there, but no random number exchanges the two receivers.
+    private mtd receivers(ray: *const TraceRay, farthest: f32)->Receivers
+    {
+        var result = Receivers{front: TraceHit.none(farthest), rear: TraceHit.none(farthest), isOrdered: true}
+        var third  = farthest
+        var drawn  = result.front
+        var isLit  = false
+        var query: Swag.Gpu.RayQuery
+        Swag.Gpu.startRay(ref query, .scene.frame().top, .None, 3, ray.origin, 1e-6, ray.direction, farthest)
+        while Swag.Gpu.nextCandidate(ref query)
+        {
+            // A hit past both choices can bound the ray, even that of a clear film.
+            let distance = Swag.Gpu.hitDistance(ref query, .Candidate)
+            let flags    = Swag.Gpu.hitTableOffset(ref query, .Candidate) & (TopSimplified - 1)
+            if distance > Swag.max(third, drawn.distance) or (flags & MaterialAlpha) == 0
+            {
+                Swag.Gpu.acceptCandidate(ref query)
+                continue
+            }
+
+            let instance  = Swag.Gpu.hitCustomIndex(ref query, .Candidate)
+            let info      = .scene.instance(instance).info
+            let primitive = .scene.primitive(info.x)
+            let index     = primitive.y + Swag.Gpu.hitPrimitive(ref query, .Candidate)
+            let weights   = Swag.Gpu.hitWeights(ref query, .Candidate)
+            let triangle  = .scene.triangle(index)
+            if (flags & MaterialDoubleSided) == 0 and Swag.vecDot(.candidateNormal(triangle), Swag.Gpu.hitObjectDirection(ref query, .Candidate)) >= 0
+            {
+                continue
+            }
+
+            let coverage = .scene.coverage(primitive.z, primitive.w, flags, triangle.xyz, weights)
+            if (flags & MaterialMasked) != 0
+            {
+                if coverage.x >= coverage.y
+                {
+                    Swag.Gpu.acceptCandidate(ref query)
+                }
+
+                continue
+            }
+
+            if coverage.x <= 0
+            {
+                continue
+            }
+
+            let hit     = TraceHit{distance, instance, index, weights}
+            let isShown = (flags & MaterialUnlit) == 0
+            if .isReceiverBefore(ref hit, ref drawn, info.y) and not .isBlendMissed(ray, info, coverage.x, triangle.w)
+            {
+                drawn = hit
+                isLit = isShown
+            }
+
+            if isShown and
+               not isSameReceiver(ref hit, ref result.front) and
+               not isSameReceiver(ref hit, ref result.rear)
+            {
+                let opacity = Swag.min(coverage.x, 1)
+                if .isReceiverBefore(ref hit, ref result.front, info.y)
+                {
+                    third          = result.rear.distance
+                    result.rear    = result.front
+                    result.front   = hit
+                    result.opacity = [opacity, result.opacity.x]
+                }
+                else if .isReceiverBefore(ref hit, ref result.rear, info.y)
+                {
+                    third            = result.rear.distance
+                    result.rear      = hit
+                    result.opacity.y = opacity
+                }
+                else
+                {
+                    third = Swag.min(third, distance)
+                }
+            }
+
+            if coverage.x >= 1 or distance == Swag.max(third, drawn.distance)
+            {
+                Swag.Gpu.acceptCandidate(ref query)
+            }
+        }
+
+        var limit = farthest
+        if Swag.Gpu.hitKind(ref query, .Committed) == .Triangle
+        {
+            limit = Swag.Gpu.hitDistance(ref query, .Committed)
+        }
+
+        // The first two may have very little of the light in a thick stack of faint films. Draw one receiver by its coverage there,
+        // so that the layers after them count too.
+        if third < farthest and third <= limit
+        {
+            result.isOrdered     = false
+            result.front         = drawn
+            result.rear.instance = TraceNone
+            if not isLit
+            {
+                result.front.instance = TraceNone
+            }
+        }
+
+        if result.front.distance > limit
+        {
+            result.front.instance = TraceNone
+        }
+
+        if result.rear.distance > limit
+        {
+            result.rear.instance = TraceNone
+        }
+
+        return result
+    }
+
+    // Returns the light of an emitter that a reflection finds, with its coverage in W, and sets the visibility of the rest.
+    //
+    // A covered hit close enough can bring the image of an emitter. The probes already have the visibility of the others past the
+    // near field.
+    private mtd reflectedEmission(origin, direction: F32x3, reach, farthest: f32, visibility: *f32)->F32x4
+    {
+        let hit = .closest(origin, direction, farthest)
+        deref visibility = not hit.isFound() or hit.distance > reach ? 1 : 0
+        if not hit.isFound()
+        {
+            return splat4(0)
+        }
+
+        let material = .scene.primitive(.scene.instance(hit.instance).info.x).z
+        if Swag.vecAll(.scene.material(material).emission.xyz <= 0)
+        {
+            return splat4(0)
+        }
+
+        let emitted = .scene.surface!{.None}(hit, direction).emission
+        if Swag.vecAll(emitted <= 0)
+        {
+            return splat4(0)
+        }
+
+        var coverage = 1.0_f32
+        if hit.distance > reach
+        {
+            coverage         = 1 - smoothstep(Swag.max(reach, 0.75 * farthest), farthest, hit.distance)
+            deref visibility = 1 - coverage
+        }
+
+        let light = emitted * coverage
+        return [light.x, light.y, light.z, coverage]
+    }
+
+    // Returns the visibility of the reflections of a metal, with the bits of their light and of their count in Y.
+    private mtd reflected(surface: *const TraceSurface, toCamera: F32x3, reach: f32, draw: RayDraw, random: *TraceRandom)->F32x2
+    {
+        let tangent     = TangentFrame.of(surface.normal)
+        let localCamera = tangent.toLocal(toCamera)
+        if localCamera.z <= 0
+        {
+            return [1, 0]
+        }
+
+        // A dense stack keeps the reach of the near field for its drawn receiver.
+        let alpha    = Swag.max(surface.roughness * surface.roughness, 1e-4)
+        let farthest = draw.isOrdered ? emitterReach(reach, surface.roughness) : reach
+        let radial   = draw.count == 2 ? 0.5 * draw.radial : draw.radial
+        var emission: F32x4
+        var sum:      f32
+        var count:    f32
+        for i in draw.count
+        {
+            let step      = 0.5 * cast(f32, i)
+            let at: F32x2 = [radial + step, fraction(draw.azimuth / (2 * Pi) + step)]
+            let direction = reflect(-toCamera, tangent.toWorld(sampleVisibleNormal(localCamera, alpha, at)))
+            if Swag.vecDot(direction, surface.geometric) <= 0 or Swag.vecDot(direction, surface.normal) <= 0
+            {
+                continue
+            }
+
+            let start = traceOffset(surface.position, surface.geometric, direction)
+            var open: f32
+            if .scene.frame().counts.x != 0
+            {
+                emission += .reflectedEmission(start, direction, reach, farthest, ref open)
+            }
+            else
+            {
+                open = .visibility(start, direction, reach, random.next())
+            }
+
+            sum   += open
+            count += 1
+        }
+
+        let bits = packTransparentEmission(emission / Swag.max(count, 1)) | (cast(u32, count) << 24)
+        return [count > 0 ? sum / count : 1.0_f32, cast #bit (f32, bits)]
+    }
+
+    // Returns the visibility of a receiver, its depth, the name of its placement and a guide of its light.
+    //
+    // A reflection stores its visibility as -(1 + visibility). The guide holds the bits of the light of a reflection, or of the
+    // mean direction that is blocked, then the count of the rays.
+    private mtd measure(hit: TraceHit, origin, direction: F32x3, push: *const TransparentVisibilityPush, draw: RayDraw, random: *TraceRandom)->F32x4
+    {
+        if not hit.isFound()
+        {
+            return [1, 0, 0, 0]
+        }
+
+        let position   = origin + direction * hit.distance
+        let depth      = .scene.frame().viewDepth(position)
+        let isTemporal = (push.flags & VisibilityTemporal) != 0
+        let guarded    = (push.flags & VisibilityGuarded) != 0 ? 1.0_f32 : 0.0_f32
+        let record     = .scene.instance(hit.instance)
+        let toObject   = record.toObject
+        var normal     = toObject.normal(.candidateNormal(.scene.triangle(hit.triangle)))
+        let isBack     = Swag.vecDot(normal, direction) > 0
+        let name       = isTemporal ? .scene.placementName(hit.instance, isBack) : cast(f32, hit.instance)
+        let material   = .scene.primitive(record.info.x).z
+        if .scene.material(material).surface.x >= 1
+        {
+            var surface = .scene.surface!{.None}(hit, direction)
+            if surface.metallic >= 1
+            {
+                .guard = [surface.geometric.x, surface.geometric.y, surface.geometric.z, guarded]
+                surface.position = position
+                let result = .reflected(ref surface, -direction, push.reach, draw, random)
+                return [-1 - result.x, depth, name, result.y]
+            }
+        }
+
+        // Keep a receiver without a ray in the guides of depth and placement.
+        if draw.count == 0
+        {
+            return [1, depth, name, 0]
+        }
+
+        if isBack
+        {
+            normal = -normal
+        }
+
+        .guard = [normal.x, normal.y, normal.z, guarded]
+        let start      = traceOffset(position, normal, normal)
+        let radial     = draw.count == 2 ? 0.5 * draw.radial : draw.radial
+        let first      = cosineDirection(normal, radial, draw.azimuth)
+        var visibility = .visibility(start, first, push.reach, random.next())
+        var blocked    = first * (1 - visibility)
+        if draw.count == 2
+        {
+            let second = cosineDirection(normal, radial + 0.5, draw.azimuth + Pi)
+            let other  = .visibility(start, second, push.reach, random.next())
+            blocked    = (blocked + second * (1 - other)) * 0.5
+            visibility = 0.5 * (visibility + other)
+        }
+
+        if not isTemporal
+        {
+            blocked = splat3(0)
+        }
+
+        // The count is in the high byte, and keeps these bits a finite number.
+        let guide = Swag.Gpu.packSnorm4x8([blocked.x, blocked.y, blocked.z, cast(f32, draw.count) / 127])
+        return [visibility, depth, name, cast #bit (f32, guide)]
+    }
+}
+
+// Traces the visibility of the near field for the two blended surfaces that each cell sees first.
+//
+// One ray of the camera finds them. Two short rays then go to the layers that count more. A metal takes its reflection in place of the
+// diffuse directions.
+#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+func traceTransparentVisibility!{Mode: TraceMode}(push: TransparentVisibilityPush)
+{
+    let cell = Swag.Gpu.globalInvocationId().xy
+    if Swag.vecAny(cell >= push.size)
+    {
+        return
+    }
+
+    let low:   U32x2 = [push.low & 0xFFFF, push.low >> 16]
+    let high:  U32x2 = [push.high & 0xFFFF, push.high >> 16]
+    var first: F32x4 = [1, 0, 0, 0]
+    var second       = first
+    if Swag.vecAll(cell >= low) and Swag.vecAll(cell < high)
+    {
+        let frame     = push.scene.frame()
+        let size      = cast(F32x2, push.size)
+        let at        = cast(F32x2, cell) + 0.5
+        let origin    = frame.unproject(at, size, -1)
+        let direction = normalize(frame.unproject(at, size, 1) - origin)
+        let ray       = TraceRay.of(origin, direction)
+        var tracer    = Tracer!{Mode}{scene: push.scene}
+        let seen      = tracer.receivers(ref ray, 1e27)
+        var random    = TraceRandom.of(cell, push.frame, 53)
+        let azimuth   = 2 * Pi * random.next()
+        let radial    = random.next()
+        var rays      = 2_u32
+        if seen.rear.isFound()
+        {
+            // Each group of two by two cells has one threshold for each quarter.
+            var shared  = TraceRandom.of(cell >> 1, push.frame, 67)
+            let parity  = cell & 1
+            let stratum = 2 * (parity.x ^ parity.y) + parity.y
+            rays = frontRays(seen.opacity, fraction(shared.next() + 0.25 * cast(f32, stratum)))
+        }
+
+        first  = tracer.measure(seen.front, origin, direction, ref push, {radial, azimuth, rays, seen.isOrdered}, ref random)
+        second = tracer.measure(seen.rear, origin, direction, ref push, {fraction(radial + 0.5), azimuth + Pi, 2 - rays, seen.isOrdered}, ref random)
+    }
+
+    let destination = imageAt!{.Rgba32F}(push.destination)
+    Swag.Gpu.store(destination, cast(S32x2, cell), first)
+    Swag.Gpu.store(destination, [cast(s32, cell.x + push.size.x), cast(s32, cell.y)], second)
+}

@@ -65,6 +65,12 @@ func sampleTexture(texture, sampler: u32, at: F32x2, level = 0.0_f32)->F32x4
     return Swag.Gpu.sampleLevel(textureAt(texture), samplerAt(sampler), at, level)
 }
 
+// Returns level `level` of a cube seen from its center along `direction`.
+func sampleCube(texture, sampler: u32, direction: F32x3, level = 0.0_f32)->F32x4
+{
+    return Swag.Gpu.sampleLevel(Swag.Gpu.textureCube(TableSet, TextureTable, texture), samplerAt(sampler), direction, level)
+}
+
 // Returns a vector of length one with the direction of `v`.
 func normalize(v: F32x3)->F32x3 => v * (1 / Swag.sqrt(Swag.vecDot(v, v)))
 

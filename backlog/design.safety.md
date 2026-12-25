@@ -490,18 +490,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Limit: `HdrPlanar.convertToPlanes` has public raw pointers without lengths.
 - Limit: in `core`, the lanes of `argon2` read the blocks of the others, which the algorithm keeps apart in time.
 - Limit: the slices of paths of `svg` (2) hold pointers, and what they show is not owned by the slice, so that two turns could have one path.
-- Question: `Globalization.currentCulture` gives an address that any thread can write through. Two forms are safe.
-  (1) One culture for each thread: the variable becomes `#[Swag.Tls]`, and the signature stays. A caller that changes it and formats in the same
-  thread sees no difference, and this is what each test does. A program that sets its culture once in `main` finds `en-US` again in its tasks:
-  the same number has two spellings in one program, without an error. To avoid it, a new thread and a task have to copy the
-  culture of who starts them.
-  (2) One value for the process, replaced whole: `currentCulture()` gives a `*const CultureInfo` that never changes, and
-  `setCurrentCulture(culture)` puts another one in its place. Each caller that writes through the address no longer compiles, and
-  copies the culture, changes the copy and sets it. In this repository these are tests only. Two threads cannot have two cultures: a
-  caller that needs another one gives a `NumberFormatInfo`, which the functions of floating numbers accept and those of integers do not
-  yet. The former values have to stay as long as someone reads them.
-  Either way, `parse`, `atod`, `decimal`, `dtoa` and `convert` read the fields of the global directly and have to go through the new form.
-  Proposal: (2). It is refused by the compiler where it changes something, while (1) changes results in silence, and a read stays a load.
+- Evidence: `Globalization.currentCulture` gives a culture that nothing changes, and `setCurrentCulture` replaces it whole
+  ([decision 17](../docs/design/safety/README.md#decisions)). The address goes through a `Swag.AtomicValue!{u64}`, so that one trusted block of
+  `cultureinfo.swg` makes a pointer of it again. A number that is parsed or formatted costs 4 to 9 instructions more, for the atomic read and the
+  test of the first use.
 - Evidence: the checkers leave the program as they found it. They resolved the signatures of all the methods of all the implementations,
   which added 2,160 functions to `clock.swgs`. `knownInterfaceMethod` only reads what is known, with the same errors on `core`, the
   compiler, `gui` and `swagvault`, every source strict. An assert in `checkStrict` holds it for the functions, the instances, the

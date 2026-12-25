@@ -239,10 +239,11 @@ using Swag
         Sample{"7.00649232162408536e-46", 0x0000_0001},
         Sample{"-7.00649232162408535e-46", 0x8000_0000}]
 
-    let culture  = Globalization.currentCulture()
-    let previous = culture.numberFormat
-    defer culture.numberFormat = previous
+    let previous = Globalization.currentCulture()
+    defer Globalization.setCurrentCulture(deref previous)
+    var culture = deref previous
     culture.numberFormat = Globalization.NumberFormatInfo{decimalSeparator: ','_u8}
+    Globalization.setCurrentCulture(culture)
 
     for sample in Samples
     {
@@ -262,10 +263,11 @@ using Swag
 // The invariant float parsers keep the dot decimal separator under a comma culture.
 #test
 {
-    let culture = Globalization.currentCulture()
-    let previousNumberFmt = culture.numberFormat
-    defer culture.numberFormat = previousNumberFmt
+    let previous = Globalization.currentCulture()
+    defer Globalization.setCurrentCulture(deref previous)
+    var culture = deref previous
     culture.numberFormat = Globalization.CultureInfo.fromName("fr-FR").numberFormat
+    Globalization.setCurrentCulture(culture)
 
     let single = expect StrConv.parseF32Invariant("1.5tail")
     Swag.require(single.value == 1.5 and single.eat == 3 and not single.ovf)

@@ -1,0 +1,133 @@
+#global internal
+#global namespace Shading
+
+// The push constants of [[traceReflections]], with the bytes of `TracedReflectionTraceConstants`.
+struct ReflectionTracePush
+{
+    scene:       TraceScene
+    view:        u32
+    depth:       u32
+    normals:     u32
+    parameters:  u32
+    rays:        u32
+    radiance:    u32
+    probeVolume: u32     // Zero for none.
+    cache:       u32     // The radiance cache of the probes, `NoCache` for none.
+    misses:      u32
+    reserved:    [3] u32
+}
+
+private const NoCache = 0xFFFFFFFF_u32
+
+// Draws of an emitter for a hit.
+//
+// The hit of a mirror stands alone. The spatial filter and the temporal one bring together the draws of the rays around a broad
+// lobe.
+private const MirrorDraws = 16_u32
+private const BroadDraws  = 8_u32
+
+// Follows one of the rays that the screen has missed, and returns what the cache of the probes learns from it.
+private func traceReflection!{Mode: TraceMode}(push: *const ReflectionTracePush)->CacheObservation
+{
+    let index = Swag.Gpu.workgroupId().y * Swag.Gpu.workgroupCount().x * 64 + Swag.Gpu.globalInvocationId().x
+    if index >= bufferAt!{ReflectionMissHeader}(push.misses)[0].count
+    {
+        return {}
+    }
+
+    let miss       = (bufferAt!{ReflectionMiss}(push.misses) + 1)[index]
+    let direction  = cast(F32x3, miss.direction)
+    let parameters = reflectionParameters(push.parameters)
+    let cell       = cast(S32x2, cast(U32x2, [miss.cell % parameters.raySize.x, miss.cell / parameters.raySize.x]))
+    let view       = screenView(push.view)
+    let p          = view.signalPixel(cell, parameters.scale, view.signalOffset(parameters.scale))
+    let d          = fetchTexel(push.depth, p).x
+    let surface    = readGBuffer(push.normals, p)
+    let position   = view.worldPosition(texelCenter(p, view.viewport.xy), d)
+    let rays       = imageAt!{.Rgba32F}(push.rays)
+    let radiance   = imageAt!{.Rgba16F}(push.radiance)
+
+    // The shading replaces the traced light of a broad lobe with that of the probes where they cover the surface. Trace no ray
+    // there, unless the cache learns from it. The stored metalness has four levels: count the highest one that it can stand for.
+    if push.probeVolume != 0 and push.cache == NoCache
+    {
+        let share = probeReflectionShare(surface.roughness, Swag.min(surface.metallic + 1.0 / 6, 1))
+        if share >= TracedProbeShare
+        {
+            let field = ProbeField{volume: push.probeVolume, data: bufferAt!{ProbeConstants}(push.probeVolume)[0].atlases.w}
+            if share * field.coverage(position, surface.normal) >= TracedProbeShare
+            {
+                Swag.Gpu.store(rays, cell, [0, 0, 0, -2])
+                Swag.Gpu.store(radiance, cell, splat4(0))
+                return {}
+            }
+        }
+    }
+
+    let alpha  = Swag.max(surface.roughness * surface.roughness, TracedMinAlpha)
+    let depth  = view.linearDepth(d)
+    let origin = traceOffset(view.rayStart(texelCenter(p, view.viewport.xy), d), surface.normal, direction)
+    var tracer = Tracer!{Mode}{scene: push.scene, guard: [surface.normal.x, surface.normal.y, surface.normal.z, 1]}
+    tracer.beginPanes(parameters.distance)
+    let hit  = tracer.closest(origin, direction, parameters.distance)
+    let pane = tracer.panesTransmission(hit.distance, direction)
+    tracer.isThroughPanes = false
+    tracer.guard = splat4(0)
+    if not hit.isFound()
+    {
+        let sky = Swag.min(push.scene.surroundings(direction) * pane, ReflectionHalfMax)
+        Swag.Gpu.store(rays, cell, [direction.x, direction.y, direction.z, 0])
+        Swag.Gpu.store(radiance, cell, [sky.x, sky.y, sky.z, 1])
+        return {}
+    }
+
+    // The cone of the pixel grows along the path. For a rough lobe, filter only a part of its width: the rays around it average
+    // the rest.
+    let pixelAngle = 2 / (Swag.abs(view.projection.y) * view.viewport.y)
+    let footprint  = (depth + hit.distance) * pixelAngle + hit.distance * Swag.min(0.1 * alpha, 0.02)
+    let s          = push.scene.surface!{.None}(hit, direction, footprint)
+    var light: F32x3
+    let isShaded   = s.isFront or (push.scene.materialFlags(s.material) & MaterialDoubleSided) != 0
+    if isShaded and s.isUnlit
+    {
+        light = s.baseColor
+    }
+    else if isShaded
+    {
+        light = tracer.punctualLight(ref s, -direction) + push.scene.indirectLight(ref s, -direction, push.probeVolume)
+        if push.scene.hasLitEmitters() and s.metallic < 1
+        {
+            var random  = TraceRandom.of(cast(U32x2, cell), cast(u32, view.camera.w), 8)
+            let isBroad = alpha / pixelAngle >= 4 * cast(f32, parameters.scale)
+            light += s.baseColor * ((1 - s.metallic) / Pi) * tracer.emitterIrradiance(s.position, s.geometric, s.normal, isBroad ? BroadDraws : MirrorDraws, ref random)
+        }
+    }
+
+    let sent = Swag.min(light * pane, ReflectionHalfMax)
+    Swag.Gpu.store(rays, cell, [s.position.x, s.position.y, s.position.z, 1])
+    Swag.Gpu.store(radiance, cell, [sent.x, sent.y, sent.z, 1])
+
+    // The reflected hits improve the cache that the bounces of the probes and of the reflections read.
+    return isShaded ? {true, radianceCacheCell(s.position), light} : {}
+}
+
+// Follows through the scene the rays that the screen has missed.
+//
+// A hit gets the emission of its material, the punctual lights with traced shadows and the light of the probes. A miss gets the
+// light of the surroundings.
+#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+func traceReflections!{Mode: TraceMode}(push: ReflectionTracePush)
+{
+    let seen = traceReflection!{Mode}(ref push)
+
+    // The gain of the display must never go back into the light of the probes.
+    if push.cache != NoCache and push.probeVolume != 0
+    {
+        let volume = bufferAt!{ProbeConstants}(push.probeVolume)
+        if cast #bit (F32x4, volume[0].params).z == 1
+        {
+            let field = ProbeField{volume: push.probeVolume, data: volume[0].atlases.w}
+            radianceCachePublish(ref field, push.cache, seen)
+        }
+    }
+}

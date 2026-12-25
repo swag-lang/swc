@@ -127,10 +127,7 @@ const NestedChapters = [
     {
         var file   = expect Reader.open(copy)
         var memory = expect Reader.openMemory("clip.mkv", bytes.toSlice())
-        for 10_000 where not file.chapterCount()
-        {
-            Threading.Thread.sleep(1_ms)
-        }
+        file.waitForIndex()
 
         for reader in [ref file, ref memory]
         {
@@ -166,10 +163,7 @@ const NestedChapters = [
     {
         var reader = expect Reader.open(copy)
         Swag.require(reader.subtitleTrackCount() == 0 and reader.audioTrackCount() == 0)
-        for 10_000 where not reader.chapterCount()
-        {
-            Threading.Thread.sleep(1_ms)
-        }
+        reader.waitForIndex()
 
         Swag.require(reader.chapterCount() == NestedChapters.count)
         Swag.require((unwrap reader.chapter(0)).title == NestedChapters[0].title)
@@ -285,10 +279,7 @@ const NestedChapters = [
     for item in Cases
     {
         var reader = expect Reader.open(videoFixturePath(item.name))
-        for 1000 where reader.audioTrackCount() < item.count
-        {
-            Threading.Thread.sleep(1_ms)
-        }
+        reader.waitForIndex()
 
         Swag.require(reader.audioTrackInfo(item.count) == null)
         for index in item.count

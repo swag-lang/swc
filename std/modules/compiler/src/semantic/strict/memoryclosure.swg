@@ -574,16 +574,24 @@ impl MemoryChecker
         params.resize(info.paramCount)
         params.add(captured)
         let signature = .signatures!.of(function)
+        var isDropping: bool
+        for ref fact in signature.found where fact.kind == .Drops
+        {
+            isDropping = true
+            .drops.add({at, fact.place.type})
+        }
+
         for ref fact in signature.found where fact.kind == .Ends
         {
             let count = .events.count
-            .addEnd(at, function, ref fact.place, params.toSlice(), false)
-            if .events.count != count
+            .addEnd(at, function, ref fact.place, params.toSlice(), isDropping)
+            for i in count until .events.count
             {
-                .events.backPtr().given = given
-                .events.backPtr().param = NoValue
-                .markClosure(count, closure)
+                .events[i].given = given
+                .events[i].param = NoValue
             }
+
+            .markClosure(count, closure)
         }
 
         for ref fact in signature.found where fact.kind == .Keeps

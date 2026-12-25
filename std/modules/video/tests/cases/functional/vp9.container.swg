@@ -90,12 +90,7 @@ func hasMessage(outcome: *Swag.Error, message: string)->bool
     let displayed = expect reader.decodeFrame(4)
     Swag.require(Slice.equals(preview.pixels.toSlice(), displayed.pixels.toSlice()))
 
-    var tries = 0
-    while reader.audioTrackCount() == 0 and tries < 1000
-    {
-        Threading.Thread.sleep(1_ms)
-        tries += 1
-    }
+    reader.waitForIndex()
 
     Swag.require(reader.audioTrackCount() == 1)
     let sound = unwrap reader.audioTrack(0)

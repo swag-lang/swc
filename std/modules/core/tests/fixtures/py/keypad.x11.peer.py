@@ -51,10 +51,11 @@ try:
     hold(0xff8d if mode == 4 else 0xffb1)
     x11.XSync(display, 0)
     (directory / 'ready').write_text('ready')
-    deadline = time.monotonic() + 4
+    # The test stops this peer when it fails; a test that vanished leaves it orphaned.
+    parent = os.getppid()
     while not (directory / 'done').exists():
-        if time.monotonic() >= deadline:
-            raise TimeoutError('polling fixture did not finish')
+        if os.getppid() != parent:
+            raise RuntimeError('the polling test ended without finishing the peer')
         time.sleep(0.005)
 finally:
     for code in held:

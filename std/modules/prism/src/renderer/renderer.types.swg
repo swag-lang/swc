@@ -120,6 +120,24 @@ enum RendererMode
     Thumbnail     // Single-frame studio previews with on-demand pipelines and no mesh or texture cooking.
 }
 
+// How a [[Prism.Renderer]] measures the time between its frames and bounds their work.
+enum FramePacing
+{
+    Automatic     // `Fixed` in a test run, started with the `swag.test` argument, `Clock` otherwise.
+    Clock         // Time comes from the clock, and wall-clock limits cut the streaming work of a frame.
+
+    // Every frame lasts `FramePacing.FrameSeconds` for exposure adaptation, fog wind and level
+    // crossfades, dynamic resolution ignores the measured frame time, and only count and byte
+    // limits bound the streaming work: what a frame does then depends on the frames before it,
+    // never on the speed or the load of the machine.
+    Fixed
+}
+
+impl FramePacing
+{
+    public const FrameSeconds = 1.0_f32 / 60     // Duration of a frame under `Fixed`.
+}
+
 // Settings of a [[Prism.Renderer]], fixed when it is created.
 struct RendererOptions
 {
@@ -152,6 +170,9 @@ struct RendererOptions
         // Selects the setup and initial render settings. Thumbnail mode disables pipeline
         // preparation, deferred material pipelines, and mesh and texture cooking.
         mode: RendererMode = .Standard
+
+        // Selects whether frames follow the clock or advance by fixed steps.
+        pacing: FramePacing
 
         // Side of the split-sum BRDF table in texels, and GGX samples integrated per texel; zero
         // keeps the defaults of [[Prism.EnvironmentBakerOptions]]. A device that integrates the
@@ -311,7 +332,7 @@ internal impl FrameJobs
     // Adds a job that any worker of the pool may run.
     mtd const pool(body: func||(Threading.TaskJob) fail)->Threading.TaskNode
         where ends any TaskGraph
-        => .parent.current().isValid() ? .parent.spawn(body) : .graph.add(body)
+            => .parent.current().isValid() ? .parent.spawn(body) : .graph.add(body)
 
     // Adds a job that uses the device, which runs on the device thread: the executor the renderer
     // was given, or the thread that runs the graph.

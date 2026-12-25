@@ -51,7 +51,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">88</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">90</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
 <li><a href="#Compiler_AstLayout">Compiler.AstLayout</a></li>
@@ -66,6 +66,7 @@
 <li><a href="#Compiler_DiagnosticPart">Compiler.DiagnosticPart</a></li>
 <li><a href="#Compiler_FunctionExport">Compiler.FunctionExport</a></li>
 <li><a href="#Compiler_HostOrigin">Compiler.HostOrigin</a></li>
+<li><a href="#Compiler_InterfaceFile">Compiler.InterfaceFile</a></li>
 <li><a href="#Compiler_Interpreter">Compiler.Interpreter</a></li>
 <li><a href="#Compiler_InterpreterHostBody">Compiler.InterpreterHostBody</a></li>
 <li><a href="#Compiler_InterpreterHostCall">Compiler.InterpreterHostCall</a></li>
@@ -91,6 +92,7 @@
 <li><a href="#Compiler_JitProgram">Compiler.JitProgram</a></li>
 <li><a href="#Compiler_JitTrap">Compiler.JitTrap</a></li>
 <li><a href="#Compiler_LexOptions">Compiler.LexOptions</a></li>
+<li><a href="#Compiler_LinkedEnd">Compiler.LinkedEnd</a></li>
 <li><a href="#Compiler_LinkedFunction">Compiler.LinkedFunction</a></li>
 <li><a href="#Compiler_LinkedVariable">Compiler.LinkedVariable</a></li>
 <li><a href="#Compiler_LoweredEntry">Compiler.LoweredEntry</a></li>
@@ -325,10 +327,11 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Constants</span><span class="toc-count">71</span></summary>
+<summary><span class="toc-label">Constants</span><span class="toc-count">73</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-constants">All Constants</a></li>
 <li><a href="#Compiler_FailureText">Compiler.FailureText</a></li>
+<li><a href="#Compiler_NegatedAddend">Compiler.NegatedAddend</a></li>
 <li><a href="#Compiler_NegatedProduct">Compiler.NegatedProduct</a></li>
 <li><a href="#Compiler_NoSetup">Compiler.NoSetup</a></li>
 <li><a href="#Compiler_NoToken">Compiler.NoToken</a></li>
@@ -336,6 +339,7 @@
 <li><a href="#Compiler_RoundedFloat">Compiler.RoundedFloat</a></li>
 <li><a href="#Compiler_RoundedLanes">Compiler.RoundedLanes</a></li>
 <li><a href="#Compiler_Driver_FormatConfigName">Driver.FormatConfigName</a></li>
+<li><a href="#Compiler_Driver_TestProcessArgument">Driver.TestProcessArgument</a></li>
 <li><a href="#Compiler_Driver_ExitCode_CommandError">ExitCode.CommandError</a></li>
 <li><a href="#Compiler_Driver_ExitCode_CommandLine">ExitCode.CommandLine</a></li>
 <li><a href="#Compiler_Driver_ExitCode_CompileError">ExitCode.CompileError</a></li>
@@ -402,7 +406,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">175</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">177</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Compiler_AstKind_layout">AstKind.layout</a></li>
@@ -434,6 +438,7 @@
 <li><a href="#Compiler_readsTarget">Compiler.readsTarget</a></li>
 <li><a href="#Compiler_removeUnusedFunctions">Compiler.removeUnusedFunctions</a></li>
 <li><a href="#Compiler_selectorOf">Compiler.selectorOf</a></li>
+<li><a href="#Compiler_shareSlots">Compiler.shareSlots</a></li>
 <li><a href="#Compiler_splitConstants">Compiler.splitConstants</a></li>
 <li><a href="#Compiler_tokenize">Compiler.tokenize</a></li>
 <li><a href="#Compiler_vectorDetail">Compiler.vectorDetail</a></li>
@@ -478,6 +483,7 @@
 <li><a href="#Compiler_Driver_parseArguments">Driver.parseArguments</a></li>
 <li><a href="#Compiler_Driver_reportNoTest">Driver.reportNoTest</a></li>
 <li><a href="#Compiler_Driver_run">Driver.run</a></li>
+<li><a href="#Compiler_Driver_runTestProcess">Driver.runTestProcess</a></li>
 <li><a href="#Compiler_Driver_EditedFile_add">EditedFile.add</a></li>
 <li><a href="#Compiler_Driver_EditedFile_applyTo">EditedFile.applyTo</a></li>
 <li><a href="#Compiler_Driver_EditSet_count">EditSet.count</a></li>
@@ -680,6 +686,8 @@ unit.<span class="SFct">parse</span>(source)
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_HostOrigin">Compiler.HostOrigin</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Tells where a function declared by a host source comes from.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Compiler_InterfaceFile">Compiler.InterfaceFile</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Tells where a file that a source reads with <span class="code-inline">#include</span> is in an interface.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Compiler_Interpreter">Compiler.Interpreter</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Runs an <a href="#Compiler_IrModule">Compiler.IrModule</a> without producing machine code.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_InterpreterHostBody">Compiler.InterpreterHostBody</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Implements a host function without a native address.</p>
@@ -729,6 +737,8 @@ unit.<span class="SFct">parse</span>(source)
 <tr><td class="code-type"><a href="#Compiler_JitTrap">Compiler.JitTrap</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Reports where a compiled program stopped, and why.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_LexOptions">Compiler.LexOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Selects what the lexer needs to know about the compilation.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Compiler_LinkedEnd">Compiler.LinkedEnd</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Refers to the function that ends the variables of a module.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_LinkedFunction">Compiler.LinkedFunction</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes a function that another program can call.</p>
 </td></tr>
@@ -1072,6 +1082,8 @@ unit.<span class="SFct">parse</span>(source)
 <tbody>
 <tr><td class="code-type"><a href="#Compiler_FailureText">Compiler.FailureText</a></td><td><p>What stands behind the errors in flight, and what the code of a program calls whatever it does.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Compiler_NegatedAddend">Compiler.NegatedAddend</a></td><td><p>The selector of a <span class="code-inline">MulAdd</span> that computes <span class="code-inline">t * a - b</span>.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Compiler_NegatedProduct">Compiler.NegatedProduct</a></td><td><p>The selector of a <span class="code-inline">MulAdd</span> that computes <span class="code-inline">b - t * a</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_NoSetup">Compiler.NoSetup</a></td><td><p>Stands for a setup that does not ask for the configuration of its module.</p>
@@ -1085,6 +1097,8 @@ unit.<span class="SFct">parse</span>(source)
 <tr><td class="code-type"><a href="#Compiler_RoundedLanes">Compiler.RoundedLanes</a></td><td><p>The selector of an <span class="code-inline">Add</span>, a <span class="code-inline">Sub</span> or a <span class="code-inline">Mul</span> of floats that [[Compiler.contractFloats]] leaves alone.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_Driver_FormatConfigName">Driver.FormatConfigName</a></td><td><p>Name of the file that a directory holds to change the layout of the sources in it and below.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Compiler_Driver_TestProcessArgument">Driver.TestProcessArgument</a></td><td><p>First argument of a compiler that only runs tests, before the file of the program and the first test to run.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_Driver_ExitCode_CommandError">ExitCode.CommandError</a></td><td><p><span class="code-inline">new</span> or <span class="code-inline">fix</span> could not do what it was asked</p>
 </td></tr>
@@ -1274,6 +1288,8 @@ unit.<span class="SFct">parse</span>(source)
 <tr><td class="code-type"><a href="#Compiler_removeUnusedFunctions">Compiler.removeUnusedFunctions</a></td><td><p>Removes the functions of <span class="code-inline">module</span> that nothing can reach from the ones in <span class="code-inline">kept</span>, and returns the</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_selectorOf">Compiler.selectorOf</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Compiler_shareSlots">Compiler.shareSlots</a></td><td><p>Gives the same place in the frame to the stack variables that never hold something at the same time.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Compiler_splitConstants">Compiler.splitConstants</a></td><td><p>Takes the long runs of zeros out of the constants that the program only copies, such as the first value of a</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_tokenize">Compiler.tokenize</a></td><td><p>Splits <span class="code-inline">source</span> into tokens, replacing the content of <span class="code-inline">tokens</span>.</p>
@@ -1361,6 +1377,8 @@ unit.<span class="SFct">parse</span>(source)
 <tr><td class="code-type"><a href="#Compiler_Driver_reportNoTest">Driver.reportNoTest</a></td><td><p>Reports that the filters of the command leave no test to run.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_Driver_run">Driver.run</a></td><td><p>Runs a command on the sources that the options select, and returns an <a href="#namespace_Compiler_Driver_ExitCode">Compiler.Driver.ExitCode</a>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Compiler_Driver_runTestProcess">Driver.runTestProcess</a></td><td><p>Runs the tests of a file that another compiler wrote, from a given one until one stops, and returns the code of the</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_Driver_EditedFile_add">EditedFile.add</a></td><td><p>Adds a change, unless it is there already.</p>
 </td></tr>
@@ -1613,6 +1631,8 @@ unit.<span class="SFct">parse</span>(source)
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_HostOrigin">Compiler.HostOrigin</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Tells where a function declared by a host source comes from.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Compiler_InterfaceFile">Compiler.InterfaceFile</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Tells where a file that a source reads with <span class="code-inline">#include</span> is in an interface.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Compiler_Interpreter">Compiler.Interpreter</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Runs an <a href="#Compiler_IrModule">Compiler.IrModule</a> without producing machine code.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_InterpreterHostBody">Compiler.InterpreterHostBody</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Implements a host function without a native address.</p>
@@ -1662,6 +1682,8 @@ unit.<span class="SFct">parse</span>(source)
 <tr><td class="code-type"><a href="#Compiler_JitTrap">Compiler.JitTrap</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Reports where a compiled program stopped, and why.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_LexOptions">Compiler.LexOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Selects what the lexer needs to know about the compilation.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Compiler_LinkedEnd">Compiler.LinkedEnd</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Refers to the function that ends the variables of a module.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_LinkedFunction">Compiler.LinkedFunction</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Describes a function that another program can call.</p>
 </td></tr>
@@ -1772,6 +1794,8 @@ unit.<span class="SFct">parse</span>(source)
 <tbody>
 <tr><td class="code-type"><a href="#Compiler_FailureText">Compiler.FailureText</a></td><td><p>What stands behind the errors in flight, and what the code of a program calls whatever it does.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Compiler_NegatedAddend">Compiler.NegatedAddend</a></td><td><p>The selector of a <span class="code-inline">MulAdd</span> that computes <span class="code-inline">t * a - b</span>.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Compiler_NegatedProduct">Compiler.NegatedProduct</a></td><td><p>The selector of a <span class="code-inline">MulAdd</span> that computes <span class="code-inline">b - t * a</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_NoSetup">Compiler.NoSetup</a></td><td><p>Stands for a setup that does not ask for the configuration of its module.</p>
@@ -1842,6 +1866,8 @@ unit.<span class="SFct">parse</span>(source)
 <tr><td class="code-type"><a href="#Compiler_removeUnusedFunctions">Compiler.removeUnusedFunctions</a></td><td><p>Removes the functions of <span class="code-inline">module</span> that nothing can reach from the ones in <span class="code-inline">kept</span>, and returns the</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_selectorOf">Compiler.selectorOf</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Compiler_shareSlots">Compiler.shareSlots</a></td><td><p>Gives the same place in the frame to the stack variables that never hold something at the same time.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Compiler_splitConstants">Compiler.splitConstants</a></td><td><p>Takes the long runs of zeros out of the constants that the program only copies, such as the first value of a</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_tokenize">Compiler.tokenize</a></td><td><p>Splits <span class="code-inline">source</span> into tokens, replacing the content of <span class="code-inline">tokens</span>.</p>
@@ -1981,6 +2007,8 @@ unit.<span class="SFct">parse</span>(source)
 <tbody>
 <tr><td class="code-type"><a href="#Compiler_Driver_FormatConfigName">Driver.FormatConfigName</a></td><td><p>Name of the file that a directory holds to change the layout of the sources in it and below.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Compiler_Driver_TestProcessArgument">Driver.TestProcessArgument</a></td><td><p>First argument of a compiler that only runs tests, before the file of the program and the first test to run.</p>
+</td></tr>
 </tbody>
 </table>
 <h3 id="namespace_Compiler_Driver_functions">Functions</h3>
@@ -2024,6 +2052,8 @@ unit.<span class="SFct">parse</span>(source)
 <tr><td class="code-type"><a href="#Compiler_Driver_reportNoTest">Driver.reportNoTest</a></td><td><p>Reports that the filters of the command leave no test to run.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_Driver_run">Driver.run</a></td><td><p>Runs a command on the sources that the options select, and returns an <a href="#namespace_Compiler_Driver_ExitCode">Compiler.Driver.ExitCode</a>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Compiler_Driver_runTestProcess">Driver.runTestProcess</a></td><td><p>Runs the tests of a file that another compiler wrote, from a given one until one stops, and returns the code of the</p>
 </td></tr>
 </tbody>
 </table>
@@ -2408,10 +2438,12 @@ unit.<span class="SFct">parse</span>(source)
 </td></tr>
 <tr><td id="Compiler_CompiledProgram_errorCount" class="code-type">errorCount</td><td class="code-type">u32</td><td><p>Number of errors added to the sources</p>
 </td></tr>
+<tr><td id="Compiler_CompiledProgram_linked" class="code-type">linked</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{<a href="std.core.html#Core_String">Core.String</a>}</td><td><p>Paths of the archives and of the libraries that it looked for, with those that are not there</p>
+</td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_CompilerTag" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.CompilerTag</span> <a class="api-item-permalink" href="#Compiler_CompilerTag" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L159">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_CompilerTag" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.CompilerTag</span> <a class="api-item-permalink" href="#Compiler_CompilerTag" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L172">src</a></div>
 <p>A value given to the program by its name, for <span class="code-inline">#hastag</span> and <span class="code-inline">#gettag</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">CompilerTag</span></span></div>
 </section>
@@ -2618,6 +2650,21 @@ unit.<span class="SFct">parse</span>(source)
 <tr><td id="Compiler_HostOrigin_name" class="code-type">name</td><td class="code-type">string</td><td><p>Full name in the source, as <a href="#Compiler_IrHostFunction_name">Compiler.IrHostFunction.name</a></p>
 </td></tr>
 <tr><td id="Compiler_HostOrigin_origin" class="code-type">origin</td><td class="code-type"><a href="#Compiler_NativeImport">Compiler.NativeImport</a></td><td><p>Where the program finds it; without a symbol, by the last part of <span class="code-inline">name</span></p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Compiler_InterfaceFile" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.InterfaceFile</span> <a class="api-item-permalink" href="#Compiler_InterfaceFile" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/runtime/moduleinterface.swg#L38">src</a></div>
+<p>Tells where a file that a source reads with <span class="code-inline">#include</span> is in an interface.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">InterfaceFile</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Compiler_InterfaceFile_path" class="code-type">path</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Path that <span class="code-inline">#include</span> reads, from the directory of the source when it is not absolute</p>
+</td></tr>
+<tr><td id="Compiler_InterfaceFile_place" class="code-type">place</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Path from the directory of the interface</p>
 </td></tr>
 </tbody>
 </table>
@@ -2848,7 +2895,7 @@ unit.<span class="SFct">parse</span>(source)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_IrHostFunction" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrHostFunction</span> <a class="api-item-permalink" href="#Compiler_IrHostFunction" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L243">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_IrHostFunction" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrHostFunction</span> <a class="api-item-permalink" href="#Compiler_IrHostFunction" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L255">src</a></div>
 <p>Describes a function of the host program that the module calls.</p>
 <p>An integer narrower than 64 bits reaches it zero-extended: the types here hold no sign.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IrHostFunction</span></span></div>
@@ -2920,7 +2967,7 @@ unit.<span class="SFct">parse</span>(source)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_IrModule" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrModule</span> <a class="api-item-permalink" href="#Compiler_IrModule" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L313">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_IrModule" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrModule</span> <a class="api-item-permalink" href="#Compiler_IrModule" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L325">src</a></div>
 <p>Holds the code and the data of one program.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IrModule</span></span></div>
 </section>
@@ -2959,7 +3006,7 @@ unit.<span class="SFct">parse</span>(source)
 </section>
 </div>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_IrRelocation" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrRelocation</span> <a class="api-item-permalink" href="#Compiler_IrRelocation" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L269">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_IrRelocation" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrRelocation</span> <a class="api-item-permalink" href="#Compiler_IrRelocation" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L281">src</a></div>
 <p>Asks for the address of a function or of module data to be written in the module data.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IrRelocation</span></span></div>
 </section>
@@ -3122,7 +3169,7 @@ unit.<span class="SFct">parse</span>(source)
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">IrValue</span> = <span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_IrVariable" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrVariable</span> <a class="api-item-permalink" href="#Compiler_IrVariable" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L304">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_IrVariable" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.IrVariable</span> <a class="api-item-permalink" href="#Compiler_IrVariable" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L316">src</a></div>
 <p>Tells where a value is in the module data: a variable, a constant or a part of one.</p>
 <p>An address that the module names belongs to the value when it is one of these bytes, which <a href="#Compiler_placeData">Compiler.placeData</a> relies on. The byte after the value is one of them, for the address of its end.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">IrVariable</span></span></div>
@@ -3170,7 +3217,7 @@ unit.<span class="SFct">parse</span>(source)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_JitChanges" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.JitChanges</span> <a class="api-item-permalink" href="#Compiler_JitChanges" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/backend/jit.swg#L302">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_JitChanges" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.JitChanges</span> <a class="api-item-permalink" href="#Compiler_JitChanges" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/backend/jit.swg#L333">src</a></div>
 <p>Lists what a program changes in the data that it had when it started.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">JitChanges</span></span></div>
 </section>
@@ -3282,7 +3329,22 @@ unit.<span class="SFct">parse</span>(source)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_LinkedFunction" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.LinkedFunction</span> <a class="api-item-permalink" href="#Compiler_LinkedFunction" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L107">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_LinkedEnd" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.LinkedEnd</span> <a class="api-item-permalink" href="#Compiler_LinkedEnd" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L108">src</a></div>
+<p>Refers to the function that ends the variables of a module.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">LinkedEnd</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Compiler_LinkedEnd_function" class="code-type">function</td><td class="code-type">u32</td><td><p>Index in <a href="#Compiler_IrModule_functions">Compiler.IrModule.functions</a></p>
+</td></tr>
+<tr><td id="Compiler_LinkedEnd_module" class="code-type">module</td><td class="code-type">u32</td><td><p>Index of the module in <a href="#Compiler_LoweringOptions_modules">Compiler.LoweringOptions.modules</a></p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Compiler_LinkedFunction" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.LinkedFunction</span> <a class="api-item-permalink" href="#Compiler_LinkedFunction" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L115">src</a></div>
 <p>Describes a function that another program can call.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">LinkedFunction</span></span></div>
 </section>
@@ -3305,7 +3367,7 @@ unit.<span class="SFct">parse</span>(source)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_LinkedVariable" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.LinkedVariable</span> <a class="api-item-permalink" href="#Compiler_LinkedVariable" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L118">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_LinkedVariable" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.LinkedVariable</span> <a class="api-item-permalink" href="#Compiler_LinkedVariable" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L126">src</a></div>
 <p>Describes a variable that the programs of a process share.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">LinkedVariable</span></span></div>
 </section>
@@ -3336,12 +3398,14 @@ unit.<span class="SFct">parse</span>(source)
 </td></tr>
 <tr><td id="Compiler_LoweredEntry_kind" class="code-type">kind</td><td class="code-type"><a href="#Compiler_EntryKind">Compiler.EntryKind</a></td><td><p>When it runs</p>
 </td></tr>
+<tr><td id="Compiler_LoweredEntry_module" class="code-type">module</td><td class="code-type">u32</td><td><p>For what ends a module, its index in <a href="#Compiler_LoweringOptions_modules">Compiler.LoweringOptions.modules</a>, or the largest value outside of any</p>
+</td></tr>
 <tr><td id="Compiler_LoweredEntry_position" class="code-type">position</td><td class="code-type">u32</td><td><p>Position of its <span class="code-inline">#test</span>, as in <a href="#Compiler_IrInst_position">Compiler.IrInst.position</a>, or zero</p>
 </td></tr>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_LoweredImport" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.LoweredImport</span> <a class="api-item-permalink" href="#Compiler_LoweredImport" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L177">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_LoweredImport" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.LoweredImport</span> <a class="api-item-permalink" href="#Compiler_LoweredImport" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L190">src</a></div>
 <p>Refers to an <span class="code-inline">#import</span> of the setup of a module.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">LoweredImport</span></span></div>
 </section>
@@ -3359,7 +3423,7 @@ unit.<span class="SFct">parse</span>(source)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Compiler_LoweredProgram" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.LoweredProgram</span> <a class="api-item-permalink" href="#Compiler_LoweredProgram" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L127">src</a></div>
+<div class="api-item api-item-struct"><span id="Compiler_LoweredProgram" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Compiler.LoweredProgram</span> <a class="api-item-permalink" href="#Compiler_LoweredProgram" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L135">src</a></div>
 <p>Holds the code of a program.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">LoweredProgram</span></span></div>
 </section>
@@ -3369,9 +3433,12 @@ unit.<span class="SFct">parse</span>(source)
 <tbody>
 <tr><td class="code-type"><a href="#Compiler_LoweredProgram_addedError">addedError</a></td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Error in what the compiler adds to the program, such as a source of the runtime, with its place there. Empty</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Compiler_LoweredProgram_asksSystem">asksSystem</a></td><td class="code-type">bool</td><td><p>What ran at compile time asked the system for what can change between two builds, such as a file or the environment.</p>
+</td></tr>
 <tr><td id="Compiler_LoweredProgram_broken" class="code-type">broken</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{u32}</td><td><p>Functions whose code is not whole because of an error, which nothing can call.</p>
 </td></tr>
 <tr><td id="Compiler_LoweredProgram_configPlace" class="code-type">configPlace</td><td class="code-type">u64</td><td></td></tr>
+<tr><td id="Compiler_LoweredProgram_ends" class="code-type">ends</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{<a href="#Compiler_LinkedEnd">Compiler.LinkedEnd</a>}</td><td></td></tr>
 <tr><td id="Compiler_LoweredProgram_entries" class="code-type">entries</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{<a href="#Compiler_LoweredEntry">Compiler.LoweredEntry</a>}</td><td><p>Functions that run without being called by name</p>
 </td></tr>
 <tr><td id="Compiler_LoweredProgram_errorCount" class="code-type">errorCount</td><td class="code-type">u32</td><td><p>Number of errors added to the sources</p>
@@ -3401,6 +3468,9 @@ unit.<span class="SFct">parse</span>(source)
 <div class="api-member-details">
 <section class="api-member-detail"><h4 id="Compiler_LoweredProgram_addedError"><span class="api-member-name">addedError</span><a class="api-member-permalink" href="#Compiler_LoweredProgram_addedError" aria-label="Permalink">#</a></h4>
 <p>Error in what the compiler adds to the program, such as a source of the runtime, with its place there. Empty without one, or without <a href="#Compiler_LoweringOptions_tellsAdded">Compiler.LoweringOptions.tellsAdded</a>.</p>
+</section>
+<section class="api-member-detail"><h4 id="Compiler_LoweredProgram_asksSystem"><span class="api-member-name">asksSystem</span><a class="api-member-permalink" href="#Compiler_LoweredProgram_asksSystem" aria-label="Permalink">#</a></h4>
+<p>What ran at compile time asked the system for what can change between two builds, such as a file or the environment. Neither the memory, the threads nor the clock count.</p>
 </section>
 </div>
 <section class="api-symbol">
@@ -3613,7 +3683,7 @@ unit.<span class="SFct">parse</span>(source)
 </td></tr>
 <tr><td id="Compiler_NativeOptions_imports" class="code-type">imports</td><td class="code-type">[..] const <a href="#Compiler_NativeImport">Compiler.NativeImport</a></td><td><p>Origin of each host function, in the order of <a href="#Compiler_IrModule_hosts">Compiler.IrModule.hosts</a></p>
 </td></tr>
-<tr><td class="code-type"><a href="#Compiler_NativeOptions_initialize">initialize</a></td><td class="code-type">u32</td><td><p>Functions that run when a shared library is loaded and unloaded, or <a href="#Compiler_NoValue">Compiler.NoValue</a>.</p>
+<tr><td class="code-type"><a href="#Compiler_NativeOptions_initialize">initialize</a></td><td class="code-type">u32</td><td><p>Functions that run when a shared library is loaded and unloaded, or when a program that holds an object starts</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Compiler_NativeOptions_isPositionIndependent">isPositionIndependent</a></td><td class="code-type">bool</td><td><p>Let the system choose the address of an executable. A shared library always does.</p>
 </td></tr>
@@ -3666,8 +3736,8 @@ unit.<span class="SFct">parse</span>(source)
 <p>Tell how to leave each function, for the exceptions of other languages, for <span class="code-inline">backtrace</span> and for a debugger.</p>
 </section>
 <section class="api-member-detail"><h4 id="Compiler_NativeOptions_initialize"><span class="api-member-name">initialize</span><a class="api-member-permalink" href="#Compiler_NativeOptions_initialize" aria-label="Permalink">#</a></h4>
-<p>Functions that run when a shared library is loaded and unloaded, or <a href="#Compiler_NoValue">Compiler.NoValue</a>.</p>
-<p>They take no parameter, and what they return is ignored. Only a shared library accepts them. Windows runs them while no other library can be loaded: they must not wait for another thread.</p>
+<p>Functions that run when a shared library is loaded and unloaded, or when a program that holds an object starts and ends, or <a href="#Compiler_NoValue">Compiler.NoValue</a>.</p>
+<p>They take no parameter, and what they return is ignored. Windows runs those of a library while no other library can be loaded: they must not wait for another thread.</p>
 </section>
 <section class="api-member-detail"><h4 id="Compiler_NativeOptions_isPositionIndependent"><span class="api-member-name">isPositionIndependent</span><a class="api-member-permalink" href="#Compiler_NativeOptions_isPositionIndependent" aria-label="Permalink">#</a></h4>
 <p>Let the system choose the address of an executable. A shared library always does.</p>
@@ -4469,7 +4539,7 @@ changes.<span class="SFct">read</span>(output, <span class="SKwd">try</span> <sp
 </td></tr>
 <tr><td id="Compiler_Driver_Options_cacheDays" class="code-type">cacheDays</td><td class="code-type">u32</td><td><p>Only remove from there what has not been used for this number of days, or everything when zero</p>
 </td></tr>
-<tr><td id="Compiler_Driver_Options_cacheDirectory" class="code-type">cacheDirectory</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Absolute directory that keeps the code of scripts for their next run, or nothing</p>
+<tr><td id="Compiler_Driver_Options_cacheDirectory" class="code-type">cacheDirectory</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Absolute directory that keeps the code of scripts for their next run, and what the builds read and wrote, or nothing</p>
 </td></tr>
 <tr><td id="Compiler_Driver_Options_cleansCache" class="code-type">cleansCache</td><td class="code-type">bool</td><td><p>Remove the content of <span class="code-inline">cacheDirectory</span> too, for <span class="code-inline">clean</span></p>
 </td></tr>
@@ -4563,6 +4633,8 @@ changes.<span class="SFct">read</span>(output, <span class="SKwd">try</span> <sp
 </td></tr>
 <tr><td id="Compiler_Driver_Options_tags" class="code-type">tags</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{<a href="#Compiler_CompilerTag">Compiler.CompilerTag</a>}</td><td><p>Values that the sources read with <span class="code-inline">#hastag</span> and <span class="code-inline">#gettag</span></p>
 </td></tr>
+<tr><td id="Compiler_Driver_Options_testCompiler" class="code-type">testCompiler</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Program that runs the tests after one that was stopped, with <a href="#Compiler_Driver_runTestProcess">Compiler.Driver.runTestProcess</a>, or nothing to run them in this process</p>
+</td></tr>
 <tr><td id="Compiler_Driver_Options_testFiles" class="code-type">testFiles</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{<a href="std.core.html#Core_String">Core.String</a>}</td><td><p>Run the tests of the sources whose path holds one of these texts, or all</p>
 </td></tr>
 <tr><td id="Compiler_Driver_Options_testsAsFile" class="code-type">testsAsFile</td><td class="code-type">bool</td><td><p>Run the tests of an executable as a file, without <span class="code-inline">engines</span></p>
@@ -4627,6 +4699,8 @@ help: &lt;message&gt;
 <tr><td id="Compiler_Driver_RecordWriter_output" class="code-type">output</td><td class="code-type">func||(text: string)</td><td><p>Receives the records</p>
 </td></tr>
 <tr><td id="Compiler_Driver_RecordWriter_root" class="code-type">root</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Absolute directory that the shown paths are relative to, or nothing to show them whole</p>
+</td></tr>
+<tr><td id="Compiler_Driver_RecordWriter_textCount" class="code-type">textCount</td><td class="code-type">u32</td><td><p>Number of texts written that do not end a stage</p>
 </td></tr>
 <tr><td id="Compiler_Driver_RecordWriter_warningCount" class="code-type">warningCount</td><td class="code-type">u32</td><td><p>Number of warnings written</p>
 </td></tr>
@@ -5343,7 +5417,7 @@ let text    = formatter.format(ref source, ref options)</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Compiler_CompilerTagKind" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Compiler.CompilerTagKind</span> <a class="api-item-permalink" href="#Compiler_CompilerTagKind" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L167">src</a></div>
+<div class="api-item api-item-enum"><span id="Compiler_CompilerTagKind" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Compiler.CompilerTagKind</span> <a class="api-item-permalink" href="#Compiler_CompilerTagKind" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L180">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">CompilerTagKind</span>: <span class="STpe">u8</span></span></div>
 </section>
 <h3>Cases</h3>
@@ -6091,8 +6165,6 @@ let text    = formatter.format(ref source, ref options)</span></div>
 </td></tr>
 <tr><td id="Compiler_IntrinsicKind_GetContext" class="code-type">GetContext</td><td><p><span class="code-inline">Swag.getContext</span></p>
 </td></tr>
-<tr><td id="Compiler_IntrinsicKind_GlobalsToDrop" class="code-type">GlobalsToDrop</td><td><p><span class="code-inline">Swag.globalsToDrop</span></p>
-</td></tr>
 <tr><td id="Compiler_IntrinsicKind_Init" class="code-type">Init</td><td><p><span class="code-inline">Swag.init</span></p>
 </td></tr>
 <tr><td id="Compiler_IntrinsicKind_Jit" class="code-type">Jit</td><td><p><span class="code-inline">Swag.jit</span></p>
@@ -6665,7 +6737,7 @@ let text    = formatter.format(ref source, ref options)</span></div>
 </td></tr>
 <tr><td id="Compiler_IrVector_Mul" class="code-type">Mul</td><td><p>t = a * b, wrapping; 16 or 32 bits, or floats</p>
 </td></tr>
-<tr><td id="Compiler_IrVector_MulAdd" class="code-type">MulAdd</td><td><p>t = t <i> a + b, floats, rounded once; `b - t </i> a` with <a href="#Compiler_NegatedProduct">Compiler.NegatedProduct</a></p>
+<tr><td id="Compiler_IrVector_MulAdd" class="code-type">MulAdd</td><td><p>t = t <i> a + b, floats, rounded once; `b - t </i> a<span class="code-inline"> with [[Compiler.NegatedProduct]], </span>t * a - b` with <a href="#Compiler_NegatedAddend">Compiler.NegatedAddend</a></p>
 </td></tr>
 <tr><td id="Compiler_IrVector_MulAdd52High" class="code-type">MulAdd52High</td><td><p>The same with the high 52 bits of the product</p>
 </td></tr>
@@ -6820,7 +6892,7 @@ let text    = formatter.format(ref source, ref options)</span></div>
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-enum"><span id="Compiler_RuntimeCall" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Compiler.RuntimeCall</span> <a class="api-item-permalink" href="#Compiler_RuntimeCall" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L193">src</a></div>
+<div class="api-item api-item-enum"><span id="Compiler_RuntimeCall" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Compiler.RuntimeCall</span> <a class="api-item-permalink" href="#Compiler_RuntimeCall" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L206">src</a></div>
 <p>Names the functions the host provides for what the IR has no operation for.</p>
 <p>They appear in <a href="#Compiler_IrModule_hosts">Compiler.IrModule.hosts</a> when the program needs them, named <span class="code-inline">Swag.PrintText</span> and so on. The rounding ones take and return a 64-bit float. The printing ones take <a href="#Compiler_LoweringOptions_context">Compiler.LoweringOptions.context</a> first.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">RuntimeCall</span>: <span class="STpe">u8</span></span></div>
@@ -9379,7 +9451,7 @@ let text    = formatter.format(ref source, ref options)</span></div>
 </table>
 <h3 id="constants">Constants</h3>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Compiler_FailureText" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Compiler.FailureText</span> <a class="api-item-permalink" href="#Compiler_FailureText" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L273">src</a></div>
+<div class="api-item api-item-const"><span id="Compiler_FailureText" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Compiler.FailureText</span> <a class="api-item-permalink" href="#Compiler_FailureText" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L286">src</a></div>
 <p>What stands behind the errors in flight, and what the code of a program calls whatever it does.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FailureText</span> = <span class="SStr">""</span><span class="SStr">"
 namespace Swag
@@ -9579,12 +9651,17 @@ namespace Swag
 "</span><span class="SStr">""</span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-const"><span id="Compiler_NegatedAddend" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Compiler.NegatedAddend</span> <a class="api-item-permalink" href="#Compiler_NegatedAddend" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L96">src</a></div>
+<p>The selector of a <span class="code-inline">MulAdd</span> that computes <span class="code-inline">t * a - b</span>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">NegatedAddend</span> = <span class="SNum">2_</span><span class="STpe">u8</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-const"><span id="Compiler_NegatedProduct" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Compiler.NegatedProduct</span> <a class="api-item-permalink" href="#Compiler_NegatedProduct" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L93">src</a></div>
 <p>The selector of a <span class="code-inline">MulAdd</span> that computes <span class="code-inline">b - t * a</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">NegatedProduct</span> = <span class="SNum">1_</span><span class="STpe">u8</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-const"><span id="Compiler_NoSetup" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Compiler.NoSetup</span> <a class="api-item-permalink" href="#Compiler_NoSetup" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L186">src</a></div>
+<div class="api-item api-item-const"><span id="Compiler_NoSetup" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Compiler.NoSetup</span> <a class="api-item-permalink" href="#Compiler_NoSetup" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L199">src</a></div>
 <p>Stands for a setup that does not ask for the configuration of its module.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">NoSetup</span> = <span class="SNsp">Swag</span>.<span class="SCst"><a href="swag.runtime.html#namespace_Swag_U64">U64</a></span>.<span class="SCst"><a href="swag.runtime.html#Swag_U64_Max">Max</a></span></span></div>
 </section>
@@ -9613,6 +9690,11 @@ namespace Swag
 <div class="api-item api-item-const"><span id="Compiler_Driver_FormatConfigName" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Driver.FormatConfigName</span> <a class="api-item-permalink" href="#Compiler_Driver_FormatConfigName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/sourceformat.swg#L7">src</a></div>
 <p>Name of the file that a directory holds to change the layout of the sources in it and below.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">FormatConfigName</span> = <span class="SStr">".swc-format"</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-const"><span id="Compiler_Driver_TestProcessArgument" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">Driver.TestProcessArgument</span> <a class="api-item-permalink" href="#Compiler_Driver_TestProcessArgument" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/testprocess.swg#L25">src</a></div>
+<p>First argument of a compiler that only runs tests, before the file of the program and the first test to run.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">TestProcessArgument</span> = <span class="SStr">"swag.test-process"</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-const"><span id="Compiler_Driver_ExitCode_CommandError" class="api-item-title"><span class="api-item-title-kind">const</span> <span class="api-item-title-strong">ExitCode.CommandError</span> <a class="api-item-permalink" href="#Compiler_Driver_ExitCode_CommandError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/driver.swg#L11">src</a></div>
@@ -9941,7 +10023,7 @@ namespace Swag
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">slotCount</span>(<span class="STpe">me</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_acceptsLanes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.acceptsLanes</span> <a class="api-item-permalink" href="#Compiler_acceptsLanes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L162">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_acceptsLanes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.acceptsLanes</span> <a class="api-item-permalink" href="#Compiler_acceptsLanes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L165">src</a></div>
 <p>Tells whether an operation works on lanes of type <span class="code-inline">type</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">acceptsLanes</span>(op: <span class="SCst"><a href="#Compiler_IrVector">IrVector</a></span>, type: <span class="SCst"><a href="#Compiler_IrType">IrType</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -9954,19 +10036,19 @@ namespace Swag
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">addNativeRuntime</span>(module: *<span class="SCst"><a href="#Compiler_IrModule">IrModule</a></span>, sources: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_LoweringSource">LoweringSource</a></span> = [], system = <span class="SNsp">Swag</span>.<span class="SCst"><a href="swag.runtime.html#Swag_TargetOs">TargetOs</a></span>.<span class="SCst">Linux</span>, isTest = <span class="SKwd">false</span>)-&gt;<span class="SCst"><a href="#Compiler_NativeRuntime">NativeRuntime</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_buildArchive" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.buildArchive</span> <a class="api-item-permalink" href="#Compiler_buildArchive" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/backend/native/native.swg#L271">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_buildArchive" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.buildArchive</span> <a class="api-item-permalink" href="#Compiler_buildArchive" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/backend/native/native.swg#L272">src</a></div>
 <p>Writes a static library: an archive that holds an object, which <a href="#Compiler_buildNative">buildNative</a> wrote with these exported names.</p>
 <p><span class="code-inline">name</span> is the name of the object in the archive.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">buildArchive</span>(name: <span class="STpe">string</span>, object: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, symbols: [..] <span class="SKwd">const</span> <span class="STpe">string</span>, format: <span class="SCst"><a href="#Compiler_NativeFormat">NativeFormat</a></span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_buildImportLibrary" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.buildImportLibrary</span> <a class="api-item-permalink" href="#Compiler_buildImportLibrary" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/backend/native/native.swg#L266">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_buildImportLibrary" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.buildImportLibrary</span> <a class="api-item-permalink" href="#Compiler_buildImportLibrary" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/backend/native/native.swg#L267">src</a></div>
 <p>Writes the archive that lets a linker of Windows use a shared library, which <a href="#Compiler_buildNative">buildNative</a> wrote with these names.</p>
 <p><span class="code-inline">library</span> is the name of the file of the library, and <span class="code-inline">symbols</span> lists the functions that it exports.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">buildImportLibrary</span>(library: <span class="STpe">string</span>, symbols: [..] <span class="SKwd">const</span> <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_buildNative" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.buildNative</span> <a class="api-item-permalink" href="#Compiler_buildNative" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/backend/native/native.swg#L208">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_buildNative" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.buildNative</span> <a class="api-item-permalink" href="#Compiler_buildNative" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/backend/native/native.swg#L209">src</a></div>
 <p>Compiles <span class="code-inline">module</span> to the bytes of an object, an executable or a shared library, without any other tool.</p>
 <p>The same module and options always give the same bytes. The module must pass <a href="#Compiler_verifyModule">Compiler.verifyModule</a>: nothing checks it here.</p>
 <ul>
@@ -9985,11 +10067,11 @@ namespace Swag
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">buildNative</span>(module: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_IrModule">IrModule</a></span>, options: <span class="SCst"><a href="#Compiler_NativeOptions">NativeOptions</a></span>, workers = <span class="SNum">0_</span><span class="STpe">u32</span>, debugFile: <span class="SKwd">maybe</span> *<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} = <span class="SKwd">null</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>} <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_compileProgram" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.compileProgram</span> <a class="api-item-permalink" href="#Compiler_compileProgram" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/runtime/nativeprogram.swg#L82">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_compileProgram" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.compileProgram</span> <a class="api-item-permalink" href="#Compiler_compileProgram" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/runtime/nativeprogram.swg#L83">src</a></div>
 <p>Compiles parsed sources to the bytes of a program that runs alone, or of a library.</p>
 <p>The process runs the <span class="code-inline">#run</span>, the <span class="code-inline">#init</span>, the <span class="code-inline">#main</span> then the <span class="code-inline">#drop</span> functions of the sources, and ends with code 0. A shared library runs the <span class="code-inline">#run</span> and the <span class="code-inline">#init</span> ones when it is loaded, and the <span class="code-inline">#drop</span> ones when it is unloaded. Nothing runs them for an object.</p>
 <p><a href="#Compiler_addNativeRuntime">Compiler.addNativeRuntime</a> states what the functions print and how they stop on a mistake. <a href="#Compiler_lowerSources">Compiler.lowerSources</a> states the machine parameters of an exported function.</p>
-<p>The errors of the sources are added to their syntax units, as <a href="#Compiler_lowerSources">Compiler.lowerSources</a> does. It fails for what <a href="#Compiler_buildNative">Compiler.buildNative</a> refuses, when an executable has no <span class="code-inline">#main</span>, or when no function has the name of an export.</p>
+<p>The errors of the sources are added to their syntax units, as <a href="#Compiler_lowerSources">Compiler.lowerSources</a> does. It fails for what <a href="#Compiler_buildNative">Compiler.buildNative</a> refuses, when an executable has no <span class="code-inline">#main</span>, <span class="code-inline">#init</span> or <span class="code-inline">#drop</span>, or when no function has the name of an export.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">let</span> source = <span class="SKwd">try</span> <span class="SCst"><a href="#Compiler_SourceFile">SourceFile</a></span>.<span class="SFct">fromFile</span>(<span class="SStr">"hello.swg"</span>)
 <span class="SKwd">var</span> syntax: <span class="SCst"><a href="#Compiler_SyntaxUnit">SyntaxUnit</a></span>
 syntax.<span class="SFct">parse</span>(<span class="SKwd">ref</span> source)
@@ -10001,28 +10083,28 @@ syntax.<span class="SFct">parse</span>(<span class="SKwd">ref</span> source)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">compileProgram</span>(sources: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_LoweringSource">LoweringSource</a></span>, options: <span class="SCst"><a href="#Compiler_ProgramOptions">ProgramOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Compiler_CompiledProgram">CompiledProgram</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_finishProgram" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.finishProgram</span> <a class="api-item-permalink" href="#Compiler_finishProgram" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/runtime/nativeprogram.swg#L96">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_finishProgram" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.finishProgram</span> <a class="api-item-permalink" href="#Compiler_finishProgram" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/runtime/nativeprogram.swg#L97">src</a></div>
 <p>Turns a program without errors, which <a href="#Compiler_lowerSources">Compiler.lowerSources</a> made from <span class="code-inline">sources</span>, into the bytes of a file.</p>
 <p>It does what <a href="#Compiler_compileProgram">Compiler.compileProgram</a> does after the sources are checked, and ignores <a href="#Compiler_ProgramOptions_lowering">Compiler.ProgramOptions.lowering</a>. The program is changed: it cannot be used again.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">finishProgram</span>(program: *<span class="SCst"><a href="#Compiler_LoweredProgram">LoweredProgram</a></span>, sources: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_LoweringSource">LoweringSource</a></span>, options: <span class="SCst"><a href="#Compiler_ProgramOptions">ProgramOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Compiler_CompiledProgram">CompiledProgram</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_isOptional" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.isOptional</span> <a class="api-item-permalink" href="#Compiler_isOptional" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L195">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_isOptional" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.isOptional</span> <a class="api-item-permalink" href="#Compiler_isOptional" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L198">src</a></div>
 <p>Tells whether <span class="code-inline">inst</span> is an operation that some processors do not have.</p>
 <p>The program tests the processor before: the operation can never run earlier than where it is.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isOptional</span>(inst: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_IrInst">IrInst</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_isUnary" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.isUnary</span> <a class="api-item-permalink" href="#Compiler_isUnary" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L207">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_isUnary" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.isUnary</span> <a class="api-item-permalink" href="#Compiler_isUnary" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L210">src</a></div>
 <p>Tells whether the operand <span class="code-inline">b</span> of an operation is not read.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isUnary</span>(op: <span class="SCst"><a href="#Compiler_IrVector">IrVector</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_isWideVector" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.isWideVector</span> <a class="api-item-permalink" href="#Compiler_isWideVector" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L150">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_isWideVector" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.isWideVector</span> <a class="api-item-permalink" href="#Compiler_isWideVector" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L153">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isWideVector</span>(detail: <span class="STpe">u32</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_lowerSources" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.lowerSources</span> <a class="api-item-permalink" href="#Compiler_lowerSources" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L496">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_lowerSources" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.lowerSources</span> <a class="api-item-permalink" href="#Compiler_lowerSources" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/semantic/lowering.swg#L509">src</a></div>
 <p>Checks parsed sources together and writes their code.</p>
 <p>The messages are added to the syntax units, which must have no error yet. Nothing is kept: every result is returned. The addresses of the host functions are left empty in the module, for the caller to set by name.</p>
 <p>The machine parameters of a function follow those of the source, except that:</p>
@@ -10054,45 +10136,45 @@ syntax.<span class="SFct">parse</span>(<span class="SKwd">ref</span> source)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">mergeTails</span>(module: *<span class="SCst"><a href="#Compiler_IrModule">IrModule</a></span>, workers = <span class="SNum">0_</span><span class="STpe">u32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_optimizeModule" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.optimizeModule</span> <a class="api-item-permalink" href="#Compiler_optimizeModule" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/optimizer/optimizer.swg#L34">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_optimizeModule" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.optimizeModule</span> <a class="api-item-permalink" href="#Compiler_optimizeModule" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/optimizer/optimizer.swg#L33">src</a></div>
 <p>Improves every function of <span class="code-inline">module</span>, which must pass <a href="#Compiler_verifyModule">Compiler.verifyModule</a>.</p>
 <p>The program computes the same results, calls the same host functions in the same order with the same arguments, and traps where it did. The following is not kept, since no valid program can rely on it: the value of what was never written, and a load whose result is not used.</p>
 <p>Functions keep their index, their name and their signature. Values, stack variables and blocks are renumbered.</p>
 <p>A small function can be copied in its callers. What it does then belongs to the caller, at the position of the call, which is where a trap is reported.</p>
 <div class="code-block"><span class="SCde"><span class="SFct">optimizeModule</span>(<span class="SKwd">ref</span> module, .<span class="SCst"><a href="#Compiler_OptimizationLevel_Full">Full</a></span>)</span></div>
 <p>At most <span class="code-inline">workers</span> threads take part, or one per processor when it is zero. The result does not depend on their number.</p>
-<p><span class="code-inline">isDone</span> tells the functions that were optimized before and stay as they are, or is empty. What they can call must be among them.</p>
+<p><span class="code-inline">isDone</span> tells the functions that stay as they are, or is empty.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">optimizeModule</span>(module: *<span class="SCst"><a href="#Compiler_IrModule">IrModule</a></span>, level: <span class="SCst"><a href="#Compiler_OptimizationLevel">OptimizationLevel</a></span> = .<span class="SCst"><a href="#Compiler_OptimizationLevel_Full">Full</a></span>, workers = <span class="SNum">0_</span><span class="STpe">u32</span>, isDone: [..] <span class="SKwd">const</span> <span class="STpe">bool</span> = [])</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_packedDetail" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.packedDetail</span> <a class="api-item-permalink" href="#Compiler_packedDetail" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L109">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_packedDetail" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.packedDetail</span> <a class="api-item-permalink" href="#Compiler_packedDetail" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L112">src</a></div>
 <p>Returns what <a href="#Compiler_IrInst_detail">Compiler.IrInst.detail</a> holds for an operation of <a href="#Compiler_IrOp_Packed">Compiler.IrOp.Packed</a> on lanes of type <span class="code-inline">lane</span>, or on halves of 32 bytes for <span class="code-inline">Extract</span> and <span class="code-inline">Insert</span>.</p>
 <p>The operands are the vectors themselves, and <span class="code-inline">imm</span> is the one that the operation also changes. Some differ: <span class="code-inline">Splat</span> takes the lane, a shift the 64-bit number, <span class="code-inline">Insert</span> the lane it writes and <span class="code-inline">Constant</span> an address. An operand that the operation does not read is the same as <span class="code-inline">a</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">packedDetail</span>(op: <span class="SCst"><a href="#Compiler_IrVector">IrVector</a></span>, lane: <span class="SCst"><a href="#Compiler_IrType">IrType</a></span>, isWide: <span class="STpe">bool</span>, selector: <span class="STpe">u8</span> = <span class="SNum">0</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_packedFirst" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.packedFirst</span> <a class="api-item-permalink" href="#Compiler_packedFirst" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L134">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_packedFirst" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.packedFirst</span> <a class="api-item-permalink" href="#Compiler_packedFirst" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L137">src</a></div>
 <p>Returns the type of the first operand of the <span class="code-inline">Packed</span> operation of <span class="code-inline">detail</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">packedFirst</span>(detail: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Compiler_IrType">IrType</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_packedLane" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.packedLane</span> <a class="api-item-permalink" href="#Compiler_packedLane" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L116">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_packedLane" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.packedLane</span> <a class="api-item-permalink" href="#Compiler_packedLane" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L119">src</a></div>
 <p>Returns the type of the lanes that <span class="code-inline">detail</span> tells for a <span class="code-inline">Packed</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">func</span> <span class="SFct">packedLane</span>(detail: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Compiler_IrType">IrType</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_packedResult" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.packedResult</span> <a class="api-item-permalink" href="#Compiler_packedResult" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L127">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_packedResult" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.packedResult</span> <a class="api-item-permalink" href="#Compiler_packedResult" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L130">src</a></div>
 <p>Returns the type of what the <span class="code-inline">Packed</span> operation of <span class="code-inline">detail</span> gives.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">packedResult</span>(detail: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Compiler_IrType">IrType</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_packedSecond" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.packedSecond</span> <a class="api-item-permalink" href="#Compiler_packedSecond" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L141">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_packedSecond" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.packedSecond</span> <a class="api-item-permalink" href="#Compiler_packedSecond" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L144">src</a></div>
 <p>Returns the type of the second operand of the <span class="code-inline">Packed</span> operation of <span class="code-inline">detail</span>, when it reads one.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">packedSecond</span>(detail: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Compiler_IrType">IrType</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_packedType" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.packedType</span> <a class="api-item-permalink" href="#Compiler_packedType" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L124">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_packedType" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.packedType</span> <a class="api-item-permalink" href="#Compiler_packedType" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L127">src</a></div>
 <p>Returns the type of the vectors that <span class="code-inline">detail</span> tells.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">func</span> <span class="SFct">packedType</span>(detail: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Compiler_IrType">IrType</a></span></span></div>
@@ -10129,7 +10211,7 @@ syntax.<span class="SFct">parse</span>(<span class="SKwd">ref</span> source)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">printModule</span>(module: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_IrModule">IrModule</a></span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_readsTarget" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.readsTarget</span> <a class="api-item-permalink" href="#Compiler_readsTarget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L187">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_readsTarget" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.readsTarget</span> <a class="api-item-permalink" href="#Compiler_readsTarget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L190">src</a></div>
 <p>Tells whether an operation also reads <span class="code-inline">t</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">readsTarget</span>(op: <span class="SCst"><a href="#Compiler_IrVector">IrVector</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
@@ -10144,8 +10226,15 @@ entry = moved[entry]</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">removeUnusedFunctions</span>(module: *<span class="SCst"><a href="#Compiler_IrModule">IrModule</a></span>, kept: [..] <span class="SKwd">const</span> <span class="STpe">u32</span>, dropsData = <span class="SKwd">false</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u32</span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_selectorOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.selectorOf</span> <a class="api-item-permalink" href="#Compiler_selectorOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L149">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_selectorOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.selectorOf</span> <a class="api-item-permalink" href="#Compiler_selectorOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L152">src</a></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">selectorOf</span>(detail: <span class="STpe">u32</span>)-&gt;<span class="STpe">u8</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Compiler_shareSlots" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.shareSlots</span> <a class="api-item-permalink" href="#Compiler_shareSlots" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/optimizer/slotsharer.swg#L14">src</a></div>
+<p>Gives the same place in the frame to the stack variables that never hold something at the same time.</p>
+<p>The copy of a function in its caller brings its variables, so a long function has many that only matter in a few of its instructions. The frame becomes smaller, and more of it is close enough to the stack pointer for the short form of the instructions.</p>
+<p>Two variables in one place are one variable for the other passes, which know less about it: call it after them, and not when a debugger shows the variables. At most <span class="code-inline">workers</span> threads take part, or one per processor when it is zero, and the result does not depend on their number.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">shareSlots</span>(module: *<span class="SCst"><a href="#Compiler_IrModule">IrModule</a></span>, workers = <span class="SNum">0_</span><span class="STpe">u32</span>)</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Compiler_splitConstants" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.splitConstants</span> <a class="api-item-permalink" href="#Compiler_splitConstants" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/optimizer/constantsplitter.swg#L11">src</a></div>
@@ -10160,13 +10249,13 @@ entry = moved[entry]</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">tokenize</span>(source: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_SourceFile">SourceFile</a></span>, tokens: *<span class="SCst"><a href="#Compiler_TokenList">TokenList</a></span>, diagnostics: *<span class="SCst"><a href="#Compiler_DiagnosticList">DiagnosticList</a></span>, options: <span class="SCst"><a href="#Compiler_LexOptions">LexOptions</a></span> = {})</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_vectorDetail" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.vectorDetail</span> <a class="api-item-permalink" href="#Compiler_vectorDetail" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L98">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_vectorDetail" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.vectorDetail</span> <a class="api-item-permalink" href="#Compiler_vectorDetail" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L101">src</a></div>
 <p>Returns what <a href="#Compiler_IrInst_detail">Compiler.IrInst.detail</a> holds for an operation of <a href="#Compiler_IrOp_Vector">Compiler.IrOp.Vector</a>.</p>
 <p><span class="code-inline">isWide</span> asks for 32 bytes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">vectorDetail</span>(op: <span class="SCst"><a href="#Compiler_IrVector">IrVector</a></span>, isWide: <span class="STpe">bool</span>, selector: <span class="STpe">u8</span> = <span class="SNum">0</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_vectorOpOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.vectorOpOf</span> <a class="api-item-permalink" href="#Compiler_vectorOpOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L155">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_vectorOpOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.vectorOpOf</span> <a class="api-item-permalink" href="#Compiler_vectorOpOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/irvector.swg#L158">src</a></div>
 <p>Returns the operation that <span class="code-inline">detail</span> tells, which must be one.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">func</span> <span class="SFct">vectorOpOf</span>(detail: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Compiler_IrVector">IrVector</a></span></span></div>
@@ -10188,11 +10277,12 @@ entry = moved[entry]</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">verifyModule</span>(module: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_IrModule">IrModule</a></span>)-&gt;<span class="SCst"><a href="#Compiler_IrVerification">IrVerification</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_writeInterface" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.writeInterface</span> <a class="api-item-permalink" href="#Compiler_writeInterface" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/runtime/moduleinterface.swg#L14">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_writeInterface" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Compiler.writeInterface</span> <a class="api-item-permalink" href="#Compiler_writeInterface" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/runtime/moduleinterface.swg#L18">src</a></div>
 <p>Returns the text of a source as the programs that use a library of its module see it.</p>
 <p>Each function that the library gives has no body there: <span class="code-inline">Swag.Foreign</span> names it in the library. The code that these programs copy or run themselves stays: generic, inline, constant functions and macros. What runs by itself, such as <span class="code-inline">#init</span> or <span class="code-inline">#test</span>, is left out.</p>
-<p><span class="code-inline">index</span> is the place of the source in the sources of <span class="code-inline">program</span>, which <a href="#Compiler_lowerSources">Compiler.lowerSources</a> made with <a href="#Compiler_LoweringOptions_describesLinks">Compiler.LoweringOptions.describesLinks</a> and without error. <span class="code-inline">library</span> is the <a href="#Compiler_ProgramOptions_interfaceName">Compiler.ProgramOptions.interfaceName</a> of the library.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">writeInterface</span>(source: <span class="SCst"><a href="#Compiler_LoweringSource">LoweringSource</a></span>, index: <span class="STpe">u32</span>, program: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_LoweredProgram">LoweredProgram</a></span>, library: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
+<p>The files that the source reads with <span class="code-inline">#include</span> come with it. <span class="code-inline">files</span> lists them, and <span class="code-inline">place</span> is the path of the source from the directory of the interface. A path that the source computes stays as it is.</p>
+<p><span class="code-inline">index</span> is the place of the source in the sources of <span class="code-inline">program</span>, which <a href="#Compiler_lowerSources">Compiler.lowerSources</a> made with <a href="#Compiler_LoweringOptions_describesLinks">Compiler.LoweringOptions.describesLinks</a> and without error. <span class="code-inline">library</span> is the <a href="#Compiler_ProgramOptions_interfaceName">Compiler.ProgramOptions.interfaceName</a> of the library, or nothing when there is none: all the code then stays.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">writeInterface</span>(source: <span class="SCst"><a href="#Compiler_LoweringSource">LoweringSource</a></span>, index: <span class="STpe">u32</span>, program: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_LoweredProgram">LoweredProgram</a></span>, library: <span class="STpe">string</span>, place = <span class="SStr">""</span>, files: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_InterfaceFile">InterfaceFile</a></span> = [])-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Compiler_Diagnostic_part" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Diagnostic.part</span> <a class="api-item-permalink" href="#Compiler_Diagnostic_part" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/diagnostics/diagnostic.swg#L85">src</a></div>
@@ -10293,39 +10383,39 @@ entry = moved[entry]</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">styleSheet</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_absolutePath" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.absolutePath</span> <a class="api-item-permalink" href="#Compiler_Driver_absolutePath" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/sourceset.swg#L193">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_absolutePath" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.absolutePath</span> <a class="api-item-permalink" href="#Compiler_Driver_absolutePath" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/sourceset.swg#L207">src</a></div>
 <p>Returns an absolute path without <span class="code-inline">.</span> and <span class="code-inline">..</span>, from the directory that a relative one starts from.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">absolutePath</span>(directory, path: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_appendAscii" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendAscii</span> <a class="api-item-permalink" href="#Compiler_Driver_appendAscii" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L282">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_appendAscii" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendAscii</span> <a class="api-item-permalink" href="#Compiler_Driver_appendAscii" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L284">src</a></div>
 <p>Appends text with each byte that is not printable ASCII as <span class="code-inline">\xNN</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">appendAscii</span>(text: *<span class="SCst"><a href="std.core.html#Core_String">String</a></span>, value: <span class="STpe">string</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_appendDiagnostic" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendDiagnostic</span> <a class="api-item-permalink" href="#Compiler_Driver_appendDiagnostic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L159">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_appendDiagnostic" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendDiagnostic</span> <a class="api-item-permalink" href="#Compiler_Driver_appendDiagnostic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L161">src</a></div>
 <p>Appends one diagnostic, with the notes that follow it, as the records that show it.</p>
 <p>The notes come before the helps, so that what explains an error stays next to it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">appendDiagnostic</span>(text: *<span class="SCst"><a href="std.core.html#Core_String">String</a></span>, root: <span class="STpe">string</span>, file: *<span class="SCst"><a href="#Compiler_SourceFile">SourceFile</a></span>, items: [..] <span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_Diagnostic">Diagnostic</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_appendDirectory" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendDirectory</span> <a class="api-item-permalink" href="#Compiler_Driver_appendDirectory" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/sourceset.swg#L161">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_appendDirectory" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendDirectory</span> <a class="api-item-permalink" href="#Compiler_Driver_appendDirectory" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/sourceset.swg#L175">src</a></div>
 <p>Adds the sources of a directory and of the directories inside, in the order of their paths.</p>
 <p>The directories of a module that hold the data of its tests are left out.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">appendDirectory</span>(result: *<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="std.core.html#Core_String">String</a></span>}, options: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_Driver_Options">Options</a></span>, directory: <span class="STpe">string</span>, writer: *<span class="SCst"><a href="#Compiler_Driver_RecordWriter">RecordWriter</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_appendError" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendError</span> <a class="api-item-permalink" href="#Compiler_Driver_appendError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L257">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_appendError" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendError</span> <a class="api-item-permalink" href="#Compiler_Driver_appendError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L259">src</a></div>
 <p>Appends an error of the driver about a place of a source.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">appendError</span>(text: *<span class="SCst"><a href="std.core.html#Core_String">String</a></span>, root: <span class="STpe">string</span>, file: *<span class="SCst"><a href="#Compiler_SourceFile">SourceFile</a></span>, start, length: <span class="STpe">u32</span>, id, message: <span class="STpe">string</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_appendField" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendField</span> <a class="api-item-permalink" href="#Compiler_Driver_appendField" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L335">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_appendField" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendField</span> <a class="api-item-permalink" href="#Compiler_Driver_appendField" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L337">src</a></div>
 <p>Appends one field of a titled group, as <span class="code-inline">  label: value</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">appendField</span>(text: *<span class="SCst"><a href="std.core.html#Core_String">String</a></span>, label, value: <span class="STpe">string</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_appendRange" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendRange</span> <a class="api-item-permalink" href="#Compiler_Driver_appendRange" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L270">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_appendRange" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.appendRange</span> <a class="api-item-permalink" href="#Compiler_Driver_appendRange" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L272">src</a></div>
 <p>Appends the place of a range of a source, as <span class="code-inline">path:line:column-end</span>.</p>
 <p>A column counts characters from one, and a tab reaches the next multiple of four. <span class="code-inline">end</span> is the column that follows the range, or its first line when it holds several.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">appendRange</span>(text: *<span class="SCst"><a href="std.core.html#Core_String">String</a></span>, file: *<span class="SCst"><a href="#Compiler_SourceFile">SourceFile</a></span>, start, length: <span class="STpe">u32</span>, path: <span class="STpe">string</span> = <span class="SStr">""</span>)</span></div>
@@ -10336,23 +10426,23 @@ entry = moved[entry]</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">cacheDirectory</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_collectPaths" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.collectPaths</span> <a class="api-item-permalink" href="#Compiler_Driver_collectPaths" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/sourceset.swg#L134">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_collectPaths" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.collectPaths</span> <a class="api-item-permalink" href="#Compiler_Driver_collectPaths" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/sourceset.swg#L148">src</a></div>
 <p>Returns the paths that the options select, absolute and each one once, or reports why it cannot.</p>
 <p>The sources of the directories come first, in the order of their paths, then the files.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">collectPaths</span>(options: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_Driver_Options">Options</a></span>, writer: *<span class="SCst"><a href="#Compiler_Driver_RecordWriter">RecordWriter</a></span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="std.core.html#Core_String">String</a></span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_countText" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.countText</span> <a class="api-item-permalink" href="#Compiler_Driver_countText" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L307">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_countText" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.countText</span> <a class="api-item-permalink" href="#Compiler_Driver_countText" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L309">src</a></div>
 <p>Returns a number with its unit, as in <span class="code-inline">1 file</span> and <span class="code-inline">3 files</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">countText</span>(value: <span class="STpe">u64</span>, unit: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_displayPath" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.displayPath</span> <a class="api-item-permalink" href="#Compiler_Driver_displayPath" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L299">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_displayPath" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.displayPath</span> <a class="api-item-permalink" href="#Compiler_Driver_displayPath" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L301">src</a></div>
 <p>Returns a path as the records show it: relative to <span class="code-inline">root</span> when it is inside, else unchanged.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">displayPath</span>(root, path: <span class="STpe">string</span>)-&gt;<span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_durationText" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.durationText</span> <a class="api-item-permalink" href="#Compiler_Driver_durationText" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L313">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_durationText" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.durationText</span> <a class="api-item-permalink" href="#Compiler_Driver_durationText" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L315">src</a></div>
 <p>Returns a duration in microseconds as the lines of the stages show it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">durationText</span>(microseconds: <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
 </section>
@@ -10363,7 +10453,7 @@ entry = moved[entry]</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">findRoot</span>(program, current: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_forEachIndex" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.forEachIndex</span> <a class="api-item-permalink" href="#Compiler_Driver_forEachIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/sourceset.swg#L92">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_forEachIndex" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.forEachIndex</span> <a class="api-item-permalink" href="#Compiler_Driver_forEachIndex" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/sourceset.swg#L106">src</a></div>
 <p>Calls <span class="code-inline">body</span> once for each index below <span class="code-inline">count</span>, from at most <span class="code-inline">workers</span> threads.</p>
 <p>Zero stands for one thread per processor. The calling thread is one of them, and the call returns when every index is done. The order of the calls is not specified, so <span class="code-inline">body</span> only writes what belongs to its index.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">forEachIndex</span>(count: <span class="STpe">u64</span>, workers: <span class="STpe">u32</span>, body: <span class="SKwd">func</span>||(index: <span class="STpe">u64</span>))</span></div>
@@ -10375,12 +10465,12 @@ entry = moved[entry]</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">formatSources</span>(options: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_Driver_Options">Options</a></span>, paths: [..] <span class="SKwd">const</span> <span class="SCst"><a href="std.core.html#Core_String">String</a></span>, writer: *<span class="SCst"><a href="#Compiler_Driver_RecordWriter">RecordWriter</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_nextDiagnostic" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.nextDiagnostic</span> <a class="api-item-permalink" href="#Compiler_Driver_nextDiagnostic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L123">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_nextDiagnostic" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.nextDiagnostic</span> <a class="api-item-permalink" href="#Compiler_Driver_nextDiagnostic" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L125">src</a></div>
 <p>Returns the index that follows the diagnostic at <span class="code-inline">first</span>, its notes and its helps.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">nextDiagnostic</span>(list: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_DiagnosticList">DiagnosticList</a></span>, first: <span class="STpe">u64</span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_parseArguments" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.parseArguments</span> <a class="api-item-permalink" href="#Compiler_Driver_parseArguments" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/options.swg#L319">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_parseArguments" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.parseArguments</span> <a class="api-item-permalink" href="#Compiler_Driver_parseArguments" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/options.swg#L320">src</a></div>
 <p>Reads the arguments of a command line, without the name of the program.</p>
 <p>The first one is the command, and the options are those that <span class="code-inline">swc help</span> lists. Without a command, the arguments are the options of <span class="code-inline">run</span>, then the path of a script and the arguments of this script. An argument <span class="code-inline">@path</span> stands for those that a file holds, separated by blanks.</p>
 <p>It returns false when it has reported an error, or shown the help that the arguments ask for: there is then nothing to run.</p>
@@ -10403,6 +10493,12 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
     <span class="SCst"><a href="std.core.html#namespace_Core_Env">Env</a></span>.<span class="SFct">exit</span>(<span class="SCst"><a href="#namespace_Compiler_Driver">Driver</a></span>.<span class="SFct">run</span>(<span class="SKwd">ref</span> options, <span class="SKwd">ref</span> writer))
 }</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">run</span>(options: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_Driver_Options">Options</a></span>, writer: *<span class="SCst"><a href="#Compiler_Driver_RecordWriter">RecordWriter</a></span>)-&gt;<span class="STpe">s32</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Compiler_Driver_runTestProcess" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Driver.runTestProcess</span> <a class="api-item-permalink" href="#Compiler_Driver_runTestProcess" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/testprocess.swg#L297">src</a></div>
+<p>Runs the tests of a file that another compiler wrote, from a given one until one stops, and returns the code of the process. <span class="code-inline">arguments</span> are those of the command line, whose first one is <a href="#Compiler_Driver_TestProcessArgument">TestProcessArgument</a>.</p>
+<p><span class="code-inline">write</span> receives what the program prints, and must not keep it.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">runTestProcess</span>(arguments: [..] <span class="SKwd">const</span> <span class="STpe">string</span>, write: <span class="SCst"><a href="#Compiler_Driver_Output">Output</a></span>)-&gt;<span class="STpe">s32</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Compiler_Driver_EditedFile_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">EditedFile.add</span> <a class="api-item-permalink" href="#Compiler_Driver_EditedFile_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/edits.swg#L102">src</a></div>
@@ -10493,7 +10589,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">bindHost</span>(index: <span class="STpe">u32</span>, body: <span class="SCst"><a href="#Compiler_InterpreterHostBody">InterpreterHostBody</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Interpreter_call" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Interpreter.call</span> <a class="api-item-permalink" href="#Compiler_Interpreter_call" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/interpreter/interpreter.swg#L426">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Interpreter_call" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Interpreter.call</span> <a class="api-item-permalink" href="#Compiler_Interpreter_call" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/interpreter/interpreter.swg#L429">src</a></div>
 <p>Runs function <span class="code-inline">index</span> with the bits of its arguments, and returns when it ends.</p>
 <p>A host function can call it while the program runs. A call that was stopped leaves the module data as it was at that time, and the next call can be made as usual.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">call</span>(index: <span class="STpe">u32</span>, arguments: [..] <span class="SKwd">const</span> <span class="STpe">u64</span>)-&gt;<span class="SCst"><a href="#Compiler_InterpreterResult">InterpreterResult</a></span></span></div>
@@ -10547,17 +10643,17 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isFinished</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_IntrinsicKind_fromName" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IntrinsicKind.fromName</span> <a class="api-item-permalink" href="#Compiler_IntrinsicKind_fromName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/intrinsickind.swg#L296">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_IntrinsicKind_fromName" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IntrinsicKind.fromName</span> <a class="api-item-permalink" href="#Compiler_IntrinsicKind_fromName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/intrinsickind.swg#L294">src</a></div>
 <p>Returns the intrinsic spelled <span class="code-inline">Swag.name</span>, or <a href="#Compiler_IntrinsicKind_None">Compiler.IntrinsicKind.None</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">fromName</span>(name: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Compiler_IntrinsicKind">IntrinsicKind</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_IntrinsicKind_name" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IntrinsicKind.name</span> <a class="api-item-permalink" href="#Compiler_IntrinsicKind_name" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/intrinsickind.swg#L323">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_IntrinsicKind_name" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IntrinsicKind.name</span> <a class="api-item-permalink" href="#Compiler_IntrinsicKind_name" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/intrinsickind.swg#L321">src</a></div>
 <p>Returns the name after <span class="code-inline">Swag.</span>, or an empty string for <a href="#Compiler_IntrinsicKind_None">Compiler.IntrinsicKind.None</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">name</span>(<span class="STpe">me</span>)-&gt;<span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_IntrinsicKind_requiredCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IntrinsicKind.requiredCount</span> <a class="api-item-permalink" href="#Compiler_IntrinsicKind_requiredCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/intrinsickind.swg#L328">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_IntrinsicKind_requiredCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IntrinsicKind.requiredCount</span> <a class="api-item-permalink" href="#Compiler_IntrinsicKind_requiredCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/intrinsickind.swg#L326">src</a></div>
 <p>Returns the number of arguments a call that passes <span class="code-inline">actual</span> of them must have.</p>
 <p>The result equals <span class="code-inline">actual</span> when the call is well formed.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">requiredCount</span>(<span class="STpe">me</span>, actual: <span class="STpe">u32</span>)-&gt;<span class="STpe">u32</span></span></div>
@@ -10583,12 +10679,12 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">beginBlock</span>(block: <span class="STpe">u32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_IrFunction_emit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IrFunction.emit</span> <a class="api-item-permalink" href="#Compiler_IrFunction_emit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L233">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_IrFunction_emit" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IrFunction.emit</span> <a class="api-item-permalink" href="#Compiler_IrFunction_emit" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L245">src</a></div>
 <p>Adds an instruction to <span class="code-inline">block</span>, the one last begun.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">emit</span>(block: <span class="STpe">u32</span>, inst: <span class="SCst"><a href="#Compiler_IrInst">IrInst</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_IrRelocation_wordOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IrRelocation.wordOf</span> <a class="api-item-permalink" href="#Compiler_IrRelocation_wordOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L280">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_IrRelocation_wordOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IrRelocation.wordOf</span> <a class="api-item-permalink" href="#Compiler_IrRelocation_wordOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/ir/ir.swg#L292">src</a></div>
 <p>Returns the word to write for <span class="code-inline">address</span>, where the data has <span class="code-inline">before</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">wordOf</span>(address, before: <span class="STpe">u64</span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
@@ -10619,12 +10715,12 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">findName</span>(source: <span class="STpe">u32</span>, node: <span class="SCst"><a href="#Compiler_NodeId">NodeId</a></span>, name: *<span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Compiler_Doc_Answer">Answer</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_JitChanges_between" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">JitChanges.between</span> <a class="api-item-permalink" href="#Compiler_JitChanges_between" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/backend/jit.swg#L311">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_JitChanges_between" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">JitChanges.between</span> <a class="api-item-permalink" href="#Compiler_JitChanges_between" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/backend/jit.swg#L342">src</a></div>
 <p>Compares the module of a program that started with the same one later.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">between</span>(before, after: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_IrModule">IrModule</a></span>)-&gt;<span class="SCst"><a href="#Compiler_JitChanges">JitChanges</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_JitProgram_address" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">JitProgram.address</span> <a class="api-item-permalink" href="#Compiler_JitProgram_address" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/backend/jit.swg#L117">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_JitProgram_address" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">JitProgram.address</span> <a class="api-item-permalink" href="#Compiler_JitProgram_address" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/backend/jit.swg#L134">src</a></div>
 <p>Returns the address of function <span class="code-inline">index</span>, to be called with the C convention.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">address</span>(index: <span class="STpe">u32</span>)-&gt;*<span class="SKwd">const</span> <span class="STpe">void</span></span></div>
 </section>
@@ -10635,12 +10731,12 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">compile</span>(module: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_IrModule">IrModule</a></span>, options: <span class="SCst"><a href="#Compiler_JitOptions">JitOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Compiler_JitProgram">JitProgram</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_JitProgram_dataAddress" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">JitProgram.dataAddress</span> <a class="api-item-permalink" href="#Compiler_JitProgram_dataAddress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/backend/jit.swg#L120">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_JitProgram_dataAddress" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">JitProgram.dataAddress</span> <a class="api-item-permalink" href="#Compiler_JitProgram_dataAddress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/backend/jit.swg#L137">src</a></div>
 <p>Returns the address of byte <span class="code-inline">offset</span> of the module data, where the global variables live.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">dataAddress</span>(offset: <span class="STpe">u64</span>)-&gt;*<span class="STpe">void</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_JitProgram_machineCodeSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">JitProgram.machineCodeSize</span> <a class="api-item-permalink" href="#Compiler_JitProgram_machineCodeSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/backend/jit.swg#L127">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_JitProgram_machineCodeSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">JitProgram.machineCodeSize</span> <a class="api-item-permalink" href="#Compiler_JitProgram_machineCodeSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/backend/jit.swg#L144">src</a></div>
 <p>Returns the size in bytes of the machine code, constants included.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">machineCodeSize</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
@@ -10650,13 +10746,13 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_JitProgram_stop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">JitProgram.stop</span> <a class="api-item-permalink" href="#Compiler_JitProgram_stop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/backend/jit.swg#L155">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_JitProgram_stop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">JitProgram.stop</span> <a class="api-item-permalink" href="#Compiler_JitProgram_stop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/backend/jit.swg#L172">src</a></div>
 <p>Stops the program as soon as the running host function returns to it.</p>
 <p>This is how a function that the program calls reports an error. It has no effect outside of such a call.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">stop</span>(code: <span class="SCst"><a href="#Compiler_IrTrap">IrTrap</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_JitProgram_trap" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">JitProgram.trap</span> <a class="api-item-permalink" href="#Compiler_JitProgram_trap" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/backend/jit.swg#L132">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_JitProgram_trap" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">JitProgram.trap</span> <a class="api-item-permalink" href="#Compiler_JitProgram_trap" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/backend/jit.swg#L149">src</a></div>
 <p>Returns what stopped the last call from the host, if anything did.</p>
 <p>The next call forgets it, except for a call made while another one is running.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">trap</span>()-&gt;<span class="SCst"><a href="#Compiler_JitTrap">JitTrap</a></span></span></div>
@@ -10677,7 +10773,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">contentsTitle</span>()-&gt;<span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_Options_cpuName" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Options.cpuName</span> <a class="api-item-permalink" href="#Compiler_Driver_Options_cpuName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/options.swg#L143">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_Options_cpuName" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Options.cpuName</span> <a class="api-item-permalink" href="#Compiler_Driver_Options_cpuName" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/options.swg#L144">src</a></div>
 <p>Returns the value of <span class="code-inline">#cpu</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">cpuName</span>()-&gt;<span class="STpe">string</span></span></div>
 </section>
@@ -10703,7 +10799,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">of</span>(style: <span class="SCst"><a href="#Compiler_Formatting_Style">Style</a></span>)-&gt;<span class="SCst"><a href="#Compiler_Formatting_Options">Options</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_Options_optimizationLevel" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Options.optimizationLevel</span> <a class="api-item-permalink" href="#Compiler_Driver_Options_optimizationLevel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/options.swg#L146">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_Options_optimizationLevel" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Options.optimizationLevel</span> <a class="api-item-permalink" href="#Compiler_Driver_Options_optimizationLevel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/options.swg#L147">src</a></div>
 <p>Returns the work of the optimizer for a program without a setup.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">optimizationLevel</span>()-&gt;<span class="SCst"><a href="#Compiler_OptimizationLevel">OptimizationLevel</a></span></span></div>
 </section>
@@ -10718,28 +10814,28 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toText</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_RecordWriter_diagnostics" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RecordWriter.diagnostics</span> <a class="api-item-permalink" href="#Compiler_Driver_RecordWriter_diagnostics" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L48">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_RecordWriter_diagnostics" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RecordWriter.diagnostics</span> <a class="api-item-permalink" href="#Compiler_Driver_RecordWriter_diagnostics" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L49">src</a></div>
 <p>Writes every diagnostic of a source.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">diagnostics</span>(file: *<span class="SCst"><a href="#Compiler_SourceFile">SourceFile</a></span>, list: *<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_DiagnosticList">DiagnosticList</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_RecordWriter_error" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RecordWriter.error</span> <a class="api-item-permalink" href="#Compiler_Driver_RecordWriter_error" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L67">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_RecordWriter_error" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RecordWriter.error</span> <a class="api-item-permalink" href="#Compiler_Driver_RecordWriter_error" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L68">src</a></div>
 <p>Writes an error that concerns no source.</p>
 <p><span class="code-inline">note</span> gives more facts and <span class="code-inline">help</span> what the reader can do; both can be left out.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">error</span>(id, message: <span class="STpe">string</span>, note = <span class="SStr">""</span>, help = <span class="SStr">""</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_RecordWriter_stage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RecordWriter.stage</span> <a class="api-item-permalink" href="#Compiler_Driver_RecordWriter_stage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L85">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_RecordWriter_stage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RecordWriter.stage</span> <a class="api-item-permalink" href="#Compiler_Driver_RecordWriter_stage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L86">src</a></div>
 <p>Writes the line that ends a stage. An empty part is left out.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">stage</span>(name: <span class="STpe">string</span>, outcome: <span class="SCst"><a href="#Compiler_Driver_Outcome">Outcome</a></span>, parts: [..] <span class="SKwd">const</span> <span class="STpe">string</span>, elapsed: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_Driver_RecordWriter_write" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RecordWriter.write</span> <a class="api-item-permalink" href="#Compiler_Driver_RecordWriter_write" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L113">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_Driver_RecordWriter_write" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">RecordWriter.write</span> <a class="api-item-permalink" href="#Compiler_Driver_RecordWriter_write" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/driver/recordwriter.swg#L114">src</a></div>
 <p>Writes text that is already a sequence of whole lines.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">write</span>(text: <span class="STpe">string</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_SourceFile_count" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SourceFile.count</span> <a class="api-item-permalink" href="#Compiler_SourceFile_count" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/sourcefile.swg#L68">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_SourceFile_count" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SourceFile.count</span> <a class="api-item-permalink" href="#Compiler_SourceFile_count" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/sourcefile.swg#L72">src</a></div>
 <p>Returns the number of bytes in the text.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">count</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
@@ -10755,28 +10851,28 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">fromText</span>(path, text: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Compiler_SourceFile">SourceFile</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_SourceFile_locationOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SourceFile.locationOf</span> <a class="api-item-permalink" href="#Compiler_SourceFile_locationOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/sourcefile.swg#L88">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_SourceFile_locationOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SourceFile.locationOf</span> <a class="api-item-permalink" href="#Compiler_SourceFile_locationOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/sourcefile.swg#L92">src</a></div>
 <p>Returns the line and column of a byte offset.</p>
 <p>The first call indexes the lines of the text; a compilation that reports nothing never pays for it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">locationOf</span>(offset: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Compiler_SourceLocation">SourceLocation</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_SourceFile_offsetOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SourceFile.offsetOf</span> <a class="api-item-permalink" href="#Compiler_SourceFile_offsetOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/sourcefile.swg#L115">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_SourceFile_offsetOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SourceFile.offsetOf</span> <a class="api-item-permalink" href="#Compiler_SourceFile_offsetOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/sourcefile.swg#L119">src</a></div>
 <p>Returns the byte offset of a line and a column, or the size of the text when there is no such line.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">offsetOf</span>(line, column: <span class="STpe">u32</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_SourceFile_slice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SourceFile.slice</span> <a class="api-item-permalink" href="#Compiler_SourceFile_slice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/sourcefile.swg#L78">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_SourceFile_slice" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SourceFile.slice</span> <a class="api-item-permalink" href="#Compiler_SourceFile_slice" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/sourcefile.swg#L82">src</a></div>
 <p>Returns <span class="code-inline">length</span> bytes of the text from <span class="code-inline">offset</span>, cut at the end of the text.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">slice</span>(offset, length: <span class="STpe">u64</span>)-&gt;<span class="STpe">string</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_SourceFile_start" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SourceFile.start</span> <a class="api-item-permalink" href="#Compiler_SourceFile_start" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/sourcefile.swg#L71">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_SourceFile_start" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SourceFile.start</span> <a class="api-item-permalink" href="#Compiler_SourceFile_start" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/sourcefile.swg#L75">src</a></div>
 <p>Returns the first byte of the text. <a href="#Compiler_SourceFile_Padding">Compiler.SourceFile.Padding</a> zero bytes follow the last one.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">start</span>()-&gt;[*] <span class="SKwd">const</span> <span class="STpe">u8</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_SourceFile_text" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SourceFile.text</span> <a class="api-item-permalink" href="#Compiler_SourceFile_text" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/sourcefile.swg#L75">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_SourceFile_text" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SourceFile.text</span> <a class="api-item-permalink" href="#Compiler_SourceFile_text" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/sourcefile.swg#L79">src</a></div>
 <p>Returns the whole text, padding excluded.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">text</span>()-&gt;<span class="STpe">string</span></span></div>
 </section>
@@ -10797,28 +10893,28 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">tokenCount</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.add</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L129">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.add</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L136">src</a></div>
 <p>Adds a node of a kind that has at most two slots.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoInline">NoInline</a>]</span>
 <span class="SKwd">mtd</span> <span class="SFct">add</span>(kind: <span class="SCst"><a href="#Compiler_AstKind">AstKind</a></span>, token: <span class="SCst"><a href="#Compiler_TokenId">TokenId</a></span>, a = <span class="SNum">0_</span><span class="STpe">u32</span>, b = <span class="SNum">0_</span><span class="STpe">u32</span>, flags = <span class="SNum">0_</span><span class="STpe">u8</span>, modifiers = <span class="SNum">0_</span><span class="STpe">u16</span>)-&gt;<span class="SCst"><a href="#Compiler_NodeId">NodeId</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_addList" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.addList</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_addList" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L155">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_addList" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.addList</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_addList" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L162">src</a></div>
 <p>Stores a list and returns the value of the slot that refers to it, zero when it is empty.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addList</span>(items: [..] <span class="SKwd">const</span> <span class="STpe">u32</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_addWide" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.addWide</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_addWide" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L143">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_addWide" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.addWide</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_addWide" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L150">src</a></div>
 <p>Adds a node of a kind that has more than two slots, all given in <span class="code-inline">slots</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">addWide</span>(kind: <span class="SCst"><a href="#Compiler_AstKind">AstKind</a></span>, token: <span class="SCst"><a href="#Compiler_TokenId">TokenId</a></span>, flags: <span class="STpe">u8</span>, modifiers: <span class="STpe">u16</span>, slots: <span class="STpe">u32</span>...)-&gt;<span class="SCst"><a href="#Compiler_NodeId">NodeId</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_byteSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.byteSize</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_byteSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L249">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_byteSize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.byteSize</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_byteSize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L256">src</a></div>
 <p>Returns the memory the tree holds, in bytes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">byteSize</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_children" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.children</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_children" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L223">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_children" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.children</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_children" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L230">src</a></div>
 <p>Appends the children of a node to <span class="code-inline">result</span>, in source order, without the absent ones.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">children</span>(id: <span class="SCst"><a href="#Compiler_NodeId">NodeId</a></span>, result: *<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Compiler_NodeId">NodeId</a></span>})</span></div>
 </section>
@@ -10828,24 +10924,24 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">clear</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_kindOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.kindOf</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_kindOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L174">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_kindOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.kindOf</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_kindOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L181">src</a></div>
 <p>Returns the kind of a node.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">kindOf</span>(id: <span class="SCst"><a href="#Compiler_NodeId">NodeId</a></span>)-&gt;<span class="SCst"><a href="#Compiler_AstKind">AstKind</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_list" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.list</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_list" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L213">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_list" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.list</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_list" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L220">src</a></div>
 <p>Returns the items of the list a slot refers to.</p>
 <p>The view is valid until the tree changes.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">list</span>(slot: <span class="STpe">u32</span>)-&gt;[..] <span class="SKwd">const</span> <span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_listOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.listOf</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_listOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L220">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_listOf" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.listOf</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_listOf" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L227">src</a></div>
 <p>Returns the items of the list held by the slot at <span class="code-inline">index</span> of a node.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">listOf</span>(id: <span class="SCst"><a href="#Compiler_NodeId">NodeId</a></span>, index: <span class="STpe">u32</span>)-&gt;[..] <span class="SKwd">const</span> <span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_node" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.node</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_node" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L170">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_node" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.node</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_node" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L177">src</a></div>
 <p>Returns a node.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Inline">Inline</a>]</span>
 <span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">node</span>(id: <span class="SCst"><a href="#Compiler_NodeId">NodeId</a></span>)-&gt;*<span class="SKwd">const</span> <span class="SCst"><a href="#Compiler_SyntaxNode">SyntaxNode</a></span></span></div>
@@ -10856,12 +10952,12 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">reserve</span>(tokenCount: <span class="STpe">u64</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_setSlot" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.setSlot</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_setSlot" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L193">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_setSlot" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.setSlot</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_setSlot" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L200">src</a></div>
 <p>Replaces the slot at <span class="code-inline">index</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setSlot</span>(id: <span class="SCst"><a href="#Compiler_NodeId">NodeId</a></span>, index, value: <span class="STpe">u32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_slot" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.slot</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_slot" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L177">src</a></div>
+<div class="api-item api-item-func"><span id="Compiler_SyntaxTree_slot" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SyntaxTree.slot</span> <a class="api-item-permalink" href="#Compiler_SyntaxTree_slot" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/compiler/src/syntax/syntaxtree.swg#L184">src</a></div>
 <p>Returns the slot at <span class="code-inline">index</span>, one of the values of the <a href="#namespace_Compiler_Slot">Compiler.Slot</a> enum of its kind.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">slot</span>(id: <span class="SCst"><a href="#Compiler_NodeId">NodeId</a></span>, index: <span class="STpe">u32</span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
@@ -11237,7 +11333,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 "v|Compiler.NativeOptions.hasUnwind|Compiler_NativeOptions_hasUnwind|Tell how to leave each function, for the exceptions of other languages, for backtrace and for a",
 "v|Compiler.NativeOptions.hasWindow|Compiler_NativeOptions_hasWindow|Windows gives no console to the executable",
 "v|Compiler.NativeOptions.imports|Compiler_NativeOptions_imports|Origin of each host function, in the order of Compiler.IrModule.hosts",
-"v|Compiler.NativeOptions.initialize|Compiler_NativeOptions_initialize|Functions that run when a shared library is loaded and unloaded, or Compiler.NoValue.",
+"v|Compiler.NativeOptions.initialize|Compiler_NativeOptions_initialize|Functions that run when a shared library is loaded and unloaded, or when a program that holds an object starts",
 "v|Compiler.NativeOptions.isPositionIndependent|Compiler_NativeOptions_isPositionIndependent|Let the system choose the address of an executable. A shared library always does.",
 "v|Compiler.NativeOptions.libraries|Compiler_NativeOptions_libraries|Shared libraries that define what the archives need, and for Windows other archives. The program loads the lib...",
 "v|Compiler.NativeOptions.libraryName|Compiler_NativeOptions_libraryName|Name of a shared library for the programs linked with it, such as libscene.so.1 or scene.dll, or none.",
@@ -11373,7 +11469,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 "v|Compiler.Driver.Options.artifact|Compiler_Driver_Options_artifact|File that build writes",
 "v|Compiler.Driver.Options.artifactName|Compiler_Driver_Options_artifactName|Name of the file without its extension, or nothing for the name of the source or of the module",
 "v|Compiler.Driver.Options.cacheDays|Compiler_Driver_Options_cacheDays|Only remove from there what has not been used for this number of days, or everything when zero",
-"v|Compiler.Driver.Options.cacheDirectory|Compiler_Driver_Options_cacheDirectory|Absolute directory that keeps the code of scripts for their next run, or nothing",
+"v|Compiler.Driver.Options.cacheDirectory|Compiler_Driver_Options_cacheDirectory|Absolute directory that keeps the code of scripts for their next run, and what the builds read and wrote, or n...",
 "v|Compiler.Driver.Options.cleansCache|Compiler_Driver_Options_cleansCache|Remove the content of cacheDirectory too, for clean",
 "v|Compiler.Driver.Options.command|Compiler_Driver_Options_command|What to do",
 "v|Compiler.Driver.Options.compiler|Compiler_Driver_Options_compiler|Path of the running program, whose change makes this code useless, or nothing",
@@ -11420,6 +11516,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 "v|Compiler.Driver.Options.stage|Compiler_Driver_Options_stage|Last layer of test and suite",
 "v|Compiler.Driver.Options.styleSheet|Compiler_Driver_Options_styleSheet|Path of the style sheet there, or nothing for the choice of each module",
 "v|Compiler.Driver.Options.tags|Compiler_Driver_Options_tags|Values that the sources read with #hastag and #gettag",
+"v|Compiler.Driver.Options.testCompiler|Compiler_Driver_Options_testCompiler|Program that runs the tests after one that was stopped, with Compiler.Driver.runTestProcess, or nothing to run...",
 "v|Compiler.Driver.Options.testFiles|Compiler_Driver_Options_testFiles|Run the tests of the sources whose path holds one of these texts, or all",
 "v|Compiler.Driver.Options.testsAsFile|Compiler_Driver_Options_testsAsFile|Run the tests of an executable as a file, without engines",
 "v|Compiler.Driver.Options.testsInMemory|Compiler_Driver_Options_testsInMemory|Run the tests with the JIT, without engines",
@@ -11437,6 +11534,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 "v|Compiler.Driver.RecordWriter.isSilent|Compiler_Driver_RecordWriter_isSilent|Leave out the lines of the stages",
 "v|Compiler.Driver.RecordWriter.output|Compiler_Driver_RecordWriter_output|Receives the records",
 "v|Compiler.Driver.RecordWriter.root|Compiler_Driver_RecordWriter_root|Absolute directory that the shown paths are relative to, or nothing to show them whole",
+"v|Compiler.Driver.RecordWriter.textCount|Compiler_Driver_RecordWriter_textCount|Number of texts written that do not end a stage",
 "v|Compiler.Driver.RecordWriter.warningCount|Compiler_Driver_RecordWriter_warningCount|Number of warnings written",
 "s|Compiler.Driver.SourceEdit|Compiler_Driver_SourceEdit|Replaces a range of bytes of a source.",
 "v|Compiler.Driver.SourceEdit.first|Compiler_Driver_SourceEdit_first|Offset of the first byte to replace",
@@ -11724,12 +11822,16 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 "v|Compiler.CompiledProgram.bytes|Compiler_CompiledProgram_bytes|The file, empty when the sources have an error",
 "v|Compiler.CompiledProgram.debugFile|Compiler_CompiledProgram_debugFile|Content of Compiler.NativeOptions.debugName, or nothing",
 "v|Compiler.CompiledProgram.errorCount|Compiler_CompiledProgram_errorCount|Number of errors added to the sources",
+"v|Compiler.CompiledProgram.linked|Compiler_CompiledProgram_linked|Paths of the archives and of the libraries that it looked for, with those that are not there",
 "s|Compiler.FunctionExport|Compiler_FunctionExport|Gives a function of the sources a name that other files can refer to.",
 "v|Compiler.FunctionExport.name|Compiler_FunctionExport_name|Full name in the source, as Compiler.IrFunction.name",
 "v|Compiler.FunctionExport.symbol|Compiler_FunctionExport_symbol|Name for the other files, or null for the last part of name",
 "s|Compiler.HostOrigin|Compiler_HostOrigin|Tells where a function declared by a host source comes from.",
 "v|Compiler.HostOrigin.name|Compiler_HostOrigin_name|Full name in the source, as Compiler.IrHostFunction.name",
 "v|Compiler.HostOrigin.origin|Compiler_HostOrigin_origin|Where the program finds it; without a symbol, by the last part of name",
+"s|Compiler.InterfaceFile|Compiler_InterfaceFile|Tells where a file that a source reads with #include is in an interface.",
+"v|Compiler.InterfaceFile.path|Compiler_InterfaceFile_path|Path that #include reads, from the directory of the source when it is not absolute",
+"v|Compiler.InterfaceFile.place|Compiler_InterfaceFile_place|Path from the directory of the interface",
 "s|Compiler.NativeRuntime|Compiler_NativeRuntime|Tells how Compiler.buildNative uses what Compiler.addNativeRuntime added to a module.",
 "v|Compiler.NativeRuntime.begin|Compiler_NativeRuntime_begin|Function that starts a test, whose name it takes, or Compiler.NoValue",
 "v|Compiler.NativeRuntime.end|Compiler_NativeRuntime_end|Function that ends the test",
@@ -11758,6 +11860,9 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 "v|Compiler.CompilerTag.kind|Compiler_CompilerTag_kind|What its value is",
 "v|Compiler.CompilerTag.name|Compiler_CompilerTag_name|Its name",
 "v|Compiler.CompilerTag.text|Compiler_CompilerTag_text|A text",
+"s|Compiler.LinkedEnd|Compiler_LinkedEnd|Refers to the function that ends the variables of a module.",
+"v|Compiler.LinkedEnd.function|Compiler_LinkedEnd_function|Index in Compiler.IrModule.functions",
+"v|Compiler.LinkedEnd.module|Compiler_LinkedEnd_module|Index of the module in Compiler.LoweringOptions.modules",
 "s|Compiler.LinkedFunction|Compiler_LinkedFunction|Describes a function that another program can call.",
 "v|Compiler.LinkedFunction.function|Compiler_LinkedFunction_function|Index in Compiler.IrModule.functions",
 "v|Compiler.LinkedFunction.isKept|Compiler_LinkedFunction_isKept|The other programs need its code too",
@@ -11773,6 +11878,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 "s|Compiler.LoweredEntry|Compiler_LoweredEntry|Refers to a function that runs without being called by name.",
 "v|Compiler.LoweredEntry.function|Compiler_LoweredEntry_function|Index in Compiler.IrModule.functions",
 "v|Compiler.LoweredEntry.kind|Compiler_LoweredEntry_kind|When it runs",
+"v|Compiler.LoweredEntry.module|Compiler_LoweredEntry_module|For what ends a module, its index in Compiler.LoweringOptions.modules, or the largest value outside of any",
 "v|Compiler.LoweredEntry.position|Compiler_LoweredEntry_position|Position of its #test, as in Compiler.IrInst.position, or zero",
 "s|Compiler.LoweredImport|Compiler_LoweredImport|Refers to an #import of the setup of a module.",
 "v|Compiler.LoweredImport.length|Compiler_LoweredImport_length|",
@@ -11781,8 +11887,10 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 "v|Compiler.LoweredImport.start|Compiler_LoweredImport_start|Range of the import in the source",
 "s|Compiler.LoweredProgram|Compiler_LoweredProgram|Holds the code of a program.",
 "v|Compiler.LoweredProgram.addedError|Compiler_LoweredProgram_addedError|Error in what the compiler adds to the program, such as a source of the runtime, with its place there. Empty",
+"v|Compiler.LoweredProgram.asksSystem|Compiler_LoweredProgram_asksSystem|What ran at compile time asked the system for what can change between two builds, such as a file or the enviro...",
 "v|Compiler.LoweredProgram.broken|Compiler_LoweredProgram_broken|Functions whose code is not whole because of an error, which nothing can call.",
 "v|Compiler.LoweredProgram.configPlace|Compiler_LoweredProgram_configPlace|",
+"v|Compiler.LoweredProgram.ends|Compiler_LoweredProgram_ends|",
 "v|Compiler.LoweredProgram.entries|Compiler_LoweredProgram_entries|Functions that run without being called by name",
 "v|Compiler.LoweredProgram.errorCount|Compiler_LoweredProgram_errorCount|Number of errors added to the sources",
 "v|Compiler.LoweredProgram.functions|Compiler_LoweredProgram_functions|What the other programs of the process can use, with Compiler.LoweringOptions.describesLinks.",
@@ -12760,7 +12868,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 "k|Compiler.IrVector.MinS|Compiler_IrVector_MinS|The same, signed or floats",
 "k|Compiler.IrVector.MinU|Compiler_IrVector_MinU|t = a \u003C b ? a : b; up to 32 bits, unsigned",
 "k|Compiler.IrVector.Mul|Compiler_IrVector_Mul|t = a b, wrapping; 16 or 32 bits, or floats",
-"k|Compiler.IrVector.MulAdd|Compiler_IrVector_MulAdd|t = t a + b, floats, rounded once; b - t * a with Compiler.NegatedProduct",
+"k|Compiler.IrVector.MulAdd|Compiler_IrVector_MulAdd|t = t a + b, floats, rounded once; b - t * a with Compiler.NegatedProduct, t * a - b with Compiler.NegatedAdde...",
 "k|Compiler.IrVector.MulAdd52High|Compiler_IrVector_MulAdd52High|The same with the high 52 bits of the product",
 "k|Compiler.IrVector.MulAdd52Low|Compiler_IrVector_MulAdd52Low|t = t + the low 52 bits of the product of the low 52 bits of a and of b, on 64 bits",
 "k|Compiler.IrVector.MulAddPairs|Compiler_IrVector_MulAddPairs|Each 32-bit lane is the sum of two products of signed 16-bit lanes",
@@ -13014,7 +13122,6 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 "k|Compiler.IntrinsicKind.Floor|Compiler_IntrinsicKind_Floor|Swag.floor",
 "k|Compiler.IntrinsicKind.FusedMulAdd|Compiler_IntrinsicKind_FusedMulAdd|Swag.fusedMulAdd",
 "k|Compiler.IntrinsicKind.GetContext|Compiler_IntrinsicKind_GetContext|Swag.getContext",
-"k|Compiler.IntrinsicKind.GlobalsToDrop|Compiler_IntrinsicKind_GlobalsToDrop|Swag.globalsToDrop",
 "k|Compiler.IntrinsicKind.Init|Compiler_IntrinsicKind_Init|Swag.init",
 "k|Compiler.IntrinsicKind.Jit|Compiler_IntrinsicKind_Jit|Swag.jit",
 "k|Compiler.IntrinsicKind.KindOf|Compiler_IntrinsicKind_KindOf|Swag.kindOf",
@@ -13718,6 +13825,8 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 "c|Compiler.Driver.ExitCode.CompileError|Compiler_Driver_ExitCode_CompileError|A source has an error, or a program did not end as it should",
 "c|Compiler.Driver.ExitCode.Success|Compiler_Driver_ExitCode_Success|Everything was accepted",
 "c|Compiler.Driver.FormatConfigName|Compiler_Driver_FormatConfigName|Name of the file that a directory holds to change the layout of the sources in it and below.",
+"c|Compiler.Driver.TestProcessArgument|Compiler_Driver_TestProcessArgument|First argument of a compiler that only runs tests, before the file of the program and the first test to run.",
+"c|Compiler.NegatedAddend|Compiler_NegatedAddend|The selector of a MulAdd that computes t * a - b.",
 "c|Compiler.NegatedProduct|Compiler_NegatedProduct|The selector of a MulAdd that computes b - t * a.",
 "c|Compiler.NoValue|Compiler_NoValue|Stands for a value that is absent, such as the result of a call to a function without one.",
 "c|Compiler.RoundedFloat|Compiler_RoundedFloat|Tells, in the imm of a sum, a difference, a product or a quotient of floats, that its result is rounded, and",
@@ -13864,6 +13973,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 "f|Compiler.Driver.RecordWriter.write|Compiler_Driver_RecordWriter_write|Writes text that is already a sequence of whole lines.",
 "f|Compiler.Driver.reportNoTest|Compiler_Driver_reportNoTest|Reports that the filters of the command leave no test to run.",
 "f|Compiler.Driver.run|Compiler_Driver_run|Runs a command on the sources that the options select, and returns an Compiler.Driver.ExitCode.",
+"f|Compiler.Driver.runTestProcess|Compiler_Driver_runTestProcess|Runs the tests of a file that another compiler wrote, from a given one until one stops, and returns the code o...",
 "f|Compiler.Driver.SourceSet.failure|Compiler_Driver_SourceSet_failure|Returns why the source at index could not be read, or nothing when it was.",
 "f|Compiler.Driver.SourceSet.load|Compiler_Driver_SourceSet_load|Reads and parses the sources at paths, replacing the previous content.",
 "f|Compiler.Driver.SourceSet.tokenCount|Compiler_Driver_SourceSet_tokenCount|Returns the number of tokens of every source.",
@@ -13915,6 +14025,7 @@ options.directory = <span class="SKwd">try</span> <span class="SCst"><a href="st
 "f|Compiler.optimizeModule|Compiler_optimizeModule|Improves every function of module, which must pass Compiler.verifyModule.",
 "f|Compiler.placeData|Compiler_placeData|Moves the values of the module data to give the smallest file, and returns how many bytes at the start the",
 "f|Compiler.removeUnusedFunctions|Compiler_removeUnusedFunctions|Removes the functions of module that nothing can reach from the ones in kept, and returns the",
+"f|Compiler.shareSlots|Compiler_shareSlots|Gives the same place in the frame to the stack variables that never hold something at the same time.",
 "f|Compiler.splitConstants|Compiler_splitConstants|Takes the long runs of zeros out of the constants that the program only copies, such as the first value of a",
 "f|Compiler.addNativeRuntime|Compiler_addNativeRuntime|Gives a lowered program native functions in place of the host functions of Compiler.RuntimeCall.",
 "f|Compiler.compileProgram|Compiler_compileProgram|Compiles parsed sources to the bytes of a program that runs alone, or of a library.",

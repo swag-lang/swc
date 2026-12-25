@@ -6,13 +6,13 @@ using Core, Gui, Pixel, Win32
 func captureChoice(app: *Application, choice: *Wnd)->Image
 {
     // Let the hover animation finish and read the frame Windows actually composited.
-    var watch: Time.Stopwatch
-    watch.start()
-    while watch.elapsedMilliseconds() < 200
+    Threading.waitUntil("the hover animation to end", func|app|()->bool
     {
         app.runFrame()
-    }
+        return app.animator.activeCount() == 0
+    })
 
+    app.runFrame()
     discard DwmFlush()
 
     let rect    = choice.surfaceRect()
@@ -42,6 +42,19 @@ func visiblyDiffers(rest, current: Image)->bool
     }
 
     return changed >= 20
+}
+
+// The pointer message reaches the window on the desktop's own time: frames are read until the
+// choice looks as expected.
+func waitChoice(app: *Application, choice: *Wnd, rest: Image, differs: bool, what: string)->Image
+{
+    var result: Image
+    Threading.waitUntil(what, func|app, choice, ref rest, differs, ref result|()->bool
+    {
+        result = captureChoice(app, choice)
+        return visiblyDiffers(rest, result) == differs
+    })
+    return result
 }
 
 // Move across the capture window's choices, then select a delay with the mouse.
@@ -86,22 +99,18 @@ func visiblyDiffers(rest, current: Image)->bool
     let delayRest     = captureChoice(journey.app, delay)
 
     input.moveTo(clipboard, clipboard.surfaceRect().center())
-    Swag.require(visiblyDiffers(clipboardRest, captureChoice(journey.app, clipboard)),
-                 "the Clipboard button must visibly respond when the pointer enters from a menu row")
+    discard waitChoice(journey.app, clipboard, clipboardRest, true, "the Clipboard button to respond to the pointer coming from a menu row")
 
     input.moveTo(annotate, annotate.surfaceRect().center())
-    Swag.require(visiblyDiffers(annotateRest, captureChoice(journey.app, annotate)),
-                 "a selected button must visibly respond to the pointer")
-    Swag.require(not visiblyDiffers(clipboardRest, captureChoice(journey.app, clipboard)))
+    discard waitChoice(journey.app, annotate, annotateRest, true, "a selected button to respond to the pointer")
+    discard waitChoice(journey.app, clipboard, clipboardRest, false, "the Clipboard button to rest")
     input.moveTo(delay, delay.surfaceRect().center())
-    Swag.require(visiblyDiffers(delayRest, captureChoice(journey.app, delay)))
-    Swag.require(not visiblyDiffers(annotateRest, captureChoice(journey.app, annotate)))
+    discard waitChoice(journey.app, delay, delayRest, true, "the delay to respond to the pointer")
+    discard waitChoice(journey.app, annotate, annotateRest, false, "the selected button to rest")
     input.moveTo(menu, entry)
-    Swag.require(not visiblyDiffers(delayRest, captureChoice(journey.app, delay)))
+    discard waitChoice(journey.app, delay, delayRest, false, "the delay to rest")
     input.moveTo(delay, delay.surfaceRect().center())
-    let delayHot = captureChoice(journey.app, delay)
-    Swag.require(visiblyDiffers(delayRest, delayHot),
-                 "the delay must respond again after leaving and reentering it")
+    let delayHot = waitChoice(journey.app, delay, delayRest, true, "the delay to respond again after leaving and reentering it")
     Swag.require(annotate.isChecked and not clipboard.isChecked and not delay.isChecked)
 
     input.click(delay)

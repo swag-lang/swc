@@ -61,10 +61,10 @@ using Core, Audio
     waitForMatroskaAudio(ref reader, 2)
     let decoder = cast(*Matroska.Decoder, (unwrap reader.decoder).buffer)
     let index   = unwrap decoder.fileIndex
-    while not Atomic.get(ref index.soundStage)
-    {
-        Threading.Thread.sleep(1_ms)
-    }
+
+    // The window that opening the file asked for must be over too: it publishes a window of its own when it ends
+    // after the seek below holds the full index back.
+    reader.waitForIndex()
 
     // A seek in progress holds the full index back.
     Atomic.exchange(ref index.soundPause, 1)

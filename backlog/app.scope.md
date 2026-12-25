@@ -285,6 +285,10 @@ Reusable engine work remains in the backlog of the standard module that owns it.
     is not back after 100 ms. A name space of its own for the segments does not change it.
   - `comic.swg:279` of `swagscope`, line 312, about 2 runs of 100 with two compilers, three at a time. While a page waits for the retirement of a
     picture, `isLoading` of `comic/viewer.swg` is false, and the test can look too early. Supposed.
+- Evidence: the player was not at fault. It asks the reader for the track again each time, and releases replaced tracks
+  only while no worker reads one; the test kept a track across a seek, which `releaseReplacedTracks` does not allow.
+  The test now waits for the whole index first. The other captures pin the frame and wait for the sound, and the two
+  `explorer.swg` tests finish closing the viewer.
 - Next: check whether a window of cues can replace a fuller list, and whether `releaseReplacedTracks` can free the track that
   the test keeps across `seekSeconds`. The player is then at fault, and a change of the test would hide it.
 - Done when: the tests pass repeatedly under load.

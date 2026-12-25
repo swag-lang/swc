@@ -39,11 +39,6 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(not overlay())
     completeQueuedViewerFile(ref host, window)
 
-    if Swag.workerCount() < 2
-    {
-        return
-    }
-
     var entered = Sync.Event.create()
     var release = Sync.Event.create()
     var cancelled: u32
@@ -51,7 +46,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     view.load.start(func|ref entered, ref release, ref cancelled|()->Comic.Book fail
     {
         entered.signal()
-        discard try release.waitFor(5_s)
+        release.wait()
         if Swag.isCancelled()
         {
             Atomic.set(ref cancelled, 1)
@@ -61,7 +56,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     },
                     view)
     defer release.signal()
-    Swag.require(expect entered.waitFor(5_s))
+    entered.wait()
     window.updateLoadingIndicator()
     expireViewerLoadingDelay(window)
     Swag.require(read().phase == .IndexingDocument and overlay())

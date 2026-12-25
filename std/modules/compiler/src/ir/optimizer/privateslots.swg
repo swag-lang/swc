@@ -104,7 +104,7 @@ private impl PrivateSlots
         if .isPrivate[root]
         {
             .isPrivate[root] = false
-            .left            -= 1
+            .left -= 1
         }
     }
 

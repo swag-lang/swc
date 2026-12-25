@@ -80,6 +80,12 @@ struct VolumeProgress
         snapshot: VolumeProgressSnapshot
         canceled: u8
     }
+
+    #static if #command == Swag.CompilerCommand.Test
+    {
+        // Runs on the worker after each publication, so a test can hold the work at a known point.
+        onPublish: maybe func||()
+    }
 }
 
 impl VolumeProgress
@@ -106,8 +112,19 @@ impl VolumeProgress
     // Publishes how many bytes the current phase has processed.
     mtd publish(done: u64)
     {
-        Sync.scopedLock(ref .lock)
-        .snapshot.done = done
+        scope
+        {
+            Sync.scopedLock(ref .lock)
+            .snapshot.done = done
+        }
+
+        #static if #command == Swag.CompilerCommand.Test
+        {
+            if .onPublish
+            {
+                .onPublish()
+            }
+        }
     }
 
     // Asks the operation to stop at its next boundary.

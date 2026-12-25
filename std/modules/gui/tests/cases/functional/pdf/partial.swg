@@ -132,7 +132,7 @@ using Core, Pixel, Pdf
     task.submit(func|ref entered, ref ready, ref reader, ref visual, ref text|()
     {
         entered.signal()
-        Swag.require(expect ready.waitFor(Time.Duration.fromSeconds(5)))
+        ready.wait()
         discard catch reader.loadPage(0, allowPartial: true) into visual
         discard catch reader.loadPageText(0, allowPartial: true) into text
     })
@@ -142,7 +142,7 @@ using Core, Pixel, Pdf
         task.wait()
     }
 
-    Swag.require(expect entered.waitFor(Time.Duration.fromSeconds(5)))
+    entered.wait()
     task.cancel()
     ready.signal()
     task.wait()

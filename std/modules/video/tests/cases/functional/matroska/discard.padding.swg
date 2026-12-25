@@ -52,10 +52,7 @@ func requirePadding(name: string, expected: [..] const s16, tolerance: s32)
     var reader = expect Reader.open(videoFixturePath(name))
     var picture: PlanarFrame
     expect reader.decodeFramePlanesInto(ref picture, 0)
-    while not reader.audioTrackCount() or not reader.frameCount()
-    {
-        Threading.Thread.sleep(1_ms)
-    }
+    reader.waitForIndex()
 
     let sound = unwrap reader.audioTrack(0)
     requireSamples(sound, expected, tolerance)

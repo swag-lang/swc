@@ -27,7 +27,7 @@ impl Text { mtd const view()->string => Swag.makeString(ref .bytes[0], 4) }
 
 struct Views
 {
-    items:           maybe [*] string
+    items: maybe [*] string
     count, capacity: u64
 }
 
@@ -73,7 +73,7 @@ func viewsOf(value: string)->Views
 
 func returned()->Views
 {
-    var text: Text
+    var text:   Text
     var result: Views
     result.add(text.view())
     return result     // swc-expected-error {{sanity_err_borrow_escape}}

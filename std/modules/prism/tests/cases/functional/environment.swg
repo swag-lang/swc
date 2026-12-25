@@ -29,6 +29,14 @@ func constantImage(radiance: Vector3)->Pixel.Image
     return result
 }
 
+// Returns a black radiance image: a new image has no defined pixels.
+func blackImage(width, height: s32)->Pixel.Image
+{
+    var result = Pixel.Image.create(width, height, .RGBF32)
+    Memory.clear(result.pixels.storage(), result.byteCount)
+    return result
+}
+
 // Texel sizes follow the formats, and a cube needs square faces with six faces of pixels.
 #test
 {
@@ -135,7 +143,7 @@ func constantImage(radiance: Vector3)->Pixel.Image
     var device: RecordingDevice
     let gpu:    Prism.IDevice = ref device
     var baker       = expect Prism.EnvironmentBaker.create(gpu, {brdfTableSize: 8, brdfTableSamples: 8})
-    let environment = expect baker.bake(Pixel.Image.create(1024, 512, .RGBF32))
+    let environment = expect baker.bake(blackImage(1024, 512))
     Swag.require(environment.specular.size == 256 and environment.specular.levels == 5)
 
     // Samples taken by the draws into the specular cube, per level; the second integer of the
@@ -168,12 +176,12 @@ func constantImage(radiance: Vector3)->Pixel.Image
     let gpu:    Prism.IDevice = ref device
     var baker = expect Prism.EnvironmentBaker.create(gpu, {brdfTableSize: 8, brdfTableSamples: 8})
 
-    var wide        = Pixel.Image.create(512, 256, .RGBF32)
+    var wide        = blackImage(512, 256)
     let environment = expect baker.bake(wide, {specularSamples: 1})
     Swag.require(environment.radiance.size == 128)
 
     requireError(try baker.bake(wide, {format: .Rgba8}))
-    var narrow = Pixel.Image.create(1, 1, .RGBF32)
+    var narrow = blackImage(1, 1)
     requireError(try baker.bake(narrow))
 }
 

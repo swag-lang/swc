@@ -25,10 +25,10 @@ private func measureSave(inputPath, outputPath: string, samples: u32, stage: *st
     let input = try File.readAllBytes(inputPath)
 
     deref stage = "decode"
-    let document   = #move try Document.decode(input.toSlice())
+    let document    = #move try Document.decode(input.toSlice())
     let prepareTime = processTicks() - begin
     var output: Array!{u8}
-    var times: Array!{u64}
+    var times:  Array!{u64}
     for iteration in samples + 1
     {
         deref stage = "encode"

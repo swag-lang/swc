@@ -6,54 +6,17 @@ using Core, Gui
 // X11 reports the native origin; full-window pixel comparison also verifies its size.
 func waitForViewerNativeBounds(app: *Application, surface: *Surface, expected: Math.Rectangle) fail
 {
-    var watch: Time.Stopwatch
-    watch.start()
-    while watch.elapsedMilliseconds() < 10_000
+    Threading.waitUntil("the requested native X11 bounds", func|app, surface, expected|()->bool
     {
         app.runFrame()
         var origin = Math.Point{0, 0}
         surface.surfaceToScreen(ref origin)
-        if surface.position == expected and
-           origin == {expected.x, expected.y} and
-           surface.renderingContext().width == cast(s32, expected.width) and
-           surface.renderingContext().height == cast(s32, expected.height) and
-           try Testing.verifyNativePresentation(surface)
-        {
-            return
-        }
-
-        Threading.Thread.sleep(10_ms)
-    }
-
-    var origin = Math.Point{0, 0}
-    surface.surfaceToScreen(ref origin)
-    Console.println("Requested bounds: ",
-                    expected.x,
-                    ",",
-                    expected.y,
-                    " ",
-                    expected.width,
-                    "x",
-                    expected.height,
-                    "; actual bounds: ",
-                    surface.position.x,
-                    ",",
-                    surface.position.y,
-                    " ",
-                    surface.position.width,
-                    "x",
-                    surface.position.height,
-                    "; native origin: ",
-                    origin.x,
-                    ",",
-                    origin.y,
-                    "; render context: ",
-                    surface.renderingContext().width,
-                    "x",
-                    surface.renderingContext().height,
-                    "; pixels match: ",
-                    try Testing.verifyNativePresentation(surface))
-    fail Errors.InvalidFormatError{"Swag Scope did not present the requested native X11 bounds"}
+        return surface.position == expected and
+               origin == {expected.x, expected.y} and
+               surface.renderingContext().width == cast(s32, expected.width) and
+               surface.renderingContext().height == cast(s32, expected.height) and
+               expect Testing.verifyNativePresentation(surface)
+    })
 }
 
 // Repeated full-screen transitions must restore normal placement and document insets.
@@ -68,18 +31,16 @@ func waitForViewerNativeBounds(app: *Application, surface: *Surface, expected: M
     window.openFile(Path.combine(testSourceRoot(#curlocation), "fixtures/md/markdown-images.md"), remember: false)
     surface.show()
 
-    var watch: Time.Stopwatch
-    watch.start()
-    while watch.elapsedMilliseconds() < 10_000
+    Threading.waitUntil("the document to load", func|app = ref app, window|()->bool
     {
         app.runFrame()
-        if window.currentView is Markdown.View as view where not view.isLoading()
+        if not (window.currentView is Markdown.View)
         {
-            break
+            return false
         }
 
-        Threading.Thread.sleep(10_ms)
-    }
+        return not (assume cast(*Markdown.View, window.currentView)).isLoading()
+    })
 
     Swag.require(not expect cast(*Markdown.View, window.currentView).isLoading())
     let normal  = surface.position

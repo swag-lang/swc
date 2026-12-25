@@ -69,9 +69,9 @@ struct KnownReleases
     isApart:   Array!{bool}                       // Functions that check the program or find its context, and change nothing that it sees
     states:    Array!{Swag.AtomicValue!{u32}}     // Whether each group is followed: zero, [[OpenGroup]] or [[FollowedGroup]]
     groups:    maybe *const CallGroups
-    groupOf:   maybe *const Array!{u32}           // Group of each function
+    groupOf:   maybe *const Array!{u32}     // Group of each function
     uses:      VariableUses
-    naming:    Swag.Mutex                         // Held to read the types of the program. Those that the code uses are complete, so nothing is added to the module
+    naming:    Swag.Mutex     // Held to read the types of the program. Those that the code uses are complete, so nothing is added to the module
 }
 
 impl KnownReleases
@@ -179,7 +179,9 @@ impl ReleaseFollower
             for ref inst in program.module.functions[function].code where inst.op == .Call
             {
                 let callee = known.groupOf![inst.a]
-                if callee != group and known.states[callee].loadAcquire() != FollowedGroup and .isSmall(callee)
+                if callee != group and
+                   known.states[callee].loadAcquire() != FollowedGroup and
+                   .isSmall(callee)
                 {
                     .followSmall(callee)
                 }

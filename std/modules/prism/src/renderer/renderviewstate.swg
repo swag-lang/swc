@@ -21,6 +21,7 @@ struct RenderViewState
     upscaler:                   Upscaler               // Upscale and sharpening of the frame to the output size (std.prism.034).
     dynamicResolution:          DynamicResolution      // Render scale of the frames to come.
     measuredFrame:              u64                    // Profiler frame whose time the render scale last took.
+    fixedPacing:                bool                   // Whether the time the frames took is ignored ([[Prism.FramePacing]]).
     culling:                    ViewCulling            // Slot-ordered camera visibility for the current frame.
     occlusion:                  StreamingOcclusion     // GPU depth feedback for streaming priority.
     drawItems:                  Array!{DrawItem}       // Camera draws followed by the casters of each shadow view.
@@ -55,6 +56,16 @@ struct RenderViewState
 impl RenderViewState
 {
     func create()->RenderViewState => {frameProfiler: FrameProfiler.create()}
+
+    // Makes everything that advances with time in this view take `seconds` per frame, or read the
+    // clock for zero.
+    mtd setFixedFrame(seconds: f32)
+    {
+        .fixedPacing            = seconds > 0
+        .levelFades.fixedFrame  = seconds
+        .post.fixedFrame        = seconds
+        .screenSpace.fixedFrame = seconds
+    }
 
     mtd restart()
     {

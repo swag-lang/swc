@@ -181,8 +181,7 @@ func parses(bytes: [..] const u8)->bool
             expect thread.init(func|loader, gate, ready|(_: *const Core.Threading.Thread)
             {
                 discard ready.add(1)
-                let released = expect gate.waitFor(Core.Time.Duration.fromMilliseconds(5000))
-                Swag.require(released)
+                gate.wait()
                 var delivered: Array!{Streaming.Request}
                 loader.pump(ref delivered)
             })

@@ -157,3 +157,12 @@ Which part comes from the joining of variables alone was not separated.
 
 **Changes to consider:** decision 3 can take the end of the frame as the rule for windows. `Up` for the link to the
 parent has to come with the first checker, since most of the refusals come from this link.
+
+## 5. Time of the checkers at each change
+
+Milliseconds of the three checkers and of what they share, with every source of the module strict, on one thread: least of three runs, before and
+after the change, on a loaded machine. The sources that are measured stay the same.
+
+| Date | Change | `core` | `compiler` | `gui` | `swagvault` |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-25 | Objects of owned lists that end through a closure | 134, 149 | 995, 1,084 | 8,347, 8,339 | 2,071, 1,968 |

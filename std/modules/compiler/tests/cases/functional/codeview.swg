@@ -94,7 +94,9 @@ func requireVariables(symbols, globals, types: *const Array!{Record}, function: 
     for name in ["count", "total", "color", "twice"]
     {
         let it = find(symbols, Variable, 10, name)
-        Swag.require(it.at > work.at and Math.readLittleEndian!{s32}(it.content, 0) >= 0 and Math.readLittleEndian!{u16}(it.content, 8) == 335)
+        Swag.require(it.at > work.at and
+                     Math.readLittleEndian!{s32}(it.content, 0) >= 0 and
+                     Math.readLittleEndian!{u16}(it.content, 8) == 335)
     }
 
     Swag.require(Math.readLittleEndian!{u32}(find(symbols, Variable, 10, "total").content, 4) == 0x74)
@@ -126,10 +128,15 @@ func requireVariables(symbols, globals, types: *const Array!{Record}, function: 
     {
         switch it.kind
         {
-        case Function, ById: Swag.require(depth == 0)
+        case Function, ById:
+            Swag.require(depth == 0)
             depth = 1
-        case Block:       depth += 1
-        case End, 0x114F: depth -= 1
+
+        case Block:
+            depth += 1
+
+        case End, 0x114F:
+            depth -= 1
         }
 
         Swag.require(depth >= 0)
@@ -145,10 +152,10 @@ func requireVariables(symbols, globals, types: *const Array!{Record}, function: 
     {
         let program = compile(level)
         Swag.require(program.errorCount == 0)
-        let parts   = partsOf(program.debugFile.toSlice())
-        let module  = parts[6].toSlice()
-        let size    = Math.readLittleEndian!{u32}(parts[2].toSlice(), 16)
-        let types   = recordsOf(parts[2].toSlice(), 56, 56 + size)
+        let parts  = partsOf(program.debugFile.toSlice())
+        let module = parts[6].toSlice()
+        let size   = Math.readLittleEndian!{u32}(parts[2].toSlice(), 16)
+        let types  = recordsOf(parts[2].toSlice(), 56, 56 + size)
         Swag.require(Math.readLittleEndian!{u32}(parts[2].toSlice(), 12) == 0x1000 + types.count)
         let symbols = recordsOf(module, 4, symbolEnd(module))
         let records = recordsOf(parts[9].toSlice(), 0, parts[9].count)
@@ -180,9 +187,9 @@ func requireVariables(symbols, globals, types: *const Array!{Record}, function: 
         requireVariables(ref symbols, ref symbols, ref types, ById)
 
         // Every address is a distance in a section, then the number of the section.
-        let work  = find(ref symbols, ById, 35, "work")
+        let work       = find(ref symbols, ById, 35, "work")
         let symbolList = file.symbols()
-        var count = 0
+        var count      = 0
         for i in section.fieldCount
         {
             let place  = section.fields + i * 10_u64

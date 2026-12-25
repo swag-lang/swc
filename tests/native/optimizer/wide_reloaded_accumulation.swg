@@ -41,7 +41,7 @@ func quadratics(target, source: [*] Wide, terms: [*] const f32, count: u64)
     let c8 = Swag.vecSplatWide(terms[26])
     for at in count
     {
-        let x = source[at]
+        let x  = source[at]
         let y0 = (a0 * x + b0) * x + c0
         let y1 = (a1 * x + b1) * x + c1
         let y2 = (a2 * x + b2) * x + c2

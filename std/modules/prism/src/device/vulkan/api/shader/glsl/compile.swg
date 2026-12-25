@@ -134,11 +134,11 @@ impl Context
         // Each task takes functions until none is left, so a large one delays nothing. All of them
         // are compiled even when the calling work is asked to stop: other works can wait for the
         // same words.
-        var next = 0_u32
+        var next    = 0_u32
         var failed: Swag.AtomicFlag
         let workers = .workers.toSlice()[0 until count]
         let unit    = ref .unit
-        var tasks: Swag.TaskGroup
+        var tasks:  Swag.TaskGroup
         for place in 1 until count
         {
             tasks.spawn(func|workers, unit, ref next, ref failed, place|() fail { try workers[place].run(unit, ref next, ref failed); })

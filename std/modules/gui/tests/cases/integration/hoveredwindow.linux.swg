@@ -18,13 +18,11 @@ using Core
         view.focusPolicy = .Click
         view.setFocus()
 
-        var watch: Time.Stopwatch
-        watch.start()
-        while app.nativeFocusSurface != surface
+        Threading.waitUntil("the window to take the keyboard focus", func|ref app, surface|()->bool
         {
             app.runFrame()
-            Swag.require(watch.elapsedMilliseconds() < 10_000, "the window did not take the keyboard focus")
-        }
+            return app.nativeFocusSurface == surface
+        })
 
         var input = Testing.DesktopInput.create(ref app, surface)
         input.moveTo(view, {200, 150})

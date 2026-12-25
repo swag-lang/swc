@@ -252,7 +252,7 @@ struct NamedArguments
 {
     let tokens = expect Commands.argumentsFromJson(#raw """{"track":3,"text":"C:\\a \"b\"","reveal":false,"side":null,"paths":["a","b: c"],"fog":{"enabled":true}}""")
     var input: NamedArguments
-    let views = CommandLine.argumentViews(tokens.toSlice())
+    let views  = CommandLine.argumentViews(tokens.toSlice())
     discard expect Commands.parse(ref input, views.toSlice())
     Swag.require(input.track == 3 and input.text == "C:\\a \"b\"" and not input.reveal and input.fog.enabled)
     Swag.require(input.paths.count == 2 and input.paths[1] == "b: c")
@@ -269,5 +269,8 @@ struct NamedArguments
 
     let infos = Commands.describeArguments(#typeof(NamedArguments))
     Swag.require(infos[0].name == "track" and infos[0].type == "integer" and infos[3].type == "boolean")
-    Swag.require(infos[4].type == "string" and infos[4].values.count == 2 and infos[5].list and infos[7].name == "fog.enabled")
+    Swag.require(infos[4].type == "string" and
+                 infos[4].values.count == 2 and
+                 infos[5].list and
+                 infos[7].name == "fog.enabled")
 }

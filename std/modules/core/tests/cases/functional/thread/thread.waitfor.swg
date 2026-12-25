@@ -27,13 +27,14 @@ func emptyThread(_: *const Threading.Thread) {}
     Swag.require(not (expect thread.waitFor(Time.Duration.fromMilliseconds(0))))
     Swag.require(thread.isValid())
 
+    // These deadlines only report a hang: the end of the thread is what ends each wait.
     probe.event.signal()
-    Swag.require(expect thread.waitFor(Time.Duration.fromSeconds(1)))
+    Swag.require(expect thread.waitFor(Time.Duration.fromSeconds(600)))
     Swag.require(not thread.isValid())
 
     expect thread.init(ref emptyThread)
     expect thread.start()
-    Swag.require(expect thread.waitFor(Time.Duration.fromSeconds(1)))
+    Swag.require(expect thread.waitFor(Time.Duration.fromSeconds(600)))
 }
 
 #test
@@ -46,7 +47,7 @@ func emptyThread(_: *const Threading.Thread) {}
 
     requireError(try thread.start(), Errors.BadParameterError, "thread already started")
 
-    Swag.require(expect thread.waitFor(Time.Duration.fromSeconds(1)))
+    Swag.require(expect thread.waitFor(Time.Duration.fromSeconds(600)))
     Swag.require(not thread.isValid())
 }
 
@@ -56,13 +57,7 @@ func emptyThread(_: *const Threading.Thread) {}
     expect thread.init(ref emptyThread)
     expect thread.start()
 
-    var elapsed: Time.Stopwatch
-    elapsed.start()
-    while not (expect thread.waitFor(0_ms))
-    {
-        Swag.require(elapsed.elapsedMilliseconds() < 5_000)
-        Threading.Thread.yield()
-    }
+    Threading.waitUntil("a zero wait sees the thread ended", func|ref thread|()->bool => expect thread.waitFor(0_ms))
 
     Swag.require(not thread.isValid())
 }

@@ -125,7 +125,7 @@ func runOne(label: string, root: *Serialization.Value, mode: string) fail
 
 #main
 {
-    let mode = Env.argument(1) orelse "encode"
+    let mode       = Env.argument(1) orelse "encode"
     var text       = try buildRoot(false)
     var mixed      = try buildRoot(true)
     var longPrefix = try buildLongPrefixRoot()

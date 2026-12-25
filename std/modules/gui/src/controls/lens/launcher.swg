@@ -97,7 +97,7 @@ impl Launcher
             .setTextPosition(.Right)
         }
 
-        .padding         = metrics.btnIcon_Padding
+        .padding = metrics.btnIcon_Padding
         .setToolTip(strings().lens_Commands, Input.formatKeyShortcut(.Control, .Space))
         .preferredSize.x = Math.ceil(.itf.measureContent({}).x)
         .parent?.sendResizeEvent()

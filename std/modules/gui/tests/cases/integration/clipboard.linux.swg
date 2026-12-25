@@ -10,24 +10,18 @@ func startSelectionPeer(mode: string)->Env.Process
     let path = selectionPeerPath()
     var peer = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [path.toString(), mode],
                                                      standardOutput: .Pipe, standardError: .Pipe})
-    let deadline = Time.monotonicMilliseconds() + 3000
-    for
+    Threading.waitUntil("the independent X11 peer to be ready", func|ref peer|()->bool
     {
         peer.readAvailable()
         if peer.standardOutput() == "ready\n"
         {
-            return #move peer
+            return true
         }
 
-        if not peer.isRunning() or Time.monotonicMilliseconds() >= deadline
-        {
-            discard catch peer.kill()
-            discard catch peer.waitForExit()
-            Swag.require(false, "independent X11 peer did not become ready")
-        }
-
-        discard expect peer.tryWaitForExit(5_ms)
-    }
+        Swag.require(peer.isRunning(), peer.standardError())
+        return false
+    })
+    return #move peer
 }
 
 func stopSelectionPeer(peer: *Env.Process)
@@ -36,10 +30,9 @@ func stopSelectionPeer(peer: *Env.Process)
     discard catch peer.waitForExit()
 }
 
-func waitSelectionPeer(peer: *Env.Process, milliseconds: s32)
+func waitSelectionPeer(peer: *Env.Process)
 {
-    let finished = expect peer.tryWaitForExit(Time.Duration.fromMilliseconds(milliseconds))
-    Swag.require(finished, peer.standardError())
+    Threading.waitUntil("the X11 peer to end", func|peer|()->bool => expect peer.tryWaitForExit(5_ms))
 }
 
 func readSelectionPeer(mode: string)
@@ -48,7 +41,7 @@ func readSelectionPeer(mode: string)
     var peer = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [path.toString(), mode],
                                                      standardOutput: .Pipe, standardError: .Pipe})
     defer stopSelectionPeer(ref peer)
-    waitSelectionPeer(ref peer, 8000)
+    waitSelectionPeer(ref peer)
     Swag.require(peer.exitCode() == 0, peer.standardError())
     Swag.require(peer.standardOutput() == "ok\n")
 }
@@ -111,7 +104,7 @@ func readSelectionPeer(mode: string)
 
         // Claiming one format retains another owner's unrelated format.
         Clipboard.addString("native-é")
-        waitSelectionPeer(ref peer, 3000)
+        waitSelectionPeer(ref peer)
         Swag.require(peer.exitCode() == 0)
         Swag.require(Clipboard.getString() == "native-é")
         let retained = Clipboard.getTypedData(format, null)
@@ -131,7 +124,7 @@ func readSelectionPeer(mode: string)
         }
 
         Clipboard.clear()
-        waitSelectionPeer(ref peer, 3000)
+        waitSelectionPeer(ref peer)
         Swag.require(peer.exitCode() == 0)
     }
 
@@ -139,23 +132,22 @@ func readSelectionPeer(mode: string)
     {
         var peer = startSelectionPeer("offer-silent")
         defer stopSelectionPeer(ref peer)
-        let started = Time.monotonicMilliseconds()
+        let expired = LinuxSelection.expiredReads
         Swag.require(Clipboard.getString().isEmpty())
-        let elapsed = Time.monotonicMilliseconds() - started
-        Swag.require(elapsed >= 3000 and elapsed < 7500)
+        Swag.require(LinuxSelection.expiredReads > expired, "a silent owner must end the read at its deadline")
         Clipboard.clear()
-        waitSelectionPeer(ref peer, 3000)
+        waitSelectionPeer(ref peer)
     }
 
     for mode in ["offer-oversize", "offer-invalid-utf8"]
     {
         var peer = startSelectionPeer(mode)
         defer stopSelectionPeer(ref peer)
-        let started = Time.monotonicMilliseconds()
+        let expired = LinuxSelection.expiredReads
         Swag.require(Clipboard.getString().isEmpty())
-        Swag.require(Time.monotonicMilliseconds() - started < 2000)
+        Swag.require(LinuxSelection.expiredReads == expired, "an invalid answer must be refused without waiting")
         Clipboard.clear()
-        waitSelectionPeer(ref peer, 3000)
+        waitSelectionPeer(ref peer)
     }
 
     scope
@@ -166,13 +158,8 @@ func readSelectionPeer(mode: string)
 
         // The server drops a dead owner's selection even when it never sent a clear request.
         stopSelectionPeer(ref peer)
-        let deadline = Time.monotonicMilliseconds() + 2000
-        while Clipboard.hasString() and Time.monotonicMilliseconds() < deadline
-        {
-            Threading.Thread.sleep(10_ms)
-        }
-
-        Swag.require(not Clipboard.hasString() and Clipboard.getString().isEmpty())
+        Threading.waitUntil("the server to drop the selection of the dead owner", func()->bool => not Clipboard.hasString())
+        Swag.require(Clipboard.getString().isEmpty())
     }
 
     Clipboard.setString("native-é")

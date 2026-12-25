@@ -62,14 +62,16 @@ using Swag, Core, Pixel, Video
     host.mouseDown(timeline.localToSurface(Math.Point{timeline.trackX(2_000_000), rail}))
     let first = timeline.localToSurface(Math.Point{timeline.trackX(3_500_000), rail})
     host.moveMouse(first)
-    for 100 where capture.playhead != 3
+    Threading.waitUntil("the dragged frame to be presented", func|host = ref host, timeline, capture|()->bool
     {
-        Threading.Thread.sleep(5_ms)
+        Swag.require(not timeline.decoder.hasFailed())
         if timeline.seekTimer
         {
             host.tickTimer(timeline.seekTimer)
         }
-    }
+
+        return capture.playhead == 3
+    })
 
     Swag.require(capture.playhead == 3 and capture.trimStart() == 2_000_000)
     host.mouseUp(first)

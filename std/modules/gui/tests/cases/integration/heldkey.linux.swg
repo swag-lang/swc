@@ -17,13 +17,21 @@ func runFor(app: *Application, milliseconds: u64)
 
 func waitForFocus(app: *Application, surface: *Surface)
 {
-    var watch: Time.Stopwatch
-    watch.start()
-    while app.nativeFocusSurface != surface
+    Threading.waitUntil("the window to take the keyboard focus", func|app, surface|()->bool
     {
         app.runFrame()
-        Swag.require(watch.elapsedMilliseconds() < 10_000, "the window did not take the keyboard focus")
-    }
+        return app.nativeFocusSurface == surface
+    })
+}
+
+// Runs frames until the desktop has delivered what `delivered` asks for.
+func waitForDelivery(app: *Application, what: string, delivered: func||()->bool)
+{
+    Threading.waitUntil(what, func|app, ref delivered|()->bool
+    {
+        app.runFrame()
+        return delivered()
+    })
 }
 
 // A key held across a modal box is one press: its repeats reach neither the box nor the window that takes the focus back.
@@ -92,17 +100,19 @@ func waitForFocus(app: *Application, surface: *Surface)
     var input = Testing.DesktopInput.create(ref app, surface)
     waitForFocus(ref app, surface)
     input.sendNativeKey(.O, true)
-    runFor(ref app, 50)
+    waitForDelivery(ref app, "the press", func|ref presses|()->bool => presses != 0)
     runFor(ref app, 300)
     Swag.require(presses == 1, Format.toString("the held key was pressed % times in the window", presses))
     Swag.require(boxPresses == 0 and boxRunes == 0, Format.toString("the box took % presses and % characters", boxPresses, boxRunes))
 
+    // The view need not be told of the release of a key that was held across the box: the keyboard
+    // is what says that the desktop delivered it.
     input.sendNativeKey(.O, false)
-    runFor(ref app, 100)
+    waitForDelivery(ref app, "the release", func|ref app|()->bool => not app.keyboard.isKeyPressed(.O))
     input.sendNativeKey(.O, true)
-    runFor(ref app, 100)
+    waitForDelivery(ref app, "the second press", func|ref presses|()->bool => presses >= 2)
     input.sendNativeKey(.O, false)
-    runFor(ref app, 100)
+    waitForDelivery(ref app, "the second release", func|ref releases|()->bool => releases != 0)
     Swag.require(presses == 2 and releases >= 1, "a new press of the same key must be seen")
 }
 
@@ -116,12 +126,17 @@ func waitForFocus(app: *Application, surface: *Surface)
     surface.show()
     surface.wnd.view.focusPolicy = .Click
     surface.wnd.view.setFocus()
-    var characters: u32
-    surface.wnd.view.hookOnEvent = func|ref characters|(_, event)->bool
+    var characters, releases: u32
+    surface.wnd.view.hookOnEvent = func|ref characters, ref releases|(_, event)->bool
     {
         if event is KeyEvent as key where key.kind == .Character
         {
             characters += 1
+        }
+
+        if event is KeyEvent as released where released.kind == .Released and released.key == .O
+        {
+            releases += 1
         }
 
         return false
@@ -133,11 +148,12 @@ func waitForFocus(app: *Application, surface: *Surface)
     for repeated in [false, true]
     {
         characters = 0
+        releases   = 0
         app.keyboard.repeatEnabled = repeated
         input.sendNativeKey(.O, true)
         runFor(ref app, HoldMs)
         input.sendNativeKey(.O, false)
-        runFor(ref app, 100)
+        waitForDelivery(ref app, "the release", func|ref releases|()->bool => releases != 0)
         Swag.require(repeated ? characters > 1 : characters == 1,
                      Format.toString("% characters were written with repetition %", characters, repeated))
     }

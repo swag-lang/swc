@@ -505,6 +505,7 @@ impl BorrowState
             }
 
             let entry = deref item
+
             // The first of the limits that are inside of it.
             let end = entry.offset + entry.size
             var cut = end

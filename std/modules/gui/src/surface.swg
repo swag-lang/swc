@@ -800,11 +800,15 @@ impl Surface
         }
 
         clipRect.round()
-        let room = .size()
+
+        // The whole surface is rounded the same way: at a fractional density its logical size
+        // is not a whole number, and a full pass must still be counted as one.
+        var whole = Math.Rectangle{0, 0, .size().x, .size().y}
+        whole.round()
         if clipRect.x <= 0 and
            clipRect.y <= 0 and
-           clipRect.right() >= room.x and
-           clipRect.bottom() >= room.y
+           clipRect.right() >= whole.right() and
+           clipRect.bottom() >= whole.bottom()
         {
             .completePaints += 1
         }

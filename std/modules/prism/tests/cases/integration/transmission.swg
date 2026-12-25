@@ -358,6 +358,7 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     let gpu: Prism.IDevice = device
     if not gpu.features().fragmentInt64Atomics or not gpu.features().r16FloatBlend
     {
+        reportSkippedCase()
         return
     }
 
@@ -407,6 +408,7 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     let gpu: Prism.IDevice = device
     if not gpu.features().fragmentInt64Atomics or not gpu.features().r16FloatBlend
     {
+        reportSkippedCase()
         return
     }
 
@@ -439,6 +441,7 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     let gpu: Prism.IDevice = device
     if not gpu.features().fragmentInt64Atomics or not gpu.features().r16FloatBlend
     {
+        reportSkippedCase()
         return
     }
 
@@ -491,6 +494,7 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     let gpu: Prism.IDevice = device
     if not gpu.features().fragmentInt64Atomics or not gpu.features().r16FloatBlend
     {
+        reportSkippedCase()
         return
     }
 
@@ -525,6 +529,7 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     let gpu: Prism.IDevice = device
     if not gpu.features().sampledDepth
     {
+        reportSkippedCase()
         return
     }
 
@@ -623,6 +628,7 @@ func refractionRenderer(gpu: Prism.IDevice, exposure: f32 = 0.5, sky: f32 = 0.25
     let gpu: Prism.IDevice = device
     if not gpu.features().sampledDepth
     {
+        reportSkippedCase()
         return
     }
 
@@ -788,6 +794,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     let gpu: Prism.IDevice = device
     if not Prism.TracedReflections.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -866,6 +873,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     let gpu: Prism.IDevice = device
     if not Prism.TracedReflections.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -930,6 +938,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     let gpu: Prism.IDevice = device
     if not Prism.TracedReflections.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -1003,6 +1012,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     let gpu: Prism.IDevice = device
     if not Prism.TracedReflections.supports(gpu.features()) or not Swag.workerCount()
     {
+        reportSkippedCase()
         return
     }
 
@@ -1094,6 +1104,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     let gpu: Prism.IDevice = device
     if not gpu.features().storageTextures
     {
+        reportSkippedCase()
         return
     }
 
@@ -1170,6 +1181,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     let gpu: Prism.IDevice = device
     if not Prism.TracedReflections.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -1351,6 +1363,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     let gpu: Prism.IDevice = device
     if not Prism.TracedReflections.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -1480,6 +1493,7 @@ func averagingScene(slab: Prism.Material, patch: bool)->Prism.Scene
     let gpu: IDevice = device
     if not AlphaResources.supports(gpu.features(), 32, 32)
     {
+        reportSkippedCase()
         return
     }
 

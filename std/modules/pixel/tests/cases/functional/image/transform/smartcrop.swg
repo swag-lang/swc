@@ -63,6 +63,7 @@ using Swag, Core
 #test
 {
     var source = Image.create(64, 32, .Gray8)
+    Memory.set(source.pixels.storage(), 0, source.pixels.count)
     for y in 8
     {
         for x in 8

@@ -12,9 +12,14 @@ using Core
     monitor.start()
     defer monitor.stop()
     Swag.require(monitor.bus != null and monitor.inhibitor >= 0)
+
+    // The fixture answers "idle since ninety seconds ago", read on the same clock as here: the
+    // result exceeds ninety seconds by no more than the query itself took.
+    let asked   = Time.monotonicMilliseconds()
     var initial = monitor.poll()
+    let took    = Time.monotonicMilliseconds() - asked
     Swag.require(not initial.locked and not initial.suspending)
-    Swag.require(initial.idleMilliseconds >= 90_000 and initial.idleMilliseconds < 95_000)
+    Swag.require(initial.idleMilliseconds >= 90_000 and initial.idleMilliseconds <= 90_000 + took + 1)
     for state in [1_u32, 2, 0, 3]
     {
         var reply: maybe *void

@@ -29,20 +29,20 @@ using Core, Core.Math, Gui, Pixel
 // its way before the paint: the second one back was asked for after it.
 func awaitRequestedFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *Viewers.Model.ModelView)->Image
 {
+    // Two frames can be on their way: one asked for from now on is the first to show what the test just changed.
+    let asked = view.requestedFrame
     discard host.render(window)
     let first = view.framesShown
-    for 1000
+    Threading.waitUntil("the requested frame to be presented", func|host, view, asked|()->bool
     {
-        if view.framesShown >= first + 2
-        {
-            break
-        }
-
-        Threading.Thread.sleep(10_ms)
         host.runFrames(1)
-    }
+        return view.collectedFrame > asked and
+               view.texture.isValid() and
+               not view.stale and
+               not view.isLoading()
+    })
 
-    Swag.require(view.framesShown >= first + 2 and
+    Swag.require(view.collectedFrame > asked and
                  view.texture.isValid() and
                  not view.stale and
                  not view.isLoading(),
@@ -65,16 +65,11 @@ func awaitRequestedFrame(host: *Testing.HeadlessHost, window: *ViewerWindow, vie
     var host: Testing.HeadlessHost
     let {window: window, view: view, frame: _} = openModel(ref host)
     let shown = view.framesShown
-    for 1000
+    Threading.waitUntil("the view to keep asking for frames", func|host = ref host, view, shown|()->bool
     {
-        if view.framesShown >= shown + 3
-        {
-            break
-        }
-
-        Threading.Thread.sleep(10_ms)
         host.runFrames(1)
-    }
+        return view.framesShown >= shown + 3 and not view.stale
+    })
 
     Swag.require(view.framesShown >= shown + 3 and not view.stale)
     discard host.render(window)

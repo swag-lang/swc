@@ -13,7 +13,10 @@ impl Emitter
     mtd findLastCalls()
     {
         let function = ref .module.functions[.function]
-        if function.isWindows or function.words[0] != .Void or not function.shown.isEmpty() or .hasOpenSlots()
+        if function.isWindows or
+           function.words[0] != .Void or
+           not function.shown.isEmpty() or
+           .hasOpenSlots()
         {
             return
         }
@@ -27,7 +30,9 @@ impl Emitter
             }
 
             var at = block.end - 1
-            while at > block.first and .body.insts[at - 1].op == .Nop and not (.body.insts[at - 1].flags & .Vector)
+            while at > block.first and
+                  .body.insts[at - 1].op == .Nop and
+                  not (.body.insts[at - 1].flags & .Vector)
             {
                 at -= 1
             }

@@ -428,7 +428,9 @@ func listCalled(file: *const PeReader)->Array!{Array!{u64}}
                 for name in [".CRT$XCU", ".CRT$XTU"]
                 {
                     let section = object.section(name)
-                    Swag.require(section.flags == 0x4040_0040 and section.fileSize == 8 and section.fieldCount == 1)
+                    Swag.require(section.flags == 0x4040_0040 and
+                                 section.fileSize == 8 and
+                                 section.fieldCount == 1)
                     Swag.require(object.read!{u32}(section.fields) == 0 and object.read!{u32}(section.fields + 4) == 0)
                     Swag.require(object.read!{u16}(section.fields + 8) == 1)     // The whole address
                     Swag.require(object.read!{u64}(section.offset) < object.section(".text").fileSize)

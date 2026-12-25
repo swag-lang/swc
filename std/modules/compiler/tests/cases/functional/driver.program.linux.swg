@@ -28,6 +28,12 @@ using Core
     work.add("lib.swg", "#global public\nfunc add(a, b: s32)->s32 => a + b\n")
     let refused = work.run("build -f lib.swg -od out")
     Swag.require(Utf8.contains(cast([..] const u8, refused), "error[cmd_err_native_main_missing]: "), refused.toString())
+
+    // The hooks of a module are code to run.
+    work.add("hooks.swg", "#init {}\n")
+    let hooked = work.run("build -f hooks.swg -od out")
+    Swag.require(Utf8.contains(cast([..] const u8, hooked), "exit 0\n"), hooked.toString())
+
     for kind in ["shared-library", "object"]
     {
         let actual = work.run(Format.toString("build -f lib.swg -ak % -od out", kind))

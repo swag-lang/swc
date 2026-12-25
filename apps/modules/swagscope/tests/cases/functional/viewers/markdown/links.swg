@@ -11,10 +11,7 @@ func settleMarkdown(host: *HeadlessHost, zoom: *MarkdownText.ZoomButton)
         completeViewerBackgroundLoad(host, ref zoom.outline.load)
     }
 
-    for 256 where zoom.view.isLoading()
-    {
-        host.fireTimers()
-    }
+    completeLoading(host, "the markdown document to load", func|zoom|()->bool => zoom.view.isLoading())
 
     discard host.render()
 }

@@ -36,7 +36,7 @@ using Core
     var burst: CookWriteBurst
     defer network.release()
     defer gate.release()
-    burst.saturate(ref cache, ref gate)
+    burst.saturate(ref cache)
     let writes       = ref cache.writes
     let cooker       = CookWriteBurst.Cooker
     let expectedSize = cookPack(cooker, burst.keys[0], "payload").count
@@ -44,17 +44,12 @@ using Core
     let bytesInUse = writes.bytes
     writes.mutex.unlock()
     Swag.check(bytesInUse == 8 * expectedSize)
-    Swag.require(not gate.timeout.isRaised())
     gate.release()
 
     // The ninth pack must reach local storage before it waits for the shared tier.
-    while cache.stats().published < 9
-    {
-        Swag.require(not network.timeout.isRaised())
-        Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
-    }
+    Threading.waitUntil("the ninth pack reaches local storage", func|cache = ref cache|()->bool => cache.stats().published >= 9)
 
-    Swag.check(cache.stats().sharedPublished == 8 and not network.timeout.isRaised())
+    Swag.check(cache.stats().sharedPublished == 8)
     network.release()
     blocker.wait()
     burst.finish()

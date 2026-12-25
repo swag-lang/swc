@@ -7,6 +7,7 @@ Reference product: [Typora](https://support.typora.io/Markdown-Reference/). It i
 
 ### app.scope.markdown.001 — The full Markdown outline reads the whole source and has no breadcrumb
 
+- Tags: #feature #optim #memory #ui #markdown
 - Evidence: `DocumentOutline` lists Markdown headings with depth and source offsets, marks the
   heading being read from the reader's first move on while it is open, and keeps the mark through
   its filter. Choosing a heading records the place left in `Viewer.History`; Alt+arrows and the
@@ -21,6 +22,7 @@ Reference product: [Typora](https://support.typora.io/Markdown-Reference/). It i
 
 ### app.scope.markdown.002 — Markdown has no synchronized source and rendered split view
 
+- Tags: #feature #ui #markdown
 - Evidence: `.md` and `.markdown` now offer Markdown, Basic text, Binary, and Hexadecimal, so the
   source is reachable as its own view. There is still no synchronized split view and no mapping
   from a rendered block to its source range.
@@ -35,6 +37,7 @@ Reference product: [Typora](https://support.typora.io/Markdown-Reference/). It i
 
 ### app.scope.markdown.003 — Markdown links and resources have no trust or diagnostics surface
 
+- Tags: #feature #security #ui #markdown
 - Evidence: links activate and Markdown renders local raster and SVG images and embedded raster
   images, but the viewer does not list local and remote targets, broken anchors, missing images,
   blocked schemes, or resources outside the document directory. Embedded HTML shares the offline
@@ -47,6 +50,7 @@ Reference product: [Typora](https://support.typora.io/Markdown-Reference/). It i
 
 ### app.scope.markdown.004 — Copy stable heading locations and export the rendered document
 
+- Tags: #feature #ui #html #markdown
 - Evidence: generic view state records scroll and zoom, but the Markdown integration has no
   stable heading locator or rendered HTML export. Current printing rasterizes the visible viewer
   subtree; pagination belongs to app.scope.viewers.002.

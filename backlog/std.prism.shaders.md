@@ -6,6 +6,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.001 — Cut the cost of shading each pixel
 
+- Tags: #optim #gpu #rendering #3d
 - Evidence: `RenderQuality` now varies multisampling, shadow budgets, screen-space steps and
   resolution, and diffuse probe ray budgets. The forward shader and the remaining screen-space
   compute passes still shade at full rate; precision and subgroup work are not selected by quality.
@@ -37,6 +38,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.002 — Reuse overlapping bloom downsample taps
 
+- Tags: #optim #investigate #gpu #3d
 - Next: run the 903 by 903 raw-level repeat fixture on Intel Arc to isolate the previously
   observed divergence there, then time the shared downsample path on Sponza.
   [Bloom measurements](../bench/render-benchmark/reports/intel-arc-pixel-cost.md#experimental-reuse-of-bloom-downsample-boxes)
@@ -46,6 +48,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.003 — Keep exact opaque hits in hardware for transparent visibility
 
+- Tags: #optim #gpu #rendering #3d
 - Evidence: the candidate classification flags now come from the TLAS record offset.
   `traceTransparentVisibility` still spells out the instance and primitive reads before its
   alpha test. Check whether the compiled shader already defers those loads to candidates with
@@ -59,6 +62,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.011 — Reuse triangle classification across cluster raster routing
 
+- Tags: #optim #gpu #3d
 - Next: time cached triangle setup on full streamed clusters for the compute,
   vertex tail and mesh tail paths. Check the occupancy cost of the masked variant.
 - Done when: the visibility texels and the tail contents agree, and time for streamed
@@ -67,6 +71,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.012 — Combine visibility permutation bits within each tile
 
+- Tags: #optim #gpu #3d
 - Next: time shared tile masks on uniform, mixed and partial tiles against direct
   atomics, including sets larger than the 64 shared words.
 - Done when: the tile masks, decoded pixels and optional counters match the current pass
@@ -75,6 +80,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.013 — Reuse the base probe ray directions
 
+- Tags: #optim #gpu #3d
 - Next: measure the shared schedule direction table across ray counts for the trace,
   relocation, cache and atlas updates.
 - Done when: direction reuse lowers GPU time while retaining placement, distance and
@@ -83,6 +89,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.017 — Share cube texel work across the irradiance coefficients
 
+- Tags: #optim #gpu #startup #3d
 - Next: time cold environment bakes with the shared compute projection and the
   fragment fallback on the same adapter, including a small bright emitter.
 - Done when: the cold irradiance bake is faster and preserves the response to a uniform
@@ -91,6 +98,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.018 — Reuse overlapping taps in the glossy glass spatial filter
 
+- Tags: #optim #gpu #rendering #3d
 - Next: compare the shared halo filter with direct reads for dense, sparse and
   folded glass. Check the filtered signal against the direct path.
 - Done when: the filter preserves its edge and layer rejection and runs faster in the
@@ -99,6 +107,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.023 — Mark each virtual shadow page once per guard rectangle
 
+- Tags: #optim #gpu #3d
 - Next: time page marking on the stationary and moving Bistro views across window
   boundaries. Compare the clipped page loop to the previous four-corner path.
 - Done when: the mark buffers match and redundant page tests decrease without a
@@ -107,6 +116,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.028 — Fuse aligned transmission mip reductions
 
+- Tags: #optim #gpu #3d
 - Next: time full and cropped transmission refreshes. Compare aligned three-level
   reductions with separate dispatches at half-float precision.
 - Done when: the complete mip chain and cropped refresh match within the existing
@@ -115,6 +125,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.033 — Carry the accepted depth out of the screen-ray trace
 
+- Tags: #optim #gpu #3d
 - Next: time the trace pass on hit-heavy and miss-heavy views with and without
   returning the accepted texel and stored depth.
 - Done when: hit outputs agree and carrying the accepted sample reduces GPU time
@@ -123,6 +134,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.045 — Reuse froxel density between shadow marking and injection
 
+- Tags: #optim #gpu #3d
 - Next: time the combined mark and injection passes with dense and sparse fog
   after reusing the marked density grid, including its allocation and bandwidth.
 - Done when: both passes retain the same page marks and integrated fog, and
@@ -131,6 +143,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.047 — Scan meshlet counts once per task workgroup
 
+- Tags: #optim #gpu #3d
 - Next: measure the shared prefix scan against the per-lane loop on dense and
   culled task groups, including the extra workgroup barrier.
 - Done when: the payload order and meshlet count are unchanged and the task
@@ -139,6 +152,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.048 — Avoid decoding unused vertices in sparse meshlets
 
+- Tags: #optim #gpu #3d
 - Next: measure sparse meshlets with the vertex range capped by the number of
   corners against the original contiguous path.
 - Done when: sparse meshlets avoid unnecessary vertex work, with equivalent
@@ -147,6 +161,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.054 — Limit light-grid scans to spatially relevant candidates
 
+- Tags: #optim #gpu #rendering #3d
 - Next: time CPU packing and GPU count and list passes together with the
   sparse 8 by 8 bins, including the fallback for broad or small lists.
 - Done when: the ordered cluster light lists are unchanged and end-to-end
@@ -155,6 +170,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.059 — Reuse masked visibility UV gradients across each quad
 
+- Tags: #optim #gpu #3d
 - Next: time masked rasterization with shared quad coordinates on large and
   sparse triangles, including foliage and the hardware tail.
 - Done when: alpha coverage and visibility IDs match the current path and
@@ -163,6 +179,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.063 — Reuse complete depth reductions for streaming feedback
 
+- Tags: #optim #gpu #3d
 - Next: time the combined feedback and depth hierarchy passes on compatible
   frames. Measure odd tile sizes separately as the direct fallback.
 - Done when: feedback preserves conservative occlusion and reduces combined
@@ -171,6 +188,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.064 — Skip empty post-source taps on even axes
 
+- Tags: #optim #gpu #3d
 - Next: time mixed odd and even extents after skipping the zero-weight
   tail on each even or singleton axis. Compare the regular even-size kernel.
 - Done when: the post source agrees with the current kernel and its
@@ -179,6 +197,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.071 — Combine radiance cache updates that target the same cell
 
+- Tags: #bug #optim #gpu #3d
 - Next: measure dense and sparse GPU update times after merging equal full
   cell keys within each 64-lane group. Count observations lost to global contention.
 - Done when: dense hits lose fewer observations and spend less GPU time
@@ -187,6 +206,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.072 — Pack embedded shader source fragments
 
+- Tags: #optim #memory #gpu #build #archive #3d
 - Evidence: 125 distinct Prism shader source fragments occur 133 times in Scope's
   Linux Release image, for 1,009,128 bytes. Independent LZ4-HC blocks total
   422,814 bytes with the same copies or 386,698 bytes with one copy per fragment,
@@ -200,6 +220,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.078 — Keep transparent visibility upsampling on the receiving placement
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: the transparent visibility filter preserves the
   two receiver identities. The forward upsampler chooses
   samples by receiver kind and depth alone. Two neighboring
@@ -215,6 +236,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.079 — Bound transparent visibility filtering to covered regions
 
+- Tags: #optim #memory #gpu #rendering #3d
 - Evidence: the projected transparent rectangle already
   bounds the rays. The trace still clears two RGBA32F samples
   per cell outside it, and the filter reads them and writes
@@ -231,6 +253,7 @@ Correctness and performance work centered on GLSL, including material sampling, 
 
 ### std.prism.shaders.084 — Show a model before the driver has compiled every shader
 
+- Tags: #optim #investigate #gpu #startup #3d
 - Evidence: on 2026-12-23, with the compiler of 77adeab167 and an empty shader cache, `prismbench` drew the
   Bistro exterior, two Sponzas, 24 Khronos models and four other scenes without an error. The pictures
   of the Khronos models were checked by eye on a contact sheet.

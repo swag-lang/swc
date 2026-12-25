@@ -6,6 +6,7 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 
 ### std.prism.postprocess.001 — Expose and tone map high-contrast frames like a camera
 
+- Tags: #feature #validate #gpu #rendering #image #3d
 - Evidence: a 1280x720 render of Sponza's noon atrium with the metered exposure
   clipped the sky and the sunlit floor nearly white and flattened the contrast between sun and
   shade: one global exposure over a histogram average cannot hold a sunlit court and shaded
@@ -23,6 +24,7 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 
 ### std.prism.postprocess.002 — Upscale frames temporally
 
+- Tags: #feature #optim #gpu #rendering #3d
 - Evidence: the scene passes render at a render size bounded by a pixel budget per quality level,
   moved by dynamic resolution, and the temporal upscaler (`upscale.comp`) brings them to the
   output size before sharpening, post-processing and the screen overlays. Thin features lock
@@ -81,6 +83,7 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 
 ### std.prism.postprocess.003 — Render camera effects like a physical camera
 
+- Tags: #feature #gpu #rendering #3d
 - Evidence: the frame ends with bloom, exposure and a tone curve; depth of field, motion blur and
   lens artifacts are missing, though the G-buffer already holds depth and motion.
 - Next: gather-based depth of field with a physical aperture and focus distance (near and far
@@ -93,6 +96,7 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 
 ### std.prism.postprocess.004 — Present to HDR displays through a wide-gamut color pipeline
 
+- Tags: #feature #conformance #gpu #rendering #image #3d
 - Evidence: frames are tone mapped to standard dynamic range sRGB; HDR displays and wide gamuts
   receive the same image.
 - Next: present through an HDR10 (PQ, Rec. 2020) or scRGB swapchain where the display reports
@@ -105,6 +109,7 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 
 ### std.prism.postprocess.005 — Pick a render scale for a weak GPU
 
+- Tags: #feature #optim #gpu #rendering #3d
 - Evidence: in a warm Windows Bistro capture at the settled view, the graphics queue was busy
   for a median 37 ms per frame over 198 frames. The G-buffer pass averaged 6.9 ms and had the
   largest total, ahead of the forward pass at 5.2 ms and emissive samples at 4.3 ms. Measure the
@@ -148,6 +153,7 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 
 ### std.prism.postprocess.007 — Refresh fog extinction where a local volume changes
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: moving, changing or removing a local fog volume
   updates the world's lighting revision. The fog history uses
   view continuity and valid depth bounds. Its injection shader
@@ -162,6 +168,7 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 
 ### std.prism.postprocess.009 — Apply fog's horizon to surface rays and the sky
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: `VolumetricFogSettings.horizon` documents where
   the medium ends. The sky composition uses it as the end of
   the analytic tail, but opaque surfaces use their full ray
@@ -176,6 +183,7 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 
 ### std.prism.postprocess.011 — Keep optional post-processing stages off the frame's critical path
 
+- Tags: #bug #optim #robustness #gpu #startup #3d
 - Evidence: the first bloom or auto-exposure frame creates
   every post-processing pipeline synchronously, including
   metering and local exposure when those settings are off.

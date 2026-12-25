@@ -6,6 +6,7 @@ Reference product: [LibreOffice Impress Guide](https://books.libreoffice.org/en/
 
 ### app.scope.odp.001 — Finish Impress master and drawing inheritance
 
+- Tags: #feature #conformance #rendering #office
 - Evidence: page dimensions, basic master backgrounds and shapes, style inheritance, fitted
   canvas and speaker notes work. Master placeholder samples stay hidden. Presentation-style
   paragraph alignment, gradient and hatch fills and backgrounds, rotated shapes and
@@ -34,6 +35,7 @@ Reference product: [LibreOffice Impress Guide](https://books.libreoffice.org/en/
 
 ### app.scope.odp.003 — Show static Impress tables, charts and rich slide objects
 
+- Tags: #feature #conformance #rendering #office
 - Evidence: slide 2 of Linux Terminal for Beginners now keeps the named JPEG’s centered crop,
   its two option columns and illustrations on the fitted canvas, and readable automatic ink.
   Impress still preserves the centered title, authored paragraph spacing and the thought

@@ -1601,6 +1601,22 @@ internal impl Renderer
         return true
     }
 
+    // Each view consumes its own changes. Retaining the conventional atlas
+    // can clear the renderer's list before another view draws its pages.
+    mtd retextureCaster(material: u32)
+    {
+        discard .retexturedCasters.add(material)
+        if .shadows.virtual.serial
+        {
+            discard .shadows.virtual.retextured.add(material)
+        }
+
+        for slot in .views where slot.state and slot.state.shadows.virtual.serial
+        {
+            discard slot.state.shadows.virtual.retextured.add(material)
+        }
+    }
+
     // Publishes both copies of an image once every replacement texture and descriptor is ready.
     mtd swapImageTextures(index: u32, replacements: [..] const ImageReplacement)
     {
@@ -1619,7 +1635,7 @@ internal impl Renderer
             .markMaterial(material)
             if .materials[material].filtersLight or ShaderKey{.materials[material].key}.alphaMode() != .Opaque
             {
-                discard .retexturedCasters.add(material)
+                .retextureCaster(material)
             }
 
             if .rayScene.uploaded

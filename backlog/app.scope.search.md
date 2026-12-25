@@ -10,6 +10,7 @@ chooses, and can be removed in one action.
 
 ### app.scope.search.001 — Extract searchable text from every reader through one contract
 
+- Tags: #feature #dedup #design #api #pdf #html #markdown #office
 - Evidence: readers find text inside their own document (app.scope.viewers.017), but no reader
   hands its text to another component. A search across files needs one extraction contract
   rather than one per format.
@@ -23,6 +24,7 @@ chooses, and can be removed in one action.
 
 ### app.scope.search.002 — Keep a local incremental index of chosen folders
 
+- Tags: #feature #design
 - Evidence: extracting text on every query would reread every file, so a search across a folder
   of documents needs a stored index.
 - Next: store an inverted index with Unicode-normalized, case- and accent-folded terms in the
@@ -35,6 +37,7 @@ chooses, and can be removed in one action.
 
 ### app.scope.search.003 — Search the index from Explorer and open each result at its place
 
+- Tags: #feature #optim #ui
 - Evidence: a match is useful only if it opens at the page, cell, region or moment that
   contains it.
 - Next: add a content scope beside app.scope.024's name search. Stream ranked results with an
@@ -47,6 +50,7 @@ chooses, and can be removed in one action.
 
 ### app.scope.search.004 — Index text recognized in pictures and scanned pages
 
+- Tags: #feature #image #pdf
 - Evidence: photos, screenshots and scanned PDF pages contain text that no reader extracts.
 - Next: run std.neural.012 on pictures and on PDF pages without a text layer during background
   indexing, and store each line with its region so a result highlights it in the picture.
@@ -57,6 +61,7 @@ chooses, and can be removed in one action.
 
 ### app.scope.search.005 — Find pictures by describing them
 
+- Tags: #feature #image
 - Evidence: most photos contain no text; their names and metadata rarely describe them.
 - Next: store a std.neural.013 embedding per picture and per video keyframe, and rank them by
   similarity to the embedding of a text query alongside term results.
@@ -66,6 +71,7 @@ chooses, and can be removed in one action.
 
 ### app.scope.search.006 — Index in the background without disturbing the user
 
+- Tags: #feature #concurrency #ui #audio #video
 - Evidence: transcription and recognition cost minutes of CPU per hour of media.
 - Next: run indexing at low priority with a configurable worker count, pause it while a reader
   plays media or the machine runs on battery, and show progress, the current file and a pause
@@ -76,6 +82,7 @@ chooses, and can be removed in one action.
 
 ### app.scope.search.007 — Index transcripts of sound and film
 
+- Tags: #feature #audio #video
 - Evidence: speech in recordings and films is invisible to every search, and most personal
   videos have no subtitle track.
 - Next: during background indexing, store the timed transcript that app.scope.audio.014 and

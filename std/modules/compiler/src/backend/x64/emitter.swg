@@ -282,7 +282,8 @@ impl Emitter
         where ends .slotUses
         where ends .slots
     {
-        .function = index
+        .function     = index
+        .body.isFixed = .asm.isFixed
         .body.build(.module, index)
         .orderSlots(ref .module.functions[index])
         let entry = .ownAbi()
@@ -1924,6 +1925,14 @@ private impl Emitter
         }
     }
 
+    // Tells whether the address `disp` bytes after the start of the module data can be in an instruction with an index:
+    // it must fit there.
+    mtd const isInModule(disp: s64)->bool
+    {
+        const LowestCode = 0x1_0000_s64
+        return .asm.isFixed and disp >= -LowestCode and disp <= cast(s64, .module.data.count)
+    }
+
     // Returns the memory operand for an address of the body.
     //
     // It may need r11, and r10 too when [[needsBothScratch]] says so. The result only holds r10 when `isLast`
@@ -1949,7 +1958,7 @@ private impl Emitter
 
         case .Data:
             mem.fix = .Data
-            if address.index != NoValue
+            if address.index != NoValue and not .isInModule(address.disp)
             {
                 .asm.lea(true, R11, mem)
                 mem = Mem{base: R11}
@@ -3935,7 +3944,7 @@ private impl Emitter
         .jumpIf(.AboveEqual, inst.a, at)
 
         // The distance to the table is known at the end of the function.
-        asm.lea(true, R11, Mem{fix: .Data})
+        asm.lea(true, R11, Mem{fix: .Label})
         discard asm.fixups.popBack()
         .tableUses.add({asm.size(), inst.b})
         asm.extendDword(R10, memOperand(Mem{base: R11, index: index, scale: 2}))

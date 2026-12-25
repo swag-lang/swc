@@ -27,6 +27,7 @@ consumer migration stay in [std.core.md](std.core.md), general memory-safety pre
 
 ### language.parallelism.001 — Define an enforceable contract for native concurrency
 
+- Tags: #design #safety #concurrency #language
 - Evidence: waiting still occupies its worker, late submissions during teardown lack an
   admission protocol, and concurrent captures can race without a diagnostic.
 - Next: settle suspension and results (language.parallelism.002), executors and affinity
@@ -94,6 +95,7 @@ of simplicity when every useful helper needs an unchecked contract.
 
 ### language.parallelism.002 — Nothing suspends
 
+- Tags: #feature #design #concurrency #language
 - Evidence: waiting on a task, lock or foreign call continues to occupy the worker.
 - Next: settle the `async`/`await` grammar and callable effect, stackless frame ownership and
   addresses, and native/JIT entry boundaries. Define what `try`, catch-all, `defer #fail` and
@@ -104,6 +106,7 @@ of simplicity when every useful helper needs an unchecked contract.
 
 ### language.parallelism.003 — A dedicated executor, but no UI or blocking executor
 
+- Tags: #bug #crash #feature #concurrency #ui #language
 - Evidence: a `Swag.Barrier` with four participants, entered by four `Swag.TaskGroup` children,
   hangs. The pool decides how many children run at once; a participant then waits for one the
   pool has not started, and the waiting participants occupy the workers that would start it.
@@ -128,6 +131,7 @@ of simplicity when every useful helper needs an unchecked contract.
 
 ### language.parallelism.006 — Ready lists are sharded per worker; spinning and core classes remain open
 
+- Tags: #optim #concurrency
 - Evidence: `runtime/scheduler.swg` keeps one ready list and lock per worker, plus one shared
   list for other threads. A worker pushes and pops the newest node of its own list and steals the
   oldest node of another worker's list; every thread takes the newest node of the shared list, so
@@ -161,6 +165,7 @@ of simplicity when every useful helper needs an unchecked contract.
 
 ### language.parallelism.009 — Add cancellation deadlines and cancellation-aware blocking waits
 
+- Tags: #feature #robustness #concurrency #api
 - Evidence: the request is ambient: `Swag.isCancelled` answers for the running task, task-group
   child or `parallel for` partition, and a group or loop started inside cancelled work inherits
   the request. A `Swag.Task` deliberately does not inherit it, because it can outlive the work that
@@ -185,6 +190,7 @@ of simplicity when every useful helper needs an unchecked contract.
 
 ### language.parallelism.010 — Nothing detects a data race while the program runs
 
+- Tags: #feature #design #safety #concurrency
 - Evidence: language.parallelism.015 tracks two accepted program shapes: two partitions writing the same element, and a captured pointer whose
   pointee is mutated elsewhere. Neither is caught at run time either. The `devmode` configuration
   checks allocation lifetime and bounds, and the sanity pass reasons inside one function's flow,
@@ -208,6 +214,7 @@ of simplicity when every useful helper needs an unchecked contract.
 
 ### language.parallelism.011 — Extend the channel of the runtime
 
+- Tags: #feature #design #concurrency #api
 - Evidence: `Swag.channel!{T}(places)` has one end that sends and one that receives, which move. It is
   bounded, drains after a close, and its waits occupy their threads. `send` on a closed channel
   releases the value. In strict sources `Swag.Level` on what holds an end orders the channels.
@@ -223,6 +230,7 @@ of simplicity when every useful helper needs an unchecked contract.
 
 ### language.parallelism.012 — Extend pressure admission to nested work and dedicated decoders
 
+- Tags: #feature #optim #memory #concurrency #video
 - Evidence: pool admission counts `Background` task bodies, but a body can submit normal children
   or enter `parallel for`, and dedicated executors sit outside that admission. Video's AVC/HEVC
   streams still size fixed arrays for sixteen/eight frame lanes with separate 640 MiB budgets;
@@ -239,6 +247,7 @@ of simplicity when every useful helper needs an unchecked contract.
 
 ### language.parallelism.013 — A parallel loop cannot combine per-partition results
 
+- Tags: #feature #optim #concurrency #language
 - Evidence: every partition of a `parallel for` receives the same captures. A loop that computes
   one value -- a sum, a maximum, a count, a first match, an accumulated bounding box -- cannot
   say that each partition needs its own accumulator and that the accumulators combine at the
@@ -273,6 +282,7 @@ of simplicity when every useful helper needs an unchecked contract.
 
 ### language.parallelism.014 — Partitions cannot prove disjointness
 
+- Tags: #feature #design #safety #concurrency #language
 - Evidence: `try/catch/expect parallel for` now carries failures across the join, but there is
   still no way to express an exclusive view of part of a container. Consumers index captured
   buffers, including H.264 reconstruction, and the compiler proves nothing about those indices.
@@ -287,6 +297,7 @@ of simplicity when every useful helper needs an unchecked contract.
 
 ### language.parallelism.015 — Captures do not prove task lifetime or race freedom
 
+- Tags: #bug #design #safety #concurrency #language
 - Evidence: borrow analysis follows named and initialized captures, including addresses, field
   references, slices, aggregates and deferred call-result summaries. It rejects the tested local
   borrows returned in a closure or stored in a task from an outer lexical scope. Local destructor
@@ -321,6 +332,7 @@ of simplicity when every useful helper needs an unchecked contract.
 
 ### language.parallelism.016 — Lock order is a convention the compiler does not check
 
+- Tags: #feature #design #safety #concurrency #language
 - Evidence: the progress table in language.parallelism.001 lists ranked locks as preventing
   acquisition cycles "only while all acquisitions obey the declared order", and notes that
   nothing declares one yet.
@@ -337,6 +349,7 @@ of simplicity when every useful helper needs an unchecked contract.
 
 ### language.parallelism.017 — A frame of fine-grained jobs stops scaling past one worker
 
+- Tags: #optim #concurrency
 - Evidence: `Core.Threading.TaskGraph` (`std/modules/core/src/thread/taskgraph.swg`) now runs
   each job as a `Swag.Work`, the light unit of `runtime/work.swg` (a closure and a priority,
   no outcome, notification, cancellation scope or error owner), and waits with
@@ -361,6 +374,7 @@ of simplicity when every useful helper needs an unchecked contract.
 
 ### language.parallelism.018 — Admit background work by the memory Windows can still commit
 
+- Tags: #optim #memory #concurrency #windows
 - Evidence: `BackgroundBudget` (`runtime/workpressure.swg`) admits one background body when the
   available commit falls below an eighth of the commit limit. Under a Windows-managed page file that
   limit grows on demand. A 32 GB machine opening the Bistro exterior had 10 GB of physical memory

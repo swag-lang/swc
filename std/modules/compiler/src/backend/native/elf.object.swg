@@ -91,7 +91,7 @@ func writeObject(program: *const Native.Program)->Array!{u8} fail
             case .Constants: out.rela(it.offset, Constants, .Distance, it.addend)
             case .Data:      out.rela(it.offset, Data, .Distance, it.addend)
             case .Import:    out.rela(it.offset, firstImport + it.target, .SlotDistance, it.addend)
-            case .Image, .Loaded, .Protected, .ProtectedLimit, .Linked: unreachable
+            case .Image, .Loaded, .Protected, .ProtectedLimit, .Linked, .FixedData: unreachable
             }
         }
 

@@ -2,7 +2,7 @@
 
 using Core, Gui, Viewers
 
-// A narrow hosted page keeps a reading inset and retains its own CSS margin beside the outline.
+// A narrow hosted page fills its pane and keeps the margin its own style sheet asks for beside the outline.
 #test
 {
     let path = Testing.tempFilePath("scope-html-reading-inset-", ".html")
@@ -15,9 +15,8 @@ using Core, Gui, Viewers
     window.sendCommandEvent(ViewerCommands.Outline)
     window.applyLayout()
     host.finishAnimations()
-    let inset = panel.themeMetrics().floating_Inset
-    Swag.require(panel.view.position.x >= inset)
-    Swag.require(panel.view.position.right() <= panel.clientRect().width - inset)
+    Swag.require(panel.view.position.x == 0)
+    Swag.require(panel.view.position.right() == panel.clientRect().width)
     Swag.require(panel.view.findText("A quiet paragraph."))
     var bounds: Math.Rectangle
     Swag.require(panel.view.searchMatchRect(ref bounds))

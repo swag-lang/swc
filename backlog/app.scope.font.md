@@ -8,6 +8,7 @@ Reference product: [FontForge metrics view](https://fontforge.org/docs/ui/mainvi
 
 ### app.scope.font.004 — Inspect localized SFNT names and validate original table records
 
+- Tags: #feature #conformance #ui #i18n #font
 - Evidence: the information sheet shows the selected face's family, style, units per em,
   version, designer, copyright and OS/2 weight and embedding permissions. It also shows the
   best readable full and PostScript names, unique identifier, manufacturer, vendor ID,
@@ -28,6 +29,7 @@ Reference product: [FontForge metrics view](https://fontforge.org/docs/ui/mainvi
 
 ### app.scope.font.006 — Font metrics cannot be visualized on the specimen
 
+- Tags: #feature #ui #rendering #font
 - Evidence: specimen text is rendered without baseline, ascent/descent, line gap, em square, advance,
   bearings, bounding boxes, kerning deltas, or pixel-grid overlays. The selected glyph drawing
   marks only its baseline, origin and advance.
@@ -39,6 +41,7 @@ Reference product: [FontForge metrics view](https://fontforge.org/docs/ui/mainvi
 
 ### app.scope.font.007 — OpenType shaping features, script, and language cannot be inspected
 
+- Tags: #feature #ui #i18n #font
 - Evidence: editable sample text draws the loaded face through the ordinary Pixel font path.
   The viewer exposes neither run metadata nor feature selection. [HarfBuzz's `hb-shape`](https://github.com/harfbuzz/harfbuzz/blob/main/docs/usermanual-utilities.xml)
   exposes script, language, direction, clustering and font features.
@@ -51,6 +54,7 @@ Reference product: [FontForge metrics view](https://fontforge.org/docs/ui/mainvi
 
 ### app.scope.font.008 — Variable-font axes and named instances cannot be explored
 
+- Tags: #feature #design #ui #rendering #font
 - Evidence: the engine opens default TrueType and CFF2 variable-font instances; axis and metric
   variations remain unavailable. The viewer exposes no axis ranges, named instances or STAT/avar
   information.
@@ -63,6 +67,7 @@ Reference product: [FontForge metrics view](https://fontforge.org/docs/ui/mainvi
 
 ### app.scope.font.009 — Color glyph inspection and vertical specimen controls
 
+- Tags: #feature #ui #rendering #font
 - Evidence: the specimen and character map paint COLR version-0 layers with the first CPAL
   palette. The glyph detail names the outline table and lists the COLR version-0 layers with their
   colors, and names the SVG and bitmap tables it does not decode. It lacks palette and strike
@@ -75,6 +80,7 @@ Reference product: [FontForge metrics view](https://fontforge.org/docs/ui/mainvi
 
 ### app.scope.font.010 — Make specimen presets and size controls configurable
 
+- Tags: #feature #ui #i18n #font
 - Evidence: the sample text is editable, but specimen sizes are compiled constants and there are no
   multilingual presets, paragraph/waterfall/glyph modes, point-versus-pixel/DPI choice, line-height,
   letter-spacing, background/foreground, or compare string.
@@ -86,6 +92,7 @@ Reference product: [FontForge metrics view](https://fontforge.org/docs/ui/mainvi
 
 ### app.scope.font.011 — Font structural problems are not collected as actionable findings
 
+- Tags: #feature #robustness #ui #font
 - Evidence: the viewer can skip broken collection members and reports their count. A recovery in
   one face still has no per-table finding for bad checksums, out-of-bounds records, inconsistent
   metrics, broken cmap mappings, or invalid glyph contours/components.
@@ -97,6 +104,7 @@ Reference product: [FontForge metrics view](https://fontforge.org/docs/ui/mainvi
 
 ### app.scope.font.012 — Glyphs and specimens cannot be copied or exported with provenance
 
+- Tags: #feature #ui #font
 - Evidence: the lens copies the selected Unicode character as text, and the readings of a glyph or
   of the coverage. Those copies do not name the face or the rendering settings, and raster and
   outline products cannot be copied.
@@ -110,6 +118,7 @@ Reference product: [FontForge metrics view](https://fontforge.org/docs/ui/mainvi
 
 ### app.scope.font.014 — Compare revisions or faces with matched glyphs and metrics
 
+- Tags: #feature #ui #font
 - Evidence: `Viewers.Typeface` replaces the specimen and map when choosing a collection member.
   Scope has no font comparator; [FontForge](https://github.com/fontforge/fontforge/blob/master/doc/sphinx/ui/menus/elementmenu.rst#compare-fonts)
   compares added and removed glyphs, outlines, bitmap glyphs, names, substitutions and positioning.

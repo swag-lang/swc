@@ -144,14 +144,26 @@ class BootstrapTests(unittest.TestCase):
         self.assertEqual([name for _, name in files], ['swc', 'swc.pdb'])
         for name in ('a.zip', 'a.tar.gz'):
             bootstrap.write_archive(self.root / name, 'a', files, {'swc'})
-        expected = {'a/swc', 'a/swc.pdb', 'a/LICENCE', 'a/THIRDPARTY.md'}
+        expected = {'a/swc', 'a/swc.pdb', 'a/LICENCE', 'a/THIRDPARTY.md', 'a/files.txt'}
+        listed = 'LICENCE\nTHIRDPARTY.md\nfiles.txt\nswc\nswc.pdb\n'
         with zipfile.ZipFile(self.root / 'a.zip') as archive:
             self.assertEqual(set(archive.namelist()), expected)
+            self.assertEqual(archive.read('a/files.txt').decode(), listed)
         with tarfile.open(self.root / 'a.tar.gz') as archive:
             self.assertEqual(set(archive.getnames()), expected)
+            self.assertEqual(archive.extractfile('a/files.txt').read().decode(), listed)
+            self.assertEqual(archive.getmember('a/files.txt').mode, 0o644)
             self.assertEqual(archive.getmember('a/swc').mode, 0o755)
             self.assertEqual(archive.getmember('a/LICENCE').mode, 0o644)
             self.assertEqual({entry.uname for entry in archive}, {''})
+
+    def test_the_archive_names_that_installed_programs_look_for(self):
+        def name(system, configuration):
+            return bootstrap.archive_jobs(self.root, '1.2.3', system, configuration, 'swagscope', [])[0].name
+
+        self.assertEqual(name('windows', 'release'), 'swagscope-1.2.3-windows-x86_64.zip')
+        self.assertEqual(name('linux', 'release'), 'swagscope-1.2.3-linux-x86_64.tar.gz')
+        self.assertEqual(name('linux', 'devmode'), 'swagscope-1.2.3-linux-x86_64-devmode.tar.gz')
 
     def test_a_requested_base_wins(self):
         other = self.root / 'other.exe'

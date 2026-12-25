@@ -8,6 +8,7 @@ Reference product: [Subtitle Edit](https://github.com/SubtitleEdit/subtitleedit/
 
 ### app.scope.subtitle.002 — Subtitle syntax, styling, and diagnostics disappear in transcript mode
 
+- Tags: #feature #ui #rendering #video
 - Evidence: Inspect Cue shows the selected cue's times and plain text alongside its authored
   WebVTT identifier and literal timing-line settings when present. In WAI-Tools video 1 it retains
   `align:middle line:79% position:50% size:58%` on cue 1, where Chromium exposes effective
@@ -27,6 +28,7 @@ Reference product: [Subtitle Edit](https://github.com/SubtitleEdit/subtitleedit/
 
 ### app.scope.subtitle.003 — Subtitle timing cannot be checked against media
 
+- Tags: #feature #ui #video
 - Evidence: the information sheet counts the cues that start before the one before them has ended
   and gives the shortest time a cue stays on screen; the track orders its cues by start, so cues
   written out of order are not reported. The standalone subtitle viewer has no way to associate a
@@ -41,6 +43,7 @@ Reference product: [Subtitle Edit](https://github.com/SubtitleEdit/subtitleedit/
 
 ### app.scope.subtitle.005 — Report cue timing and reading-load findings with explicit thresholds
 
+- Tags: #feature #ui #video
 - Evidence: the transcript shows overlap groups, minimum duration filtering and aggregate counts.
   Inspect Cue shows the reading speed from transcript Unicode code points, with controls excluded.
   Cue 12 in the French W3C WAI conformance-evaluation track counts 88 code points over 3.780 s

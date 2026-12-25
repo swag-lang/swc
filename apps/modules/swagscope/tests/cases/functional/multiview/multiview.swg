@@ -460,8 +460,8 @@ using Core, Gui, Pixel, Audio
     defer host.shutdown()
     let primary = workspace.primary
     let outline = primary.outlineCaptionButton
-    let info    = primary.recentCaptionButton
-    let viewer  = primary.fullScreenCaptionButton
+    let info    = primary.windowMenuCaptionButton
+    let viewer  = primary.commandsCaptionButton
     workspace.openDocument(scopeTestFixturePath("md/sample.md"))
     openViews(ref host, workspace)
     Swag.require(outline.isLocallyVisible())

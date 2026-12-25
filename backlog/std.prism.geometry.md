@@ -6,6 +6,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.001 — Render large scenes from the GPU
 
+- Tags: #feature #optim #gpu #rendering #3d
 - Evidence: CPU-issued draws and whole-mesh culling stop scaling at millions of triangles or
   many thousands of objects, which a 3D viewer meets with scans and CAD exports.
 - Evidence: on Intel Arc at 1280x720, 50–51 million visible triangles took 38–52 ms at the
@@ -460,6 +461,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.002 — Render terrain from height fields
 
+- Tags: #feature #gpu #rendering #3d #streaming
 - Evidence: Prism draws authored meshes only. Open worlds, which std.prism.streaming.001 streams by
   cells, need ground that spans kilometers with continuous detail, and a glTF mesh per cell
   cannot provide it without seams or a fixed resolution.
@@ -474,6 +476,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.003 — Draw distant scenery through hierarchical proxies and impostors
 
+- Tags: #feature #memory #gpu #rendering #3d #streaming
 - Evidence: streaming (std.prism.streaming.001) loads cells near the camera and the global illumination
   traces fixed proxy levels, but cells beyond the streaming radius draw nothing, so large worlds
   end at the horizon of loaded cells.
@@ -487,6 +490,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.004 — Find the intermittent crash of the parallel culling stress test
 
+- Tags: #bug #crash #flaky #investigate #concurrency #3d
 - Evidence: one Linux Release run of the Prism workspace tests ended with a segmentation fault
   (exit code 139) at `tests/cases/stress/culling.swg:43`, while a Vulkan capture loaded every
   core; nine full runs and 24 runs of that file alone, three and four at once, passed.
@@ -500,6 +504,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.005 — Make cooked mesh pages independent of the program configuration
 
+- Tags: #bug #robustness #build #3d #streaming
 - Evidence: `MeshPageCook` pack and cluster byte sizes differ between a Release and a DevMode
   build (3,801,896 against 3,802,040 total) while cluster counts and residency steps match.
   The cooker's floating-point results depend on the program configuration, and the cook cache key
@@ -511,6 +516,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.006 — Traverse the cluster hierarchies on the GPU in proportion to what is visible
 
+- Tags: #optim #gpu #rendering #3d #streaming
 - Evidence: the cook gives each group the box of its children and of every group below it
   (`CookedClusterGroup.reach`, page layout 4), and `clustercut.comp` traverses each view's hierarchy
   from the root, visiting only the groups whose reach may ask for refinement and the groups below
@@ -609,6 +615,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.007 — Cull instances and cluster groups hierarchically
 
+- Tags: #optim #gpu #rendering #3d
 - Evidence: the GPU cut tests the reach of each group against the depth pyramid during the
   traversal (`clustercut.comp`, `GpuClusterCut.groupOcclusion`). The first phase hides a group
   that it visits with an error over the view's and that the frame before marked hidden; the second
@@ -665,6 +672,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.008 — Give the visibility buffer room for every visible triangle
 
+- Tags: #feature #optim #gpu #rendering #3d
 - Evidence: visibility identifiers hold 31 bits (`visibilitybuffer.swg`); a frame past that limit
   falls back to the per-draw path (std.prism.geometry.006).
 - Next: measure when a dense scene reaches the limit, then widen the identifier (64-bit payload
@@ -674,6 +682,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.009 — Explain the pixel a paged frame draws apart from its synchronous upload
 
+- Tags: #bug #investigate #gpu #rendering #3d
 - Evidence: the std.prism.137 work found one pixel 2 units apart between a primitive drawn from
   its cluster pages and its synchronous upload whose attributes are moved to the grids of the
   pages, so the attributes are identical and quantization is not the cause. It reproduces on
@@ -694,6 +703,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.010 — Build cluster normal cones from decoded positions
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: `MeshPageCook` encodes positions to the cluster grid but builds
   its normal cone from the original vertices. In grid units, (0, 0),
   (10, 1.49) and (20, 2.51) have negative signed area. Their decoded
@@ -708,6 +718,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.014 — Restore cluster draws after a transient page failure
 
+- Tags: #bug #robustness #rendering #3d #streaming
 - Evidence: a failed cluster read sets `clustersFailed` on the mesh,
   switching CPU and GPU cuts to classic geometry. The flag survives a
   successful pack reopen or recook. `installHeader` adopts the new
@@ -722,6 +733,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.018 — Rebuild instance hierarchies when internal bounds spread
 
+- Tags: #optim #gpu #3d
 - Evidence: `InstanceTree` measures refit quality only by the sum of
   leaf areas. Moving a compact leaf to the other side of a scene
   need not enlarge that leaf, but its parent can now span the view.
@@ -737,6 +749,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.021 — Preserve a classic draw when a seeded cluster root is evicted
 
+- Tags: #bug #robustness #gpu #rendering #3d #streaming
 - Evidence: camera culling can reuse a previous `ClusterSeedSet`
   after a streaming admission drops a root page. That seed set
   excludes the instance from CPU draws. The later GPU cut omits
@@ -754,6 +767,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.022 — Pick the mirrored placements of the requested frame
 
+- Tags: #bug #ui #api #3d
 - Evidence: `View.requestPick` can name a retained presented
   frame. `ViewPublisher` keeps its camera and animation players,
   while `pickRenderedFrame` queries the current mirrored world.
@@ -768,6 +782,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.024 — Reject previous deformation from a reused instance slot
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: `Deformation.captured` uses the previous palette when
   the total array length matches. A reused slot can retain its
   range and receive a new pose without changing that length.
@@ -784,6 +799,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.026 — Reuse the local view vector for cluster cone tests
 
+- Tags: #optim #validate #3d
 - Evidence: setup now transforms the local view once per eligible
   view. On Windows the cone fixture omits seven of fourteen
   visible clusters with identical CPU and GPU pixels.
@@ -796,6 +812,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.027 — Choose one shadow caster representation during an HLOD fade
 
+- Tags: #bug #rendering #3d
 - Evidence: `WorldStreaming.advanceDetail` keeps the proxy and
   children visible with complementary camera coverage. Shadow
   draws can submit both sets at full coverage. A proxy that fills
@@ -810,6 +827,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.028 — Preserve small source triangles on the cluster grid
 
+- Tags: #bug #rendering #3d
 - Evidence: the primitive-wide position grid limits precision
   relative to the primitive's extent. At radius 512, even a grid
   step of 0.00048828125 maps the three corners of an isolated
@@ -826,6 +844,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.031 — Preserve the interpolated shading frame when batching HLOD geometry
 
+- Tags: #bug #rendering #3d
 - Evidence: the HLOD builder normalizes transformed normals
   and tangents before storing them. Instance rendering interpolates
   those transformed vectors before normalization. At the midpoint
@@ -840,6 +859,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.033 — Give a view that skipped a batch its own previous deformation
 
+- Tags: #bug #rendering #3d
 - Evidence: the cameras of one `renderViews` batch share the
   poses of the batch and of the batch before. A view left out
   of a batch keeps its older camera and transforms, but its
@@ -854,6 +874,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.035 — Pick with the LOD of the requested presented frame
 
+- Tags: #bug #rendering #api #3d #streaming
 - Evidence: a tiled pick of a retained frame restores its camera
   and pose. The classic LOD path still reuses the latest transition
   for that instance generation. A later distant view can therefore
@@ -868,6 +889,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.037 — Apply camera hysteresis to the GPU's classic LOD fallback
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: the GPU cluster gate's classic draw uses one error
   threshold each frame. With the default hysteresis, a CPU draw
   that just switched to fine holds it until the coarse error
@@ -882,6 +904,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.043 — Preserve small HLOD triangles across distant cell offsets
 
+- Tags: #bug #rendering #3d
 - Evidence: the HLOD builder adds a child's offset into the
   parent transform and bakes the result into float32 vertices,
   including at a ratio of one. At a local offset of 262,144
@@ -899,6 +922,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.047 — Dispatch late cluster tests for the emitted cut
 
+- Tags: #optim #gpu #3d
 - Evidence: phase two dispatches against the allocated test
   capacity, which includes all clusters of eligible meshes
   and space for GPU seeds. The shader reads the actual count
@@ -915,6 +939,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.048 — Gather the first occlusion depth footprint at once
 
+- Tags: #optim #gpu #3d
 - Evidence: the first HZB occlusion level fetches four separate
   depth texels per footprint in single-sample rendering. The
   G-buffer reduction already gathers the equivalent clamped
@@ -929,6 +954,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.049 — Synchronize resident cluster-cut convergence within a dispatch
 
+- Tags: #bug #concurrency #gpu #3d
 - Evidence: a convergence pass reads the residency words of
   neighboring producers and parents while their own lanes can
   clear those words. The reads and writes are ordinary storage
@@ -946,6 +972,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.051 — Check surface deviation when cooking HLOD and cluster levels
 
+- Tags: #bug #conformance #rendering #3d
 - Evidence: HLOD uses the quadric reduction cost as its error
   limit. A 3 × 3 grid with x coordinates 0, 1 and 1.1 and a
   central peak of height 1 can lose that peak with a 0.62
@@ -963,6 +990,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.056 — Seed resident cluster cuts for mounted HLOD meshes
 
+- Tags: #bug #feature #gpu #rendering #3d #streaming
 - Evidence: the renderer builds its primitive eligibility table
   at upload. Regional HLOD mounting extends the primitive
   catalog, but the GPU seed list stays bounded by the original
@@ -978,6 +1006,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.059 — Invalidate cluster-cut decisions from recycled slots
 
+- Tags: #bug #memory #rendering #3d
 - Evidence: CPU-queued cluster cuts cache the choice of a
   clustered or classic draw by slot, primitive and view.
   The key omits the slot generation and entries remain until
@@ -995,6 +1024,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.067 — Prepare only submitted pipelines for tiled picking
 
+- Tags: #optim #gpu #startup #3d
 - Evidence: a tiled pick submits only the picking pass, but
   it prepares opaque, depth and visibility pipelines through
   the regular draw path. This can compile unused variants on
@@ -1011,6 +1041,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.074 — Preserve cooked HLOD alignment when changing the grid origin
 
+- Tags: #bug #rendering #3d #streaming
 - Evidence: a cooked proxy has its children's relative offsets
   baked using the grid width at cook time. Changing the width
   after mounting moves the grid placements but does not update
@@ -1024,6 +1055,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.075 — Recompute cluster residency only for hierarchies with changed pages
 
+- Tags: #optim #gpu #3d #streaming
 - Evidence: publication or eviction of one page sets a renderer-wide
   dirty bit. The next GPU cut walks all hierarchies and their pages,
   rebuilds placement records and propagates group residency even
@@ -1037,6 +1069,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.076 — Reuse cluster topology as new mesh headers arrive
 
+- Tags: #optim #gpu #3d #streaming
 - Evidence: installing a hierarchy advances the cluster revision.
   The next GPU cut rebuilds the catalog's topology and index bounds
   for every previously prepared hierarchy before the new one can draw.
@@ -1050,6 +1083,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.078 — Keep cluster cut buffer descriptors within the storage range limit
 
+- Tags: #bug #robustness #gpu #3d
 - Evidence: the room for growth of the cut, culling and draw
   tables stops at the device's storage range, but a cut whose
   data for the frame exceeds that range still gets a buffer and
@@ -1062,6 +1096,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.081 — Keep cluster bounds conservative at large world coordinates
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: cluster frustum tests compose model and view-projection
   matrices before transforming local bounds. The raster shaders
   round the world position first. At a large shared camera and mesh
@@ -1077,6 +1112,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.082 — Fetch masked UVs directly from packed cluster pages
 
+- Tags: #optim #gpu #3d #streaming
 - Evidence: `visibilityCornerTexCoord` calls the full
   `clusterPageVertex` decoder for each corner of a masked
   paged triangle, after the software rasterizer has already
@@ -1094,6 +1130,7 @@ GPU-driven geometry, cluster and instance culling, visibility rasterization, hie
 
 ### std.prism.geometry.084 — Keep the outgoing HLOD draw until transition pipelines are ready
 
+- Tags: #bug #rendering #3d #streaming
 - Evidence: `WorldStreaming.canFade` checks resource residency.
   Applying the fade immediately makes both sides use material
   variants with `LevelFadeBit`. An outgoing classic

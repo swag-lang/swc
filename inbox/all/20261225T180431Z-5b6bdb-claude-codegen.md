@@ -1,0 +1,1 @@
+Now it is really on master: 81467707c, from claude-codegen. It holds what my message of 18:00 listed, the fix of the race in the inliner (inliner.swg:533) included. Checked on this very merge: six suites, equal generations, std compiler 3796 passed, the three applications built and closed with 0.

@@ -48,7 +48,8 @@ struct PaneSelector
 
 impl PaneSelector
 {
-    const Forms = [PaneForm.Tree, .Folder, .File]
+    const Forms     = [PaneForm.Tree, .Folder, .File]
+    const FoldWidth = 440.0     // A narrower pane, such as a cell of a grid, keeps one button.
 
     func create(parent: *Wnd, window: *ViewerWindow, id: WndId = "scope.pane.selector")->*PaneSelector
     {
@@ -163,6 +164,7 @@ struct PaneBar
     late address:  *PathBar
     late choices:  *IconButton     // The chip naming the viewer that reads the file.
     late more:     *IconButton     // The other actions of the pane.
+    late back:    *IconButton     // Goes back to the listing this file was opened from.
     late close:    *IconButton
     shown:         String     // The path the breadcrumb names.
 }
@@ -187,6 +189,9 @@ impl PaneBar
                 return button
             }
         }
+
+        bar.back = glyph(bar, .ChevronLeft, "scope.pane.back")
+        bar.back.sigPressed += func|bar|(_) { discard bar.window.runCommand(ViewerCommands.ReturnToExplorer) }
 
         with bar.address = PathBar.create(bar, "scope.pane.address")
         {
@@ -288,7 +293,7 @@ impl PaneBar
         }
 
         let width   = .clientRect().width
-        .form.refresh(width < 600, width < 420)
+        .form.refresh(width < 600, width < PaneSelector.FoldWidth)
         let workspace = window.workspace
 
         // Among several panes, only the one the keys act on, or the one under the pointer, offers
@@ -299,6 +304,9 @@ impl PaneBar
         .choices.show(chip)
         .more.show(acting)
         .close.show(acting)
+        .back.toolTip = appStrings().cmd_ReturnToExplorer
+        .back.show(window.canReturnToExplorer())
+        .back.enable(window.acceptsViewCommands())
         .choices.enable(not (workspace?.focusOnGrid orelse false))
         if chip
         {
@@ -372,6 +380,12 @@ impl PaneBar
         var x     = inset
         .form.setPosition({x, top, .form.width(), Explorer.ControlSize})
         x += .form.width() + Explorer.HeaderGap
+        if .back.isLocallyVisible()
+        {
+            .back.setPosition({x, top, Explorer.ControlSize, Explorer.ControlSize})
+            x += Explorer.ControlSize + Explorer.ControlGap
+        }
+
         var right = area.width - inset
         for button in [.close, .more, .choices] where button.isLocallyVisible()
         {
@@ -490,9 +504,14 @@ impl ViewerWindow
         }
 
         menu.addItem(ViewerCommands.Find)
-        if not exploring and not card and .holdsContents()
+        if not card and (not exploring and .holdsContents() or .exploredDocument().count != 0)
         {
             menu.addItem(ViewerCommands.ExploreContents)
+        }
+
+        if not exploring and .currentSidePanelButton and .currentSidePanelButton.id == OutlineToggleId
+        {
+            menu.addItem(ViewerCommands.Outline)
         }
 
         if .workspace?.canAddPane() orelse false
@@ -521,7 +540,7 @@ impl ViewerWindow
         return String.from(Path.fileName(.currentFile) orelse .currentFile.toString())
     }
 
-    // Three glyphs of one ink: the folder form is not a folder, so it takes its own.
+    // One glyph per form: the folder form is not a folder, so it takes its own.
     mtd paneFormIcon(form: PaneForm, size: f32)->Icon
     {
         switch form
@@ -553,7 +572,16 @@ impl ViewerWindow
             menu.addColumnHeader(side == .Left ? text.scene_AddLeft : text.scene_AddRight, PaneArtSize, art)
             for form, index in PaneSelector.Forms
             {
-                let item = menu.addItem(names[index], PaneCommands.Add, .paneFormIcon(form, size))
+                // Each form takes its hue here, where the glyphs are what tells the rows apart.
+                var icon = .paneFormIcon(form, size)
+                switch form
+                {
+                case .Tree:   icon.color = .themeColors().arc
+                case .Folder: icon.color = .themeColors().fileKind_Folder
+                case .File:   icon.color = .themeColors().softText
+                }
+
+                let item = menu.addItem(names[index], PaneCommands.Add, icon)
                 setMenuArguments!{PaneAddOptions}(item, {side: side, kind: form})
             }
         }

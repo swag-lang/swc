@@ -44,7 +44,9 @@ impl EarlyStart
     {
         .use.open(unwrap .owner!.cache)
         .lowering.start(sources, options, .use.isKnown ? ref .use.unused : null)
-        deref isSplit = .lowering.isSplit() or not .use.isKnown and .lowering.count() >= .owner.options.earlyStartSize
+        // The checks of strict safety look at the whole program: a part of it does not run as the whole does.
+        deref isSplit = not .lowering.isStrict() and
+                        (.lowering.isSplit() or not .use.isKnown and .lowering.count() >= .owner.options.earlyStartSize)
         return deref isSplit ? .lowering.split(ref .split) : .lowering.finish()
     }
 

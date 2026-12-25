@@ -3,7 +3,7 @@
 
 using Core
 
-const ContextSource: [..] const u8 = #include("../../../../../runtime/context.swg")
+const ContextSource: [..] const u8 = #include("../../../../../../runtime/context.swg")
 
 // The functions of the host that [[ContextText]] needs, whatever runs the program.
 //

@@ -89,9 +89,16 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
                     let tools  = explorer.tools.surfaceRect()
                     Swag.require(header.contains(tools))
                     Swag.require(explorer.address.surfaceRect().right() <= tools.x)
-                    for button in [explorer.modeMenu, explorer.sortButton, explorer.searchButton] where button.isLocallyVisible()
+                    if explorer.searchButton.isLocallyVisible()
                     {
-                        Swag.require(tools.contains(button.surfaceRect()))
+                        Swag.require(tools.contains(explorer.searchButton.surfaceRect()))
+                    }
+
+                    // Sort and View end the foot of the listing.
+                    for button in [explorer.modeMenu, explorer.sortButton] where button.isLocallyVisible()
+                    {
+                        Swag.require(button.surfaceRect().y >= header.bottom())
+                        Swag.require(button.surfaceRect().right() <= explorer.surfaceRect().right())
                     }
 
                     var page: OptionSheet.Page
@@ -186,7 +193,7 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
                  explorer.forwardButton.isVisible() and
                  explorer.upButton.isVisible())
     Swag.require(explorer.modeMenu.isVisible() and explorer.searchButton.isVisible())
-    Swag.require(header.contains(explorer.searchButton.surfaceRect()) and header.contains(explorer.modeMenu.surfaceRect()))
+    Swag.require(header.contains(explorer.searchButton.surfaceRect()) and explorer.modeMenu.surfaceRect().y >= header.bottom())
     Swag.require(explorer.upButton.surfaceRect().right() <= explorer.address.surfaceRect().x)
     Swag.require(explorer.address.surfaceRect().right() <= explorer.tools.surfaceRect().x)
     if explorer.queryChip.isLocallyVisible()

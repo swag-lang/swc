@@ -136,6 +136,35 @@ impl ViewerWindow
 
 const PaneLinkGlyphSize = 14.0
 
+// A tool of the document on the bottom line of its pane, which runs the command `id` and keeps a
+// frame while what it opens is open.
+func createPaneToolButton(parent: *Wnd, window: *ViewerWindow, command: WndId, id: WndId)->*IconButton
+{
+    with let button = IconButton.createQuiet(parent, menu: false, id: id)
+    {
+        .resize(Explorer.ControlSize, Explorer.ControlSize)
+        .updateFlags(add: .IconOnly | .Toggle)
+        .setCheckIndicator(.Frame)
+        .focusPolicy = .None
+        .sigPressed += func|window, command|(_) { discard window.runCommand(command) }
+        .hide()
+        return button
+    }
+}
+
+// A mark on the bottom line of a pane: it says where the file comes from and does nothing.
+func createPaneMark(parent: *Wnd, id: WndId)->*IconButton
+{
+    with let button = IconButton.createQuiet(parent, menu: false, id: id)
+    {
+        .resize(Explorer.ControlSize, Explorer.ControlSize)
+        .updateFlags(add: .IconOnly)
+        .focusPolicy = .None
+        .hide()
+        return button
+    }
+}
+
 // The glyph that starts the bottom line of a pane.
 func createPaneLinkButton(parent: *Wnd, window: *ViewerWindow)->*IconButton
 {

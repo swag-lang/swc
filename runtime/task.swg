@@ -116,6 +116,9 @@ impl TaskState
 // The body has its own error state: a joining caller's handled or pending error does not decide
 // the body's `defer #fail` or `defer #nofail`. A handled child error leaves the caller's error intact.
 //
+// The body starts from the default allocator, whatever allocator is installed where the task is submitted or waited for. What
+// it keeps can outlive these blocks. A body that needs another allocator captures it and installs it.
+//
 // A process with no worker thread runs the work inside [[Swag.Task.submit]], so a submitted task
 // always reaches its end; only the thread that runs it changes.
 //

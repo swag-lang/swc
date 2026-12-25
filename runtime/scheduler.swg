@@ -402,6 +402,9 @@ internal func leaveWorkerContext(context: *Context)
 }
 
 // Runs one node and publishes its completion. The executor runs its dedicated nodes here too.
+//
+// The work starts from the default allocator, on a worker or on a thread that waits: what it keeps cannot depend on the
+// block where the thread that runs it stands.
 internal func runWork(sched: *Scheduler, node: *WorkNode, accounted: bool)
 {
     // The address is kept before the work runs, because the registry below is consulted after
@@ -411,7 +414,7 @@ internal func runWork(sched: *Scheduler, node: *WorkNode, accounted: bool)
     let background = accounted and node.background
     if entry
     {
-        entry(node)
+        runEntry(entry, node)
         releaseWorkAllocatorThreadCache()
     }
 
@@ -445,6 +448,24 @@ internal func runWork(sched: *Scheduler, node: *WorkNode, accounted: bool)
     {
         sched.finished.wakeAll()
     }
+}
+
+// Runs the entry of a node with the default allocator, then gives back to the thread the one that it had.
+private func runEntry(entry: func(*WorkNode), node: *WorkNode)
+{
+    let context = Swag.getContext()
+    let known   = context.defaultAllocator
+    if not known
+    {
+        // The first allocation of the thread installs it.
+        entry(node)
+        return
+    }
+
+    let previous = context.allocator
+    context.allocator = known
+    entry(node)
+    context.allocator = previous
 }
 
 // Whether a parked observer is waiting for this node.

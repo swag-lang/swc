@@ -547,7 +547,8 @@ private impl ThreadOrigins
 // Returns whether a type shows a storage that it does not let write.
 func isConstView(program: *const Program, type: TypeId)->bool
 {
-    let record = program.types.get(program.types.plainOf(type))
+    // What a strict source says of a type changes neither its kind nor its flags.
+    let record = program.types.get(type)
     return (record.kind == .Pointer or record.kind == .BlockPointer or record.kind == .Slice) and record.flags & .Const != .Zero
 }
 

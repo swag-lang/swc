@@ -228,15 +228,19 @@ impl StructFacts
 }
 
 // Returns whether a call gives a view that lets write, from a value that its callee can only read.
-private func givesWay(program: *const Program, inst: *const IrInst)->bool
+private func givesWay(program: *const Program, info: *const FunctionInfo)->bool
 {
-    let info = ref program.functions[program.owners[inst.a]]
     let kind = program.types.kindOf(info.returnType)
     if kind != .Slice and not TypeTable.isAddress(kind) or isConstView(program, info.returnType)
     {
         return false
     }
 
+    return receivesConstView(program, info)
+}
+
+private func receivesConstView(program: *const Program, info: *const FunctionInfo)->bool
+{
     for i in info.paramCount where isConstView(program, program.params[info.firstParam + i].type)
     {
         return true
@@ -245,10 +249,12 @@ private func givesWay(program: *const Program, inst: *const IrInst)->bool
     return false
 }
 
-// Returns whether a function reads what a value owns, itself or by a call, to write there.
+// Returns whether a function has something that it can only read, and reads what a value owns, itself or by a call, to write there.
 private func canRead(function: *const StrictFunction)->bool
 {
-    let kind = function.info.kind
+    let program = function.program
+    let info    = function.info
+    let kind    = info.kind
     if kind == .View or
        kind == .Preset or
        kind == .Equal or
@@ -261,23 +267,40 @@ private func canRead(function: *const StrictFunction)->bool
         return false
     }
 
-    var isAny = false
-    for ref mark in function.marks.fields where not isAny
+    var isConst = info.captureCount != 0 or receivesConstView(program, info)
+    var isWay   = false
+    for ref mark in function.marks.fields
     {
-        isAny = not isConstView(function.program, mark.type) and
-                TypeTable.isAddress(function.program.types.kindOf(mark.type)) and
-                function.signatures.structs.useAt(function.program, mark) == .Owned
-    }
-
-    if not isAny
-    {
-        for ref inst in function.code.code where not isAny and inst.op == .Call
+        let shown = program.types.kindOf(mark.type)
+        if shown != .Slice and not TypeTable.isAddress(shown)
         {
-            isAny = givesWay(function.program, inst)
+            continue
+        }
+
+        let isView = isConstView(program, mark.type)
+        isConst = isConst or isView
+        isWay   = isWay or
+                  (not isView and
+                   shown != .Slice and
+                   function.signatures.structs.useAt(program, mark) == .Owned)
+        if isConst and isWay
+        {
+            return true
         }
     }
 
-    return isAny
+    for ref inst in function.code.code where inst.op == .Call
+    {
+        let callee = ref program.functions[program.owners[inst.a]]
+        isConst = isConst or isConstView(program, callee.returnType)
+        isWay   = isWay or givesWay(program, callee)
+        if isConst and isWay
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 // Returns whether an attribute says who can use a field at a time: a lock or an executor.

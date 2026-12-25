@@ -117,6 +117,12 @@ impl ArchiveExtraction
 
                     try Viewers.Archive.Zip.extractEntry(operation.archiveFile, member, path)
                     operation.written += 1
+
+                    // A file system without permissions keeps the file as it was written.
+                    if member.unixModeKnown and (member.unixMode & 0x49) != 0
+                    {
+                        discard catch File.makeExecutable(path)
+                    }
                 }
             } as e
             {

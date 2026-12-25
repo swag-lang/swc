@@ -276,20 +276,18 @@ impl Volume
         }
     }
 
-    // Releases every block of a node at the next commit.
-    mtd freeNodeBlocks(node: *Node)
+    // Releases, at the next commit, every block that the node `id` gives away.
+    mtd freeNodeBlocks(id: u64, blocks: #move Array!{BlockMapping})
         where ends .blocks.deferredFree
         where ends .touched
-        where ends node.blocks
         where ends .metadataTouched
     {
-        for mapping in node.blocks
+        for mapping in blocks
         {
             .blocks.deferReleaseRun(mapping.physical, mapping.count)
         }
 
-        node.blocks.clear()
-        .touch(node.id)
+        .touch(id)
     }
 
     // Releases, at the next commit, the blocks of a node past `newSize`.

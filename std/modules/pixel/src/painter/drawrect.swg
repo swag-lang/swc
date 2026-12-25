@@ -9,6 +9,8 @@ impl Painter
     // The edges are snapped to the device-pixel grid. With [[Pixel.BorderPos.Inside]], the
     // stroke stays inside the rectangle.
     mtd drawRect(left, top, width, height: f32, color: Color, penSize: f32 = 1)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if width == 0 or height == 0 or .isInvisible(color) or penSize == 0
         {
@@ -20,6 +22,8 @@ impl Painter
     }
 
     mtd drawRect(rect: Math.Rectangle, color: Color, penSize: f32 = 1)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         .drawRect(rect.x, rect.y, rect.width, rect.height, color, penSize)
     }
@@ -46,6 +50,8 @@ impl Painter
     }
 
     mtd drawRect(left, top, width, height: f32, pen: Pen)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if width == 0 or height == 0 or .isInvisible(pen.brush) or pen.size == 0
         {
@@ -65,6 +71,8 @@ impl Painter
     }
 
     mtd drawRect(rect: Math.Rectangle, pen: Pen)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         .drawRect(rect.x, rect.y, rect.width, rect.height, pen)
     }
@@ -232,6 +240,8 @@ impl Painter
 
     // Strokes the outline of a rectangle with elliptical corners.
     mtd drawRoundRect(left, top, width, height: f32, radiusX, radiusY: f32, color: Color, penSize: f32 = 1)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if width == 0 or height == 0 or .isInvisible(color) or penSize == 0
         {
@@ -243,6 +253,8 @@ impl Painter
     }
 
     mtd drawRoundRect(left, top, width, height: f32, radiusX, radiusY: f32, pen: Pen)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if width == 0 or height == 0 or .isInvisible(pen.brush) or pen.size == 0
         {
@@ -272,11 +284,15 @@ impl Painter
     }
 
     mtd drawRoundRect(rect: Math.Rectangle, radiusX, radiusY: f32, pen: Pen)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         .drawRoundRect(rect.x, rect.y, rect.width, rect.height, radiusX, radiusY, pen)
     }
 
     mtd drawRoundRect(rect: Math.Rectangle, radiusX, radiusY: f32, color: Color, penSize: f32 = 1)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         let pen = Pen.createSolid(color, penSize)
         .drawRoundRect(rect.x, rect.y, rect.width, rect.height, radiusX, radiusY, pen)
@@ -287,6 +303,8 @@ impl Painter
     // The straight edges are snapped to the device-pixel grid; the radii are used as given.
     mtd fillRoundRect(left, top, width, height: f32, radiusX, radiusY: f32, brush: Brush)
         where ends .sharedLinePath
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if width == 0 or height == 0 or .isInvisible(brush)
         {
@@ -306,12 +324,16 @@ impl Painter
 
     mtd fillRoundRect(rect: Math.Rectangle, radiusX, radiusY: f32, brush: Brush)
         where ends .sharedLinePath
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         .fillRoundRect(rect.x, rect.y, rect.width, rect.height, radiusX, radiusY, brush)
     }
 
     mtd fillRoundRect(left, top, width, height: f32, radiusX, radiusY: f32, color: Color)
         where ends .sharedLinePath
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if width == 0 or height == 0 or .isInvisible(color)
         {
@@ -324,6 +346,8 @@ impl Painter
 
     mtd fillRoundRect(rect: Math.Rectangle, radiusX, radiusY: f32, color: Color)
         where ends .sharedLinePath
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         .fillRoundRect(rect.x, rect.y, rect.width, rect.height, radiusX, radiusY, color)
     }
@@ -334,6 +358,8 @@ impl Painter
     // would overlap are scaled down together; see [[Pixel.LinePath.setRoundRectRaw]].
     mtd fillRoundRect(rect: Math.Rectangle, topLeft, topRight, bottomRight, bottomLeft: f32, brush: Brush)
         where ends .sharedLinePath
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if rect.width == 0 or rect.height == 0 or .isInvisible(brush)
         {
@@ -351,6 +377,8 @@ impl Painter
     // Fills a rounded rectangle whose corners carry their own radius.
     mtd fillRoundRect(rect: Math.Rectangle, topLeft, topRight, bottomRight, bottomLeft: f32, color: Color)
         where ends .sharedLinePath
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if rect.width == 0 or rect.height == 0 or .isInvisible(color)
         {
@@ -365,6 +393,8 @@ impl Painter
     //
     // The pen is centred on the outline, exactly as the uniform form places it.
     mtd drawRoundRect(rect: Math.Rectangle, topLeft, topRight, bottomRight, bottomLeft: f32, pen: Pen)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if rect.width == 0 or rect.height == 0 or .isInvisible(pen.brush) or pen.size == 0
         {
@@ -384,6 +414,8 @@ impl Painter
 
     // Strokes the outline of a rounded rectangle whose corners carry their own radius.
     mtd drawRoundRect(rect: Math.Rectangle, topLeft, topRight, bottomRight, bottomLeft: f32, color: Color, penSize: f32 = 1)
+        where ends .commandBuffer
+        where ends .vertexBuffer
     {
         if rect.width == 0 or rect.height == 0 or .isInvisible(color) or penSize == 0
         {

@@ -777,6 +777,7 @@ impl X11Capture
     mtd imageInto(target: *Image, drawCursor: bool, x, y, width, height: s32)->
     {readbackMicroseconds: u64, copyMicroseconds: u64, composeMicroseconds: u64,
         copiedPixels: u64} fail
+        where ends target
     {
         let area = SourceOptions{x, y, width, height, drawCursor}
         try validateCaptureRect(area, .screen.width_in_pixels, .screen.height_in_pixels)

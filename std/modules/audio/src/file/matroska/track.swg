@@ -88,6 +88,7 @@ impl Track
 {
     // Reads a whole track entry, for a reader interested in nothing but sound.
     mtd read(cursor: *Cursor, entry: Element) fail
+        where ends me
     {
         try cursor.seek(entry.data)
         while cursor.position < entry.end
@@ -102,6 +103,7 @@ impl Track
 
     // Reads one element of the track entry, and ignores those that do not describe a track or its sound.
     mtd readField(cursor: *Cursor, element: Element) fail
+        where ends me
     {
         switch element.id
         {
@@ -448,6 +450,8 @@ impl Track
 
     // Forgets the packets indexed so far, for a reader that starts over from another place.
     mtd clearSound()
+        where ends .audioPackets
+        where ends .inflatedSizes
     {
         .audioPackets.clear()
         .inflatedSizes.clear()

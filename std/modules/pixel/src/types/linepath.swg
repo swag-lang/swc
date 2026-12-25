@@ -157,12 +157,7 @@ public impl LinePath
 
     // Releases all path geometry and restores an empty value.
     mtd clear()
-        where ends .elements
-        where ends .offsetDirs
-        where ends .polygon.points
-        where ends .triangleInsetVertices
-        where ends .triangleOffsets
-        where ends .triangles.vertices
+        where ends me
     {
         Swag.drop(me, 1)
         Swag.init(me, 1)
@@ -170,6 +165,7 @@ public impl LinePath
 
     // Clears the path and starts a new open contour at `(startX, startY)`.
     mtd start(startX, startY: f32)
+        where ends .elements
     {
         .elements.clear()
         .isClosed   = false
@@ -365,6 +361,7 @@ public impl LinePath
     // clip.transform(placement.inverse())
     // ```
     mtd transform(transform: Math.Transform2)
+        where ends me
     {
         if .isPolyOnly
         {
@@ -775,7 +772,7 @@ public impl LinePath
     // [[Pixel.LinePath.recomputeFlattenedPolygon]] after geometric edits; a
     // later path edit may replace the contour completely.
     mtd flattenedPolygon(quality = PaintQuality.Normal)->*Polygon
-        where ends .polygon.points
+        where ends me
     {
         .flatten(quality)
         return ref .polygon
@@ -802,7 +799,7 @@ public impl LinePath
     // The cache keeps the finest flattening produced so far, whichever combination of quality
     // and scale asked for it.
     mtd flatten(quality = PaintQuality.Normal, scale = 1.0_f32)
-        where ends .polygon.points
+        where ends me
     {
         .flattenPoints(quality, scale)
         if not .hasPolygonMetrics and .polygon.points.count

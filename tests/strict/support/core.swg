@@ -556,3 +556,24 @@ impl HandleTable
         return true
     }
 }
+
+// The raw calls of `Core.Memory`, without their checks.
+namespace Memory
+{
+    func new!{T}()->*T
+    {
+        let object = cast(*T, allocateBytes(#sizeof(T)))
+        Swag.init(object, 1)
+        return object
+    }
+
+    func delete!{T}(object: maybe *T)
+        where ends object
+    {
+        if object
+        {
+            Swag.drop(object)
+            freeBytes(cast(*void, object), #sizeof(T))
+        }
+    }
+}

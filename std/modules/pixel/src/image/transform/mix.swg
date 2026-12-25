@@ -93,6 +93,7 @@ impl Image
     // `srcImage` outside the image is ignored. [[Pixel.Image.MixMode.SourceOver]] requires a
     // source format with alpha.
     public mtd mix(srcImage: Image, x, y: s32, mode = MixMode.Copy)
+        where ends .pixels
     {
         Swag.assert(.pixelFormat.isPacked() and srcImage.pixelFormat.isPacked(), "mixing planar images is unsupported")
         Swag.assert(.pixels.buffer != null)

@@ -184,6 +184,7 @@ impl Image
 
     // Halves both image dimensions with a 2x2 box filter.
     public mtd halve()
+        where ends .pixels
     {
         Swag.assert(.width > 1 and .height > 1)
         .allocWorkingBuffer(.width / 2, .height / 2, .pixelFormat)

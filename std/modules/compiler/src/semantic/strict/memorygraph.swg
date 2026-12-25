@@ -186,6 +186,7 @@ const FewWords = 12_u32
 const HeadOffset = AnyOffset - 1
 
 // Adds a number to a key. The key is spread before, so that a small number does not undo a small key.
+#[Swag.Inline]
 func mixed(key, part: u64)->u64
 {
     let result = (key * #wrap 0xFF51AFD7ED558CCD ^ part) * #wrap 0x9E3779B97F4A7C15
@@ -255,11 +256,15 @@ impl RegionGraph
     #[Swag.Inline]
     mtd find(region: u32)->u32
     {
-        var at = region
-        while .regions[at].up != at
+        let regions = .regions.toSlice()
+        var at      = region
+        var up      = regions[at].up
+        while up != at
         {
-            .regions[at].up = .regions[.regions[at].up].up
-            at = .regions[at].up
+            let next = regions[up].up
+            regions[at].up = next
+            at             = next
+            up             = regions[at].up
         }
 
         return at

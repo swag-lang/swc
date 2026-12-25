@@ -214,6 +214,7 @@ struct MemoryChecker
     shownBy:      Array!{u64}           // Fields of an object that show the region under judgment
     selfKnown:    MarkTable             // Stores that were looked at for them
     selfAccepted: MarkTable             // Those that give an object a view of itself, in the source of its type
+    selfTold:     MarkTable             // Those that no other store has to tell again, by type and place
     relied:       Array!{SelfPlace}     // Fields that the functions of the source take as showing nothing of their object
     reliedKnown:  MarkTable             // These
     selfTypes:    MarkTable             // By type: 1 when one of its objects can have a view of itself that a call gave it

@@ -20,8 +20,9 @@ struct ValueNumbering
         module:      maybe *const IrModule
         addresses:   maybe *const ConstantAddresses     // Those that its constants hold
         signatures:  maybe *const Signatures
+        places:      [..] const KeptPlace = []     // Where the variables of the module are
         definitions: maybe *const Definitions
-        variables:   [..] const bool = []     // Tells which values are written more than once, as [[Compiler.Definitions]]
+        variables:   [..] const bool      = []     // Tells which values are written more than once, as [[Compiler.Definitions]]
         placer:      MergePlacer
         walk:        TreeWalk
 
@@ -92,7 +93,7 @@ private struct Fact
     next:   u32 = NoValue     // Next fact of the same bucket
     stored: u32 = NoValue     // Number of the content, for a load whose place was just written
     equal:  u32 = NoValue     // Constant that the branches taken so far imply
-    root:   u32 = NoValue     // Slot that the number is an address in, when that is known
+    root:   u32 = NoValue     // Slot that the number is an address in, or `ModuleRoot` plus the index of a variable of the module, when that is known
 }
 
 private enum UndoKind: u8
@@ -132,6 +133,7 @@ private struct ZeroRange
     size:   u64
 }
 
+private const ModuleRoot       = 0x8000_0000_u32
 private const ZeroCount        = 8
 private const RecentLoadCount  = 16
 private const RecentStoreCount = 16
@@ -139,11 +141,12 @@ private const RecentStoreCount = 16
 impl ValueNumbering
 {
     // Rewrites `function`, a function of `module`. `graph` and `definitions` must be built.
-    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph, definitions: *const Definitions, signatures: *const Signatures, callees: CalleeUses = {}, addresses: maybe *const ConstantAddresses = null)
+    mtd run(module: *const IrModule, function: *IrFunction, graph: *FlowGraph, definitions: *const Definitions, signatures: *const Signatures, callees: CalleeUses = {}, addresses: maybe *const ConstantAddresses = null, places: [..] const KeptPlace = [])
     {
         .callees     = callees
         .module      = module
         .addresses   = addresses
+        .places      = places
         .signatures  = signatures
         .function    = function
         .variables   = definitions.isVariable.toSlice()
@@ -409,21 +412,32 @@ private impl ValueNumbering
         }
 
         let number = cast(u32, .facts.count)
-        deref append(ref .facts) = Fact{imm, left, right, op, type, result, isBool: .isBoolean(op, left, right, imm), next: head, root: .rootOf(op, left, right)}
+        deref append(ref .facts) = Fact{imm, left, right, op, type, result, isBool: .isBoolean(op, left, right, imm), next: head, root: .rootOf(op, left, right, imm)}
         deref append(ref .undo)  = Undo{.Bucket, cast(u32, bucket), head}
         .buckets[bucket]         = number
         return number
     }
 
-    // Returns the slot that an expression is an address in, when that is known.
-    mtd rootOf(op: IrOp, a, b: u32)->u32
+    // Returns the variable that an expression is an address in, when that is known. See [[Compiler.PlaceFinder.placeOf]].
+    mtd rootOf(op: IrOp, a, b: u32, imm: u64)->u32
     {
         switch op
         {
-        case .SlotAddress: return a
-        case .Add:         return .facts[a].root != NoValue ? .facts[a].root : .facts[b].root
-        case .Sub:         return .facts[a].root
-        default:           return NoValue
+        case .SlotAddress:
+            return a
+
+        case .GlobalAddress:
+            let place = a == WholeData or imm == 0 ? NoValue : KeptCode.findPlace(.places, imm)
+            return place == NoValue ? NoValue : ModuleRoot + place
+
+        case .Add:
+            return .facts[a].root != NoValue ? .facts[a].root : .facts[b].root
+
+        case .Sub:
+            return .facts[a].root
+
+        default:
+            return NoValue
         }
     }
 
@@ -1192,6 +1206,8 @@ private impl ValueNumbering
     }
 
     // Separates the address `value` in an address nothing was added to, and an offset.
+    //
+    // This address is the start of a variable when it is known, or the start of all the data.
     mtd splitAddress(value: u32, offset: u64)->{base: u32, offset: u64}
     {
         var number = .numberOf(value)
@@ -1211,6 +1227,13 @@ private impl ValueNumbering
 
                 total  += #wrap left.isKnown ? left.bits : right.bits
                 number = left.isKnown ? fact.b : fact.a
+            }
+            else if fact.op == .GlobalAddress and fact.root != NoValue
+            {
+                let start = .places[fact.root - ModuleRoot].offset
+                total  += #wrap fact.imm - #wrap start
+                number = fact.imm == start ? number : .numberOfExpression(fact.op, .I64, .I64, fact.a, 0, start)
+                break
             }
             else if (fact.op == .SlotAddress or fact.op == .GlobalAddress) and fact.imm != 0
             {
@@ -1353,14 +1376,15 @@ private impl ValueNumbering
         let address = .splitAddress(inst.a, inst.imm)
         let base    = ref .facts[address.base]
         var isFixed = base.op == .GlobalAddress and base.a == 1
+        let inData  = address.offset + #wrap base.imm     // From the start of the data
         if base.op == .GlobalAddress and base.a == 2 and .addresses
         {
             // Such a constant holds addresses, which are only known with the place of everything.
-            let links = .addresses.within(address.offset, sizeOf(inst.type))
+            let links = .addresses.within(inData, sizeOf(inst.type))
             isFixed = links.count == 0
             if links.count == 1 and
                inst.type == .I64 and
-               links[0].offset == address.offset and
+               links[0].offset == inData and
                not links[0].isFunction and
                links[0].parts == 0xFF
             {
@@ -1370,10 +1394,10 @@ private impl ValueNumbering
             }
         }
 
-        if isFixed and not isVector(inst.type) and .hasData(address.offset, sizeOf(inst.type))
+        if isFixed and not isVector(inst.type) and .hasData(inData, sizeOf(inst.type))
         {
             var bits = 0_u64
-            Swag.memcpy(cast(*u8, ref bits), .module!.data.storage() + address.offset, sizeOf(inst.type))
+            Swag.memcpy(cast(*u8, ref bits), .module!.data.storage() + inData, sizeOf(inst.type))
             .define(inst.dst, .numberOfConstant(inst.type, bits))
             return
         }
@@ -1382,10 +1406,10 @@ private impl ValueNumbering
            isVector(inst.type) and
            not hasLanes(inst.type) and
            inst.imm == 0 and
-           .hasData(address.offset, sizeOf(inst.type))
+           .hasData(inData, sizeOf(inst.type))
         {
             // What a constant holds does not depend on the memory.
-            var constant = constantVector(ref .module!.data, inst.a, address.offset, inst.type)
+            var constant = constantVector(ref .module!.data, inst.a, inData, inst.type)
             constant.dst = inst.dst
             .visitComputation(ref constant)
             return
@@ -1494,9 +1518,14 @@ private impl ValueNumbering
             return offsetB - #wrap offsetA >= sizeA and offsetA - #wrap offsetB >= sizeB
         }
 
-        // Two stack variables, or one and the module data, are separate objects.
+        // Two variables are separate objects.
         let a = ref .facts[baseA]
         let b = ref .facts[baseB]
+        if a.root != b.root and a.root != NoValue and b.root != NoValue
+        {
+            return true
+        }
+
         if a.root != b.root and (.isOwn(baseA) or .isOwn(baseB))
         {
             return true

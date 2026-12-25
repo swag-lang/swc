@@ -271,6 +271,7 @@ struct Body
         rootPairer: RootPairer
         overflows:  OverflowFlags
         latches:    LatchCopier
+        products:   ProductScaler
         stepper:    IndexStepper
         widths:     ValueWidths
         order:      Array!{u32}     // IR block at each position of the layout
@@ -353,6 +354,7 @@ impl Body
         .findInnerLoops()
         .markRecomputed()
         .removeUnused()
+        .products.run(me)
         .shareFlags()
         .repeatCompares()
         .findDirty()
@@ -1707,7 +1709,9 @@ private impl Body
                 return false
             }
 
-            if hasIndex and (address.index != NoValue or (uses > 1 and not (isMemory and uses <= 2)))
+            // With a fixed address, one more displacement takes no time.
+            let maxUses = isMemory and .isFixed and inner.kind == .Data and not inner.scale ? 4_u32 : isMemory ? 2 : 1
+            if hasIndex and (address.index != NoValue or uses > maxUses)
             {
                 return false
             }

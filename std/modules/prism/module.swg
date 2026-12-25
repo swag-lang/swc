@@ -316,6 +316,7 @@ of their request; a damaged or foreign cooked result is a miss, never an error.
 */
 
 #import("core")
+#import("compiler")
 #import("gui")
 #import("pixel")
 #import("truetype")

@@ -1127,6 +1127,7 @@ impl Renderer
 {
     private const InstanceCullSource            = #run shaderText(#include("shaders/instancecull.comp"))
     private const OcclusionPyramidSource        = #run shaderText(#include("shaders/hzb.comp"))
+    const OcclusionPyramidSwag                  = #run screenShader("reduceDepth", "hzb.swg", #include("shaders/hzb.swg"), [1])
     private const InstanceCullModes: [2] string = ["INSTANCE_CULL_RESET", "INSTANCE_CULL_TEST"]
 
     func supportsInstanceCulling(features: DeviceFeatures)->bool
@@ -1172,7 +1173,7 @@ impl Renderer
         if features.storageTextures and features.sampledDepth
         {
             let source = occlusionPyramidSource()
-            device.prepareComputePipeline({shaders: {glslCompute: source, name: "hzb.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+            device.prepareComputePipeline({shaders: {glslCompute: source, swagCompute: OcclusionPyramidSwag, name: "hzb.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
     }
 
@@ -1625,7 +1626,7 @@ impl Renderer
            not .occlusionPyramidPipeline.isValid()
         {
             let source = occlusionPyramidSource()
-            .occlusionPyramidPipeline = device.adoptCompute({shaders: {glslCompute: source, name: "hzb.comp"},
+            .occlusionPyramidPipeline = device.adoptCompute({shaders: {glslCompute: source, swagCompute: OcclusionPyramidSwag, name: "hzb.comp"},
                                                              pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
     }
@@ -1720,7 +1721,7 @@ impl Renderer
         if not .occlusionPyramidPipeline.isValid()
         {
             let source = occlusionPyramidSource()
-            .occlusionPyramidPipeline = try .device.createComputePipeline({shaders: {glslCompute: source, name: "hzb.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+            .occlusionPyramidPipeline = try .device.createComputePipeline({shaders: {glslCompute: source, swagCompute: OcclusionPyramidSwag, name: "hzb.comp"}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
         }
     }
 
@@ -1829,7 +1830,7 @@ impl Renderer
         {
             let size      = layout.levelSize(level)
             let levels    = Math.min(layout.levels - level, 4)
-            var constants = HzbConstants{level: level, levels: levels, size: [size.width, size.height], samples: samples, sampler: .clampEntry.index}
+            var constants = Shading.HzbPush{level: level, levels: levels, size: [size.width, size.height], samples: samples, sampler: .clampEntry.index}
             if level == 0
             {
                 constants.sourceSize = [width, height]
@@ -1844,25 +1845,25 @@ impl Renderer
             let dispatch = culling.pyramid.backPtr()
             for i in levels
             {
-                dispatch.bind(#offsetof(HzbConstants.destination) + i * #sizeof(u32), pyramid, .Storage, level + i)
+                dispatch.bind(#offsetof(Shading.HzbPush.destination) + i * #sizeof(u32), pyramid, .Storage, level + i)
             }
 
             let pass = graph.addPass("occlusion depth pyramid", .Compute)
             if level == 0
             {
-                dispatch.bind(#offsetof(HzbConstants.depth), depth, .Depth)
+                dispatch.bind(#offsetof(Shading.HzbPush.depth), depth, .Depth)
                 graph.use(pass, depth, .DepthRead)
 
                 // The software rasterization's nearer depth, which the visibility pass did not draw.
                 if texels.isValid()
                 {
-                    dispatch.bind(#offsetof(HzbConstants.linear), texels, .Buffer)
+                    dispatch.bind(#offsetof(Shading.HzbPush.linear), texels, .Buffer)
                     graph.read(pass, texels)
                 }
             }
             else
             {
-                dispatch.bind(#offsetof(HzbConstants.source), pyramid, .Storage, level - 1)
+                dispatch.bind(#offsetof(Shading.HzbPush.source), pyramid, .Storage, level - 1)
             }
 
             graph.write(pass, pyramid)

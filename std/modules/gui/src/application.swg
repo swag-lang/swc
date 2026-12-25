@@ -2521,6 +2521,8 @@ impl Application
     // with [[Gui.Application.removeTimer]], or let the destruction of `target` retire it.
     mtd addTimer(time: Time.Duration, target: *Wnd)->*Timer
         where ends .timers
+        where .timers keeps target
+        where result keeps target
     {
         let timer = Memory.new!{Timer}()
         Swag.assert(time.milliseconds() > 0, "timer period must be positive")

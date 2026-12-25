@@ -412,7 +412,7 @@ impl IRenderOverlay for Overlay
         {
             if not .culler.pipeline.isValid()
             {
-                .culler.pipeline = try device.createComputePipeline({shaders: {glslCompute: CullShader, name: "cull.comp"}, pushConstantBytes: cast(u32, #sizeof(CullPush))})
+                .culler.pipeline = try device.createComputePipeline({shaders: CullRecorder.Shaders, pushConstantBytes: cast(u32, #sizeof(Shading.CullPush))})
             }
 
             try slot.reserveCulled(device, argBlocks)
@@ -457,8 +457,8 @@ impl IRenderOverlay for Overlay
             output = graph.importBuffer("debug draw arguments", slot.culled)
             with ref .culler
             {
-                .push.viewProjection = context.viewProjection
-                .push.viewport       = {cast(f32, context.width), cast(f32, context.height), clip, 0}
+                .push.viewProjection = deref cast(*const Shading.Columns4x4, ref context.viewProjection)
+                .push.viewport       = [cast(f32, context.width), cast(f32, context.height), clip, 0]
                 .push.ranges         = me.library.table.index
                 .push.args           = slot.culledTable.index
                 .push.shapes         = cast(u32, me.library.ranges.count)
@@ -614,8 +614,7 @@ private impl Overlay
         }
     }
 
-    const Prelude    = #run shaderText(#include("shaders/debug.glsl"))
-    const CullShader = #run shaderText(#include("shaders/cull.comp"))
+    const Prelude = #run shaderText(#include("shaders/debug.glsl"))
 
     // Vertex and fragment shaders of each kind of record.
     const DebugShaderNames: [6] string         = ["lines", "points", "rects", "glyphs", "wire", "solid"]

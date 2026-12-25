@@ -62,24 +62,6 @@ const DrawOrder: [KindCount] RecordKind = [.Solid, .Line, .Wire, .Point, .Rect, 
 #[Swag.NoDoc]
 const HiddenAlpha: f32 = 0.3
 
-// The push constants of the culling shader.
-#[Swag.NoDoc]
-struct CullPush
-{
-    viewProjection: Matrix4x4
-    viewport:       Vector4     // Width, height, view depth where segments are clipped, unused.
-    bounds:         u32         // Buffer descriptor of the block bounds.
-    ranges:         u32         // Buffer descriptor of the shape ranges.
-    args:           u32         // Buffer descriptor of the arguments written.
-    count:          u32         // Blocks.
-    first:          u32         // First argument written.
-    shapes:         u32         // Shape ranges.
-    styles:         u32         // Buffer descriptor of the block styles.
-    placement:      u32         // Block style entry where the rows of a batch's transform start, zero for none.
-}
-
-#assert(#sizeof(CullPush) == 112)
-
 // The blocks of a frame or a batch the culling pass writes the arguments of.
 #[Swag.NoDoc]
 struct CullDispatch
@@ -101,7 +83,15 @@ struct CullRecorder
 {
     pipeline:   PipelineHandle
     dispatches: Array!{CullDispatch}
-    push:       CullPush
+    push:       Shading.CullPush
+}
+
+internal impl CullRecorder
+{
+    const Shaders = ShaderSources{
+        glslCompute: #run shaderText(#include("shaders/cull.comp")),
+        swagCompute: #run swagShader("cull", "cull.swg", #include("shaders/cull.swg")),
+        name: "cull.comp"}
 }
 
 impl IOverlayRecorder for CullRecorder

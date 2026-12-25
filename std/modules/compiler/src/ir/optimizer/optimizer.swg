@@ -159,6 +159,7 @@ internal struct Optimizer
     deadCode:  DeadCodeEliminator
     recursion: RecursionRemover
     tests:     ConditionMerger
+    ties:      TieSplitter
     ifs:       IfConverter
     closer:    LoopCloser
     rotator:   LoopRotator
@@ -307,6 +308,17 @@ internal impl Optimizer
                 changed = true
                 .graph.forgetValues()
                 discard .cfg.run(function)
+            }
+        }
+
+        // The order of two keys is a choice of its own once their equality is apart.
+        if level == .Full
+        {
+            .graph.build(function)
+            if .ties.run(function, ref .graph)
+            {
+                changed = true
+                .graph.forgetValues()
             }
         }
 
@@ -688,6 +700,7 @@ internal impl Optimizer
     {
         const MaxRounds = 3
         var changed = false
+        .threader.start()
         for MaxRounds
         {
             .graph.build(function)
@@ -996,7 +1009,7 @@ internal impl Optimizer
         .graph.forgetValues()
         .graph.build(function)
         .webs.run(function, ref .graph)
-        .numbers.run(module, function, ref .graph, ref .webs.definitions, ref .plan!.signatures, .callees, ref .plan.addresses)
+        .numbers.run(module, function, ref .graph, ref .webs.definitions, ref .plan!.signatures, .callees, ref .plan.addresses, .plan.places.toSlice())
         .deadCode.run(module, function)
         .graph.forgetValues()
     }

@@ -278,3 +278,56 @@ const LoadTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]
         }
     }
 }
+
+// Branches on a comparison of ranges, whose result can also be read afterward.
+#test
+{
+    const Sizes: [9] u64 = [0, 1, 3, 8, 13, 16, 33, 70, 200]
+
+    var module: IrModule
+    for isRead in [false, true]
+    {
+        for i in Sizes.count + 1
+        {
+            var b     = IrWriter.start(ref module, "branch", .I64, [.I64, .I64, .I64])
+            let equal = b.addBlock()
+            let other = b.addBlock()
+            let size  = i < Sizes.count ? b.op(.Const, .I64, imm: Sizes[i]) : 2
+            let same  = b.op(.MemEqual, .I8, 0, 1, size)
+            b.branch(same, equal, other)
+            b.begin(equal)
+            b.ret(isRead ? b.op(.ExtendU, .I64, same) : 2)
+            b.begin(other)
+            b.ret(isRead ? b.op(.Add, .I64, b.op(.ExtendU, .I64, same), b.integer(.I64, 9)) : b.integer(.I64, 9))
+        }
+    }
+
+    for v in VariantCount
+    {
+        let variant = compileVariant(ref module, v)
+        for size, i in Sizes
+        {
+            var left, right: [201] u8
+            for at in left.count
+            {
+                left[at]  = cast(u8, (at * 7) & 0xFF)
+                right[at] = left[at]
+            }
+
+            // The last turn changes the byte that follows the range.
+            for change in size + 1
+            {
+                right[change] ^= 0x10
+                for f in [i, Sizes.count]
+                {
+                    let isSame = change == size
+                    let first  = variant.call(cast(u32, f), cast(u64, ref left[0]), cast(u64, ref right[0]), size, 0)
+                    let second = variant.call(cast(u32, Sizes.count + 1 + f), cast(u64, ref left[0]), cast(u64, ref right[0]), size, 0)
+                    Swag.require(first == (isSame ? size : 9) and second == (isSame ? 1_u64 : 9), Format.toString("% % %", size, change, f).toString())
+                }
+
+                right[change] ^= 0x10
+            }
+        }
+    }
+}

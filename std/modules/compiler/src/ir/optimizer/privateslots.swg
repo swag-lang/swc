@@ -89,7 +89,7 @@ impl PrivateSlots
 
     // Tells whether slot `root`, or `NoValue`, is one that only the function can reach.
     #[Swag.Inline]
-    mtd const holds(root: u32)->bool => root != NoValue and .isPrivate[root]
+    mtd const holds(root: u32)->bool => root < .isPrivate.count and .isPrivate[root]
 
     // Tells whether nothing can find what is written at `value`.
     #[Swag.Inline]

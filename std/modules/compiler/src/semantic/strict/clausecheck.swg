@@ -24,10 +24,10 @@ struct ClauseCheck
 
     private
     {
-        types: MemoryTypes
-        shown: HashTable!{u64, bool}     // Fields and global variables that the result of a public function shows, by their place in the sources
-        ended: HashTable!{u64, bool}     // Global variables that a public function ends
-        items: Array!{UnsaidEffect}
+        types:    MemoryTypes
+        shown:    HashTable!{u64, bool}     // Fields and global variables that the result of a public function shows, by their place in the sources
+        ended:    HashTable!{u64, bool}     // Global variables that a public function ends
+        items:    Array!{UnsaidEffect}
         namesAll: bool     // The fields that a caller cannot reach have a name too
     }
 }
@@ -380,7 +380,9 @@ private impl ClauseCheck
 
         // The object of a '*const T' only changes by another parameter that leads to it, whose clause tells it.
         let types = ref .program.types
-        return fact.place.count < 2 and TypeTable.isAddress(types.kindOf(param.type)) and types.get(param.type).flags & .Const != .Zero
+        return fact.place.count < 2 and
+               TypeTable.isAddress(types.kindOf(param.type)) and
+               types.get(param.type).flags & .Const != .Zero
     }
 
     // Returns whether a signature says that the whole parameter keeps what one of its fields keeps, and no caller can name this field.
@@ -459,7 +461,8 @@ private impl ClauseCheck
                 let known = placeOf(.program, ref .program.functions[function], written)
                 if known.root == place.root and
                    known.index == place.index and
-                   (known.count == 0 or place.count != 0 and startsPlace(ref known, place))
+                   (known.count == 0 or place.count != 0 and startsPlace(ref known, place)) and
+                   (not clause.isNew or fact.isMade and .isNextTo(info, known.count, place))
                 {
                     return true
                 }
@@ -467,6 +470,32 @@ private impl ClauseCheck
         }
 
         return false
+    }
+
+    // Returns whether a place is the object that a clause `result keeps` names, or a part of it: what this one owns or shows has its own name.
+    // `count` is the number of steps of the name.
+    mtd isNextTo(info: *const FunctionInfo, count: u32, place: *const StrictPlace)->bool
+        where ends .types
+    {
+        if place.count <= count
+        {
+            return true
+        }
+
+        if count != 0 or place.count != 1 or place.root != .Param
+        {
+            return false
+        }
+
+        var words: Array!{AddressWord}
+        let step = place.steps[0]
+        .types.addWords(.rootOf(.program.params[info.firstParam + place.index].type), 0, ref words)
+        for word in words where step.first <= word.offset and word.offset < step.first + step.size
+        {
+            return false
+        }
+
+        return true
     }
 
     // Writes the clause that says something, and returns whether it is about something that a caller can reach.
@@ -486,7 +515,7 @@ private impl ClauseCheck
             return .isShownOutside(info, ref fact.source)
 
         case .Result:
-            text.append("result from ")
+            text.append(fact.isMade ? "result keeps " : "result from ")
 
         case .Drops:
             text.append("drops ")
@@ -664,7 +693,7 @@ private impl ClauseCheck
             var clauses, wheres: String
             var last  = at
             var said  = ""
-            var lacking: Array!{String}
+            var lacking:         Array!{String}
             while last < .items.count and .isSame(first, ref .items[last])
             {
                 let clause = .items[last].clause.toString()

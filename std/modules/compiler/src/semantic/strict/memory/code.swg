@@ -27,6 +27,7 @@ impl MemoryChecker
 
             .events.clear()
             .stores.clear()
+            .movedObjects.clear()
             .innerStores.clear()
             .items.clear()
             .gives.clear()
@@ -231,7 +232,9 @@ impl MemoryChecker
 
             case .FuncAddress:
                 .given[inst.dst] = .signatures!.namedBy(inst)
-                if .given[inst.dst] != NoValue and not program.functions[.given[inst.dst]].isClosure and not .isOnlyShown(inst.dst)
+                if .given[inst.dst] != NoValue and
+                   not program.functions[.given[inst.dst]].isClosure and
+                   not .isOnlyShown(inst.dst)
                 {
                     .judgeGiven(at, .given[inst.dst])
                 }
@@ -684,8 +687,7 @@ impl MemoryChecker
         }
 
         let shown = .graph.words[from].target
-        if .graph.words[into].isItem and not .graph.words[from].isItem or
-           .graph.words[into].use == .Owned and .graph.words[from].use == .View
+        if .graph.words[into].isItem and not .graph.words[from].isItem or .graph.words[into].use == .Owned and .graph.words[from].use == .View
         {
             .items.add({at, NoValue})
         }
@@ -751,6 +753,10 @@ impl MemoryChecker
                 if not .graph.words[into].isItem or not .graph.words[from].isItem
                 {
                     .stores.add(MemoryStore{at: at, target: place, source: shown, first: .graph.words[from].shift, size: WholeSize, callee: callee, type: word.target})
+                }
+                else if .signatures!.of(.index).makesResult
+                {
+                    .movedObjects.add({into: place.region, from: shown})
                 }
 
                 .joinWord(into, place.region, shown, .graph.words[from].shift)

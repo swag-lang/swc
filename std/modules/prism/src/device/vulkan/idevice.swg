@@ -433,8 +433,8 @@ impl IDevice for VulkanDevice
         }
 
         var state          = try .pipelineState(desc)
-        let vertexText     = try .stageText(desc.shaders.glslVertex)
-        let fragmentText   = try .stageText(desc.shaders.glslFragment)
+        let vertexText     = try .stageText(desc.shaders.text(.Vertex, .shaderLanguage))
+        let fragmentText   = try .stageText(desc.shaders.text(.Fragment, .shaderLanguage))
         let vertexSource   = .stageSource(vertexText, .Vertex, "vertex")
         let fragmentSource = .stageSource(fragmentText, .Fragment, "fragment")
 
@@ -459,8 +459,8 @@ impl IDevice for VulkanDevice
                desc.fallback.glslVertex.count and
                desc.fallback.glslFragment.count
             {
-                let baseVertexText   = try .stageText(desc.fallback.glslVertex)
-                let baseFragmentText = try .stageText(desc.fallback.glslFragment)
+                let baseVertexText   = try .stageText(desc.fallback.text(.Vertex, .shaderLanguage))
+                let baseFragmentText = try .stageText(desc.fallback.text(.Fragment, .shaderLanguage))
                 var baseVertex       = .shaderCache.find(.stageSource(baseVertexText, .Vertex, "fallback-vertex"))
                 var baseFragment     = .shaderCache.find(.stageSource(baseFragmentText, .Fragment, "fallback-fragment"))
                 if baseVertex.origin != .Missing and baseFragment.origin != .Missing
@@ -506,7 +506,7 @@ impl IDevice for VulkanDevice
         }
 
         // A pipeline prepared from the same stage was built off this thread.
-        let text     = try .stageText(desc.shaders.glslCompute)
+        let text     = try .stageText(desc.shaders.text(.Compute, .shaderLanguage))
         var prepared = .takePrepared(true, preparedKey(text, "", desc.shaders.name), null)
         if prepared.found
         {
@@ -1215,11 +1215,11 @@ internal impl VulkanDevice
         var task: Array!{u32}
         if desc.shaders.glslTask.count
         {
-            task = try .loadStage(.stageSource(try .meshStageText(desc.shaders.glslTask), .Task, "task"), desc.shaders.name)
+            task = try .loadStage(.stageSource(try .meshStageText(desc.shaders.text(.Task, .shaderLanguage)), .Task, "task"), desc.shaders.name)
         }
 
-        var mesh     = try .loadStage(.stageSource(try .meshStageText(desc.shaders.glslMesh), .Mesh, "mesh"), desc.shaders.name)
-        var fragment = try .loadStage(.stageSource(try .stageText(desc.shaders.glslFragment), .Fragment, "fragment"), desc.shaders.name)
+        var mesh     = try .loadStage(.stageSource(try .meshStageText(desc.shaders.text(.Mesh, .shaderLanguage)), .Mesh, "mesh"), desc.shaders.name)
+        var fragment = try .loadStage(.stageSource(try .stageText(desc.shaders.text(.Fragment, .shaderLanguage)), .Fragment, "fragment"), desc.shaders.name)
         var pipeline = try .buildMeshPipeline(state, ref task, ref mesh, ref fragment)
         return .addPipeline(#move pipeline)
     }

@@ -184,6 +184,8 @@ touches a checker adds a line. The sources that are measured stay the same from 
 | `x keeps y` names `y` and what it owns, and not what its views show, on the same ones | 1,645 | 23,044 | 7,904 | 53,704 |
 | Each thread has its own checkers, on the same ones | 1,648 | 23,295 | 7,995 | 54,078 |
 | The same, on the sources of this push | | 12,012 | | |
+| The changes of the other checkers since then, on the sources of `559c2545a2` | 1,653 | 23,335 | 8,011 | 54,360 |
+| `result keeps y`: what the object that a function gives keeps, on the same ones | 1,654 | 23,354 | 8,020 | 54,405 |
 
 An empty cell was not measured. The limit of `gui` comes from its analyses of today: 6,519 for the views and 1,629 for the releases.
 
@@ -237,6 +239,21 @@ The others only close holes. The two after it, against the compiler just before 
 
 **Each body with its judge**, the function values of constants, first values, default arguments and macros, costs nothing: 1,624 to 1,619 in `core`,
 10,167 to 10,127 in the compiler and 8,071 to 8,064 in `swagvault`, on the sources of `23245199e`.
+
+**Closures that are stored, lists of trees, and sources dealt by weight**, against the compiler just before, on the same sources: 1,659 to 1,663 in `core`,
+11,831 to 11,848 in the compiler, 7,152 to 7,171 in `swagvault`. The weights change no work, but the slowest thread has less of it. `checkStrict` in
+milliseconds, least of three runs on a loaded machine whose heavy commands have two cores each:
+
+| Threads | `core` | `compiler` | `swagvault` | `gui` |
+| --- | --- | --- | --- | --- |
+| 1 | 387, 318 | 2,010, 2,132 | 1,296, 1,109 | 9,735, 9,157 |
+| 2 | 212, 256 | 1,413, 1,362 | 1,053, 1,166 | 6,198, 5,619 |
+| 4 | 249, 216 | 1,507, 1,295 | 932, 917 | 5,576, 4,560 |
+
+What the second judgments take was measured by function, on one thread. In the compiler it is 676 ms of 2,265, for 1,307 functions. 329 ms are nine
+functions with the state of all the checkers. 197 ms are 966 functions whose answer does not change, half of them because no call can reach the view.
+In `gui` it is 2,142 ms of 11,859, for 931 functions; the answer of 449 of them changes. To tell the first group apart before
+the second judgment would take the regions that each call can reach, which the first judgment would pay for all functions, to gain 4% at best in the compiler.
 
 **One change was measured in milliseconds**, before and after it: least of three runs, on one thread and a loaded machine.
 

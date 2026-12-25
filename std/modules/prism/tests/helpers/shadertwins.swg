@@ -1,0 +1,186 @@
+#global internal
+
+using Core
+
+// Runs the same work with the shaders of Prism in GLSL and in Swag, on the CPU device, to compare what they write.
+//
+// `T` is the push constants of the pipeline, and `place` gives them the descriptors: those of the buffers in the order of
+// [[add]], then those of the textures, those of the images of [[addImage]], and the one of a linear sampler that keeps the edge.
+#[Swag.NoCopy]
+struct ShaderTwins
+{
+    glsl, swag: Array!{Array!{u8}}     // What each buffer holds after each run, one run after the other
+    contents:   Array!{Array!{u8}}
+    textures:   Array!{TextureDesc}
+    images:     Array!{TextureDesc}     // Written, and compared after the buffers
+    pixels:     Array!{Array!{u8}}
+    starts:     Array!{Array!{u8}}     // What each image holds before the run, or nothing
+    tolerance:  f32     // When it is not zero, the buffers hold floats that can differ by this share of the largest one
+}
+
+impl ShaderTwins
+{
+    // Descriptor of the sampler, for the buffers that name it.
+    const SamplerIndex = 1_u32
+
+    // Adds a buffer that starts with `values`.
+    mtd add!{T}(values: [..] const T)
+    {
+        .contents.add(copyOf(values))
+    }
+
+    // Adds a texture without other levels.
+    mtd addTexture!{T}(width, height: u32, format: TextureFormat, values: [..] const T)
+    {
+        .textures.add({width: width, height: height, format: format, mipmaps: false})
+        .pixels.add(copyOf(values))
+    }
+
+    // Adds an image that the shader writes.
+    mtd addImage(width, height: u32, format: TextureFormat, bytes: [..] const u8 = [])
+    {
+        .starts.add(copyOf(bytes))
+        .images.add({width: width, height: height, format: format, mipmaps: false, storage: true})
+    }
+
+    private func copyOf!{T}(values: [..] const T)->Array!{u8}
+    {
+        var result: #returntype
+        result.add(Swag.makeSlice(cast([*] const u8, values.buffer), values.count * #sizeof(T)))
+        return result
+    }
+
+    // Adds a buffer of zeros.
+    mtd addEmpty(size: u64)
+    {
+        var zeros: Array!{u8}
+        zeros.resize(size)
+        .contents.add(#move zeros)
+    }
+
+    // Dispatches a pipeline in both languages, and compares every byte of every buffer.
+    mtd compare!{T}(shaders: ShaderSources, push: T, place: func||(*T, [..] const u32), groups: [3] u32 = [1, 1, 1])
+    {
+        for language in [ShaderLanguage.Glsl, .Swag]
+        {
+            let device = expect CpuDevice.open({cacheDirectory: testShaderDirectory(), checkShaders: true, shaderLanguage: language})
+            defer CpuDevice.close(device)
+            let gpu: IDevice = device
+            let isSwag       = isSwagStage(shaders.text(.Compute, language))
+            Swag.require(isSwag == (language == .Swag), "the shader is not in the two languages")
+
+            var buffers: Array!{BufferHandle}
+            var tables:  Array!{u32}
+            for ref bytes in .contents
+            {
+                let buffer = expect gpu.createBuffer(BufferDesc{size: bytes.count, usage: .Storage, memory: .Upload}, bytes.toSlice())
+                buffers.add(buffer)
+                tables.add((expect gpu.createBufferDescriptor(buffer, 0, 0)).index)
+            }
+
+            for desc, i in .textures
+            {
+                tables.add((expect gpu.createTextureDescriptor(expect gpu.createTexture(desc, .pixels[i].toSlice()))).index)
+            }
+
+            var written: Array!{TextureHandle}
+            for desc, i in .images
+            {
+                let image = expect gpu.createTexture(desc, .starts[i].toSlice())
+                written.add(image)
+                tables.add((expect gpu.createStorageTextureDescriptor(image, 0)).index)
+            }
+
+            let sampler = expect gpu.createSampler({magFilter: .Linear, minFilter: .Linear, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge})
+            tables.add((expect gpu.createSamplerDescriptor(sampler)).index)
+            Swag.require(tables[tables.count - 1] == SamplerIndex)
+
+            var constants = push
+            place(ref constants, tables.toSlice())
+            var list: CommandList
+            list.setPipeline(expect gpu.createComputePipeline({shaders: shaders, pushConstantBytes: cast(u32, #sizeof(T))}))
+            list.setPushConstants(constants)
+            list.dispatch(groups[0], groups[1], groups[2])
+            discard expect submitList(gpu, ref list)
+            for buffer, i in buffers
+            {
+                let mapped = expect gpu.mapBuffer(buffer)
+                var bytes: Array!{u8}
+                bytes.add(Swag.makeSlice(cast([*] const u8, mapped.buffer), .contents[i].count))
+                .keep(#move bytes, isSwag)
+            }
+
+            for image, i in written
+            {
+                var bytes: Array!{u8}
+                expect gpu.readTextureBytes({texture: image}, ref bytes)
+                let format = .images[i].format
+                if format == .Rgba16Float or format == .Rg16Float or format == .R16Float
+                {
+                    // The comparison is made on floats.
+                    let halves = cast([*] const u16, bytes.toSlice().buffer)
+                    var floats: Array!{f32}
+                    for half in Swag.makeSlice(halves, bytes.count / 2)
+                    {
+                        floats.add(halfToFloat(half))
+                    }
+
+                    bytes = copyOf(floats.toSlice())
+                }
+
+                .keep(#move bytes, isSwag)
+            }
+        }
+
+        for i in .glsl.count
+        {
+            .compareBuffer(i)
+        }
+    }
+
+    // Compares a screen-space pass, from the GLSL that follows what they share.
+    mtd compareScreen!{T}(name, glsl: string, push: T, place: func||(*T, [..] const u32), groups: [3] u32 = [1, 1, 1])
+    {
+        let text = ScreenSpaceLighting.source(glsl)
+        .compare!{T}({glslCompute: text, swagCompute: ScreenSpaceLighting.swagOf(name), name: name}, push, place, groups)
+    }
+
+    private mtd keep(bytes: #move Array!{u8}, isSwag: bool)
+    {
+        if isSwag
+        {
+            .swag.add(#move bytes)
+        }
+        else
+        {
+            .glsl.add(#move bytes)
+        }
+    }
+
+    private mtd const compareBuffer(index: u64)
+    {
+        let left  = .glsl[index].toSlice()
+        let right = .swag[index].toSlice()
+        if .tolerance == 0
+        {
+            Swag.require(Memory.compare(left.buffer, right.buffer, left.count) == 0, Format.toString("the two languages do not write the same bytes in the buffer %", index))
+            return
+        }
+
+        let count   = left.count / 4
+        let floats  = cast([*] const f32, left.buffer)
+        let others  = cast([*] const f32, right.buffer)
+        var largest = 0.0_f32
+        for i in count
+        {
+            largest = Math.max(largest, Math.abs(floats[i]))
+        }
+
+        // Integers are among the floats: the same bits are always right.
+        for i in count where cast #bit (u32, floats[i]) != cast #bit (u32, others[i])
+        {
+            let difference = Math.abs(floats[i] - others[i])
+            Swag.require(difference <= largest * .tolerance, Format.toString("float % of the buffer %: % in GLSL, % in Swag", i, index, floats[i], others[i]))
+        }
+    }
+}

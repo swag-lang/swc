@@ -419,6 +419,16 @@ struct MemoryChecker
     levelOf:      Array!{u8}              // By region, during a walk: how far it is
     madeOf:       u32              // Objects that the function called now can have made, or `NoValue`
     namedCount:   u64              // The first places that a result shows, which the signature of the function called names
+    namedParts:   Array!{ShownPart}        // What the `result keeps` clauses of this function name
+    madeTypes:    MarkTable                // By type: what the objects that a new one owns have in their turn
+    madeCalls:    Array!{u32}              // Calls that made the objects that a result shows, in a function that says `result keeps`
+    madeType:     TypeId                   // Type of the view that is followed, or `Invalid`
+    showsNamed:   bool                     // The object that is judged can show what the clauses name
+    shownCalls:   Array!{u32}              // Those whose object a view of another one shows
+    madeValues:   Array!{u64}              // Values that were followed to find them
+    movedObjects: Array!{MovedObjects}     // Lists that went elsewhere, when the function says `result keeps`
+    writers:      Array!{u32}              // By value: the last instruction that writes it
+    madeAt:       u32 = NoValue            // Store of the last result whose objects were all judged this way
     keptTypes:    Array!{TypeId}          // What the views of the place that keeps can show
     keptObjects:  Array!{ShownObject}     // The objects that they show
 
@@ -441,6 +451,7 @@ struct MemoryChecker
     wordTargets: MarkTable              // By region and offset: an address at this offset shows it
     shownFirst:  MarkTable              // By type and offset: the first region that such an address shows
     joined:      Array!{u64}            // Two regions to make one
+    outerCodes:  MarkTable              // Regions that others can reach and that have a closure of the function
 
     flow:  MemoryFlow
     split: MemorySplit
@@ -501,6 +512,7 @@ impl MemoryChecker
             .judgeEvents()
             .judgeArguments()
             .judgeCircles()
+            .judgeCodes()
             .judgeUps()
             .judgeDrops()
             .judgePrototype()
@@ -572,6 +584,7 @@ impl MemoryChecker
         .seen.clear()
         .events.clear()
         .stores.clear()
+        .movedObjects.clear()
         .innerStores.clear()
         .items.clear()
         .gives.clear()

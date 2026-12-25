@@ -127,7 +127,8 @@ let sources = ShaderSources{name: "points", vertex: Swag.shaderOf(pointVertex), 
 - **Global variables.** `groupshared var` is shared by a workgroup. `tls var`, one copy for each thread on a CPU, is
   one copy for each invocation on a GPU. A plain `var` can only be read.
 - **Floats.** A product and a sum may be fused, as in GLSL. `#[Swag.StrictFloat]`, on a function or a block, replaces
-  `precise`: its operations get `NoContraction`.
+  `precise`: its operations get `NoContraction`, on numbers and on lanes. A block only covers what it holds, and a
+  function also covers the calls that it makes.
 
 ### Additions to the language
 
@@ -274,8 +275,15 @@ architecture whether its registers have lanes and whether it is a device, so a n
   folding, loop invariants and dead code.
 - Cheap tests joined by `and` and `or` are computed as one truth value, and a choice between two numbers is a
   selection, since the invocations of a group often go through both ways.
-- A loop is rotated only when its first test is known, and unrolled when it makes few turns. The guard that another
-  loop would need costs 5 instructions to `lights.comp`.
+- A structure on the stack gives a variable of its own to each member when an index known at run time reaches one of its
+  arrays. Only this array stays in memory, as the global variables of a GLSL shader would.
+- A loop of few turns is written once for each, up to 1,024 instructions, with its choices and its reads of textures.
+  The limits of x64 stop at 96 for a loop with a choice, and gave the occlusion test of `clustercut.comp` 39% more latency
+  than its references.
+- A program that ends in the middle of a choice ends there. As a jump to its last block, it leaves a scope early, which
+  Mesa turns into a loop around the whole program.
+- A loop is rotated only when its first test is known. The guard that another loop would need costs 5 instructions to
+  `lights.comp`.
 - What does not change in a loop leaves it: `lights.comp` gains 11% of inverse throughput on `navi31` and 12% on
   `navi21`.
 - Each `and` and `or` ends in one block that chooses by one truth value. As jumps, several of them reach the same block,
@@ -419,8 +427,8 @@ give them what they get today.
 
 ### Results of step 1.2
 
-`swc` against the better reference of each value, for the shaders that are written in Swag so far. `lights`
-and `cull` give the same results as their references on SoftGpu, to the last bit for `cull`, and `spirv-val` accepts them.
+`swc` against the better reference of each value, for the four test shaders. `spirv-val` accepts them, none spills a
+register, and all of them pass the rule.
 
 | Shader | GPU | Instructions | Inverse throughput | Latency | Vector registers |
 | --- | --- | --- | --- | --- | --- |
@@ -430,8 +438,33 @@ and `cull` give the same results as their references on SoftGpu, to the last bit
 | | `navi21` | 320 against 320 | 283 against 283 | 1499 against 1499 | 40 against 40 |
 | [taa](measures/taa.swg) | `navi31` | 1899 against 1913 | 439 against 435 | 3951 against 3912 | 84 against 84 |
 | | `navi21` | 1715 against 1724 | 682 against 690 | 4092 against 4137 | 80 against 80 |
+| [clustercut](measures/clustercut.swg), the cut | `navi31` | 11398 against 11442 | 3907 against 16225 | 23440 against 81124 | 120 against 120 |
+| | `navi21` | 9940 against 10249 | 5970 against 20523 | 23880 against 82090 | 128 against 128 |
+| clustercut, the occlusion test | `navi31` | 641 against 700 | 341 against 897 | 4088 against 10763 | 60 against 60 |
+| | `navi21` | 573 against 628 | 518 against 1359 | 4142 against 10870 | 64 against 64 |
+| clustercut, the reset | `navi31` | 49 against 49 | 25 against 25 | 398 against 398 | 12 against 12 |
+| | `navi21` | 43 against 43 | 25 against 25 | 399 against 399 | 8 against 8 |
 
-`taa` is compiled and measured, and its image was not compared with the one of its reference yet. SoftGpu takes 14.2 ms for 4,096 blocks of `cull` and 11.8 ms for the reference. It runs `Fma` through the library of
+**The latency and the throughput of `clustercut` do not promise a shader four times as fast.** RADV counts the blocks of a
+loop 8 times, and those of a choice for a part. The three versions of the cut have the same cost when each block counts
+once: 130,000 cycles. The references have more loops, among them those that Mesa makes for the calls that return early.
+The number of instructions is the safe comparison, and a GPU gives the real one.
+
+The results were compared too, on SoftGpu:
+
+- `cull` gives the same bytes as its reference, and `lights` the same results.
+- `taa` has the roundings of `Fma`, which its reference leaves to the driver. In the 31 frames of the test of the
+  temporal accumulation, 0.6% of the numbers differ, by 56 steps of a half float at most. The two GLSL compilers differ
+  from each other by up to 855 steps there.
+- `clustercut` gives the same bytes as its reference in the 2,859 dispatches of the seven scenes of
+  `cpudevice.meshclusters.swg`. These scenes do not run every step, so the other ones ran on the same memory with other
+  push constants: 7,140 dispatches of the cut and 1,560 of the occlusion test, with the same bytes too. Four steps had
+  nothing to write there, those that raise the priorities, clear the bits, test a hidden group and queue one again: the
+  comparison says nothing about them.
+
+No frame ran on a GPU with these shaders yet. The time on the Arc and the RTX is the part of the rule that is left.
+
+SoftGpu takes 14.2 ms for 4,096 blocks of `cull` and 11.8 ms for the reference. It runs `Fma` through the library of
 functions and has one instruction for the product of a matrix and a vector. `lights` is faster than its references
 there.
 

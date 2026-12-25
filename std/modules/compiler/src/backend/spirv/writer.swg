@@ -1005,11 +1005,7 @@ private impl SpirvWriter
             let last = traitsOf(inst.op) & .ReadsImm ? .wholeOf(cast(u32, inst.imm)) : 0_u32
             let b    = traitsOf(inst.op) & .ReadsB ? .signed(inst.b, inst.op, from) : 0_u32
             let id   = .apply(inst.op, inst.type, from, .signed(inst.a, inst.op, from), b, last)
-            if isRounded(inst)
-            {
-                .words.decorate(id, .NoContraction)
-            }
-
+            .keepRounding(inst, id)
             return inst.type == .I8 or inst.type == .I16 ? .narrow(id, inst.type) : id
         }
     }
@@ -1145,14 +1141,27 @@ private impl SpirvWriter
             let sides = .needs.factorOf(inst)
             if sides.lane != NoValue
             {
-                .define(inst, .words.compute(.VectorTimesScalar, .memory.typeOfIr(inst.type), [.wholeOf(sides.vector), .wholeOf(sides.lane)]))
+                let id = .words.compute(.VectorTimesScalar, .memory.typeOfIr(inst.type), [.wholeOf(sides.vector), .wholeOf(sides.lane)])
+                .keepRounding(inst, id)
+                .define(inst, id)
                 return
             }
         }
 
         let b    = traitsOf(op) & .ReadsB ? .wholeOf(inst.b) : 0_u32
         let last = traitsOf(op) & .ReadsImm ? .wholeOf(cast(u32, inst.imm)) : 0_u32
-        .define(inst, .apply(op, inst.type, from, .wholeOf(inst.a), b, last))
+        let id   = .apply(op, inst.type, from, .wholeOf(inst.a), b, last)
+        .keepRounding(inst, id)
+        .define(inst, id)
+    }
+
+    // Forbids to merge an operation with another one when it must round by itself.
+    mtd keepRounding(inst: *const IrInst, id: u32)
+    {
+        if isRounded(inst)
+        {
+            .words.decorate(id, .NoContraction)
+        }
     }
 
     // Writes a product and the sum that it is a part of as one operation.

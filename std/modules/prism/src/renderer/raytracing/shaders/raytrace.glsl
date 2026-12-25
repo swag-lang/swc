@@ -1627,7 +1627,7 @@ bool traceEmittersLit()
 // Draw `draws` points by power and keep one in proportion to its unshadowed light. A draw costs no
 // ray: a hit whose light is averaged with many others needs few, one that the image shows alone
 // needs more, or the strips nearest to it are seldom among them.
-vec3 traceMeshIrradiance(vec3 position, vec3 geometric, vec3 normal, uint draws, inout TraceRandom random)
+vec3 traceMeshIrradiance(vec3 position, vec3 geometric, vec3 normal, uint draws, inout TraceRandom random, float receiverArea)
 {
     vec3  chosen    = vec3(0.0);
     vec3  point     = vec3(0.0);
@@ -1659,6 +1659,11 @@ vec3 traceMeshIrradiance(vec3 position, vec3 geometric, vec3 normal, uint draws,
         float geometry = traceTriangleNear(light, geometric, a, ab, ac)
                        ? TracePi * traceTriangleLight(vec3(0), normal, a, a + ab, a + ac, area)
                        : receiver * source / square;
+        // A diffuse cache entry represents an area, even for a point-like
+        // emitter. Reciprocity bounds its mean form factor by the ratio of
+        // emitter to receiver area. Point samples have no such restriction.
+        if (receiverArea > 0.0)
+            geometry = min(geometry, TracePi / receiverArea);
         geometry *= area / traceLightProbability(light);
         vec3 value = traceEmissiveRadiance(light, weights, true) * geometry;
         float weight = dot(value, vec3(0.2126, 0.7152, 0.0722));
@@ -1677,6 +1682,11 @@ vec3 traceMeshIrradiance(vec3 position, vec3 geometric, vec3 normal, uint draws,
     if (target <= 0.0 || !traceMeshVisible(position, geometric, point))
         return vec3(0.0);
     return chosen * (sum / (target * float(draws)));
+}
+
+vec3 traceMeshIrradiance(vec3 position, vec3 geometric, vec3 normal, uint draws, inout TraceRandom random)
+{
+    return traceMeshIrradiance(position, geometric, normal, draws, random, 0.0);
 }
 
 // Returns the positive view depth of world point `position`.

@@ -176,9 +176,11 @@ func measureMotion(path, output: string, width, height, frames: u32, options: Op
     var image = try view.render(place(0), width, height, Background)
     let first = watch.elapsedMicroseconds()
     var quiet = 0_u32
+    var loadFrames = 1_u32
     while quiet < 8 and watch.elapsedMicroseconds() < 400_000_000
     {
         image = try view.render(place(0), width, height, Background)
+        loadFrames += 1
         let cooks  = view.cookStats()
         let memory = view.memoryReport()
         let busy   = cooks.textures.cooking + cooks.textures.queued + cooks.meshes.cooking + cooks.meshes.queued + cooks.pipelines.cooking + cooks.pipelines.queued
@@ -248,5 +250,6 @@ func measureMotion(path, output: string, width, height, frames: u32, options: Op
     }
 
     Console.println("motion {\"still\":", still, ",\"moving\":", moving, "}")
-    Console.println("ok first_frame_us=", first, " loaded_us=", loaded, " quiet=", quiet)
+    Console.println("ok first_frame_us=", first, " loaded_us=", loaded, " quiet=", quiet,
+                    " load_frames=", loadFrames)
 }

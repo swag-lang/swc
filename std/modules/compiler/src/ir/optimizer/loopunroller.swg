@@ -12,6 +12,8 @@ using Core
 // The copies write the same values as the loop did. [[Compiler.WebRenamer]] separates them.
 struct LoopUnroller
 {
+    isForDevice: bool     // Its turns are not the lanes of a vector, and their tests cost more: the invocations rarely answer alike
+
     private
     {
         definitions: maybe *Definitions
@@ -38,7 +40,11 @@ private const MaxBranchedSize = 96_u32       // The same, when the loop has test
 private const MaxNestSize     = 768_u32      // The same, for a loop that contains other ones
 private const MaxGrowth       = 4096_u32     // Instructions added to a function
 private const MinVectorTurns  = 9_u32        // From here on, vectors can do better for a simple loop
+private const MaxDeviceSize   = 1024_u32     // Instead of the first three, for a device
+private const MaxDeviceGrowth = 16384_u32
+private const TotalTurns      = 8_u32     // As many turns as lanes of 32 bits
 private const TooLarge        = Swag.U32.Max
+private const UnknownStep     = Swag.U64.Max
 
 // Describes the instructions that count the turns of a loop.
 private struct Counter
@@ -92,8 +98,8 @@ impl LoopUnroller
 
             var turns: u32
             let size  = .measure(function, graph, loop, ref turns)
-            let limit = .firstInner[loop] != NoValue ? MaxNestSize : .isBranched[loop] ? MaxBranchedSize : MaxSize
-            if size > limit or growth + size > MaxGrowth or .suitsVectors(graph, loop, turns)
+            let limit = .firstInner[loop] != NoValue ? .maxNestSize() : .isForDevice ? MaxDeviceSize : .isBranched[loop] ? MaxBranchedSize : MaxSize
+            if size > limit or growth + size > (.isForDevice ? MaxDeviceGrowth : MaxGrowth) or not .isForDevice and .isForVectors(function, graph, loop, turns)
             {
                 continue
             }
@@ -154,9 +160,9 @@ private impl LoopUnroller
                     continue
                 }
 
-                // A call costs more than the test of a turn, and two of them cannot share their arguments.
+                // A call costs more than the test of a turn. A device has none left, but other operations with a list.
                 .sizes[loop] += 1
-                if traitsOf(inst.op) & .ReadsList
+                if not .isForDevice and traitsOf(inst.op) & .ReadsList
                 {
                     .counters[loop].value = NoValue
                 }
@@ -355,7 +361,7 @@ private impl LoopUnroller
         {
             size += .sizes[loop]
             var inner = .firstInner[loop]
-            while inner != NoValue and size <= MaxNestSize
+            while inner != NoValue and size <= .maxNestSize()
             {
                 var ignored: u32
                 let more = .measure(function, graph, inner, ref ignored)
@@ -363,7 +369,7 @@ private impl LoopUnroller
                 inner = .nextInner[inner]
             }
 
-            if size > MaxNestSize
+            if size > .maxNestSize()
             {
                 break
             }
@@ -442,10 +448,193 @@ private impl LoopUnroller
         }
     }
 
-    // Returns whether the backend may run several turns of `loop` at once, which copies would prevent.
-    mtd suitsVectors(graph: *const FlowGraph, loop, turns: u32)->bool
+    mtd maxNestSize()->u32 => .isForDevice ? MaxDeviceSize : MaxNestSize
+
+    // Returns whether vectors do better than copies of the turns of `loop`.
+    mtd isForVectors(function: *IrFunction, graph: *const FlowGraph, loop, turns: u32)->bool
     {
-        return turns >= MinVectorTurns and .counters[loop].latch == graph.loops[loop].header
+        return .suitsVectors(function, graph, loop, turns) or turns == TotalTurns and .writesLanes(function, graph, loop)
+    }
+
+    // Returns whether the backend may run several turns of `loop` at once, which copies would prevent.
+    mtd suitsVectors(function: *IrFunction, graph: *const FlowGraph, loop, turns: u32)->bool
+    {
+        if .counters[loop].latch != graph.loops[loop].header
+        {
+            return false
+        }
+
+        return turns >= MinVectorTurns or turns == TotalTurns and .addsProducts(function, graph, loop)
+    }
+
+    // Returns whether `loop` only adds up products of neighbor numbers, which are the lanes of one vector.
+    mtd addsProducts(function: *IrFunction, graph: *const FlowGraph, loop: u32)->bool
+    {
+        let block = function.blocks[graph.loops[loop].header]
+        var hasTotal:   bool
+        var hasProduct: bool
+        for at in block.first until block.first + block.count
+        {
+            let inst = ref function.code[at]
+            if traitsOf(inst.op) & .Effect and not (traitsOf(inst.op) & .Ends)
+            {
+                return false
+            }
+
+            if inst.op == .Load
+            {
+                let step = .stepOf(function, graph, inst.a, loop, 0)
+                if step != 0 and step != sizeOf(inst.type)
+                {
+                    return false
+                }
+            }
+
+            hasProduct = hasProduct or inst.op == .Mul and inst.type == .I32 and .stepOf(function, graph, inst.dst, loop, 0) == UnknownStep
+            if writesValue(inst) and
+               .definitions!.isVariable[inst.dst] and
+               inst.dst != .counters[loop].value
+            {
+                if hasTotal or inst.type != .I32
+                {
+                    return false
+                }
+
+                hasTotal = true
+            }
+        }
+
+        return hasTotal and hasProduct
+    }
+
+    // Returns whether each turn of `loop` computes the next element of the arrays it writes, from the next one of those
+    // it reads: one vector holds them all. The loops inside have a constant number of turns, and disappear.
+    mtd writesLanes(function: *IrFunction, graph: *const FlowGraph, loop: u32)->bool
+    {
+        var hasStore:   bool
+        var hasProduct: bool
+        for ref block, i in function.blocks where graph.isInLoop(cast(u32, i), loop)
+        {
+            for at in block.first until block.first + block.count
+            {
+                let inst = ref function.code[at]
+                switch inst.op
+                {
+                case .Load, .Store:
+                    let isStore = inst.op == .Store
+                    let step    = .stepOf(function, graph, inst.a, loop, 0)
+                    if step != sizeOf(inst.type) and (isStore or step != 0)
+                    {
+                        return false
+                    }
+
+                    hasStore = hasStore or isStore
+
+                case .Branch:
+                    let inner = graph.loopOf[i]
+                    if .counters[inner].latch != i
+                    {
+                        return false
+                    }
+
+                case .Mul:
+                    hasProduct = hasProduct or inst.type == .I32 and .stepOf(function, graph, inst.dst, loop, 0) == UnknownStep
+
+                case .MulF:
+                    hasProduct = true
+
+                default:
+                    let traits = traitsOf(inst.op)
+                    if (traits & .Divides) or (traits & .Effect and not (traits & .Ends))
+                    {
+                        return false
+                    }
+                }
+            }
+        }
+
+        return hasStore and hasProduct
+    }
+
+    // Returns how much `value` grows at each turn of `loop`, or `UnknownStep`.
+    mtd stepOf(function: *IrFunction, graph: *const FlowGraph, value, loop, depth: u32)->u64
+    {
+        const MaxDepth = 8
+
+        if value == .counters[loop].value
+        {
+            return function.code[.definitions!.at[function.code[.counters[loop].sum].b]].imm
+        }
+
+        let at = .definitions!.at[value]
+        if .definitions.isVariable[value]
+        {
+            // The turns of a loop inside are the same each time.
+            for ref counter, i in .counters where counter.value == value and graph.loops[i].parent == loop
+            {
+                return 0
+            }
+
+            // The counters of the loops around stay the same.
+            for ref block, i in function.blocks where graph.isInLoop(cast(u32, i), loop)
+            {
+                for ref inst in function.code.toSlice()[block.first until block.first + block.count] where writesValue(inst) and inst.dst == value
+                {
+                    return UnknownStep
+                }
+            }
+
+            return 0
+        }
+
+        if at == NoValue or not graph.isInLoop(.definitions.block[value], loop)
+        {
+            return 0
+        }
+
+        let inst = function.code[at]
+        if depth == MaxDepth
+        {
+            return UnknownStep
+        }
+
+        switch inst.op
+        {
+        case .Const, .GlobalAddress, .SlotAddress:
+            return 0
+
+        case .Copy, .ExtendS, .ExtendU:
+            return .stepOf(function, graph, inst.a, loop, depth + 1)
+
+        case .Add, .Mul, .Shl:
+            let left  = .stepOf(function, graph, inst.a, loop, depth + 1)
+            let right = .stepOf(function, graph, inst.b, loop, depth + 1)
+            if left == UnknownStep or right == UnknownStep
+            {
+                return UnknownStep
+            }
+
+            if inst.op == .Add
+            {
+                return left + #wrap right
+            }
+
+            if left == 0 and right == 0
+            {
+                return 0
+            }
+
+            let factor = .isConstant(function, inst.b) ? function.code[.definitions.at[inst.b]].imm : UnknownStep
+            if right != 0 or factor == UnknownStep
+            {
+                return UnknownStep
+            }
+
+            return inst.op == .Mul ? left * #wrap factor : left << cast(u32, factor & 63)
+
+        default:
+            return UnknownStep
+        }
     }
 }
 
@@ -535,6 +724,11 @@ private impl LoopUnroller
         let first = cast(u32, .code.count)
         .code.add(function.code[range.first until range.first + range.count])
         .blocks.add(IrBlock{first, range.count})
+        if .isForDevice and turn != 0
+        {
+            .separateLists(function, first)
+        }
+
         let last = .code.backPtr()
         if loop != NoValue and .counters[loop].latch == block
         {
@@ -554,6 +748,25 @@ private impl LoopUnroller
         if last.op == .Branch
         {
             last.b = .targetOf(last.b, loop, turn)
+        }
+    }
+
+    // Gives arguments of their own to the copies from `first` on: their values get other names.
+    mtd separateLists(function: *IrFunction, first: u32)
+    {
+        for at in first until cast(u32, .code.count)
+        {
+            let inst = ref .code[at]
+            if traitsOf(inst.op) & .ReadsList
+            {
+                let from = inst.b
+                inst.b = cast(u32, function.arguments.count)
+                for i in inst.imm
+                {
+                    let value = function.arguments[from + i]
+                    function.arguments.add(value)
+                }
+            }
         }
     }
 

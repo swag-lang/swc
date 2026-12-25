@@ -23,7 +23,7 @@ impl MemoryChecker
         {
             var place = .placeAt(mark.address, mark.offset, mark.size)
             place.type = .typeAt(.graph.regions[.graph.find(place.region)].type, place.first, place.size)
-            .events.add(MemoryEvent{at: mark.at, kind: .Ends, place: place, name: mark.name})
+            .events.add(MemoryEvent{at: mark.at, kind: .Ends, place: place, isCase: true, name: mark.name})
         }
     }
 

@@ -197,7 +197,9 @@ impl MemoryChecker
         {
             let isNamed  = .isNamed(.graph.find(place.region), word.offset)
             let isCalled = isNamed or isDone and word.offset >= event.objectFirst and word.offset - event.objectFirst < event.objectSize
+            let isApart  = not isCalled and .factOf(place.type, word.offset) == .Elsewhere
             if isCalled or
+               isApart or
                not .canStayTogether(place.type, word.offset, root.first, root.size) or
                not .endsType(event, word.target)
             {

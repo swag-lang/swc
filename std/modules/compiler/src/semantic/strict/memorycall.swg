@@ -785,7 +785,7 @@ impl MemoryChecker
             .graph.regions[shown].isEmpty = true
             if .showParts(shown, word.target, .types.goalOf(word.type, word.target), sources, false)
             {
-                .stores.add(MemoryStore{at: at, target: place, source: shown, first: 0, size: WholeSize, callee: callee})
+                .stores.add(MemoryStore{at: at, target: place, source: shown, first: 0, size: WholeSize, callee: callee, given: sources.count == 1 ? sources[0].base : NoValue})
                 .joinWord(index, place.region, shown, word.target != Native.Invalid ? 0_u64 : AnyOffset)
             }
         }

@@ -79,6 +79,7 @@ struct StrictSignatures
     }
 
     structs: StructFacts
+    selves:  SelfViews
 }
 
 impl StrictSignatures

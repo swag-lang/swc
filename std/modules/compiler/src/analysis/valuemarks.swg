@@ -207,6 +207,28 @@ struct StrictMark
     position: u32     // Where the statement is in the sources, or zero
 }
 
+// Names an operation that nothing proves, which only trusted code makes in a strict source.
+enum RawKind: u8
+{
+    Index       // An element of a `[*] T`, which has no bound
+    Number      // An address made from a number
+    Type        // The address of something, taken for the one of something else
+    Const       // `#unconst`
+    Slice       // A slice or a text made from an address and a count
+    Foreign     // The call of a foreign function
+}
+
+// Tells where a strict source has such an operation.
+struct RawMark
+{
+    at:     u32         // Index of the instruction that follows
+    unit:   u32         // Source
+    start:  u32         // Byte offset
+    length: u32         // Byte length
+    kind:   RawKind
+    value:  IrValue     // Address that leads to the element, or `NoValue`
+}
+
 // Holds what the source states about the code of one function, and that the IR does not hold.
 //
 // The code generator writes it beside the instructions, then [[Compiler.KeptMarks]] keeps it for the analysis.
@@ -235,6 +257,7 @@ struct FunctionMarks
     scopes:         Array!{u32}               // Scope around each one, which comes before it
     strict:         Array!{StrictMark}
     digits:         Array!{u32}               // Instructions that follow an address read as a number, by index, for a strict source only
+    raws:           Array!{RawMark}           // The same, in the order of the source
     allocators:     Array!{AllocatorMark}     // The same, for the objects whose state no promise covers
     errorValue:     IrValue                   // Parameter that shows where an error goes, or `NoValue`
     changes:        Semantic.ChangeMarks      // What the source changes while views can show it
@@ -266,6 +289,7 @@ impl FunctionMarks
         .methods.clear()
         .conditions.clear()
         .digits.clear()
+        .raws.clear()
         .allocators.clear()
         .failures.clear()
         .counts.clear()
@@ -353,6 +377,11 @@ impl FunctionMarks
         while .allocators.count != 0 and .allocators.back().at > count
         {
             .allocators.removeBack()
+        }
+
+        while .raws.count != 0 and .raws.back().at > count
+        {
+            .raws.removeBack()
         }
 
         while .digits.count != 0 and .digits.back() > count

@@ -96,6 +96,12 @@ allocator is in the context, where a signature does not show it. So in a block t
 a call returns or can write shows this arena, unless the call has `never allocates`. An owner that shows an arena is
 not moved to another task.
 
+A field can show a part of its own object, as the cursor of a buffer shows its bytes. Only the source file that declares the
+struct can give a field such a view, and strict code refuses it elsewhere, whatever the way: a call, a pointer to the field,
+a copy over the object. So this is a fact of the type. A field that never receives such a view in this file shows something
+else than its object: adding to a list of a reader leaves the text that it reads alone. The view must be of what the object
+owns on the heap, which stays in place when the object moves.
+
 ### What ends a view
 
 A view has a set of origins: the places that it can show. An event ends a place, and every view of that place with it.
@@ -525,9 +531,10 @@ A module can state a promise for everything it exports. Who imports it then know
 }
 ```
 
-Only such a block can index a `[*] T`, make a pointer from a number or from another type, call a foreign function,
-remove `const`, or leave a `lock` to be released elsewhere. The clauses of its function are checked like any other.
-The text says why the block is right, for the next reader.
+Only such a block can read or write an element of a `[*] T`, or give the address of one to something that trusts it, make a pointer from a
+number or from another type, make a slice from a pointer and a count, call a foreign function, remove `const`, or leave a `lock` to be released elsewhere. The clauses of its function are checked like any other.
+The text says why the block is right, for the next reader. A `[*] T` can be moved and kept without it, and the bytes of a number can be read
+one by one.
 
 - An application refuses these blocks unless its `module.swg` accepts them.
 - `swc audit` lists them for a module, or for each module of a workspace, with the files that are strict, the clauses and

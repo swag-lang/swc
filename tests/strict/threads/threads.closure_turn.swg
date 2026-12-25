@@ -82,6 +82,7 @@ func readsInATurn(values: [..] const u32)->u32
 
 struct Holder
 {
+    #[Swag.View]
     place: *u32
 }
 

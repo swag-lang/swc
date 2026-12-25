@@ -247,7 +247,7 @@ public impl RegExp
             return null
         }
 
-        return .matchedText()
+        return subject[.matchStart until .matchEnd]
     }
 
     // Returns the first occurrence of the pattern in the subject, or `null` when there is none.
@@ -274,7 +274,7 @@ public impl RegExp
             return null
         }
 
-        return .matchedText()
+        return subject[.matchStart until .matchEnd]
     }
 
     // Compiles the pattern, then returns its first occurrence in the subject.

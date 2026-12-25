@@ -337,6 +337,7 @@ impl TagBin
     // entering the global plan cache a second time for every nested record.
     #[Swag.NoDoc]
     mtd beginStructWithPlan(data: maybe [*] const u8, plan: *const Serialization.TagBinPlan)->bool fail
+        where .records keeps data
         where ends .bytes
         where ends .frames
     {

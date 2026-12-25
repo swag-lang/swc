@@ -74,6 +74,7 @@ private func aesCcmWriteAdLength(length: u64, header: *[10] u8)->u64
     return 10
 }
 
+#[Swag.Trusted("'aesCcmWriteAdLength' returns 10 at most, the size of 'header'")]
 private func aesCcmMacAssociatedData(aes: *Aes, state: *[AesBlockSize] u8, associatedData: [..] const u8) fail
 {
     var block: [AesBlockSize] u8
@@ -161,6 +162,7 @@ private func aesCcmMacDataHardware(aes: *Aes, state: *[AesBlockSize] u8, data: [
 }
 
 // Packs exactly twelve nonce bytes and a validated three-byte CCM length field.
+#[Swag.Trusted("The caller gives 12 bytes, read as 8 and 4")]
 #[Swag.NoInline]
 private func aesCcmPackNonce12(nonce: [*] const u8, flags: u8, lengthWord: u64, result: *[AesBlockSize] u8)
 {

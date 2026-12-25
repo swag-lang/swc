@@ -49,6 +49,7 @@ struct MemoryEvent
     closureAt:   u64                    // Where in this region
     capture:     u64    = AnyOffset     // The capture that it ends a part of, as an offset in what the closure captured
     captureSize: u64
+    isCase:      bool                        // An assignment gives a union another case
     isUnknown:   bool                        // The code that runs is not known, only what it captured
     drops:       TypeId = Native.Invalid     // Only what the values of this type own ends, and not where they are
     effect:      u32    = NoValue            // Region of the value whose end does it, beside what this value owns
@@ -90,6 +91,7 @@ struct MemoryStore
     size:   u64
     callee: u32 = NoValue
     base:   u32 = NoValue     // Value that led to what it shows
+    given:  u32 = NoValue     // Value of the only argument that the callee keeps, when a call does it
 }
 
 // Holds a closure that a place has.
@@ -161,39 +163,47 @@ struct MemoryChecker
     types:      MemoryTypes
     graph:      RegionGraph
 
-    regionOf:   Array!{u32}     // By value: what it leads to, or `NoValue` for a number
-    shiftOf:    Array!{u64}
-    baseOf:     Array!{u32}        // By value: the one that it was made from
-    pairOf:     Array!{u32}        // By value: the address that it is the count of, or `NoValue`
-    writes:     Array!{u32}        // By value: number of instructions that write it
-    constants:  Array!{u64}        // By value: its bits, or `AnyOffset`
-    indexFrom:  Array!{u64}        // By address that an index moved before the place of the array was added: where it starts, or `AnyOffset`
-    scales:     Array!{u64}        // By value: a number that it is a multiple of, or one
-    typeOf:     Array!{TypeId}     // By value: type of the variable in this register, or `Invalid`
-    nameOf:     Array!{NameId}     // By value: its variable, or zero
-    slotRegion: Array!{u32}
-    slotName:   Array!{NameId}
-    paramPlace: Array!{MemoryPlace}     // By number of the parameter
-    result:     u32     // Region of the result, or `NoValue`
-    error:      u32     // Region of the error, or `NoValue`
-    globals:    MarkTable
-    globalList: Array!{KnownGlobal}     // The variables that `globals` has
-    loose:      MarkTable
-    many:       MarkTable     // By what a list of places is: the region that is any of them
-    events:     Array!{MemoryEvent}
-    stores:     Array!{MemoryStore}
-    judged:     MarkTable               // Stores already judged, by what they do
-    moved:      Array!{MemoryPlace}     // Places whose value went elsewhere
-    moveAts:    Array!{u32}             // Instruction that moves each one
-    movedPlain: Array!{bool}            // Beside each one: nothing that it owned is lost with it
-    ownViews:   Array!{OwnView}
-    leaves:     u64     // Parameters whose objects can keep a view that ended, one bit for each
-    indexed:    Array!{IrValue}     // Addresses that a number moved, which no longer tell which element they show
-    ended:      Array!{u32}
-    foundParts: Array!{FoundPart}
-    firstFound: u32     // First of `foundParts` for the event that is read
-    isEnd:      Array!{bool}     // By instruction: it runs what a value does at its end
-    isTrusted:  Array!{bool}     // By instruction
+    regionOf:     Array!{u32}     // By value: what it leads to, or `NoValue` for a number
+    shiftOf:      Array!{u64}
+    baseOf:       Array!{u32}        // By value: the one that it was made from
+    pairOf:       Array!{u32}        // By value: the address that it is the count of, or `NoValue`
+    writes:       Array!{u32}        // By value: number of instructions that write it
+    constants:    Array!{u64}        // By value: its bits, or `AnyOffset`
+    indexFrom:    Array!{u64}        // By address that an index moved before the place of the array was added: where it starts, or `AnyOffset`
+    scales:       Array!{u64}        // By value: a number that it is a multiple of, or one
+    typeOf:       Array!{TypeId}     // By value: type of the variable in this register, or `Invalid`
+    nameOf:       Array!{NameId}     // By value: its variable, or zero
+    slotRegion:   Array!{u32}
+    slotName:     Array!{NameId}
+    paramPlace:   Array!{MemoryPlace}     // By number of the parameter
+    result:       u32     // Region of the result, or `NoValue`
+    error:        u32     // Region of the error, or `NoValue`
+    globals:      MarkTable
+    globalList:   Array!{KnownGlobal}     // The variables that `globals` has
+    loose:        MarkTable
+    many:         MarkTable     // By what a list of places is: the region that is any of them
+    events:       Array!{MemoryEvent}
+    stores:       Array!{MemoryStore}
+    judged:       MarkTable               // Stores already judged, by what they do
+    moved:        Array!{MemoryPlace}     // Places whose value went elsewhere
+    moveAts:      Array!{u32}             // Instruction that moves each one
+    movedPlain:   Array!{bool}            // Beside each one: nothing that it owned is lost with it
+    ownViews:     Array!{OwnView}
+    chain:        Array!{u32}           // Regions that have the one under judgment as a part, itself first
+    selfStores:   Array!{SelfStore}     // Of all the functions of the source
+    heldTypes:    Array!{TypeId}        // Types of the objects that a region stands for
+    shownBy:      Array!{u64}           // Fields of an object that show the region under judgment
+    selfKnown:    MarkTable             // Stores that were looked at for them
+    selfAccepted: MarkTable             // Those that give an object a view of itself, in the source of its type
+    relied:       Array!{SelfPlace}     // Fields that the functions of the source take as showing nothing of their object
+    reliedKnown:  MarkTable             // These
+    leaves:       u64                   // Parameters whose objects can keep a view that ended, one bit for each
+    indexed:      Array!{IrValue}       // Addresses that a number moved, which no longer tell which element they show
+    ended:        Array!{u32}
+    foundParts:   Array!{FoundPart}
+    firstFound:   u32     // First of `foundParts` for the event that is read
+    isEnd:        Array!{bool}     // By instruction: it runs what a value does at its end
+    isTrusted:    Array!{bool}     // By instruction
 
     // What the signature of the function lets it do.
     allowed:      Array!{MemoryPlace}
@@ -300,6 +310,7 @@ impl MemoryChecker
         .findings   = findings
         .types.start(function.program, ref function.signatures.structs)
         .firstFinding = findings.count
+        .firstFinding = findings.count
         .graph.clear()
         .splitVariables()
         .start()
@@ -314,6 +325,7 @@ impl MemoryChecker
         .finish()
         if not .graph.isOver()
         {
+            .findSelfStores()
             .judgeStores()
             .judgeEvents()
             .judgeArguments()
@@ -325,6 +337,18 @@ impl MemoryChecker
         }
 
         .refuseLarge()
+        .judgeRaws()
+    }
+
+    // Refuses the operations that nothing proves. Trusted code keeps them.
+    private mtd judgeRaws()
+    {
+        for ref mark in .marks!.raws
+        {
+            var finding = StrictFinding{unit: mark.unit, start: mark.start, length: mark.length, id: .StrictErrUntrustedOperation}
+            finding.args[0] = {"what", String.from(textOfRaw(mark.kind))}
+            .findings!.add(#move finding)
+        }
     }
 
     // Refuses a function that needs more work than its size allows, and tells nothing else of it.
@@ -864,4 +888,18 @@ impl MemoryChecker
 private func isIn(unit: *const SourceUnit, position: u32)->bool
 {
     return not unit.isOwn and position >= unit.base and position - unit.base < unit.source.count()
+}
+
+// Returns what the message says of an operation that nothing proves.
+private func textOfRaw(kind: RawKind)->string
+{
+    switch kind
+    {
+    case .Index:   return "the element of a block without a bound"
+    case .Number:  return "an address made from a number"
+    case .Type:    return "an address that another type is read through"
+    case .Const:   return "the write that '#unconst' opens"
+    case .Slice:   return "the count of this view"
+    case .Foreign: return "what a foreign function does"
+    }
 }

@@ -4,6 +4,7 @@ using Core
 
 // Right: the numbers of a vector are no address.
 
+#[Swag.Trusted("The caller gives blocks that are large enough")]
 public func shuffles(destination: [*] #simd [8] u32, one, two: #simd [8] u32)
 {
     const Low: #simd [8] u32 = [0, 1, 2, 3, 4, 5, 6, 7]
@@ -13,6 +14,7 @@ public func shuffles(destination: [*] #simd [8] u32, one, two: #simd [8] u32)
     destination[1] = first
 }
 
+#[Swag.Trusted("The caller gives blocks that are large enough")]
 public func shufflesRows(rows: [..] const u8, destination: [*] u32)
 {
     var loaded: [2] #simd [8] u32
@@ -31,6 +33,7 @@ struct Scratch
     leaves: [4][8] u32
 }
 
+#[Swag.Trusted("The caller gives blocks that are large enough")]
 public func fillsRows(bytes: [*] const u8, scratch: *Scratch)
 {
     let base = cast([*] const Wide, bytes)
@@ -45,6 +48,7 @@ public func fillsRows(bytes: [*] const u8, scratch: *Scratch)
 }
 
 #[Swag.Mixin]
+#[Swag.Trusted("The caller gives blocks that are large enough")]
 func spreads(one, two: Wide, destination: [*] Wide)
 {
     scope
@@ -57,6 +61,7 @@ func spreads(one, two: Wide, destination: [*] Wide)
     }
 }
 
+#[Swag.Trusted("The caller gives blocks that are large enough")]
 public func fillsBytes(bytes: *const void, output: *void)
 {
     let base = cast([*] const Wide, bytes)
@@ -67,6 +72,7 @@ public func fillsBytes(bytes: *const void, output: *void)
     }
 }
 
+#[Swag.Trusted("The caller gives blocks that are large enough")]
 public func adds(output: *void)
 {
     let rows = cast([*] Wide, output)

@@ -17,26 +17,34 @@ struct Other
 
 struct OtherFirst
 {
+    #[Swag.View]
     other: *Other
+    #[Swag.View]
     a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21, a22, a23, a24,
         a25, a26, a27, a28, a29, a30, a31, a32, a33, a34: *First
+    #[Swag.View]
     b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23, b24,
         b25, b26, b27, b28, b29, b30, b31, b32, b33, b34: *First
 }
 
 struct OtherInside
 {
+    #[Swag.View]
     a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21, a22, a23, a24,
         a25, a26, a27, a28, a29, a30, a31, a32, a33, a34: *First
+    #[Swag.View]
     other: *Other
+    #[Swag.View]
     b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23, b24,
         b25, b26, b27, b28, b29, b30, b31, b32, b33, b34: *First
 }
 
 struct OwnedLast
 {
+    #[Swag.View]
     a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21, a22, a23, a24,
         a25, a26, a27, a28, a29, a30, a31, a32, a33, a34: *First
+    #[Swag.View]
     b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23, b24,
         b25, b26, b27, b28, b29, b30, b31, b32, b33, b34: *First
     other: Own!{Other}
@@ -44,16 +52,21 @@ struct OwnedLast
 
 struct Listed
 {
+    #[Swag.View]
     first:  *First
+    #[Swag.View]
     others: [2] *Other
 }
 
 struct OtherLast
 {
+    #[Swag.View]
     a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19, a20, a21, a22, a23, a24,
         a25, a26, a27, a28, a29, a30, a31, a32, a33, a34: *First
+    #[Swag.View]
     b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19, b20, b21, b22, b23, b24,
         b25, b26, b27, b28, b29, b30, b31, b32, b33, b34: *First
+    #[Swag.View]
     other: *Other
 }
 
@@ -178,7 +191,9 @@ func readAnElementFirst(listed: *Listed, owner: *Own!{Other}, index: u64)->u64
 
 struct Row
 {
+    #[Swag.View]
     a0, a1, a2, a3, a4, a5, a6, a7, a8, a9, a10, a11, a12, a13, a14, a15, a16, a17, a18, a19: *First
+    #[Swag.View]
     b0, b1, b2, b3, b4, b5, b6, b7, b8, b9, b10, b11, b12, b13, b14, b15, b16, b17, b18, b19: *First
 }
 
@@ -186,6 +201,7 @@ struct Table
 {
     r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12, r13, r14: Row
     r15, r16, r17, r18, r19, r20, r21, r22, r23, r24, r25, r26, r27, r28, r29: Row
+    #[Swag.View]
     other: *Other
 }
 

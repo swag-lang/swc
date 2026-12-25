@@ -1057,7 +1057,7 @@ public impl Json
     // Starts reading a borrowed JSON buffer.
     mtd startRead(input: [..] const u8) fail
         where .input keeps input
-        where .stream.readBuffer keeps input
+        where .stream keeps input
         where ends me
     {
         .stream = ByteStream.openRead(input)
@@ -1299,7 +1299,7 @@ public impl Json
     // A named property must occur at most once and must be an array.
     mtd visitArray(input: [..] const u8, property: string, visit: func||(*Json)->bool fail)->bool fail
         where .input keeps input
-        where .stream.readBuffer keeps input
+        where .stream keeps input
         where ends me
     {
         try .startRead(input)

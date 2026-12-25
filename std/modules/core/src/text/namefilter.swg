@@ -252,7 +252,8 @@ impl NameFilter
     // Returns whether `candidate` satisfies every group.
     mtd isMatch(candidate: string)->bool
         where .terms keeps candidate
-        where ends .terms => .isMatch([candidate])
+        where ends .terms
+        where ends any Parser.RegExp => .isMatch([candidate])
 
     // Returns whether several texts describing one item satisfy every group together.
     //
@@ -260,6 +261,7 @@ impl NameFilter
     mtd isMatch(candidates: [..] const string)->bool
         where .terms keeps candidates
         where ends .terms
+        where ends any Parser.RegExp
     {
         var at: u64
         while at < .terms.count
@@ -287,6 +289,7 @@ impl NameFilter
     mtd findAll(candidate: string)->Array!{NameSpan}
         where .terms keeps candidate
         where ends .terms
+        where ends any Parser.RegExp
     {
         var found: Array!{NameSpan}
         for ref term in .terms where not term.excluded

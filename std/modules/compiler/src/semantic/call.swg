@@ -2371,6 +2371,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     body.isDiscardable = info.attributes.flags & .Discardable != .Zero
     if info.kind == .Foreign
     {
+        markRaw(body, .Foreign, site.node)
         return callForeign(body, index, ref values, rest.toSlice(), result, site)
     }
 

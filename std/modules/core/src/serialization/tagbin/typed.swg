@@ -708,6 +708,7 @@ private func encodeTypedFast(plan: *const FastRecord, data: *const void, documen
 // invalid schemas, and values beyond TagBin limits fail with
 // [[Core.Errors.SerializationError]].
 public func encodeTyped(data: *const void, type: *const Swag.TypeInfoStruct)->Array!{u8} fail
+    where ends any ConcatBuffer.firstBucket
 {
     let fastPlan = try fastPlanFor(type)
     if fastPlan
@@ -739,6 +740,7 @@ public func encodeTyped(data: *const void, type: *const Swag.TypeInfoStruct)->Ar
 // [[Core.Errors.SerializationError]].
 public func decodeTyped(bytes: [..] const u8, destination: *void, type: *const Swag.TypeInfoStruct) fail
     where ends destination
+    where ends any Array!{UnknownField}
 {
     let fastPlan = try fastPlanFor(type)
     if fastPlan

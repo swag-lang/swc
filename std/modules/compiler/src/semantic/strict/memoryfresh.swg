@@ -363,13 +363,14 @@ impl MemoryChecker
     private mtd loosenCall(at: u32, inst: *const IrInst)
     {
         let fresh = ref .flow.fresh
-        if not .canGiveView(.callees[at])
-        {
-            return
-        }
-
+        let givesView = .canGiveView(.callees[at])
         for region, i in fresh.regionOf where region != NoValue
         {
+            if not givesView and not .canGiveOwnView(.callees[at], region)
+            {
+                continue
+            }
+
             let flags   = .graph.regions[region].flags
             var isShown = flags != .Local and flags != .Result or .isShownElsewhere(region)
             for value in rangeOf(ref .code!.arguments, inst.b, inst.imm) where not isShown and .isAddress(value)
@@ -419,6 +420,38 @@ impl MemoryChecker
         }
 
         return false
+    }
+
+    // Returns whether a call can give an object a view of itself, which no signature says: it is a fact of the type.
+    private mtd canGiveOwnView(callee, region: u32)->bool
+    {
+        if not .canHaveOwnViews(region)
+        {
+            return false
+        }
+
+        let isKnown = .listTypes(region)
+        let info = ref .program!.functions[callee]
+        for ref param in rangeOf(ref .program.params, info.firstParam, info.paramCount)
+        {
+            let target = .types.targetOf(param.type)
+            if .types.isOpaque(target)
+            {
+                continue
+            }
+
+            if not isKnown
+            {
+                return true
+            }
+
+            for type in .heldTypes where .types.holds(target, type)
+            {
+                return true
+            }
+        }
+
+        return .graph.regions[region].flags & .Global != .Zero
     }
 
     // Returns whether the address of a variable is in another one, where a call can find it.

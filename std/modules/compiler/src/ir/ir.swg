@@ -209,6 +209,7 @@ struct IrFunction
     public words:         [2] IrType          // Registers of the structure that it returns to C, as `I64` or `F64`, or `Void`. It then returns the address of these words
     public isWindows:     bool                // Its parameters are where the x64 convention of Windows puts them, and it keeps the registers that this one does
     public readsDigits:   bool                // It can take an address for a number
+    public refused:       u32                 // First thing of the code that a device does not have, plus one, in [[Compiler.Semantic.Program.refusals]], or zero
     public isStrictFloat: bool                // Floats round after each operation: [[Compiler.contractFloats]] leaves the function as it is
 
     public shown:       Array!{IrShownVariable}     // Its variables and its parameters, for a debugger, or none

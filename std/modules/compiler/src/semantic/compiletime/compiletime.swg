@@ -661,7 +661,7 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
             result = interpreter.call(0, [])
         }
 
-        used   += isPartial and result.status == .OutOfBudget ? 0 : limit - interpreter.budget
+        used += isPartial and result.status == .OutOfBudget ? 0 : limit - interpreter.budget
         if result.status == .OutOfBudget
         {
             // The optimizer can lose the place of what never ends.
@@ -671,11 +671,14 @@ private func runImage(body: *Body, value: Operand, node: NodeId, code: *IrFuncti
 
     program.steps -= used
 
-    // What the program runs when it is compiled can be long, unlike a constant.
+    // What the program runs when it is compiled can be long, unlike a constant. A device has the interpreter only: a
+    // program compiles its shaders on several threads while it runs, and machine code would need its signals and one turn
+    // for all of them.
     let isStart = isStarting(ref image, ref interpreter, record.size)
     let isLong  = result.status == .OutOfBudget and (isStart or not program.runs.isEmpty())
     if (isLong or result.status == .HostMissing) and
        program.system == #os and
+       not program.machine.isDevice and
        (isLong or callsForeign(program, ref image))
     {
         if not body.readsGlobals and callsRuntimeOnly(program, code)

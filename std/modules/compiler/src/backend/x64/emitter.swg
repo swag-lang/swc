@@ -4681,6 +4681,12 @@ private impl Emitter
     mtd emitStore(inst: *const Inst)
     {
         let mem = .addressOf(inst.c)
+        if inst.form == .Update
+        {
+            .emitUpdate(inst, mem)
+            return
+        }
+
         if inst.flags & .ImmB
         {
             .asm.storeImm(sizeLog2(inst.type), mem, cast(s32, cast #bit(s64, inst.imm)))
@@ -4716,6 +4722,28 @@ private impl Emitter
         {
             .asm.store(sizeLog2(inst.type), mem, value)
         }
+    }
+
+    // Changes the integer at `mem`.
+    mtd emitUpdate(inst: *const Inst, mem: Mem)
+    {
+        let size = sizeLog2(inst.type)
+        let op   = cast #bit(IrOp, inst.width)
+        let what = op == .Add ? Alu.Add : op == .Sub ? Alu.Sub : op == .And ? Alu.And : op == .Or ? Alu.Or : Alu.Xor
+        if inst.flags & .ImmB
+        {
+            .asm.updateImm(what, size, mem, cast(s32, cast #bit(s64, inst.imm)))
+            return
+        }
+
+        var value = .body.values[inst.b].remat ? NoReg : .regOf(inst.b)
+        if value == NoReg
+        {
+            value = R10
+            .load(value, inst.b)
+        }
+
+        .asm.update(what, size, mem, value)
     }
 
     mtd emitAddress(inst: *const Inst)

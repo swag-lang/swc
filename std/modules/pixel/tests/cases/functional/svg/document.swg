@@ -149,13 +149,14 @@ func makeTrianglePath()->LinePath
     var text: String
     scope
     {
-        let culture  = Globalization.currentCulture()
-        let previous = culture.numberFormat
-        defer culture.numberFormat = previous
+        let previous = Globalization.currentCulture()
+        defer Globalization.setCurrentCulture(deref previous)
+        var culture = deref previous
         culture.numberFormat = Globalization.CultureInfo.fromName("fr-FR").numberFormat
         culture.numberFormat.negativeSign = '~'
+        Globalization.setCurrentCulture(culture)
 
-        Swag.require(culture.numberFormat.decimalSeparator == ',')
+        Swag.require(Globalization.currentCulture().numberFormat.decimalSeparator == ',')
         text = doc.toString()
     }
 

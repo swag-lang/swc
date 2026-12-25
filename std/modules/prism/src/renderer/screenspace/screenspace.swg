@@ -418,6 +418,37 @@ impl ScreenSpaceLighting
     private const TracedOcclusionSwag: [2] string = [#run occlusionShader(.None), #run occlusionShader(.Top)]
     private const TracedShadowSwag:    [2] string = [#run shadowShader(.None), #run shadowShader(.Top)]
 
+    // The rays of the final gather and the refresh of its cells, then the check of the probes, in the same two variants.
+    private const FinalGatherSwag:   [2] string = [#run gatherShader("traceGather", .None), #run gatherShader("traceGather", .TopOnly)]
+    private const GatherRefreshSwag: [2] string = [#run gatherShader("refreshGather", .None), #run gatherShader("refreshGather", .TopOnly)]
+    private const ProbeVerifySwag:   [2] string = [#run gatherShader("verifyProbes", .None), #run gatherShader("verifyProbes", .Top)]
+
+    private func gatherShader(entry: string, mode: Shading.TraceMode)->string
+    {
+        let files = [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagGatherPoint, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights,
+                     swagFile("gathersurface.swg", #include("shaders/gathersurface.swg")),
+                     swagFile("finalgather.swg", #include("shaders/finalgather.swg")),
+                     swagFile("probeverify.swg", #include("shaders/probeverify.swg"))]
+        return kept(swagStage(entry, files, [cast(u64, mode | .Panes | .Shells)]))
+    }
+
+    // Returns the two texts of a pass that traces for the final gather, whose GLSL is that of [[gatherSource]].
+    func gatherShaders(glsl: string, diagnostics, refresh, hardware: bool)->ShaderSources
+    {
+        let variant = hardware ? 1_u32 : 0_u32
+        if diagnostics
+        {
+            return {glslCompute: glsl, swagCompute: ProbeVerifySwag[variant], name: "probeverify.comp"}
+        }
+
+        if refresh
+        {
+            return {glslCompute: glsl, swagCompute: GatherRefreshSwag[variant], name: "gatherrefresh.comp"}
+        }
+
+        return {glslCompute: glsl, swagCompute: FinalGatherSwag[variant], name: "finalgather.comp"}
+    }
+
     private func occlusionShader(mode: Shading.TraceMode)->string
     {
         let files = [SwagCommon, SwagScreenSpace, RayScene.SwagRays, swagFile("tracedocclusion.swg", #include("shaders/tracedocclusion.swg"))]
@@ -672,8 +703,12 @@ impl ScreenSpaceLighting
         {
             gather(device, "gatherplace.comp", cast(string, gatherSource(false, true)))
             let hardware = device.caps.rayQuery
-            gather(device, "gatherrefresh.comp", cast(string, gatherSource(false, false, true, hardware)))
-            gather(device, "finalgather.comp", cast(string, gatherSource(false, hardware: hardware)))
+            for refresh in [true, false]
+            {
+                let text = gatherSource(false, false, refresh, hardware)
+                device.prepareComputePipeline({shaders: gatherShaders(text, false, refresh, hardware), pushConstantBytes: ScreenDispatch.PushConstantBytes})
+            }
+
             prepare(device, "gatherfilter.comp", cast(string, gatherFilterBody()))
             prepare(device, "worldgather.comp", cast(string, worldGatherBody()), WorldGatherUpdate)
             prepare(device, "temporal.comp", TemporalSource, GatherTemporal)
@@ -889,7 +924,7 @@ impl ScreenSpaceLighting
                 if not refresh.id
                 {
                     let text = gatherSource(false, false, true, hardware)
-                    deref refresh = try effectPipeline(device, interactive, "gatherrefresh.comp", text)
+                    deref refresh = try effectOf(device, interactive, gatherShaders(text, false, true, hardware))
                 }
 
                 .gatherRefreshPipeline = deref refresh
@@ -921,7 +956,7 @@ impl ScreenSpaceLighting
             if not pipeline.id
             {
                 let text = gatherSource(diagnostics, hardware: hardware)
-                deref pipeline = try effectPipeline(device, interactive, diagnostics ? "probeverify.comp" : "finalgather.comp", text)
+                deref pipeline = try effectOf(device, interactive, gatherShaders(text, diagnostics, false, diagnostics ? device.features().rayQuery : hardware))
             }
 
             if not diagnostics

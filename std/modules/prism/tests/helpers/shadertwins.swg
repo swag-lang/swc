@@ -17,7 +17,7 @@ struct ShaderTwins
     starts:     Array!{Array!{u8}}     // What each image holds before the run, or nothing
     links:      Array!{ShaderLink}
     device:     maybe *CpuDevice     // Runs both languages there, for a shader that reads what a renderer has prepared. It must be open for Swag
-    skipped:    u32      // Buffer that is not compared, plus one: what it holds depends on the order of the writes
+    skipped:    u32      // Bits of the buffers that are not compared: what they hold depends on the order of the writes
     isMean:     bool     // Compares the means of the images instead of their texels
     list:       u32      // Buffer of records of 16 bytes that groups add in any order after the first one, plus one
     records:    u32      // Buffer that holds integers beside its floats, plus one: only words that look like a float can differ
@@ -197,7 +197,7 @@ impl ShaderTwins
     // Compares what the two runs kept.
     mtd compareRuns()
     {
-        for i in .glsl.count where .skipped != i + 1
+        for i in .glsl.count where i >= 32 or (.skipped & (1_u32 << cast(u32, i))) == 0
         {
             if .isMean and i >= .contents.count
             {

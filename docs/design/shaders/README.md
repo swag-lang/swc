@@ -789,6 +789,32 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | `tracedshadow`, ray queries | 153060 for 151861 | 19132 for 18983 | Yes |
 | `tracedreflections.trace`, software | 197122 for 243485 | 49280 for 60871 | Yes, with 585 reads for 634 |
 | `tracedreflections.trace`, ray queries | 130968 for 150661 | 21828 for 30132 | Yes, with 612 reads for 662 and 120 registers for 144 |
+| `tracedreflections.glass`, software | 177506 for 187220 | 59169 for 62407 | Yes, with 1017 reads for 1080 |
+| `tracedreflections.glass`, ray queries | 145756 for 150723 | 48585 for 50241 | Yes, with 1376 reads for 1440 |
+| `glassrefraction`, software | 224386 for 285406 | 56097 for 71352 | Yes, with 384 reads for 397 |
+| `glassrefraction`, ray queries | 184683 for 225945 | 46171 for 56486 | Yes, with 613 reads for 627 |
+| `probetrace`, plain, software | 72039 for 100411 | 16009 for 40165 | Yes, with 165 reads for 311 |
+| `probetrace`, plain, ray queries | 42554 for 64384 | 7092 for 12877 | Yes, with 154 reads for 211 |
+| `probetrace`, rich, software | 398432 for 502425 | 159373 for 200970 | Yes, with 1083 reads for 2454 |
+| `probetrace`, rich, ray queries | 353120 for 336438 | 88280 for 84109 | 5 % over, with 1102 reads for 1216 |
+| `probelight`, plain | 40926 for 52966 | 7089 for 8828 | Yes, with 20 reads for 42 |
+| `probelight`, rich | 266944 for 258566 | 44491 for 51713 | 3 % over, with 369 reads for 387 |
+| `transparentvisibility` | 210512 for 207175 | 35085 for 34529 | 2 % over on this chip and none on `navi21`, with 1040 reads for 1053 |
+| `transparentvisibility.filter` | 8643 for 9980 | 1602 for 1599 | Yes |
+| `finalgather`, software | 691414 for 1013478 | 460943 for 450435 | Yes, with 934 reads for 3100. Registers take 2 % of the throughput on this chip and none on `navi21` |
+| `finalgather`, ray queries | 672952 for 715474 | 224317 for 273340 | Yes, with 950 reads for 985 |
+| `finalgather`, refresh, software | 1448721 for 2454795 | 482907 for 1227397 | Yes, with 728 reads for 2112 |
+| `finalgather`, refresh, ray queries | 1193101 for 1819109 | 298275 for 454777 | Yes, with 739 reads for 757 |
+| `probeverify`, software | 54286 for 56081 | 13571 for 18694 | Yes |
+| `probeverify`, ray queries | 51426 for 47586 | 12856 for 15862 | 8 % over in latency, on a diagnostic view, with 191 reads for 198 |
+| `restir`, draws, software | 176626 for 192161 | 44157 for 48040 | Yes |
+| `restir`, draws, ray queries | 142284 for 147917 | 35571 for 36979 | Yes |
+| `restir`, shading, software | 57434 for 80430 | 14358 for 20107 | Yes |
+| `restir`, shading, ray queries | 48448 for 60155 | 12112 for 15039 | Yes |
+| `restir`, filter | 5580 for 6708 | 786 for 1104 | Yes, with 17 reads for 23. A pipeline of its own takes it from 192 registers to 48, in both languages |
+| `upscale`, spatial | 1230 for 1613 | 177 for 177 | Yes |
+| `upscale`, temporal | 4993 for 5080 | 999 for 1021 | Throughput yes, 2.5 % over in latency on navi21: 5412 for 5278 |
+| `instancecull` | 10654 for 14201 | 666 for 1183 | Yes, with 179 reads for 405: what only reads a buffer says so |
 | `texturecook.bc7` | 9689 for 9681 | 6328 for 6319 | Yes |
 | `probecache` | 7666 for 8322 | 737 for 762 | Yes |
 | `probeschedule` | 59741 for 89652 | 15533 for 15863 | Yes |
@@ -815,6 +841,10 @@ Swag versions read the memory less often:
 | `probeschedule` | 37 for 63 | 986 for 1027 |
 
 These reads are places in the code, and an invocation does not always reach each of them.
+
+A plain `probetrace` is that of a scene without glass, sheets nor emitters. The rich one and its light have fewer
+instructions, reads and computations than their GLSL versions, under other conditions: only a time on a GPU can tell
+whether the higher estimate is real. `bench/render-benchmark/languages.py` measures it.
 
 **The images of both versions differ by one level at most, except where a ray grazes an edge.** Such a ray hits or misses for
 a difference in the last digit of its origin. With `trace` in Swag, 13 and 24 pixels of two images of 96 by 96 change, by

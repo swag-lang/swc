@@ -2,27 +2,104 @@
 
 using Swag
 
+// The process shares one culture, which is replaced whole: a former value never changes.
 #test
 {
     let culture0 = Globalization.currentCulture()
     let culture1 = Globalization.currentCulture()
     Swag.require(culture0 == culture1)
 
-    let oldNegativeSign     = culture0.numberFormat.negativeSign
-    let oldPositiveSign     = culture0.numberFormat.positiveSign
-    let oldDecimalSeparator = culture0.numberFormat.decimalSeparator
+    let oldFormat = culture0.numberFormat
+    defer Globalization.setCurrentCulture(deref culture0)
 
-    culture0.numberFormat.negativeSign     = '~'
-    culture0.numberFormat.positiveSign     = '^'
-    culture0.numberFormat.decimalSeparator = ','
+    var changed = deref culture0
+    changed.numberFormat.negativeSign     = '~'
+    changed.numberFormat.positiveSign     = '^'
+    changed.numberFormat.decimalSeparator = ','
+    Globalization.setCurrentCulture(changed)
 
-    Swag.require(culture1.numberFormat.negativeSign == '~')
-    Swag.require(culture1.numberFormat.positiveSign == '^')
-    Swag.require(culture1.numberFormat.decimalSeparator == ',')
+    let culture2 = Globalization.currentCulture()
+    Swag.require(culture2 != culture0 and culture2 == Globalization.currentCulture())
+    Swag.require(culture2.name == culture0.name)
+    Swag.require(culture2.numberFormat.negativeSign == '~')
+    Swag.require(culture2.numberFormat.positiveSign == '^')
+    Swag.require(culture2.numberFormat.decimalSeparator == ',')
+    Swag.require(Format.toString("%", -1.5) == "~1,5")
 
-    culture0.numberFormat.negativeSign     = oldNegativeSign
-    culture0.numberFormat.positiveSign     = oldPositiveSign
-    culture0.numberFormat.decimalSeparator = oldDecimalSeparator
+    // Who reads the former value still can.
+    Swag.require(culture0.numberFormat.negativeSign == oldFormat.negativeSign)
+    Swag.require(culture0.numberFormat.positiveSign == oldFormat.positiveSign)
+    Swag.require(culture0.numberFormat.decimalSeparator == oldFormat.decimalSeparator)
+
+    // The culture of the process is another value than the one of the caller.
+    changed.numberFormat.negativeSign = '!'
+    Swag.require(Globalization.currentCulture().numberFormat.negativeSign == '~')
+}
+
+// The culture of the process owns the names that its caller only borrows.
+#test
+{
+    let previous = Globalization.currentCulture()
+    defer Globalization.setCurrentCulture(deref previous)
+
+    scope
+    {
+        var march  = String.from("Meurzh")
+        var breton = Globalization.CultureInfo.fromName("fr-FR")
+        breton.dateTimeFormat.monthNames[2] = march.toString()
+        Globalization.setCurrentCulture(breton)
+        march.toSlice()[0] = 'x'
+    }
+
+    let current = Globalization.currentCulture()
+    Swag.require(current.dateTimeFormat.monthName(3) == "Meurzh")
+    Swag.require(current.dateTimeFormat.monthName(8) == "ao\u00FBt")
+}
+
+// A culture set by another thread never mixes with the former one inside a number.
+#test
+{
+    const Changes = 400
+    let previous = Globalization.currentCulture()
+    defer Globalization.setCurrentCulture(deref previous)
+
+    var isDone: Swag.AtomicFlag
+    let done   = ref isDone
+    var writer: Threading.Thread
+    expect writer.init(func|done|(_: *const Threading.Thread)
+    {
+        let dots   = Globalization.CultureInfo.fromName("en-US")
+        var commas = dots
+        commas.numberFormat.negativeSign     = '~'
+        commas.numberFormat.positiveSign     = '^'
+        commas.numberFormat.decimalSeparator = ','
+        for i in Changes
+        {
+            Globalization.setCurrentCulture((i & 1) == 0 ? commas : dots)
+            Threading.Thread.yield()
+        }
+
+        done.raise()
+    })
+    expect writer.start()
+    defer writer.wait()
+
+    var isLast = false
+    while not isLast
+    {
+        isLast = isDone.isRaised()
+
+        // The sign and the separator of a number come from the same culture.
+        let written = Format.toString("%", -1.5)
+        Swag.require(written == "-1.5" or written == "~1,5", written)
+
+        // Under the other culture, the sign alone stops the number before the separator is read.
+        let read = catch StrConv.parseF64("~1,5") orelse {value: 0, eat: 0, ovf: false}
+        Swag.require(read.eat == 0 or (read.eat == 4 and read.value == -1.5))
+
+        let whole = catch StrConv.parseS64("~15") orelse {value: 0, eat: 0, ovf: false}
+        Swag.require(whole.eat == 0 or (whole.eat == 3 and whole.value == -15))
+    }
 }
 
 #test

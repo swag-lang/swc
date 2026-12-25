@@ -183,6 +183,7 @@ const SwagRadianceCache       = #run swagFile("radiancecache.swg", #include("sha
 const SwagReflectance         = #run swagFile("reflectance.swg", #include("shaders/reflectance.swg"))
 
 #assert(#sizeof(GpuProbeVolume) == #sizeof(Shading.ProbeConstants))
+#assert(#sizeof(TraceConstants) == #sizeof(Shading.ProbeTracePush))
 
 impl GlobalIllumination
 {
@@ -501,12 +502,45 @@ impl GlobalIllumination
         return result
     }
 
-    // Returns the source of the pass that lights the hits the hardware trace deferred.
-    private func lightSource(diffuse: bool)->String
+    // Returns the GLSL of the trace of the probes, or with `lights` that of the pass that lights the hits the hardware trace
+    // deferred.
+    func traceSource(rayQuery, diffuse: bool, lights = false)->String
     {
-        var defines = traceDefines(true, diffuse)
-        defines += "#define PROBE_LIGHTS\n"
+        var defines = traceDefines(rayQuery, diffuse)
+        if lights
+        {
+            defines += "#define PROBE_LIGHTS\n"
+        }
+
         return stageSource(defines, TraceSource, true)
+    }
+
+    // Returns the shaders of [[traceSource]], of which `source` is the GLSL.
+    func traceShaders(source: string, rayQuery, diffuse: bool, lights = false)->ShaderSources
+    {
+        const Rich     = Shading.TraceMode.Rigid | .Panes | .Shells | .Sheets
+        const Plain    = Shading.TraceMode.Rigid | .Plain
+        const Software = #run traceShader("traceProbes", Rich)
+        const Hardware = #run traceShader("traceProbes", Rich | .TopOnly)
+        const Lights   = #run traceShader("lightProbeHits", Rich | .TopOnly)
+
+        // A scene without glass, sheets nor emitters.
+        const DiffuseSoftware = #run traceShader("traceProbes", Plain)
+        const DiffuseHardware = #run traceShader("traceProbes", Plain | .TopOnly)
+        const DiffuseLights   = #run traceShader("lightProbeHits", Plain | .TopOnly)
+        if lights
+        {
+            return {glslCompute: source, swagCompute: diffuse ? DiffuseLights : Lights, name: "probelight.comp"}
+        }
+
+        let swag = rayQuery ? (diffuse ? DiffuseHardware : Hardware) : (diffuse ? DiffuseSoftware : Software)
+        return {glslCompute: source, swagCompute: swag, name: "probetrace.comp"}
+    }
+
+    private func traceShader(entry: string, mode: Shading.TraceMode)->string
+    {
+        let files = [SwagCommon, SwagScreenSpace, SwagProbes, SwagProbeCommon, SwagRadianceCache, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights, swagFile("probetrace.swg", #include("shaders/probetrace.swg"))]
+        return kept(swagStage(entry, files, [cast(u64, mode)]))
     }
 
     private func diffuseTrace(scene: *const RayScene)->bool => not scene.advancedProbeSurfaces and not scene.hasLights()
@@ -516,13 +550,13 @@ impl GlobalIllumination
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        let defines = traceDefines(rayQueries, diffuseTrace(scene))
-        let text    = stageSource(defines, TraceSource, true)
-        device.prepareComputePipeline({shaders: {glslCompute: text, name: "probetrace.comp"}})
+        let diffuse = diffuseTrace(scene)
+        let text    = traceSource(rayQueries, diffuse)
+        device.prepareComputePipeline({shaders: traceShaders(text, rayQueries, diffuse)})
         if rayQueries
         {
-            let light = lightSource(diffuseTrace(scene))
-            device.prepareComputePipeline({shaders: {glslCompute: light, name: "probelight.comp"}})
+            let light = traceSource(true, diffuse, lights: true)
+            device.prepareComputePipeline({shaders: traceShaders(light, true, diffuse, lights: true)})
         }
     }
 
@@ -633,8 +667,8 @@ impl GlobalIllumination
             let queries = ref .tracePipelines[cast(u32, hardware)]
             if not queries.isValid()
             {
-                let source = stageSource(traceDefines(true, diffuse), TraceSource, true)
-                deref queries = interactive.adoptCompute({shaders: {glslCompute: source, name: "probetrace.comp"}})
+                let source = traceSource(true, diffuse)
+                deref queries = interactive.adoptCompute({shaders: traceShaders(source, true, diffuse)})
             }
 
             // The diffuse software trace compiles in about a second: trace with it meanwhile. The
@@ -655,9 +689,8 @@ impl GlobalIllumination
                                                        Swag.workerCount() and
                                                        not .tracePipelines[cast(u32, hardware)].isValid()
         {
-            let defines = traceDefines(true, diffuse)
-            let source  = stageSource(defines, TraceSource, true)
-            let ready   = vulkan.preparedComputeReady({shaders: {glslCompute: source, name: "probetrace.comp"}})
+            let source = traceSource(true, diffuse)
+            let ready  = vulkan.preparedComputeReady({shaders: traceShaders(source, true, diffuse)})
             .traceRayQuery = .traceRayQuery and ready
         }
 
@@ -665,8 +698,8 @@ impl GlobalIllumination
         let pipeline = ref .tracePipelines[cast(u32, .traceVariant)]
         if interactive and not pipeline.isValid()
         {
-            let source = stageSource(traceDefines(.traceRayQuery, diffuse), TraceSource, true)
-            deref pipeline = interactive.adoptCompute({shaders: {glslCompute: source, name: "probetrace.comp"}})
+            let source = traceSource(.traceRayQuery, diffuse)
+            deref pipeline = interactive.adoptCompute({shaders: traceShaders(source, .traceRayQuery, diffuse)})
             if not pipeline.isValid()
             {
                 return false
@@ -678,8 +711,8 @@ impl GlobalIllumination
             let started  = beginViewPipeline(activity, .traceRayQuery ? "Probe trace (hardware)" : "Probe trace (software)")
             var compiled = false
             defer endViewPipeline(activity, started, compiled)
-            let source = stageSource(traceDefines(.traceRayQuery, diffuse), TraceSource, true)
-            deref pipeline = try device.createComputePipeline({shaders: {glslCompute: source, name: "probetrace.comp"}, pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
+            let source = traceSource(.traceRayQuery, diffuse)
+            deref pipeline = try device.createComputePipeline({shaders: traceShaders(source, .traceRayQuery, diffuse), pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
             compiled       = true
         }
 
@@ -687,8 +720,8 @@ impl GlobalIllumination
         let light = ref .lightPipelines[cast(u32, diffuse)]
         if .traceRayQuery and not light.isValid()
         {
-            let source = lightSource(diffuse)
-            let desc   = ComputePipelineDesc{shaders: {glslCompute: source, name: "probelight.comp"}, pushConstantBytes: cast(u32, #sizeof(TraceConstants))}
+            let source = traceSource(true, diffuse, lights: true)
+            let desc   = ComputePipelineDesc{shaders: traceShaders(source, true, diffuse, lights: true), pushConstantBytes: cast(u32, #sizeof(TraceConstants))}
             if interactive
             {
                 deref light = interactive.adoptCompute(desc)

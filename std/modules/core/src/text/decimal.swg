@@ -381,7 +381,7 @@ impl Decimal
         }
     }
 
-    mtd readF64(str: [..] const u8)->u32 fail => try .readF64(str, g_CultureInfo.numberFormat)
+    mtd readF64(str: [..] const u8)->u32 fail => try .readF64(str, deref currentNumberFormat())
 
     const MaxMantissaDigits = 19_s64     // 10^19 fits in u64
 

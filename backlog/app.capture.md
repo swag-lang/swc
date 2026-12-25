@@ -347,3 +347,24 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 - Done when: readers can copy the recognized text in reading order, return to its source region,
   and cancel an extraction. Missing providers and uncertain or empty results have distinct states.
 - Related: platform.portability.069
+
+### app.capture.049 — Test the ranking by similarity without a race against its worker
+
+- Tags: #test #ui
+- Evidence: the test at `library.similarity.swg:137` changes the order of a large library, then requires the former order while the worker
+  ranks. It failed once in four runs of the module on a loaded machine. With a pause of three seconds before the search `shade-7`, it fails each time
+  at line 164: `LibraryView.sortSimilar`, which the search runs, finds the worker done and applies the new order. The application is right, and
+  the test needs the worker to be still running. Its last loop already accepts both cases.
+- Next: hold the worker at its start until the test has read the former order, through something that the test controls, such as a flag that
+  `computeRanks` waits for in a test build. Do not remove the checks of the former order.
+- Done when: the test gives the same result with a pause at each step.
+
+### app.capture.051 — Capture and record without releasing windows inside a command
+
+- Tags: #bug #robustness #ui
+- Evidence: `waitForCapture` in `screenshot.swg` and the three loops of `recorder.swg` call `Application.runFrame` from a command, outside of any
+  modal loop. Each frame releases the windows that closed, although the command, and what called it, can still hold one of them.
+- Next: run these loops as a modal loop of `gui` does, with frames that release nothing. The recorder can last for hours:
+  see std.gui.078 first.
+- Done when: a window that closes during a capture or a recording is still in memory when the command returns, and a test shows it.
+- Related: std.gui.078

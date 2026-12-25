@@ -312,8 +312,8 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     Swag.require(renderer.gpuCulling.occludes and renderer.gpuCulling.buckets.count == 1)
     Swag.require(livePasses(ref renderer, "instance culling") == 1 and livePasses(ref renderer, "instance occlusion") == 1)
     Swag.require(livePasses(ref renderer, "occlusion depth pyramid") == 2 and livePasses(ref renderer, "depth prepass, second phase") == 1)
-    Swag.require(renderer.gpuCulling.pass.constants.phase == InstanceCullConstants.FirstPhase and renderer.gpuCulling.pass.constants.history == 0)
-    Swag.require(renderer.gpuCulling.secondPass.constants.phase == InstanceCullConstants.SecondPhase)
+    Swag.require(renderer.gpuCulling.pass.constants.phase == .First and renderer.gpuCulling.pass.constants.history == 0)
+    Swag.require(renderer.gpuCulling.secondPass.constants.phase == .Second)
     Swag.require(renderer.gpuCulling.secondPass.constants.viewSize[0] == 64 and renderer.gpuCulling.secondPass.constants.pyramidSize[0] == 32)
     Swag.require(renderer.gpuCulling.visibilityCapacity >= 32)
 
@@ -343,7 +343,7 @@ func requireCullMirror(device: *RecordingDevice, table: *const DrawTable, world:
     Swag.require(renderer.gpuCulling.pass.constants.history == 0)
     renderer.settings.gpuOcclusion = false
     expect renderer.render(ref world, camera, target, {})
-    Swag.require(not renderer.gpuCulling.occludes and renderer.gpuCulling.pass.constants.phase == InstanceCullConstants.FrustumOnly)
+    Swag.require(not renderer.gpuCulling.occludes and renderer.gpuCulling.pass.constants.phase == .FrustumOnly)
     Swag.require(livePasses(ref renderer, "instance occlusion") == 0 and livePasses(ref renderer, "depth prepass, second phase") == 0)
     renderer.settings.gpuOcclusion = true
     expect renderer.render(ref world, camera, target, {})
@@ -436,7 +436,7 @@ func prepareShadowCulling(renderer: *Renderer, world: *RenderWorld, scene: *cons
         Swag.require(livePasses(ref renderer, "shadow culling") == 1)
         with culling.pass
         {
-            Swag.require(.constants.phase == InstanceCullConstants.ShadowViews and .constants.viewCount == views)
+            Swag.require(.constants.phase == .ShadowViews and .constants.viewCount == views)
             Swag.require(.constants.slotCount == total and .groups == (total + 63) / 64)
             Swag.require(.constants.blocks() == views)
         }

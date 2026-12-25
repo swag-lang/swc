@@ -933,9 +933,12 @@ On 2026-12-25, by the owner:
     releases it once the event is over, so that a function that measures a control ends no theme. A style without an application, or
     that outlives it, keeps the themes that it left until it ends itself.
     A timer ends in the same way: `Application.removeTimer` stops it at once, and it is released when the event is over.
+    A dialog, a menu and an option sheet run their loop inside an event. The frames of this loop reach no release by their calls: only the
+    outer frame releases, so that a function can open a dialog, and read its window and the answer after it, without a clause.
 14. **`ends released` names all that the application changes or releases between two events**: windows, themes, timers, images,
     items of lists, menus and tabs, with the application, the painter and the fonts. `gui` declares it once as a
-    [group](#clauses). About 60 functions run the loop or open a modal window, and had more than five clauses that said the same.
+    [group](#clauses). The public functions that reach a release are `Application.run`, `runFrame`, `runHostedFrame`, `runSurface` and
+    `renderViewImage`. A function that opens a dialog is not one of them.
     By the lead of the work: the group is a declaration that any module can make, and not a word of the language.
 15. **`x keeps y` names `y` and what `y` owns**, and no longer what a view of `y` leads to. To keep what a view shows, the clause names this
     view: `path keeps step.next`. When `y` has nothing of the type that is kept, by itself or in what it owns, the clause is about what
@@ -946,6 +949,11 @@ On 2026-12-25, by the owner:
     A clause has one distance here: the new object, or what it owns, shows `y` itself. What `y` owns has its own name
     (`result keeps y.items`), as has what a view of `y` shows (`result keeps y.style`). What the new object only shows must show nothing
     that a clause would have to name. A function that returns a new object or an old one writes both `result keeps y` and `result from y`.
+17. **The current culture is one shared value, read only and replaced whole.** `currentCulture()` gives a `*const CultureInfo` that never
+    changes nor ends, and `setCurrentCulture(culture)` puts a copy of another one in its place, with one atomic store. The other choice was one
+    culture for each thread: a program that sets its culture in `main` would have found `en-US` again in its tasks, without an error. An
+    operation reads the culture once, so that a number never mixes two of them. A culture that is replaced stays in memory until the end of the
+    program, since a thread can still read it: they are few, and a program that needs many of them gives a `CultureInfo` to what formats.
 
 On the same day, by the lead of the work, from the questions of the agents:
 

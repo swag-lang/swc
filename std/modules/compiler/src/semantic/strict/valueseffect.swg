@@ -189,6 +189,7 @@ private impl EffectReader
     {
         // What a call writes can need the body of its callee, with the same graph.
         var code = .program!.module.functions[target]
+        forgetCopies(ref code)
         .findCalls(target)
         if .isPlain
         {
@@ -749,13 +750,35 @@ private impl EffectReader
     }
 }
 
+// Removes the stores that only tell a debugger where a variable is: a program answers the same with and without them.
+private func forgetCopies(code: *IrFunction)
+{
+    if code.shown.isEmpty()
+    {
+        return
+    }
+
+    var copies: Array!{bool}
+    copies.resize(code.values.count)
+    for ref inst in code.code where inst.op == .SlotAddress and code.slots[inst.a].isCopy
+    {
+        copies[inst.dst] = true
+    }
+
+    for ref inst in code.code where inst.op == .Store and copies[inst.a]
+    {
+        deref inst = IrInst{op: .Nop, dst: NoValue}
+    }
+}
+
 // Returns whether the callers of a function read its body in place of its clauses.
 private func isReadHere(program: *const Program, owner, target: u32)->bool
 {
-    // A body with an error has no code.
+    // The code of a body with an error is not complete, or is missing.
     if target >= program.owners.count or
        owner >= program.owners.count or
-       program.module.functions[target].code.count == 0
+       program.module.functions[target].code.count == 0 or
+       program.functions[program.owners[target]].bodyState == .Failed
     {
         return false
     }

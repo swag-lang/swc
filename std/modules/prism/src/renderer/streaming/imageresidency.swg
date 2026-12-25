@@ -722,6 +722,11 @@ internal impl ImageStreaming
             }
         }
 
+        if not materialFirst
+        {
+            .projections.add(scene.decals.toSlice())
+        }
+
         .texelScales.resize(primitiveFirst)
         for mesh in scene.meshes
         {
@@ -932,14 +937,46 @@ internal impl Renderer
                 .addImageDemand(streaming, item.primitive, view.scale, view.coverage * weight)
             }
         }
+
+        if streaming.projections.isEmpty()
+        {
+            return
+        }
+
+        let frustum = Frustum3.fromMatrix(viewProjection)
+        let cube    = Bounds{{-1, -1, -1}, {1, 1, 1}}
+        let depth   = cameraLodDepth(viewProjection)
+        for projection in streaming.projections
+        {
+            let box = cube.transformed(projection.boxToWorld)
+            if not frustum.intersects({min: box.min, max: box.max})
+            {
+                continue
+            }
+
+            let offset = box.center() - eye
+            let extent = box.size() * 0.5
+            let distance = Math.max(lodDistance(offset, extent, depth), 0.0001)
+            let radius = extent.length()
+            let span = pixels * radius / Math.max(offset.length(), radius)
+            let coverage = Math.min(Math.ConstF32.Pi * span * span / screenArea, 1)
+            let width = projection.boxToWorld.transformDirection({0, 0, 2}).length()
+            let height = projection.boxToWorld.transformDirection({0, 2, 0}).length()
+            let scale = pixels * Math.max(width, height) / distance
+            .addMaterialDemand(streaming, projection.material, [1, 1], scale, coverage * weight)
+        }
     }
 
-    // Raises the demand of the streamed images primitive `primitive` reads with a draw where one
-    // local unit covers `scale` screen pixels, and adds `coverage` to the share of the screen they
-    // cover, but for the textures the view binds itself.
     mtd addImageDemand(streaming: *ImageStreaming, primitive: u32, scale, coverage: f32)
     {
-        let material = .primitives[primitive].material
+        .addMaterialDemand(streaming, .primitives[primitive].material, streaming.texelScales[primitive], scale, coverage)
+    }
+
+    // Raises the demand of the streamed images of a material where one
+    // local unit covers `scale` screen pixels, and adds `coverage` to the share of the screen they
+    // cover, but for the textures the view binds itself.
+    mtd addMaterialDemand(streaming: *ImageStreaming, material: u32, scales: [2] f32, scale, coverage: f32)
+    {
         if material + 1 >= streaming.useFirst.count
         {
             return
@@ -961,7 +998,7 @@ internal impl Renderer
                     continue
                 }
 
-                let texels = streaming.texelScales[primitive][Math.min(use.texCoord, 1)] * use.scale
+                let texels = scales[Math.min(use.texCoord, 1)] * use.scale
                 let level  = Math.clamp(Math.log2(scale / (texels > 0 ? texels : 1)), MinDemand, MaxDemand)
                 demand = Math.max(demand, level)
             }

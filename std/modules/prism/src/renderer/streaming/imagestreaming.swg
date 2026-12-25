@@ -211,6 +211,7 @@ internal struct ImageStreaming
     useFirst:          Array!{u32}                 // First of `uses` of each scene material, then their count.
     bindings:          Array!{ImageBinding}        // Material slots that read streamed images, image by image.
     bindingFirst:      Array!{u32}                 // First of `bindings` of each image, then their count.
+    projections:       Array!{Decal}               // Projected materials have no draw of their own to request their maps.
     texelScales:       Array!{[2] f32}             // Texture units per local unit of each primitive, by coordinate set.
     steps:             Array!{PlanStep}            // Finer levels the plan weighs.
     keys:              Array!{u64}                 // Reused for header, residency and level request ordering.
@@ -330,6 +331,7 @@ internal impl ImageStreaming
         .bindings.clear()
         .bindingFirst.clear()
         .texelScales.clear()
+        .projections.clear()
         .changes           = 0
         .evicted           = 0
         .residentBytes     = 0

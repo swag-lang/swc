@@ -87,6 +87,7 @@ struct View
     scene:            maybe *Scene        // Scene waiting to be uploaded, owned.
     variant:          u32 = NoVariant     // Material variant of the following frames.
     wanted:           FrameRequest
+    sceneFog:         VolumetricFogSettings
     settings:         RenderSettings = HighQualitySettings     // Settings of following requests, those of `High` until [[Prism.View.setRenderSettings]].
     uploaded:         RenderSettings     // Settings the shown scene was uploaded with.
     sceneUploaded:    bool     // Whether a scene was taken for upload.
@@ -229,6 +230,7 @@ impl View
             Memory.delete(.scene)
         }
 
+        .sceneFog = owned.fog
         .scene   = owned
         .variant = NoVariant
         .wake.signal()
@@ -269,6 +271,17 @@ impl View
         Sync.scopedLock(ref .mutex)
         .serial    += 1
         .wanted    = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking}
+        if .sceneFog.density > 0 and .settings.volumetricFog.density == 0
+        {
+            .wanted.settings.volumetricFog.density       = .sceneFog.density
+            .wanted.settings.volumetricFog.baseHeight    = .sceneFog.baseHeight
+            .wanted.settings.volumetricFog.heightFalloff = .sceneFog.heightFalloff
+            .wanted.settings.volumetricFog.albedo        = .sceneFog.albedo
+            .wanted.settings.volumetricFog.anisotropy    = .sceneFog.anisotropy
+            .wanted.settings.volumetricFog.maxDistance   = .sceneFog.maxDistance
+            .wanted.settings.volumetricFog.horizon       = .sceneFog.horizon
+            .wanted.settings.volumetricFog.noiseStrength = .sceneFog.noiseStrength
+        }
         .requested = true
         .wake.signal()
         return .serial

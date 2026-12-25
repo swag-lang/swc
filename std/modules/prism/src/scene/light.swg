@@ -60,6 +60,8 @@ struct Light
         height:          f32       = 1             // Height in meters of a rectangle, along the node's Y axis.
         twoSided:        bool                      // Whether a rectangle or disk emits from both faces.
         angularDiameter: Angle                     // Apparent diameter of a directional light's disk: 0.53 degrees for the sun.
+        scatteringScale: f32 = 1                   // Multiplier for light scattered by volumetric fog.
+        indirectScale:   f32 = 1                   // Multiplier for diffuse light bounced by the probes and final gather.
     }
 }
 

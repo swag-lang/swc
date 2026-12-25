@@ -196,15 +196,16 @@ struct Inliner
         quick:     QuickPart
         shared:    u32 = NoValue     // Value of the callee that is one of the caller too
 
-        budget:      u64              // Instructions that the caller can still gain
-        asked:       u64              // The same, for the functions that ask to be copied
-        folded:      u64              // The same, for those that the constants of the call make shorter
-        constants:   Array!{bool}     // Values of the caller that are constants
-        variables:   Array!{bool}     // Values of the caller that are addresses of stack variables
-        isKnown:     Array!{bool}     // Values of a callee that the constants of a call give
-        isCopied:    bool             // The calls to look at come from copies, for a part
-        bringsCalls: bool             // A function chosen in a loop makes calls
-        isRounded:   bool             // A device rounds each operation of the copies, as in the caller
+        budget:      u64                    // Instructions that the caller can still gain
+        shares:      [MaxDepth + 1] u64     // Part of them that the calls in this number of loops can use
+        asked:       u64                    // The same, for the functions that ask to be copied
+        folded:      u64                    // The same, for those that the constants of the call make shorter
+        constants:   Array!{bool}           // Values of the caller that are constants
+        variables:   Array!{bool}           // Values of the caller that are addresses of stack variables
+        isKnown:     Array!{bool}           // Values of a callee that the constants of a call give
+        isCopied:    bool                   // The calls to look at come from copies, for a part
+        bringsCalls: bool                   // A function chosen in a loop makes calls
+        isRounded:   bool                   // A device rounds each operation of the copies, as in the caller
     }
 }
 
@@ -219,6 +220,7 @@ private const MaxOnlySlots    = 4096     // The same, for a function called in o
 private const MaxInlinedSize  = 400      // Instructions of a function that asks to be copied
 const MaxUnfoldedSize         = 160      // Instructions of a function that holds copies of itself
 private const MaxQuickCalls   = 4        // Calls of a function to itself that get a copy of its short way
+private const MaxDepth        = 3        // Loops around a call that make it more important than another one
 private const KeptRegisters   = 6        // Registers that keep their value during a call
 private const AlwaysInlined   = 6        // Instructions that cost no more than the call
 private const MinGrowthBudget = 200      // Instructions a caller can always gain
@@ -494,6 +496,61 @@ private impl Inliner
         .blocks.add(IrBlock{first, cast(u32, .code.count) - first})
     }
 
+    // Returns the code that can replace a call of function `index` to function `target`, or null.
+    mtd codeOf(module: *IrModule, index, target: u32, calls, links: *const CallOrder, copies: *CycleCopies)->maybe *IrFunction
+    {
+        // Another thread can be changing a function that calls this one back, one that is kept, which nothing waits
+        // for, or one that the code of a copy calls. This must be known before anything reads their code.
+        let isSameCycle = links.cycleOf[target] == links.cycleOf[index]
+        if target == index or
+           calls.callsItself[target] or
+           module.functions[target].isKept or
+           .isCopied and
+           isSameCycle
+        {
+            return null
+        }
+
+        return calls.isRecursive[target] and isSameCycle ? copies.copyOf(target) : ref module.functions[target]
+    }
+
+    // Shares what `function` can gain between its calls: those in the most loops run the most, and come first.
+    mtd shareBudget(module: *IrModule, function: *IrFunction, index: u32, calls, links: *const CallOrder, copies: *CycleCopies)
+    {
+        var wanted: [MaxDepth + 1] u64
+        var depth = 0_s32
+        for ref block, i in function.blocks
+        {
+            depth += .loopEdges[i]
+            for at in block.first until block.first + block.count where function.code[at].op == .Call
+            {
+                let target  = function.code[at].a
+                let callee  = .codeOf(module, index, target, calls, links, copies)
+                let callers = .isCopied ? NoValue : calls.callers[target]
+                if not callee or callee.isInlined or callee.isLocal and callers == 1
+                {
+                    continue
+                }
+
+                let size = callee.code.count
+                if size > AlwaysInlined and
+                   size <= sizeLimitOf(callee, callers, depth > 0, calls.isRecursive[index]) and
+                   sizeOfSlots(callee) <= slotLimitOf(callee, callers, calls.isRecursive[index])
+                {
+                    wanted[shareOf(depth)] += size
+                }
+            }
+        }
+
+        var left = .budget
+        for i in MaxDepth + 1
+        {
+            let share = MaxDepth - i
+            .shares[share] = left
+            left -= Math.min(left, wanted[share])
+        }
+    }
+
     // Selects the calls to replace, and numbers the blocks as they will be afterwards.
     mtd chooseCalls(module: *IrModule, function: *IrFunction, index: u32, calls, links: *const CallOrder, copies: *CycleCopies, reads: *Array!{u32})->bool
     {
@@ -502,6 +559,7 @@ private impl Inliner
         .findLoops(function)
         .bringsCalls = false
         .constants.clear()
+        .shareBudget(module, function, index, calls, links, copies)
         var count = 0_u32
         var found = false
         var depth = 0_s32
@@ -513,24 +571,15 @@ private impl Inliner
             for at in block.first until block.first + block.count where function.code[at].op == .Call
             {
                 let target = function.code[at].a
-
-                // Another thread can be changing a function that calls this one back, one that is kept, which nothing waits
-                // for, or one that the code of a copy calls. This must be known before anything reads their code.
-                let isSameCycle = links.cycleOf[target] == links.cycleOf[index]
-                let isClosed    = target == index or
-                                  calls.callsItself[target] or
-                                  module.functions[target].isKept or
-                                  .isCopied and
-                                  isSameCycle
-                let isShared = calls.isRecursive[target] and isSameCycle
-                let copy     = isShared and not isClosed ? copies.copyOf(target) : null
-                if isClosed or isShared and not copy
+                let code   = .codeOf(module, index, target, calls, links, copies)
+                if not code
                 {
-                    .chosen.add(copy)
+                    .chosen.add(code)
                     continue
                 }
 
-                let callee = copy orelse ref module.functions[target]
+                let callee = code
+                let isCopy = callee != ref module.functions[target]
                 let size   = callee.code.count
 
                 // Nothing tells how many times a call that comes from a copy is in the program.
@@ -543,7 +592,7 @@ private impl Inliner
                                (isPair and calls.isRecursive[index] and size <= MaxPairSize))
                 if chosen and not isFit
                 {
-                    reads.add(target << 2 | cast(u32, copy ? KeptRead.Input : .Output))
+                    reads.add(target << 2 | cast(u32, isCopy ? KeptRead.Input : .Output))
                     let rest = .sizeWithConstants(function, callee, ref function.code[at])
 
                     // Constants that remove a third of a function called in two places are worth two versions of it.
@@ -558,18 +607,19 @@ private impl Inliner
                 {
                     // The copy of the only call adds no code to the program.
                     let isMoved = callee.isLocal and callers == 1
-                    let left    = callee.isInlined or isMoved ? ref .asked : ref .budget
+                    let left    = callee.isInlined or isMoved ? ref .asked : ref .shares[shareOf(depth)]
                     chosen = size <= deref left
                     if chosen
                     {
                         deref left -= size
+                        .budget    -= callee.isInlined or isMoved ? 0 : size
                     }
                 }
 
                 .chosen.add(chosen ? callee : null)
                 if chosen
                 {
-                    reads.add(target << 2 | cast(u32, copy ? KeptRead.Input : .Output))
+                    reads.add(target << 2 | cast(u32, isCopy ? KeptRead.Input : .Output))
                     count += cast(u32, callee.blocks.count) + 1
                     found = true
                     if depth > 0 and calls.firstCall[target] != calls.firstCall[target + 1]
@@ -795,6 +845,11 @@ private impl Inliner
             added.position = call.position
         }
     }
+}
+
+private func shareOf(depth: s32)->u32
+{
+    return depth < 0 ? 0 : depth > MaxDepth ? MaxDepth : cast(u32, depth)
 }
 
 private func isCallTo(inst: *const IrInst, index: u32)->bool => inst.op == .Call and inst.a == index

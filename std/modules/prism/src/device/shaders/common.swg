@@ -32,3 +32,19 @@ func writableAt!{T}(descriptor: u32)->[*] T => Swag.Gpu.buffer!{T}(TableSet, Buf
 
 // Returns a vector moved by a matrix.
 func transform(m: Columns4x4, v: F32x4)->F32x4 => m[3] * v.w + m[2] * v.z + m[1] * v.y + m[0] * v.x
+
+// Place of the tables of textures and of samplers.
+const TextureTable = 0_u32
+const SamplerTable = 1_u32
+
+// Weights of the linear channels in the luminance of Rec. 709.
+const Luminance: F32x3 = [0.2126, 0.7152, 0.0722]
+
+// Returns a texel of level `level` of the texture of a descriptor.
+func fetchTexel(texture: u32, at: S32x2, level = 0_s32)->F32x4 => Swag.Gpu.fetch(Swag.Gpu.texture2D(TableSet, TextureTable, texture), at, level)
+
+// Returns `x` kept between `low` and `high`, lane by lane.
+func clamp!{T}(x, low, high: T)->T => Swag.min(Swag.max(x, low), high)
+
+// Returns the value at `t` between `a` and `b`.
+func mix!{T}(a, b: T, t: f32)->T => a + (b - a) * t

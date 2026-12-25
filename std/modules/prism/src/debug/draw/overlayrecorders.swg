@@ -90,7 +90,7 @@ internal impl CullRecorder
 {
     const Shaders = ShaderSources{
         glslCompute: #run shaderText(#include("shaders/cull.comp")),
-        swagCompute: #run kept(swagStage("cull", [SwagCommon, swagFile("cull.swg", #include("shaders/cull.swg"))])),
+        swagCompute: #run swagShader("cull", "cull.swg", #include("shaders/cull.swg")),
         name: "cull.comp"}
 }
 

@@ -2,39 +2,6 @@
 
 using Core, Core.Math, Swag
 
-// Push constants of `shaders/bloom.comp`.
-struct BloomConstants
-{
-    tables:  [4] u32     // Chain buffer, source texture and sampler entries, then 0 to downsample or 1 to upsample.
-    sizes:   [4] s32     // Width and height of the level read, then of the level written.
-    offsets: [4] u32     // First texel of the level read, of the level written, and of the level added.
-}
-
-// Push constants of `shaders/exposure.histogram.comp`.
-struct HistogramConstants
-{
-    tables: [4] u32     // Histogram buffer, source texture and sampler entries.
-    size:   [4] s32     // Width and height of the source.
-    range:  Vector4     // Lowest log2 luminance, range in stops, base weight and center/highlight weight.
-}
-
-// Push constants of `shaders/exposure.local.comp`.
-struct LocalExposureConstants
-{
-    tables:     [4] u32     // Local exposure buffer, source texture and sampler entries.
-    sizes:      [4] s32     // Source size, then local map size.
-    parameters: Vector4     // Local map spacing in source pixels, then bilateral range strength.
-}
-
-// Push constants of `shaders/exposure.resolve.comp`.
-struct ExposureConstants
-{
-    tables: [4] u32     // Histogram and state buffer entries, then 1 to take the metered value at once.
-    range:  Vector4     // Lowest log2 luminance, width of the range, manual exposure scale, compensation.
-    limits: Vector4     // Lowest and highest EV100, share of the change applied this frame, low percentile.
-    extra:  Vector4     // High percentile.
-}
-
 // One level of the bloom chain: its size and its first texel in the chain buffer.
 struct BloomLevel
 {
@@ -88,11 +55,25 @@ struct PostProcess
 impl PostProcess
 {
     const SourceShader     = #run shaderText(#include("shaders/postsource.frag"))
-    const BloomShader      = #run shaderText(#include("shaders/bloom.comp"))
-    const HistogramShader  = #run shaderText(#include("shaders/exposure.histogram.comp"))
-    const LocalShader      = #run shaderText(#include("shaders/exposure.local.comp"))
-    const ResolveShader    = #run shaderText(#include("shaders/exposure.resolve.comp"))
     const FullScreenShader = #run shaderText(#include("../shaders/fullscreen.vert"))
+
+    // The compute shaders, in both languages.
+    const BloomShaders = ShaderSources{
+        glslCompute: #run shaderText(#include("shaders/bloom.comp")),
+        swagCompute: #run swagShader("spreadBloom", "bloom.swg", #include("shaders/bloom.swg")),
+        name: "bloom.comp"}
+    const HistogramShaders = ShaderSources{
+        glslCompute: #run shaderText(#include("shaders/exposure.histogram.comp")),
+        swagCompute: #run swagShader("countExposure", "exposure.histogram.swg", #include("shaders/exposure.histogram.swg")),
+        name: "exposure.histogram.comp"}
+    const LocalShaders = ShaderSources{
+        glslCompute: #run shaderText(#include("shaders/exposure.local.comp")),
+        swagCompute: #run swagShader("mapLocalExposure", "exposure.local.swg", #include("shaders/exposure.local.swg")),
+        name: "exposure.local.comp"}
+    const ResolveShaders = ShaderSources{
+        glslCompute: #run shaderText(#include("shaders/exposure.resolve.comp")),
+        swagCompute: #run swagShader("resolveExposure", "exposure.resolve.swg", #include("shaders/exposure.resolve.swg")),
+        name: "exposure.resolve.comp"}
 
     // Level offset that names the source texture instead of a level of the chain.
     const SourceTexture = 0xFFFFFFFF_u32
@@ -133,11 +114,9 @@ impl PostProcess
         where ends device
     {
         device.preparePipeline(sourceDesc())
-        const names: [4] string = ["bloom.comp", "exposure.histogram.comp", "exposure.local.comp", "exposure.resolve.comp"]
-        let computes: [4] string = [BloomShader, HistogramShader, LocalShader, ResolveShader]
-        for index in computes.count
+        for shaders in [BloomShaders, HistogramShaders, LocalShaders, ResolveShaders]
         {
-            device.prepareComputePipeline({shaders: {glslCompute: computes[index], name: names[index]}})
+            device.prepareComputePipeline({shaders: shaders})
         }
     }
 
@@ -148,14 +127,14 @@ impl PostProcess
         defer #fail result.release(device)
 
         result.sourcePipeline = try device.createPipeline(sourceDesc())
-        result.bloomPipeline  = try device.createComputePipeline({shaders: {glslCompute: BloomShader, name: "bloom.comp"},
-                                                                  pushConstantBytes: cast(u32, #sizeof(BloomConstants))})
-        result.histogramPipeline = try device.createComputePipeline({shaders: {glslCompute: HistogramShader, name: "exposure.histogram.comp"},
-                                                                     pushConstantBytes: cast(u32, #sizeof(HistogramConstants))})
-        result.localPipeline = try device.createComputePipeline({shaders: {glslCompute: LocalShader, name: "exposure.local.comp"},
-                                                                 pushConstantBytes: cast(u32, #sizeof(LocalExposureConstants))})
-        result.resolvePipeline = try device.createComputePipeline({shaders: {glslCompute: ResolveShader, name: "exposure.resolve.comp"},
-                                                                   pushConstantBytes: cast(u32, #sizeof(ExposureConstants))})
+        result.bloomPipeline  = try device.createComputePipeline({shaders: BloomShaders,
+                                                                  pushConstantBytes: cast(u32, #sizeof(Shading.BloomPush))})
+        result.histogramPipeline = try device.createComputePipeline({shaders: HistogramShaders,
+                                                                     pushConstantBytes: cast(u32, #sizeof(Shading.HistogramPush))})
+        result.localPipeline = try device.createComputePipeline({shaders: LocalShaders,
+                                                                 pushConstantBytes: cast(u32, #sizeof(Shading.LocalExposurePush))})
+        result.resolvePipeline = try device.createComputePipeline({shaders: ResolveShaders,
+                                                                   pushConstantBytes: cast(u32, #sizeof(Shading.ExposurePush))})
 
         result.sampler      = try device.createSampler({magFilter: .Linear, minFilter: .Linear, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge})
         result.samplerEntry = try device.createSamplerDescriptor(result.sampler)
@@ -292,7 +271,7 @@ impl PostProcess
             .exposurePass = {histogramPipeline: .histogramPipeline, resolvePipeline: .resolvePipeline, histogram: histogram, source: source}
             .exposurePass.counting.tables = [.histogramEntry.index, 0, .samplerEntry.index, 0]
             .exposurePass.counting.size   = [cast(s32, level.width), cast(s32, level.height), 0, 0]
-            .exposurePass.counting.range  = {MinLog2, RangeLog2, HistogramWeightBase, HistogramWeightAccent}
+            .exposurePass.counting.range  = [MinLog2, RangeLog2, HistogramWeightBase, HistogramWeightAccent]
             .exposurePass.resolving       = .exposureConstants(settings)
             let metered = graph.addPass("exposure", .Compute)
             graph.read(metered, source)
@@ -310,7 +289,7 @@ impl PostProcess
                               local: local,
                               sampler: .samplerEntry,
                               sizes: [cast(s32, level.width), cast(s32, level.height), cast(s32, width), cast(s32, height)],
-                              parameters: {cast(f32, LocalMapStep), 2, 0, 0}}
+                              parameters: [cast(f32, LocalMapStep), 2, 0, 0]}
                 let mapped = graph.addPass("local exposure", .Compute)
                 graph.read(mapped, source)
                 graph.write(mapped, local)
@@ -416,7 +395,7 @@ private impl PostProcess
     }
 
     // Returns the constants of the exposure resolve of this frame, and restarts its clock.
-    mtd exposureConstants(settings: RenderSettings)->ExposureConstants
+    mtd exposureConstants(settings: RenderSettings)->Shading.ExposurePush
     {
         var seconds = cast(f32, .clock.elapsedMicroseconds()) / 1_000_000
         if .fixedFrame > 0 and .clock.isRunning()
@@ -429,9 +408,9 @@ private impl PostProcess
 
         var result: #returntype
         result.tables  = [.histogramEntry.index, .exposureEntry.index, .meteredFrames == 0 ? 1 : 0, 0]
-        result.range   = {MinLog2, RangeLog2, settings.exposure.scale, auto.compensation}
-        result.limits  = {auto.minEv100, auto.maxEv100, adaptation(seconds, auto.adaptationSpeed), auto.lowPercentile}
-        result.extra   = {auto.highPercentile, 0, 0, 0}
+        result.range   = [MinLog2, RangeLog2, settings.exposure.scale, auto.compensation]
+        result.limits  = [auto.minEv100, auto.maxEv100, adaptation(seconds, auto.adaptationSpeed), auto.lowPercentile]
+        result.extra   = [auto.highPercentile, 0, 0, 0]
         .meteredFrames = Math.min(.meteredFrames, Swag.U32.Max - 1) + 1
         return result
     }
@@ -476,7 +455,7 @@ impl IRenderPass for BloomPass
         let chain = graph.buffer(.chain)
         let last  = .levels.count - 1
 
-        func step(commands: *CommandList, chain: BufferHandle, constants: BloomConstants, written: BloomLevel, more: bool)
+        func step(commands: *CommandList, chain: BufferHandle, constants: Shading.BloomPush, written: BloomLevel, more: bool)
         {
             commands.setPushConstants(constants)
             commands.dispatch((written.width + 7) / 8, (written.height + 7) / 8)
@@ -493,7 +472,7 @@ impl IRenderPass for BloomPass
             commands.barrier(barrier)
         }
 
-        var constants: BloomConstants
+        var constants: Shading.BloomPush
         constants.tables = [graph.bufferDescriptor(.chain).index, graph.textureDescriptor(.source).index, .sampler.index, 0]
         commands.setPipeline(.pipeline)
         for index in 1 to last
@@ -526,8 +505,8 @@ struct ExposurePass
     resolvePipeline:   PipelineHandle
     histogram:         GraphResource
     source:            GraphResource
-    counting:          HistogramConstants
-    resolving:         ExposureConstants
+    counting:          Shading.HistogramPush
+    resolving:         Shading.ExposurePush
 }
 
 impl IRenderPass for ExposurePass
@@ -558,15 +537,15 @@ struct LocalExposurePass
     source:     GraphResource
     local:      GraphResource
     sampler:    Descriptor
-    sizes:      [4] s32
-    parameters: Vector4
+    sizes:      Shading.S32x4
+    parameters: Shading.F32x4
 }
 
 impl IRenderPass for LocalExposurePass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
-        var constants: LocalExposureConstants
+        var constants: Shading.LocalExposurePush
         constants.tables     = [graph.bufferDescriptor(.local).index, graph.textureDescriptor(.source).index, .sampler.index, 0]
         constants.sizes      = .sizes
         constants.parameters = .parameters

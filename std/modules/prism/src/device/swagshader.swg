@@ -63,5 +63,13 @@ func swagStage(entry: string, files: [..] const string, arguments: [..] const u6
     return result
 }
 
+// Returns the text of a stage whose function `entry` is in one file, `name`, that needs no other one than the common one.
+//
+// Call it through `#run`, as [[shaderText]].
+func swagShader(entry, name: string, source: [..] const u8, arguments: [..] const u64 = [])->string
+{
+    return kept(swagStage(entry, [SwagCommon, swagFile(name, source)], arguments))
+}
+
 // Returns whether the text of a stage is written in Swag.
 func isSwagStage(text: string)->bool => Utf8.startsWith(text, SwagEntryMark)

@@ -11,16 +11,18 @@ using Core
 }
 
 const Source = """
+
     const Names: [3] string = ["one", "two", "three"]
     var total = 5
     #init { total *= 20 }
     #drop { total = 0 }
     namespace Lib
     {
-        func count(x: s32)->s32 { total += x; return total }
-        func scale(x: f64, y: f32)->f64 => x * y
-        func letter(index: s32, at: u8)->u8 => Names[index][at]
+    func count(x: s32)->s32 { total += x; return total }
+    func scale(x: f64, y: f32)->f64 => x * y
+    func letter(index: s32, at: u8)->u8 => Names[index][at]
     }
+
     """
 
 // This process loads a library, and calls its functions with the C convention.

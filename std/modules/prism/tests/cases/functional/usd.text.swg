@@ -51,51 +51,53 @@ func fixture(name: string, loc = #callerlocation)->Array!{u8}
 #test
 {
     let layer = expect read(#raw """
+
         (
-            "A comment"
-            defaultPrim = "World"
-            doc = '''Two
+        "A comment"
+        defaultPrim = "World"
+        doc = '''Two
         lines'''
-            metersPerUnit = 0.01; upAxis = "Z"
-            customLayerData = { string tool = "x"; dictionary "nested key" = { int[] a = [1, 2] } }
-            subLayers = [
-                @./a.usda@ (offset = 10; scale = 2),
-                @@@odd@name\@@@.usda@@@,
-            ]
+        metersPerUnit = 0.01; upAxis = "Z"
+        customLayerData = { string tool = "x"; dictionary "nested key" = { int[] a = [1, 2] } }
+        subLayers = [
+        @./a.usda@ (offset = 10; scale = 2),
+        @@@odd@name\@@@.usda@@@,
+        ]
         )
 
         # Comments of each kind.
         // One.
         def Xform "World" (
-            kind = "component"
-            prepend apiSchemas = ["MaterialBindingAPI", "SkelBindingAPI"]
-            prepend references = [@./b.usda@</Model> (offset = 1), </Inner>]
-            payload = None
-            inherits = <Sibling>
-            variants = { string look = "red" }
-            append variantSets = "look"
+        kind = "component"
+        prepend apiSchemas = ["MaterialBindingAPI", "SkelBindingAPI"]
+        prepend references = [@./b.usda@</Model> (offset = 1), </Inner>]
+        payload = None
+        inherits = <Sibling>
+        variants = { string look = "red" }
+        append variantSets = "look"
         )
         {
-            /* Two. */ float3[] extent = [(-1, -1, -1), (1, 1, 1.5e0)]
-            quatf q = (1, 2, 3, 4)
-            matrix2d m = ( (1, 2), (3, 4) )
-            custom uniform token t = "a\tb\x41\101"
-            asset a = @tex/wood.png@
-            double x.timeSamples = { 2: 5, 1: None, 0: -inf }
-            double x = 4 ( interpolation = "vertex" )
-            prepend double x.connect = <../Other.out>
-            rel r = [</World/A>, <B.c>, <.x>]
-            rel none = None
-            reorder nameChildren = ["B", "A"]
-            def "A" {}
-            over "B" {}
-            variantSet "look" = {
-                "red" ( kind = "group" ) { int n = -3; def Mesh "Paint" { rel up = <../A> } }
-                "blue" {}
-            }
+        /* Two. */ float3[] extent = [(-1, -1, -1), (1, 1, 1.5e0)]
+        quatf q = (1, 2, 3, 4)
+        matrix2d m = ( (1, 2), (3, 4) )
+        custom uniform token t = "a\tb\x41\101"
+        asset a = @tex/wood.png@
+        double x.timeSamples = { 2: 5, 1: None, 0: -inf }
+        double x = 4 ( interpolation = "vertex" )
+        prepend double x.connect = <../Other.out>
+        rel r = [</World/A>, <B.c>, <.x>]
+        rel none = None
+        reorder nameChildren = ["B", "A"]
+        def "A" {}
+        over "B" {}
+        variantSet "look" = {
+        "red" ( kind = "group" ) { int n = -3; def Mesh "Paint" { rel up = <../A> } }
+        "blue" {}
+        }
         }
         class "Shared" {}
-    """)
+
+        """)
 
     Swag.require(layer.field("comment")!.text() == "A comment")
     Swag.require(layer.field("defaultPrim")!.type == .Token and layer.field("defaultPrim")!.text() == "World")
@@ -181,12 +183,14 @@ func fixture(name: string, loc = #callerlocation)->Array!{u8}
 #test
 {
     let body  = """
+
         def Xform "A"
         {
-            float x.spline = { 1: 5; post held }
-            float[] y = edit [append 3]
-            plug z = (1, "a}", @x)@)
+        float x.spline = { 1: 5; post held }
+        float[] y = edit [append 3]
+        plug z = (1, "a}", @x)@)
         }
+
         """
     let layer = expect read(body)
     Swag.require(attribute(layer, "/A", "y").value.type == .Unregistered)
@@ -279,10 +283,12 @@ func fixture(name: string, loc = #callerlocation)->Array!{u8}
 #test
 {
     let layer = expect read("""
+
         def "A" { def "B" {
-            rel r = [<.p>, <../C.x:y>, <../../D>, <.>, </E/../F>, <.r[/A/B].z>]
-            variantSet "v" = { "one" { def "S" { rel up = [<../../X>, <../X>, <.p>] } rel own = <X> } }
+        rel r = [<.p>, <../C.x:y>, <../../D>, <.>, </E/../F>, <.r[/A/B].z>]
+        variantSet "v" = { "one" { def "S" { rel up = [<../../X>, <../X>, <.p>] } rel own = <X> } }
         } }
+
         """)
     let wanted: [?] string = ["/A/B.p", "/A/C.x:y", "/D", "/A/B", "/F", "/A/B.r[/A/B].z"]
     for path, index in wanted
@@ -302,16 +308,18 @@ func fixture(name: string, loc = #callerlocation)->Array!{u8}
 #test
 {
     let layer = expect read("""
+
         def "A" (
-            references = @a@
-            prepend references = @b@
-            append references = [@c@, @d@</P>]
-            prepend clipSets = ["a"]
-            append clipSets = ["b"]
+        references = @a@
+        prepend references = @b@
+        append references = [@c@, @d@</P>]
+        prepend clipSets = ["a"]
+        append clipSets = ["b"]
         ) {
-            prepend rel r = </X>
-            rel r = [</Y>]
+        prepend rel r = </X>
+        rel r = [</Y>]
         }
+
         """)
     let prim  = ref layer.prims[1]
     Swag.require(not prim.references.isExplicit and prim.references.explicit.isEmpty())

@@ -5,27 +5,29 @@ using Core, Gui, Gui.Testing, Viewers
 internal func validationWorkbookVariant()->String
 {
     let source = """
+
         <worksheet xmlns:x14="http://schemas.microsoft.com/office/spreadsheetml/2009/9/main"
-                   xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">
-          <cols><col min="1" max="1" width="21"/><col min="2" max="2" width="17"/></cols>
-          <sheetData>
-            <row r="2">
-              <c r="A2" t="inlineStr"><is><t>Product category</t></is></c>
-              <c r="B2" t="inlineStr"><is><t>Grain</t></is></c>
-            </row>
-          </sheetData>
-          <dataValidations count="3">
-            <dataValidation type="list" sqref="B2 B5:B7"><formula1>"Dairy,Produce,Grain,A&amp;B"</formula1></dataValidation>
-            <dataValidation type="list" sqref="B3" showDropDown="1"><formula1>"Hidden"</formula1></dataValidation>
-            <dataValidation type="whole" sqref="B4"><formula1>1</formula1></dataValidation>
-          </dataValidations>
-          <extLst><ext><x14:dataValidations>
-            <x14:dataValidation type="list">
-              <x14:formula1><xm:f>"Red,He said &quot;&quot;blue&quot;&quot;"</xm:f></x14:formula1>
-              <xm:sqref>C8</xm:sqref>
-            </x14:dataValidation>
-          </x14:dataValidations></ext></extLst>
+        xmlns:xm="http://schemas.microsoft.com/office/excel/2006/main">
+        <cols><col min="1" max="1" width="21"/><col min="2" max="2" width="17"/></cols>
+        <sheetData>
+        <row r="2">
+        <c r="A2" t="inlineStr"><is><t>Product category</t></is></c>
+        <c r="B2" t="inlineStr"><is><t>Grain</t></is></c>
+        </row>
+        </sheetData>
+        <dataValidations count="3">
+        <dataValidation type="list" sqref="B2 B5:B7"><formula1>"Dairy,Produce,Grain,A&amp;B"</formula1></dataValidation>
+        <dataValidation type="list" sqref="B3" showDropDown="1"><formula1>"Hidden"</formula1></dataValidation>
+        <dataValidation type="whole" sqref="B4"><formula1>1</formula1></dataValidation>
+        </dataValidations>
+        <extLst><ext><x14:dataValidations>
+        <x14:dataValidation type="list">
+        <x14:formula1><xm:f>"Red,He said &quot;&quot;blue&quot;&quot;"</xm:f></x14:formula1>
+        <xm:sqref>C8</xm:sqref>
+        </x14:dataValidation>
+        </x14:dataValidations></ext></extLst>
         </worksheet>
+
         """
     return formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
 }
@@ -101,32 +103,38 @@ internal func validationWorkbookVariant()->String
     struct Part {name: string; xml: string}
     let parts: [6] Part = [
         {"xl/workbook.xml",                     """
+
             <workbook>
-              <sheets><sheet name="Report" id="r"/><sheet name="List data" id="s" state="hidden"/></sheets>
-              <definedNames>
-                <definedName name="Regions" localSheetId="0">'List data'!$D$2:$D$3</definedName>
-                <definedName name="Regions">'List data'!$D$4</definedName>
-                <definedName name="AllRegions">ReportRegions[Region]</definedName>
-                <definedName name="Calculated">OFFSET('List data'!$D$2,0,0,2)</definedName>
-                <definedName name="Cycle">cycle</definedName>
-              </definedNames>
-            </workbook>"""},
+            <sheets><sheet name="Report" id="r"/><sheet name="List data" id="s" state="hidden"/></sheets>
+            <definedNames>
+            <definedName name="Regions" localSheetId="0">'List data'!$D$2:$D$3</definedName>
+            <definedName name="Regions">'List data'!$D$4</definedName>
+            <definedName name="AllRegions">ReportRegions[Region]</definedName>
+            <definedName name="Calculated">OFFSET('List data'!$D$2,0,0,2)</definedName>
+            <definedName name="Cycle">cycle</definedName>
+            </definedNames>
+            </workbook>
+            """},
         {"xl/_rels/workbook.xml.rels",          """
+
             <Relationships>
-              <Relationship Id="r" Type="local/worksheet" Target="worksheets/report.xml"/>
-              <Relationship Id="s" Type="local/worksheet" Target="worksheets/source.xml"/>
-            </Relationships>"""},
+            <Relationship Id="r" Type="local/worksheet" Target="worksheets/report.xml"/>
+            <Relationship Id="s" Type="local/worksheet" Target="worksheets/source.xml"/>
+            </Relationships>
+            """},
         {"xl/worksheets/report.xml",            """
+
             <worksheet>
-              <sheetData><row r="3"><c r="B3" t="inlineStr"><is><t>Region 48</t></is></c></row></sheetData>
-              <dataValidations>
-                <dataValidation type="list" sqref="B2"><formula1>Regions</formula1></dataValidation>
-                <dataValidation type="list" sqref="B3"><formula1>AllRegions</formula1></dataValidation>
-                <dataValidation type="list" sqref="B4"><formula1>='List data'!$D$6:$D$7</formula1></dataValidation>
-                <dataValidation type="list" sqref="B5"><formula1>Calculated</formula1></dataValidation>
-                <dataValidation type="list" sqref="B6"><formula1>Cycle</formula1></dataValidation>
-              </dataValidations>
-            </worksheet>"""},
+            <sheetData><row r="3"><c r="B3" t="inlineStr"><is><t>Region 48</t></is></c></row></sheetData>
+            <dataValidations>
+            <dataValidation type="list" sqref="B2"><formula1>Regions</formula1></dataValidation>
+            <dataValidation type="list" sqref="B3"><formula1>AllRegions</formula1></dataValidation>
+            <dataValidation type="list" sqref="B4"><formula1>='List data'!$D$6:$D$7</formula1></dataValidation>
+            <dataValidation type="list" sqref="B5"><formula1>Calculated</formula1></dataValidation>
+            <dataValidation type="list" sqref="B6"><formula1>Cycle</formula1></dataValidation>
+            </dataValidations>
+            </worksheet>
+            """},
         {"xl/worksheets/source.xml",            listSheet},
         {"xl/worksheets/_rels/source.xml.rels", "<Relationships><Relationship Id='t' Type='local/table' Target='../tables/regions.xml'/></Relationships>"},
         {"xl/tables/regions.xml",               "<table name='ReportRegions' ref='D1:D54' totalsRowCount='1'><tableColumns><tableColumn id='1' name='Region'/></tableColumns></table>"}]

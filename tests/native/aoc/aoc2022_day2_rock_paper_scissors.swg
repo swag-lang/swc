@@ -8,20 +8,24 @@
 const MaxRounds = 64
 
 const SampleInput =
-    """A Y
-   B X
-   C Z"""
+    """
+        A Y
+        B X
+        C Z
+        """
 
 const CoverageInput =
-    """A X
-   A Y
-   A Z
-   B X
-   B Y
-   B Z
-   C X
-   C Y
-   C Z"""
+    """
+        A X
+        A Y
+        A Z
+        B X
+        B Y
+        B Z
+        C X
+        C Y
+        C Z
+        """
 
 const EdgeInput = "A Z\r\nC X\r\n"
 

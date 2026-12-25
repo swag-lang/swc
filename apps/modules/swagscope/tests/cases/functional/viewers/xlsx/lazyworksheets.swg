@@ -8,49 +8,69 @@ using Core, Gui, Gui.Testing, Viewers
 {
     let parts = [
         {part: "xl/workbook.xml",                     source: """
+
             <workbook><bookViews><workbookView activeTab='0'/></bookViews><sheets>
-              <sheet name='Home' id='h'/><sheet name='Inputs' id='i'/>
-              <sheet name='Large' id='l'/><sheet name='Broken' id='b'/><sheet name='Report' id='r'/>
-            </sheets><definedNames><definedName name='Result'>Large!$A$2</definedName></definedNames></workbook>"""},
+            <sheet name='Home' id='h'/><sheet name='Inputs' id='i'/>
+            <sheet name='Large' id='l'/><sheet name='Broken' id='b'/><sheet name='Report' id='r'/>
+            </sheets><definedNames><definedName name='Result'>Large!$A$2</definedName></definedNames></workbook>
+            """},
         {part: "xl/_rels/workbook.xml.rels",          source: """
+
             <Relationships><Relationship Id='h' Type='local/worksheet' Target='worksheets/home.xml'/>
-              <Relationship Id='i' Type='local/worksheet' Target='worksheets/inputs.xml'/>
-              <Relationship Id='l' Type='local/worksheet' Target='worksheets/large.xml'/>
-              <Relationship Id='b' Type='local/worksheet' Target='worksheets/broken.xml'/>
-              <Relationship Id='r' Type='local/worksheet' Target='worksheets/report.xml'/></Relationships>"""},
+            <Relationship Id='i' Type='local/worksheet' Target='worksheets/inputs.xml'/>
+            <Relationship Id='l' Type='local/worksheet' Target='worksheets/large.xml'/>
+            <Relationship Id='b' Type='local/worksheet' Target='worksheets/broken.xml'/>
+            <Relationship Id='r' Type='local/worksheet' Target='worksheets/report.xml'/></Relationships>
+            """},
         {part: "xl/worksheets/home.xml",              source: """
+
             <worksheet><sheetData><row r='1'><c r='A1' t='inlineStr'><is><t>Opening</t></is></c></row></sheetData>
-              <dataValidations>
-                <dataValidation type='list' sqref='B1'><formula1>Inputs!$B$1:$B$3</formula1></dataValidation>
-                <dataValidation type='list' sqref='C1'><formula1>Inputs!$A$1:$A$1048576</formula1></dataValidation>
-              </dataValidations>
-              <drawing id='d'/></worksheet>"""},
+            <dataValidations>
+            <dataValidation type='list' sqref='B1'><formula1>Inputs!$B$1:$B$3</formula1></dataValidation>
+            <dataValidation type='list' sqref='C1'><formula1>Inputs!$A$1:$A$1048576</formula1></dataValidation>
+            </dataValidations>
+            <drawing id='d'/></worksheet>
+            """},
         {part: "xl/worksheets/report.xml",            source: """
+
             <worksheet><sheetData/><dataValidations>
-              <dataValidation type='list' sqref='B1'><formula1>ReportChoices[Title]</formula1></dataValidation>
-            </dataValidations></worksheet>"""},
+            <dataValidation type='list' sqref='B1'><formula1>ReportChoices[Title]</formula1></dataValidation>
+            </dataValidations></worksheet>
+            """},
         {part: "xl/worksheets/broken.xml",            source: "<worksheet><sheetData>"},
         {part: "xl/worksheets/_rels/inputs.xml.rels", source: """
-            <Relationships><Relationship Id='t' Type='local/table' Target='../tables/table1.xml'/></Relationships>"""},
+
+            <Relationships><Relationship Id='t' Type='local/table' Target='../tables/table1.xml'/></Relationships>
+            """},
         {part: "xl/tables/table1.xml",                source: """
+
             <table name='ReportChoices' ref='B4900:B4902'><tableColumns>
-              <tableColumn id='1' name='Title'/></tableColumns></table>"""},
+            <tableColumn id='1' name='Title'/></tableColumns></table>
+            """},
         {part: "xl/worksheets/_rels/home.xml.rels",   source: """
-            <Relationships><Relationship Id='d' Type='local/drawing' Target='../drawings/drawing.xml'/></Relationships>"""},
+
+            <Relationships><Relationship Id='d' Type='local/drawing' Target='../drawings/drawing.xml'/></Relationships>
+            """},
         {part: "xl/drawings/drawing.xml",             source: """
+
             <wsDr><oneCellAnchor><from><col>0</col><row>2</row></from><ext cx='3810000' cy='1905000'/>
-              <graphicFrame><graphic><graphicData><chart id='c'/></graphicData></graphic></graphicFrame>
-            </oneCellAnchor></wsDr>"""},
+            <graphicFrame><graphic><graphicData><chart id='c'/></graphicData></graphic></graphicFrame>
+            </oneCellAnchor></wsDr>
+            """},
         {part: "xl/drawings/_rels/drawing.xml.rels",  source: """
-            <Relationships><Relationship Id='c' Type='local/chart' Target='../charts/chart.xml'/></Relationships>"""},
+
+            <Relationships><Relationship Id='c' Type='local/chart' Target='../charts/chart.xml'/></Relationships>
+            """},
         {part: "xl/charts/chart.xml",                 source: """
+
             <chartSpace><chart><plotArea><lineChart><ser>
-              <tx><strRef><f>Inputs!$D$1</f></strRef></tx>
-              <cat><strRef><f>Inputs!$C$1:$C$2</f></strRef></cat>
-              <val><numRef><f>Inputs!$A$1:$A$2</f></numRef></val>
+            <tx><strRef><f>Inputs!$D$1</f></strRef></tx>
+            <cat><strRef><f>Inputs!$C$1:$C$2</f></strRef></cat>
+            <val><numRef><f>Inputs!$A$1:$A$2</f></numRef></val>
             </ser><ser><val><numRef><f>Broken!$A$1:$A$2</f><numCache><ptCount val='2'/>
-              <pt idx='0'><v>31</v></pt><pt idx='1'><v>43</v></pt>
-            </numCache></numRef></val></ser></lineChart></plotArea></chart></chartSpace>"""}]
+            <pt idx='0'><v>31</v></pt><pt idx='1'><v>43</v></pt>
+            </numCache></numRef></val></ser></lineChart></plotArea></chart></chartSpace>
+            """}]
     var entries: Array!{ZipFixtureEntry}
     for ref part in parts
     {
@@ -64,12 +84,14 @@ using Core, Gui, Gui.Testing, Viewers
     var inputs: ZipFixtureEntry
     inputs.name = "xl/worksheets/inputs.xml"
     inputs.plain.add("""
+
         <worksheet><sheetData>
-          <row r='1'><c r='A1'><v>2</v></c><c r='B1' t='inlineStr'><is><t>Draft</t></is></c>
-            <c r='C1' t='inlineStr'><is><t>January</t></is></c><c r='D1' t='inlineStr'><is><t>Linked total</t></is></c></row>
-          <row r='2'><c r='A2'><v>7</v></c><c r='B2' t='inlineStr'><is><t>Covered</t></is></c>
-            <c r='C2' t='inlineStr'><is><t>February</t></is></c></row>
-          <row r='3'><c r='B3' t='inlineStr'><is><t>Final</t></is></c></row>
+        <row r='1'><c r='A1'><v>2</v></c><c r='B1' t='inlineStr'><is><t>Draft</t></is></c>
+        <c r='C1' t='inlineStr'><is><t>January</t></is></c><c r='D1' t='inlineStr'><is><t>Linked total</t></is></c></row>
+        <row r='2'><c r='A2'><v>7</v></c><c r='B2' t='inlineStr'><is><t>Covered</t></is></c>
+        <c r='C2' t='inlineStr'><is><t>February</t></is></c></row>
+        <row r='3'><c r='B3' t='inlineStr'><is><t>Final</t></is></c></row>
+
         """)
     for row in 4 until 4_900
     {
@@ -77,10 +99,12 @@ using Core, Gui, Gui.Testing, Viewers
     }
 
     inputs.plain.add("""
-          <row r='4900'><c r='B4900' t='inlineStr'><is><t>Title</t></is></c></row>
-          <row r='4901'><c r='B4901' t='inlineStr'><is><t>North</t></is></c></row>
-          <row r='4902'><c r='B4902' t='inlineStr'><is><t>South</t></is></c></row>
+
+        <row r='4900'><c r='B4900' t='inlineStr'><is><t>Title</t></is></c></row>
+        <row r='4901'><c r='B4901' t='inlineStr'><is><t>North</t></is></c></row>
+        <row r='4902'><c r='B4902' t='inlineStr'><is><t>South</t></is></c></row>
         </sheetData><mergeCells><mergeCell ref='B1:B2'/></mergeCells><tableParts><tablePart id='t'/></tableParts></worksheet>
+
         """)
     inputs.packed = inputs.plain
     entries.add(#move inputs)

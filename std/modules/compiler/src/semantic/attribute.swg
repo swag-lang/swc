@@ -215,6 +215,7 @@ const KnownAttributes: [?] KnownAttribute =
         {"BoundTo", .Field | .Global, .Text},
         {"StrictSafety", .File, .Flag, .StrictSafety},
         {"NeverLocks", .File, .Flag, .NeverLocks},
+        {"EndsGroup", .Function, .None},
         {"Trusted", .Function | .Block, .Text},
         {"PrintMicro", .Function | .Struct | .File, .Text},
         {"PrintAst", .Function | .Struct | .File, .Text},

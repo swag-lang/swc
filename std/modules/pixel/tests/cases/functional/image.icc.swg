@@ -150,7 +150,7 @@ func requirePatches(image: *const Image, side: s32, expected: [..] const u32)
             let at      = (step * 7919 + 17) % count
             if step % 5
             {
-                profile[at] = cast(u8, step * 37 & 0xFF)
+                profile[at] = cast(u8, (step * 37) & 0xFF)
             }
             else
             {

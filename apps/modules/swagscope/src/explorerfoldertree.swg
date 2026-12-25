@@ -129,6 +129,7 @@ impl ExplorerFolderTree
             {
                 tree.openBranch(line)
                 tree.readBranches()
+                tree.explorer.refreshFoot()
             }
 
             .sigCollapsed += func|tree|(_, line)
@@ -137,6 +138,7 @@ impl ExplorerFolderTree
                 tree.manualFold = true
                 tree.forgetRestores(tree.entries[line.index].path)
                 tree.reselect()
+                tree.explorer.refreshFoot()
             }
 
             .sigKeyPressed += func|tree|(_, evt)
@@ -381,6 +383,7 @@ impl ExplorerFolderTree
     {
         let focus = .list.focusIndex
         .list.updateRootLines(.rootLines().toSlice())
+        .explorer.refreshFoot()
         .keepFocusNear(focus)
         .guiding = false
         if .manualFold
@@ -678,6 +681,41 @@ impl ExplorerFolderTree
         .entries.remove(line.index)
     }
 
+    // Counts the folders the tree lists on its open branches, each once whatever the rows that lead to it.
+    mtd folderCount()->u64
+    {
+        var seen: HashSet!{String}
+        for ref section in .sections where section.heading and section.heading.sectionFold != .Folded
+        {
+            for line in section.places where line
+            {
+                .countFolders(line, ref seen)
+            }
+        }
+
+        return seen.count
+    }
+
+    private mtd countFolders(line: *ListLine, seen: *HashSet!{String})
+    {
+        if .entries.contains(line.index)
+        {
+            let entry = ref .entries[line.index]
+            if not entry.file and not entry.retry and not entry.path.isEmpty()
+            {
+                seen.add(rowKey(entry.path))
+            }
+        }
+
+        if line.expanded
+        {
+            for child in line.lines where child
+            {
+                .countFolders(child, seen)
+            }
+        }
+    }
+
     private mtd drives()->*Array!{maybe *ListLine} => ref .sections[cast(u32, ViewerHomePlaceGroup.Drives)].places
 
     private mtd rootLines()->Array!{maybe *ListLine}
@@ -747,6 +785,7 @@ impl ExplorerFolderTree
         .nameShortcuts()
         discard .foldSections()
         .list.updateRootLines(roots.toSlice())
+        .explorer.refreshFoot()
         .keepFocusNear(focus)
 
         // Rows that only changed places leave the view where it is.
@@ -1308,6 +1347,7 @@ impl ExplorerFolderTree
         .entries[line.index].opened = .openings
         line.expanded = true
         .list.updateRootLines(.rootLines().toSlice())
+        .explorer.refreshFoot()
         if inView
         {
             let place = cast(f32, .visibleRow(unwrap selected)) * height - top
@@ -1824,6 +1864,7 @@ impl ExplorerFolderTree
         line.lines.detachAll()
         line.lines.add(rows)
         .list.updateRootLines(.rootLines().toSlice())
+        .explorer.refreshFoot()
         for child in gone
         {
             .forgetBranch(unwrap child)

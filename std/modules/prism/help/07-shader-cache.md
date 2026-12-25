@@ -8,10 +8,10 @@ cache opened with `compile` off finds what a build cooked and compiles nothing.
 
 ```swag
 const ComputeText = """
-                    #version 450
-                    layout(local_size_x = TILE) in;
-                    void main() {}
-                    """
+    #version 450
+    layout(local_size_x = TILE) in;
+    void main() {}
+    """
 
 let tiers: [2] Prism.Cook.Tier = [{path: "cache/shaders"}, {path: "shaders", access: .Read}]
 var cache: Prism.ShaderCache

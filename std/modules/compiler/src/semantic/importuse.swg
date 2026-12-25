@@ -97,4 +97,4 @@ private func basesOf(program: *const Program)->Array!{u64}
     return result
 }
 
-private func keyOf(base: u64, node: NodeId)->u64 => base + #wrap cast(u64, node) << 24
+private func keyOf(base: u64, node: NodeId)->u64 => (base + #wrap cast(u64, node)) << 24

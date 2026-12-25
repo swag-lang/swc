@@ -18,7 +18,7 @@ func assertIdct4x4Case(seed: u64)
 
     if seed % 5 == 0
     {
-        block[0] = cast(s16, (cast(s64, (seed * 977 & 8191)) - 4096))
+        block[0] = cast(s16, (cast(s64, ((seed * 977) & 8191)) - 4096))
     }
 
     for index in expected.count
@@ -95,7 +95,7 @@ func assertIdct8x8Case(seed: u64)
 
     if seed % 3 == 0
     {
-        block[0] = cast(s16, (cast(s64, (seed * 977 & 4095)) - 2048))
+        block[0] = cast(s16, (cast(s64, ((seed * 977) & 4095)) - 2048))
     }
 
     for index in expected.count

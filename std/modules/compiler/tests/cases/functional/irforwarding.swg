@@ -202,12 +202,14 @@ func addCopyShape(module: *IrModule, shape: CopyShape)
     var caller = IrWriter.start(ref module, "caller", .I64, [.I64])
     caller.ret(caller.call(.Call, .I64, 0, [0, caller.integer(.I64, 16)]))
     optimizeModule(ref module)
-    const Expected = """func caller(v0: I64)->I64
-                        {
-                            b0:
-                                v1 = Load.I64 [v0 + 24]
-                                Return.I64 v1
-                        }
-                        """
+    const Expected = """
+        func caller(v0: I64)->I64
+        {
+            b0:
+                v1 = Load.I64 [v0 + 24]
+                Return.I64 v1
+        }
+
+        """
     requireFunction(ref module, 1, Expected)
 }

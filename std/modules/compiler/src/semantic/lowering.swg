@@ -224,8 +224,9 @@ enum RuntimeCall: u8
 // The limits of the numeric types and what the compiler words need, which every program finds in the
 // `Swag` namespace.
 private const LimitsText = """
-namespace Swag
-{
+
+    namespace Swag
+    {
     var __isInterpreted: u64
     enum TargetOs { Windows, Linux }
     enum TargetArch { X86_64 }
@@ -233,34 +234,34 @@ namespace Swag
     #[Swag.EnumFlags]
     enum SafetyWhat: u16
     {
-        BoundCheck = 0x0001, Overflow = 0x0002, Math = 0x0004, DynCast = 0x0008, Switch = 0x0010, Bool = 0x0020
-        NaN = 0x0040, Unreachable = 0x0080, Null = 0x0100, Memory = 0x0200, Expect = 0x0400, Lifecycle = 0x0800
-        Assert = 0x1000, Assume = 0x2000, ValueBorrow = 0x4000, None = 0x0000, All = 0xFFFF
+    BoundCheck = 0x0001, Overflow = 0x0002, Math = 0x0004, DynCast = 0x0008, Switch = 0x0010, Bool = 0x0020
+    NaN = 0x0040, Unreachable = 0x0080, Null = 0x0100, Memory = 0x0200, Expect = 0x0400, Lifecycle = 0x0800
+    Assert = 0x1000, Assume = 0x2000, ValueBorrow = 0x4000, None = 0x0000, All = 0xFFFF
     }
     enum Operator
     {
-        Add, Sub, Mul, Div, Mod, BitAnd, BitOr, BitXor, Shl, Shr, Not, Pos, Neg, BitNot, AddAssign, SubAssign
-        MulAssign, DivAssign, ModAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign
+    Add, Sub, Mul, Div, Mod, BitAnd, BitOr, BitXor, Shl, Shr, Not, Pos, Neg, BitNot, AddAssign, SubAssign
+    MulAssign, DivAssign, ModAssign, BitAndAssign, BitOrAssign, BitXorAssign, ShlAssign, ShrAssign
     }
     impl Operator
     {
-        mtd symbol()->string
-        {
-            const Symbols = ["+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", "not", "+", "-", "~",
-                             "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>="]
-            return Symbols[cast(u32, me)]
-        }
+    mtd symbol()->string
+    {
+    const Symbols = ["+", "-", "*", "/", "%", "&", "|", "^", "<<", ">>", "not", "+", "-", "~",
+    "+=", "-=", "*=", "/=", "%=", "&=", "|=", "^=", "<<=", ">>="]
+    return Symbols[cast(u32, me)]
+    }
     }
     struct BaseError { message: maybe string }
     struct SystemError
     {
-        using base: BaseError
-        errorID:    u64
+    using base: BaseError
+    errorID:    u64
     }
     struct SourceCodeLocation
     {
-        fileName, funcName: maybe string
-        lineStart, colStart, lineEnd, colEnd: u32
+    fileName, funcName: maybe string
+    lineStart, colStart, lineEnd, colEnd: u32
     }
     namespace S8  { const Min = -128_s8, Max = 127_s8 }
     namespace S16 { const Min = -32768_s16, Max = 32767_s16 }
@@ -272,18 +273,19 @@ namespace Swag
     namespace U64 { const Min = 0_u64, Max = 18446744073709551615_u64 }
     namespace F32
     {
-        const Min = -3.40282347e+38_f32, Max = 3.40282347e+38_f32, MinNormal = 1.17549435082228750797e-38_f32
-        const NaN = cast #bit (f32, 0x7F800001), Inf = cast #bit (f32, 0x7F800000), NegInf = cast #bit (f32, 0xFF800000)
-        const MantBits = 23, ExpBits = 8, Bias = -127
+    const Min = -3.40282347e+38_f32, Max = 3.40282347e+38_f32, MinNormal = 1.17549435082228750797e-38_f32
+    const NaN = cast #bit (f32, 0x7F800001), Inf = cast #bit (f32, 0x7F800000), NegInf = cast #bit (f32, 0xFF800000)
+    const MantBits = 23, ExpBits = 8, Bias = -127
     }
     namespace F64
     {
-        const Min = -1.7976931348623157e+308_f64, Max = 1.7976931348623157e+308_f64, MinNormal = 2.2250738585072014e-308_f64
-        const NaN = cast #bit (f64, 0x7FF8000000000001), Inf = cast #bit (f64, 0x7FF0000000000000), NegInf = cast #bit (f64, 0xFFF0000000000000)
-        const MantBits = 52, ExpBits = 11, Bias = -1023
+    const Min = -1.7976931348623157e+308_f64, Max = 1.7976931348623157e+308_f64, MinNormal = 2.2250738585072014e-308_f64
+    const NaN = cast #bit (f64, 0x7FF8000000000001), Inf = cast #bit (f64, 0x7FF0000000000000), NegInf = cast #bit (f64, 0xFFF0000000000000)
+    const MantBits = 52, ExpBits = 11, Bias = -1023
     }
-}
-"""
+    }
+
+    """
 
 // `runHook` reads these fields of a description without the declarations of the runtime.
 #assert(#offsetof(Swag.TypeInfo.kind) == 44 and Swag.TypeInfoKind.Struct == cast(Swag.TypeInfoKind, 14))
@@ -291,211 +293,213 @@ namespace Swag
 
 // What stands behind the errors in flight, and what the code of a program calls whatever it does.
 const FailureText = """
-namespace Swag
-{
+
+    namespace Swag
+    {
     struct Error
     {
-        kind: u64
-        origin: u64
-        #[Swag.Align(16)]
-        content: [496] u8
-        texts: u64
-        text: [760] u8
+    kind: u64
+    origin: u64
+    #[Swag.Align(16)]
+    content: [496] u8
+    texts: u64
+    text: [760] u8
     }
     impl Error
     {
-        mtd const isEmpty()->bool => .kind == 0
-        mtd const value()->maybe any
-        {
-            if .kind == 0 { return null }
-            if .kind == 1 { return sharedOf(me).value() }
-            settleError(cast(*Error, cast(u64, me)))
-            let words = [cast(*const void, ref .content[0]), cast(*const void, .kind)]
-            return deref cast(*const maybe any, ref words)
-        }
-        mtd opDrop() { dropError(me) }
-        mtd opPostCopy()
-        {
-            if .kind == 1
-            {
-                discard Swag.atomicAdd(cast(*u64, .origin), 1)
-                return
-            }
-            settleError(me)
-            if .kind != 0 { runHook(.kind, 1, ref .content[0]) }
-        }
-        mtd reset() { dropError(me) }
-        mtd capture(error: maybe any)
-        {
-            var made: [160] u64
-            let other = cast(*Error, ref made)
-            other.kind = 0
-            if error != null
-            {
-                keepError(other, error)
-                shareError(other)
-            }
-            replaceError(me, other)
-        }
-        mtd const raise() fail { if .kind != 0 { fail unwrap .value() } }
+    mtd const isEmpty()->bool => .kind == 0
+    mtd const value()->maybe any
+    {
+    if .kind == 0 { return null }
+    if .kind == 1 { return sharedOf(me).value() }
+    settleError(cast(*Error, cast(u64, me)))
+    let words = [cast(*const void, ref .content[0]), cast(*const void, .kind)]
+    return deref cast(*const maybe any, ref words)
+    }
+    mtd opDrop() { dropError(me) }
+    mtd opPostCopy()
+    {
+    if .kind == 1
+    {
+    discard Swag.atomicAdd(cast(*u64, .origin), 1)
+    return
+    }
+    settleError(me)
+    if .kind != 0 { runHook(.kind, 1, ref .content[0]) }
+    }
+    mtd reset() { dropError(me) }
+    mtd capture(error: maybe any)
+    {
+    var made: [160] u64
+    let other = cast(*Error, ref made)
+    other.kind = 0
+    if error != null
+    {
+    keepError(other, error)
+    shareError(other)
+    }
+    replaceError(me, other)
+    }
+    mtd const raise() fail { if .kind != 0 { fail unwrap .value() } }
     }
     func lengthOf(text: maybe [*] const u8)->u64
     {
-        var count = 0_u64
-        if text != null { while text[count] != 0 { count += 1 } }
-        return count
+    var count = 0_u64
+    if text != null { while text[count] != 0 { count += 1 } }
+    return count
     }
     func equalTexts(left, right: maybe string)->bool => (left orelse "") == (right orelse "")
     #[Swag.Inline]
     func multiplyWide(left, right, first, second: u64, high: *u64)->u64
     {
-        var top: u64
-        let low = Swag.mulWide(left, right, ref top)
-        let sum = low + #wrap first
-        top += sum < first ? 1 : 0
-        let total = sum + #wrap second
-        top += total < second ? 1 : 0
-        deref high = top
-        return total
+    var top: u64
+    let low = Swag.mulWide(left, right, ref top)
+    let sum = low + #wrap first
+    top += sum < first ? 1 : 0
+    let total = sum + #wrap second
+    top += total < second ? 1 : 0
+    deref high = top
+    return total
     }
     // Returns how much of a text goes into `room` bytes without a part of a character at its end. A text that is not UTF-8 is cut
     // at the byte.
     func keptLength(text: [*] const u8, count, room: u64)->u64
     {
-        if count <= room { return count }
-        var start = room
-        for 3
-        {
-            if start == 0 or (text[start] & 0xC0) != 0x80 { break }
-            start -= 1
-        }
-        return text[start] >= 0xC0 ? start : room
+    if count <= room { return count }
+    var start = room
+    for 3
+    {
+    if start == 0 or (text[start] & 0xC0) != 0x80 { break }
+    start -= 1
+    }
+    return text[start] >= 0xC0 ? start : room
     }
     func keepError(target: *Error, error: any)
     {
-        let words  = cast([*] const u64, ref error)
-        let source = cast([*] const u8, words[0])
-        let size   = cast([*] const u32, words[1])[8]
-        Swag.assert(size <= 496)
-        for i in size { target.content[i] = source[i] }
-        target.kind = words[1]
-        target.origin = cast(u64, target)
-        target.texts = textsOf(words[1])
-        let fields = cast([*] u64, ref target.content[0])
-        var used = 0_u64
-        for i in 62
-        {
-            if (target.texts >> cast(u32, i)) & 1 == 0 or fields[i] == 0 { continue }
-            let text  = cast([*] const u8, fields[i])
-            let count = keptLength(text, fields[i + 1], 760 - used)
-            for j in count { target.text[used + j] = text[j] }
+    let words  = cast([*] const u64, ref error)
+    let source = cast([*] const u8, words[0])
+    let size   = cast([*] const u32, words[1])[8]
+    Swag.assert(size <= 496)
+    for i in size { target.content[i] = source[i] }
+    target.kind = words[1]
+    target.origin = cast(u64, target)
+    target.texts = textsOf(words[1])
+    let fields = cast([*] u64, ref target.content[0])
+    var used = 0_u64
+    for i in 62
+    {
+    if (target.texts >> cast(u32, i)) & 1 == 0 or fields[i] == 0 { continue }
+    let text  = cast([*] const u8, fields[i])
+    let count = keptLength(text, fields[i + 1], 760 - used)
+    for j in count { target.text[used + j] = text[j] }
 
-            // An empty text shows no place either, neither where it was made nor here.
-            fields[i]     = count != 0 ? cast(u64, ref target.text[used]) : cast(u64, "".buffer)
-            fields[i + 1] = count
-            used += count
-        }
-        runHook(words[1], 1, ref target.content[0])
+    // An empty text shows no place either, neither where it was made nor here.
+    fields[i]     = count != 0 ? cast(u64, ref target.text[used]) : cast(u64, "".buffer)
+    fields[i + 1] = count
+    used += count
+    }
+    runHook(words[1], 1, ref target.content[0])
     }
     // An error that a program captures is in a block that its copies share: `kind` is then one, and `origin` the
     // address of the block. It starts with the number of owners and the allocator, before the error.
     func sharedOf(target: *const Error)->*Error => cast(*Error, target.origin + 32)
     func shareError(target: *Error)
     {
-        let allocator = Swag.getContext().defaultAllocator
-        if allocator == null { return; }
-        settleError(target)
-        var request: AllocatorRequest
-        request.size      = 32 + #sizeof(Error)
-        request.alignment = 16
-        allocator.alloc(ref request)
-        let block  = cast([*] u64, unwrap request.address)
-        let source = cast([*] const u64, target)
-        block[0] = 1
-        deref cast(*IAllocator, ref block[1]) = allocator
-        for i in 160 { block[i + 4] = source[i] }
-        settleError(cast(*Error, ref block[4]))
-        target.kind   = 1
-        target.origin = cast(u64, block)
+    let allocator = Swag.getContext().defaultAllocator
+    if allocator == null { return; }
+    settleError(target)
+    var request: AllocatorRequest
+    request.size      = 32 + #sizeof(Error)
+    request.alignment = 16
+    allocator.alloc(ref request)
+    let block  = cast([*] u64, unwrap request.address)
+    let source = cast([*] const u64, target)
+    block[0] = 1
+    deref cast(*IAllocator, ref block[1]) = allocator
+    for i in 160 { block[i + 4] = source[i] }
+    settleError(cast(*Error, ref block[4]))
+    target.kind   = 1
+    target.origin = cast(u64, block)
     }
     func releaseShared(place: u64)
     {
-        if Swag.atomicAdd(cast(*u64, place), Swag.U64.Max) != 1 { return; }
-        dropError(cast(*Error, place + 32))
-        let allocator = deref cast(*const IAllocator, place + 8)
-        var request: AllocatorRequest
-        request.address   = cast(*void, place)
-        request.size      = 32 + #sizeof(Error)
-        request.alignment = 16
-        allocator.free(ref request)
+    if Swag.atomicAdd(cast(*u64, place), Swag.U64.Max) != 1 { return; }
+    dropError(cast(*Error, place + 32))
+    let allocator = deref cast(*const IAllocator, place + 8)
+    var request: AllocatorRequest
+    request.address   = cast(*void, place)
+    request.size      = 32 + #sizeof(Error)
+    request.alignment = 16
+    allocator.free(ref request)
     }
     func textsOf(kind: u64)->u64 => kind & 0
     func runHook(kind, which: u64, address: *void)
     {
-        const InfoKind = 44, InfoHooks = 9, StructKind = 14
-        if cast([*] const u8, kind)[InfoKind] != StructKind { return; }
-        let hook = ref cast([*] const u64, kind)[InfoHooks + which]
-        if deref hook != 0 { (deref cast(*const func(*void), hook))(address) }
+    const InfoKind = 44, InfoHooks = 9, StructKind = 14
+    if cast([*] const u8, kind)[InfoKind] != StructKind { return; }
+    let hook = ref cast([*] const u64, kind)[InfoHooks + which]
+    if deref hook != 0 { (deref cast(*const func(*void), hook))(address) }
     }
     func dropError(target: *Error)
     {
-        let kind = target.kind
-        if kind == 0 { return; }
-        if kind == 1
-        {
-            target.kind = 0
-            releaseShared(target.origin)
-            return
-        }
-        settleError(target)
-        target.kind = 0
-        runHook(kind, 0, ref target.content[0])
+    let kind = target.kind
+    if kind == 0 { return; }
+    if kind == 1
+    {
+    target.kind = 0
+    releaseShared(target.origin)
+    return
+    }
+    settleError(target)
+    target.kind = 0
+    runHook(kind, 0, ref target.content[0])
     }
     func replaceError(target, other: *Error)
     {
-        let left  = cast([*] u64, target)
-        let right = cast([*] u64, other)
-        for i in 160
-        {
-            let word = left[i]
-            left[i]  = right[i]
-            right[i] = word
-        }
-        dropError(other)
+    let left  = cast([*] u64, target)
+    let right = cast([*] u64, other)
+    for i in 160
+    {
+    let word = left[i]
+    left[i]  = right[i]
+    right[i] = word
+    }
+    dropError(other)
     }
     func settleError(target: *Error)
     {
-        let address = cast(u64, target)
-        if target.kind == 1 { return; }
-        if target.origin == 0 or target.origin == address { return; }
-        let fields = cast([*] u64, ref target.content[0])
-        for i in 62
-        {
-            if (target.texts >> cast(u32, i)) & 1 != 0 and fields[i + 1] != 0
-            {
-                fields[i] = fields[i] + #wrap (address - #wrap target.origin)
-            }
-        }
-        target.origin = address
+    let address = cast(u64, target)
+    if target.kind == 1 { return; }
+    if target.origin == 0 or target.origin == address { return; }
+    let fields = cast([*] u64, ref target.content[0])
+    for i in 62
+    {
+    if (target.texts >> cast(u32, i)) & 1 != 0 and fields[i + 1] != 0
+    {
+    fields[i] = fields[i] + #wrap (address - #wrap target.origin)
+    }
+    }
+    target.origin = address
     }
     func reportError(target: *Error)
     {
-        let error = target.value()
-        if error == null { return; }
-        if error is BaseError as base
-        {
-            let message = base.message
-            if message != null { Swag.print("error: ", message, "\\n"); return; }
-        }
-        if error is string as text { Swag.print("error: ", deref text, "\\n"); return; }
-        Swag.print("error: nothing handles an error of the program\\n")
+    let error = target.value()
+    if error == null { return; }
+    if error is BaseError as base
+    {
+    let message = base.message
+    if message != null { Swag.print("error: ", message, "\\n"); return; }
+    }
+    if error is string as text { Swag.print("error: ", deref text, "\\n"); return; }
+    Swag.print("error: nothing handles an error of the program\\n")
     }
     func keepCastError(target: *Error)
     {
-        catch { fail BaseError{"source value cannot be converted to the requested type"} } into deref target
+    catch { fail BaseError{"source value cannot be converted to the requested type"} } into deref target
     }
-}
-"""
+    }
+
+    """
 
 // Returns whether something starts a program: a `#test` or its `#main`.
 private func hasStart(entries: [..] const LoweredEntry)->bool
@@ -767,7 +771,8 @@ internal impl Lowering
     mtd split(split: *ProgramSplit)->LoweredProgram
     {
         let program = ref .program
-        var result  = .conclude(.isSplit())
+        Semantic.settleBorrows(program)
+        var result = .conclude(.isSplit())
         let count   = program.module.functions.count
         split.slots.resize(count)
         split.isAbsent.resize(count)
@@ -843,9 +848,6 @@ internal impl Lowering
         result.printed    = #move program.printed
         return result
     }
-
-    // Returns whether a source of the program or of its modules has `Swag.StrictSafety`.
-    mtd const isStrict()->bool => .program.isStrict
 
     // Returns whether [[start]] left functions for later.
     mtd const isSplit()->bool => not .program.later.items.isEmpty()
@@ -950,7 +952,7 @@ internal impl Lowering
                 result.entries.add(LoweredEntry{program.units[first.unit].isLazy ? .Need : .Init, first.target, module: program.units[first.unit].module})
 
             case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset, .View,
-                 .Hook, .End, .Judged, .Compute, .Prototype, .Attribute, .Fields, .Entry:
+                 .Hook, .End, .Judged, .Compute, .Prototype, .Attribute, .Fields, .Entry, .Group:
                 break
             }
         }

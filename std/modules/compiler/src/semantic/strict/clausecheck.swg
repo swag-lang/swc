@@ -655,6 +655,7 @@ private impl ClauseCheck
             return byOwner != 0 ? byOwner : Utf8.compare(left.clause.toString(), right.clause.toString())
         })
 
+        var groups: GroupTexts
         var at = 0_u64
         while at < .items.count
         {
@@ -663,6 +664,7 @@ private impl ClauseCheck
             var clauses, wheres: String
             var last  = at
             var said  = ""
+            var lacking: Array!{String}
             while last < .items.count and .isSame(first, ref .items[last])
             {
                 let clause = .items[last].clause.toString()
@@ -672,16 +674,22 @@ private impl ClauseCheck
                 if not isIn
                 {
                     // A part of what is said needs no other clause.
-                    said    = clause
-                    clauses += clauses.isEmpty() ? "'" : " and '"
-                    clauses += clause
-                    clauses += "'"
-                    wheres  += wheres.isEmpty() ? "'where " : " and 'where "
-                    wheres  += clause
-                    wheres  += "'"
+                    said = clause
+                    lacking.add(clause)
                 }
 
                 last += 1
+            }
+
+            groups.fold(program, first.owner, ref lacking)
+            for ref clause in lacking
+            {
+                clauses += clauses.isEmpty() ? "'" : " and '"
+                clauses += clause.toString()
+                clauses += "'"
+                wheres  += wheres.isEmpty() ? "'where " : " and 'where "
+                wheres  += clause.toString()
+                wheres  += "'"
             }
 
             at = last

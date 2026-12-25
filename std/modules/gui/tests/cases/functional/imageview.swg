@@ -336,10 +336,12 @@ private func edgeSpread(image: *Image, row: s32)->s32
 #test
 {
     const Source = #raw """
+
         <svg viewBox="0 0 5184 3456">
-          <rect width="5184" height="3456" fill="#2040E0" opacity=".65"/>
-          <rect x="2500" width="60" height="3456" fill="#40E020"/>
+        <rect width="5184" height="3456" fill="#2040E0" opacity=".65"/>
+        <rect x="2500" width="60" height="3456" fill="#40E020"/>
         </svg>
+
         """
     var host: Testing.HeadlessHost
     host.setup(1280, 853)
@@ -402,10 +404,12 @@ private func edgeSpread(image: *Image, row: s32)->s32
 #test
 {
     const Source = #raw """
+
         <svg viewBox="0 0 100 100">
-          <rect x="-20" width="140" height="100" fill="#FF0000"/>
-          <rect x="50" width="70" height="100" fill="#0000FF"/>
+        <rect x="-20" width="140" height="100" fill="#FF0000"/>
+        <rect x="50" width="70" height="100" fill="#0000FF"/>
         </svg>
+
         """
     var host: Testing.HeadlessHost
     host.setup(470, 160, dpiScale: 1.5)
@@ -495,9 +499,10 @@ private func edgeSpread(image: *Image, row: s32)->s32
 // plateaus of the measured row are the two edges of the disc.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg viewBox='0 0 40 40'><rect width='40' height='40' fill='#FFFFFF'/>\
-        <circle cx='20' cy='20' r='16' fill='#FF0000'/></svg>"""
+        <circle cx='20' cy='20' r='16' fill='#FF0000'/></svg>
+        """
 
     var host: Testing.HeadlessHost
     host.setup(240, 240)
@@ -834,7 +839,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
     {
         for x in image.width
         {
-            let level = cast(u8, x * 16 & 0xFF)
+            let level = cast(u8, (x * 16) & 0xFF)
             let at    = y * image.rowStride + x * 3
             image.pixels[at], image.pixels[at + 1], image.pixels[at + 2] = level
         }
@@ -903,7 +908,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
     var image = Image.create(40, 600, .RGB8)
     for offset in image.byteCount
     {
-        image.pixels[offset] = cast(u8, offset * 31 & 0xFF)
+        image.pixels[offset] = cast(u8, (offset * 31) & 0xFF)
     }
 
     view.setImage(image)

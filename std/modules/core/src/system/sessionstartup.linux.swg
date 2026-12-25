@@ -66,12 +66,14 @@ internal func setSessionStartupNative(id, displayName: string, enabled: bool, ar
 
     var name = String.from(displayName)
     name.replace("\\", "\\\\")
-    const Template = """[Desktop Entry]
-                        Type=Application
-                        Name=%
-                        Exec=%
-                        Terminal=false
-                        """
+    const Template = """
+        [Desktop Entry]
+        Type=Application
+        Name=%
+        Exec=%
+        Terminal=false
+
+        """
     try Directory.create(directory, recurse: true)
 
     // Publish a complete entry in one rename, so a failed write cannot replace the old policy.

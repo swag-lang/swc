@@ -65,8 +65,10 @@ func supplyText(view: *HtmlView, url: string, text: string)
     var host: Testing.HeadlessHost
     var log:  RequestLog
     let view = openRemotePage(ref host, ref log, """
+
         <body style='margin: 0'><link rel=stylesheet href=style.css>
         <div id=box></div><img id=picture src='/art/red.png'>
+
         """)
 
     view.pumpResources()
@@ -157,7 +159,9 @@ func supplyText(view: *HtmlView, url: string, text: string)
     var log:  RequestLog
     let file = #curlocation.fileName
     let view = openRemotePage(ref host, ref log, Format.toString("""
+
         <link rel=stylesheet href='file://%'><img src='file://%'><a id=go href='javascript:alert(1)'>go</a>
+
         """, file, file).toString())
 
     view.pumpResources()
@@ -279,9 +283,11 @@ func supplyText(view: *HtmlView, url: string, text: string)
     var host: Testing.HeadlessHost
     var log:  RequestLog
     let view = openRemotePage(ref host, ref log, """
+
         <style>@font-face { font-family: Blocks; src: url(blocks.ttf) }
         @font-face { font-family: Unused; src: url(unused.ttf) }
         p { font: 10px Blocks }</style><p id=text>ABCD</p>
+
         """)
 
     view.pumpResources()

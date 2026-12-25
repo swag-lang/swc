@@ -5,26 +5,36 @@ using Core, Gui, Gui.Testing, Viewers
 // Makes a compact EPUB with spine noterefs and one separate note document.
 func footnoteEpub()->String
 {
-    const Container     = """<?xml version="1.0"?>
-<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"""
-    const Package       = """<package><metadata/><manifest>
-<item id="one" href="Text/one.xhtml" media-type="application/xhtml+xml"/>
-<item id="two" href="Text/two.xhtml" media-type="application/xhtml+xml"/>
-<item id="notes" href="Notes/end.xhtml" media-type="application/xhtml+xml"/>
-<item id="missing" href="Notes/missing.xhtml" media-type="application/xhtml+xml"/>
-</manifest><spine><itemref idref="one"/><itemref idref="two"/></spine></package>"""
-    const FirstChapter  = """<html><body><p>First ParentOnlySearchMarker<a id="ref1" epub:type="noteref" href="../Notes/end.xhtml#fn1">1</a>
-<a epub:type="noteref" href="../Notes/end.xhtml#ordinary">not a note target</a>
-<a href="../Notes/end.xhtml#fn3">unmarked</a>
-<a epub:type="noteref" href="../Notes/missing.xhtml#missing">missing</a>
-<a epub:type="noteref" href="../../../outside.xhtml#unsafe">unsafe</a>
-<a epub:type="noteref" href="https://example.org/note#external">external</a></p></body></html>"""
-    const SecondChapter = """<html><body><p id="s2">Second<a role="doc-noteref" href="../Notes/end.xhtml#fn2">2</a>
-<a epub:type="noteref" href="one.xhtml#inside-spine">spine target</a></p></body></html>"""
-    const Notes         = """<html><body><aside epub:type="footnote" id="fn1">First note</aside>
-<aside role="doc-footnote" id="fn2">Second note</aside><aside epub:type="footnote" id="fn3">Unreferenced note</aside>
-<p id="ordinary">Not a marked note.</p>
-<a href="../Text/two.xhtml#s2">Continue reading</a></body></html>"""
+    const Container     = """
+        <?xml version="1.0"?>
+        <container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>
+        """
+    const Package       = """
+        <package><metadata/><manifest>
+        <item id="one" href="Text/one.xhtml" media-type="application/xhtml+xml"/>
+        <item id="two" href="Text/two.xhtml" media-type="application/xhtml+xml"/>
+        <item id="notes" href="Notes/end.xhtml" media-type="application/xhtml+xml"/>
+        <item id="missing" href="Notes/missing.xhtml" media-type="application/xhtml+xml"/>
+        </manifest><spine><itemref idref="one"/><itemref idref="two"/></spine></package>
+        """
+    const FirstChapter  = """
+        <html><body><p>First ParentOnlySearchMarker<a id="ref1" epub:type="noteref" href="../Notes/end.xhtml#fn1">1</a>
+        <a epub:type="noteref" href="../Notes/end.xhtml#ordinary">not a note target</a>
+        <a href="../Notes/end.xhtml#fn3">unmarked</a>
+        <a epub:type="noteref" href="../Notes/missing.xhtml#missing">missing</a>
+        <a epub:type="noteref" href="../../../outside.xhtml#unsafe">unsafe</a>
+        <a epub:type="noteref" href="https://example.org/note#external">external</a></p></body></html>
+        """
+    const SecondChapter = """
+        <html><body><p id="s2">Second<a role="doc-noteref" href="../Notes/end.xhtml#fn2">2</a>
+        <a epub:type="noteref" href="one.xhtml#inside-spine">spine target</a></p></body></html>
+        """
+    const Notes         = """
+        <html><body><aside epub:type="footnote" id="fn1">First note</aside>
+        <aside role="doc-footnote" id="fn2">Second note</aside><aside epub:type="footnote" id="fn3">Unreferenced note</aside>
+        <p id="ordinary">Not a marked note.</p>
+        <a href="../Text/two.xhtml#s2">Continue reading</a></body></html>
+        """
     let bytes = storedZipBytes([{name: "mimetype", bytes: cast([..] const u8, "application/epub+zip")},
                                 {name: "META-INF/container.xml", bytes: cast([..] const u8, Container)},
                                 {name: "book.opf", bytes: cast([..] const u8, Package)},

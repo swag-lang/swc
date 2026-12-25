@@ -35,6 +35,7 @@ struct StrictFinding
     length: u32     // Its length in bytes
     id:     DiagnosticId
     args:   [3] StrictArgument     // Values of the message
+    owner:  u32 = NoValue          // Function whose signature lacks a clause `ends any`
 }
 
 // Returns the text of an instruction of a function, which has no finding yet. In a macro of another source, it is the call.
@@ -254,6 +255,7 @@ func checkStrict(program: *Program, workers = 0_u32)
 
     checkGlobals(program, ref signatures, ref effects, ref findings)
     checkFields(program, ref signatures.structs, ref findings)
+    nameGroups(program, ref findings)
     let errors = program.errors
     report(program, #move findings)
     if program.errors == errors
@@ -609,6 +611,56 @@ func addFinding(findings: *Array!{StrictFinding}, function: *const StrictFunctio
     }
 
     findings.add(#move finding)
+}
+
+// Names a group in place of several of its clauses, when a function lacks enough of them.
+private func nameGroups(program: *Program, findings: *Array!{StrictFinding})
+{
+    var lacking: Array!{u32}
+    for ref finding, i in findings where finding.owner != NoValue and
+                                         finding.id == .StrictErrMissingClause and
+                                         finding.args[1].name == "what" and
+                                         Utf8.startsWith(finding.args[1].value.toString(), "ends any ")
+    {
+        lacking.add(cast(u32, i))
+    }
+
+    lacking.sort(func|findings|(left, right)
+    {
+        let byOwner = findings[left].owner <=> findings[right].owner
+        return byOwner != 0 ? byOwner : left <=> right
+    })
+
+    var groups: GroupTexts
+    var at = 0_u64
+    while at < lacking.count
+    {
+        let owner = findings[lacking[at]].owner
+        var texts: Array!{String}
+        var last = at
+        while last < lacking.count and findings[lacking[last]].owner == owner
+        {
+            let text = findings[lacking[last]].args[1].value.toString()
+            if not texts.contains(text)
+            {
+                texts.add(text)
+            }
+
+            last += 1
+        }
+
+        let known = groups.find(program, owner, texts.toSlice())
+        for i in at until last where not known.name.isEmpty()
+        {
+            let value = ref findings[lacking[i]].args[1].value
+            if groups.has(known.index, value.toString())
+            {
+                deref value = Format.toString("ends %", known.name)
+            }
+        }
+
+        at = last
+    }
 }
 
 // Reports the findings in the order of the sources, each one once: the instances of a generic function have the same.

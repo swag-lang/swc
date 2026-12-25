@@ -379,7 +379,8 @@ it, so discuss the contract before the code.
   does not access its place, where a register is more useful, unless this loop is very short. `placefinder.swg` tells which variable an
   access is in, for this pass and for `placekeeper.swg`.
 - `chainshortener.swg` adds last, in a loop of one block, what comes from the turn before: the order of the terms of
-  a sum of integers is free, and the processor can then start a turn sooner.
+  a sum of integers is free, and the processor can then start a turn sooner. For the same reason, it adds a constant to
+  both sides of a choice instead of to the choice, as in the distance between two words.
 - `inliner.swg` allows more instructions to a function without calls that two places call, when it writes a variable of the
   module and one of the calls is in a loop or in a function that calls itself back: a parser then keeps its position in a
   register while it reads a text. A larger function that two loops call is copied too when the constants that it
@@ -408,6 +409,11 @@ it, so discuss the contract before the code.
   loop as it was.
 - `differencetester.swg` compares two numbers in a loop whose end alone reads their difference, and computes this at the
   end. Two numbers extended in the same way are compared before that.
+- `branchflattener.swg` replaces all the branches of a turn by selections when a loop writes one result per turn, such as
+  the next generation of a grid of cells. The backend can then give it vectors. A place that only some turns read is
+  read each time when it is between two others that every turn reads, close enough for the same pages to hold them.
+- `loadlifter.swg` reads both next nodes of a search in an array before it chooses one, without a branch that the
+  processor would guess half of the time. The program must read another part of the same node anyway.
 - `earlyloader.swg` reads before a branch what the next test needs, when both ways lead to that test and write nothing:
   the load is done by the time the processor knows that it did not guess the first branch.
 - `rootpairer.swg`, in the backend, computes two square roots or two divisions of `f64` at once when they do not depend on

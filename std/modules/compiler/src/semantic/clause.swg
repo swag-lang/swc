@@ -161,6 +161,28 @@ func readClauses(body: *Body, index: u32)
     for child in tree.childList(info.node, Slot.FunctionDecl.Constraints) where tree.kindOf(child) == .ClauseDecl
     {
         let word = program.names.get(program.nameOf(info.unit, tree.child(child, Slot.ClauseDecl.Word)))
+        if word == "ends" and not (tree.node(child).flags & (NodeFlag.ClauseAny | NodeFlag.ClauseTls))
+        {
+            let name  = tree.childList(child, Slot.ClauseDecl.Places)[0]
+            var group = 0_u32
+            if not findGroup(body, index, name, ref group)
+            {
+                continue
+            }
+
+            if group != 0
+            {
+                addGroup(body, group, name, child, ref clauses)
+                continue
+            }
+        }
+
+        if info.kind == .Group and (word != "ends" or not (tree.node(child).flags & NodeFlag.ClauseAny))
+        {
+            body.report(.SemaErrGroupClause, child, {"sym", program.names.get(program.symbols[info.symbol].name)})
+            continue
+        }
+
         if word == "never"
         {
             never |= readEffect(body, child)
@@ -247,6 +269,135 @@ func readClauses(body: *Body, index: u32)
     program.clauses.add(clauses.toSlice())
 }
 
+// Reads a group, which has a name, clauses `ends any` and an empty body.
+func readGroup(body: *Body, index: u32)
+{
+    let program = body.program
+    let info    = deref program.function(index)
+    let tree    = body.tree()
+    let name    = program.names.get(program.symbols[info.symbol].name)
+    let code    = tree.child(info.node, Slot.FunctionDecl.Body)
+    let flags   = tree.node(info.node).flags
+    var what    = ""
+    if info.isMethod
+    {
+        what = "a receiver"
+    }
+    else if tree.child(info.node, Slot.FunctionDecl.GenericParams) != 0
+    {
+        what = "a generic parameter"
+    }
+    else if program.function(index).paramCount != 0
+    {
+        what = "a parameter"
+    }
+    else if tree.child(info.node, Slot.FunctionDecl.ReturnType) != 0 or flags & NodeFlag.FuncShort != 0
+    {
+        what = "a result"
+    }
+    else if info.isFallible
+    {
+        what = "'fail'"
+    }
+    else if info.hasConstraints
+    {
+        what = "a condition"
+    }
+    else if code == 0 or tree.kindOf(code) != .EmbeddedBlock or tree.listOf(code, 0).count != 0
+    {
+        what = "anything but an empty body"
+    }
+
+    if what.count != 0
+    {
+        program.reportToken(info.unit, .SemaErrGroupShape, tree.child(info.node, Slot.FunctionDecl.Name), {"sym", name}, {"what", what})
+        return
+    }
+
+    // A group that leads back to this one finds it open.
+    let errors = program.errors
+    program.function(index).verdict = .Running
+    readClauses(body, index)
+    program.function(index).verdict = .Done
+    if program.function(index).clauseCount == 0 and program.errors == errors
+    {
+        program.reportToken(info.unit, .SemaErrGroupShape, tree.child(info.node, Slot.FunctionDecl.Name), {"sym", name})
+    }
+}
+
+// Finds the group that `ends` names, or leaves zero for a place. Returns false after an error.
+private func findGroup(body: *Body, index: u32, node: NodeId, group: *SymbolId)->bool
+{
+    let program = body.program
+    let tree    = body.tree()
+    var at      = node
+    while tree.kindOf(at) == .MemberAccessExpr
+    {
+        at = tree.slot(at, 0)
+    }
+
+    if tree.kindOf(at) != .Identifier
+    {
+        return true
+    }
+
+    let info = program.function(index)
+    let name = body.nameOf(at)
+    for i in info.paramCount where program.params[info.firstParam + i].name == name or name == ReceiverName and program.params[info.firstParam + i].isMe
+    {
+        return true
+    }
+
+    let symbol = findSymbol(body, name)
+    if symbol == 0 or program.symbols[symbol].kind == .Global
+    {
+        return true
+    }
+
+    let outer = body.namesGroup
+    body.namesGroup = true
+    let found = evaluateItemQuietly(body, node)
+    body.namesGroup = outer
+    if found.isError()
+    {
+        return false
+    }
+
+    if found.kind != .Functions
+    {
+        return true
+    }
+
+    if program.symbols[found.first].kind != .Group
+    {
+        body.report(.SemaErrClausePlace, node, {"sym", program.names.get(program.symbols[found.first].name)})
+        return false
+    }
+
+    deref group = found.first
+    return true
+}
+
+// Adds the clauses of a group to those of a function that names it, as if this one had written them.
+private func addGroup(body: *Body, group: SymbolId, node, clause: NodeId, clauses: *Array!{Clause})
+{
+    let program = body.program
+    let index   = program.symbols[group].index
+    resolveSignature(program, index)
+    let info = program.function(index)
+    if info.verdict == .Running
+    {
+        body.report(.SemaErrGroupCircle, node, {"sym", program.names.get(program.symbols[group].name)})
+        return
+    }
+
+    for item in rangeOf(ref program.clauses, info.firstClause, info.clauseCount)
+    {
+        clauses.add(item)
+        clauses.backPtr().node = clause
+    }
+}
+
 // Gives `never locks` to a function without a clause about the locks, as `Swag.NeverLocks` of its source says.
 func addNeverLocks(program: *Program, index: u32)
 {
@@ -258,7 +409,7 @@ func addNeverLocks(program: *Program, index: u32)
         return
     }
 
-    for ref clause in program.clauses[info.firstClause until info.firstClause + info.clauseCount] where clause.kind == .Locks or clause.kind == .Waits
+    for ref clause in rangeOf(ref program.clauses, info.firstClause, info.clauseCount) where clause.kind == .Locks or clause.kind == .Waits
     {
         return
     }

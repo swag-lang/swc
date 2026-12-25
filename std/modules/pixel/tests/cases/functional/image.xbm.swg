@@ -5,12 +5,14 @@ using Swag, Core, Core.Errors
 #test
 {
     const Source = """
-                   /* XBM using LSB-first pixels with arbitrary row padding */
-                   #define dots_width 9
-                   #define dots_height 2
-                   #define dots_x_hot -1
-                   static const unsigned char dots_bits[] = {0x02, 0xFF, /* row */ 0x01, 0xFE,};
-                   """
+
+        /* XBM using LSB-first pixels with arbitrary row padding */
+        #define dots_width 9
+        #define dots_height 2
+        #define dots_x_hot -1
+        static const unsigned char dots_bits[] = {0x02, 0xFF, /* row */ 0x01, 0xFE,};
+
+        """
     const Expected: [18] u8 = [0, 255, 255, 255, 255, 255, 255, 255, 255,
                                255, 0, 255, 255, 255, 255, 255, 255, 0]
     let bytes = cast([..] const u8, Source)

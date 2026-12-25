@@ -2,20 +2,22 @@
 
 using Core
 
-private const Sample = #raw """#global private
-/* A header /* nested */ on
-   two lines */
-#[Swag.Inline]
-func compute!{T}(values: [..] const T, scale = 1.5e-3_f64)->maybe T fail
-{
+private const Sample = #raw """
+    #global private
+    /* A header /* nested */ on
+    two lines */
+    #[Swag.Inline]
+    func compute!{T}(values: [..] const T, scale = 1.5e-3_f64)->maybe T fail
+    {
     var total: u64 = 0xFFFF_0000_f320 + 0b1010_0101_u8 // trailing
     let text = "tab\t quote \" hex \x41 rune \u00E9 \U0001F600"
     let raw  = #raw "C:\new\"
     let c    = '\n'_u8 + 'é'
     for v, i in values where v <=> total >>= 3 and i != 0 { total +#wrap= v }
     return total ?? .none?.next[0]..&&||^=~ #Mine __x orelse 10_u32
-}
-"""
+    }
+
+    """
 
 // Counts how the text between two tokens reads: blanks, comments and zero bytes only.
 private struct Gap
@@ -387,7 +389,7 @@ private func makeLongText(count: u64, prefix, suffix: string)->String
     {
         requireToken(makeLongText(count, "x", "x"), .Identifier)
         requireToken(makeLongText(count, "\"", "\""), .StringLine)
-        requireToken(makeLongText(count, "\"\"\"\n", "\"\"\""), .StringMultiLine)
+        requireToken(makeLongText(count, "\"\"\"\n", "\n\"\"\""), .StringMultiLine)
         requireKinds(makeLongText(count, "/*", "*/"), [])
     }
 

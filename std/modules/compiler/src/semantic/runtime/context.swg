@@ -13,16 +13,18 @@ const ContextSource: [..] const u8 = #include("../../../../../../runtime/context
 // does not hold while a test runs, and returns zero otherwise. `EndChecks` forgets them unless the test
 // failed. The first argument is [[Compiler.LoweringOptions.context]].
 private const ContextHostText = """
-namespace Swag
-{
+
+    namespace Swag
+    {
     func __ReserveMemory(host, size: u64)->u64;
     func __ReleaseMemory(host, address, size: u64);
     func __ReadArguments(host: u64, buffer: u64, capacity: u64)->u64;
     func __StopWithPanic(host, text, count, file, fileCount: u64, line, column, kind: u32);
     func __ReportCheck(host, text, count, file, fileCount: u64, line, column: u32)->u64;
     func __EndChecks(host, isFailed: u64);
-}
-"""
+    }
+
+    """
 
 // What a program stops for, or a warning, as the numbers of [[ProcessText]].
 enum MessageKind: u8
@@ -49,8 +51,9 @@ func messageKindOf(number: u64)->MessageKind
 // What stands behind `Swag.args`, `Swag.processInfo`, `Swag.panic` and `Swag.jit`, which a program can use
 // without a context.
 private const ProcessText = """
-namespace Swag
-{
+
+    namespace Swag
+    {
     var __isCompiler: u64
     var __process:    ProcessInfo
 
@@ -66,45 +69,45 @@ namespace Swag
     // Returns whether a file of tests is started as the compiler starts it, which isolates it.
     func __isTestRun()->bool
     {
-        for argument in __args(0) { if argument == "swag.test" { return true } }
-        return false
+    for argument in __args(0) { if argument == "swag.test" { return true } }
+    return false
     }
 
     // Splits the arguments, once. The list follows the texts in the same block.
     func __args(host: u64)->[..] const string
     {
-        const None: [..] const string = []
-        if let known = __process.arguments { return known }
+    const None: [..] const string = []
+    if let known = __process.arguments { return known }
 
-        let size = __ReadArguments(host, 0, 0)
-        if size == 0 { return None }
-        let start = (size + 15) & ~15_u64
-        let block = __ReserveMemory(host, start + size * #sizeof(string))
-        if block == 0 { return None }
-        discard __ReadArguments(host, block, size)
-        let text  = cast([*] const u8, block)
-        let list  = cast([*] string, block + start)
-        var count, first = 0_u64
-        for i in size
-        {
-            if text[i] == 0
-            {
-                list[count] = Swag.makeString(text + first, i - first)
-                count += 1
-                first = i + 1
-            }
-        }
+    let size = __ReadArguments(host, 0, 0)
+    if size == 0 { return None }
+    let start = (size + 15) & ~15_u64
+    let block = __ReserveMemory(host, start + size * #sizeof(string))
+    if block == 0 { return None }
+    discard __ReadArguments(host, block, size)
+    let text  = cast([*] const u8, block)
+    let list  = cast([*] string, block + start)
+    var count, first = 0_u64
+    for i in size
+    {
+    if text[i] == 0
+    {
+    list[count] = Swag.makeString(text + first, i - first)
+    count += 1
+    first = i + 1
+    }
+    }
 
-        let result = Swag.makeSlice(cast([*] const string, list), count)
-        __process.arguments = result
-        return result
+    let result = Swag.makeSlice(cast([*] const string, list), count)
+    __process.arguments = result
+    return result
     }
 
     func __compilerMessage(host: u64, kind: u32, message: string, loc: SourceCodeLocation)
     {
-        if not __jit() { return; }
-        let file = loc.fileName orelse ""
-        __StopWithPanic(host, cast(u64, message.buffer), message.count, cast(u64, file.buffer), file.count, loc.lineStart, loc.colStart, kind)
+    if not __jit() { return; }
+    let file = loc.fileName orelse ""
+    __StopWithPanic(host, cast(u64, message.buffer), message.count, cast(u64, file.buffer), file.count, loc.lineStart, loc.colStart, kind)
     }
 
     // The hook can leave by itself. One that comes back does not stop the panic.
@@ -115,54 +118,55 @@ namespace Swag
     #[Swag.NoReturn, Swag.NoInline]
     func __failWith(host: u64, kind: u32, message: maybe string, loc: SourceCodeLocation)
     {
-        let hook = __hook
-        if hook != null { hook(message, loc) }
-        if let forget = __forgetBorrows { forget() }
+    let hook = __hook
+    if hook != null { hook(message, loc) }
+    if let forget = __forgetBorrows { forget() }
 
-        var text, file: string = ""
-        if message != null { text = message }
-        if loc.fileName != null { file = loc.fileName }
-        __StopWithPanic(host, cast(u64, text.buffer), text.count, cast(u64, file.buffer), file.count, loc.lineStart, loc.colStart, kind)
-        unreachable
+    var text, file: string = ""
+    if message != null { text = message }
+    if loc.fileName != null { file = loc.fileName }
+    __StopWithPanic(host, cast(u64, text.buffer), text.count, cast(u64, file.buffer), file.count, loc.lineStart, loc.colStart, kind)
+    unreachable
     }
 
     // Stops for an error that nothing handles, with its type and its text, each cut to 128 bytes as in the runtime.
     #[Swag.NoReturn, Swag.NoInline]
     func __stopWithError(host: u64, failure: *Error, loc: SourceCodeLocation)
     {
-        var buffer: [512] u8
-        var count:  u64
-        func add(buffer: [*] u8, count: *u64, text: string)
-        {
-            var size = Swag.min(text.count, 128)
-            while size < text.count and size != 0 and text[size] & 0xC0 == 0x80 { size -= 1 }
-            for i in size { buffer[(deref count) + i] = text[i] }
-            deref count += size
-        }
-
-        add(ref buffer[0], ref count, "uncaught runtime error [[")
-        if let error = failure.value()
-        {
-            add(ref buffer[0], ref count, Swag.kindOf(error).fullname orelse "")
-            add(ref buffer[0], ref count, "]]")
-            if error is BaseError as base
-            {
-                if let text = base.message
-                {
-                    if text.count != 0
-                    {
-                        add(ref buffer[0], ref count, " $ ")
-                        add(ref buffer[0], ref count, text)
-                    }
-                }
-            }
-        }
-
-        failure.kind = 0
-        __panic(host, Swag.makeString(ref buffer[0], count), loc)
+    var buffer: [512] u8
+    var count:  u64
+    func add(buffer: [*] u8, count: *u64, text: string)
+    {
+    var size = Swag.min(text.count, 128)
+    while size < text.count and size != 0 and text[size] & 0xC0 == 0x80 { size -= 1 }
+    for i in size { buffer[(deref count) + i] = text[i] }
+    deref count += size
     }
-}
-"""
+
+    add(ref buffer[0], ref count, "uncaught runtime error [[")
+    if let error = failure.value()
+    {
+    add(ref buffer[0], ref count, Swag.kindOf(error).fullname orelse "")
+    add(ref buffer[0], ref count, "]]")
+    if error is BaseError as base
+    {
+    if let text = base.message
+    {
+    if text.count != 0
+    {
+    add(ref buffer[0], ref count, " $ ")
+    add(ref buffer[0], ref count, text)
+    }
+    }
+    }
+    }
+
+    failure.kind = 0
+    __panic(host, Swag.makeString(ref buffer[0], count), loc)
+    }
+    }
+
+    """
 
 // The context of a thread, and what the program does with the runtime when it starts and when it ends.
 //
@@ -174,244 +178,245 @@ namespace Swag
 // large for a page has a region of its own. The last few ones freed wait for a block of about their size,
 // as the system takes long to give memory and to clear it again, and the other ones go back to it.
 private const ContextText = """
-namespace Swag
-{
+
+    namespace Swag
+    {
     struct __HeapPage
     {
-        size:   u64
-        base:   u64
-        region: u64
+    size:   u64
+    base:   u64
+    region: u64
     }
     struct __Heap
     {
-        host:  u64
-        fresh: u64
-        limit: u64
-        blocks: [52] u64
-        next:  [52] u64
-        last:  [52] u64
-        regions:     [8] u64     // Pages of the free regions, the oldest one first
-        regionCount: u64
-        regionBytes: u64
+    host:  u64
+    fresh: u64
+    limit: u64
+    blocks: [52] u64
+    next:  [52] u64
+    last:  [52] u64
+    regions:     [8] u64     // Pages of the free regions, the oldest one first
+    regionCount: u64
+    regionBytes: u64
     }
 
     impl __Heap
     {
-        mtd newPage()->u64
-        {
-            if .fresh == .limit
-            {
-                let base = __ReserveMemory(.host, 0x100000)
-                if base == 0 { return 0 }
-                .fresh = (base + 0xFFFF) & ~0xFFFF_u64
-                .limit = (base + 0x100000) & ~0xFFFF_u64
-            }
-            let page = .fresh
-            .fresh += 0x10000
-            return page
-        }
+    mtd newPage()->u64
+    {
+    if .fresh == .limit
+    {
+    let base = __ReserveMemory(.host, 0x100000)
+    if base == 0 { return 0 }
+    .fresh = (base + 0xFFFF) & ~0xFFFF_u64
+    .limit = (base + 0x100000) & ~0xFFFF_u64
+    }
+    let page = .fresh
+    .fresh += 0x10000
+    return page
+    }
 
-        mtd newBlock(size: u64, alignment: u64)->u64
-        {
-            var wanted = size
-            if alignment > 16
-            {
-                wanted = 32
-                while wanted < size or wanted < alignment
-                {
-                    if wanted > 0x4000 { break }
-                    wanted *= 2
-                }
-            }
+    mtd newBlock(size: u64, alignment: u64)->u64
+    {
+    var wanted = size
+    if alignment > 16
+    {
+    wanted = 32
+    while wanted < size or wanted < alignment
+    {
+    if wanted > 0x4000 { break }
+    wanted *= 2
+    }
+    }
 
-            if wanted > 0x4000 { return .newRegion(size, alignment) }
+    if wanted > 0x4000 { return .newRegion(size, alignment) }
 
-            // The sizes are the multiples of 16, then four between two powers of two.
-            var place = 0_u64
-            if wanted <= 512
-            {
-                place  = (wanted + 15) / 16 - 1
-                wanted = (place + 1) * 16
-            }
-            else
-            {
-                var top = 9_u64
-                while (wanted - 1) >> cast(u32, top + 1) != 0 { top += 1 }
-                let step = cast(u32, top - 2)
-                let part = (wanted - 1) >> step
-                place  = 32 + (top - 9) * 4 + (part & 3)
-                wanted = (part + 1) << step
-            }
+    // The sizes are the multiples of 16, then four between two powers of two.
+    var place = 0_u64
+    if wanted <= 512
+    {
+    place  = (wanted + 15) / 16 - 1
+    wanted = (place + 1) * 16
+    }
+    else
+    {
+    var top = 9_u64
+    while (wanted - 1) >> cast(u32, top + 1) != 0 { top += 1 }
+    let step = cast(u32, top - 2)
+    let part = (wanted - 1) >> step
+    place  = 32 + (top - 9) * 4 + (part & 3)
+    wanted = (part + 1) << step
+    }
 
-            let known = .blocks[place]
-            if known != 0
-            {
-                .blocks[place] = deref cast(*const u64, known)
-                return known
-            }
+    let known = .blocks[place]
+    if known != 0
+    {
+    .blocks[place] = deref cast(*const u64, known)
+    return known
+    }
 
-            if .next[place] == .last[place]
-            {
-                let page = .newPage()
-                if page == 0 { return 0 }
-                let header = cast(*__HeapPage, page)
-                header.size = wanted
-                let first = wanted & (wanted - 1) == 0 and wanted > 64 ? wanted : 64
-                .next[place] = page + first
-                .last[place] = page + first + (0x10000 - first) / wanted * wanted
-            }
+    if .next[place] == .last[place]
+    {
+    let page = .newPage()
+    if page == 0 { return 0 }
+    let header = cast(*__HeapPage, page)
+    header.size = wanted
+    let first = wanted & (wanted - 1) == 0 and wanted > 64 ? wanted : 64
+    .next[place] = page + first
+    .last[place] = page + first + (0x10000 - first) / wanted * wanted
+    }
 
-            let result = .next[place]
-            .next[place] += wanted
-            return result
-        }
+    let result = .next[place]
+    .next[place] += wanted
+    return result
+    }
 
-        mtd newRegion(size, alignment: u64)->u64
-        {
-            if alignment > 0x8000 or size > 0x7FFF_FFFF_FFFF { return 0 }
-            var region = (size + 0x20FFF) & ~0xFFF_u64
-            var base   = 0_u64
-            var best: u64 = .regions.count
-            var least  = region * 2
-            for i in .regionCount
-            {
-                let free = cast(*const __HeapPage, .regions[i]).region
-                if free >= region and free < least
-                {
-                    best  = i
-                    least = free
-                }
-            }
+    mtd newRegion(size, alignment: u64)->u64
+    {
+    if alignment > 0x8000 or size > 0x7FFF_FFFF_FFFF { return 0 }
+    var region = (size + 0x20FFF) & ~0xFFF_u64
+    var base   = 0_u64
+    var best: u64 = .regions.count
+    var least  = region * 2
+    for i in .regionCount
+    {
+    let free = cast(*const __HeapPage, .regions[i]).region
+    if free >= region and free < least
+    {
+    best  = i
+    least = free
+    }
+    }
 
-            if best != .regions.count
-            {
-                base   = cast(*const __HeapPage, .regions[best]).base
-                region = least
-                .dropRegion(best)
-            }
-            else
-            {
-                base = __ReserveMemory(.host, region)
-                if base == 0 { return 0 }
-            }
+    if best != .regions.count
+    {
+    base   = cast(*const __HeapPage, .regions[best]).base
+    region = least
+    .dropRegion(best)
+    }
+    else
+    {
+    base = __ReserveMemory(.host, region)
+    if base == 0 { return 0 }
+    }
 
-            let page   = (base + 0xFFFF) & ~0xFFFF_u64
-            let header = cast(*__HeapPage, page)
-            let first  = alignment > 64 ? alignment : 64
-            header.size   = base + region - page - first
-            header.base   = base
-            header.region = region
-            return page + first
-        }
+    let page   = (base + 0xFFFF) & ~0xFFFF_u64
+    let header = cast(*__HeapPage, page)
+    let first  = alignment > 64 ? alignment : 64
+    header.size   = base + region - page - first
+    header.base   = base
+    header.region = region
+    return page + first
+    }
 
-        mtd dropRegion(index: u64)
-        {
-            .regionBytes -= cast(*const __HeapPage, .regions[index]).region
-            .regionCount -= 1
-            for i in index until .regionCount { .regions[i] = .regions[i + 1] }
-        }
+    mtd dropRegion(index: u64)
+    {
+    .regionBytes -= cast(*const __HeapPage, .regions[index]).region
+    .regionCount -= 1
+    for i in index until .regionCount { .regions[i] = .regions[i + 1] }
+    }
 
-        mtd freeRegion(page: u64)
-        {
-            const MaxBytes = 0x400_0000_u64
-            let region = cast(*const __HeapPage, page).region
-            if region > MaxBytes / 2
-            {
-                __ReleaseMemory(.host, cast(*const __HeapPage, page).base, region)
-                return
-            }
+    mtd freeRegion(page: u64)
+    {
+    const MaxBytes = 0x400_0000_u64
+    let region = cast(*const __HeapPage, page).region
+    if region > MaxBytes / 2
+    {
+    __ReleaseMemory(.host, cast(*const __HeapPage, page).base, region)
+    return
+    }
 
-            while .regionCount == .regions.count or .regionBytes + region > MaxBytes
-            {
-                let oldest = cast(*const __HeapPage, .regions[0])
-                let base   = oldest.base
-                let size   = oldest.region
-                .dropRegion(0)
-                __ReleaseMemory(.host, base, size)
-            }
+    while .regionCount == .regions.count or .regionBytes + region > MaxBytes
+    {
+    let oldest = cast(*const __HeapPage, .regions[0])
+    let base   = oldest.base
+    let size   = oldest.region
+    .dropRegion(0)
+    __ReleaseMemory(.host, base, size)
+    }
 
-            .regions[.regionCount] = page
-            .regionCount += 1
-            .regionBytes += region
-        }
+    .regions[.regionCount] = page
+    .regionCount += 1
+    .regionBytes += region
+    }
 
-        mtd freeBlock(address: u64)
-        {
-            let header = cast(*const __HeapPage, address & ~0xFFFF_u64)
-            let size   = header.size
-            if size > 0x4000
-            {
-                .freeRegion(address & ~0xFFFF_u64)
-                return
-            }
+    mtd freeBlock(address: u64)
+    {
+    let header = cast(*const __HeapPage, address & ~0xFFFF_u64)
+    let size   = header.size
+    if size > 0x4000
+    {
+    .freeRegion(address & ~0xFFFF_u64)
+    return
+    }
 
-            let place = size <= 512 ? size / 16 - 1 : __Heap.placeOf(size)
-            deref cast(*u64, address) = .blocks[place]
-            .blocks[place] = address
-        }
+    let place = size <= 512 ? size / 16 - 1 : __Heap.placeOf(size)
+    deref cast(*u64, address) = .blocks[place]
+    .blocks[place] = address
+    }
 
-        func placeOf(size: u64)->u64
-        {
-            var top = 9_u64
-            while (size - 1) >> cast(u32, top + 1) != 0 { top += 1 }
-            return 32 + (top - 9) * 4 + ((size - 1) >> cast(u32, top - 2) & 3)
-        }
+    func placeOf(size: u64)->u64
+    {
+    var top = 9_u64
+    while (size - 1) >> cast(u32, top + 1) != 0 { top += 1 }
+    return 32 + (top - 9) * 4 + ((size - 1) >> cast(u32, top - 2) & 3)
+    }
     }
 
     impl IAllocator for __Heap
     {
-        mtd impl alloc(request: *AllocatorRequest)
-        {
-            let alignment = cast(u64, request.alignment)
-            request.address = null
-            if request.size == 0 or alignment != 0 and alignment & (alignment - 1) != 0 { return; }
-            request.address = cast(maybe *void, .newBlock(request.size, alignment))
-        }
+    mtd impl alloc(request: *AllocatorRequest)
+    {
+    let alignment = cast(u64, request.alignment)
+    request.address = null
+    if request.size == 0 or alignment != 0 and alignment & (alignment - 1) != 0 { return; }
+    request.address = cast(maybe *void, .newBlock(request.size, alignment))
+    }
 
-        mtd impl realloc(request: *AllocatorRequest)
-        {
-            let old = cast(u64, request.address)
-            if old == 0
-            {
-                .alloc(request)
-                return
-            }
+    mtd impl realloc(request: *AllocatorRequest)
+    {
+    let old = cast(u64, request.address)
+    if old == 0
+    {
+    .alloc(request)
+    return
+    }
 
-            let alignment = cast(u64, request.alignment)
-            if alignment != 0 and alignment & (alignment - 1) != 0
-            {
-                request.address = null
-                return
-            }
+    let alignment = cast(u64, request.alignment)
+    if alignment != 0 and alignment & (alignment - 1) != 0
+    {
+    request.address = null
+    return
+    }
 
-            if request.size == 0
-            {
-                .freeBlock(old)
-                request.address = null
-                return
-            }
+    if request.size == 0
+    {
+    .freeBlock(old)
+    request.address = null
+    return
+    }
 
-            let room = cast(*const __HeapPage, old & ~0xFFFF_u64).size
-            if request.size <= room and request.size >= room / 2 and (alignment == 0 or old & (alignment - 1) == 0) { return; }
-            let new = .newBlock(request.size, alignment)
-            if new == 0 { return; }
-            Swag.memcpy(cast([*] void, new), cast([*] const void, old), Swag.min(Swag.min(request.oldSize, request.size), room))
-            .freeBlock(old)
-            request.address = cast(*void, new)
-        }
+    let room = cast(*const __HeapPage, old & ~0xFFFF_u64).size
+    if request.size <= room and request.size >= room / 2 and (alignment == 0 or old & (alignment - 1) == 0) { return; }
+    let new = .newBlock(request.size, alignment)
+    if new == 0 { return; }
+    Swag.memcpy(cast([*] void, new), cast([*] const void, old), Swag.min(Swag.min(request.oldSize, request.size), room))
+    .freeBlock(old)
+    request.address = cast(*void, new)
+    }
 
-        mtd impl free(request: *AllocatorRequest)
-        {
-            let old = cast(u64, request.address)
-            if old != 0
-            {
-                let guard = __freeGuard
-                if guard != null { guard(old, cast(*const __HeapPage, old & ~0xFFFF_u64).size, request.callerLoc) }
-                .freeBlock(old)
-            }
+    mtd impl free(request: *AllocatorRequest)
+    {
+    let old = cast(u64, request.address)
+    if old != 0
+    {
+    let guard = __freeGuard
+    if guard != null { guard(old, cast(*const __HeapPage, old & ~0xFFFF_u64).size, request.callerLoc) }
+    .freeBlock(old)
+    }
 
-            request.address = null
-        }
+    request.address = null
+    }
     }
 
     var __heap:           __Heap
@@ -425,68 +430,68 @@ namespace Swag
     #[Swag.NoInline]
     func __openContext(host: u64)->*Context
     {
-        __heap.host = host
-        let context = ref __firstContext
-        let heap    = Swag.makeInterface(ref __heap, __Heap, IAllocator)
-        context.allocator        = heap
-        context.defaultAllocator = heap
-        context.runtimeFlags     = __isCompiler != 0 ? RuntimeFlags.FromCompiler : RuntimeFlags.Zero
-        context.tempAllocator.setCapacity(0x400000, heap)
-        context.errorAllocator.setCapacity(0x4000, heap)
-        __currentContext = context
-        __hook           = ref __callHook
-        return context
+    __heap.host = host
+    let context = ref __firstContext
+    let heap    = Swag.makeInterface(ref __heap, __Heap, IAllocator)
+    context.allocator        = heap
+    context.defaultAllocator = heap
+    context.runtimeFlags     = __isCompiler != 0 ? RuntimeFlags.FromCompiler : RuntimeFlags.Zero
+    context.tempAllocator.setCapacity(0x400000, heap)
+    context.errorAllocator.setCapacity(0x4000, heap)
+    __currentContext = context
+    __hook           = ref __callHook
+    return context
     }
 
     func __hostedContext(host: u64)->*Context
     {
-        let context = __currentContext
-        return context != null ? context : __openContext(host)
+    let context = __currentContext
+    return context != null ? context : __openContext(host)
     }
 
     func __getContext(host: u64)->*Context => __isInterpreted != 0 ? __hostedContext(host) : __contextOf()
 
     func __setContext(host: u64, context: *const Context)
     {
-        if __isInterpreted == 0
-        {
-            __useContext(context)
-            return
-        }
+    if __isInterpreted == 0
+    {
+    __useContext(context)
+    return
+    }
 
-        discard __hostedContext(host)
-        __currentContext = cast #unconst (*Context, context)
+    discard __hostedContext(host)
+    __currentContext = cast #unconst (*Context, context)
     }
 
     func __runtimeFlags(host: u64)->RuntimeFlags => __getContext(host).runtimeFlags
 
     func __callHook(message: maybe string, loc: SourceCodeLocation)
     {
-        let hook = Swag.getContext().panic
-        if hook != null { hook(message, loc) }
+    let hook = Swag.getContext().panic
+    if hook != null { hook(message, loc) }
     }
 
     func __startProgram()
     {
-        if __isInterpreted != 0 { return; }
-        __hook = ref __callHook
-        __setupRuntime(RuntimeFlags.Zero)
+    if __isInterpreted != 0 { return; }
+    __hook = ref __callHook
+    __setupRuntime(RuntimeFlags.Zero)
     }
 
     // Waits for the threads of the runtime, whose code can go away.
     func __stopProgram()
     {
-        if __isInterpreted == 0 { __releaseRuntime() }
+    if __isInterpreted == 0 { __releaseRuntime() }
     }
 
     // The same for a program that runs inside the compiler, whose process has a scheduler already and goes on
     // after the program.
     func __startHosted()
     {
-        __startProgram()
+    __startProgram()
 
-        // The command line of the process, which the runtime reads on Windows, is not that of the program.
-        __process.arguments = null
+    // The command line of the process, which the runtime reads on Windows, is not that of the program.
+    __process.arguments = null
     }
 
     // A test can stop inside a `catchPanic`, whose frame is no longer there for the panics of the next one.
@@ -494,36 +499,37 @@ namespace Swag
 
     func __readyForTest()
     {
-        if let forget = __forgetBorrows { forget() }
-        let context = Swag.getContext()
-        if context.panicCatch == null
-        {
-            __hookOfTests = context.panic
-            return
-        }
+    if let forget = __forgetBorrows { forget() }
+    let context = Swag.getContext()
+    if context.panicCatch == null
+    {
+    __hookOfTests = context.panic
+    return
+    }
 
-        context.panic         = __hookOfTests
-        context.panicCatch    = null
-        context.curError      = null
-        context.errorCaptures = null
-        context.hasError      = 0
-        context.errorIndex    = 0
-        context.traceIndex    = 0
+    context.panic         = __hookOfTests
+    context.panicCatch    = null
+    context.curError      = null
+    context.errorCaptures = null
+    context.hasError      = 0
+    context.errorIndex    = 0
+    context.traceIndex    = 0
     }
 
     func __stopHosted()
     {
-        if __isInterpreted != 0 { return; }
-        __closeScheduler()
-        __releaseRuntime()
-        __closeAllocatorKeys()
-        __closeBorrows()
-        __closeArenas()
-        __closePageRegistry()
-        __closeContextSlot()
+    if __isInterpreted != 0 { return; }
+    __closeScheduler()
+    __releaseRuntime()
+    __closeAllocatorKeys()
+    __closeBorrows()
+    __closeArenas()
+    __closePageRegistry()
+    __closeContextSlot()
     }
-}
-"""
+    }
+
+    """
 
 // Reads the declarations of the context and of the process, unless they are already known. Returns whether it did.
 func loadProcess(program: *Program)->bool
@@ -861,7 +867,7 @@ func allocationOf(memory: maybe *const CompilerMemory, address: u64)->[..] const
         }
 
         // A region holds one block, which ends with it.
-        let first = cast([*] const u64, base + Page - 1 & ~(Page - 1))
+        let first = cast([*] const u64, (base + Page - 1) & ~(Page - 1))
         if first[1] == base and first[2] == block.count
         {
             return Swag.makeSlice(cast([*] const u8, base + block.count - first[0]), first[0])

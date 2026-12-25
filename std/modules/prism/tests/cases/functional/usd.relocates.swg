@@ -15,25 +15,27 @@ impl Usd.IAssetSource for ModelSource
         }
 
         let model = """
-def "M" {
-    rel targets = [</M/Arm/Hand>, </M/Arm>]
-    def "Arm" (inherits = </M/Style>) {
-        int a = 1
-        def "Hand" {
+
+            def "M" {
+            rel targets = [</M/Arm/Hand>, </M/Arm>]
+            def "Arm" (inherits = </M/Style>) {
+            int a = 1
+            def "Hand" {
             int h = 2
             rel up = </M/Arm>
-        }
-    }
-    def "Base" {
-        int b = 3
-    }
-    class "Style" {
-        int style = 4
-        def "Ring" {
-        }
-    }
-}
-"""
+            }
+            }
+            def "Base" {
+            int b = 3
+            }
+            class "Style" {
+            int style = 4
+            def "Ring" {
+            }
+            }
+            }
+
+            """
         var result: #returntype
         result.add(cast([..] const u8, "#usda 1.0\n"))
         result.add(cast([..] const u8, model))
@@ -130,21 +132,23 @@ func targetsOf(stage: Usd.Composition, path, name: string)->String
 #test
 {
     let stage = expect composeText("""
-(
-    relocates = { </P/Arm>: </P/Limb> }
-)
-def "P" (references = @model.usda@</M>) {
-    over "Arm" {
+
+        (
+        relocates = { </P/Arm>: </P/Limb> }
+        )
+        def "P" (references = @model.usda@</M>) {
+        over "Arm" {
         int a = 7
-    }
-}
-def "ToSource" (references = </P/Arm>) {
-}
-def "ToTarget" (references = </P/Limb>) {
-}
-def "ToParent" (references = </P>) {
-}
-""")
+        }
+        }
+        def "ToSource" (references = </P/Arm>) {
+        }
+        def "ToTarget" (references = </P/Limb>) {
+        }
+        def "ToParent" (references = </P>) {
+        }
+
+        """)
     Swag.require(stage.missing.count == 2)
     Swag.require(childrenOf(stage, "/P") == "Limb Base")
     Swag.require(valueOf(stage, "/P/Limb", "a") == 1)
@@ -196,15 +200,17 @@ def "ToParent" (references = </P>) {
 
     // The source is inside what moves to its target.
     let content = """
-(
-    relocates = { </A/X>: </B/Y>, </B/Z>: </A/W> }
-)
-def "A" (inherits = </B>) {
-}
-def "B" (inherits = </A>) {
-    def "Z" {
-    }
-}
-"""
+
+        (
+        relocates = { </A/X>: </B/Y>, </B/Z>: </A/W> }
+        )
+        def "A" (inherits = </B>) {
+        }
+        def "B" (inherits = </A>) {
+        def "Z" {
+        }
+        }
+
+        """
     discard catch composeText(content, limits)
 }

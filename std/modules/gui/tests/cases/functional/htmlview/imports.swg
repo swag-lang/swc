@@ -22,31 +22,37 @@ private func styleImportWidth(view: *HtmlView, id: string)->f32
 
     let document = Path.combine(pages, "document.html")
     expect File.writeAllText(document, """
-<style>
-@import '../styles/inline.css';
-#order, #media, #outside, #late, #conditional { width: 40px }
-</style>
-<link rel="stylesheet" href="../styles/main.css?v=17#current" media="screen and (min-width: 500px)">
-<div id=order>Order</div><div id=media>Media</div><div id=outside>Outside</div>
-<div id=late>Late</div><div id=conditional>Conditional</div><div id=inline>Inline</div><div id=flexible>Flexible</div>
-""")
+
+        <style>
+        @import '../styles/inline.css';
+        #order, #media, #outside, #late, #conditional { width: 40px }
+        </style>
+        <link rel="stylesheet" href="../styles/main.css?v=17#current" media="screen and (min-width: 500px)">
+        <div id=order>Order</div><div id=media>Media</div><div id=outside>Outside</div>
+        <div id=late>Late</div><div id=conditional>Conditional</div><div id=inline>Inline</div><div id=flexible>Flexible</div>
+
+        """)
     expect File.writeAllText(Path.combine(styles, "main.css"), """
-@charset "UTF-8";
-@import url("nested/title;part.css?edition=2") (max-width: 600px);
-@import 'first.css';
-@import url(second.css);
-@import 'first.css';
-@import 'flexible.css' supports(display: grid) screen;
-@import 'late.css' supports((display: subgrid));
-@media screen { @import 'late.css'; }
-#media { height: 20px }
-@import 'late.css';
-""")
+
+        @charset "UTF-8";
+        @import url("nested/title;part.css?edition=2") (max-width: 600px);
+        @import 'first.css';
+        @import url(second.css);
+        @import 'first.css';
+        @import 'flexible.css' supports(display: grid) screen;
+        @import 'late.css' supports((display: subgrid));
+        @media screen { @import 'late.css'; }
+        #media { height: 20px }
+        @import 'late.css';
+
+        """)
     expect File.writeAllText(Path.combine(nested, "title;part.css"), """
-@import '.././main.css';
-@import '../../../outside.css';
-#media { width: 120px }
-""")
+
+        @import '.././main.css';
+        @import '../../../outside.css';
+        #media { width: 120px }
+
+        """)
     expect File.writeAllText(Path.combine(styles, "inline.css"), "#inline { width: 72px }")
     expect File.writeAllText(Path.combine(styles, "first.css"), "#order { width: 100px }")
     expect File.writeAllText(Path.combine(styles, "second.css"), "#order { width: 140px }")

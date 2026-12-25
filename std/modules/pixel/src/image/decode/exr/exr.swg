@@ -1702,7 +1702,7 @@ impl Part
         }
 
         // Keep neighboring chunks together so each batch can reuse its decoder.
-        let total = compressedBytes + (.pixelBytes * cast(u64, .width) * cast(u64, .height) >> 5)
+        let total = compressedBytes + ((.pixelBytes * cast(u64, .width) * cast(u64, .height)) >> 5)
         var accumulated: u64
         var next:        u64
         for batch in 1 until batches

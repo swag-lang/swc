@@ -419,8 +419,8 @@ explore_View Vue
 explore_FolderTree Panneau gauche
 explore_CollapseAll Tout replier
 explore_TreeFiles  Fichiers dans l’arbre
-explore_ShowFiles  Afficher les fichiers
-explore_HideFiles  Masquer les fichiers
+explore_OneFolder  1 dossier
+explore_FolderCount % dossiers
 explore_ToggleSection Replier ou déplier une section
 explore_MovePinUp Monter
 explore_MovePinDown Descendre

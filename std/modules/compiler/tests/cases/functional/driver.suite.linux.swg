@@ -3,49 +3,55 @@
 
 using Core
 
-private const Callback = """#[Swag.Foreign("libc.so.6", callconv: Swag.CallConv.C)]
-func on_exit(what: func(code: s32, value: u64), value: u64)->s32;
+private const Callback = """
+    #[Swag.Foreign("libc.so.6", callconv: Swag.CallConv.C)]
+    func on_exit(what: func(code: s32, value: u64), value: u64)->s32;
 
-func leave(code: s32, value: u64)
-{
+    func leave(code: s32, value: u64)
+    {
     Swag.require(code == 0 and value == 0)
-}
+    }
 
-#test
-{
+    #test
+    {
     Swag.require(on_exit(ref leave, 0) == 0)
-}
-"""
+    }
 
-private const Quotients = """#[Swag.NoInline]
-func opaque(value: s32)->s32 => value
+    """
 
-#[Swag.Safety(.Math, true)]
-func quotient(value, divisor: s32)->s32
-{
+private const Quotients = """
+    #[Swag.NoInline]
+    func opaque(value: s32)->s32 => value
+
+    #[Swag.Safety(.Math, true)]
+    func quotient(value, divisor: s32)->s32
+    {
     return value / divisor     // swc-expected-error {{safety_err_runtime}}
-}
+    }
 
-#test
-{
+    #test
+    {
     Swag.require(quotient(opaque(10), opaque(2)) == 5)
-}
+    }
 
-"""
+
+    """
 
 private const Stop      = "#test\n{\n    discard quotient(opaque(10), opaque(0))\n}\n"
 private const EarlyStop = "#test\n{\n    #run quotient(opaque(10), opaque(0))\n}\n"
 
-private const Names = """#global public
-func moduleValue()->s32 => 41
-const Level = #run (unwrap Swag.compiler().getBuildCfg()).backend.optimLevel
-#assert(Level == (#cfg == "devmode" ? Swag.Build.BackendOptimLevel.O1 : Swag.Build.BackendOptimLevel.O2))
+private const Names = """
+    #global public
+    func moduleValue()->s32 => 41
+    const Level = #run (unwrap Swag.compiler().getBuildCfg()).backend.optimLevel
+    #assert(Level == (#cfg == "devmode" ? Swag.Build.BackendOptimLevel.O1 : Swag.Build.BackendOptimLevel.O2))
 
-#test
-{
+    #test
+    {
     Swag.require(Tests.moduleValue() == 41)
-}
-"""
+    }
+
+    """
 
 // Requires what the suite tells of one source, in its last line.
 private func requireSuite(source, options, expected: string, loc = #callerlocation)

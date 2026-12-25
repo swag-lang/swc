@@ -17,29 +17,33 @@ using Core, Core.Math
     }
 
     const volume   = """
+
         #version 450
         layout(local_size_x = 1) in;
         PRISM_PUSH_CONSTANTS { uint result; };
         PRISM_BUFFER(Coverage) { float values[]; } PRISM_BUFFER_INSTANCE(coverage);
         uvec4 probeVolumeTexel(uint index)
         {
-            if (index == 0u)
-                return uvec4(8u, 8u, 8u, 3u);
-            return (index & 1u) != 0u ? floatBitsToUint(vec4(1.0, 1.0, 0.0, 1.0)) : uvec4(0u);
+        if (index == 0u)
+        return uvec4(8u, 8u, 8u, 3u);
+        return (index & 1u) != 0u ? floatBitsToUint(vec4(1.0, 1.0, 0.0, 1.0)) : uvec4(0u);
         }
         uvec4 probeDataTexel(uint index) { return uvec4(0u); }
         vec4 probeSampleAtlas(uint textureIndex, uint samplerIndex, vec2 uv) { return vec4(0.0); }
+
         """
     const sampling = #include("../../../src/lighting/shaders/probes.glsl")
     const dispatch = """
+
         void main()
         {
-            prismBuffer(coverage, result).values[0] = probeCascadeCoverage(0u, vec3(0.5, 3.0, 3.0));
-            prismBuffer(coverage, result).values[1] = probeCascadeCoverage(0u, vec3(1.0, 3.0, 3.0));
-            prismBuffer(coverage, result).values[2] = probeCascadeCoverage(0u, vec3(2.0, 3.0, 3.0));
-            prismBuffer(coverage, result).values[3] = probeCascadeCoverage(1u, vec3(0.5, 3.0, 3.0));
-            prismBuffer(coverage, result).values[4] = probeCascadeCoverage(2u, vec3(-0.5, 3.0, 3.0));
+        prismBuffer(coverage, result).values[0] = probeCascadeCoverage(0u, vec3(0.5, 3.0, 3.0));
+        prismBuffer(coverage, result).values[1] = probeCascadeCoverage(0u, vec3(1.0, 3.0, 3.0));
+        prismBuffer(coverage, result).values[2] = probeCascadeCoverage(0u, vec3(2.0, 3.0, 3.0));
+        prismBuffer(coverage, result).values[3] = probeCascadeCoverage(1u, vec3(0.5, 3.0, 3.0));
+        prismBuffer(coverage, result).values[4] = probeCascadeCoverage(2u, vec3(-0.5, 3.0, 3.0));
         }
+
         """
     var shader = String.from(volume)
     shader += cast(string, sampling)

@@ -80,12 +80,14 @@ func ddsChain(fourCc: u32, width, height: u32, blockSize: u64, blocks: *Array!{u
 // Returns a glTF document whose DDS image `dds` is read through the material texture `slot`.
 func ddsDocument(dds: [..] const u8, slot: string)->String
 {
-    var json: String = #raw """{"asset": {"version": "2.0"}, "extensionsUsed": ["MSFT_texture_dds"],
-"buffers": [{"uri": "data:application/octet-stream;base64,BUFFER", "byteLength": SIZE}],
-"bufferViews": [{"buffer": 0, "byteLength": SIZE}],
-"images": [{"bufferView": 0, "mimeType": "image/vnd-ms.dds"}],
-"textures": [{"extensions": {"MSFT_texture_dds": {"source": 0}}}],
-"materials": [{SLOT}]}"""
+    var json: String = #raw """
+        {"asset": {"version": "2.0"}, "extensionsUsed": ["MSFT_texture_dds"],
+        "buffers": [{"uri": "data:application/octet-stream;base64,BUFFER", "byteLength": SIZE}],
+        "bufferViews": [{"buffer": 0, "byteLength": SIZE}],
+        "images": [{"bufferView": 0, "mimeType": "image/vnd-ms.dds"}],
+        "textures": [{"extensions": {"MSFT_texture_dds": {"source": 0}}}],
+        "materials": [{SLOT}]}
+        """
     json.replace("BUFFER", Base64.encode(dds))
     json.replace("SIZE", Format.toString("%", dds.count))
     json.replace("SLOT", slot)

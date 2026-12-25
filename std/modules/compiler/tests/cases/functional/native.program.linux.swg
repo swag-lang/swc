@@ -33,17 +33,19 @@ func repeated(text: string, count: u32)->String
 #test
 {
     const Source = """
+
         func fib(n: u64)->u64 => n < 2 ? n : fib(n - 1) + fib(n - 2)
         #init { Swag.print("init\\n") }
         #main
         {
-            var x = 0.1
-            for i in 30
-            {
-                x = x * 7.3 + 0.123456789
-                Swag.print(fib(i), " ", x, " ", -x, " ", Swag.round(x), " ", i % 2 == 0, "\\n")
-            }
+        var x = 0.1
+        for i in 30
+        {
+        x = x * 7.3 + 0.123456789
+        Swag.print(fib(i), " ", x, " ", -x, " ", Swag.round(x), " ", i % 2 == 0, "\\n")
         }
+        }
+
         """
 
     let parsed    = ParsedSources.from([Source])
@@ -174,9 +176,11 @@ func requireStop(texts: [..] const string, level: OptimizationLevel, place: stri
 #test
 {
     let parsed    = ParsedSources.from(["namespace Libc { func getpid()->s32; func mine()->s64; }", """
+
         #main { Swag.print("main") }
         #test { Swag.print("test ", Libc.getpid() == cast(s32, Libc.mine())) }
         #drop { Swag.print(" drop") }
+
         """], 1)
     let hosts     = [Libc[0], HostOrigin{"Libc.mine", {systemCall: 39}}]
     let program   = expect compileProgram(parsed.sources.toSlice(), {isTest: true, hosts: hosts})
@@ -191,11 +195,13 @@ func requireStop(texts: [..] const string, level: OptimizationLevel, place: stri
 #test
 {
     let parsed    = ParsedSources.from(["""
+
         #[Swag.Foreign(module: "libc.so.6", callconv: .C)]
         func printf(format: [*] const u8, args: ...)->s32
         #[Swag.Foreign(module: "libm.so.6", callconv: .C)]
         func hypot(x, y: f64)->f64
         #main { discard printf("%d %.1f %s".buffer, 7, hypot(3, 4), "end".buffer) }
+
         """])
     let directory = ElfDirectory.create()
     for level in OptimizationLevel

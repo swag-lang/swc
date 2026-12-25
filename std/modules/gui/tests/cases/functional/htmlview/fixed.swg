@@ -8,16 +8,18 @@ using Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(520, 240)
     let view = HtmlView.createText(ref host.root, """
-<style>
-body { margin: 0 }
-section { height: 40px; position: relative; z-index: 1 }
-#fixed { position: fixed; left: 25px; top: 15px; width: 210px; height: 110px; background: #9a0000; color: white }
-#panel { height: 35px; overflow: auto }
-#target { width: 1000px; margin-top: 450px; height: 1100px }
-</style>
-<section id="ancestor"><div id="fixed"><a id="link" href="#target">Fixed jump</a><div id="words">Pinned selection</div><div id="panel"><div style="height:180px">Panel</div></div></div></section>
-<div id="target">Later content</div>
-""")
+
+        <style>
+        body { margin: 0 }
+        section { height: 40px; position: relative; z-index: 1 }
+        #fixed { position: fixed; left: 25px; top: 15px; width: 210px; height: 110px; background: #9a0000; color: white }
+        #panel { height: 35px; overflow: auto }
+        #target { width: 1000px; margin-top: 450px; height: 1100px }
+        </style>
+        <section id="ancestor"><div id="fixed"><a id="link" href="#target">Fixed jump</a><div id="words">Pinned selection</div><div id="panel"><div style="height:180px">Panel</div></div></div></section>
+        <div id="target">Later content</div>
+
+        """)
     view.resize(520, 240)
     view.applyLayout()
     view.rebuild()
@@ -87,9 +89,11 @@ section { height: 40px; position: relative; z-index: 1 }
     var host: Testing.HeadlessHost
     host.setup(480, 210)
     let view = HtmlView.createText(ref host.root, """
-<style>body{margin:0}#fixed{position:fixed;left:700px;top:800px;width:150px;height:100px}</style>
-<p>One short paragraph</p><div id="fixed">Outside the viewport</div>
-""")
+
+        <style>body{margin:0}#fixed{position:fixed;left:700px;top:800px;width:150px;height:100px}</style>
+        <p>One short paragraph</p><div id="fixed">Outside the viewport</div>
+
+        """)
     view.resize(480, 210)
     view.applyLayout()
     view.rebuild()

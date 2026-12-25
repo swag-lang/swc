@@ -139,12 +139,14 @@ func solutionArea(paths: Pixel.Clipper.ClipperPaths)->f64
 func assertSvgMaskRaster(renderer: IRenderer, sampleTileSide: s32, ink: string)
 {
     const Content = """
+
         <defs><clipPath id='c'><circle cx='46' cy='38' r='34'/></clipPath></defs>
         <g clip-path='url(#c)' fill='%' stroke='%' stroke-width='1.4'>
-          <rect x='8' y='5' width='52' height='48' rx='5' fill-opacity='0.3'/>
-          <circle cx='54' cy='40' r='25' fill-opacity='0.6'/>
-          <path d='M4 68L82 7M9 10L84 64' fill='none' stroke-opacity='0.4'/>
+        <rect x='8' y='5' width='52' height='48' rx='5' fill-opacity='0.3'/>
+        <circle cx='54' cy='40' r='25' fill-opacity='0.6'/>
+        <path d='M4 68L82 7M9 10L84 64' fill='none' stroke-opacity='0.4'/>
         </g>
+
         """
     let content         = Format.toString(Content, ink, ink)
     let source          = Format.toString("<svg width='91' height='75'>%</svg>", content)

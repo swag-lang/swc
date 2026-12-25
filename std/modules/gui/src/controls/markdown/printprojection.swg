@@ -7,6 +7,7 @@ const MaxPrintSource         = 1024 * 1024_u64
 private const MaxPrintMarkup = 8 * 1024 * 1024_u64
 
 private const PrintStyles = """
+
     <style>
     body { margin: 0; font-family: sans-serif; font-size: 14px; line-height: 1.45; overflow-wrap: anywhere; }
     h1, h2, h3, h4, h5, h6 { line-height: 1.2; margin-block: 0.8em 0.35em; }
@@ -20,6 +21,7 @@ private const PrintStyles = """
     th, td { border-bottom: 1px solid #bbb; padding: 0.25em 0.6em; text-align: left; }
     img { max-width: 100%; }
     </style>
+
     """
 
 private func appendPrintCharacter(out: *String, byte: u8)

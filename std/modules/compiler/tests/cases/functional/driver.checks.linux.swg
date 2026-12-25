@@ -4,22 +4,24 @@
 using Core
 
 private const Source = """
-func inner(k: s32, loc = #callerlocation) { Swag.require(k == 2, "text of it", loc) }
 
-#test
-{
+    func inner(k: s32, loc = #callerlocation) { Swag.require(k == 2, "text of it", loc) }
+
+    #test
+    {
     let a = 3
     Swag.check(a == 4)
     Swag.check(a == 3, "no")
     Swag.check(a == 5, "second")
     let caught = Swag.catchPanic(func||() { Swag.check(false, "inside"); Swag.require(false, "caught") })
     Swag.print("goes on ", caught.message(), "\\n")
-}
-#test { Swag.print("other\\n") }
-#test { inner(1) }
-func bare(k: s32, loc = #callerlocation) { Swag.require(k == 2, loc: loc) }
-#test { bare(2); bare(1) }
-"""
+    }
+    #test { Swag.print("other\\n") }
+    #test { inner(1) }
+    func bare(k: s32, loc = #callerlocation) { Swag.require(k == 2, loc: loc) }
+    #test { bare(2); bare(1) }
+
+    """
 
 // A check that does not hold leaves its test running, which fails at its end. An assertion ends it. Both say the
 // text that they were given, or their condition, at the place that they were given.
@@ -69,11 +71,13 @@ func bare(k: s32, loc = #callerlocation) { Swag.require(k == 2, loc: loc) }
 {
     var work: DriverWorkspace
     work.add("t.swg", """
+
         #[Swag.NoInline]
         func deep(n: u64)->u64 { var a: [64] u64; a[n & 63] = n; return deep(n + 1) + a[n & 31] }
         #test { let r = Swag.catchPanic(func||() { Swag.print(deep(1)) }); Swag.print(r.message()) }
         #test { Swag.require(false, "second") }
         #test { let r = Swag.catchPanic(func||() { Swag.require(false, "x") }); Swag.require(r.message() == "x") }
+
         """)
     let actual = work.run("test -f t.swg --engine jit")
     Swag.require(Utf8.contains(cast([..] const u8, actual), "t.swg:5:14-21: error[sema_err_assert_failed]: assertion does not hold: second\n"), actual.toString())
@@ -133,23 +137,25 @@ func bare(k: s32, loc = #callerlocation) { Swag.require(k == 2, loc: loc) }
 #test
 {
     const Source = #raw """
+
         var first, second, last: s32
         late var place: *s32
         #[Swag.Safety(.Null, true)]
         func read()->s32
         {
-            return deref place     // swc-expected-error {{safety_err_runtime}}
+        return deref place     // swc-expected-error {{safety_err_runtime}}
         }
         #run { first = 1 }
         #run
         {
-            second = 2
-            Swag.assert(first == 5)     // swc-expected-error {{sema_err_assert_failed}}
+        second = 2
+        Swag.assert(first == 5)     // swc-expected-error {{sema_err_assert_failed}}
         }
         #run { last = first + 2 }
         #test { discard #run read() }
         #test { Swag.require(first == 1 and last == 3) }
         #test { Swag.require(last == 3) }
+
         """
     for config in ["devmode", "release"]
     {
@@ -172,6 +178,7 @@ func bare(k: s32, loc = #callerlocation) { Swag.require(k == 2, loc: loc) }
 {
     var work: DriverWorkspace
     work.add("t.swg", """
+
         #assert(#safety(Swag.SafetyWhat.ValueBorrow) == (#cfg != "release"))
         var drops: s32
         struct Pair { first, second, third: u64 }
@@ -186,12 +193,13 @@ func bare(k: s32, loc = #callerlocation) { Swag.require(k == 2, loc: loc) }
         func mr()->R => {source: mk(), stage: mk(), settings: ms()}
         #main
         {
-            drops = 0
-            let settings = mr().settings
-            Swag.print(settings.value.value, " ")
-            var pair = Pair{1, 2, 3}
-            Swag.print(read(pair, ref pair))
+        drops = 0
+        let settings = mr().settings
+        Swag.print(settings.value.value, " ")
+        var pair = Pair{1, 2, 3}
+        Swag.print(read(pair, ref pair))
         }
+
         """)
     for configuration in ["devmode", "release"]
     {

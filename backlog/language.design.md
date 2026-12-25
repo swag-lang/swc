@@ -634,21 +634,19 @@ propose language declarations where they can express facts that the compiler can
 - Next: count the initial values that use `|`, then decide between the two forms.
 - Done when: the parser never looks past the token that follows a capture list or a `#code`.
 
-### language.design.080 — Let a line break mean the same thing before every operator
+### language.design.080 — Report a chain that lost its dot at the indentation of its block
 
 - Tags: #bug #design #language #compiler
-- Evidence: a line that starts with a binary operator continues the previous one: `let x = 1`, then
-  `- 2`, gives -1. A line that starts with `.` does not, because `.name` is also a member of the
-  receiver. In a method, `let r = .f()` followed by a line `.f()` is then a second call on the
-  receiver, not a chain. Only an unused result reports it, so a method without result, or
-  `#[Swag.Discardable]`, gives no message. A chain on several lines needs its dot at the end of the line.
+- Evidence: a line that starts with `.name` is a member of the receiver, not of the line above. In a
+  method, `let r = .f()` followed by a line `.f()` at the same indentation is a second call on the
+  receiver. Only an unused result reports it, so a method without result, or
+  `#[Swag.Discardable]`, gives no message. An indented line is reported.
+- Evidence: the Swag workspaces write about 40000 lines that start with `.name` after a statement, so
+  the indentation is what tells them from a chain today.
 - Decisions: whether a statement may start with `.name`, or needs `me.name`; or else whether the
-  compiler reports a line that starts with `.` below an expression that has such a member.
-- Evidence: under `var i = 0`, a line `++i` is read `0 + +i` and reports that `i` is unknown.
-- Next: count the statements that start with `.name` below a line that does not end its block. Then
-  try the diagnostic alone, as it changes no valid source.
-- Done when: the misread chain is either valid or reported in every case, and the chapter on statements
-  states which tokens continue a line.
+  compiler also reports a `.name` below an expression whose value has that member.
+- Next: report such lines from semantic analysis alone, and count them in the workspaces.
+- Done when: the misread chain is either valid or reported in every case.
 - Related: language.design.050.
 
 ### language.design.081 — Accept a blank before the colon of a named argument
@@ -684,7 +682,13 @@ propose language declarations where they can express facts that the compiler can
   file then depend on the headers of all the others, which also prevents checking a file alone.
 - Proposed contract: a `using` lends its names to its file. A module-wide one, if it stays, is declared in
   one place that a reader knows, such as `module.swg`.
-- Next: make it file-local, build the workspaces and count the files that need a `using` of their own.
+- Evidence: measured on 2026-12-25 by logging every name that only the `using` of another file
+  provides: about 710 files would need a `using` of their own, 877 pairs of a file and a namespace,
+  fed by 111 lending files. `Swag` (182 files), `Core` (171), `Core.Math` (124) and `Gui` (105) lead,
+  and 258 files need nothing but `Swag` or `Core`. The count is a floor: it misses code that no
+  configuration of the sweep selects and generic bodies that nothing instantiates.
+- Next: choose between writing the `using` in each file, and keeping module-wide ones declared in
+  `module.swg` (69 declarations over 12 modules would cover the same names), then migrate.
 - Done when: the two-file program is refused and the workspaces compile.
 
 ### language.design.088 — A `#run` value that writes a global depends on the file names
@@ -709,29 +713,6 @@ propose language declarations where they can express facts that the compiler can
 - Next: resolve the independent names of generic bodies and count the reports in the workspaces.
 - Done when: the generic above is reported without any instantiation.
 
-### language.design.090 — The value of a `"""` string depends on the column of its quotes
-
-- Tags: #design #language
-- Evidence: the same two lines give two values after `const a = """x` and after `const abcdefgh = """x`,
-  because the indentation removed is that of the opening quotes. Renaming a constant changes its data. A
-  literal whose quotes end their line also keeps a first and a last newline.
-- Proposed contract: the opening `"""` ends its line, the indentation of the closing one is removed, and
-  the first and last newlines are not part of the value.
-- Next: count the literals whose value the new rule changes, then let `swc format` rewrite them.
-- Done when: moving or renaming the start of a literal cannot change its value.
-
-### language.design.091 — A bare name in braces fills a field by its name, not by its place
-
-- Tags: #design #language
-- Evidence: with `Vec2 { x, y: s32 }` and locals `x` and `y`, `Vec2{y, x}` is not a swap: `y` goes to the
-  field `y`. `Vec2{y + 0, x + 0}` swaps. `{5, a}` for `P { a, b }` reports that `a` is set twice. The
-  reference documents the rule
-  ([006_001_declaration.swg](../reference/modules/language/src/006_001_declaration.swg)).
-- Proposed contract: a value in braces is named or placed by what is written. A shorthand has its own mark,
-  or a bare name that matches another field than its place is an error.
-- Next: report the initializers whose meaning differs between the two readings, and count them.
-- Done when: `Vec2{y, x}` swaps or is refused.
-
 ### language.design.092 — Let `{` after a condition or a return type always open the body
 
 - Tags: #design #language
@@ -752,18 +733,17 @@ propose language declarations where they can express facts that the compiler can
 - Next: remove the recovery from expressions and decide how `? .A` is told from `?.`.
 - Done when: the three conditions compile alike.
 
-### language.design.094 — Remove the precedence traps of `not`, `orelse` and comparisons
+### language.design.094 — Spell the negated type test `is not`
 
-- Tags: #design #doc #safety #language
-- Evidence: `not n == 0` is `(not n) == 0`, `a is not s32` does not exist, `m?.n orelse 0 > 5` is
-  `orelse (0 > 5)`, `a == b == c` chains on booleans, and `1 << a + 1` is `1 << (a + 1)`.
-- Evidence: the table of the reference shows `ref` as a level where `&` belongs, and leaves `is` out
+- Tags: #design #language
+- Evidence: `a is not s32` does not exist, so the negation is `not (a is s32)`.
+- Evidence: the parser rejects the forms of `not`, `orelse`, comparisons and arithmetic beside shifts
+  or bit operators that read as something else, instead of giving them a new meaning
   ([003_006_operators.swg](../reference/modules/language/src/003_006_operators.swg)).
-- Proposed contract: `not` binds looser than a comparison, `orelse` tighter, comparisons do not chain,
-  `is not` exists, and mixing shifts or bit operators with arithmetic takes parentheses.
-- Next: fix the table now. Then report each mixed form and count it in the workspaces before changing what
-  any expression means.
-- Done when: the table matches the parser, and no expression above has a meaning a reader can mistake.
+- Next: parse `is not T` as `not (a is T)`, and reject `as` after it. Then decide whether `not a == b`
+  and `a orelse b > 5` stay rejected or take the proposed meaning, and whether shifts beside `&`, `^`
+  or `|` need parentheses too.
+- Done when: `is not` exists, or is refused as a decision, and both questions are answered.
 
 ### language.design.095 — Separate the items of every list by the same rule
 

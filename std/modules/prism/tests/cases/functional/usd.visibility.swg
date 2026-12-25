@@ -3,34 +3,36 @@
 using Core, Core.Math
 
 const Blinking = """
+
     def Xform "Lamp"
     {
-        token visibility.timeSamples = {
-            0: "invisible",
-            1: "inherited",
-            3: "invisible",
-        }
-        def Cube "Bulb" {}
-        def SphereLight "Glow" {}
-        def Cube "Off"
-        {
-            token visibility = "invisible"
-        }
+    token visibility.timeSamples = {
+    0: "invisible",
+    1: "inherited",
+    3: "invisible",
+    }
+    def Cube "Bulb" {}
+    def SphereLight "Glow" {}
+    def Cube "Off"
+    {
+    token visibility = "invisible"
+    }
     }
     def Cube "Still"
     {
-        token visibility.timeSamples = {
-            0: "inherited",
-            5: "inherited",
-        }
+    token visibility.timeSamples = {
+    0: "inherited",
+    5: "inherited",
+    }
     }
     def SphereLight "Pulse"
     {
-        float inputs:intensity.timeSamples = {
-            0: 1,
-            2: 3,
-        }
+    float inputs:intensity.timeSamples = {
+    0: 1,
+    2: 3,
     }
+    }
+
     """
 
 const Clock = "metersPerUnit = 1\ntimeCodesPerSecond = 1\nendTimeCode = 4"

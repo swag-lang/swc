@@ -19,11 +19,13 @@ private func renderedText(view: *HtmlView, id: string)->String
 {
     var host: Testing.HeadlessHost
     let view = openHeadlessHtmlView(ref host, """
-<style>#upper { text-transform: uppercase } #lower { text-transform: lowercase }
-#title { text-transform: capitalize }</style>
-<p id="upper">déjà vu à Noël, ñandú, привет</p><p id="lower">ÉTÉ À ÅRHUS, ΑΒΓ</p>
-<p id="title">(élan) vital “à la” co&shy;operative mcDonald 3d</p>
-""", 600, 300)
+
+        <style>#upper { text-transform: uppercase } #lower { text-transform: lowercase }
+        #title { text-transform: capitalize }</style>
+        <p id="upper">déjà vu à Noël, ñandú, привет</p><p id="lower">ÉTÉ À ÅRHUS, ΑΒΓ</p>
+        <p id="title">(élan) vital “à la” co&shy;operative mcDonald 3d</p>
+
+        """, 600, 300)
     Swag.require(renderedText(view, "upper") == "DÉJÀ VU À NOËL, ÑANDÚ, ПРИВЕТ")
     Swag.require(renderedText(view, "lower") == "été à århus, αβγ")
     Swag.require(renderedText(view, "title") == "(Élan) Vital “À La” Cooperative McDonald 3d")
@@ -50,10 +52,12 @@ private func renderedText(view: *HtmlView, id: string)->String
 {
     var host: Testing.HeadlessHost
     let view      = openHeadlessHtmlView(ref host, """
-<style>body { font-size: 10px } h1 { font-size: 1em } h2 { font-size: 2em; margin-top: 3px }
-#shorthand { font: 300%/1 serif } li { font-size: 5px }</style>
-<h1 id="same">Same</h1><h2 id="partial">Partial</h2><h3 id="shorthand">Shorthand</h3><h4 id="plain">Plain</h4>
-""", 400, 400)
+
+        <style>body { font-size: 10px } h1 { font-size: 1em } h2 { font-size: 2em; margin-top: 3px }
+        #shorthand { font: 300%/1 serif } li { font-size: 5px }</style>
+        <h1 id="same">Same</h1><h2 id="partial">Partial</h2><h3 id="shorthand">Shorthand</h3><h4 id="plain">Plain</h4>
+
+        """, 400, 400)
     let same      = view.layout.styleOfNode(view.elementById("same"))
     let partial   = view.layout.styleOfNode(view.elementById("partial"))
     let shorthand = view.layout.styleOfNode(view.elementById("shorthand"))

@@ -110,11 +110,13 @@ private func errors(text: string)->String
 
 #test
 {
-    let text     = """func f(a: s32)->s32
-{
-    if a < 0 { return 1 }
-    return a
-}"""
+    let text     = """
+        func f(a: s32)->s32
+        {
+        if a < 0 { return 1 }
+        return a
+        }
+        """
     let expected = "(FunctionDecl (FunctionParamList (SingleVarDecl s32)) s32 (EmbeddedBlock (IfStmt (RelationalExpr a 0) (EmbeddedBlock (ReturnStmt 1))) (ReturnStmt a)))"
     Swag.require(shape(text) == expected)
 }
@@ -202,7 +204,7 @@ private func repeat(unit: string, count: u64)->String
 #test
 {
     // The tree of a chain is as deep as the chain is long, so its length is bounded too.
-    let links: [?] string = ["a + ", "a and ", "a == ", "a.", "a[0].", "a().", "a is s32 and "]
+    let links: [?] string = ["a + ", "a and ", "a.", "a[0].", "a().", "a is s32 and "]
     for link in links
     {
         Swag.require(errors(Format.toString("var x = %a", repeat(link, 3000))).isEmpty())

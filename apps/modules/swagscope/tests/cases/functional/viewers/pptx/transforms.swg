@@ -125,13 +125,15 @@ func countOf(text, needle: string)->u32
     var theme = Pptx.SlideTheme.defaults()
     var images: Package.ImageCatalog
     let page  = expect Pptx.SlidePage.parse("""
+
         <p:sld><p:spTree><p:grpSp><p:grpSpPr>
-          <a:xfrm rot="5400000" flipV="1"><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="1905000" cy="952500"/></a:xfrm>
+        <a:xfrm rot="5400000" flipV="1"><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="1905000" cy="952500"/></a:xfrm>
         </p:grpSpPr><p:cxnSp><p:nvCxnSpPr><p:cNvPr id="1" name="Line"/></p:nvCxnSpPr><p:spPr>
-          <a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="0"/></a:xfrm>
-          <a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom>
-          <a:ln w="19050"><a:solidFill><a:srgbClr val="336699"/></a:solidFill></a:ln>
+        <a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="0"/></a:xfrm>
+        <a:prstGeom prst="straightConnector1"><a:avLst/></a:prstGeom>
+        <a:ln w="19050"><a:solidFill><a:srgbClr val="336699"/></a:solidFill></a:ln>
         </p:spPr></p:cxnSp></p:grpSp></p:spTree></p:sld>
+
         """, ref theme, ref images)
     Swag.require(not page.simplified and page.shapes.count == 1 and page.shapes[0].pathStroke)
     let path = page.shapes[0].connectorPath()
@@ -168,14 +170,16 @@ func countOf(text, needle: string)->u32
     let theme = Pptx.SlideTheme.defaults()
     var images: Package.ImageCatalog
     let page  = expect Pptx.SlidePage.parse("""
+
         <p:sld><p:spTree><p:grpSp><p:grpSpPr>
-          <a:xfrm rot="5400000"><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/>
-          <a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
+        <a:xfrm rot="5400000"><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/>
+        <a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
         </p:grpSpPr><p:sp><p:spPr>
-          <a:xfrm rot="5400000"><a:off x="0" y="0"/><a:ext cx="381000" cy="190500"/></a:xfrm>
-          <a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="336699"/></a:solidFill>
+        <a:xfrm rot="5400000"><a:off x="0" y="0"/><a:ext cx="381000" cy="190500"/></a:xfrm>
+        <a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="336699"/></a:solidFill>
         </p:spPr><p:txBody><a:p><a:r><a:t>Group label</a:t></a:r></a:p></p:txBody></p:sp>
         </p:grpSp></p:spTree></p:sld>
+
         """, ref theme, ref images)
     Swag.require(not page.simplified and page.shapes.count == 1)
     let shape = ref page.shapes[0]

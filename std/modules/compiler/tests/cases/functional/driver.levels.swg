@@ -7,43 +7,47 @@ private const Program = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildC
 
 private const Beta =
     """
-      #global #[Swag.StrictSafety]
-      #global public
-      #global #[Swag.LevelOrder("First", "Second")]
-      struct Two
-      {
-          #[Swag.Level("First")]
-          public first: Swag.Mutex
-          #[Swag.Level("Second")]
-          public second: Swag.Mutex
-      }
-      func takeFirst(two: *Two)
-          where locks First
-      {
-          Swag.scopedLock(ref two.first)
-      }
-      func takeSecond(two: *Two)
-          where locks Second
-      {
-          Swag.scopedLock(ref two.second)
-      }
-      """
+
+        #global #[Swag.StrictSafety]
+        #global public
+        #global #[Swag.LevelOrder("First", "Second")]
+        struct Two
+        {
+           #[Swag.Level("First")]
+           public first: Swag.Mutex
+           #[Swag.Level("Second")]
+           public second: Swag.Mutex
+        }
+        func takeFirst(two: *Two)
+           where locks First
+        {
+           Swag.scopedLock(ref two.first)
+        }
+        func takeSecond(two: *Two)
+           where locks Second
+        {
+           Swag.scopedLock(ref two.second)
+        }
+
+        """
 
 private const Gamma =
     """
-      #global #[Swag.StrictSafety]
-      #global public
-      struct Other
-      {
-          #[Swag.Level("Other")]
-          public lock: Swag.Mutex
-      }
-      func takeOther(other: *Other)
-          where locks Other
-      {
-          Swag.scopedLock(ref other.lock)
-      }
-      """
+
+        #global #[Swag.StrictSafety]
+        #global public
+        struct Other
+        {
+           #[Swag.Level("Other")]
+           public lock: Swag.Mutex
+        }
+        func takeOther(other: *Other)
+           where locks Other
+        {
+           Swag.scopedLock(ref other.lock)
+        }
+
+        """
 
 private func check(body: string)->String
 {
@@ -53,19 +57,21 @@ private func check(body: string)->String
     work.add("w/modules/beta/src/b.swg", Beta)
     work.add("w/modules/gamma/module.swg", Library)
     work.add("w/modules/gamma/src/g.swg", Gamma)
-    work.add("w/modules/alpha/src/a.swg", Format.toString("""#global #[Swag.StrictSafety]
-                                                             struct Mine
-                                                             {
-                                                                 #[Swag.Level("First")]
-                                                                 lock: Swag.Mutex
-                                                             }
-                                                             func use(mine: *Mine, two: *Beta.Two, other: *Gamma.Other)
-                                                             {
-                                                             discard mine; discard two; discard other
-                                                             %
-                                                             }
-                                                             #main {}
-                                                             """, body).toString())
+    work.add("w/modules/alpha/src/a.swg", Format.toString("""
+        #global #[Swag.StrictSafety]
+        struct Mine
+        {
+            #[Swag.Level("First")]
+            lock: Swag.Mutex
+        }
+        func use(mine: *Mine, two: *Beta.Two, other: *Gamma.Other)
+        {
+        discard mine; discard two; discard other
+        %
+        }
+        #main {}
+
+        """, body).toString())
     return work.run("sema -w w -m alpha")
 }
 

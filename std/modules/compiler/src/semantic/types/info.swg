@@ -44,259 +44,261 @@ const ReadOnlyKey = 1_u64 << 32
 
 // What the program calls to look at types, once it uses them.
 const InfoText = """
-namespace Swag
-{
+
+    namespace Swag
+    {
     attr Using(what: typeinfo...)
     func infoOf(value: maybe const any)->maybe typeinfo
     {
-        if value == null { return null }
-        let words = cast([*] const u64, ref value)
-        let slot  = deref cast(*const (*const DynamicStructInfo), words[1] + #offsetof(TypeInfo.unqualified) + 8)
-        return slot.runtimeType
+    if value == null { return null }
+    let words = cast([*] const u64, ref value)
+    let slot  = deref cast(*const (*const DynamicStructInfo), words[1] + #offsetof(TypeInfo.unqualified) + 8)
+    return slot.runtimeType
     }
     func completeOf(object: maybe *const void, place: u64)->maybe const any
     {
-        if object == null { return null }
-        let slot = deref cast(*const (maybe *const DynamicStructInfo), cast(u64, object) + place)
-        if slot == null { return null }
-        let words = [cast(u64, object) + place - slot.offset, cast(u64, slot.type)]
-        return deref cast(*const maybe const any, ref words)
+    if object == null { return null }
+    let slot = deref cast(*const (maybe *const DynamicStructInfo), cast(u64, object) + place)
+    if slot == null { return null }
+    let words = [cast(u64, object) + place - slot.offset, cast(u64, slot.type)]
+    return deref cast(*const maybe const any, ref words)
     }
     func holdsPart(type, part: typeinfo, place, goal: u64)->bool
     {
-        if type == part and place == goal { return true }
-        if type.kind != .Struct { return false }
-        let lent = cast(*const TypeInfoStruct, cast(*const void, type)).usingFields
-        if lent == null { return false }
-        for i in lent.count
-        {
-            let inner = lent[i].pointedType()
-            if inner == null or inner.kind != .Struct { continue }
-            if holdsPart(inner, part, place + lent[i].offset, goal) { return true }
-        }
-        return false
+    if type == part and place == goal { return true }
+    if type.kind != .Struct { return false }
+    let lent = cast(*const TypeInfoStruct, cast(*const void, type)).usingFields
+    if lent == null { return false }
+    for i in lent.count
+    {
+    let inner = lent[i].pointedType()
+    if inner == null or inner.kind != .Struct { continue }
+    if holdsPart(inner, part, place + lent[i].offset, goal) { return true }
+    }
+    return false
     }
     func findOwner(type, goal, part: typeinfo, place, object: u64)->u64
     {
-        if type == goal and holdsPart(type, part, place, object) { return place }
-        if type.kind != .Struct { return 0 }
-        let lent = cast(*const TypeInfoStruct, cast(*const void, type)).usingFields
-        if lent == null { return 0 }
-        for i in lent.count
-        {
-            let inner = lent[i].pointedType()
-            if inner == null or inner.kind != .Struct { continue }
-            let found = findOwner(inner, goal, part, place + lent[i].offset, object)
-            if found != 0 { return found }
-        }
-        return 0
+    if type == goal and holdsPart(type, part, place, object) { return place }
+    if type.kind != .Struct { return 0 }
+    let lent = cast(*const TypeInfoStruct, cast(*const void, type)).usingFields
+    if lent == null { return 0 }
+    for i in lent.count
+    {
+    let inner = lent[i].pointedType()
+    if inner == null or inner.kind != .Struct { continue }
+    let found = findOwner(inner, goal, part, place + lent[i].offset, object)
+    if found != 0 { return found }
+    }
+    return 0
     }
     func ownerOf(object: maybe *const void, place: u64, part, goal: typeinfo)->u64
     {
-        if object == null { return 0 }
-        let slot = deref cast(*const (maybe *const DynamicStructInfo), cast(u64, object) + place)
-        if slot == null { return 0 }
-        return findOwner(slot.type, goal, part, cast(u64, object) + place - slot.offset, cast(u64, object))
+    if object == null { return 0 }
+    let slot = deref cast(*const (maybe *const DynamicStructInfo), cast(u64, object) + place)
+    if slot == null { return 0 }
+    return findOwner(slot.type, goal, part, cast(u64, object) + place - slot.offset, cast(u64, object))
     }
     func tableOf(type, goal: typeinfo)->maybe *const void
     {
-        if type.kind != .Struct { return null }
-        let known = cast(*const TypeInfoStruct, cast(*const void, type)).interfaces
-        if known == null { return null }
-        for i in known.count
-        {
-            if known[i].pointedType == goal { return known[i].value }
-        }
-        return null
+    if type.kind != .Struct { return null }
+    let known = cast(*const TypeInfoStruct, cast(*const void, type)).interfaces
+    if known == null { return null }
+    for i in known.count
+    {
+    if known[i].pointedType == goal { return known[i].value }
+    }
+    return null
     }
     func findInterface(object: u64, type, goal: typeinfo, view: [*] u64, depth = 0)
     {
-        if type.kind != .Struct or depth > 8 { return; }
-        let record = cast(*const TypeInfoStruct, cast(*const void, type))
-        let known  = record.interfaces
-        if known != null
-        {
-            for i in known.count
-            {
-                let table = known[i].value
-                if known[i].pointedType == goal and table != null
-                {
-                    view[0] = object
-                    view[1] = cast(u64, table)
-                    return;
-                }
-            }
-        }
-        let lent = record.usingFields
-        if lent == null or object == 0 { return; }
-        for i in lent.count
-        {
-            let inner = lent[i].pointedType()
-            if inner == null or view[1] != 0 { continue }
-            var place = object + lent[i].offset
-            var held  = inner
-            if inner.kind == .Pointer
-            {
-                place = deref cast(*const u64, place)
-                held  = cast(*const TypeInfoPointer, cast(*const void, inner)).pointedType
-                if place == 0 { continue }
-            }
-            findInterface(place, held, goal, view, depth + 1)
-        }
+    if type.kind != .Struct or depth > 8 { return; }
+    let record = cast(*const TypeInfoStruct, cast(*const void, type))
+    let known  = record.interfaces
+    if known != null
+    {
+    for i in known.count
+    {
+    let table = known[i].value
+    if known[i].pointedType == goal and table != null
+    {
+    view[0] = object
+    view[1] = cast(u64, table)
+    return;
+    }
+    }
+    }
+    let lent = record.usingFields
+    if lent == null or object == 0 { return; }
+    for i in lent.count
+    {
+    let inner = lent[i].pointedType()
+    if inner == null or view[1] != 0 { continue }
+    var place = object + lent[i].offset
+    var held  = inner
+    if inner.kind == .Pointer
+    {
+    place = deref cast(*const u64, place)
+    held  = cast(*const TypeInfoPointer, cast(*const void, inner)).pointedType
+    if place == 0 { continue }
+    }
+    findInterface(place, held, goal, view, depth + 1)
+    }
     }
     func plainOf(type: typeinfo)->typeinfo
     {
-        if type.kind != .Alias or type.flags & .Strict != .Zero { return type }
-        return plainOf(cast(*const TypeInfoAlias, cast(*const void, type)).rawType)
+    if type.kind != .Alias or type.flags & .Strict != .Zero { return type }
+    return plainOf(cast(*const TypeInfoAlias, cast(*const void, type)).rawType)
     }
     func lends(type, goal: typeinfo, isWritten: bool, depth = 0)->bool
     {
-        if type == goal { return true }
-        if type.kind != .Struct or depth > 8 { return false }
-        let record = cast(*const TypeInfoStruct, cast(*const void, type))
-        let known  = record.interfaces
-        if known != null and goal.kind == .Interface
-        {
-            for i in known.count
-            {
-                if known[i].pointedType == goal { return true }
-            }
-        }
-        let lent = record.usingFields
-        if lent == null { return false }
-        for i in lent.count
-        {
-            let inner = lent[i].pointedType()
-            if inner == null { continue }
-            var held = inner
-            if inner.kind == .Pointer
-            {
-                if isWritten and inner.flags & .Const != .Zero { continue }
-                held = cast(*const TypeInfoPointer, cast(*const void, inner)).pointedType
-            }
-            if lends(held, goal, isWritten, depth + 1) { return true }
-        }
-        return false
+    if type == goal { return true }
+    if type.kind != .Struct or depth > 8 { return false }
+    let record = cast(*const TypeInfoStruct, cast(*const void, type))
+    let known  = record.interfaces
+    if known != null and goal.kind == .Interface
+    {
+    for i in known.count
+    {
+    if known[i].pointedType == goal { return true }
+    }
+    }
+    let lent = record.usingFields
+    if lent == null { return false }
+    for i in lent.count
+    {
+    let inner = lent[i].pointedType()
+    if inner == null { continue }
+    var held = inner
+    if inner.kind == .Pointer
+    {
+    if isWritten and inner.flags & .Const != .Zero { continue }
+    held = cast(*const TypeInfoPointer, cast(*const void, inner)).pointedType
+    }
+    if lends(held, goal, isWritten, depth + 1) { return true }
+    }
+    return false
     }
     // Returns whether a description is the one of its type, and not a copy that a program made.
     func isGenuine(type: typeinfo)->bool
     {
-        let slot = cast(u64, cast(*const void, type)) + #offsetof(TypeInfo.unqualified) + 8
-        let info = deref cast(*const (*const DynamicStructInfo), slot)
-        return cast(maybe *const void, info.runtimeType) == cast(*const void, type)
+    let slot = cast(u64, cast(*const void, type)) + #offsetof(TypeInfo.unqualified) + 8
+    let info = deref cast(*const (*const DynamicStructInfo), slot)
+    return cast(maybe *const void, info.runtimeType) == cast(*const void, type)
     }
     func fits(source, target: typeinfo)->bool
     {
-        if not isGenuine(source) or not isGenuine(target) { return false }
-        let type = plainOf(source)
-        var goal = plainOf(target)
-        if type == goal { return true }
-        if goal.kind == .Alias
-        {
-            // The strict name of an interface looks for the interface.
-            let raw = plainOf(cast(*const TypeInfoAlias, cast(*const void, goal)).rawType)
-            if raw.kind == .Interface { goal = raw }
-        }
-        if type.flags & .Nullable != .Zero and goal.flags & .Nullable == .Zero { return false }
-        let isWritten = goal.flags & .Const == .Zero
-        let isRead    = isWritten and type.flags & .Const != .Zero
-        if goal.kind == .Interface
-        {
-            let shape = goal.unqualified orelse goal
-            if type.kind == .Interface { return not isRead and (type.unqualified orelse type) == shape }
-            if type.kind != .Pointer { return lends(type, shape, isWritten) }
-            return not isRead and lends(cast(*const TypeInfoPointer, cast(*const void, type)).pointedType, shape, isWritten)
-        }
-        if type.kind != goal.kind or isRead { return false }
-        if type.kind == .Struct { return lends(type, goal, true) }
-        if type.kind == .Slice
-        {
-            return cast(*const TypeInfoSlice, cast(*const void, type)).pointedType ==
-                   cast(*const TypeInfoSlice, cast(*const void, goal)).pointedType
-        }
-        if type.kind != .Pointer { return false }
-        let part = cast(*const TypeInfoPointer, cast(*const void, type)).pointedType
-        let whole = cast(*const TypeInfoPointer, cast(*const void, goal)).pointedType
-        return part == whole or whole.kind == .Struct and lends(part, whole, isWritten)
+    if not isGenuine(source) or not isGenuine(target) { return false }
+    let type = plainOf(source)
+    var goal = plainOf(target)
+    if type == goal { return true }
+    if goal.kind == .Alias
+    {
+    // The strict name of an interface looks for the interface.
+    let raw = plainOf(cast(*const TypeInfoAlias, cast(*const void, goal)).rawType)
+    if raw.kind == .Interface { goal = raw }
+    }
+    if type.flags & .Nullable != .Zero and goal.flags & .Nullable == .Zero { return false }
+    let isWritten = goal.flags & .Const == .Zero
+    let isRead    = isWritten and type.flags & .Const != .Zero
+    if goal.kind == .Interface
+    {
+    let shape = goal.unqualified orelse goal
+    if type.kind == .Interface { return not isRead and (type.unqualified orelse type) == shape }
+    if type.kind != .Pointer { return lends(type, shape, isWritten) }
+    return not isRead and lends(cast(*const TypeInfoPointer, cast(*const void, type)).pointedType, shape, isWritten)
+    }
+    if type.kind != goal.kind or isRead { return false }
+    if type.kind == .Struct { return lends(type, goal, true) }
+    if type.kind == .Slice
+    {
+    return cast(*const TypeInfoSlice, cast(*const void, type)).pointedType ==
+    cast(*const TypeInfoSlice, cast(*const void, goal)).pointedType
+    }
+    if type.kind != .Pointer { return false }
+    let part = cast(*const TypeInfoPointer, cast(*const void, type)).pointedType
+    let whole = cast(*const TypeInfoPointer, cast(*const void, goal)).pointedType
+    return part == whole or whole.kind == .Struct and lends(part, whole, isWritten)
     }
     func holdsType(value: maybe const any, target: typeinfo)->bool
     {
-        let type = infoOf(value)
-        if type == null { return false }
-        if type.kind != .Pointer or type.flags & .PointerTypeInfo != .Zero or plainOf(target).kind == .Pointer { return fits(type, target) }
-        let place = cast(u64, value.buffer)
-        return deref cast(*const u64, place) != 0 and fits(cast(*const TypeInfoPointer, cast(*const void, type)).pointedType, target)
+    let type = infoOf(value)
+    if type == null { return false }
+    if type.kind != .Pointer or type.flags & .PointerTypeInfo != .Zero or plainOf(target).kind == .Pointer { return fits(type, target) }
+    let place = cast(u64, value.buffer)
+    return deref cast(*const u64, place) != 0 and fits(cast(*const TypeInfoPointer, cast(*const void, type)).pointedType, target)
     }
     func compareTypes(typeA, typeB: maybe typeinfo, how: TypeCmpFlags)->bool
     {
-        if typeA == null or typeB == null { return typeA == null and typeB == null }
-        let type1 = plainOf(typeA)
-        let type2 = plainOf(typeB)
-        if type1.kind != type2.kind or type1.sizeof != type2.sizeof { return false }
-        let ignored = TypeInfoFlags.Nullable | TypeInfoFlags.RequiresExplicitInit | TypeInfoFlags.ReadOnlyStorage
-        if type1.flags & ~ignored != type2.flags & ~ignored { return false }
-        if type1.kind == .Native
-        {
-            let native1 = cast(*const TypeInfoNative, cast(*const void, type1))
-            let native2 = cast(*const TypeInfoNative, cast(*const void, type2))
-            if native1.nativeKind != native2.nativeKind { return false }
-            if native1.nativeKind == .String or native1.nativeKind == .Any { return true }
-        }
-        if type1.flags & (TypeInfoFlags.Tuple | TypeInfoFlags.Record) != .Zero
-        {
-            let fields1 = cast(*const TypeInfoStruct, cast(*const void, type1)).fields
-            let fields2 = cast(*const TypeInfoStruct, cast(*const void, type2)).fields
-            if fields1 == null or fields2 == null { return fields1 == null and fields2 == null }
-            if fields1.count != fields2.count { return false }
-            for i in fields1.count
-            {
-                if fields1[i].name() != fields2[i].name() { return false }
-                if not compareTypes(fields1[i].pointedType(), fields2[i].pointedType(), how) { return false }
-            }
-            return true
-        }
-        return how & .Unscoped != .Strict ? type1.name == type2.name : type1.fullname == type2.fullname
+    if typeA == null or typeB == null { return typeA == null and typeB == null }
+    let type1 = plainOf(typeA)
+    let type2 = plainOf(typeB)
+    if type1.kind != type2.kind or type1.sizeof != type2.sizeof { return false }
+    let ignored = TypeInfoFlags.Nullable | TypeInfoFlags.RequiresExplicitInit | TypeInfoFlags.ReadOnlyStorage
+    if type1.flags & ~ignored != type2.flags & ~ignored { return false }
+    if type1.kind == .Native
+    {
+    let native1 = cast(*const TypeInfoNative, cast(*const void, type1))
+    let native2 = cast(*const TypeInfoNative, cast(*const void, type2))
+    if native1.nativeKind != native2.nativeKind { return false }
+    if native1.nativeKind == .String or native1.nativeKind == .Any { return true }
+    }
+    if type1.flags & (TypeInfoFlags.Tuple | TypeInfoFlags.Record) != .Zero
+    {
+    let fields1 = cast(*const TypeInfoStruct, cast(*const void, type1)).fields
+    let fields2 = cast(*const TypeInfoStruct, cast(*const void, type2)).fields
+    if fields1 == null or fields2 == null { return fields1 == null and fields2 == null }
+    if fields1.count != fields2.count { return false }
+    for i in fields1.count
+    {
+    if fields1[i].name() != fields2[i].name() { return false }
+    if not compareTypes(fields1[i].pointedType(), fields2[i].pointedType(), how) { return false }
+    }
+    return true
+    }
+    return how & .Unscoped != .Strict ? type1.name == type2.name : type1.fullname == type2.fullname
     }
     func printAll(items: ...)
     {
-        for item in items { printAny(item) }
+    for item in items { printAny(item) }
     }
 
     func printAny(value: const any)
     {
-        let type = infoOf(value)
-        let data = cast(u64, value.buffer)
-        if type == null { return; }
-        if type.flags & .PointerTypeInfo != .Zero
-        {
-            Swag.print((deref cast(*const typeinfo, data)).name orelse "?")
-            return
-        }
-        if type.kind == .Pointer { Swag.print(deref cast(*const u64, data)); return; }
-        if type.kind != .Native { Swag.print("?"); return; }
-        switch cast(*const TypeInfoNative, cast(*const void, type)).nativeKind
-        {
-        case .S8:     Swag.print(deref cast(*const s8, data))
-        case .S16:    Swag.print(deref cast(*const s16, data))
-        case .S32:    Swag.print(deref cast(*const s32, data))
-        case .S64:    Swag.print(deref cast(*const s64, data))
-        case .U8:     Swag.print(deref cast(*const u8, data))
-        case .U16:    Swag.print(deref cast(*const u16, data))
-        case .U32:    Swag.print(deref cast(*const u32, data))
-        case .U64:    Swag.print(deref cast(*const u64, data))
-        case .F32:    Swag.print(deref cast(*const f32, data))
-        case .F64:    Swag.print(deref cast(*const f64, data))
-        case .Bool:   Swag.print(deref cast(*const bool, data))
-        case .Rune:   Swag.print(deref cast(*const rune, data))
-        case .String: Swag.print(deref cast(*const string, data))
-        case .CString:
-            let text = deref cast(*const maybe const cstring, data)
-            if text != null { Swag.print(cast(string, text)) }
-        default:      Swag.print("?")
-        }
+    let type = infoOf(value)
+    let data = cast(u64, value.buffer)
+    if type == null { return; }
+    if type.flags & .PointerTypeInfo != .Zero
+    {
+    Swag.print((deref cast(*const typeinfo, data)).name orelse "?")
+    return
     }
-}
-"""
+    if type.kind == .Pointer { Swag.print(deref cast(*const u64, data)); return; }
+    if type.kind != .Native { Swag.print("?"); return; }
+    switch cast(*const TypeInfoNative, cast(*const void, type)).nativeKind
+    {
+    case .S8:     Swag.print(deref cast(*const s8, data))
+    case .S16:    Swag.print(deref cast(*const s16, data))
+    case .S32:    Swag.print(deref cast(*const s32, data))
+    case .S64:    Swag.print(deref cast(*const s64, data))
+    case .U8:     Swag.print(deref cast(*const u8, data))
+    case .U16:    Swag.print(deref cast(*const u16, data))
+    case .U32:    Swag.print(deref cast(*const u32, data))
+    case .U64:    Swag.print(deref cast(*const u64, data))
+    case .F32:    Swag.print(deref cast(*const f32, data))
+    case .F64:    Swag.print(deref cast(*const f64, data))
+    case .Bool:   Swag.print(deref cast(*const bool, data))
+    case .Rune:   Swag.print(deref cast(*const rune, data))
+    case .String: Swag.print(deref cast(*const string, data))
+    case .CString:
+    let text = deref cast(*const maybe const cstring, data)
+    if text != null { Swag.print(cast(string, text)) }
+    default:      Swag.print("?")
+    }
+    }
+    }
+
+    """
 
 // Returns whether a type is described by the runtime with a record of a kind.
 private struct InfoShape

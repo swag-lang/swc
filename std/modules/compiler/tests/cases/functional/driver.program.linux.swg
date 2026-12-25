@@ -49,6 +49,7 @@ using Core
 #test
 {
     const Program = """
+
         const Exact = Swag.mulAdd(1.0_f64 + 1.0 / 134217728.0, 1.0_f64 + 1.0 / 134217728.0, -1.0_f64 - 1.0 / 67108864.0)
 
         #[Swag.NoInline]
@@ -57,9 +58,9 @@ using Core
         #[Swag.NoInline]
         func both(a, b, c: f64)->f64
         {
-            let twice = Swag.mulAdd(a, b, c)
-            let once  = a * b + c
-            return once * 4.0 + twice * 2.0
+        let twice = Swag.mulAdd(a, b, c)
+        let once  = a * b + c
+        return once * 4.0 + twice * 2.0
         }
 
         // The last number is a product too, which the call receives rounded.
@@ -69,10 +70,10 @@ using Core
         #[Swag.NoInline]
         func many(target: [*] f64, a, b, c: [*] const f64, count: u64)
         {
-            for i in count
-            {
-                target[i] = Swag.mulAdd(a[i], b[i], c[i])
-            }
+        for i in count
+        {
+        target[i] = Swag.mulAdd(a[i], b[i], c[i])
+        }
         }
 
         #[Swag.NoInline]
@@ -93,13 +94,13 @@ using Core
         #[Swag.NoInline]
         func copied(a, b, c: f64)->f64
         {
-            var sum = 0.0_f64
-            for 3
-            {
-                sum += strict(a, b, c)
-            }
+        var sum = 0.0_f64
+        for 3
+        {
+        sum += strict(a, b, c)
+        }
 
-            return sum
+        return sum
         }
 
         var g_X = 1.0_f64 + 1.0 / 134217728.0
@@ -107,28 +108,29 @@ using Core
 
         #main
         {
-            let rest = 1.0_f64 / 18014398509481984.0
-            var a, c, sums: [37] f64
-            for i in 37
-            {
-                a[i] = g_X
-                c[i] = g_Y
-            }
-
-            many(ref sums, ref a, ref a, ref c, 37)
-            var isRounded = true
-            for value in sums
-            {
-                isRounded = isRounded and value == 0.0
-            }
-
-            let x: #simd [4] f64 = [g_X, g_X, g_X, g_X]
-            let y: #simd [4] f64 = [g_Y, g_Y, g_Y, g_Y]
-            let lane = lanes(x, x, y)
-            Swag.print(Exact == 0.0, " ", alone(g_X, g_X, g_Y) == 0.0, " ", isRounded, " ", lane[0] == 0.0 and lane[3] == 0.0, " ")
-            Swag.print(nested(g_X, g_X, g_Y) == 0.0, " ", copied(g_X, g_X, g_Y) == 0.0, " ", both(g_X, g_X, g_Y) / rest, " ")
-            Swag.print(copiedLanes(x, x, y)[1] == 0.0, " ", freeLanes(x, x, y)[1] / rest, "\\n")
+        let rest = 1.0_f64 / 18014398509481984.0
+        var a, c, sums: [37] f64
+        for i in 37
+        {
+        a[i] = g_X
+        c[i] = g_Y
         }
+
+        many(ref sums, ref a, ref a, ref c, 37)
+        var isRounded = true
+        for value in sums
+        {
+        isRounded = isRounded and value == 0.0
+        }
+
+        let x: #simd [4] f64 = [g_X, g_X, g_X, g_X]
+        let y: #simd [4] f64 = [g_Y, g_Y, g_Y, g_Y]
+        let lane = lanes(x, x, y)
+        Swag.print(Exact == 0.0, " ", alone(g_X, g_X, g_Y) == 0.0, " ", isRounded, " ", lane[0] == 0.0 and lane[3] == 0.0, " ")
+        Swag.print(nested(g_X, g_X, g_Y) == 0.0, " ", copied(g_X, g_X, g_Y) == 0.0, " ", both(g_X, g_X, g_Y) / rest, " ")
+        Swag.print(copiedLanes(x, x, y)[1] == 0.0, " ", freeLanes(x, x, y)[1] / rest, "\\n")
+        }
+
         """
 
     var work: DriverWorkspace
@@ -149,6 +151,7 @@ using Core
 #test
 {
     const Functions = """
+
         #[Swag.NoInline]
         func free(a, b, c: f64)->f64 => a * b + c
 
@@ -161,20 +164,20 @@ using Core
         #[Swag.NoInline]
         func inside(a, b, c: f64)->f64
         {
-            #[Swag.StrictFloat]
-            {
-                #[Swag.NoInline]
-                func inner(a, b, c: f64)->f64 => a * b + c
-                return a * b + c + inner(a, b, c)
-            }
+        #[Swag.StrictFloat]
+        {
+        #[Swag.NoInline]
+        func inner(a, b, c: f64)->f64 => a * b + c
+        return a * b + c + inner(a, b, c)
+        }
         }
 
         #[Swag.StrictFloat, Swag.NoInline]
         func outer(a, b, c: f64)->f64
         {
-            #[Swag.NoInline]
-            func inner(a, b, c: f64)->f64 => a * b + c
-            return inner(a, b, c)
+        #[Swag.NoInline]
+        func inner(a, b, c: f64)->f64 => a * b + c
+        return inner(a, b, c)
         }
 
         var g_X = 1.0_f64 + 1.0 / 134217728.0
@@ -184,9 +187,10 @@ using Core
 
         #main
         {
-            Swag.print(Early != 0.0, " ", free(g_X, g_X, g_Y) != 0.0, " ", strict(g_X, g_X, g_Y) != 0.0, " ")
-            Swag.print(inside(g_X, g_X, g_Y) != 0.0, " ", outer(g_X, g_X, g_Y) != 0.0, " ", small(g_X, g_X, g_Y) != 0.0, "\\n")
+        Swag.print(Early != 0.0, " ", free(g_X, g_X, g_Y) != 0.0, " ", strict(g_X, g_X, g_Y) != 0.0, " ")
+        Swag.print(inside(g_X, g_X, g_Y) != 0.0, " ", outer(g_X, g_X, g_Y) != 0.0, " ", small(g_X, g_X, g_Y) != 0.0, "\\n")
         }
+
         """
 
     var work: DriverWorkspace
@@ -232,30 +236,34 @@ using Core
     }
 
     text.append(#raw """
+
         func work(value: s32) fail
         {
-            defer #fail Swag.print("cleaned ")
-            try twice(value)
+        defer #fail Swag.print("cleaned ")
+        try twice(value)
         }
         #main
         {
-            catch work(1)
-            catch work(-1)
-            Swag.print("end")
+        catch work(1)
+        catch work(-1)
+        Swag.print("end")
         }
+
         """)
     var work: DriverWorkspace
     work.add("a.swg", text.toString())
     work.add("b.swg", #raw """
+
         // The runtime copies the texts of an error, as with an errorAllocator.
         struct Negative { using base: Swag.BaseError }
         func check(value: s32)->s32 fail
         {
-            if value < 0 { fail Negative{} }
-            return value
+        if value < 0 { fail Negative{} }
+        return value
         }
         #[Swag.Macro]
         func twice(value: s32) fail { discard try check(value) + try check(value) }
+
         """)
     for config in ["devmode", "release"]
     {
@@ -271,6 +279,7 @@ using Core
 {
     var work: DriverWorkspace
     work.add("averylongnameofmodule.swg", #raw """
+
         #global private
         using Swag
 
@@ -279,44 +288,45 @@ using Core
 
         struct LazySignal!{T}
         {
-            arr:      maybe [..] T
-            disabled: s32
+        arr:      maybe [..] T
+        disabled: s32
         }
 
         impl LazySignal
         {
-            mtd call(params: ...)
-            {
-                if .disabled
-                {
-                    return
-                }
+        mtd call(params: ...)
+        {
+        if .disabled
+        {
+        return
+        }
 
-                for fn in .arr
-                {
-                    fn(assume cast(#decltype(lazySignalParameterType!{T}()), params[0]))
-                }
-            }
+        for fn in .arr
+        {
+        fn(assume cast(#decltype(lazySignalParameterType!{T}()), params[0]))
+        }
+        }
         }
 
         struct LazyMovie
         {
-            sigFrameChanged: LazySignal!{func||(*LazyMovie)}
+        sigFrameChanged: LazySignal!{func||(*LazyMovie)}
         }
 
         impl LazyMovie
         {
-            mtd nextFrame()
-            {
-                .sigFrameChanged.call(me)
-            }
+        mtd nextFrame()
+        {
+        .sigFrameChanged.call(me)
+        }
         }
 
         #run
         {
-            var movie: LazyMovie
-            movie.nextFrame()
+        var movie: LazyMovie
+        movie.nextFrame()
         }
+
         """)
     let actual = work.run("sema -f averylongnameofmodule.swg")
     Swag.require(Utf8.contains(cast([..] const u8, actual), "exit 0\n"), actual.toString())

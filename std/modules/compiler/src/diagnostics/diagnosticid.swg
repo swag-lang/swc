@@ -10,6 +10,9 @@ enum DiagnosticId: u16
     LexErrUnclosedComment
     LexErrStringEol
     LexErrUnclosedString
+    LexErrStringOpenLine
+    LexErrStringCloseLine
+    LexErrStringIndent
     LexErrConsecutiveNumSep
     LexErrLeadingNumSep
     LexErrTrailingNumSep
@@ -29,6 +32,8 @@ enum DiagnosticId: u16
     LexErrInvalidChar
     LexErrReservedIdentifier
     ParserErrTerminalBang
+    ParserErrLineStartOperator
+    ParserErrIndentedMember
     ParserErrClauseNeedsWord
     ParserErrUnexpectedToken
     ParserErrReturnValueBeforeClosing
@@ -45,6 +50,10 @@ enum DiagnosticId: u16
     ParserErrInvalidLiteralSuffix
     ParserErrCstyleLogicalOp
     ParserErrPrefixAmpersand
+    ParserErrNotBeforeOperator
+    ParserErrOrElseBeforeOperator
+    ParserErrChainedComparison
+    ParserErrMixedBitArithmetic
     ParserErrPostfixDeref
     ParserErrUnnamedRead
     ParserErrForRangeMissingLowerBound
@@ -131,6 +140,7 @@ enum DiagnosticId: u16
     SemaErrCastUnrelatedStructs
     SemaErrStructCastFieldCount
     SemaErrStructCastDuplicateField
+    SemaErrBareNameMisplaced
     SemaErrStructCastFieldAccess
     SemaErrStructCastMissingFieldNoDefault
     SemaErrArrayCastTooManyValues
@@ -392,6 +402,10 @@ enum DiagnosticId: u16
     SemaErrClauseLevel
     SemaErrClauseEffect
     SemaErrClauseConstReceiver
+    SemaErrGroupUse
+    SemaErrGroupClause
+    SemaErrGroupShape
+    SemaErrGroupCircle
     SemaErrGenericTypeDeductionConflict
     SemaErrGenericValueDeductionConflict
     SemaNoteGenericContext
@@ -608,6 +622,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.LexErrUnclosedComment,                       "lex_err_unclosed_comment",                          .Error,   "unclosed block comment; [help] add '*/' to close it before the end of the file"},
     {.LexErrStringEol,                             "lex_err_string_eol",                                .Error,   "newline inside a single-line string literal; [help] close the string with '\"' on the same line, or use a multi-line string '\"\"\" ... \"\"\"'"},
     {.LexErrUnclosedString,                        "lex_err_unclosed_string",                           .Error,   "unclosed string literal; [help] add the closing quote"},
+    {.LexErrStringOpenLine,                        "lex_err_string_open_line",                          .Error,   "text follows the opening '\"\"\"' of a multi-line string; [help] start the text on the next line"},
+    {.LexErrStringCloseLine,                       "lex_err_string_close_line",                         .Error,   "text precedes the closing '\"\"\"' of a multi-line string; [help] move the closing quotes to their own line"},
+    {.LexErrStringIndent,                          "lex_err_string_indent",                             .Error,   "line does not start with the indentation of the closing '\"\"\"'; [help] indent the line, or move the closing quotes left"},
     {.LexErrConsecutiveNumSep,                     "lex_err_consecutive_num_sep",                       .Error,   "consecutive '_' separators in numeric literal; [help] use at most one '_' between digits"},
     {.LexErrLeadingNumSep,                         "lex_err_leading_num_sep",                           .Error,   "leading '_' before the fractional or exponent digits; [help] place '_' only between digits"},
     {.LexErrTrailingNumSep,                        "lex_err_trailing_num_sep",                          .Error,   "trailing '_' in numeric literal; [help] remove it, or place it between two digits"},
@@ -630,6 +647,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.LexErrReservedIdentifier,                    "lex_err_reserved_identifier",                       .Error,   "identifier '{tok}' is reserved; [help] rename it without the '__' prefix, which belongs to compiler and runtime internals"},
     {.ParserErrClauseNeedsWord,                    "parser_err_clause_needs_word",                      .Error,   "clause needs the word '{value}' here"},
     {.ParserErrTerminalBang,                       "parser_err_terminal_bang",                          .Error,   "postfix '!' needs a member access, index, or call; [help] write 'unwrap <expression>' to extract a value"},
+    {.ParserErrLineStartOperator,                  "parser_err_line_start_operator",                    .Error,   "'{tok}' at the start of a line is a binary operator that continues the line above; [help] put a blank after it if that is meant"},
+    {.ParserErrIndentedMember,                     "parser_err_indented_member",                        .Error,   "'.{value}' starts a new statement on a member of the receiver, but its indentation continues the line above; [help] end the line above with '.', or align this line with it"},
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "closing {tok-fam} '{tok}' has no matching '{expect-tok}'; [help] remove it, or add that opener before it"},
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "{tok-fam} '{tok}' does not belong {because}"},
     {.ParserErrUnexpectedToken,                    "parser_err_unexpected_token",                       .Error,   "{tok-fam} '{tok}' does not belong here"},
@@ -656,6 +675,10 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrInvalidLiteralSuffix,               "parser_err_invalid_literal_suffix",                 .Error,   "literal suffix '{tok}' is not supported; [help] use a scalar numeric type, 'bool', or 'rune'"},
     {.ParserErrCstyleLogicalOp,                    "parser_err_cstyle_logical_op",                      .Error,   "C-style boolean operator '{tok}' is not part of Swag; [help] use '{value}' instead"},
     {.ParserErrCstyleLogicalOp,                    "parser_err_cstyle_logical_op",                      .Error,   "C-style boolean operator '{tok}' is not part of Swag; [help] use 'and', 'or', or 'not' instead"},
+    {.ParserErrNotBeforeOperator,                  "parser_err_not_before_operator",                    .Error,   "'not' applies before '{sym}', not to its result; [help] write '({value})' to keep this reading, or 'not (...)' to negate the result of '{sym}'"},
+    {.ParserErrOrElseBeforeOperator,               "parser_err_orelse_before_operator",                 .Error,   "'orelse' takes '{value}' as its fallback; [help] write '({value})' to keep this reading, or parenthesize 'orelse' with its left operand"},
+    {.ParserErrChainedComparison,                  "parser_err_chained_comparison",                     .Error,   "'{sym}' compares the result of another comparison; [help] write '({value})' to keep this reading, or join two comparisons with 'and'"},
+    {.ParserErrMixedBitArithmetic,                 "parser_err_mixed_bit_arithmetic",                   .Error,   "'{sym}' mixes with arithmetic without parentheses; [help] write '({value})' to keep this reading, or parenthesize the operands of '{sym}'"},
     {.ParserErrPrefixAmpersand,                    "parser_err_prefix_ampersand",                       .Error,   "'&' is the bitwise AND operator and takes no address; [help] write 'ref <operand>' to take an address"},
     {.ParserErrPostfixDeref,                       "parser_err_postfix_deref",                          .Error,   "'[]' after an expression is not a dereference; [help] write 'deref <operand>' to read or write the pointed value"},
     {.ParserErrUnnamedRead,                        "parser_err_unnamed_read",                           .Error,   "'_' is the unnamed binding and holds no value; [help] give the binding a name to read it"},
@@ -757,6 +780,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrStructCastFieldCount,                 "sema_err_struct_cast_field_count",                  .Error,   "argument {index} for call to '{sym}' cannot cast from '{type}' to '{requested-type}'; source provides {count} fields, destination needs {value}"},
     {.SemaErrStructCastFieldCount,                 "sema_err_struct_cast_field_count",                  .Error,   "{what} for '{requested-type}' provides {count} fields, but the destination needs {value}"},
     {.SemaErrStructCastFieldCount,                 "sema_err_struct_cast_field_count",                  .Error,   "cannot cast from '{type}' to '{requested-type}'; source provides {count} fields, destination needs {value}"},
+    {.SemaErrBareNameMisplaced,                    "sema_err_bare_name_misplaced",                      .Error,   "bare name '{value}' fills field '{value}' by its name, but it stands at the place of field '{sym}'; [help] write '{value}: {value}', or put it at the place of its field"},
     {.SemaErrStructCastDuplicateField,             "sema_err_struct_cast_duplicate_field",              .Error,   "argument {index} for call to '{sym}' initializes field '{value}' more than once in struct '{requested-type}'; [help] remove the duplicate initializer"},
     {.SemaErrStructCastDuplicateField,             "sema_err_struct_cast_duplicate_field",              .Error,   "struct literal initializes field '{value}' more than once in struct '{requested-type}'; [help] remove the duplicate initializer"},
     {.SemaErrStructCastDuplicateField,             "sema_err_struct_cast_duplicate_field",              .Error,   "field '{value}' is specified more than once; [help] remove the duplicate initializer"},
@@ -1070,9 +1094,15 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrGenericFunctionInstantiationFailed,   "sema_err_generic_function_instantiation_failed",    .Error,   "cannot instantiate generic function '{sym}' from the provided arguments"},
     {.SemaErrGenericParameterNotDeduced,           "sema_err_generic_parameter_not_deduced",            .Error,   "cannot deduce generic parameter '{value}' from the provided arguments; [help] specify '{value}' explicitly, or pass an argument that determines it"},
     {.SemaErrClausePlace,                          "sema_err_clause_place",                             .Error,   "clause '{tok}' needs a parameter, a global, or a field of one"},
+    {.SemaErrClausePlace,                          "sema_err_clause_place",                             .Error,   "clause 'ends' needs a place or a group, and '{sym}' is a function; [help] name what the function ends"},
     {.SemaErrClauseLevel,                          "sema_err_clause_level",                             .Error,   "clause '{tok}' needs a name"},
     {.SemaErrClauseEffect,                         "sema_err_clause_effect",                            .Error,   "clause '{tok}' accepts {values}, found '{value}'"},
     {.SemaErrClauseConstReceiver,                  "sema_err_clause_const_receiver",                    .Error,   "a 'const' method cannot end what its receiver holds; [help] remove 'const' from the method, or this clause"},
+    {.SemaErrGroupUse,                             "sema_err_group_use",                                .Error,   "group '{sym}' can only be named by a clause 'ends'"},
+    {.SemaErrGroupClause,                          "sema_err_group_clause",                             .Error,   "group '{sym}' only accepts clauses 'ends any', and 'ends' with another group"},
+    {.SemaErrGroupShape,                           "sema_err_group_shape",                              .Error,   "group '{sym}' does not accept {what}; [help] keep its name, its clauses and an empty body"},
+    {.SemaErrGroupShape,                           "sema_err_group_shape",                              .Error,   "group '{sym}' needs a clause 'ends any'"},
+    {.SemaErrGroupCircle,                          "sema_err_group_circle",                             .Error,   "group '{sym}' lists itself"},
     {.SemaErrGenericStructMissingArg,              "sema_err_generic_struct_missing_arg",               .Error,   "generic struct '{sym}' needs a generic argument for '{value}'; [help] add it to the specialization, or give '{value}' a default in the struct"},
     {.SemaErrGenericStructNeedsArgs,               "sema_err_generic_struct_needs_args",                .Error,   "generic struct '{sym}' needs generic arguments to be the type of a value; [help] specialize it with its generic arguments"},
     {.SemaErrGenericStructTooManyArgs,             "sema_err_generic_struct_too_many_args",             .Error,   "generic struct '{sym}' accepts {what}, found {value}; [help] remove the extra generic arguments"},

@@ -15,19 +15,21 @@ func samplerOf(scene: *const Scene, node: u32, path: AnimationPath)->maybe *cons
 // Each operation keeps its own samples, in seconds from the start of the stage.
 #test
 {
-    let scene = expect sceneOfUsda("""def Xform "Mover"
-                                      {
-                                          double3 xformOp:translate.timeSamples = { 10: (0, 0, 0), 20: (1, 2, 3) }
-                                          float xformOp:rotateZ.timeSamples = { 10: 0, 30: 360 }
-                                          float3 xformOp:scale.timeSamples = { 10: (2, 2, 2), 20: (2, 2, 2) }
-                                          uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
-                                      }
+    let scene = expect sceneOfUsda("""
+        def Xform "Mover"
+        {
+            double3 xformOp:translate.timeSamples = { 10: (0, 0, 0), 20: (1, 2, 3) }
+            float xformOp:rotateZ.timeSamples = { 10: 0, 30: 360 }
+            float3 xformOp:scale.timeSamples = { 10: (2, 2, 2), 20: (2, 2, 2) }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+        }
 
-                                      def Xform "Still"
-                                      {
-                                          double3 xformOp:translate.timeSamples = { 10: (4, 5, 6) }
-                                          uniform token[] xformOpOrder = ["xformOp:translate"]
-                                      }""", "metersPerUnit = 1\nstartTimeCode = 10\ntimeCodesPerSecond = 10")
+        def Xform "Still"
+        {
+            double3 xformOp:translate.timeSamples = { 10: (4, 5, 6) }
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+        """, "metersPerUnit = 1\nstartTimeCode = 10\ntimeCodesPerSecond = 10")
     let node  = nodeNamed(ref scene, "Mover")
     let move  = unwrap samplerOf(ref scene, node, .Translation)
     Swag.require(scene.animations.count == 1 and scene.animations[0].channels.count == 2)
@@ -49,12 +51,14 @@ func samplerOf(scene: *const Scene, node: u32, path: AnimationPath)->maybe *cons
 // A stack with a pivot is evaluated whole: the node follows the arc its turn makes.
 #test
 {
-    let scene = expect sceneOfUsda("""def Xform "Door"
-                                      {
-                                          double3 xformOp:translate:pivot = (1, 0, 0)
-                                          float3 xformOp:rotateXYZ.timeSamples = { 0: (0, 0, 0), 24: (0, 0, 90) }
-                                          uniform token[] xformOpOrder = ["xformOp:translate:pivot", "xformOp:rotateXYZ", "!invert!xformOp:translate:pivot"]
-                                      }""")
+    let scene = expect sceneOfUsda("""
+        def Xform "Door"
+        {
+            double3 xformOp:translate:pivot = (1, 0, 0)
+            float3 xformOp:rotateXYZ.timeSamples = { 0: (0, 0, 0), 24: (0, 0, 90) }
+            uniform token[] xformOpOrder = ["xformOp:translate:pivot", "xformOp:rotateXYZ", "!invert!xformOp:translate:pivot"]
+        }
+        """)
     let move  = unwrap samplerOf(ref scene, 0, .Translation)
     let turn  = unwrap samplerOf(ref scene, 0, .Rotation)
     Swag.require(move.times.count == 19 and turn.times.count == 19 and turn.times.back() == 1)
@@ -71,12 +75,14 @@ func samplerOf(scene: *const Scene, node: u32, path: AnimationPath)->maybe *cons
 // in single precision cannot tell apart.
 #test
 {
-    let scene = expect sceneOfUsda("""def Xform "Wild"
-                                      {
-                                          float xformOp:rotateX.timeSamples = { 0: 0, 1: 1e30, 2: None }
-                                          double3 xformOp:translate.timeSamples = { 16000000: (0, 0, 0), 16000000.001: (1, 0, 0) }
-                                          uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateX"]
-                                      }""")
+    let scene = expect sceneOfUsda("""
+        def Xform "Wild"
+        {
+            float xformOp:rotateX.timeSamples = { 0: 0, 1: 1e30, 2: None }
+            double3 xformOp:translate.timeSamples = { 16000000: (0, 0, 0), 16000000.001: (1, 0, 0) }
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateX"]
+        }
+        """)
     for sampler in scene.animations[0].samplers
     {
         Swag.require(sampler.times.count <= 65540 and sampler.values.count == sampler.times.count * sampler.components)

@@ -639,6 +639,14 @@ private impl LoopFlattener
         }
     }
 
+    // Returns the blocks to which block `k` leads, one bit for each.
+    mtd followers(k: u32)->u32
+    {
+        let last = .lastOf(k)
+        let into = 1_u32 << (last.a - .header)
+        return last.op == .Branch ? into | (1_u32 << (last.b - .header)) : into
+    }
+
     // Marks the copies that have nothing to do when `copy` is made before instruction `next` of block `k`, and
     // returns their number. It is zero when something reads what the value of `copy` held then.
     mtd advance(copy: FlatCopy, k, next: u32)->u32
@@ -647,8 +655,19 @@ private impl LoopFlattener
         var other = 0_u32          // Blocks that another content reaches too
         var useless: u32
         var found:   [MaxLoopBlocks] u32
-        for block in k until .count where some & (1_u32 << block)
+        for block in k until .count
         {
+            if not (some & (1_u32 << block))
+            {
+                // What another content reaches goes further, through a block that the old one does not reach.
+                if other & (1_u32 << block) and block + 1 != .count
+                {
+                    other |= .followers(block)
+                }
+
+                continue
+            }
+
             let info      = .body().blocks[.header + block]
             var isWritten = false
             for i in block == k ? next : info.first until info.end
@@ -695,13 +714,7 @@ private impl LoopFlattener
                 break
             }
 
-            let last = .lastOf(block)
-            var into = 1_u32 << (last.a - .header)
-            if last.op == .Branch
-            {
-                into |= 1_u32 << (last.b - .header)
-            }
-
+            let into = .followers(block)
             if isWritten
             {
                 other |= into

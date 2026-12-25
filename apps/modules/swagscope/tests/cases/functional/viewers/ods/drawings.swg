@@ -19,25 +19,27 @@ using Core, Gui, Gui.Testing, Viewers
     }
 
     let worksheet = Format.toString("""
+
         <document-content><automatic-styles>
-          <style name="box" family="graphic"><graphic-properties stroke="none" fill="solid" fill-color="#ff8000"/></style>
-          <style name="pointer" family="graphic"><graphic-properties stroke="solid" stroke-color="#0000ff" marker-end="Arrow" marker-end-width="0.1in"/></style>
-          <style name="red" family="text"><text-properties color="#cc0000" font-weight="bold"/></style>
+        <style name="box" family="graphic"><graphic-properties stroke="none" fill="solid" fill-color="#ff8000"/></style>
+        <style name="pointer" family="graphic"><graphic-properties stroke="solid" stroke-color="#0000ff" marker-end="Arrow" marker-end-width="0.1in"/></style>
+        <style name="red" family="text"><text-properties color="#cc0000" font-weight="bold"/></style>
         </automatic-styles><body><spreadsheet><table name="Plan">
-          <shapes>
-            <frame x="1in" y="2in" width="1in" height="0.5in"><image href="Pictures/dot.png"/></frame>
-            <line style-name="pointer" x1="2in" y1="1in" x2="1in" y2="1in"/>
-            <frame x="0" y="0" width="1in" height="1in"><image href="../Pictures/dot.png"/></frame>
-            <frame x="0" y="0" width="1in" height="1in"><image href="https://example.test/dot.png"/></frame>
-            <rect style-name="box" x="1in" y="nowhere" width="1in" height="1in"/>
-            %
-          </shapes>
-          <table-row><table-cell><p>Value</p>
-            <custom-shape style-name="box" x="0.5in" y="0.25in" width="1in" height="0.5in" end-cell-address="Plan.C4" end-x="0.1in" end-y="0.2in">
-              <title>Not the text</title><p>Read <span style-name="red">this</span></p><p>twice</p><enhanced-geometry type="diamond" mirror-vertical="true"/></custom-shape>
-            <g><circle style-name="box" x="0" y="0" width="0.5in" height="0.5in"/><rect style-name="box" x="1in" y="0" width="0.5in" height="0.5in"/></g>
-          </table-cell></table-row>
-        </table></spreadsheet></body></document-content>""", nested)
+        <shapes>
+        <frame x="1in" y="2in" width="1in" height="0.5in"><image href="Pictures/dot.png"/></frame>
+        <line style-name="pointer" x1="2in" y1="1in" x2="1in" y2="1in"/>
+        <frame x="0" y="0" width="1in" height="1in"><image href="../Pictures/dot.png"/></frame>
+        <frame x="0" y="0" width="1in" height="1in"><image href="https://example.test/dot.png"/></frame>
+        <rect style-name="box" x="1in" y="nowhere" width="1in" height="1in"/>
+        %
+        </shapes>
+        <table-row><table-cell><p>Value</p>
+        <custom-shape style-name="box" x="0.5in" y="0.25in" width="1in" height="0.5in" end-cell-address="Plan.C4" end-x="0.1in" end-y="0.2in">
+        <title>Not the text</title><p>Read <span style-name="red">this</span></p><p>twice</p><enhanced-geometry type="diamond" mirror-vertical="true"/></custom-shape>
+        <g><circle style-name="box" x="0" y="0" width="0.5in" height="0.5in"/><rect style-name="box" x="1in" y="0" width="0.5in" height="0.5in"/></g>
+        </table-cell></table-row>
+        </table></spreadsheet></body></document-content>
+        """, nested)
     let parts     = [{name: "mimetype", value: "application/vnd.oasis.opendocument.spreadsheet"},
                      {name: "content.xml", value: worksheet.toString()}]
     var entries: Array!{ZipFixtureEntry}

@@ -1,13 +1,15 @@
 // Swag keeps expanded functions beside one liners.
 #test
 {
-    const Source = """func empty()->bool => false
+    const Source = """
+        func empty()->bool => false
 
-                      func contains(offset, count, size: u64)->bool
-                      {
-                          return offset <= size and count <= size - offset
-                      }
-                      """
+        func contains(offset, count, size: u64)->bool
+        {
+            return offset <= size and count <= size - offset
+        }
+
+        """
 
     requireUnchanged(Source, "style = swag")
 }
@@ -15,16 +17,18 @@
 // Swag keeps expanded methods beside one liners.
 #test
 {
-    const Source = """impl Buffer
-                      {
-                          mtd count()->u64 => .size
+    const Source = """
+        impl Buffer
+        {
+            mtd count()->u64 => .size
 
-                          mtd clear()
-                          {
-                              .storage.release()
-                          }
-                      }
-                      """
+            mtd clear()
+            {
+                .storage.release()
+            }
+        }
+
+        """
 
     requireUnchanged(Source, "style = swag")
 }
@@ -32,26 +36,30 @@
 // Swag keeps enum paragraphs.
 #test
 {
-    const Source = """enum Filter
-                      {
-                          Blur
-                          Soften
+    const Source = """
+        enum Filter
+        {
+            Blur
+            Soften
 
 
-                          Sobel
-                          Laplacian
-                      }
-                      """
+            Sobel
+            Laplacian
+        }
 
-    const Expected = """enum Filter
-                        {
-                            Blur
-                            Soften
+        """
 
-                            Sobel
-                            Laplacian
-                        }
-                        """
+    const Expected = """
+        enum Filter
+        {
+            Blur
+            Soften
+
+            Sobel
+            Laplacian
+        }
+
+        """
 
     requireFormat(Source, Expected, "style = swag")
 }
@@ -59,26 +67,28 @@
 // Swag intrinsic calls stay stable.
 #test
 {
-    const Source = """func contextSaysJit()->bool
-                      {
-                          return Swag.getContext().runtimeFlags & .FromCompiler ? true : false
-                      }
+    const Source = """
+        func contextSaysJit()->bool
+        {
+            return Swag.getContext().runtimeFlags & .FromCompiler ? true : false
+        }
 
-                      func jitCallMatchesContext()->bool
-                      {
-                          return Swag.jit() == contextSaysJit()
-                      }
+        func jitCallMatchesContext()->bool
+        {
+            return Swag.jit() == contextSaysJit()
+        }
 
-                      #test
-                      {
-                          var context = Swag.getContext()
-                          #assert(#defined(context.panic))
-                          Swag.assert(#defined(context.panic))
+        #test
+        {
+            var context = Swag.getContext()
+            #assert(#defined(context.panic))
+            Swag.assert(#defined(context.panic))
 
-                          Swag.setContext(context)
-                          Swag.assert(Swag.getContext() == ref context)
-                      }
-                      """
+            Swag.setContext(context)
+            Swag.assert(Swag.getContext() == ref context)
+        }
+
+        """
 
     requireUnchanged(Source, "style = swag")
 }
@@ -86,37 +96,41 @@
 // Swag keeps access modifiers with their declarations.
 #test
 {
-    const Source = """#global public
+    const Source = """
+        #global public
 
-                      private
-                      func hidden() {}
+        private
+        func hidden() {}
 
-                      struct Record
-                      {
-                          public readonly
-                          count: s32
+        struct Record
+        {
+            public readonly
+            count: s32
 
-                          private
-                          {
-                              cached: bool
-                          }
-                      }
-                      """
+            private
+            {
+                cached: bool
+            }
+        }
 
-    const Expected = """#global public
+        """
 
-                        private func hidden() {}
+    const Expected = """
+        #global public
 
-                        struct Record
-                        {
-                            public readonly count: s32
+        private func hidden() {}
 
-                            private
-                            {
-                                cached: bool
-                            }
-                        }
-                        """
+        struct Record
+        {
+            public readonly count: s32
+
+            private
+            {
+                cached: bool
+            }
+        }
+
+        """
 
     requireFormat(Source, Expected, "style = swag")
 }
@@ -124,44 +138,48 @@
 // Swag separates access blocks.
 #test
 {
-    const Source = """struct Record
-                      {
-                          public
-                          {
-                              first: s32
-                          }
-                          cached: bool
-                          public
-                          {
-                              value: s32
-                              readonly
-                              {
-                                  count: s32
-                              }
-                          }
-                      }
-                      """
+    const Source = """
+        struct Record
+        {
+            public
+            {
+                first: s32
+            }
+            cached: bool
+            public
+            {
+                value: s32
+                readonly
+                {
+                    count: s32
+                }
+            }
+        }
 
-    const Expected = """struct Record
-                        {
-                            public
-                            {
-                                first: s32
-                            }
+        """
 
-                            cached: bool
+    const Expected = """
+        struct Record
+        {
+            public
+            {
+                first: s32
+            }
 
-                            public
-                            {
-                                value: s32
+            cached: bool
 
-                                readonly
-                                {
-                                    count: s32
-                                }
-                            }
-                        }
-                        """
+            public
+            {
+                value: s32
+
+                readonly
+                {
+                    count: s32
+                }
+            }
+        }
+
+        """
 
     requireFormat(Source, Expected, "style = swag")
 }
@@ -170,42 +188,48 @@
 // that names it, exactly like an unnamed closure argument does.
 #test
 {
-    const Source = """func run()
-                      {
-                          target({
-                              first: func(x: s32)
-                          {
-                              work(x)
-                              work(x)
-                          },
-                              second: 1})
-                      }
-                      """
+    const Source = """
+        func run()
+        {
+            target({
+                first: func(x: s32)
+            {
+                work(x)
+                work(x)
+            },
+                second: 1})
+        }
 
-    const Expected = """func run()
-                        {
-                            target({
-                                first: func(x: s32)
-                                {
-                                    work(x)
-                                    work(x)
-                                },
-                                second: 1})
-                        }
-                        """
+        """
+
+    const Expected = """
+        func run()
+        {
+            target({
+                first: func(x: s32)
+                {
+                    work(x)
+                    work(x)
+                },
+                second: 1})
+        }
+
+        """
 
     requireFormat(Source, Expected, "style = swag")
 }
 
 // Has everything that the repository style changes.
-const Mangled = """struct   Point {
-                     x:s32
-                           y  :  s32
-                   }
-                   func  add( a:s32,b:s32 )->s32 {
-                        return a+b ;
-                   }
-                   """
+const Mangled = """
+    struct   Point {
+      x:s32
+            y  :  s32
+    }
+    func  add( a:s32,b:s32 )->s32 {
+         return a+b ;
+    }
+
+    """
 
 // Without any option, the text stays as it is.
 #test
@@ -217,17 +241,19 @@ const Mangled = """struct   Point {
 // The default options are the repository style.
 #test
 {
-    const Expected = """struct Point
-                        {
-                            x: s32
-                            y: s32
-                        }
+    const Expected = """
+        struct Point
+        {
+            x: s32
+            y: s32
+        }
 
-                        func add(a: s32, b: s32)->s32
-                        {
-                            return a + b
-                        }
-                        """
+        func add(a: s32, b: s32)->s32
+        {
+            return a + b
+        }
+
+        """
     requireFormat(Mangled, Expected, "style = swag")
 
     let options = Formatting.Options{}

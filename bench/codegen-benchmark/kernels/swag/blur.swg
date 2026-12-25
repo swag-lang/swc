@@ -59,7 +59,7 @@ func mix(into: [*] Pixel, from: [*] const Pixel, count: s64)
     for i in Width * Height
     {
         s = s * 1664525 + 1013904223
-        g_Image[i] = Pixel{cast(u8, s >> 24), cast(u8, s >> 16 & 0xFF), cast(u8, i >> 3 & 0xFF), cast(u8, i / Width & 0xFF)}
+        g_Image[i] = Pixel{cast(u8, s >> 24), cast(u8, s >> 16 & 0xFF), cast(u8, i >> 3 & 0xFF), cast(u8, (i / Width) & 0xFF)}
     }
 
     for 6

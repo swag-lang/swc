@@ -45,13 +45,15 @@ using Core
 #test
 {
     const Fragment = """
-                     layout(location = 0) out vec4 color;
-                     void main()
-                     {
-                         uvec2 entry = uvec2(gl_FragCoord.xy);
-                         color = textureGrad(prismTexture2D(none, entry.x, entry.y), gl_FragCoord.xy, vec2(0.01), vec2(0.02));
-                     }
-                     """
+
+        layout(location = 0) out vec4 color;
+        void main()
+        {
+         uvec2 entry = uvec2(gl_FragCoord.xy);
+         color = textureGrad(prismTexture2D(none, entry.x, entry.y), gl_FragCoord.xy, vec2(0.01), vec2(0.02));
+        }
+
+        """
     let text  = Format.toString("#version 450\n%\n%", VulkanPrelude, Fragment)
     var compiler: Vulkan.Shader.Compiler
     let words = expect compiler.compile({text: text, stage: .Fragment})
@@ -87,11 +89,13 @@ using Core
     var compiler: Vulkan.Shader.Compiler
 
     const Text = """
-                 #version 450
-                 layout(local_size_x = GROUP) in;
-                 layout(set = 1, binding = 3) buffer Data { uint data[]; };
-                 void main() { data[gl_GlobalInvocationID.x] = gl_GlobalInvocationID.x; }
-                 """
+
+        #version 450
+        layout(local_size_x = GROUP) in;
+        layout(set = 1, binding = 3) buffer Data { uint data[]; };
+        void main() { data[gl_GlobalInvocationID.x] = gl_GlobalInvocationID.x; }
+
+        """
     let defines: [1] Vulkan.Shader.Define = [{"GROUP", "32"}]
     let source = Vulkan.Shader.Source{text: Text, stage: .Compute, defines: defines}
     let words  = expect compiler.compile(source)
@@ -132,28 +136,32 @@ using Core
 {
     var compiler: Vulkan.Shader.Compiler
     const Vertex   = """
-                   #version 450
-                   layout(std140) uniform Draw { mat4 model; };
-                   layout(std140) uniform Frame { mat4 viewProjection; };
-                   out vec2 uv;
-                   out vec3 normal;
-                   void main()
-                   {
-                       uv          = vec2(gl_VertexIndex & 1, gl_VertexIndex >> 1);
-                       normal      = vec3(0.0, 0.0, 1.0);
-                       gl_Position = viewProjection * model * vec4(uv, 0.0, 1.0);
-                   }
-                   """
+
+        #version 450
+        layout(std140) uniform Draw { mat4 model; };
+        layout(std140) uniform Frame { mat4 viewProjection; };
+        out vec2 uv;
+        out vec3 normal;
+        void main()
+        {
+        uv          = vec2(gl_VertexIndex & 1, gl_VertexIndex >> 1);
+        normal      = vec3(0.0, 0.0, 1.0);
+        gl_Position = viewProjection * model * vec4(uv, 0.0, 1.0);
+        }
+
+        """
     const Fragment = """
-                     #version 450
-                     layout(std140) uniform Frame { mat4 viewProjection; };
-                     layout(std140) uniform Material { vec4 color; };
-                     uniform sampler2D colorMap;
-                     in vec3 normal;
-                     in vec2 uv;
-                     out vec4 fragment;
-                     void main() { fragment = color * texture(colorMap, uv) * viewProjection[0] * normal.z; }
-                     """
+
+        #version 450
+        layout(std140) uniform Frame { mat4 viewProjection; };
+        layout(std140) uniform Material { vec4 color; };
+        uniform sampler2D colorMap;
+        in vec3 normal;
+        in vec2 uv;
+        out vec4 fragment;
+        void main() { fragment = color * texture(colorMap, uv) * viewProjection[0] * normal.z; }
+
+        """
 
     var vertex      = expect compiler.compile({text: Vertex, stage: .Vertex, dialect: .Implicit})
     var fragment    = expect compiler.compile({text: Fragment, stage: .Fragment, dialect: .Implicit})

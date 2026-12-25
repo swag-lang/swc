@@ -20,13 +20,17 @@ func resumePdf(pages: u32, name: string = "")->String
 // Saves a small EPUB whose second chapter has only a tall image, for resume fallback coverage.
 func resumeImageOnlyEpub()->String
 {
-    const Container    = """<?xml version="1.0"?>
-<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"""
-    const Package      = """<package><metadata/><manifest>
-<item id="text" href="text.xhtml" media-type="application/xhtml+xml"/>
-<item id="image" href="image.xhtml" media-type="application/xhtml+xml"/>
-<item id="art" href="art.svg" media-type="image/svg+xml"/>
-</manifest><spine><itemref idref="text"/><itemref idref="image"/></spine></package>"""
+    const Container    = """
+        <?xml version="1.0"?>
+        <container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>
+        """
+    const Package      = """
+        <package><metadata/><manifest>
+        <item id="text" href="text.xhtml" media-type="application/xhtml+xml"/>
+        <item id="image" href="image.xhtml" media-type="application/xhtml+xml"/>
+        <item id="art" href="art.svg" media-type="image/svg+xml"/>
+        </manifest><spine><itemref idref="text"/><itemref idref="image"/></spine></package>
+        """
     const TextChapter  = "<html><body>First chapter.</body></html>"
     const ImageChapter = "<html><body><img src=\"art.svg\"/></body></html>"
     const Art          = """<svg xmlns="http://www.w3.org/2000/svg" width="800" height="1800" viewBox="0 0 800 1800"><rect width="800" height="1800" fill="#777"/></svg>"""

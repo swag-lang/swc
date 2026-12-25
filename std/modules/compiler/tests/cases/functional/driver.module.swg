@@ -37,22 +37,24 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
 // The setup is a program: it can compute what it chooses, print, and depend on the tags of the command.
 #test
 {
-    const Source = """func chosen(first: bool)->string => first ? "First" : "Second"
-#static if #hastag("wrong")
-{
-    #error("this tag is wrong")
-}
-#run
-{
-    with let cfg = unwrap Swag.compiler().getBuildCfg()
-    {
+    const Source = """
+        func chosen(first: bool)->string => first ? "First" : "Second"
+        #static if #hastag("wrong")
+        {
+        #error("this tag is wrong")
+        }
+        #run
+        {
+        with let cfg = unwrap Swag.compiler().getBuildCfg()
+        {
         .backendKind     = .Executable
         .moduleNamespace = chosen(#gettag("count", s32, 0) == 3)
         for i in 2 { .moduleVersion += i }
         if not #hastag("quiet") { Swag.print("version ", .moduleVersion, "\\n") }
-    }
-}
-"""
+        }
+        }
+
+        """
     var work: DriverWorkspace
     work.add("m/module.swg", Source)
     work.add("m/src/a.swg", "func who()->string => \"\"\n#main { Swag.print(#fullnameof(who), \" \", #gettag(\"name\", string, \"none\"), \"\\n\") }\n")
@@ -336,12 +338,14 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
 {
     var work: DriverWorkspace
     work.add("t/a.swg",
-             """func wrong()->s32 => "a"     // swc-expected-error {{sema_err_cannot_cast}}
-                #test { discard wrong() }
-                #test { Swag.print(#module) }
-                func fails() { Swag.assert(false) }     // swc-expected-error {{sema_err_assert_failed}}
-                #test { fails() }
-                """)
+             """
+                 func wrong()->s32 => "a"     // swc-expected-error {{sema_err_cannot_cast}}
+                 #test { discard wrong() }
+                 #test { Swag.print(#module) }
+                 func fails() { Swag.assert(false) }     // swc-expected-error {{sema_err_assert_failed}}
+                 #test { fails() }
+
+                 """)
     let found = work.run("test -d t -bc devmode")
     Swag.require(Utf8.contains(cast([..] const u8, found), "jit ok: 2 passed"), found.toString())
     Swag.require(Utf8.contains(cast([..] const u8, found), "\nT[swag.test]"), found.toString())

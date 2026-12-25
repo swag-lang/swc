@@ -27,8 +27,8 @@ using Core, Gui, Pixel
     let places = unwrap explorer.placesPage
     completeHomeFolders(ref host, places)
     Swag.require(explorer.showingPlaces() and
-                 explorer.backButton.isEnabled() and
-                 not explorer.upButton.isEnabled())
+                 not window.sendComputeCommandStateEvent(ViewerCommands.Back).disabled and
+                 window.sendComputeCommandStateEvent(ViewerCommands.Up).disabled)
     Swag.require(not places.openButton.isVisible() and not explorer.modeMenu.isVisible())
     Swag.require(places.places.count == 7 and
                  places.places[0].group == .Pinned and

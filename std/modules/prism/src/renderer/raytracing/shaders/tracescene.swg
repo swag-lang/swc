@@ -403,3 +403,56 @@ func traceOffset(position, geometric, direction: F32x3)->F32x3
     let error = Swag.max(1e-4, Swag.vecDot(Swag.abs(position), Swag.abs(geometric)) * 9.53674316e-7)
     return position + geometric * (Swag.vecDot(geometric, direction) >= 0 ? error : -error)
 }
+
+// Returns a direction around a normal, by its cosine: `u` is the square of the radius, and `phi` the angle.
+func cosineDirection(normal: F32x3, u, phi: f32)->F32x3
+{
+    let up: F32x3 = Swag.abs(normal.z) < 0.999 ? cast(F32x3, [0, 0, 1]) : [1, 0, 0]
+    let tangent   = normalize(Swag.vecCross(up, normal))
+    return (tangent * Swag.cos(phi) + Swag.vecCross(normal, tangent) * Swag.sin(phi)) * Swag.sqrt(u) + normal * Swag.sqrt(1 - u)
+}
+
+// Returns the unit vector of two octahedral coordinates from -1 to 1.
+func unfoldDirection(p: F32x2)->F32x3
+{
+    let z = 1 - Swag.abs(p.x) - Swag.abs(p.y)
+    let t = Swag.max(-z, 0)
+    return normalize([p.x + (p.x >= 0 ? -t : t), p.y + (p.y >= 0 ? -t : t), z])
+}
+
+// Returns the octahedral coordinates of a unit vector in one word.
+func packDirection(n: F32x3)->u32
+{
+    var p = n.xy / (Swag.abs(n.x) + Swag.abs(n.y) + Swag.abs(n.z))
+    if n.z < 0
+    {
+        p = (1 - Swag.abs(p.yx)) * cast(F32x2, [p.x >= 0 ? 1.0_f32 : -1.0_f32, p.y >= 0 ? 1.0_f32 : -1.0_f32])
+    }
+
+    return Swag.Gpu.packSnorm2x16(p)
+}
+
+func unpackDirection(packed: u32)->F32x3 => unfoldDirection(Swag.Gpu.unpackSnorm2x16(packed))
+
+// Returns a light in one word: three mantissas of nine bits and the exponent that they share. `rounding` is from zero to one.
+func packLight(light: F32x3, rounding: f32)->u32
+{
+    let color    = clamp(light, splat3(0), splat3(65408))
+    let peak     = Swag.max(Swag.max(color.x, color.y), Swag.max(color.z, 1e-7))
+    var exponent = Swag.max(cast(s32, cast #bit (u32, peak) >> 23), 111) - 111
+    var scale    = cast #bit (f32, cast(u32, 151 - exponent) << 23)
+    if Swag.floor(peak * scale + rounding) >= 512
+    {
+        scale    *= 0.5
+        exponent += 1
+    }
+
+    let mantissa = cast(U32x3, color * scale + rounding)
+    return mantissa.x | (mantissa.y << 9) | (mantissa.z << 18) | (cast(u32, exponent) << 27)
+}
+
+func unpackLight(packed: u32)->F32x3
+{
+    let mantissa: U32x3 = [packed & 511, (packed >> 9) & 511, (packed >> 18) & 511]
+    return cast(F32x3, mantissa) * cast #bit (f32, ((packed >> 27) + 103) << 23)
+}

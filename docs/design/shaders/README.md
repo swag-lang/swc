@@ -801,6 +801,12 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | `probelight`, rich | 266944 for 258566 | 44491 for 51713 | 3 % over, with 369 reads for 387 |
 | `transparentvisibility` | 210512 for 207175 | 35085 for 34529 | 2 % over on this chip and none on `navi21`, with 1040 reads for 1053 |
 | `transparentvisibility.filter` | 8643 for 9980 | 1602 for 1599 | Yes |
+| `finalgather`, software | 691414 for 1013478 | 460943 for 450435 | Yes, with 934 reads for 3100. Registers take 2 % of the throughput on this chip and none on `navi21` |
+| `finalgather`, ray queries | 672952 for 715474 | 224317 for 273340 | Yes, with 950 reads for 985 |
+| `finalgather`, refresh, software | 1448721 for 2454795 | 482907 for 1227397 | Yes, with 728 reads for 2112 |
+| `finalgather`, refresh, ray queries | 1193101 for 1819109 | 298275 for 454777 | Yes, with 739 reads for 757 |
+| `probeverify`, software | 54286 for 56081 | 13571 for 18694 | Yes |
+| `probeverify`, ray queries | 51426 for 47586 | 12856 for 15862 | 8 % over in latency, on a diagnostic view, with 191 reads for 198 |
 | `texturecook.bc7` | 9689 for 9681 | 6328 for 6319 | Yes |
 | `probecache` | 7666 for 8322 | 737 for 762 | Yes |
 | `probeschedule` | 59741 for 89652 | 15533 for 15863 | Yes |

@@ -59,13 +59,6 @@ private func frontRays(opacity: F32x2, jitter: f32)->u32
     return front > rear ? 2 : 0
 }
 
-private func cosineDirection(normal: F32x3, u, phi: f32)->F32x3
-{
-    let up: F32x3 = Swag.abs(normal.z) < 0.999 ? cast(F32x3, [0, 0, 1]) : [1, 0, 0]
-    let tangent   = normalize(Swag.vecCross(up, normal))
-    return (tangent * Swag.cos(phi) + Swag.vecCross(normal, tangent) * Swag.sin(phi)) * Swag.sqrt(u) + normal * Swag.sqrt(1 - u)
-}
-
 impl Tracer
 {
     // Returns the light that comes through the blended surfaces along a ray, one for an open one.

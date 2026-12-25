@@ -492,3 +492,13 @@ acting on an entry that proposes a boundary change.
   two functions of the compiler stopped in `devmode` and not in `release` until they went through `toSlice()`.
 - Next: accept `lower == .count` for an empty range in `Array.opSlice` and in `StaticArray.opSlice`, as slices do.
 - Done when: a test takes the empty range at the end of both, in `devmode`.
+
+### std.core.075 — Decode the legacy encodings of the web
+
+- Evidence: `Text.Encoding` has UTF-8, UTF-16, UTF-32 and Windows-1252. A web page or file in
+  another Windows code page, ISO 8859, KOI8, Shift-JIS, GB18030, Big5 or EUC-KR cannot be read.
+- Next: add the single-byte encodings of the [WHATWG encoding standard](https://encoding.spec.whatwg.org/),
+  with its label table, then the East Asian ones.
+- Done when: the published index of each encoding decodes, its labels resolve, and `HtmlView` reads
+  a page that declares it.
+- Related: app.scope.text.004, std.gui.html.044

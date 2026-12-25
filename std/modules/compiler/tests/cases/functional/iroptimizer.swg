@@ -470,6 +470,61 @@ using Core
     }
 }
 
+// The calls of a loop are copied before the ones around it, which come first in the code and could use all that the
+// caller can gain.
+#test
+{
+    var module: IrModule
+    var caller  = IrWriter.start(ref module, "caller", .I64, [.I64])
+    let total   = caller.value(.I64)
+    let counter = caller.value(.I64)
+    caller.copy(total, 0)
+    caller.copy(counter, caller.integer(.I64, 0))
+    for 15
+    {
+        caller.copy(total, caller.call(.Call, .I64, 1, [total]))
+    }
+
+    let loop = caller.addBlock()
+    let done = caller.addBlock()
+    caller.jump(loop)
+    caller.begin(loop)
+    for 3
+    {
+        caller.copy(total, caller.call(.Call, .I64, 2, [total]))
+    }
+
+    caller.copy(counter, caller.op(.Add, .I64, counter, caller.integer(.I64, 1)))
+    caller.branch(caller.op(.LtU, .I64, counter, caller.integer(.I64, 100)), loop, done)
+    caller.begin(done)
+    caller.ret(total)
+
+    for f in 2
+    {
+        var callee = IrWriter.start(ref module, f ? "often" : "once", .I64, [.I64])
+        var result = 0_u32
+        for i in 18
+        {
+            result = callee.op(i & 1 ? .Mul : f ? .Add : .Xor, .I64, result, 0)
+        }
+
+        callee.ret(result)
+    }
+
+    let source = module
+    optimizeModule(ref module)
+    var calls: [2] u32
+    for ref inst in module.functions[0].code where inst.op == .Call
+    {
+        calls[inst.a - 1] += 1
+    }
+
+    // The others get what is left of the 200 instructions that a short function can gain.
+    let gained = (15 - calls[0]) * module.functions[1].code.count + (3 - calls[1]) * module.functions[2].code.count
+    Swag.require(calls[0] < 15 and calls[1] == 0 and gained <= 200, Format.toString("% %", calls[0], calls[1]).toString())
+    Swag.require(runOnce(ref module, 0, [7]).value == runOnce(ref source, 0, [7]).value)
+}
+
 #test
 {
     // A trap stays where it is, with its position, and mutual recursion ends.

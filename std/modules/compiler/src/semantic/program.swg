@@ -254,6 +254,7 @@ struct Program
     firstMixins:     HashTable!{NameId, u32}             // Place of the first one of each name
     captures:        Array!{Capture}                     // Names around the functions declared in others
     lambdas:         Array!{Lambda}                      // Functions made from the function values
+    dataFunctions:   Array!{DataFunction}                // Functions that the constants of the strict sources name
     closureCaptures: Array!{ClosureCapture}              // Values that the closures capture
     closureData:     HashTable!{u32, u32}                // Closure made from each function without captures, plus one
     noClosure:       u64                                 // Data of a null closure plus one, or zero
@@ -1372,6 +1373,15 @@ struct RunPlace
     function:  u32
     parent:    SymbolId
     expansion: u32
+}
+
+// Tells which function a constant names, such as the first value of a variable or of a field. No code takes its address.
+struct DataFunction
+{
+    unit:     u32
+    position: u32     // As in [[Compiler.IrInst.position]]
+    target:   u32
+    isMade:   bool    // Only an instance or an expansion has it
 }
 
 // Holds the value of a `#run` that changed variables of the program.

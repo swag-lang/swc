@@ -866,6 +866,11 @@ impl Body
         if value.kind == .Function
         {
             .program.relocate(offset, value.first, true)
+            if .program.units[.unit].isStrict
+            {
+                .program.dataFunctions.add({.unit, .builder.position, value.first, .program.expansion != 0 or instanceOf(.program, .parent) != 0})
+            }
+
             return
         }
 

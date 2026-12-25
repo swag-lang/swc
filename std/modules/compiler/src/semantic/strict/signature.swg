@@ -250,6 +250,13 @@ impl StrictSignatures
             }
         }
 
+        // Nobody reads the body of a function value written outside of the functions, such as the one of a constant, of a field or of a
+        // parameter: anyone can call it through its type.
+        for ref known in program.lambdas where known.outer == NoValue
+        {
+            .items[known.function].isInferred = false
+        }
+
         readEnds(program, .items)
         if needsCircles
         {

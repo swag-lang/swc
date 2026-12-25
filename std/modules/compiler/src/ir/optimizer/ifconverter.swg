@@ -417,7 +417,7 @@ private impl IfConverter
     }
 
     // Tells whether `if a and b { x } else { y }` starts at `block`, as two branches with the same `y`,
-    // when both sides can become selections once the branches are one. A device needs no such reason.
+    // when both sides, or the only one, can become selections once the branches are one. A device needs no such reason.
     mtd isGuard(function: *IrFunction, graph: *const FlowGraph, block: u32)->bool
     {
         let first = function.terminatorOf(block)
@@ -440,17 +440,45 @@ private impl IfConverter
                 return true
             }
 
-            let far = last.a == other ? last.b : last.a
-            if not .isSide(function, graph, inner, far) or not .isSide(function, graph, inner, other, block)
+            let far     = last.a == other ? last.b : last.a
+            let isFar   = .isSide(function, graph, inner, far)
+            let isOther = .isSide(function, graph, inner, other, block)
+            let a       = function.terminatorOf(far)
+            let b       = function.terminatorOf(other)
+
+            // Only one of them can have code.
+            let isOnlyFar   = isFar and a.op == .Jump and a.a == other
+            let isOnlyOther = isOther and b.op == .Jump and b.a == far
+            if isOnlyFar or isOnlyOther
+            {
+                // The choice of a float needs the flags of one comparison, or else a branch.
+                let side = isOnlyFar ? far : other
+                return not .choosesFloat(function, side) and .weigh(function, deref last, side == last.a ? .Yes : .No, false) != .None
+            }
+
+            if not isFar or not isOther
             {
                 continue
             }
 
-            let a = function.terminatorOf(far)
-            let b = function.terminatorOf(other)
             if a.op == b.op and (a.op == .Return ? a.type != .Void : a.a == b.a)
             {
                 return .weigh(function, deref last, a.op == .Return ? .Returns : .Both, false) != .None
+            }
+        }
+
+        return false
+    }
+
+    mtd choosesFloat(function: *IrFunction, side: u32)->bool
+    {
+        let it = function.blocks[side]
+        for at in it.first until it.first + it.count - 1
+        {
+            let inst = ref function.code[at]
+            if writesValue(inst) and .definitions[inst.dst] > 1 and isFloat(function.values[inst.dst])
+            {
+                return true
             }
         }
 

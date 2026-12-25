@@ -601,3 +601,22 @@ func require(asm: *X64.Assembler, expected: string)
     asm.toInteger(false, false, R12, regOperand(Xmm0 + 3))
     require(ref asm, "C5 7A 2C E3")     // vcvttss2si r12d,xmm3
 }
+
+// In a program that cannot move, the module data has an address, which can go with an index.
+#test
+{
+    using X64
+    var asm: Assembler
+    asm.clear()
+    asm.isFixed = true
+    asm.lea(true, Rdx, Mem{fix: .Data, disp: 64})
+    require(ref asm, "BA 40 00 00 00")     // mov edx,64
+    asm.lea(true, R9, Mem{fix: .Data, disp: 64})
+    require(ref asm, "41 B9 40 00 00 00")     // mov r9d,64
+    asm.lea(true, Rdx, Mem{fix: .Data, index: Rcx, scale: 3, disp: 64})
+    require(ref asm, "48 8D 14 CD 40 00 00 00")     // lea rdx,[rcx*8+64]
+    asm.rm(0, 0x8B, 0x48, R9, Mem{fix: .Data, index: R13, scale: 2, disp: -8})
+    require(ref asm, "4E 8B 0C AD F8 FF FF FF")     // mov r9,[r13*4-8]
+    asm.rm(0, 0x8B, 0, Rdx, Mem{fix: .Data, index: R12, scale: 0})
+    require(ref asm, "42 8B 14 25 00 00 00 00")     // mov edx,[r12*1]
+}

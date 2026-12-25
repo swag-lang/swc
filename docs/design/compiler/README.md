@@ -389,6 +389,9 @@ it, so discuss the contract before the code.
 - `indexstepper.swg`, in the backend, reads the memory at an index that was just moved from the new index: `text[at]` after
   `next = at + 1` becomes `text[next - 1]`, whose displacement costs nothing. The old index then ends where the new one
   starts, and `mergeCopies` in the allocator gives one register to all the variables that follow each other this way.
+- A Linux executable that is always loaded at the same place reads the variables of a module at an address that is in the
+  instruction, beside an index. No register then holds the start of a table. Libraries, Windows executables and the code
+  that the JIT writes compute it from the address of the instruction. `ProcessStart.isFixed` says which one a file is.
 - `lateblocks.swg`, in the backend, writes after the function what a loop only runs when an integer is equal to a constant,
   such as the escapes in a text. The other turns take no jump before the end of the loop.
 - `testsplitter.swg`, in the backend, gives two branches to a condition that needs a number to be under a limit and its

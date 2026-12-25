@@ -369,7 +369,7 @@ private impl ObjectWriter
             case .Constants: symbol = Constants
             case .Data:      symbol = Data
             case .Import:    symbol = firstImport + it.target
-            case .Image, .Loaded, .Protected, .ProtectedLimit, .Linked: unreachable
+            case .Image, .Loaded, .Protected, .ProtectedLimit, .Linked, .FixedData: unreachable
             }
 
             Math.writeLittleEndian(bytes + text.offset + it.offset, cast(s32, it.addend + 4))

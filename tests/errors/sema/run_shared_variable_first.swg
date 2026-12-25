@@ -10,7 +10,7 @@ var g_OwnedByOneFile: s32
 // swc-expected-error@(+1) {{sema_err_run_shared_variable}}
 #run
 {
-    g_SharedByTwoFiles = g_SharedByTwoFiles * 10 + 1
+    g_SharedByTwoFiles = g_SharedByTwoFiles * 10 + FirstDigit
 }
 
 #run

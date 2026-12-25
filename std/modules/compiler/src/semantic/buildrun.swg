@@ -83,6 +83,15 @@ func checkSharedRuns(program: *Program)
         return
     }
 
+    // The place of the error follows the names of the files, not the order in which they were loaded.
+    runs.sort(func|program|(a, b)
+    {
+        let first  = ref program.functions[a]
+        let second = ref program.functions[b]
+        let order  = program.units[first.unit].source.path <=> program.units[second.unit].source.path
+        return order != 0 ? order : first.node <=> second.node
+    })
+
     var used:    Array!{HashSet!{u64}}
     var changed: Array!{HashSet!{u64}}
     used.resize(runs.count)

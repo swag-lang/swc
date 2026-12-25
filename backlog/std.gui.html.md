@@ -4,7 +4,8 @@ This backlog covers the HTML engine in `std/modules/gui/src/controls/html` — t
 parser, the CSS cascade, the layout engine, the painter, and the `HtmlView` widget on top of
 them. It is measured against the embedded engines it competes with — litehtml, Sciter and
 Ultralight — with a browser as the reference for what a page means. This engine is an offline,
-script-free, network-free document viewer.
+script-free document viewer that opens no connection: it reads local documents, and lays out a
+remote page from the text and resources its host fetches.
 
 The engine lives beside its widget inside `gui`; the view owns document selection and copying.
 [README.md](README.md) has the entry format.
@@ -447,3 +448,16 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 - Next: continue the flow from the box's place before its relative offset, add the largest positive and the
   smallest negative of adjoining margins, and snap thin borders to at least one device pixel.
 - Done when: focused layout tests cover the three cases and that golden shows every side of its boxes.
+
+### std.gui.html.044 — Refine the loading of host-supplied resources
+
+- Evidence: `HtmlView.setRemoteText` lays out a page whose sheets, pictures and fonts its host
+  supplies. The media type and `@charset` of a sheet are not read, so a sheet that is not UTF-8 is
+  taken as code page 1252. Pictures, including SVG, are decoded by the pass that lays them out, and
+  each batch of sheets or fonts reads the rules and lays the page out again. No official
+  application hosts such a page yet.
+- Next: connect a host that fetches over `net`, then measure on real pages the cost of the repeated
+  layouts and of the decoding before changing either.
+- Done when: a fetched sheet is read in its declared encoding, and a page with many resources stays
+  responsive while they arrive.
+

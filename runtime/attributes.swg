@@ -564,7 +564,10 @@ namespace Swag
     // NaN, infinities and the sign of zero keep their meaning, and no multiplication and addition merge,
     // whatever [[Swag.Build.BackendMath]] allows. The results then depend neither on the build
     // configuration nor on the optimizer. The policy of a function applies to the bodies inlined in it: add
-    // [[NoInline]] to a function that must keep its own policy. In a shader, a block only covers its own operations.
+    // [[NoInline]] to a function that must keep its own policy.
+    //
+    // In a shader, products and sums merge, and a sum changes its order, unless this attribute is there. A block only
+    // covers its own operations.
     #[AttrUsage(AttributeUsage.Function | AttributeUsage.File | AttributeUsage.Scope)]
     attr StrictFloat()
 
@@ -642,14 +645,18 @@ namespace Swag
     // Names what starts a function that [[Swag.Shader]] marks.
     enum ShaderStage
     {
-        Compute     // Runs once for each invocation of a dispatch.
+        Compute      // Runs once for each invocation of a dispatch.
+        Vertex       // Runs for each vertex of a draw, and gives its position.
+        Fragment     // Runs for each pixel that a triangle covers, and gives its colors.
     }
 
     // Marks a function that a device starts. The compiler makes a SPIR-V module of it.
     //
-    // Its parameter, if it has one, is the structure of its push constants. It can use the functions of [[Swag.Gpu]], and
-    // any function of the program whose code has a meaning there: no allocation, no error, no recursion. A processor
-    // cannot call it.
+    // Its parameters are structures, each one there or not: what the previous stage gives, which [[Swag.StageInput]] or a
+    // [[Swag.ShaderField]] tells, and its push constants. What it returns goes to the next stage.
+    //
+    // It can use the functions of [[Swag.Gpu]], and any function of the program whose code has a meaning there: no
+    // allocation, no error, no recursion. A processor cannot call it.
     // ```swag
     // #[Swag.Shader(.Compute), Swag.Workgroup(64)]
     // func double(push: DoublePush)
@@ -661,6 +668,42 @@ namespace Swag
     // ```
     #[AttrUsage(AttributeUsage.Function)]
     attr Shader(stage: ShaderStage)
+
+    // Names what a field of the inputs or of the outputs of a stage is.
+    enum ShaderRole
+    {
+        Smooth             // Goes from one value to another between the vertices, in perspective. Floats are so by default.
+        Linear             // Does it on the screen, without perspective.
+        Sample             // As `Smooth`, at each sample of a pixel instead of once for all.
+        Flat               // Is the one of the first vertex everywhere. Integers are always so.
+        Position           // Place of a vertex in clip space, which each vertex stage gives.
+        StrictPosition     // The same, which two shaders that compute it alike give with the same bits.
+        Depth              // Depth of a fragment, instead of the one of the triangle.
+    }
+
+    // Tells what a field of a structure that goes from a stage to the next one is.
+    //
+    // `location` is the number that the fields of the two stages share. Without one, a field takes the one after the field
+    // before it, from zero on. The roles that the device knows, such as `Position`, have none.
+    // ```swag
+    // struct PointVaryings
+    // {
+    //     #[Swag.ShaderField(.Position)]
+    //     position: #simd [4] f32
+    //     local:    #simd [2] f32
+    // }
+    // ```
+    #[AttrUsage(AttributeUsage.StructVariable)]
+    attr ShaderField(role: ShaderRole = .Smooth, location: u32 = Swag.U32.Max)
+
+    // Tells that a parameter of a [[Swag.Shader]] is what the previous stage gives, when no field of it has a
+    // [[Swag.ShaderField]]. For a vertex, it is what the buffers of vertices hold.
+    #[AttrUsage(AttributeUsage.FunctionParameter)]
+    attr StageInput()
+
+    // Makes the depth test before a fragment [[Swag.Shader]] runs, even when it discards or writes to a memory.
+    #[AttrUsage(AttributeUsage.Function)]
+    attr EarlyDepthTest()
 
     // Holds the code of a function that [[Swag.Shader]] marks, for the program to give to a device.
     struct ShaderCode

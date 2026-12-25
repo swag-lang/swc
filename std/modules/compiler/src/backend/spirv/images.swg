@@ -64,8 +64,15 @@ impl SpirvImages
         }
     }
 
-    // Reads the four channels of a texture between its texels.
-    mtd sample(texture, sampler: SpirvPlace, at, level: u32)->u32
+    // Reads the four channels of a texture between its texels, in the mip level that the coordinates of the neighbor
+    // fragments give.
+    mtd sample(texture, sampler: SpirvPlace, at: u32)->u32
+    {
+        return .words!.compute(.ImageSampleImplicitLod, .texelType(), [.combine(texture, sampler), at])
+    }
+
+    // Does the same in the mip level `level`.
+    mtd sampleLevel(texture, sampler: SpirvPlace, at, level: u32)->u32
     {
         return .words!.compute(.ImageSampleExplicitLod, .texelType(), [.combine(texture, sampler), at, SpvLodOperand, level])
     }

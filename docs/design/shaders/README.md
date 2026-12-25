@@ -456,8 +456,13 @@ The results were compared too, on SoftGpu:
 - `taa` has the roundings of `Fma`, which its reference leaves to the driver. In the 31 frames of the test of the
   temporal accumulation, 0.6% of the numbers differ, by 56 steps of a half float at most. The two GLSL compilers differ
   from each other by up to 855 steps there.
-- `clustercut` gives the same bytes as its reference in each dispatch of the seven scenes of `cpudevice.meshclusters.swg`,
-  @CUT@
+- `clustercut` gives the same bytes as its reference in the 2,859 dispatches of the seven scenes of
+  `cpudevice.meshclusters.swg`. These scenes do not run every step, so the other ones ran on the same memory with other
+  push constants: 7,140 dispatches of the cut and 1,560 of the occlusion test, with the same bytes too. Four steps had
+  nothing to write there, those that raise the priorities, clear the bits, test a hidden group and queue one again: the
+  comparison says nothing about them.
+
+No frame ran on a GPU with these shaders yet. The time on the Arc and the RTX is the part of the rule that is left.
 
 SoftGpu takes 14.2 ms for 4,096 blocks of `cull` and 11.8 ms for the reference. It runs `Fma` through the library of
 functions and has one instruction for the product of a matrix and a vector. `lights` is faster than its references

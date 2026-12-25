@@ -142,6 +142,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: four wrong programs were accepted on 2026-12-25 and are refused now. What a call wrote in an object that nothing else read was not
   followed to the variables behind it (`memory.chained_ways.swg`, `memory.untyped_way.swg`). A variable kept its first value after a
   store through the result of a call (`memory.found_variable.swg`). A view behind five owned levels was forgotten (`memory.deep_ways.swg`).
+- Hole: what goes, through the result of a call, in a list that a variable owns is not told of the list of the variable
+  (`tests/strict/open/memory.stored_in_a_list.swg`). The variable can have no address there yet to tie it to. Giving it all the
+  addresses that the result has closes the case of the rows by a call, and doubles the steps of `gui`: only those where something was
+  written must be added.
+- Hole: a call can give the bytes of numbers, as `[..] const u8` or `string` from an `Array!{u64}`, and the result is then tied to nothing, since the
+  search looks for bytes (`tests/strict/open/memory.bytes_of_numbers.swg`). Counted with every source strict: when the bytes and the texts can show each
+  block of numbers, 316 more lines are refused in the compiler, 607 in `pixel`, 225 in `gui` and 5 in `swagvault`, nearly all of them right,
+  since each `string` that a call gives is then a part of each list of numbers of its arguments.
+- Question: which rule for these bytes? To let a call give them only from a parameter that is itself a view of numbers, where the caller
+  can follow them, and to ask for a trusted block elsewhere, would cost less. To count first in `core` and `pixel`.
 - Evidence: right code is refused in 14 places of `gui` and `swagvault` since the first of these corrections, all in functions that were refused a few lines
   away over the same object. In six of them (`listctrl.swg`, `infosheet.swg`), a pointer field without a mark takes its object for a
   part of the window: `Swag.View` on it is the answer. In the others, an address without a type stands between the window and what is

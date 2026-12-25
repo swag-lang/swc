@@ -154,6 +154,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Refused though right: an address taken before an event, and replaced after it in one branch
   (`tests/strict/open/memory.address_replaced.swg`), and a union that owns something and gets another case
   (`tests/strict/open/memory.union_owner.swg`).
+- Evidence: an object that a function made, with a view of a parameter, left the function without a clause until 2026-12-25, by a store, an
+  `add`, a result, a closure or a method of an interface, and callers forgot what a clause said of the objects of a list. Of 884 wrong
+  functions that `StrictWriter` wrote with such objects, the checkers accepted 612, and now none (`memory.made_object.swg`,
+  `memory.made_object_clause.swg`). With every source strict, 16 functions of `core`, `pixel` and `gui` need one more clause `keeps`, and
+  the results of 52 functions show a parameter that their clause does not name.
+- Question for the owner, from the same change: right code is refused when the result can also be found behind the parameter. In
+  `create(window: *MainWindow)->*Page`, the page shows the window, and a window leads to its pages, so that `result from window` reads as "one
+  of its pages". No clause says "a new object that shows the window". To say it for each such result refuses 35 more right functions, and
+  costs 23% in `gui`. If `result from x` names `x` itself or what it owns, as proposed for `keeps`, most of these functions are right as
+  they are. A view behind two objects that the function made has no clause either.
 - Hole: an object with two such fields that leaves in an `Own` made by a call, as `Own!{Stream}.create(Stream{...})`, is
   not looked at, since its regions are those of a result.
 - Evidence: an `opDrop` cannot use, by a view, an object of a type that can own its own object, since the end of this owner can be what

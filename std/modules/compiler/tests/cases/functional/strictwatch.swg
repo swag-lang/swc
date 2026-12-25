@@ -301,6 +301,7 @@ private func attack(campaign: *Campaign, seed, count: u32, isWide: bool)
     let sources = ParsedSources.from([writer.text.toString(), Swag.makeString(ref Support[0], Support.count)])
     var program = lowerSources(sources.sources.toSlice(), {skipsValues: true})
     Swag.require(not sources.units[0].diagnostics.hasErrors())
+    Swag.require(not sources.units[1].diagnostics.hasErrors())
     for number in count
     {
         let name  = Format.toString("Attack.work%", number)

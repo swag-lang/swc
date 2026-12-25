@@ -29,6 +29,22 @@ PRISM_BUFFER(DeformationElements) { vec4 elements[]; } PRISM_BUFFER_INSTANCE(pri
 layout(location = 8) in vec4 inJoints;
 layout(location = 9) in vec4 inWeights;
 
+// Beside stages in Swag, each step that places a vertex rounds once in their order (deformedvertex.swg), so that a pass in one language
+// finds the depth of a pass in the other one.
+#ifdef PRISM_BESIDE_SWAG
+#define DEFORM_ADD(sum, weight, value) fma(value, weight, sum)
+float deformDot(vec4 row, vec3 v)
+{
+    precise float last   = fma(row.z, v.z, row.w);
+    precise float middle = fma(row.y, v.y, last);
+    precise float result = fma(row.x, v.x, middle);
+    return result;
+}
+#else
+#define DEFORM_ADD(sum, weight, value) ((sum) + (weight) * (value))
+float deformDot(vec4 row, vec3 v) { return dot(row, vec4(v, 1.0)); }
+#endif
+
 vec4 deformationElement(uint source, int index)
 {
     return prismBuffer(prismDeformationBuffers, source).elements[index];
@@ -65,9 +81,9 @@ void addInfluences(uint frameBuffer, int firstJoint, vec4 joints, vec4 weights, 
         }
 
         int joint = firstJoint + int(joints[influence]) * 3;
-        column0 += weight * deformationElement(frameBuffer, joint);
-        column1 += weight * deformationElement(frameBuffer, joint + 1);
-        column2 += weight * deformationElement(frameBuffer, joint + 2);
+        column0 = DEFORM_ADD(column0, vec4(weight), deformationElement(frameBuffer, joint));
+        column1 = DEFORM_ADD(column1, vec4(weight), deformationElement(frameBuffer, joint + 1));
+        column2 = DEFORM_ADD(column2, vec4(weight), deformationElement(frameBuffer, joint + 2));
     }
 }
 
@@ -88,7 +104,7 @@ float deformVertexWith(uint frameBuffer, ivec4 range, inout vec3 position, inout
         int first = (target * morphLayout.x + gl_VertexIndex) * stride;
         if (hasPosition)
         {
-            position += weight * deformationElement(deformBuffers.y, first).xyz;
+            position = DEFORM_ADD(position, vec3(weight), deformationElement(deformBuffers.y, first).xyz);
         }
 
         if (morphLayout.z >= 0)
@@ -119,7 +135,7 @@ float deformVertexWith(uint frameBuffer, ivec4 range, inout vec3 position, inout
         mat3 linear = mat3(column0.x, column1.x, column2.x,
                            column0.y, column1.y, column2.y,
                            column0.z, column1.z, column2.z);
-        position = vec3(dot(column0, vec4(position, 1.0)), dot(column1, vec4(position, 1.0)), dot(column2, vec4(position, 1.0)));
+        position = vec3(deformDot(column0, position), deformDot(column1, position), deformDot(column2, position));
         // The cofactor matrix transforms oriented areas even when one axis collapses.
         mat3 cofactor = mat3(cross(linear[1], linear[2]), cross(linear[2], linear[0]), cross(linear[0], linear[1]));
         float orientation = dot(linear[0], cofactor[0]) < 0.0 ? -1.0 : 1.0;

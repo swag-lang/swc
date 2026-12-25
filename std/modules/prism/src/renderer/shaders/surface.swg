@@ -42,6 +42,8 @@ impl SurfaceOptions
 
     // The pass asks for the pages of the virtual shadow maps that its surfaces read.
     const MarksPages = 0x1000_u64
+    // The vertices have joints, which move them.
+    const Deformed = 0x2000_u64
 
     mtd const pass()->SurfacePass => cast #bit (SurfacePass, cast(u32, .bits & 15))
     mtd const has(bit: u64)->bool => (.bits & bit) != 0
@@ -152,6 +154,13 @@ struct SurfaceInput!{Key: u64, Options: u64}
             #[Swag.ShaderField(.Smooth, 7)]
             color: F32x4
         }
+    }
+
+    #static if SurfaceOptions{Options}.has(SurfaceOptions.Deformed)
+    {
+        #[Swag.ShaderField(.Smooth, 8)]
+        joints:  F32x4
+        weights: F32x4
     }
 }
 
@@ -294,15 +303,13 @@ impl ForwardPush
     }
 }
 
-// Places the vertices of a mesh. The G-buffer pass also places them where the previous frame drew them, for the motion of the surface.
-#[Swag.Shader(.Vertex)]
-func placeSurface!{Key: u64, Options: u64}(#[Swag.StageInput] input: SurfaceInput!{Key, Options}, given: ForwardPush)->SurfaceVertex!{Key, Options}
+// Places a vertex from its place in the mesh. The G-buffer pass also places it where the previous frame drew it, from its place then, for
+// the motion of the surface.
+func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Options}, before: F32x3, push: *const ForwardPush, instance: u32)->SurfaceVertex!{Key, Options}
 {
-    let push     = ref given
-    let options  = SurfaceOptions{Options}
-    let instance = push.vertexInstance()
-    let frame    = frameAt(push.frame)
-    let draw     = ref bufferAt!{DrawConstants}(push.drawTable)[instance]
+    let options = SurfaceOptions{Options}
+    let frame   = frameAt(push.frame)
+    let draw    = ref bufferAt!{DrawConstants}(push.drawTable)[instance]
     var world, clip: F32x4
     #[Swag.StrictFloat]
     {
@@ -346,9 +353,17 @@ func placeSurface!{Key: u64, Options: u64}(#[Swag.StageInput] input: SurfaceInpu
         {
             let previous = bufferAt!{Columns4x4}(frame.previousTransforms.x)
             result.currentClip  = transform(frame.unjitteredViewProjection, world)
-            result.previousClip = transform(frame.previousViewProjection, transform(previous[instance], withAlpha(input.position, 1)))
+            result.previousClip = transform(frame.previousViewProjection, transform(previous[instance], withAlpha(before, 1)))
         }
     }
 
     return result
+}
+
+// Places the vertices of a mesh.
+#[Swag.Shader(.Vertex)]
+func placeSurface!{Key: u64, Options: u64}(#[Swag.StageInput] input: SurfaceInput!{Key, Options}, given: ForwardPush)->SurfaceVertex!{Key, Options}
+{
+    let push = ref given
+    return surfaceVertex!{Key, Options}(ref input, input.position, push, push.vertexInstance())
 }

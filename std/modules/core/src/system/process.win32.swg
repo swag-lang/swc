@@ -553,6 +553,7 @@ impl Process
     }
 
     internal mtd drainPipeNative(pipe: *ProcessHandle, text: *String, limit: u64)
+        where ends text
     {
         let handle = cast(HANDLE, deref pipe)
         if not handle

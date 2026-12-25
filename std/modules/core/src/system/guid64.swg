@@ -224,6 +224,7 @@ impl Guid64
 impl StrConv.IConvert for Guid64
 {
     mtd const impl convert(buf: *ConcatBuffer, _: StrConv.ConvertFormat, _: maybe string)
+        where ends buf.firstBucket
     {
         buf.addBytes(.toString())
     }

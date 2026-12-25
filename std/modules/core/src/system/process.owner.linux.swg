@@ -231,6 +231,7 @@ impl Process
     }
 
     internal mtd drainPipeNative(pipe: *ProcessHandle, text: *String, limit: u64)
+        where ends text
     {
         if not deref pipe
         {
@@ -292,6 +293,8 @@ impl Process
     }
 
     internal mtd killNative() fail
+        where ends .error
+        where ends .output
     {
         if .exited or not .handle
         {
@@ -320,6 +323,8 @@ impl Process
     // Fails for an absent or closed input pipe. A closed reader raises an error without changing
     // process-wide SIGPIPE handling. Call closeStandardInput after the last write to send EOF.
     mtd writeStandardInput(data: string) fail
+        where ends .error
+        where ends .output
     {
         discard try .writeStandardInputNative(data, wait: true)
     }
@@ -329,7 +334,9 @@ impl Process
     // Returns the number of bytes accepted by the pipe, or zero when an empty slice was supplied
     // or the pipe would block. The caller owns unsent bytes and chooses when to retry. Raises an
     // error for an absent pipe or closed reader without changing process-wide SIGPIPE handling.
-    mtd writeStandardInputAvailable(data: string)->u64 fail => try .writeStandardInputNative(data, wait: false)
+    mtd writeStandardInputAvailable(data: string)->u64 fail
+        where ends .error
+        where ends .output => try .writeStandardInputNative(data, wait: false)
 
     private mtd writeStandardInputNative(data: string, wait: bool)->u64 fail
     {

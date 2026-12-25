@@ -87,6 +87,7 @@ impl Log
 
     // Replaces the owned prefix prepended to log messages.
     mtd setPrefix(prefix: string)
+        where ends .prefixText
     {
         Sync.scopedLock(ref .lock)
         .prefixText = prefix
@@ -124,6 +125,7 @@ impl Log
 
     // Removes every registered writer, so messages go to the console again.
     mtd clearWriters()
+        where ends .writers
     {
         Sync.scopedLock(ref .lock)
         .writers.clear()
@@ -134,6 +136,7 @@ impl Log
     //
     // `loc` is the source location the header reports; it defaults to the caller.
     mtd print(text: string, loc = #callerlocation)
+        where ends .buf
     {
         // The header reports when the call happened, not when the lock was obtained; the shared
         // fields are only read and written once the lock is held.

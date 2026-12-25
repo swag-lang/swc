@@ -1246,6 +1246,16 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   with its neighbors. A clock at its floor points to power; a full clock points to the memory traffic.
 - Done when: the cause is known, and Prism avoids it if its submissions trigger it.
 
+### std.prism.204 — Make the motion test of the final gather stable
+
+- Evidence: on Windows, on 2026-12-25, `tests/cases/integration/finalgather.motion.swg:107` fails in every run, in
+  release and in devmode, on different checks each time, each by little: the corner step of `duo-blue` and `duo-amber`
+  from 4.1 to 4.9 for a bound of 4, the wall stripes of `relay-silver` and `uplink-gold` from 1.01 to 1.23 for a bound
+  of 1. Only the integrations of Windows with the Vulkan SDK run it (`integration.renderer.vulkan.long`).
+- Evidence: the release after 0.1.1200 was published with this failure, by the choice of the owner.
+- Next: see why the rendered frames differ from one run to the next, then set each bound from the frames of many runs.
+- Done when: the test passes in a hundred runs of each configuration, or its checks no longer depend on the run.
+
 ## Previous entry identifiers
 
 Moved entries have file-scoped identifiers. Use this index to find references that still use their previous identifiers.

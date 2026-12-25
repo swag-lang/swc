@@ -114,7 +114,7 @@ func resolveTracedReflections(push: TracedReflectionResolvePush)
     {
         // Repeating a border ray would let a lone firefly count as two bright hits.
         let place = ReuseDisk[k]
-        let shift = cast(S32x2, Swag.round(turnX * place.x + turnY * place.y))
+        let shift = cast(S32x2, Swag.Gpu.roundEven(turnX * place.x + turnY * place.y))
         let other = cell + shift
         if Swag.vecAny(other < 0) or Swag.vecAny(other > last)
         {

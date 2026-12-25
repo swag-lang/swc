@@ -42,6 +42,8 @@ func transform(m: Columns4x4, v: F32x4)->F32x4 => m[3] * v.w + m[2] * v.z + m[1]
 const TextureTable = 0_u32
 const SamplerTable = 1_u32
 
+const Pi = 3.14159265358979_f32
+
 // Weights of the linear channels in the luminance of Rec. 709.
 const Luminance: F32x3 = [0.2126, 0.7152, 0.0722]
 

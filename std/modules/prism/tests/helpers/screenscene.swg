@@ -170,3 +170,23 @@ func pyramidOf(scene: *const ScreenScene, levels: u32)->Array!{Shading.F32x4}
 
     return result
 }
+
+// Returns a guide at the resolution of the rays, as [[writeGuide]] makes it.
+func guideOf(scene: *const ScreenScene, scale: u32)->Array!{Shading.F32x4}
+{
+    var result: #returntype
+    let offset = scene.view.signalOffset(scale)
+    for y in ScreenScene.Height / scale
+    {
+        for x in ScreenScene.Width / scale
+        {
+            let p      = scene.view.signalPixel([cast(s32, x), cast(s32, y)], scale, offset)
+            let index  = cast(u64, p.y) * ScreenScene.Width + cast(u64, p.x)
+            let stored = scene.depth[index]
+            let normal = scene.normals[index]
+            result.add([stored >= 1 ? 0.0_f32 : scene.view.linearDepth(stored), normal.x, normal.y, normal.z])
+        }
+    }
+
+    return result
+}

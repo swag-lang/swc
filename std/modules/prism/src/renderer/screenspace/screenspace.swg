@@ -101,47 +101,6 @@ enum ScreenTemporalFlags: u32
     CutTested    = 2     // The cut flag of the frame is bound, and a cut drops the history.
 }
 
-// Push constants of `shaders/trace.comp`.
-struct ScreenTraceConstants
-{
-    view:         u32
-    depth:        u32
-    normals:      u32
-    hzb:          u32
-    destination:  u32
-    levels:       u32
-    scale:        u32
-    iterations:   u32
-    size:         [2] u32
-    maxRoughness: f32
-    thickness:    f32
-    distance:     f32
-    probeVolume:  u32
-    probeData:    u32
-    hitLight:     u32
-    reflectance:  u32
-}
-
-// Push constants of `shaders/resolve.comp`.
-struct ScreenResolveConstants
-{
-    view:           u32
-    guide:          u32
-    motion:         u32
-    rays:           u32
-    lit:            u32
-    destination:    u32
-    scale:          u32
-    samples:        u32
-    raySize:        [2] u32
-    spread:         f32
-    previousDepth:  u32
-    depthTolerance: f32
-    hitLight:       u32
-    hitDistance:    u32
-    cut:            u32
-}
-
 // What the screen-space passes of a frame leave for the shading, as resources of its graph;
 // invalid resources name what the frame does not compute.
 struct ScreenLightingInputs
@@ -410,8 +369,8 @@ impl ScreenSpaceLighting
     private const VerifySource         = #run shaderText(#include("shaders/probeverify.comp"))
     private const OcclusionTraceSource = #run shaderText(#include("shaders/tracedocclusion.comp"))
     private const ShadowTraceSource    = #run shaderText(#include("shaders/tracedshadow.comp"))
-    private const TraceSource          = #run shaderText(#include("shaders/trace.comp"))
-    private const ResolveSource        = #run shaderText(#include("shaders/resolve.comp"))
+    const TraceSource                  = #run shaderText(#include("shaders/trace.comp"))
+    const ResolveSource                = #run shaderText(#include("shaders/resolve.comp"))
     private const ProbeGlueSource      = #run shaderText(#include("shaders/screenprobes.glsl"))
     private const ProbesSource         = #run shaderText(#include("../../lighting/shaders/probes.glsl"))
     private const DebugSource          = #run shaderText(#include("shaders/debugview.frag"))
@@ -431,8 +390,8 @@ impl ScreenSpaceLighting
     private const DiffuseTemporal    = "#define INDIRECT_DIFFUSE\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER true\n"
     private const GatherTemporal     = "#define SURFACE_GATHER\n#define INDIRECT_DIFFUSE\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER true\n"
     private const WorldGatherUpdate  = "#define WORLD_GATHER_UPDATE\n"
-    private const DiffuseResolve     = "#define INDIRECT_DIFFUSE\n"
-    private const DiffuseTrace       = "#define INDIRECT_DIFFUSE\n#define SCREEN_PROBES\n"
+    const DiffuseResolve             = "#define INDIRECT_DIFFUSE\n"
+    const DiffuseTrace               = "#define INDIRECT_DIFFUSE\n#define SCREEN_PROBES\n"
 
     // Reports whether a device with `features` runs the screen-space passes.
     func supports(features: DeviceFeatures)->bool
@@ -463,10 +422,22 @@ impl ScreenSpaceLighting
     private const TaaSwag        = #run screenShader("antiAlias", "taa.swg", #include("shaders/taa.swg"))
     private const GuideSwag      = #run screenShader("writeGuide", "guide.swg", #include("shaders/guide.swg"))
     private const GtaoSwag       = #run screenShader("traceAmbientOcclusion", "gtao.swg", #include("shaders/gtao.swg"))
+    private const TraceSwag      = #run traceShader(isDiffuse: false)
+    private const ResolveSwag    = #run screenShader("resolveScreenRays", "resolve.swg", #include("shaders/resolve.swg"), [0])
     private const HzbSwag        = #run screenShader("reduceDepth", "hzb.swg", #include("../visibility/shaders/hzb.swg"), [0])
 
-    // Returns the Swag text of a pass that has one, whatever its GLSL starts with.
-    func swagOf(name: string)->string
+    // The variants of the trace and of the resolve for diffuse light.
+    private const DiffuseTraceSwag   = #run traceShader(isDiffuse: true)
+    private const DiffuseResolveSwag = #run screenShader("resolveScreenRays", "resolve.swg", #include("shaders/resolve.swg"), [1])
+
+    private func traceShader(isDiffuse: bool)->string
+    {
+        let files = [SwagCommon, SwagScreenSpace, SwagProbes, swagFile("trace.swg", #include("shaders/trace.swg"))]
+        return kept(swagStage("traceScreenRays", files, [isDiffuse ? 1_u64 : 0]))
+    }
+
+    // Returns the Swag text of a pass that has one, for the definitions that its GLSL starts with.
+    func swagOf(name: string, defines: string = "")->string
     {
         switch name
         {
@@ -476,6 +447,8 @@ impl ScreenSpaceLighting
         case "hzb.comp":        return HzbSwag
         case "opaquecopy.comp": return OpaqueCopySwag
         case "taa.comp":        return TaaSwag
+        case "trace.comp":      return defines == DiffuseTrace ? DiffuseTraceSwag : TraceSwag
+        case "resolve.comp":    return defines == DiffuseResolve ? DiffuseResolveSwag : ResolveSwag
         default:                return ""
         }
     }
@@ -483,7 +456,7 @@ impl ScreenSpaceLighting
     private func compute(device: IDevice, name, body: string, defines: string = "")->PipelineHandle fail
     {
         let text = ScreenSpaceLighting.source(body, defines)
-        return try device.createComputePipeline({shaders: {glslCompute: text, swagCompute: swagOf(name), name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
+        return try device.createComputePipeline({shaders: {glslCompute: text, swagCompute: swagOf(name, defines), name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes})
     }
 
     // Returns the body of the volumetric fog variant `variant` of [[Prism.FogVariants]]: the
@@ -581,7 +554,7 @@ impl ScreenSpaceLighting
     }
 
     // Returns the body of the diffuse trace, which reads the probe volume.
-    private func diffuseTraceBody()->String
+    func diffuseTraceBody()->String
     {
         var result = String.from(ProbeGlueSource)
         result += ProbesSource
@@ -617,7 +590,7 @@ impl ScreenSpaceLighting
         func prepare(device: *VulkanDevice, name, body: string, defines: string = "")
         {
             let text = ScreenSpaceLighting.source(body, defines)
-            device.prepareComputePipeline({shaders: {glslCompute: text, swagCompute: swagOf(name), name: name}})
+            device.prepareComputePipeline({shaders: {glslCompute: text, swagCompute: swagOf(name, defines), name: name}})
         }
 
         func gather(device: *VulkanDevice, name, text: string)
@@ -1353,7 +1326,7 @@ impl ScreenSpaceLighting
         if previousLit.isValid() and settings.reflections.enabled and not hybridReflections
         {
             let traced = settings.reflections
-            let trace  = ScreenTraceConstants{view: view, iterations: traced.iterations, maxRoughness: traced.maxRoughness, thickness: traced.thickness, distance: traced.distance}
+            let trace  = Shading.ScreenTracePush{view: view, iterations: traced.iterations, maxRoughness: traced.maxRoughness, thickness: traced.thickness, distance: traced.distance}
             result.reflections = .declareTraced(graph, settings, "reflections", "reflection history length", 0, trace, traced.resolution, traced.samples, hzb, layout.levels, width, height, previousLit, linearDepth.previous, false)
         }
 
@@ -1366,7 +1339,7 @@ impl ScreenSpaceLighting
         else if previousLit.isValid() and settings.diffuse.enabled
         {
             let traced = settings.diffuse
-            let trace  = ScreenTraceConstants{view: view, iterations: traced.iterations, maxRoughness: 1, thickness: traced.thickness, distance: traced.distance}
+            let trace  = Shading.ScreenTracePush{view: view, iterations: traced.iterations, maxRoughness: 1, thickness: traced.thickness, distance: traced.distance}
             result.diffuse = .declareTraced(graph, settings, "indirect diffuse", "indirect diffuse history length", 1, trace, traced.resolution, traced.samples, hzb, layout.levels, width, height, previousLit, linearDepth.previous, true)
         }
 
@@ -1950,7 +1923,7 @@ private impl ScreenSpaceLighting
     // Declares a traced signal: the rays, their resolve at the same resolution, then the accumulation,
     // which upsamples and, for diffuse light, blurs it. `variant` is zero for reflections, one for
     // diffuse light.
-    mtd declareTraced(graph: *RenderGraph, settings: ScreenSpaceSettings, name, lengthName: string, variant: u32, trace: ScreenTraceConstants, resolution: ScreenSpaceResolution, samples: u32, hzb: GraphResource, levels, width, height: u32, lit, previousDepth: GraphResource, diffuse: bool)->GraphResource
+    mtd declareTraced(graph: *RenderGraph, settings: ScreenSpaceSettings, name, lengthName: string, variant: u32, trace: Shading.ScreenTracePush, resolution: ScreenSpaceResolution, samples: u32, hzb: GraphResource, levels, width, height: u32, lit, previousDepth: GraphResource, diffuse: bool)->GraphResource
     {
         let size = diffuse ? signalSize(resolution, width, height) : reflectionSignalSize(resolution, width, height)
         let rays = graph.createTexture(diffuse ? "diffuse rays" : "reflection rays", {width: size.width, height: size.height, format: .Rgba32Float, mipmaps: false, storage: true})
@@ -1959,19 +1932,19 @@ private impl ScreenSpaceLighting
         traceConstants.scale  = size.scale
         traceConstants.size   = [size.width, size.height]
         var traced = ScreenDispatch.of(.tracePipelines[variant], traceConstants, size.width, size.height)
-        traced.bind(#offsetof(ScreenTraceConstants.depth), .gbuffer, .Depth)
-        traced.bind(#offsetof(ScreenTraceConstants.normals), .gbuffer, .Color, 0)
-        traced.bind(#offsetof(ScreenTraceConstants.hzb), hzb, .Texture)
-        traced.bind(#offsetof(ScreenTraceConstants.destination), rays, .Storage)
+        traced.bind(#offsetof(Shading.ScreenTracePush.depth), .gbuffer, .Depth)
+        traced.bind(#offsetof(Shading.ScreenTracePush.normals), .gbuffer, .Color, 0)
+        traced.bind(#offsetof(Shading.ScreenTracePush.hzb), hzb, .Texture)
+        traced.bind(#offsetof(Shading.ScreenTracePush.destination), rays, .Storage)
         let tracing = graph.addPass(diffuse ? "diffuse trace" : "reflection trace", .Compute)
         var hitLight: GraphResource
         if diffuse and .probes.volume != 0 and graph.resources[.gbuffer.id - 1].desc.colorCount >= 3
         {
             hitLight = graph.createTexture("diffuse ray lighting", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
-            traced.constants[#offsetof(ScreenTraceConstants.probeVolume) / 4] = .probes.volume
-            traced.constants[#offsetof(ScreenTraceConstants.probeData) / 4]   = .probes.data
-            traced.bind(#offsetof(ScreenTraceConstants.hitLight), hitLight, .Storage)
-            traced.bind(#offsetof(ScreenTraceConstants.reflectance), .gbuffer, .Color, 2)
+            traced.constants[#offsetof(Shading.ScreenTracePush.probeVolume) / 4] = .probes.volume
+            traced.constants[#offsetof(Shading.ScreenTracePush.probeData) / 4]   = .probes.data
+            traced.bind(#offsetof(Shading.ScreenTracePush.hitLight), hitLight, .Storage)
+            traced.bind(#offsetof(Shading.ScreenTracePush.reflectance), .gbuffer, .Color, 2)
             graph.read(tracing, .probes.resources.irradiance)
             graph.read(tracing, .probes.resources.visibility)
             graph.read(tracing, .probes.resources.data)
@@ -1986,25 +1959,25 @@ private impl ScreenSpaceLighting
         let guide       = .guide(graph, size, ref .dispatches)
         let resolved    = graph.createTexture(diffuse ? "diffuse resolve" : "reflection resolve", {width: size.width, height: size.height, format: .Rgba16Float, mipmaps: false, storage: true})
         let hitDistance = graph.createTexture(diffuse ? "diffuse hit distance" : "reflection hit distance", {width: size.width, height: size.height, format: .R32Float, mipmaps: false, storage: true})
-        let constants   = ScreenResolveConstants{view: .viewDescriptor.index,
-                                                 scale: size.scale,
-                                                 raySize: [size.width, size.height],
-                                                 samples: Math.clamp(samples, 1, 8),
-                                                 spread: diffuse ? 2 : 1,
-                                                 depthTolerance: settings.temporal.depthTolerance}
+        let constants   = Shading.ScreenResolvePush{view: .viewDescriptor.index,
+                                                    scale: size.scale,
+                                                    raySize: [size.width, size.height],
+                                                    samples: Math.clamp(samples, 1, 8),
+                                                    spread: diffuse ? 2 : 1,
+                                                    depthTolerance: settings.temporal.depthTolerance}
         var resolve = ScreenDispatch.of(.resolvePipelines[variant], constants, size.width, size.height)
-        resolve.bind(#offsetof(ScreenResolveConstants.guide), guide, .Texture)
-        resolve.bind(#offsetof(ScreenResolveConstants.motion), .gbuffer, .Color, 1)
-        resolve.bind(#offsetof(ScreenResolveConstants.rays), rays, .Texture)
-        resolve.bind(#offsetof(ScreenResolveConstants.lit), lit, .Texture)
-        resolve.bind(#offsetof(ScreenResolveConstants.previousDepth), previousDepth, .Texture)
-        resolve.bind(#offsetof(ScreenResolveConstants.cut), .cut, .Texture)
-        resolve.bind(#offsetof(ScreenResolveConstants.destination), resolved, .Storage)
-        resolve.bind(#offsetof(ScreenResolveConstants.hitDistance), hitDistance, .Storage)
+        resolve.bind(#offsetof(Shading.ScreenResolvePush.guide), guide, .Texture)
+        resolve.bind(#offsetof(Shading.ScreenResolvePush.motion), .gbuffer, .Color, 1)
+        resolve.bind(#offsetof(Shading.ScreenResolvePush.rays), rays, .Texture)
+        resolve.bind(#offsetof(Shading.ScreenResolvePush.lit), lit, .Texture)
+        resolve.bind(#offsetof(Shading.ScreenResolvePush.previousDepth), previousDepth, .Texture)
+        resolve.bind(#offsetof(Shading.ScreenResolvePush.cut), .cut, .Texture)
+        resolve.bind(#offsetof(Shading.ScreenResolvePush.destination), resolved, .Storage)
+        resolve.bind(#offsetof(Shading.ScreenResolvePush.hitDistance), hitDistance, .Storage)
         let resolving = graph.addPass(diffuse ? "diffuse resolve" : "reflection resolve", .Compute)
         if hitLight.isValid()
         {
-            resolve.bind(#offsetof(ScreenResolveConstants.hitLight), hitLight, .Texture)
+            resolve.bind(#offsetof(Shading.ScreenResolvePush.hitLight), hitLight, .Texture)
             graph.read(resolving, hitLight)
         }
 

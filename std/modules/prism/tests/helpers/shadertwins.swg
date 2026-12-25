@@ -15,8 +15,17 @@ struct ShaderTwins
     images:     Array!{TextureDesc}     // Written, and compared after the buffers
     pixels:     Array!{Array!{u8}}
     starts:     Array!{Array!{u8}}     // What each image holds before the run, or nothing
+    links:      Array!{ShaderLink}
     list:       u32     // Buffer of records of 16 bytes that groups add in any order after the first one, plus one
+    records:    u32     // Buffer that holds integers beside its floats, plus one: only words that look like a float can differ
+    strays:     u32     // Floats of a buffer that can differ by more: a ray that grazes an edge goes either way
     tolerance:  f32     // When it is not zero, the buffers hold floats that can differ by this share of the largest one
+}
+
+// A word of a buffer that holds the descriptor of another resource.
+struct ShaderLink
+{
+    buffer, word, table: u32     // `table` counts as [[ShaderTwins.compare]] gives the descriptors
 }
 
 impl ShaderTwins
@@ -118,6 +127,12 @@ impl ShaderTwins
             tables.add((expect gpu.createSamplerDescriptor(sampler)).index)
             Swag.require(tables[tables.count - 1] == SamplerIndex)
 
+            for link in .links
+            {
+                let mapped = expect gpu.mapBuffer(buffers[link.buffer])
+                cast([*] u32, mapped.buffer)[link.word] = tables[link.table]
+            }
+
             var constants = push
             place(ref constants, tables.toSlice())
             var list: CommandList
@@ -168,10 +183,10 @@ impl ShaderTwins
     }
 
     // Compares a screen-space pass, from the GLSL that follows what they share.
-    mtd compareScreen!{T}(name, glsl: string, push: T, place: func||(*T, [..] const u32), groups: [3] u32 = [1, 1, 1])
+    mtd compareScreen!{T}(name, glsl: string, push: T, place: func||(*T, [..] const u32), groups: [3] u32 = [1, 1, 1], defines: string = "")
     {
-        let text = ScreenSpaceLighting.source(glsl)
-        .compare!{T}({glslCompute: text, swagCompute: ScreenSpaceLighting.swagOf(name), name: name}, push, place, groups)
+        let text = ScreenSpaceLighting.source(glsl, defines)
+        .compare!{T}({glslCompute: text, swagCompute: ScreenSpaceLighting.swagOf(name, defines), name: name}, push, place, groups)
     }
 
     private mtd keep(bytes: #move Array!{u8}, isSwag: bool)
@@ -192,7 +207,13 @@ impl ShaderTwins
         let right = .swag[index].toSlice()
         if .tolerance == 0
         {
-            Swag.require(Memory.compare(left.buffer, right.buffer, left.count) == 0, Format.toString("the two languages do not write the same bytes in the buffer %", index))
+            let words = cast([*] const u32, left.buffer)
+            let twins = cast([*] const u32, right.buffer)
+            for i in left.count / 4 where words[i] != twins[i]
+            {
+                Swag.require(false, Format.toString("word % of the buffer %: % in GLSL, % in Swag", i, index, words[i], twins[i]))
+            }
+
             return
         }
 
@@ -205,11 +226,33 @@ impl ShaderTwins
             largest = Math.max(largest, Math.abs(floats[i]))
         }
 
+        // A small integer is a tiny float, and a negative one is none.
+        if .records == index + 1
+        {
+            for i in count where cast #bit (u32, floats[i]) != cast #bit (u32, others[i])
+            {
+                let size = Math.abs(floats[i])
+                Swag.require(size > 1e-9 and
+                             size < 1e9 and
+                             Math.abs(floats[i] - others[i]) <= Math.max(size, 1e-3) * .tolerance,
+                             Format.toString("word % of the buffer %: % in GLSL, % in Swag", i, index, cast #bit (u32, floats[i]), cast #bit (u32, others[i])))
+            }
+
+            return
+        }
+
         // Integers are among the floats: the same bits are always right.
+        var wrong, first: u64
         for i in count where cast #bit (u32, floats[i]) != cast #bit (u32, others[i])
         {
-            let difference = Math.abs(floats[i] - others[i])
-            Swag.require(difference <= largest * .tolerance, Format.toString("float % of the buffer %: % in GLSL, % in Swag", i, index, floats[i], others[i]))
+            // The first one, and how many there are.
+            if not (Math.abs(floats[i] - others[i]) <= largest * .tolerance)
+            {
+                wrong += 1
+                first = wrong == 1 ? i : first
+            }
         }
+
+        Swag.require(wrong <= .strays, Format.toString("% floats of the buffer % differ, the first one is %: % in GLSL, % in Swag", wrong, index, first, floats[first], others[first]))
     }
 }

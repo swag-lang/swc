@@ -262,6 +262,7 @@ struct Body
         splitter:   TestSplitter
         combiner:   Combiner
         zeroJoiner: ZeroJoiner
+        rootPairer: RootPairer
         overflows:  OverflowFlags
         stepper:    IndexStepper
         order:      Array!{u32}     // IR block at each position of the layout
@@ -330,6 +331,7 @@ impl Body
         .packer.setTarget(me, function.hasNewResult)
         .joiner.run(me, ref .packer, 4, false)
         .vectorizer.run(me)
+        .rootPairer.run(me, ref .packer)
         .packer.run()
         .joiner.run(me, ref .packer, 8, true)
         .unroller.run(me)

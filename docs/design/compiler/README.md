@@ -403,6 +403,9 @@ it, so discuss the contract before the code.
   `max(x - 2, 0)` in a filter that reads the neighbors of a pixel. The loop as it was does up to eight turns at each end,
   and a copy without these tests, which the backend can then give vectors, does the others. A short row only takes the
   loop as it was.
+- `rootpairer.swg`, in the backend, computes two square roots or two divisions of `f64` at once when they do not depend on
+  each other, wherever they are in a block, and moves before the first one what the second one needs. Each result has the
+  same bits.
 - `packer.swg` also computes the four bytes of a pixel on lanes of 32 bits, as the scalar code does, and takes the low byte
   of each lane at the end. The operations need the same shifts and neighbor bytes, in any order of the stores. A division
   by a constant becomes a product and a shift when the dividend is known to have 16 bits: an exact one, not a rounded one.

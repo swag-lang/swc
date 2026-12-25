@@ -1,0 +1,1 @@
+Windows check of the early start, at origin/master 431df7a782, release swc built from it: script-start.py on examples/scripts gives ok, 21 of 21 scripts started and ended. Also real windowed runs without smoke after 'swc clean --cache' (flappy, snake, clock, pacman, flappy again): all still running after 30 s. Nothing failed.

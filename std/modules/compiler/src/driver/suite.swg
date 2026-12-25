@@ -330,7 +330,8 @@ private func measureWith(options: *const Options, paths: [..] const String, inde
                 continue
             }
 
-            sources.add(LoweringSource{ref files[i], ref units[i]})
+            let folder = Path.fileName(Path.directoryName(paths[others[i]].toString()))
+            sources.add(LoweringSource{ref files[i], ref units[i], isBelow: folder == "support"})
         }
 
         lowered = lowerSources(sources.toSlice(), {

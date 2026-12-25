@@ -5,7 +5,7 @@ using Core
 // What a private function tells its callers when it writes no clause: each parameter that a variable of it can be, and the objects of a list.
 struct Item
 {
-    text: String
+    public text: String
 }
 
 struct Slot
@@ -129,4 +129,48 @@ func fillsAVariable()->u64
     let text = other.items[0].text.toString()
     fill(ref list)
     return text.count
+}
+
+struct HiddenItem
+{
+    text: String
+}
+
+struct HiddenList
+{
+    #[Swag.Owns]
+    items: Array!{*HiddenItem}
+}
+
+impl HiddenList
+{
+    mtd opDrop()
+        where drops HiddenItem
+    {
+        while not .items.isEmpty()
+        {
+            Memory.delete(.items.popBack())
+        }
+    }
+
+    mtd fillFirst()
+        where .items.count != 0
+    {
+        .items[0].text.append("a")
+    }
+}
+
+// Right: nothing shows the texts.
+func fillsTheHidden(list: *HiddenList)
+    where list.items.count != 0
+{
+    list.fillFirst()
+}
+
+func readsTheHidden(list: *HiddenList)->u64
+    where list.items.count != 0
+{
+    let text = list.items[0].text.toString()
+    fillsTheHidden(list)
+    return text.count     // swc-expected-error {{strict_err_ended_view}}
 }

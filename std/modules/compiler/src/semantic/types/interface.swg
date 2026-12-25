@@ -908,6 +908,8 @@ func makeInterfaceOf(body: *Body, value: Operand, target: TypeId, node: NodeId)-
         return Operand.error()
     }
 
+    markRawAllocator(body, goal, node)
+
     // A method can write in a value that was taken for a constant.
     var held = isPointer or body.isConstant ? value : body.lent(value)
     if not isPointer and held.kind != .Place and held.kind != .Data

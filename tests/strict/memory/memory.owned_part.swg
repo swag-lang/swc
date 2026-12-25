@@ -5,13 +5,13 @@ using Core
 // 'ends .items.text' says what ends in the objects of a list that owns them, and in no other object of this type.
 struct Item
 {
-    text: String
+    public text: String
 }
 
 struct List
 {
     #[Swag.Owns]
-    items: Array!{*Item}
+    public items: Array!{*Item}
 }
 
 impl List
@@ -107,3 +107,54 @@ func readsAVariable(list: *List)->u64
     list.clearTexts()
     return text.count
 }
+
+struct HiddenItem
+{
+    text: String
+}
+
+struct HiddenList
+{
+    #[Swag.Owns]
+    items: Array!{*HiddenItem}
+}
+
+impl HiddenList
+{
+    mtd opDrop()
+        where drops HiddenItem
+    {
+        while not .items.isEmpty()
+        {
+            Memory.delete(.items.popBack())
+        }
+    }
+
+    // Right: nothing shows the texts.
+    mtd clearTexts()
+    {
+        for item in .items
+        {
+            item.text.clear()
+        }
+    }
+
+    // Right: the source reads what 'clearTexts' ends, and the caller keeps the two lists apart.
+    mtd readsWhileCleared(other: *HiddenList)->u64
+    {
+        let text = .items[0].text.toString()
+        other.clearTexts()
+        return text.count
+    }
+
+    // Wrong
+    mtd readsAfterItsOwn()->u64
+    {
+        let text = .items[0].text.toString()
+        .clearTexts()
+        return text.count     // swc-expected-error {{strict_err_ended_view}}
+    }
+}
+
+// Wrong: the two lists are the same.
+func readsTheSameList(list: *HiddenList)->u64 => list.readsWhileCleared(list)     // swc-expected-error {{strict_err_shared_argument}}

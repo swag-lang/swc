@@ -8,7 +8,7 @@ enum Kind { None, Name, Number }
 
 struct Shape
 {
-    using value: union(Kind)
+    public using value: union(Kind)
     {
         case .Name:   name:   String
         case .Number: number: u32
@@ -17,7 +17,7 @@ struct Shape
 
 struct Plain
 {
-    using value: union(Kind)
+    public using value: union(Kind)
     {
         case .Name:   letter: u32
         case .Number: count: u64
@@ -82,4 +82,55 @@ func setPlain(plain: *Plain)
 func setElement(all: *Array!{Plain}, value: Plain)
 {
     all[0] = value     // swc-expected-error {{strict_err_missing_clause}}
+}
+
+struct HiddenShape
+{
+    using value: union(Kind)
+    {
+        case .Name:   name:   String
+        case .Number: number: u32
+    } = .None
+}
+
+// Right: nothing shows the union.
+func changeHidden(shape: *HiddenShape)
+{
+    shape.value = .Name{String.from("a")}
+}
+
+func changeHiddenWhileHeld(shape: *HiddenShape)->u32
+{
+    if Swag.kindOf(shape.value) != .Number
+    {
+        return 0
+    }
+
+    let number = ref shape.number
+    changeHidden(shape)
+    return deref number     // swc-expected-error {{strict_err_ended_view}}
+}
+
+struct HiddenHolder
+{
+    shapes: Array!{HiddenShape}
+    shape:  HiddenShape
+}
+
+// Right: nothing shows the shapes.
+func changeInside(holder: *HiddenHolder)
+{
+    holder.shape = HiddenShape{}
+}
+
+func changeInsideWhileHeld(holder: *HiddenHolder)->u32
+{
+    if Swag.kindOf(holder.shape.value) != .Number
+    {
+        return 0
+    }
+
+    let number = ref holder.shape.number
+    changeInside(holder)
+    return deref number     // swc-expected-error {{strict_err_ended_view}}
 }

@@ -104,10 +104,10 @@ impl SelfViews
     }
 }
 
-private func keyOf(types: *const TypeTable, place: *const SelfPlace)->u64 => cast(u64, types.plainOf(place.type)) << 32 | (place.offset & 0xFFFFFFFF)
+func keyOf(types: *const TypeTable, place: *const SelfPlace)->u64 => cast(u64, types.plainOf(place.type)) << 32 | (place.offset & 0xFFFFFFFF)
 
 // Goes to the struct in the field that has the address. Returns false when the field is the address itself.
-private func enterField(types: *const TypeTable, place: *SelfPlace)->bool
+func enterField(types: *const TypeTable, place: *SelfPlace)->bool
 {
     let index = fieldAt(types, place)
     if index == NoValue
@@ -136,7 +136,7 @@ private func enterField(types: *const TypeTable, place: *SelfPlace)->bool
 }
 
 // Returns the only field of a struct that has an offset, or `NoValue`.
-private func fieldAt(types: *const TypeTable, place: *const SelfPlace)->u32
+func fieldAt(types: *const TypeTable, place: *const SelfPlace)->u32
 {
     let layout = types.structOf(types.plainOf(place.type))
     var found  = NoValue
@@ -168,6 +168,14 @@ impl MemoryChecker
         .selfTypes.clear()
         .selfFacts.clear()
         .tied.graphs.clear()
+        .hiddenRelied.clear()
+        .hiddenKnown.clear()
+        .silentFindings.clear()
+        .silentHiders.clear()
+        .hiddenHeld.clear()
+        .heldCallees.clear()
+        .heldParts.clear()
+        .heldGoals.clear()
     }
 
     // Forgets what the last function relied on: each one says all that it needs.
@@ -176,6 +184,7 @@ impl MemoryChecker
         .reliedKnown.clear()
         .selfTypes.clear()
         .selfFacts.clear()
+        .hiddenKnown.clear()
     }
 
     // Tells whether an address of a type can show a part of an object of this type. The function relies on what is not known yet.
@@ -294,14 +303,22 @@ impl MemoryChecker
             return true
         }
 
-        var at = item.firstType
+        var isKnown = item.firstType != NoValue
+        var at      = item.firstType
         while at != NoValue
         {
-            .heldTypes.add(.graph.regionTypes[at].type)
-            at = .graph.regionTypes[at].next
+            let known = .graph.regionTypes[at]
+            at = known.next
+            if known.type == Native.Invalid
+            {
+                isKnown = false
+                continue
+            }
+
+            .heldTypes.add(known.type)
         }
 
-        return item.firstType != NoValue
+        return isKnown
     }
 
     // Returns whether one of the objects that a region stands for can have a view of itself that a call gave it.

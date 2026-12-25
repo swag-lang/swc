@@ -106,6 +106,28 @@ allocator is in the context, where a signature does not show it. So in a block t
 a call returns or can write shows this arena, unless the call has `never allocates`. An owner that shows an arena is
 not moved to another task.
 
+The form, not written yet:
+
+```swag
+var arena: Memory.Arena
+Memory.withArena(ref arena)
+{
+    let tree = parse(text)     // 'tree' shows 'arena'
+    count += tree.nodes.count
+}
+arena.release()
+```
+
+- `Memory.Arena` owns blocks that grow, and gives all of them back at once: by `release()`, which `ends me`, or at its own end.
+- `Memory.withArena` is the only way for strict code to install one. An allocator that a function received can be installed again with
+  `withAllocator`, since who made it answers for it. A `Swag.IAllocator` made from any other object needs a trusted block.
+- In the block, a call that can allocate gives the arena to: its result, when it owns something; each owner that it can write, which is one
+  that a parameter leads to without `const`; and the variables of the program that it can reach, which is an error since they outlive it. An
+  owner that the block itself fills is the same. One that had storage before shows the arena too, whatever its first allocator.
+- `never allocates` on the call frees it from this rule, as `never writes` does for the owners that it only reads.
+- What shows the arena follows the rules of any view: it does not leave the function by its result, is not read after `release()`, and does
+  not go to another task. The end of such an owner after the arena is a use of it, so that it is declared after the arena or in the block.
+
 A field can show a part of its own object, as the cursor of a buffer shows its bytes. Only the source file that declares the
 struct can give a field such a view, and strict code refuses it elsewhere, whatever the way: a call, a pointer to the field,
 a copy over the object. So this is a fact of the type. A field that never receives such a view in this file shows something
@@ -247,6 +269,30 @@ These rules make a call safe without its body:
   and that nobody else reaches: no parameter and no variable of the program leads to them, and no call put in this variable
   an object that comes from elsewhere. `pin` keeps one object alive for a block, and its
   release then waits for the end of the block. If its owner goes first, its `Up` is cleared.
+
+**Hidden storage.** No clause is owed for storage that no signature shows, such as a list that an object keeps for itself. The
+compiler checks it, for the whole module that declares the struct, in its strict sources:
+
+- the field is not `public`, the struct is no instance of a public generic, and no public generic, macro or mixin names a field like it;
+- no function shows this storage: by its result, by what it leaves in a parameter, a variable of the program or a task, or by an argument of
+  a call that can come back to the module. A private function can, since its source reads its body. The first function that shows it makes
+  each clause about it owed again, and the message is where the clause is missing.
+
+In exchange, a function that holds a view of such storage loses it at each call that can end it: the module has a function that ends it
+without a clause, and the call can reach an object that has it. A call reaches what its parameters and the variables of the program lead to by
+their types, and anything when it runs code that it received, such as a callback, an interface or a stored closure. A callee that `never
+writes` ends nothing, and what a private function of the same source runs is known. A constant object does not change, but an object that
+one of its pointers shows can.
+
+A call of a function of another module counts too when this function can come back: an operator such as `opCompare`, a method of an interface,
+or a public method that a generic of an imported module names, since this generic can call it on a value of the module. The answer is the same
+whoever imports the module: a generic of another module cannot name what is not public, and one that the module does not use never runs while
+a function of the module has a view. Whoever imports it cannot have a view of what it hides: a function that gives one shows the storage, so
+that the clause is owed in the module and the importer reads it, for a direct call and for a call by its own generic. The functions of the
+module are not judged a second time for this clause in the program of the importer, which does not know what the module hides.
+
+These facts are found once for the module: what the functions show, then what they end without a clause. A function is judged once with the
+thought that nothing ends without a clause, and a second time only if one of its own calls can end one of its own views in this way.
 
 A type whose objects are reached from everywhere, such as `Wnd`, does not release them where they are closed. It gives
 them to the loop that owns them, which releases them between two events. Closing a window then ends nothing, a handler
@@ -608,7 +654,8 @@ A module can state a promise for everything it exports. Who imports it then know
 ```
 
 Only such a block can read or write an element of a `[*] T`, or give the address of one to something that trusts it, make a pointer from a
-number or from another type, make a slice from a pointer and a count, call a foreign function, remove `const`, or leave a `lock` to be released elsewhere. The clauses of its function are checked like any other.
+number or from another type, make a slice from a pointer and a count, call a foreign function, remove `const`, make a `Swag.IAllocator` from an object, which can
+release all that it gave at once, or leave a `lock` to be released elsewhere. The clauses of its function are checked like any other.
 The text says why the block is right, for the next reader. A `[*] T` can be moved and kept without it, and the bytes of a number can be read
 one by one.
 
@@ -845,6 +892,9 @@ On 2026-12-24, by the owner, with the [measures](measures.md):
 
 On 2026-12-25, by the owner:
 
+12. **No clause for storage that no signature shows.** In `gui`, most of the clauses `ends any` named a private list, that the reader of the
+    signature cannot see. The functions that hold a view of such a list pay for it: each call ends this view, unless the callee says `never
+    writes` or cannot reach the list.
 13. **A theme ends between two events**, as a window does. The last style that leaves a `Theme` gives it to its `Application`, which
     releases it once the event is over, so that a function that measures a control ends no theme. A style without an application, or
     that outlives it, keeps the themes that it left until it ends itself.

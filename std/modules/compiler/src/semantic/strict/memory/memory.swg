@@ -40,6 +40,7 @@ struct MemoryEvent
     at:          u32     // Index of the instruction
     kind:        MemoryEventKind
     place:       MemoryPlace
+    isHidden:    bool                   // A call that can come back to the module does it, to storage that no signature shows
     isStorage:   bool                   // The place itself ends too, and not only what it owns
     isEntry:     bool                   // Before the instruction, and not after it
     isGiven:     bool                   // The caller of the function does not see it: a value that goes away at its end
@@ -72,6 +73,8 @@ struct MemoryEvent
     partCount:   u32
     firstInner:  u32     // The same for the addresses of the values of a case, in [[Compiler.Semantic.MemoryFlow.inner]]
     innerCount:  u32
+    firstCase:   u32     // The same for the parts with a union that a call ends in hidden storage, in [[Compiler.Semantic.MemoryChecker.heldCases]]
+    caseCount:   u32
     guarded:     TypeId = Native.Invalid     // Type of the field that ends too, wherever the struct with it is
 }
 
@@ -259,6 +262,63 @@ struct MemoryChecker
     selfTypes:    MarkTable             // By type: 1 when one of its objects can have a view of itself that a call gave it
     selfFacts:    MarkTable             // By type and offset: what the address can show, once the function asked
     sources:      RegionVisits          // The regions that are perhaps the one that a store writes, or a part of it
+    hiddenShown:  Array!{SelfPlace}     // Fields whose storage the functions of the source show to others
+    shownKnown:   MarkTable             // These
+    partsShown:   Array!{u32}           // By place of a list in `partHiders`: how many of its first fields are in these
+    hiddenRelied: Array!{SelfPlace}     // Fields that the functions of the source take as hidden
+    hiddenKnown:  MarkTable             // These
+    hiddenSilent: Array!{SilentEnd}     // Fields whose storage they end without saying it
+    hiders:       Array!{SelfPlace}     // Fields that hide what the event under judgment ends
+    hiddenWays:   Array!{HiddenWay}     // Parts that a search of the hidden fields still has to follow
+    hiddenVisits: RegionVisits          // Links or regions that this search met
+    near:         NearHiders            // Those around each region
+    heldAt:       MarkTable             // By part of an object: its place among the held ones
+    heldLinks:    Array!{HeldLink}      // Views in these parts
+    heldRegion:   u32                   // The view under judgment
+    heldLink:     u32                   // Its link, or `NoValue`
+    heldCases:    Array!{MemoryPlace}   // The parts that have a union, by event that ends them
+    foundBy:      RegionVisits          // Regions that the call under judgment can find
+    isAllFound:   bool                  // It can find any region
+    isOwnFound:   bool                  // It only finds what belongs to the function
+    partsNoted:   MarkTable             // Parts whose hidden fields were noted
+    partsKnown:   MarkTable             // By type and part: the fields that can hide what it owns, in the next list. Both stay
+    partHiders:   Array!{SelfPlace}
+    tolds:        Array!{MemoryPlace}   // Places given to the functions of the module that say what they do
+    toldAt:       MarkTable             // Their numbers
+    isTelling:    bool                  // The call that is read is to such a function
+    ownersFound:  MarkTable             // By type of an object: whether a call can reach one
+    shownFrom:    MarkTable             // Regions, with what owns each one, from which a search noted what the function shows
+    shownAround:  MarkTable             // By type of the view and owner: the walk that noted the objects around the regions, by its place in the next list
+    aroundSeen:   Array!{u64}           // Regions that each walk met, one bit for each
+    regionHides:  Array!{HiddenInside}  // By region
+    hiddenInside: Array!{HiddenInside}  // By type: whether one of its fields can hide something
+    fieldsShown:  MarkTable             // Parts of a type whose fields the source shows, by type of the view
+    hooksOfType:  MarkTable             // By type: its functions that another module can run, in the next list. This and the next ones stay
+    hooksFound:   Array!{u32}
+    codeOfType:   MarkTable             // By type: whether it can lead to code
+    goalsEnded:   MarkTable             // By hidden field and type of a view: whether a function ends from it what the view shows
+    typesGive:    MarkTable             // By type and type of an object: whether the first one leads to the second one
+    globalsGive:  MarkTable             // By type of an object: whether a variable of the program leads to one
+    typeWays:     Array!{TypeId}        // Types that a search still has to follow
+    typeVisits:   RegionVisits          // Types that this search met
+    silentKnown:  MarkTable             // These
+    hiddenHeld:   Array!{u64}           // The fields that can hide what they have a view of, in `partHiders`. They take them as ended by no function silently
+    silentFindings: Array!{SilentFinding}   // What the functions of the source owe if some fields are shown
+    silentHiders: Array!{SelfPlace}     // These fields
+    endHiders:    Array!{SelfPlace}     // Fields that can hide what an event ends
+    hidersMet:    MarkTable             // These, and the parts that have them
+    numbered:     Array!{u32}           // Hidden fields around a link, while they are found
+    heldCallees:  Array!{u32}           // What the calls run that can end them, or `NoValue` for code that nothing tells
+    heldParts:    Array!{HeldPart}      // Where these views are, when not every object around them is known
+    heldGoals:    Array!{TypeId}        // Types of what they show there, when no type tells the place
+    goalsNoted:   MarkTable             // The ones of this function
+    farAsked:     MarkTable             // By type or part: the types whose objects end it, in the next list plus one, or zero
+    farEnds:      Array!{NearRange}
+    farOwners:    Array!{TypeId}
+    calleesFind:  MarkTable             // By function and type: whether a call of this function can find such an object
+    isFar:        bool                  // The same, for the view under judgment
+    hasSilentEnd: bool                  // The function ends hidden storage itself, and says it to nobody
+    moduleCalls:  Array!{u32}           // Calls that can run a function of the module that no clause tells
     leaves:       u64                   // Parameters whose objects can keep a view that ended, one bit for each
     indexed:      Array!{IrValue}       // Addresses that a number moved, which no longer tell which element they show
     ended:        Array!{u32}
@@ -283,6 +343,7 @@ struct MemoryChecker
     callees:      Array!{u32}     // By instruction: function of the program that it calls, or `NoValue`
     loads:        Array!{u32}     // By value: the only instruction that writes it, when it reads the memory, or `NoValue`
     firstFinding: u64             // Findings of the other functions
+    firstSilent:  u64             // The same in `silentFindings`
     drops:        Array!{MemoryDrop}
     shownTypes:   Array!{ShownType}         // For one call
     shownCode:    Array!{MemoryClosure}     // For one call: the closures that its sources lead to
@@ -407,8 +468,10 @@ impl MemoryChecker
         .findings   = findings
         .types.start(function.program, ref function.signatures.structs)
         .firstFinding = findings.count
-        .firstFinding = findings.count
+        .firstSilent  = .silentFindings.count
         .graph.clear()
+        .tolds.clear()
+        .toldAt.clear()
         .splitVariables()
         .start()
         .readParams()
@@ -420,14 +483,17 @@ impl MemoryChecker
         .readOwnersEnd()
         .readShared()
         .nameOwnViews()
+        .readModuleCalls()
         let known = .events.count
         .addLaterEnds()
         .finish()
         .judgeLaterEnds(known)
+        .endHeld()
         if not .graph.isOver()
         {
             .findSelfStores()
             .judgeStores()
+            .readShownByCalls()
             .judgeItems()
             .judgeEvents()
             .judgeArguments()
@@ -468,6 +534,7 @@ impl MemoryChecker
         var finding = StrictFinding{unit: info.unit, start: place.start, length: place.length, id: .StrictErrFunctionTooLarge}
         finding.args[0] = {"sym", String.from(name)}
         .findings!.resize(.firstFinding)
+        .silentFindings.resize(.firstSilent)
         .findings.add(#move finding)
     }
 
@@ -481,6 +548,7 @@ impl MemoryChecker
             signature.found   = .facts
             signature.isFound = not .graph.isOver()
             signature.leaves  = .leaves
+            signature.runsModule = .hasSilentEnd or not .moduleCalls.isEmpty()
         }
     }
 
@@ -1020,6 +1088,7 @@ private func textOfRaw(kind: RawKind)->string
     case .Slice:   return "the count of this view"
     case .Foreign: return "what a foreign function does"
     case .Memory:  return "what these bytes are"
+    case .Allocator: return "how long this allocator keeps what it gives"
     case .Bare:    return "what this function does with an address without a type"
     }
 }

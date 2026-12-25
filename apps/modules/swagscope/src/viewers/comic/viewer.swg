@@ -611,7 +611,12 @@ private impl Panel
         return true
     }
 
-    mtd isLoading()->bool => .load.isPending() or .extract.started or .embedded.isLoading()
+    internal mtd isLoading()->bool
+    {
+        // A page asked for while the one before retires has not started its own work yet.
+        let isWaiting = .awaitingRetirement or .retryTimer != null
+        return isWaiting or .load.isPending() or .extract.started or .embedded.isLoading()
+    }
 
     mtd needsLoadingOverlay()->bool
     {

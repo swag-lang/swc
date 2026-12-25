@@ -170,6 +170,7 @@ impl MemoryChecker
         .tied.graphs.clear()
         .hiddenShown.clear()
         .shownKnown.clear()
+        .fieldsShown.clear()
         .hiddenRelied.clear()
         .hiddenKnown.clear()
         .hiddenSilent.clear()

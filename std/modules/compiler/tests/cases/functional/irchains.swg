@@ -58,6 +58,19 @@ impl ChainWriter
                 chain = .dice.chance(50) ? b.op(op, .I32, chain, other) : b.op(op, .I32, other, chain)
             }
 
+            if .dice.chance(30)
+            {
+                // Takes the lowest of two numbers, plus one.
+                let test   = b.op(.LtU, .I32, chain, .pool[.pool.count - 1])
+                let choice = b.op(.Select, .I32, chain, .term(), imm: test)
+                if .dice.chance(20)
+                {
+                    b.copy(.dice.pick(.state), choice)
+                }
+
+                chain = b.op(.Add, .I32, choice, .dice.chance(80) ? b.integer(.I32, 1) : .term())
+            }
+
             .pool.add(chain)
             if .dice.chance(60)
             {
@@ -141,5 +154,53 @@ impl ChainWriter
         {
             Swag.require(inst.dst == three)
         }
+    }
+}
+
+// A constant is added to both sides of a choice when the turn is then done sooner, and only when it can be.
+#test
+{
+    for shape in 4
+    {
+        var module: IrModule
+        var b      = IrWriter.start(ref module, "lowest", .I64, [.I64, .I64, .I64])
+        let turn   = b.value(.I64)
+        let result = b.value(.I64)
+        let head   = b.addBlock()
+        let done   = b.addBlock()
+        let one    = b.integer(.I64, 1)
+        b.copy(turn, b.integer(.I64, 0))
+        b.copy(result, 1)
+        b.jump(head)
+        b.begin(head)
+
+        // The other side takes longer, and does not come from the turn before.
+        let other  = b.op(.Add, .I64, b.op(.Mul, .I64, turn, 2), one)
+        let last   = b.op(.Add, .I64, result, one)
+        let choice = b.op(.Select, .I64, last, other, imm: b.op(.LtU, .I64, last, other))
+        let sum    = b.op(.Add, .I64, choice, shape == 1 ? turn : one)
+        b.copy(result, shape == 2 ? b.op(.Xor, .I64, sum, choice) : sum)
+        if shape == 3
+        {
+            b.copy(result, b.op(.Xor, .I64, turn, 2))
+        }
+
+        b.copy(turn, b.op(.Add, .I64, turn, one))
+        b.branch(b.op(.LtU, .I64, turn, 0), head, done)
+        b.begin(done)
+        b.ret(result)
+
+        let source = module
+        var chains: ChainShortener
+        discard chains.run(ref module.functions[0])
+        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        Swag.require(checkModule(ref module, ref source))
+        var isLast = false
+        for ref inst in module.functions[0].code
+        {
+            isLast = inst.op == .Select ? true : inst.op == .Add and inst.a == choice ? false : isLast
+        }
+
+        Swag.require(isLast == (shape == 0), Format.toString("%", shape).toString())
     }
 }

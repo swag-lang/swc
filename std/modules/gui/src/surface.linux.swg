@@ -215,7 +215,7 @@ impl Surface
 
         let context    = expect LinuxDesktop.ensure()
         let connection = unwrap context.connection
-        if context.pointerCapture == me
+        if .windowId != 0 and context.pointerCapture == .windowId
         {
             .app.releaseMouse()
         }
@@ -1009,8 +1009,8 @@ impl Surface
             {
                 let color = .trayImage.pixelColor(cast(s32, x) * .trayImage.width / width, cast(s32, y) * .trayImage.height / height)
                 let alpha = cast(u32, color.a)
-                let pixel = (alpha << 24) | (cast(u32, color.r) * alpha / 255 << 16) |
-                            (cast(u32, color.g) * alpha / 255 << 8) | (cast(u32, color.b) * alpha / 255)
+                let pixel = (alpha << 24) | ((cast(u32, color.r) * alpha / 255) << 16) |
+                            ((cast(u32, color.g) * alpha / 255) << 8) | (cast(u32, color.b) * alpha / 255)
                 for byte in 4
                 {
                     pixels.add(cast(u8, (pixel >> (order == 0 ? byte * 8 : (3 - byte) * 8)) & 255))

@@ -15,7 +15,7 @@ struct InlineShorthandPoint { x, y: s32 }
 func inlineShorthandImage(metrics, pixels: [..] const u8)->InlineShorthandImage => {pixels, metrics[1], metrics[0]}
 
 #[Swag.Inline]
-func inlineShorthandSwap(y, x: s32)->InlineShorthandPoint => {y, x}
+func inlineShorthandSwap(y, x: s32)->InlineShorthandPoint => {y: y, x}
 
 #test
 {

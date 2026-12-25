@@ -97,6 +97,22 @@ func scrollToEndWithWheel(lines: u32, wheel: s32, wrap = false, zoom: u32 = 100)
     scrollToEndWithWheel(300, -3)
 }
 
+// Files the resident window holds whole, but which take several chunks to read.
+#test
+{
+    scrollToEndWithWheel(800, -3)
+}
+
+#test
+{
+    scrollToEndWithWheel(2800, -3)
+}
+
+#test
+{
+    scrollToEndWithWheel(2800, -20)
+}
+
 // A jump to the end of the file, then more wheel input, leaves the view at the end.
 func jumpToEndThenWheel(lines: u32)
 {

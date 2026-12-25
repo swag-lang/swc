@@ -97,7 +97,7 @@ impl ViewerFileWatch
             return {availability: info.isDirectory() ? .Missing : .Present, info}
         }
 
-        return {version, hasVersion: true}
+        return {version: version, hasVersion: true}
     }
 
     // Samples access and the opened revision. An optional proof covers a bounded log prefix.
@@ -121,7 +121,7 @@ impl ViewerFileWatch
             return observe(fileName)
         }
 
-        var result   = Observation{version, hasVersion: true}
+        var result   = Observation{version: version, hasVersion: true}
         let baseline = probe.baseline
         if probe.enabled and baseline.size() <= AppendVerificationLimit and baseline.sameFile(version)
         {

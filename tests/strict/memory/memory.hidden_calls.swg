@@ -167,3 +167,77 @@ impl Hidden
         discard timer.name.length     // swc-expected-error {{strict_err_ended_view}}
     }
 }
+
+// A generic of another module can also name a method of the type that it receives, or a field that leads to one.
+struct Measured
+{
+    #[Swag.View]
+    source: *Hidden
+}
+
+impl Measured
+{
+    mtd const measure()->u64
+    {
+        .source.add("f")
+        return 1
+    }
+
+    mtd const other()->u64
+    {
+        .source.add("g")
+        return 1
+    }
+}
+
+struct Owned
+{
+    #[Swag.View]
+    owner: *Measured
+}
+
+struct Unnamed
+{
+    #[Swag.View]
+    source: *Hidden
+}
+
+impl Unnamed
+{
+    mtd const unnamedOutside()->u64
+    {
+        .source.add("h")
+        return 1
+    }
+}
+
+impl Hidden
+{
+    // Wrong: the generic calls 'measure', which adds to the list.
+    mtd holdsAcrossAName(object: *Measured)
+        where .items.count != 0
+    {
+        let timer = ref .items[0]
+        discard measured(object)
+        discard timer.name.length     // swc-expected-error {{strict_err_ended_view}}
+    }
+
+    // Wrong: the same through a field that the generic names.
+    mtd holdsAcrossAPath(object: *Owned)
+        where .items.count != 0
+    {
+        let timer = ref .items[0]
+        discard ownerMeasured(object)
+        discard timer.name.length     // swc-expected-error {{strict_err_ended_view}}
+    }
+
+    // Right: no generic of another module names the only method that adds to the list.
+    mtd holdsAcrossAList(objects: *Array!{Unnamed})
+        where ends objects
+        where .items.count != 0
+    {
+        let timer = ref .items[0]
+        objects.clear()
+        discard timer.name.length
+    }
+}

@@ -72,6 +72,8 @@ struct MemoryEvent
     partCount:   u32
     firstInner:  u32     // The same for the addresses of the values of a case, in [[Compiler.Semantic.MemoryFlow.inner]]
     innerCount:  u32
+    firstCase:   u32     // The same for the parts with a union that a call ends in hidden storage, in [[Compiler.Semantic.MemoryChecker.heldCases]]
+    caseCount:   u32
     guarded:     TypeId = Native.Invalid     // Type of the field that ends too, wherever the struct with it is
 }
 
@@ -232,12 +234,27 @@ struct MemoryChecker
     hiddenVisits: RegionVisits          // Links or regions that this search met
     near:         NearHiders            // Those around each region
     heldAt:       MarkTable             // By part of an object: its place among the held ones
+    heldLinks:    Array!{HeldLink}      // Views in these parts
+    heldRegion:   u32                   // The view under judgment
+    heldLink:     u32                   // Its link, or `NoValue`
+    heldCases:    Array!{MemoryPlace}   // The parts that have a union, by event that ends them
+    foundBy:      RegionVisits          // Regions that the call under judgment can find
+    isAllFound:   bool                  // It can find any region
+    isOwnFound:   bool                  // It only finds what belongs to the function
     partsNoted:   MarkTable             // By type and part: its fields were noted
     tolds:        Array!{MemoryPlace}   // Places given to the functions of the module that say what they do
     toldAt:       MarkTable             // Their numbers
     isTelling:    bool                  // The call that is read is to such a function
     ownersFound:  MarkTable             // By type of an object: whether a call can reach one
-    shownFrom:    RegionVisits          // Regions from which a search noted what the function shows
+    shownFrom:    MarkTable             // Regions, with what owns each one, from which a search noted what the function shows
+    shownAround:  MarkTable             // Regions whose objects around it were noted, by type of the view
+    fieldsShown:  MarkTable             // Parts of a type whose fields the source shows, by type of the view
+    hooksOfType:  MarkTable             // By type: its functions that another module can run, in the next list. This and the next ones stay
+    hooksFound:   Array!{u32}
+    codeOfType:   MarkTable             // By type: whether it can lead to code
+    goalsEnded:   MarkTable             // By hidden field and type of a view: whether a function ends from it what the view shows
+    typesGive:    MarkTable             // By type and type of an object: whether the first one leads to the second one
+    globalsGive:  MarkTable             // By type of an object: whether a variable of the program leads to one
     typeWays:     Array!{TypeId}        // Types that a search still has to follow
     typeVisits:   RegionVisits          // Types that this search met
     silentKnown:  MarkTable             // These
@@ -247,7 +264,6 @@ struct MemoryChecker
     isFar:        bool                  // The same, for the view under judgment
     hasSilentEnd: bool                  // The function ends hidden storage itself, and says it to nobody
     moduleCalls:  Array!{u32}           // Calls that can run a function of the module that no clause tells
-    hiddenSeen:   RegionVisits          // Regions whose fields were noted
     leaves:       u64                   // Parameters whose objects can keep a view that ended, one bit for each
     indexed:      Array!{IrValue}       // Addresses that a number moved, which no longer tell which element they show
     ended:        Array!{u32}
@@ -389,6 +405,7 @@ impl MemoryChecker
         .addLaterEnds()
         .finish()
         .judgeLaterEnds(known)
+        .endHeld()
         if not .graph.isOver()
         {
             .findSelfStores()

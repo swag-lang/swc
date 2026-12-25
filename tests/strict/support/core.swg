@@ -637,3 +637,9 @@ func sortFirst!{T}(list: *Array!{T})
         }
     }
 }
+
+// Calls a method by its name, whatever the type of the object is.
+func measured!{T}(object: *const T)->u64 => object.measure()
+
+// Does the same for the object that a field of this one shows.
+func ownerMeasured!{T}(object: *const T)->u64 => object.owner.measure()

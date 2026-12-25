@@ -8,11 +8,27 @@ using Core
 // The first time that a function is judged, nothing is known to end silently: it only notes the fields that it takes as such. The second time,
 // only the fields that some function ends silently are looked for.
 
-// Holds a part of an object that a function has a view of, and the types whose objects hide it: another function ends it from one of them.
+// Holds a part of an object that a function has a view of, and that another function ends from an object that hides it.
 struct HeldPlace
 {
-    place:  MemoryPlace
-    owners: Array!{TypeId}
+    place:     MemoryPlace
+    owners:    u32               // The types of these objects, in [[NearHiders.ends]] plus one
+    firstLink: u32 = NoValue     // The links that put a view there, in [[MemoryChecker.heldLinks]]
+}
+
+// Refers to a link that puts a view in such a part.
+struct HeldLink
+{
+    region: u32     // The one inside
+    link:   u32
+    next:   u32
+}
+
+// Refers to a call that ends some of these parts.
+struct HeldEnd
+{
+    key:   u64     // Of the parts
+    event: u64
 }
 
 // Holds the hidden fields around each region of a function, among those that another function ends silently.
@@ -20,9 +36,9 @@ struct NearHiders
 {
     fields:  Array!{SelfPlace}     // The fields that the function meets, whose number is a bit in each mask
     numbers: MarkTable             // These numbers
-    ofLinks: Array!{u32}           // Those of the fields that each link goes through
-    starts:  Array!{u32}           // Where the ones of each link start there, plus one, or zero when it has none
-    counts:  Array!{u32}
+    ofParts: Array!{u32}           // Those of the fields that each part of a type goes through
+    parts:   MarkTable             // By type and part: its numbers there
+    ofLinks: Array!{u64}           // By link: the same
     unknown: Array!{bool}          // By link: some of its fields are not known
     masks:   Array!{u64}           // By region, `width` numbers for each
     width:   u64
@@ -32,6 +48,30 @@ struct NearHiders
     isOpen:  Array!{bool}          // It waits for the ones that lead back to it
     waiting: Array!{u32}
     path:    Array!{NearStep}
+    set:     Array!{u64}           // The fields under judgment, one bit for each
+    sets:    MarkTable             // By content: the number of a set that was met
+    asked:   MarkTable             // By set and field, or type of a view: the types that end it, in the next list plus one, or zero
+    ends:    Array!{NearRange}
+    owners:  Array!{TypeId}
+    fits:    Array!{HeldFit}       // What a set ends in the parts of a type
+    fitsOf:  MarkTable             // By set, type and part: these
+}
+
+// Refers to some elements of a list.
+struct NearRange
+{
+    first: u32
+    count: u32
+}
+
+// Holds a field that ends in a part of a struct.
+struct HeldFit
+{
+    isWhole: bool     // The field can be anywhere in the part
+    first:   u64
+    size:    u64
+    type:    TypeId
+    owners:  u32
 }
 
 // Refers to a region that the walk is in, and to the next link to follow.
@@ -47,7 +87,8 @@ impl MemoryChecker
     private mtd readModuleCalls()
     {
         .hasSilentEnd = false
-        .shownFrom.start(.graph.regions.count)
+        .shownFrom.clear()
+        .shownAround.clear()
         .moduleCalls.clear()
         for ref inst, i in .code!.code where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
         {
@@ -57,19 +98,31 @@ impl MemoryChecker
             }
         }
 
-        if .moduleCalls.isEmpty() or .program!.checksClauses
-        {
-            return
-        }
+    }
 
-        if not .signatures!.hidden.isAnySilent()
+    // Returns whether the function has a call that can end a view that it has, as far as is known.
+    private mtd const canEndHeld()->bool => not .moduleCalls.isEmpty() and
+                                            not .program!.checksClauses and
+                                            .signatures!.hidden.isAnySilent()
+
+    // Ends at each of these calls the views of hidden storage that the function has. The regions are the last ones.
+    private mtd endHeld()
+    {
+        if not .canEndHeld()
         {
-            .noteHeld()
+            if not .moduleCalls.isEmpty() and not .program!.checksClauses
+            {
+                .noteHeld()
+            }
+
             return
         }
 
         .findNearHiders()
         .heldAt.clear()
+        .heldLinks.clear()
+        .heldCases.clear()
+        .heldLink = NoValue
         var held: Array!{HeldPlace}
         for i in .graph.regions.count where .graph.regions[i].up == i and not .graph.regions[i].isEmpty
         {
@@ -89,24 +142,136 @@ impl MemoryChecker
         }
 
         // The value of a union is in the object itself: no link tells that an address leads there.
+        .heldLink = NoValue
         for i in .graph.regions.count where .hasUnionAt(cast(u32, i))
         {
-            var step = SelfPlace{.program!.types.plainOf(.graph.regions[i].type), 0}
-            let base = .program.types.kindOf(step.type) == .Array ? Swag.U64.Max : 0_u64
-            if .startStruct(ref step)
+            .addHeldUnions(cast(u32, i), ref held)
+        }
+
+        var ends: Array!{HeldEnd}
+        for at in .moduleCalls where not held.isEmpty() and not .isTrusted[at] and not .graph.isOver()
+        {
+            .endAt(at, ref held, ref ends)
+        }
+    }
+
+    // Ends the held parts that a call can find. Several calls often end the same ones.
+    private mtd endAt(at: u32, held: *const Array!{HeldPlace}, ends: *Array!{HeldEnd})
+        where ends ends
+    {
+        var found: Array!{u32}
+        var key:   u64
+        .ownersFound.clear()
+        .readFoundBy(at)
+        for ref item, i in held
+        {
+            .graph.steps += 1
+            if .canFindAny(at, item)
             {
-                discard .isNearHidden(cast(u32, i), NoValue)
-                .addHeldUnions(cast(u32, i), step.type, base, ref held)
+                found.add(cast(u32, i))
+                key = mixed(key, i + 1)
             }
         }
 
-        for at in .moduleCalls where not held.isEmpty() and not .isTrusted[at]
+        if found.isEmpty()
         {
-            .ownersFound.clear()
-            for ref item in held where .canFindAny(at, item)
+            return
+        }
+
+        for ref known in ends where known.key == key
+        {
+            var event = .events[known.event]
+            event.at     = at
+            event.callee = .callees[at]
+            .events.add(event)
+            return
+        }
+
+        var event = MemoryEvent{at: at, kind: .Ends, callee: .callees[at], isHidden: true}
+        event.place.region = NoValue
+        .stamp += 1
+        .queue.clear()
+        .releasedItems.clear()
+        .firstFound     = cast(u32, .foundParts.count)
+        event.firstPart = .firstFound
+        event.firstCase = cast(u32, .heldCases.count)
+        for index in found
+        {
+            let item  = ref held[index]
+            let place = ref item.place
+            let step  = MemoryRoot{region: place.region, first: place.first, size: place.size}
+            .pushWords(place.region, place.first, place.size, ref event)
+            var next = item.firstLink
+            while next != NoValue
             {
+                let known = .heldLinks[next]
+                var back  = .graph.links[known.link]
+                back.region = known.region
+                next        = known.next
                 .graph.steps += 1
-                .events.add(MemoryEvent{at: at, kind: .Ends, place: item.place, callee: .callees[at], isHidden: true})
+                .pushPart(ref step, ref back, place.region, place.type, false)
+            }
+
+            if place.type != Native.Invalid and .types.hasUnion(place.type)
+            {
+                .heldCases.add(deref place)
+            }
+        }
+
+        event.caseCount = cast(u32, .heldCases.count) - event.firstCase
+        .spreadDown(ref event)
+        event.partCount = cast(u32, .foundParts.count) - event.firstPart
+        ends.add({key, .events.count})
+        .events.add(event)
+    }
+
+    // Finds the regions that a call can find from its arguments and from the variables of the program.
+    private mtd readFoundBy(at: u32)
+    {
+        let inst = ref .code!.code[at]
+        .foundBy.start(.graph.regions.count)
+        .isAllFound = inst.op != .Call or .callees[at] == NoValue
+        .isOwnFound = true
+        if .isAllFound
+        {
+            return
+        }
+
+        // What an argument leads to can be anywhere in what comes from elsewhere, but not in another variable of the function.
+        var ways: Array!{u32}
+        for ref known in .globalList where .foundBy.add(.graph.find(known.region))
+        {
+            ways.add(.graph.find(known.region))
+        }
+
+        for value in rangeOf(ref .code.arguments, inst.b, inst.imm) where .isAddress(value) and .foundBy.add(.graph.find(.regionOf[value]))
+        {
+            ways.add(.graph.find(.regionOf[value]))
+        }
+
+        while not ways.isEmpty() and not .isAllFound
+        {
+            let region = ways.popBack()
+            let item   = ref .graph.regions[region]
+            .graph.steps += 1
+            .isOwnFound = .isOwnFound and .outside[region] == OnlyLocal
+            .isAllFound = item.isVaried or item.type != Native.Invalid and .types.isOpaque(item.type)
+            var word = item.firstWord
+            while word != NoValue
+            {
+                let known = ref .graph.words[word]
+                let next  = .graph.find(known.target)
+                if known.use != .None and .foundBy.add(next)
+                {
+                    ways.add(next)
+                }
+
+                word = known.next
+            }
+
+            for i in .backStart[region] until .backStart[region + 1] where .foundBy.add(.backLinks[i].region)
+            {
+                ways.add(.backLinks[i].region)
             }
         }
     }
@@ -200,9 +365,15 @@ impl MemoryChecker
         let near = ref .near
         near.fields.clear()
         near.numbers.clear()
-        near.ofLinks.clear()
-        reset(ref near.starts, .graph.links.count, 0_u32)
-        reset(ref near.counts, .graph.links.count, 0_u32)
+        near.ofParts.clear()
+        near.parts.clear()
+        near.sets.clear()
+        near.asked.clear()
+        near.ends.clear()
+        near.owners.clear()
+        near.fits.clear()
+        near.fitsOf.clear()
+        reset(ref near.ofLinks, .graph.links.count, 0_u64)
         reset(ref near.unknown, .graph.links.count, false)
         for i in .graph.regions.count where .graph.regions[i].up == i
         {
@@ -213,10 +384,26 @@ impl MemoryChecker
                 .graph.steps += 1
                 if link.kind == .Inside
                 {
-                    .numberHiders(at, .graph.find(link.region), link.first, link.size)
+                    let holder = .graph.find(link.region)
+                    let item   = ref .graph.regions[holder]
+                    if item.isVaried or item.type == Native.Invalid
+                    {
+                        .hiders.clear()
+                        near.unknown[at] = not .addHidersOf(holder, link.first, link.size)
+                        near.ofLinks[at] = .numberHiders()
+                    }
+                    else
+                    {
+                        near.ofLinks[at] = .numberPart(item.type, link.first, link.size)
+                    }
                 }
 
                 at = link.next
+            }
+
+            if .hasUnionAt(cast(u32, i))
+            {
+                discard .numberPart(.graph.regions[i].type, 0, WholeSize)
             }
         }
 
@@ -235,14 +422,28 @@ impl MemoryChecker
         }
     }
 
-    // Gives a number to each field that a link goes through, when a function ends it silently.
-    private mtd numberHiders(at, holder: u32, first, size: u64)
+    // Returns the numbers of the fields that a part of a type goes through, for those that a function ends silently.
+    private mtd numberPart(type: TypeId, first, size: u64)->u64
+    {
+        let key   = mixed(mixed(cast(u64, type), first), size)
+        let known = .near.parts.find(key)
+        if known != Swag.U64.Max
+        {
+            return known
+        }
+
+        .hiders.clear()
+        .addHiders(type, first, size)
+        let result = .numberHiders()
+        .near.parts.set(key, result)
+        return result
+    }
+
+    private mtd numberHiders()->u64
     {
         let near  = ref .near
         let types = ref .program!.types
-        .hiders.clear()
-        near.unknown[at] = not .addHidersOf(holder, first, size)
-        near.starts[at]  = cast(u32, near.ofLinks.count) + 1
+        let first = near.ofParts.count
         for ref hider in .hiders where .signatures!.hidden.isSilent(types, hider)
         {
             let key    = keyOf(types, hider)
@@ -254,9 +455,10 @@ impl MemoryChecker
                 near.fields.add(hider)
             }
 
-            near.ofLinks.add(cast(u32, number))
-            near.counts[at] += 1
+            near.ofParts.add(cast(u32, number))
         }
+
+        return (first << 32) | (near.ofParts.count - first)
     }
 
     // Walks from a region to the objects that it is inside, and joins what is around those that lead back to each other.
@@ -294,9 +496,9 @@ impl MemoryChecker
             if link.kind == .Inside
             {
                 near.isFar[region] = near.isFar[region] or near.unknown[at]
-                for i in near.counts[at]
+                let known = near.ofLinks[at]
+                for number in rangeOf(ref near.ofParts, cast(u32, known >> 32), cast(u32, known & Swag.U32.Max))
                 {
-                    let number = near.ofLinks[near.starts[at] - 1 + i]
                     near.masks[region * near.width + number / 64] |= 1_u64 << (number % 64)
                 }
             }
@@ -364,45 +566,155 @@ impl MemoryChecker
         }
     }
 
-    // Takes the fields around a region as the hiders under judgment. Returns false when nothing can end a view that a link puts there.
-    private mtd isNearHidden(region, link: u32)->bool
-    {
-        let near = ref .near
-        .hiders.clear()
-        .isFar = near.isFar[region]
-        for i in near.width
-        {
-            var bits = near.masks[region * near.width + i]
-            while bits != 0
-            {
-                .hiders.add(near.fields[i * 64 + Math.trailingZeros(bits)])
-                bits &= bits - 1
-            }
-        }
-
-        return .isFar or .graph.regions[region].isVaried or not .hiders.isEmpty() or link != NoValue and near.counts[link] != 0
-    }
-
     // ------------------------------------------------------------------------------------------------
     // The views of what they hide
 
-    // Adds a part of an object to a list, once, with the types of those that hide it.
-    private mtd addHeldPart(held: *Array!{HeldPlace}, part: *const MemoryPlace, owners: #move Array!{TypeId})
-        where ends held
+    // Returns the number of the set of the fields around a region and of those of a part, or `NoValue` when no function ends anything there.
+    private mtd setOf(region: u32, part: u64, isUnknown: bool)->u32
     {
-        let key   = mixed(mixed(cast(u64, part.region), part.first), part.size)
-        let known = .heldAt.find(key)
-        if known == Swag.U64.Max
+        let near  = ref .near
+        let isFar = near.isFar[region] or isUnknown
+        near.set.clear()
+        near.set.add(cast(u64, isFar))
+        for i in near.width
         {
-            .heldAt.set(key, held.count)
-            held.add(HeldPlace{deref part, #move owners})
-            return
+            near.set.add(near.masks[region * near.width + i])
         }
 
-        let other = ref held[known]
-        for owner in owners where not other.owners.contains(owner)
+        for number in rangeOf(ref near.ofParts, cast(u32, part >> 32), cast(u32, part & Swag.U32.Max))
         {
-            other.owners.add(owner)
+            near.set[1 + number / 64] |= 1_u64 << (number % 64)
+        }
+
+        var key:     u64
+        var isEmpty: bool = true
+        for word in near.set
+        {
+            key     = mixed(key, word)
+            isEmpty = isEmpty and word == 0
+        }
+
+        if isEmpty
+        {
+            return NoValue
+        }
+
+        discard near.sets.add(key, near.sets.count)
+        return cast(u32, near.sets.find(key))
+    }
+
+    private mtd const isInSet(number: u64)->bool => .near.set[1 + number / 64] & (1_u64 << (number % 64)) != 0
+
+    // Returns the types whose objects end silently what a field owns, from a field of the set under judgment.
+    private mtd endersOfPlace(set: u32, place: *const SelfPlace)->u32
+    {
+        let near   = ref .near
+        let types  = ref .program!.types
+        let key    = mixed(2 * cast(u64, set), keyOf(types, place))
+        let known  = near.asked.find(key)
+        if known != Swag.U64.Max
+        {
+            return cast(u32, known)
+        }
+
+        let first = near.owners.count
+        for ref hider in .signatures!.hidden.hidersOf(types, place)
+        {
+            let number = near.numbers.find(keyOf(types, hider))
+            if near.set[0] != 0 or number != Swag.U64.Max and .isInSet(number)
+            {
+                near.owners.add(hider.type)
+            }
+        }
+
+        return .keepEnders(key, first)
+    }
+
+    // Returns the types whose objects end silently something that a view of a type can show, from a field of the set under judgment.
+    private mtd endersOfGoal(set: u32, goal: TypeId)->u32
+    {
+        let near  = ref .near
+        let key   = mixed(2 * cast(u64, set) + 1, goal)
+        let known = near.asked.find(key)
+        if known != Swag.U64.Max
+        {
+            return cast(u32, known)
+        }
+
+        let first = near.owners.count
+        if near.set[0] != 0
+        {
+            // Which fields are around it is not known: each one that hides such a place counts.
+            for ref item in .signatures!.hidden.allHiders() where .canEndGoal(item, goal)
+            {
+                near.owners.add(item.type)
+            }
+        }
+        else
+        {
+            for ref hider, i in near.fields where .isInSet(i) and .canEndGoal(hider, goal)
+            {
+                near.owners.add(hider.type)
+            }
+        }
+
+        return .keepEnders(key, first)
+    }
+
+    private mtd keepEnders(key, first: u64)->u32
+    {
+        let near = ref .near
+        if near.owners.count == first
+        {
+            near.asked.set(key, 0)
+            return 0
+        }
+
+        near.ends.add(NearRange{cast(u32, first), cast(u32, near.owners.count - first)})
+        near.asked.set(key, near.ends.count)
+        return cast(u32, near.ends.count)
+    }
+
+    // Returns whether a function ends silently, from an object that hides it by a field, something that a view of a type can show. The answer
+    // is a fact of the module.
+    private mtd canEndGoal(hider: *const SelfPlace, goal: TypeId)->bool
+    {
+        let types = ref .program!.types
+        let key   = mixed(keyOf(types, hider), goal)
+        let known = .goalsEnded.find(key)
+        if known != Swag.U64.Max
+        {
+            return known == 1
+        }
+
+        var result: bool
+        for ref place in .signatures!.hidden.placesOf(types, hider) where not result
+        {
+            let index = fieldAt(types, place)
+            result = index == NoValue or .hasInside(types.fields[index].type, goal)
+        }
+
+        .goalsEnded.set(key, result ? 1_u64 : 0)
+        return result
+    }
+
+    // Adds a part of an object to a list, once for the same types.
+    private mtd addHeldPart(held: *Array!{HeldPlace}, part: *const MemoryPlace, owners: u32)
+        where ends held
+    {
+        let key   = mixed(mixed(mixed(cast(u64, part.region), part.first), part.size), owners)
+        let known = .heldAt.find(key)
+        let index = known != Swag.U64.Max ? known : held.count
+        if known == Swag.U64.Max
+        {
+            .heldAt.set(key, index)
+            held.add(HeldPlace{deref part, owners})
+        }
+
+        if .heldLink != NoValue
+        {
+            .heldLinks.add(HeldLink{.heldRegion, .heldLink, held[index].firstLink})
+            held[index].firstLink = cast(u32, .heldLinks.count - 1)
         }
     }
 
@@ -414,41 +726,68 @@ impl MemoryChecker
         let holder = .graph.find(link.region)
         let types  = ref .program!.types
         let type   = .graph.regions[holder].type
-        let place  = MemoryPlace{region: holder, first: link.first, size: link.size, type: .typeAt(type, link.first, link.size)}
         let item   = ref .graph.regions[region]
-        var step   = SelfPlace{types.plainOf(type), link.first == AnyOffset ? 0_u64 : link.first}
-        if not .isNearHidden(holder, at)
+        let set    = .setOf(holder, .near.ofLinks[at], type == Native.Invalid and .graph.regions[holder].isVaried)
+        if set == NoValue
         {
             return
         }
 
-        if type == Native.Invalid
+        .heldRegion = region
+        .heldLink   = at
+        let place = MemoryPlace{region: holder, first: link.first, size: link.size, type: .typeAt(type, link.first, link.size)}
+        if type == Native.Invalid or item.isLoose
         {
             // Nothing tells which field the view is in, but only what it shows.
-            var owners: Array!{TypeId}
-            .isFar = .isFar or .graph.regions[holder].isVaried
-            if .isEndedSilently(ref step, item.type, ref owners)
+            let owners = .endersOfGoal(set, item.type)
+            if owners != 0
             {
-                held.add(HeldPlace{place, #move owners})
+                .addHeldPart(held, ref place, owners)
             }
 
             return
         }
 
+        var step = SelfPlace{types.plainOf(type), link.first == AnyOffset ? 0_u64 : link.first}
         if not .startStruct(ref step)
         {
             return
         }
 
         let isPart = types.plainOf(type) == step.type and link.first != AnyOffset
-        discard .addHeldFields(ref place, step.type, isPart ? 0_u64 : Swag.U64.Max, step.offset, link.first == AnyOffset ? WholeSize : link.size,
-                               item.isLoose ? item.type : NoType, held)
+        let size   = link.first == AnyOffset ? WholeSize : link.size
+        let key    = mixed(mixed(mixed(cast(u64, set) << 32 | step.type, isPart ? 1_u64 : 0), step.offset), size)
+        if not .near.fitsOf.contains(key)
+        {
+            let first = .near.fits.count
+            discard .addFits(set, step.type, isPart ? 0_u64 : Swag.U64.Max, step.offset, size)
+            .near.fitsOf.set(key, (first << 32) | (.near.fits.count - first))
+        }
+
+        .addHeldFits(ref place, .near.fitsOf.find(key), held)
     }
 
-    // Adds the fields of a struct that a function ends silently, or the ones inside them. `goal` is the type of a view that can show anything
-    // in the part of the object, or `NoType`.
-    private mtd addHeldFields(place: *const MemoryPlace, type: TypeId, base, first, size: u64, goal: TypeId, held: *Array!{HeldPlace})->bool
+    private mtd addHeldFits(place: *const MemoryPlace, known: u64, held: *Array!{HeldPlace})
         where ends held
+    {
+        for fit in rangeOf(ref .near.fits, cast(u32, known >> 32), cast(u32, known & Swag.U32.Max))
+        {
+            var part = deref place
+            if not fit.isWhole
+            {
+                part.first = fit.first
+                part.size  = fit.size
+                part.type  = fit.type
+            }
+
+            .graph.steps += 1
+            .addHeldPart(held, ref part, fit.owners)
+        }
+    }
+
+    // Finds the fields of a struct that a function ends silently, or the ones inside them. `base` is where the struct is in the part, or the
+    // greatest number.
+    private mtd addFits(set: u32, type: TypeId, base, first, size: u64)->bool
     {
         let types  = ref .program!.types
         let layout = types.structOf(type)
@@ -463,38 +802,54 @@ impl MemoryChecker
                 continue
             }
 
-            let count = .hiders.count
-            let here  = SelfPlace{type, field.offset}
-            .addHider(type, i)
             var inner   = SelfPlace{types.plainOf(field.type), first > field.offset ? first - field.offset : 0_u64}
             let isArray = types.kindOf(inner.type) == .Array
-            var owners:  Array!{TypeId}
             var isAdded = .startStruct(ref inner) and
-                          .addHeldFields(place, inner.type, isArray or base == Swag.U64.Max ? Swag.U64.Max : base + field.offset, inner.offset, size, goal, held)
-            if not isAdded and .isEndedSilently(ref here, goal, ref owners)
+                          .addFits(set, inner.type, isArray or base == Swag.U64.Max ? Swag.U64.Max : base + field.offset, inner.offset, size)
+            if not isAdded
             {
-                var part = deref place
-                if base != Swag.U64.Max
+                let here   = SelfPlace{type, field.offset}
+                let owners = .endersOfPlace(set, ref here)
+                isAdded = owners != 0
+                if isAdded
                 {
-                    part.first = base + field.offset
-                    part.size  = width
-                    part.type  = field.type
+                    .near.fits.add(HeldFit{base == Swag.U64.Max, base == Swag.U64.Max ? 0_u64 : base + field.offset, width, field.type, owners})
                 }
-
-                .addHeldPart(held, ref part, #move owners)
-                isAdded = true
             }
 
             result = result or isAdded
-            .hiders.resize(count)
         }
 
         return result
     }
 
-    // Adds the fields with a union inside that a function ends silently. `base` is where the struct is in the region, or the greatest number.
-    private mtd addHeldUnions(region: u32, type: TypeId, base: u64, held: *Array!{HeldPlace})
+    // Adds the fields of a region with a union inside that a function ends silently.
+    private mtd addHeldUnions(region: u32, held: *Array!{HeldPlace})
         where ends held
+    {
+        let types = ref .program!.types
+        let type  = .graph.regions[region].type
+        let set   = .setOf(region, .numberPart(type, 0, WholeSize), false)
+        var step  = SelfPlace{types.plainOf(type), 0}
+        if set == NoValue or not .startStruct(ref step)
+        {
+            return
+        }
+
+        let isPart = types.plainOf(type) == step.type
+        let key    = mixed(mixed(cast(u64, set) << 32 | step.type, isPart ? 3_u64 : 2), 0)
+        if not .near.fitsOf.contains(key)
+        {
+            let first = .near.fits.count
+            .addUnionFits(set, step.type, isPart ? 0_u64 : Swag.U64.Max)
+            .near.fitsOf.set(key, (first << 32) | (.near.fits.count - first))
+        }
+
+        let place = MemoryPlace{region: region, first: AnyOffset, size: 1, type: step.type}
+        .addHeldFits(ref place, .near.fitsOf.find(key), held)
+    }
+
+    private mtd addUnionFits(set: u32, type: TypeId, base: u64)
     {
         let types  = ref .program!.types
         let layout = types.structOf(type)
@@ -507,71 +862,21 @@ impl MemoryChecker
                 continue
             }
 
-            let count = .hiders.count
-            let here  = SelfPlace{type, field.offset}
-            .addHider(type, i)
-            var owners: Array!{TypeId}
-            if .isEndedSilently(ref here, NoType, ref owners)
+            let here   = SelfPlace{type, field.offset}
+            let owners = .endersOfPlace(set, ref here)
+            if owners != 0
             {
-                let part = MemoryPlace{region: region, first: base == Swag.U64.Max ? AnyOffset : base + field.offset, size: types.sizeOf(field.type), type: field.type}
-                .addHeldPart(held, ref part, #move owners)
-            }
-            else
-            {
-                var inner    = SelfPlace{types.plainOf(field.type), 0}
-                let isInList = base == Swag.U64.Max or types.kindOf(inner.type) == .Array
-                if .startStruct(ref inner)
-                {
-                    .addHeldUnions(region, inner.type, isInList ? Swag.U64.Max : base + field.offset, held)
-                }
+                .near.fits.add(HeldFit{base == Swag.U64.Max, base == Swag.U64.Max ? 0_u64 : base + field.offset, types.sizeOf(field.type), field.type, owners})
+                continue
             }
 
-            .hiders.resize(count)
-        }
-    }
-
-    // Returns whether a function ends silently what a field owns, or what a view that shows anything in it can show.
-    private mtd isEndedSilently(place: *const SelfPlace, goal: TypeId, owners: *Array!{TypeId})->bool
-        where ends owners
-    {
-        let types  = ref .program!.types
-        let hidden = ref .signatures!.hidden
-        if .isFar
-        {
-            // Which fields are around it is not known: each one that hides such a place counts.
-            for ref hider in hidden.hidersOf(types, place) where goal == NoType and not owners.contains(hider.type)
+            var inner    = SelfPlace{types.plainOf(field.type), 0}
+            let isInList = base == Swag.U64.Max or types.kindOf(inner.type) == .Array
+            if .startStruct(ref inner)
             {
-                owners.add(hider.type)
-            }
-
-            for ref other in hidden.allEnds() where goal != NoType and not owners.contains(other.hider.type)
-            {
-                let index = fieldAt(types, ref other.place)
-                if index == NoValue or .hasInside(types.fields[index].type, goal)
-                {
-                    owners.add(other.hider.type)
-                }
-            }
-
-            return not owners.isEmpty()
-        }
-
-        for ref hider in .hiders
-        {
-            var isEnded = goal == NoType and hidden.endsPlace(types, place, hider)
-            for ref other in hidden.placesOf(types, hider) where goal != NoType and not isEnded
-            {
-                let index = fieldAt(types, other)
-                isEnded = isEnded or index == NoValue or .hasInside(types.fields[index].type, goal)
-            }
-
-            if isEnded and not owners.contains(hider.type)
-            {
-                owners.add(hider.type)
+                .addUnionFits(set, inner.type, isInList ? Swag.U64.Max : base + field.offset)
             }
         }
-
-        return not owners.isEmpty()
     }
 
     // Returns whether what a field owns has a value of type `goal`.

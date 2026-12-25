@@ -346,7 +346,7 @@ func placesOf(module: *IrModule, numbers: [..] const u8, targets: [..] const u64
         let from = isBackward ? 1028_u64 : 0_u64
         let goal = isBackward ? 4_u64 : 1030_u64
         module.data[goal] = 77
-        let distance = cast(u32, goal - #wrap (from + 4) & 0xFFFF_FFFF)
+        let distance = cast(u32, (goal - #wrap (from + 4)) & 0xFFFF_FFFF)
         for i in 4
         {
             module.data[from + i] = cast(u8, distance >> cast(u32, i * 8) & 0xFF)

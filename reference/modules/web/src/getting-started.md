@@ -18,8 +18,7 @@ Add the folder to your `PATH`, open a new terminal, then check the result:
 swc help
 ```
 
-Keep `swc` in that folder: it finds `runtime` and `std` beside itself. On Linux, also set the `SWAG_PATH` variable
-to this folder. Release 0.1.1200 needs it to find the standard modules when you start `swc` by its name.
+Keep `swc` in that folder: it finds `runtime` and `std` beside itself.
 
 On Linux, a program with a window also needs
 X11 or XWayland, and the packages `libegl1 libgl1 libxcursor1 libxtst6 libxkbcommon-x11-0`. Sound needs `libfaudio0`.
@@ -121,8 +120,7 @@ swc build -w hello -m hello --debug
 so it is the right choice while you write the program. `release` drops the runtime
 guards and favors speed. Neither emits debug information. Add `--debug` when a debugger
 needs symbols and line mappings; the build then keeps its artifacts in a directory of
-its own, so the plain build is never disturbed. Release 0.1.1200 has a known defect that can make some
-`release` code wrong: compare a strange result with `devmode`. `swc help build` lists every option, and
+its own, so the plain build is never disturbed. `swc help build` lists every option, and
 `--show-config` prints the value of every option.
 
 ## Where to go next

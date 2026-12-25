@@ -35,8 +35,9 @@ struct HiddenViews
         silent:   MarkTable                  // What a function ends without saying it: a place with a field that hides it, or this field alone
         places:   HashTable!{u64, Array!{SelfPlace}}     // By field that hides them: these places
         hiders:   HashTable!{u64, Array!{SelfPlace}}     // By place: the fields that hide it
-        ends:     Array!{SilentEnd}                      // All of them
+        all:      Array!{SelfPlace}                      // All these fields
         named:    HashTable!{NameId, bool}     // Names that the code of a generic, a macro or a mixin of the module has, which runs elsewhere
+        outer:    MarkTable                  // Names that the generics of the other modules have, which run with the types of this one
         plain:    MarkTable                  // Structs with a method in a source that is not strict
         hasPlain: bool                       // The module has such a source
         hooks:    HashTable!{TypeId, Array!{u32}}     // By struct: its functions that a call of another module can run by itself
@@ -53,11 +54,14 @@ impl HiddenViews
         .silent.clear()
         .places.clear()
         .hiders.clear()
-        .ends.clear()
+        .all.clear()
         .named.clear()
+        .outer.clear()
         .plain.clear()
         .hooks.clear()
         .hasPlain = false
+
+        .readOuterNames(program)
 
         // A source that a condition leaves out has no declaration, and names nothing.
         for ref symbol in program.symbols where symbol.node != 0 and isPlain(ref program.units[symbol.unit])
@@ -80,7 +84,7 @@ impl HiddenViews
                 .plain.set(type, 1)
             }
 
-            if info.symbol != 0 and isHook(program.names.get(program.symbols[info.symbol].name))
+            if info.symbol != 0 and (.outer.contains(program.symbols[info.symbol].name) or isHook(program.names.get(program.symbols[info.symbol].name)))
             {
                 .hooks.findOrAdd(type).value.add(cast(u32, i))
             }
@@ -164,6 +168,61 @@ impl HiddenViews
         }
     }
 
+    // Finds the names that a generic of another module has, among those that this program uses with its own types. One that it calls has an
+    // instance too.
+    private mtd readOuterNames(program: *const Program)
+    {
+        var met:             MarkTable
+        var nodes, children: Array!{NodeId}
+        for ref instance in program.instances where met.add(instance.generic, 1)
+        {
+            let decl = ref program.generics[instance.generic]
+            if program.units[decl.unit].isOfModule()
+            {
+                continue
+            }
+
+            nodes.add(decl.node)
+            for ref block in decl.impls where block.unit == decl.unit
+            {
+                nodes.add(block.node)
+            }
+
+            .addOuterNames(program, decl.unit, ref nodes, ref children)
+            for ref block in decl.impls where block.unit != decl.unit
+            {
+                nodes.add(block.node)
+                .addOuterNames(program, block.unit, ref nodes, ref children)
+            }
+        }
+    }
+
+    private mtd addOuterNames(program: *const Program, unit: u32, nodes, children: *Array!{NodeId})
+        where ends nodes
+        where ends children
+    {
+        let tree = program.treeOf(unit)
+        while not nodes.isEmpty()
+        {
+            let node = nodes.popBack()
+            if tree.kindOf(node) == .Identifier
+            {
+                let name = program.names.find(program.tokenText(unit, tree.node(node).token))
+                if name != 0
+                {
+                    .outer.set(name, 1)
+                }
+            }
+
+            children.clear()
+            tree.children(node, children)
+            nodes.add(children.toSlice())
+        }
+    }
+
+    // Returns whether a generic of another module can name a field or a method of a type that it receives.
+    mtd const isNamedOutside(name: NameId)->bool => .outer.contains(name)
+
     // Adds what the functions of a source show.
     mtd add(types: *const TypeTable, shown: *const Array!{SelfPlace})
         where ends .shown
@@ -179,7 +238,7 @@ impl HiddenViews
         where ends .silent
         where ends .places
         where ends .hiders
-        where ends .ends
+        where ends .all
     {
         for ref item in ends where not .isShown(types, ref item.hider)
         {
@@ -188,10 +247,13 @@ impl HiddenViews
             if not .silent.contains(both)
             {
                 .silent.set(both, 1)
-                .silent.set(hider, 1)
+                if .silent.add(hider, 1)
+                {
+                    .all.add(item.hider)
+                }
+
                 .places.findOrAdd(hider).value.add(item.place)
                 .hiders.findOrAdd(keyOf(types, ref item.place)).value.add(item.hider)
-                .ends.add(item)
             }
         }
     }
@@ -215,9 +277,9 @@ impl HiddenViews
         return found != null ? found.value.toSlice() : []
     }
 
-    mtd const allEnds()->[..] const SilentEnd => .ends.toSlice()
+    mtd const allHiders()->[..] const SelfPlace => .all.toSlice()
 
-    mtd const isAnySilent()->bool => not .ends.isEmpty()
+    mtd const isAnySilent()->bool => not .all.isEmpty()
 
     mtd const isShown(types: *const TypeTable, place: *const SelfPlace)->bool => .shown.contains(keyOf(types, place))
 
@@ -254,7 +316,7 @@ impl HiddenViews
 // Tells whether a source of the module is not strict.
 private func isPlain(unit: *const SourceUnit)->bool => unit.isOfModule() and not unit.isHost and not unit.isStrict
 
-// Tells whether a call to a collection or to an algorithm can run a function of a type by itself.
+// Tells whether a name is the one of an operator, which a call to a collection or to an algorithm can run by itself.
 private func isHook(name: string)->bool => name.count > 2 and Utf8.startsWith(name, "op") and Latin1.isUpper(name[2])
 
 // Tells whether another module can write the code of a function: a macro, a mixin or a generic.
@@ -288,6 +350,8 @@ func addHidden(types: *const TypeTable, list: *Array!{SelfPlace}, known: *MarkTa
         list.add(deref place)
     }
 }
+
+private func shownKey(region, owner: u32)->u64 => cast(u64, region) << 32 | owner
 
 impl MemoryChecker
 {
@@ -616,8 +680,26 @@ impl MemoryChecker
             return true
         }
 
-        for owner in held.owners
+        // One that it cannot reach from its arguments can still be in a variable of the program, unless it is one of the function.
+        let isApart = not .isAllFound and not .foundBy.contains(held.place.region) and (.isOwnFound or .outside[held.place.region] == OnlyLocal)
+        if isApart and .outside[held.place.region] == OnlyLocal
         {
+            return false
+        }
+
+        let enders = .near.ends[held.owners - 1]
+        for owner in rangeOf(ref .near.owners, enders.first, enders.count)
+        {
+            if isApart
+            {
+                if .canGlobalsGive(owner)
+                {
+                    return true
+                }
+
+                continue
+            }
+
             // The answer is the same for each view of what such an object hides.
             var found = .ownersFound.find(cast(u64, owner))
             if found == Swag.U64.Max
@@ -639,7 +721,7 @@ impl MemoryChecker
     {
         let program = unwrap .program
         let info    = ref program.functions[callee]
-        for type in .signatures!.structs.globals where .canGive(type, owner)
+        if .canGlobalsGive(owner)
         {
             return true
         }
@@ -656,8 +738,40 @@ impl MemoryChecker
         return false
     }
 
+    private mtd canGlobalsGive(goal: TypeId)->bool
+    {
+        let known = .globalsGive.find(goal)
+        if known != Swag.U64.Max
+        {
+            return known == 1
+        }
+
+        var result: bool
+        for type in .signatures!.structs.globals where not result
+        {
+            result = .canGive(type, goal)
+        }
+
+        .globalsGive.set(goal, result ? 1_u64 : 0)
+        return result
+    }
+
     // Returns whether a parameter leads to an object of type `goal`, other than one that its type protects from any change.
     private mtd canFind(type, goal: TypeId)->bool
+    {
+        let key   = cast(u64, type) << 32 | goal
+        let known = .typesGive.find(key)
+        if known != Swag.U64.Max
+        {
+            return known == 1
+        }
+
+        let result = .readFind(type, goal)
+        .typesGive.set(key, result ? 1_u64 : 0)
+        return result
+    }
+
+    private mtd readFind(type, goal: TypeId)->bool
     {
         let types  = ref .program!.types
         let record = types.get(types.plainOf(type))
@@ -746,7 +860,7 @@ impl MemoryChecker
         if .isEnd[at]
         {
             let type = callee != NoValue ? program.functions[callee].receiver : args.count != 0 and .isAddress(args[0]) ? .graph.regions[.graph.find(.regionOf[args[0]])].type : 0_u32
-            return .runsHook(type)
+            return .runsHook(type, true)
         }
 
         if callee == NoValue
@@ -782,7 +896,7 @@ impl MemoryChecker
                 return true
             }
 
-            if .runsHook(type)
+            if .runsHook(type, false)
             {
                 return true
             }
@@ -830,7 +944,28 @@ impl MemoryChecker
     }
 
     // Returns whether the end, a copy or a comparison of what a type has can run such a function.
-    private mtd runsHook(type: TypeId)->bool
+    private mtd runsHook(type: TypeId, isEnd: bool)->bool
+    {
+        // The functions are the same each time. What is known of those of this source is not.
+        let key   = cast(u64, type) << 1 | cast(u64, isEnd)
+        var known = .hooksOfType.find(key)
+        if known == Swag.U64.Max
+        {
+            let first = .hooksFound.count
+            .readHooks(type, isEnd)
+            known = (first << 32) | (.hooksFound.count - first)
+            .hooksOfType.set(key, known)
+        }
+
+        for i in known & Swag.U32.Max where not .isQuiet(.hooksFound[(known >> 32) + i])
+        {
+            return true
+        }
+
+        return false
+    }
+
+    private mtd readHooks(type: TypeId, isEnd: bool)
     {
         let types = ref .program!.types
         .startTypes(type)
@@ -851,31 +986,49 @@ impl MemoryChecker
                 .addType(record.element)
 
             case .Struct, .Record:
-                for function in .signatures!.hidden.hooksOf(item)
+                for function in .signatures!.hidden.hooksOf(item) where .program.units[.program.functions[function].unit].isOfModule()
                 {
-                    if .program.units[.program.functions[function].unit].isOfModule() and not .isQuiet(function)
+                    // The end of an object runs nothing else.
+                    let info = ref .program.functions[function]
+                    if not isEnd or info.symbol != 0 and .program.names.get(.program.symbols[info.symbol].name) == "opDrop"
                     {
-                        return true
+                        .hooksFound.add(function)
                     }
                 }
 
                 let layout = types.structOf(item)
                 .graph.steps += layout.fieldCount
-                for i in layout.firstField until layout.firstField + layout.fieldCount where .signatures.structs.useOf(i) != .View
+                for i in layout.firstField until layout.firstField + layout.fieldCount
                 {
-                    .addType(types.fields[i].type)
+                    // A generic can only follow a view by the name of its field.
+                    let field = ref types.fields[i]
+                    if .signatures.structs.useOf(i) != .View or not isEnd and .signatures.hidden.isNamedOutside(field.name)
+                    {
+                        .addType(field.type)
+                    }
                 }
 
             default:
                 break
             }
         }
-
-        return false
     }
 
     // Returns whether a value of a type can lead to code that its caller chose.
     private mtd hasCode(type: TypeId)->bool
+    {
+        let known = .codeOfType.find(type)
+        if known != Swag.U64.Max
+        {
+            return known == 1
+        }
+
+        let result = .readCode(type)
+        .codeOfType.set(type, result ? 1_u64 : 0)
+        return result
+    }
+
+    private mtd readCode(type: TypeId)->bool
     {
         let types = ref .program!.types
         .startTypes(type)
@@ -947,12 +1100,13 @@ impl MemoryChecker
     // Notes the hidden storage that a call which can come back to the module receives a view of: the callee would not know that it ends.
     private mtd readShownByCalls()
     {
-        for at in .moduleCalls where not .graph.isOver()
+        // What runs at the end of a value receives it, but nobody has a view of it after this.
+        for at in .moduleCalls where not .graph.isOver() and not .isEnd[at]
         {
             let inst   = ref .code!.code[at]
             let args   = rangeOf(ref .code.arguments, inst.b, inst.imm)
             let callee = .callees[at]
-            let info   = callee != NoValue and not .isEnd[at] ? .program!.functions.opIndexPtr(callee) : null
+            let info   = callee != NoValue ? .program!.functions.opIndexPtr(callee) : null
             var place  = info and returnsInMemory(unwrap .program, info.returnType) ? 1_u64 : 0
             for i in info ? info.paramCount : cast(u32, args.count) where place < args.count
             {
@@ -1008,16 +1162,20 @@ impl MemoryChecker
     // Notes the hidden storage that has a region, and the one that the views of a variable of the function lead to.
     private mtd showFrom(start: u32, first: u64, type: TypeId)
     {
+        if .signatures!.hidden.isAnySilent()
+        {
+            // The first time that the function was judged told all of it.
+            return
+        }
+
         .showPlace(.graph.find(start), first, type)
-        if not .shownFrom.add(.graph.find(start))
+        if not .shownFrom.add(shownKey(.graph.find(start), NoValue), 1)
         {
             return
         }
 
-        .hiddenSeen.start(.graph.regions.count)
         var list:   Array!{u32}
         var owners: Array!{u32}     // Object that owns each one, or `NoValue`
-        discard .hiddenSeen.add(.graph.find(start))
         list.add(.graph.find(start))
         owners.add(NoValue)
         var k = 0_u64
@@ -1038,7 +1196,8 @@ impl MemoryChecker
                 let word = .graph.words[at]
                 let next = .graph.find(word.target)
                 at = word.next
-                if word.use != .None and .hiddenSeen.add(next)
+                let from = word.use == .Owned ? region : NoValue
+                if word.use != .None and .shownFrom.add(shownKey(next, from), 1)
                 {
                     // What an object owns goes with it: only a view of something else shows where this is.
                     if word.use != .Owned
@@ -1047,7 +1206,7 @@ impl MemoryChecker
                     }
 
                     list.add(next)
-                    owners.add(word.use == .Owned ? region : NoValue)
+                    owners.add(from)
                 }
             }
         }
@@ -1060,10 +1219,15 @@ impl MemoryChecker
         where ends list
         where ends owners
     {
-        .visits.start(.graph.regions.count)
+        // A walk for a view of the same type noted all that is around a region that it met.
+        let goal = .graph.regions[region].type
+        let key  = cast(u64, goal) << 32 | owner
         .queue.clear()
-        discard .visits.add(region)
-        .queue.add(region)
+        if .shownAround.add(mixed(key, region), 1)
+        {
+            .queue.add(region)
+        }
+
         while not .queue.isEmpty()
         {
             var at = .graph.regions[.queue.popBack()].firstLink
@@ -1083,7 +1247,7 @@ impl MemoryChecker
                     let place = .tolds[link.told - 1]
                     let given = .graph.find(place.region)
                     .showPlace(given, place.first, place.type)
-                    if .hiddenSeen.add(given)
+                    if .shownFrom.add(shownKey(given, NoValue), 1)
                     {
                         list.add(given)
                         owners.add(NoValue)
@@ -1094,10 +1258,10 @@ impl MemoryChecker
 
                 if link.kind == .Inside
                 {
-                    .showFields(.graph.regions[next].type, link.first, link.size, .graph.regions[region].type, false)
+                    .showFields(.graph.regions[next].type, link.first, link.size, goal, false)
                 }
 
-                if .visits.add(next)
+                if .shownAround.add(mixed(key, next), 1)
                 {
                     .queue.add(next)
                 }
@@ -1118,6 +1282,11 @@ impl MemoryChecker
     // not behind what the part owns.
     private mtd showFields(type: TypeId, first, size: u64, goal: TypeId, isPlace: bool)
     {
+        if not .fieldsShown.add(mixed(mixed(mixed(cast(u64, type) << 32 | goal, first), size), cast(u64, isPlace)), 1)
+        {
+            return
+        }
+
         let types = ref .program!.types
         var step  = SelfPlace{types.plainOf(type), first == AnyOffset ? 0_u64 : first}
         let whole = first == AnyOffset ? WholeSize : size

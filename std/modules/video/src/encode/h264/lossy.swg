@@ -960,7 +960,7 @@ impl LossyCoder
         }
 
         hadamard4x4(inverse.buffer)
-        let dcScale = cast(s64, Dequant4Scale[qmod * 3]) * 16 << qdiv
+        let dcScale = (cast(s64, Dequant4Scale[qmod * 3]) * 16) << qdiv
         for block in 16_u64
         {
             let dcValue = (cast(s64, inverse[block]) * dcScale + 32) >> 6
@@ -1033,7 +1033,7 @@ impl LossyCoder
                 residual.chromaDc[plane64 * 4 + index] = level
             }
 
-            let dcScale = cast(s64, Dequant4Scale[qmod * 3]) * 16 << qdiv
+            let dcScale = (cast(s64, Dequant4Scale[qmod * 3]) * 16) << qdiv
             let dc      = residual.chromaDc.buffer + plane64 * 4
             if not planeAc
             {

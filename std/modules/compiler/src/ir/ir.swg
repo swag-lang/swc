@@ -185,6 +185,7 @@ struct IrFunction
     public code:          Array!{IrInst}      // Instructions of every block
     public arguments:     Array!{IrValue}     // Arguments of the calls
     public isKept:        bool                // The optimizer does not copy the code in its callers
+    public isReplaced:    bool                // Another code takes its place while the program runs: what this one does tells its callers nothing
     public isInlined:     bool                // The optimizer copies the code in its callers, unless it is really large
     public isOpening:     bool                // It only writes memory that the program could not address before
     public findsContext:  bool                // It gives the context of the thread, the same one until another call, and does nothing else that the program sees

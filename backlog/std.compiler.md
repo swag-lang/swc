@@ -774,17 +774,6 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: find which library installs the handler, with `strace -e rt_sigaction`, and whether the built program does the same.
 - Done when: SIGTERM ends a script and a native program with a window.
 
-### std.compiler.089 — Replace release 0.1.1200, whose release code can be wrong
-
-- Tags: #bug #build #compiler
-- Evidence: in a loop of one block, `f(i + 1)` can receive `i` in release code. It comes from 3517b923, which is in the
-  commit of the published release 0.1.1200, `216c14bda4`. The base compiler of `swc-base.json` is this release.
-- Next: once the correction of the x64 back end is on `master`, the session that publishes decides with the owner on a new
-  release and a new base. Until then, compare a strange release result with devmode.
-- Done when: the latest published release and the base compiler hold the correction. That release also finds its
-  standard library when `PATH` starts it: then remove the note about `SWAG_PATH` from `README.md` and
-  `getting-started.md`.
-
 ### std.compiler.091 — Bring the checks of the CPU shaders to the speed they had
 
 - Tags: #optim #safety #gpu #3d #compiler
@@ -1047,16 +1036,27 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Evidence: from `6568192d87`, which made sources of `core` and `pixel` strict, to the release fix of 2026-12-25, every
   example script with a window stopped at once when run as `swc script.swgs`, with "value is null" from several threads
   or `0xC0000005`. `swc run -f`, `swc smoke -f` and the built executable worked, so no pass saw it. One strict source
-  was enough. `driver/earlystart.swg` now starts no strict program early, so every script that imports `core` waits for
+  was enough. `driver/earlystart.swg` then started no strict program early, so every script that imports `core` waited for
   all of its functions.
 - Evidence: the cause is found, and corrected in `Lowering.split`. The strict checkers read the clauses of methods that
   nothing calls (`ThreadEffects.read`, through `interfaceMethod`). The types that these name got functions without
   code, which the first part of the program kept and the optimizer could not read.
-- Evidence: with the early start on, there is another defect, which strict safety does not cause. With the cache of a script that ended at
-  once, as `clock.swgs` without a display, the first run of `blob.swgs` or `2048.swgs` stopped with a memory access violation
-  2 times out of 6 on Linux, `checkStrict` left out or not.
-- Next: find the second defect, whose first place is `Array.add`: the data that the second part changes while the first one runs
-  (`EarlyStart.extend`) is the first suspect. Then remove the test of `isStrict` in `EarlyStart.lower`, and add a pass
-  that runs a windowed script as a script.
-- Done when: a strict program starts early again, the example scripts run that way, and a test covers both.
+- Evidence: two more defects of the early start, which strict safety does not cause. The code that stands for a function that
+  is not there yet reads nothing, so the optimizer removed what its callers wrote for it, such as the empty
+  path of `blob.swgs`. And the first part kept the checks of `ValueBorrow` that a whole program loses, one of which
+  refused an element copied onto itself after a few seconds of `blob.swgs`.
+- Outcome: the three are corrected (`IrFunction.isReplaced`, `settleBorrows` in `Lowering.split`), each with a test in
+  `driver.earlystart.swg`, and a strict program starts early again. `tools/compiler/script-start.py` runs the 21
+  example scripts as scripts, in the `smoke` pass of `tool.py tests`.
+- Next: run this pass on Windows.
+- Done when: it passes there too.
 - Related: std.compiler.098
+
+### std.compiler.123 — Stop a script with a window on Ctrl+C on Linux
+
+- Tags: #bug #ui #linux #compiler
+- Evidence: on Linux, a script with a window run as `swc script.swgs` (flappy) keeps running after `SIGTERM` and after
+  `SIGINT`: the process catches both and only `SIGKILL` ends it. Releases 0.1.1200 and 0.1.1201 behave the same.
+- Next: find which handler takes the signals (`/proc/<pid>/status` shows them caught) and what it does with them
+  while the program of the script runs.
+- Done when: Ctrl+C and `SIGTERM` end a running script with a window.

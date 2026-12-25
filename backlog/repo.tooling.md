@@ -128,5 +128,8 @@ being compiled by it.
 - Evidence: only part of the golden coverage gaps of the document viewers, `prism` and its importers is closed.
 - Evidence: the changes of Linux-only test files were not run, and a Linux semantic check reported `Sync.Event` not found
   in `core/tests/cases/integration/thread/event.linux.swg`.
+- Evidence: under eight batches side by side, on 2026-12-25, the cancel case of
+  `std/modules/net/tests/cases/functional/client.swg` (near line 270) once received another error than
+  `Http.CancelledError`.
 - Next: take the cases that decide a result first (timed overlaps, clock reads), then the coverage gaps.
 - Done when: no test result depends on elapsed time, the date or what is installed, unless the test says that it skips.

@@ -11,7 +11,7 @@ struct Item
 struct List
 {
     #[Swag.Owns]
-    items: Array!{*Item}
+    public items: Array!{*Item}
 }
 
 impl List
@@ -139,11 +139,22 @@ impl HiddenList
         }
     }
 
-    // Wrong, whatever the list is: the function that ends the text says nothing.
+    // Right: the source reads what 'clearTexts' ends, and the caller keeps the two lists apart.
     mtd readsWhileCleared(other: *HiddenList)->u64
     {
         let text = .items[0].text.toString()
         other.clearTexts()
+        return text.count
+    }
+
+    // Wrong
+    mtd readsAfterItsOwn()->u64
+    {
+        let text = .items[0].text.toString()
+        .clearTexts()
         return text.count     // swc-expected-error {{strict_err_ended_view}}
     }
 }
+
+// Wrong: the two lists are the same.
+func readsTheSameList(list: *HiddenList)->u64 => list.readsWhileCleared(list)     // swc-expected-error {{strict_err_shared_argument}}

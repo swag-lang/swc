@@ -192,6 +192,7 @@ mtd const at(index: u64)->*const T
 | `<place> keeps <parameter>` | The call keeps nothing |
 | `ends <place>` | The call ends nothing. A `const` receiver cannot have it |
 | `ends any <type>`, `ends any <type>.<field>` | The call ends no object of this type, and no such field, that others can show |
+| `ends <group>` | The same, for all that the group lists |
 | `drops <type>` | The call releases no value of this generic type |
 | `lends <place> to <group>` | The call leaves nothing to a task, not even until its end |
 | `holds <lock>`, `ends tls` | The call needs no lock. One with a clause `locks` or `never locks` does not run another task here |
@@ -255,6 +256,24 @@ them to the loop that owns them, which releases them between two events. Closing
 of a click needs no clause, and `ends any Wnd` stays on the functions that run this loop: the ones that open a modal
 dialog, mostly. `gui` works like this already. In it, 102 functions need the clause, and not
 [1,918](measures.md#4-classes-and-correct-functions-that-are-refused).
+
+A group gives one name to what the functions that run this loop end. It is a function without a body to call, with the
+attribute `Swag.EndsGroup`, whose clauses `ends any` are the list. The module that owns the objects declares it once:
+
+```swag
+// All that the application changes or releases between two events.
+#[Swag.EndsGroup]
+func released()
+    where ends any Wnd
+    where ends any Theme
+    where ends any Timer
+{}
+```
+
+`where ends released` says the same as the whole list, for the function that has it and for its callers, and the checkers read the
+list and nothing else: no rule changes. An application writes it too. A name that leads to a group is found as any other name, and
+a parameter or a variable of the program with this name goes first. A group only has clauses `ends any`, or
+`ends` with another group, and nothing can call it.
 
 A call through `func`, a closure or an interface follows the clauses of its type. A type without clauses accepts only
 functions that need none.
@@ -766,6 +785,10 @@ On 2026-12-25, by the owner:
     releases it once the event is over, so that a function that measures a control ends no theme. A style without an application, or
     that outlives it, keeps the themes that it left until it ends itself.
     A timer ends in the same way: `Application.removeTimer` stops it at once, and it is released when the event is over.
+14. **`ends released` names all that the application changes or releases between two events**: windows, themes, timers, images,
+    items of lists, menus and tabs, with the application, the painter and the fonts. `gui` declares it once as a
+    [group](#clauses). About 60 functions run the loop or open a modal window, and had more than five clauses that said the same.
+    By the lead of the work: the group is a declaration that any module can make, and not a word of the language.
 
 On the same day, by the lead of the work, from the questions of the agents:
 

@@ -41,6 +41,7 @@ func addSpotOver(world: *RenderWorld, ground: Vector3)
 #test
 {
     var scene = expect Scene.load(testFixturePath("cube.glb"))
+    scene.materials[0].alphaMode = .Mask
     var world: RenderWorld
     world.extract(ref scene)
     var device: RecordingDevice
@@ -50,8 +51,12 @@ func addSpotOver(world: *RenderWorld, ground: Vector3)
     Swag.require(not renderer.meshStreaming)
     renderer.shadows.virtual.serial = 1
     let material = renderer.primitives[0].material
-    renderer.retextureCaster(material)
-    renderer.retextureCaster(material)
+    renderer.retextureCaster(material, cast(u32, TextureSlot.Normal))
+    renderer.retextureCaster(material, cast(u32, TextureSlot.MetallicRoughness))
+    Swag.require(not renderer.retexturedCasters.count and not renderer.shadows.virtual.retextured.count)
+    renderer.retextureCaster(material, cast(u32, TextureSlot.BaseColor))
+    Swag.require(renderer.shadows.virtual.retextured.contains(material))
+    renderer.retextureCaster(material, cast(u32, TextureSlot.Opacity))
     renderer.streamedCasterChanges(ref world)
     Swag.require(renderer.shadows.virtual.streamed.count == 1)
     Swag.require(renderer.shadows.virtual.streamedParts.count == 1)

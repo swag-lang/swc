@@ -31,6 +31,17 @@ shared uint sharedHasItems;
 const uint CachedProbes = ProbeScheduleGroup * 32u;
 shared uvec2 sharedClasses[ProbeScheduleGroup];
 
+// Retry a displaced probe after streaming settles. A zero stamp belongs
+// to a probe still finding its way out of geometry.
+bool needsRestart(uint slot)
+{
+    uint settled = probeVolumeTexel(8u).w;
+    if (settled == 0u)
+        return false;
+    uint stamp = probeDataTexel(slot * ProbeDataTexels + 2u).x;
+    return stamp != 0u && stamp < settled && any(notEqual(probeOffset(slot), vec3(0.0)));
+}
+
 // Returns the sweep that lists probe `probe`, and in `fixedOnly` whether it traces its fixed rays
 // only.
 uint probeSweep(uint probe, ivec3 grid, out bool fixedOnly)
@@ -90,7 +101,7 @@ void main()
             uint cascade = slot / probesPerCascade();
             ivec3 grid = probeGridOf(slot);
             if (probeState(slot) != ProbeStateFresh &&
-                (!probeInCascade(cascade, grid) || !probeIsCurrent(slot, grid)))
+                (!probeInCascade(cascade, grid) || !probeIsCurrent(slot, grid) || needsRestart(slot)))
                 prismBuffer(probeBuffers, probePushData).texels[slot * ProbeDataTexels] = uvec4(0u);
         }
         memoryBarrierBuffer();
@@ -154,13 +165,16 @@ void main()
             uint item = 0u;
             uint slot = 0u;
             bool fixedOnly = false;
+            bool restart = false;
             if (rank < probes)
             {
                 ivec3 grid;
                 if (sweep == 0u || probes > CachedProbes)
                 {
                     slot = probeActiveIndex(probe, grid);
-                    uint priority = probeSweep(slot, grid, fixedOnly);
+                    // Classify the placement once per probe before tracing its rays.
+                    restart = sweep == 0u && needsRestart(slot);
+                    uint priority = restart ? 0u : probeSweep(slot, grid, fixedOnly);
                     if (probes <= CachedProbes)
                     {
                         uint block = start / ProbeScheduleGroup;
@@ -215,6 +229,10 @@ void main()
             uint left = sharedBudget;
             if (item != 0u && fitsSchedule(full, fixedCount, cost, left))
             {
+                // Keep the old light until this probe has a full ray budget.
+                // All consumers will now start at the grid center.
+                if (restart)
+                    prismBuffer(probeBuffers, probePushData).texels[slot * ProbeDataTexels] = uvec4(0u);
                 uint entry = fixedOnly ? probes - sharedFixed - fixedCount : sharedFull + full - 1u;
                 prismBuffer(probeBuffers, probeScheduleBuffer()).texels[ProbeScheduleHeader + entry / 4u][entry % 4u] = slot;
             }
@@ -239,6 +257,9 @@ void main()
                     cursors[sweep] = (cursor + start + sharedRejected) % probes;
             }
         }
+        // Uncached sweeps read the state written by the first sweep.
+        if (sweep == 0u && probes > CachedProbes && probeVolumeTexel(8u).w != 0u)
+            memoryBarrierBuffer();
         // The barrier at the start of the next sweep publishes the codes.
         // A rejected probe ends all sweeps before they can read a partial cache.
         if (sweep == 0u && probes <= CachedProbes)

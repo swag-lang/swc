@@ -365,6 +365,53 @@ impl Panel
         .editor.setVirtualDocumentRange(.residentOffsetY, .virtualHeight)
     }
 
+    // Puts a replacement window where the text it shares with the previous one already was.
+    private mtd placeWindow(anchored: f32)
+    {
+        let target = Viewer.placedWindowOffset(.editor, anchored, .residentOffsetY, .residentStart == .contentStart)
+        .residentOffsetY = target
+        .virtualHeight   = Math.max(.virtualHeight, target + .editor.loadedDocumentHeight())
+        .editor.setVirtualDocumentRange(target, .virtualHeight)
+        if target != anchored
+        {
+            let position = .editor.scrollPosition()
+            .editor.setScrollPosition(Math.Point{position.x, position.y + target - anchored})
+        }
+    }
+
+    // Squares the estimate with what a paint has just laid out: a window read before the first
+    // paint has none yet, and the window holding the end of the file ends the document.
+    mtd settleHeight()
+    {
+        let loadedHeight = .editor.loadedDocumentHeight()
+        if loadedHeight <= 0
+        {
+            return
+        }
+
+        if .virtualHeight <= 0
+        {
+            if .hasMore()
+            {
+                .updateEstimatedHeight()
+            }
+
+            return
+        }
+
+        if .hasMore() or .residentStart <= .contentStart
+        {
+            return
+        }
+
+        let end = .residentOffsetY + loadedHeight
+        if Math.abs(end - .virtualHeight) >= 1
+        {
+            .virtualHeight = end
+            .editor.setVirtualDocumentRange(.residentOffsetY, end)
+        }
+    }
+
     mtd scheduleMore()
         where ends any Application
     {
@@ -510,6 +557,11 @@ impl Panel
 
             let position = catch stream.position() { return false }
 
+            var anchored: f32
+            let keeps = encoding == .encoding and
+                        .hasText and
+                        Viewer.anchoredWindowOffset(.editor, .wrapping, .residentText, .residentStart, .residentEnd, .residentOffsetY, chunk, actual, position, encoding, ref anchored)
+
             .stopLoading()
             .pendingSeek   = false
             .repositioning = true
@@ -535,6 +587,11 @@ impl Panel
             .editor.setText(chunk)
             .numberWindow()
             .updateEstimatedHeight()
+            if keeps
+            {
+                .placeWindow(anchored)
+            }
+
             if text.count or caret
             {
                 let length = matchLength == Swag.U64.Max ? Viewer.sourceByteCount(text, encoding) : matchLength
@@ -1322,12 +1379,22 @@ impl Panel
                     .bytesRead - .residentStart >= Viewer.ResidentWindowSize and
                     newPosition.y > oldPosition.y and
                     newPosition.y + viewport.height * Viewer.StreamLookAhead > residentEnd
-        let outside = newPosition.y < .residentOffsetY or newPosition.y + viewport.height > residentEnd
+        // Only a side that has more of the file can be left. The viewport is measured with the
+        // margins of the editor, so at the end of the file it reaches past the last line.
+        let outside = (.residentStart > .contentStart and newPosition.y < .residentOffsetY) or
+                      (.hasMore() and newPosition.y + viewport.height > residentEnd)
         .pendingSeek = .virtualHeight > 0 and (before or after or outside)
         if .pendingSeek
         {
-            let ratio = Math.clamp(newPosition.y / .virtualHeight, 0, 1)
-            .pendingSeekOffset = cast(u64, (ratio * cast(f32, .fileSize)))
+            .pendingSeekOffset = Viewer.seekOffset(newPosition.y,
+                                                   Math.abs(newPosition.y - oldPosition.y),
+                                                   viewport.height,
+                                                   .residentOffsetY,
+                                                   loadedHeight,
+                                                   .virtualHeight,
+                                                   .residentStart,
+                                                   .residentEnd,
+                                                   .fileSize)
 
             // A continuous gesture must have its bytes before the next paint, even when
             // the timer was delayed. Ordinary prefetch still runs on the short timer.
@@ -1505,6 +1572,11 @@ impl Panel
             {
             case PaintEvent as paintEvt:
                 Viewer.paintResidentText(paintEvt, ref view.repositioning)
+                if paintEvt.target is RichEditView
+                {
+                    view.settleHeight()
+                }
+
                 return true
 
             case KeyEvent as keyEvt where keyEvt.kind == .Pressed and

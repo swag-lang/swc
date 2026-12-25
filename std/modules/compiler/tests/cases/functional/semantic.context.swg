@@ -450,7 +450,7 @@
                    }
 
                    // From 16 KB to 32 MB.
-                   sizes[at] = 20000_u64 << ((seed >> 8) % 12 & 15)
+                   sizes[at] = 20000_u64 << (((seed >> 8) % 12) & 15)
                    if at == 0 { sizes[at] = 34000000 }
                    var wanted = Swag.AllocatorRequest{size: sizes[at], alignment: at & 1 ? 4096 : 0}
                    heap.alloc(ref wanted)

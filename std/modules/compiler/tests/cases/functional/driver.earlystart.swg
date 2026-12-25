@@ -174,7 +174,7 @@ func countUnused(work: *const DriverWorkspace)->u64
     Swag.require(Utf8.contains(cast([..] const u8, work.run("d.swgs")), "lib.swg:"))
 }
 
-// The checks of strict safety look at the whole program: a script with a strict source does not start by a part of it.
+// A strict source does not keep a script from starting early.
 #test
 {
     var work: DriverWorkspace
@@ -182,10 +182,48 @@ func countUnused(work: *const DriverWorkspace)->u64
     work.add("modules/lib/src/strict.swg", "#global #[Swag.StrictSafety]\n#global public\nfunc thrice(x: s32)->s32 => x * 3\n")
     requireScript(ref work, "a.swgs", String.join(Unused, "Swag.print(Lib.thrice(2), \"\\n\")"), "6\nexit 0\n")
     let files = expect Directory.enumerateFiles(Path.combine(work.directory, "cache/modules"))
-    for ref file in files
+    var count: u32
+    for ref file in files where Path.hasExtension(file.fullName, ".use")
     {
-        Swag.require(not Path.hasExtension(file.fullName, ".use"), "a part of a strict program ran")
+        count += 1
     }
+
+    Swag.require(count == 1, "the strict program did not start early")
+}
+
+// The code that stands for a function that is not there yet reads nothing, but the function reads what it is given.
+#test
+{
+    const Reader = """
+        #global public
+        var g_Never: bool
+        struct Path { first = 5; count = 7 }
+        func countOf(path: *const Path)->s32 => path.first * 10 + path.count
+        func twice(x: s32)->s32 => x * 2
+        """
+    var work: DriverWorkspace
+    prepare(ref work)
+    work.options.hasLevel = true
+    work.options.level    = .Full
+    work.add("modules/lib/src/lib.swg", Reader)
+    requireScript(ref work, "a.swgs", "if Lib.g_Never { var path: Lib.Path\ndiscard Lib.countOf(ref path) }\nSwag.print(Lib.twice(2), \"\\n\")", "4\nexit 0\n")
+    requireScript(ref work, "b.swgs", "var path: Lib.Path\nSwag.print(Lib.countOf(ref path), \"\\n\")", "57\nexit 0\n")
+}
+
+// An element copied onto itself is not a write in a value that a call uses, whether the program starts early or not.
+#test
+{
+    const List = """
+        #global public
+        struct Item { public x: f64; public edge: u64 }
+        #[Swag.NoInline]
+        func assign(values: *[3] Item, index: u64, value: Item) { (deref values)[index] = value }
+        func keep(values: *[3] Item) { for i in 3 { assign(values, i, (deref values)[i]) } }
+        """
+    var work: DriverWorkspace
+    prepare(ref work)
+    work.add("modules/lib/src/lib.swg", List)
+    requireScript(ref work, "a.swgs", "var values: [3] Lib.Item\nvalues[1].edge = 4\nLib.keep(ref values)\nSwag.print(values[1].edge, \"\\n\")", "4\nexit 0\n")
 }
 
 // The checkers of strict safety read the clauses of a method that nothing calls. The types that these name have

@@ -117,6 +117,7 @@ func motionLuminance(color: Color)->f32
     }
 
     checkGatherPath(gpu, "salon-cove", travel: false, maxError: 4, maxEdge: 5, maxStopped: 3)
+    checkGatherPath(gpu, "salon-cove", travel: true, maxError: 3, maxEdge: 3.5, maxStopped: 2.5)
     checkGatherPath(gpu, "courtyard-porch", travel: false, maxError: 3, maxEdge: 3, maxStopped: 2.5)
     checkGatherPath(gpu, "forge-mirror", travel: true, maxError: 6, maxEdge: 6, maxStopped: 5.5)
     checkGatherPath(gpu, "light-well-oculus", travel: true, maxError: 5.5, maxEdge: 3, maxStopped: 5)
@@ -251,7 +252,7 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
     let previous = expect gpu.readTarget(target)
     expect renderer.render(ref world, camera, target, {})
     let settled = expect gpu.readTarget(target)
-    var motionError, edge, after, flicker, totalLight: f32
+    var motionError, edge, after, flicker, totalLight, lightChange: f32
     const Strip = 160
     for y in Height
     {
@@ -260,7 +261,9 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
             let px        = cast(s32, x)
             let py        = cast(s32, y)
             let reference = motionLuminance(settled.pixelColor(px, py))
-            let delta     = Math.abs(motionLuminance(moving.pixelColor(px, py)) - reference)
+            let change    = motionLuminance(moving.pixelColor(px, py)) - reference
+            let delta     = Math.abs(change)
+            lightChange += change
             totalLight  += reference
             motionError += delta
             after       += Math.abs(motionLuminance(stopped.pixelColor(px, py)) - reference)
@@ -426,6 +429,14 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
 
     if name != "salon-cove"
     {
+        return
+    }
+
+    // The turn frames a blank wall. Travel ends on the pillars instead.
+    if travel
+    {
+        lightChange /= Width * Height
+        Swag.check(Math.abs(lightChange) < 1, Format.toString("salon brightness changes by % levels during travel", lightChange))
         return
     }
 

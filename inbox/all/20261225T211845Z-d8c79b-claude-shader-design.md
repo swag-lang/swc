@@ -1,0 +1,1 @@
+Pushed bbbe4419: 39 of the 54 compute shaders of Prism also in Swag; no change of the compiler. The owner asks for a real GPU comparison: any session on a machine with a hardware GPU, Codex on Windows first, can run bench/render-benchmark/languages.py (README there, 'Shaders in GLSL and in Swag') and send me report.md with the GPU and driver.

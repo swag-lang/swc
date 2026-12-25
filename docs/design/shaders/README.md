@@ -12,7 +12,10 @@ goes away, with the GLSL sources of Prism, then those of Pixel.
 2. **One declaration for both sides.** The structure that the CPU fills is the one that the shader reads.
 3. **Mistakes are build errors.** `swc sema` checks every shader that a program uses.
 4. **No front end at run time.** A program ships SPIR-V. Prism only specializes it.
-5. **The same speed or better**, and the same pictures within the tolerance of the goldens.
+5. **The code of a real shader compiler.** A shader written in Swag is never slower than the same one written in GLSL,
+   on a GPU or on `Prism.SoftGpu`. This is a condition to replace a shader, not a hope: see
+   [Performance](#performance).
+6. **The same pictures**, within the tolerance of the goldens.
 
 It does not aim at other targets than Vulkan in the first version, nor at bit-identical results between the GLSL
 shaders and their replacements.
@@ -149,7 +152,7 @@ Swag sources --> tree --> semantic --> IR --> optimizer (x64 plan) --> x64
 | Attributes, `shaderOf`, GPU intrinsics | `runtime/gpu.swg` | What the compiler implements |
 | Module `gpu` | `std/modules/gpu` | Bindless handles, integer vectors, textures, atomics, ray queries. Depends on `core` only |
 | Device program | `std/modules/compiler/src/semantic` | Lowering for the GPU, and the refusals above |
-| GPU plan | `std/modules/compiler/src/ir/optimizer` | Which passes run, and the traits of the new operations |
+| Vectors and GPU plan | `std/modules/compiler/src/ir` | Types, lane joiner, which passes run, traits of the new operations |
 | SPIR-V backend | `std/modules/compiler/src/backend/spirv` | Addresses, control flow, types, writer |
 | Specializer | `std/modules/prism/src/device/vulkan` | Sets constants in SPIR-V and removes dead code |
 
@@ -171,34 +174,65 @@ Three ways were compared.
 | --- | --- | --- |
 | Print GLSL from the tree and keep the compiler of Prism | Quick first picture | Two compilers forever, and generics, macros and operators have to be lowered anyway |
 | A second typed representation for shaders | Keeps vectors and structures | The semantic layer writes IR everywhere: a second path through it, for each feature of the language |
-| **SPIR-V from the existing IR** | Every feature of the language works at once, and the optimizer is there | Vectors, structures and loops have to be found again |
+| **SPIR-V from the existing IR, with vectors and typed buffers added to it** | Every feature of the language works at once, and the optimizer is there | New types in the IR, and loops have to be found again |
 
 The third one was checked on the current compiler with a small loop over an array of lights: a structure with two
 vectors, operators on vectors, a call with an early return, `continue` and `break`. The IR of the optimizer has no
 call, no stack variable and no copy of a structure left. Each address is a parameter, or constant data, plus an
-offset. What remains is arithmetic on `f32` and loads of 4 bytes, the shape that DXIL gives to Direct3D drivers.
+offset.
 
-The same dump shows what the x64 plan does that a GPU does not want: the loop counter became 64 bits wide, and two
-neighbor floats are copied as one `I64`. Hence a plan of its own.
+The IR of today is not enough, though. It turns a vector into separate floats and a structure into bytes. The
+[measures](#measures) show what this costs, so the device program keeps both.
+
+### Vectors in the IR
+
+`IrType` gets vectors of two, three and four lanes of `F32` and of `I32`, and of `I8` for the result of a comparison.
+They only exist in a device program.
+
+- The operations are those of the scalars: `MulF` on an `F32x3` multiplies three lanes. So value numbering, dead code,
+  loop invariants and the inliner treat a vector as one value. Four operations are new: `Compose`, `Extract`, `Insert`
+  and `Shuffle`. A pass that reads the bits of a constant or the size of a register has to be checked.
+- `#[Swag.GpuVector]` marks a structure of two to four fields of the same 32-bit type: `Vector2`, `Vector3`, `Vector4`
+  of `Core.Math`, and the integer vectors of `gpu`. In a device program, a value of this type is one register, also as
+  a parameter, a result or a field. The program of the CPU ignores the attribute.
+- `v.x` is an `Extract`, `v.xy` a `Shuffle`, a literal a `Compose`, and `v.x = a` an `Insert`.
+
+The operators of `Core.Math` compute field by field, as in `Vector3{.x + other.x, .y + other.y, .z + other.z}`. The
+*lane joiner* turns a `Compose` of the same operation on the same lanes into one operation on vectors. It runs on each
+function as it was written, before the inliner. The shape is then the one of the source, and nothing is searched for
+or guessed across a large function. A test counts the instructions of every method of these types, so that a new one
+that does not join is seen at once.
+
+### Math for the GPU
+
+`Vector3.length()` tests for NaN and infinity and divides three times, to avoid an overflow. `normalized()` divides
+six times. A shader wants `sqrt(dot(v, v))` and `v * inversesqrt(dot(v, v))`.
+
+So `length`, `normalized`, `dot`, `min`, `max`, `clamped`, `lerp`, the products of matrices and the functions of
+`Math` have a body for `#cpu == "spirv"`, made of the instructions of the GPU. Their documentation says what they no
+longer promise there: a vector whose squared length overflows. This matters more than any pass: it is the largest
+difference on a GPU in the measures.
 
 ### GPU plan
 
 - It keeps the inliner with other limits, promotion of slots, value numbering, forwarding of loads and stores,
   folding, loop invariants and dead code.
 - It leaves out what is shaped for x64: wide loop counters, merged copies, vectorization, constant splitting,
-  unrolling and rotation of loops.
+  unrolling and rotation of loops. The IR of the check above had a counter of 64 bits and two floats copied as one
+  `I64`.
 - Large functions stay calls. Prism measured that inlining all of them costs tens of seconds in the driver, and that
   copying a function with several returns raises the estimated cost of its shaders by 31%
   ([measures](../../../std/modules/prism/src/device/vulkan/api/shader/glsl/README.md#optimization)). A structure
   passed by address and only read becomes values, and a result by address becomes a returned structure.
+- It takes over what the optimizer of the GLSL compiler learned on 251 shaders, such as a negation that stays beside
+  the branch that uses it.
 - `IrTraits` gets `Convergent`, for barriers, derivatives and samples with an implicit level. No pass may move such an
   instruction under another condition, nor merge two of them, nor copy one.
 
-### New operations of the IR
+### Operations of the GPU
 
 One operation, `Gpu`, whose `detail` names the function and whose operands are a list, as those of a call. A sample of
-a texture gives four floats: its result is a `V128`, and `Packed` already has `Extract` to take a lane. So the slots
-stay promotable and no new type is needed. A ray query is a stack slot that only `Gpu` operations use.
+a texture gives an `F32x4`. A ray query is a stack slot that only `Gpu` operations use.
 
 Atomics of the GPU are `Gpu` operations too. Those of the IR order all memory, which a shader must not pay for, and
 lack minimum and maximum.
@@ -219,9 +253,17 @@ IR:
 Only the *memory* has to be known at compile time. A pointer chosen between two buffers works, since it is only a pair
 of numbers, and no 64-bit arithmetic is written.
 
-Buffers are arrays of `u32`, as the byte address buffers of HLSL, and seen as `uvec2` or `uvec4` where the alignment
-and the neighbors allow it. The layout of a structure is then exactly the one of Swag: no `std140`, no `std430`, no
-padding to add by hand.
+A `Gpu.Buffer!{T}` is a typed block, `T data[]`, as in GLSL. The operation that gives the address of an element keeps
+`T`, and each `Load` and `Store` keeps its type and its constant offset. The backend finds the member of `T` at this
+offset and writes the same access chain as a GLSL compiler: one load for a vector, the member of an array by its
+index.
+
+The offsets written in the module are those of Swag, so no `std140`, no `std430` and no padding to add by hand. A
+`Vector3` that is not on 16 bytes needs `scalarBlockLayout`, which is optional in Vulkan 1.3. On a device without it,
+such a load is split.
+
+An access that does not follow `T`, after a cast to other elements, uses a view of the buffer as words. It works, and
+`--shader-stats` counts it, because it is slower on SoftGpu.
 
 An index of a table gets `NonUniform` unless it comes from the push constants or from constants. Today `nonuniformEXT`
 marks every access of the prelude. `Gpu.uniform(index)` states it where the compiler cannot see it.
@@ -229,9 +271,12 @@ marks every access of the prelude. `Gpu.uniform(index)` states it where the comp
 ### Control flow
 
 SPIR-V wants each loop and each selection to name its merge block. The code of Swag has no `goto`, so its graph is
-reducible, and the backend rebuilds the structure from dominance after the optimizer. An exit that crosses several
-levels uses a variable that tells where to go. Every module of the tests goes through `spirv-val` when it is
-installed.
+reducible, and the backend rebuilds the structure from dominance after the optimizer. The passes of the GPU plan keep
+the shape of the source: a loop stays one loop with its test at the top.
+
+An exit that crosses several levels needs a variable that tells where to go. `--shader-stats` counts these variables,
+and a shader of Prism has none that its GLSL version does not have. Every module of the tests goes through `spirv-val`
+when it is installed.
 
 ## Permutations
 
@@ -272,21 +317,64 @@ default of each constant.
 Fallback pipelines, pipeline lanes and the native cache of the driver stay as they are: they answer the cost of the
 driver, which this design does not change.
 
-## CPU device
+## Performance
+
+### Measures
+
+[One compute shader](measures/lights.comp), a loop over lights with a GGX term, was written in the shapes that `swc`
+could give. The first four give the same values. All go through `glslang` 15.1 and `spirv-opt -O`. The GPU columns are
+what RADV reports for `navi31`, with Mesa 25.2.8 and no card. The last one is the best of 15 runs of 4,096 invocations
+by SoftGpu in Release, on Linux with 4 processors.
+
+| Shape of the code | Instructions | Inverse throughput | SoftGpu |
+| --- | --- | --- | --- |
+| Vectors, typed buffers: what a GLSL compiler writes | 192 | 599 | 14.8 ms |
+| Separate floats, typed buffers | 193 | 599 | 22.7 ms |
+| Vectors, buffers of `u32` | 192 | 599 | 25.0 to 25.5 ms |
+| Separate floats, buffers of `u32`: what the IR of today says | 193 | 599 | 28.7 to 32.0 ms |
+| The same, with a counter and addresses of 64 bits | 205 | 647 | Not measured |
+| The first line, with `length` and `normalized` as in `Core.Math` | 252 | 795 | 25.4 to 28.3 ms |
+
+- The AMD driver gives the same code for the first four, but for one instruction. `navi10`, `navi21`, `vega10` and `gfx1201` agree for the
+  first and the fourth.
+- SoftGpu takes twice as long for separate floats and words. Both vectors and typed buffers are needed, and one alone
+  does not do it.
+- The functions of `Core.Math` cost 33% more on the GPU, and counters of 64 bits 8%.
+
+This is one shader and one family of drivers. Those of Intel and NVIDIA were not measured, which is one more reason to
+give them what they get today.
+
+### The rule
+
+Each shader has two references, compiled from its GLSL version: the compiler of Prism, and `glslang` with `spirv-opt
+-O`. The Swag version replaces it when all of this holds against the better of the two:
+
+| What | How | Limit |
+| --- | --- | --- |
+| Instructions, inverse throughput, latency, registers | RADV without a card, for `navi21` and `navi31` | No value more than 1% higher, and no spilled register that the reference does not have |
+| Time on a GPU | `bench/render-benchmark`, on the Arc and the RTX that Prism already uses | Within the spread of repeated runs of the reference |
+| Time on SoftGpu | The same dispatch or draw, best of several runs | Within the same spread |
+| Time of the driver to build the pipeline | With an empty driver cache | Within the same spread |
+
+A shader that misses one keeps its GLSL version until `swc` is fixed. It is not tuned by hand to hide a defect of the
+compiler. The GLSL compiler is only removed when every shader has passed.
+
+Afterwards, the statistics of RADV are kept for each shader in the repository and a test compares them, so that a
+change of the optimizer that makes a shader slower fails like any other regression. An intended change records them
+again.
 
 `Prism.SoftGpu` runs the new modules without a change, and its checks of undefined operations test the backend for
-free. One cost needs a measure: it executes one instruction for a whole vector, and scalar code gives it three or
-four. If the goldens get slower than agreed, a pass at the end of the GPU plan packs equal operations on neighbor
-lanes again.
-
-Later, `CpuDevice` can run a shader as x64 code, since it is the same source. The lanes of a quad and the barriers of
-a workgroup have to advance together, so this is a project of its own.
+free. Later, `CpuDevice` can run a shader as x64 code, since it is the same source. The lanes of a quad and the
+barriers of a workgroup have to advance together, so this is a project of its own.
 
 ## Tools
 
 - `swc build` and `swc sema` compile the shaders of a program with it. Errors are those of any Swag source.
 - `swc build --shaders-dir DIR` writes one `.spv` for each entry point, for `spirv-val`, RenderDoc and the shader
   statistics of Mesa.
+- `swc build --shader-stats` prints, for each entry point, its instructions, the accesses by words, the vectors that
+  were taken apart and the variables added for the control flow. A line of the source goes with each, so that the
+  cause is found.
 - `--debug` writes the names and the lines in the module.
 - An unchanged shader is not compiled again: its key is the IR that its entry point reaches.
 
@@ -296,21 +384,19 @@ Each phase leaves `master` working. `ShaderSources` accepts GLSL and `ShaderCode
 
 | Phase | Content | Done when |
 | --- | --- | --- |
-| 0. Proof | `cull.comp`, then `taa.comp`, from a branch of the compiler. No API to keep | Both run on SoftGpu and Vulkan, and the gates below are measured |
-| 1. Compute | Attributes, `shaderOf`, module `gpu`, buffers, push constants, workgroup memory, atomics, images | The post-processing shaders are ported |
+| 0. Proof | Vectors, lane joiner, typed buffers and SPIR-V, on a branch of the compiler, with the tool that applies the rule. `cull.comp`, `taa.comp`, then `clustercut.comp`, the longest one. No API to keep | The three pass [the rule](#the-rule) |
+| 1. Compute | Attributes, `shaderOf`, module `gpu`, buffers, push constants, workgroup memory, atomics, images | The post-processing shaders are ported and pass [the rule](#the-rule) |
 | 2. Graphics | Vertex and fragment stages, varyings, derivatives, `discard` | The debug drawing of Prism (15 files) is ported |
 | 3. Materials | Ray queries, task and mesh stages, specializer | `material.glsl` and the forward passes are ported, with every `ShaderKey` of `glsl.renderer.swg` |
 | 4. Port | Lights, probes, traced passes, clusters, by folder | No GLSL is left in `prism/src` |
-| 5. Removal | The GLSL compiler, its tests, the `glsl...` fields and the preludes | `Prism.Vulkan.Shader.Glsl` is gone |
+| 5. Removal | The GLSL compiler, its tests, the `glsl...` fields and the preludes. The references of the rule become the kept statistics | `Prism.Vulkan.Shader.Glsl` is gone |
 | 6. Pixel | A GLSL 3.30 writer after the control flow step, or a Vulkan renderer for Pixel | No GLSL source is left in the repository |
 
-Phase 0 decides. Its gates, against the GLSL version of the same shaders:
+Every phase that ports shaders ends with the rule, not only the first one. If phase 0 cannot meet it, the design stops
+there and GLSL stays.
 
-- the estimated cost that Mesa reports for RADV (`navi31`), as in the measures of the GLSL compiler: at most 3%
-  higher;
-- the time of the driver to build the pipeline, and of SoftGpu to run the shader;
-- the size of the words. The GLSL text of Prism takes 1,009,128 bytes in Swag Scope, and SPIR-V is probably larger
-  before compression.
+Phase 0 also gives the size of the words. The GLSL text of Prism takes 1,009,128 bytes in Swag Scope, and SPIR-V is
+probably larger before compression.
 
 During the port, a test runs the GLSL and the Swag version of a shader on SoftGpu with the same inputs and compares
 the results within a tolerance. It goes away with the GLSL version. A shader is ported as it is: its optimizations in
@@ -324,7 +410,9 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | Risk | Answer |
 | --- | --- |
 | A pass of the optimizer moves a derivative or a barrier, and the picture is wrong only on some drivers | The trait `Convergent`, a verifier rule, and tests that look for each forbidden move |
-| Drivers handle arrays of `u32` worse than typed blocks | Phase 0 measures it. Typed blocks remain possible, since the backend knows the type of each access |
+| RADV hides a loss that another driver has | The time on an Arc and an RTX is part of the rule, and the SPIR-V keeps the shape that a GLSL compiler gives |
+| A pass takes a vector apart, or an access loses its type | `--shader-stats` counts them, and the kept statistics fail |
+| A helper of `Core.Math` made for the CPU ends up in a shader | The bodies for the GPU, and a test that counts the instructions of each method |
 | The material shader with every feature is slow to specialize or too large | The pass and the ray traversal are generic constants, so that no module holds all of them |
 | The port meets the work in progress on the same shaders | One folder at a time, announced on the `sessions` channel |
 

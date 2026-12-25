@@ -301,23 +301,36 @@ vec4 enteringGather(ScreenView view, vec4 current, vec2 previous, vec3 motion, f
     if (age >= 4.0 || speed <= 1.0 || speed >= 48.0 || current.a <= 0.0)
         return current;
 
-    vec2 q = previous + 1.5 * motion.xy;
-    vec2 r = previous + 2.5 * motion.xy;
+    // A turn exposes adjacent strips of the same plane. Sample the
+    // previous frame across a whole camera step to avoid copying one
+    // probe packet at the same phase into every strip. Keep the extra
+    // half step for parallax on translation.
+    bool turning = isEyeStill(view);
+    float start = turning ? 1.0 : 1.5;
+    vec2 q = previous + start * motion.xy;
+    vec2 r = previous + (start + 1.0) * motion.xy;
     if (any(lessThan(min(q, r), vec2(0.0))) || any(greaterThanEqual(max(q, r), vec2(1.0))))
         return current;
 
     // In perspective reciprocal depth is affine along a projected plane.
-    // Extrapolate from 1.5 and 2.5 steps inward back to step zero.
+    // Extrapolate the two depths back to step zero.
     vec2 z = vec2(sampleTexture(pc.previousDepth, view.samplers.y, q, 0.0).x,
                   sampleTexture(pc.previousDepth, view.samplers.y, r, 0.0).x);
     if (min(z.x, z.y) <= 0.0)
         return current;
     float expected = exp2(motion.z);
     vec2 relative = view.lens.w == 0.0 ? expected / z : z / expected;
-    float error = abs(dot(relative - 1.0, vec2(2.5, -1.5)));
+    float error = abs(dot(relative - 1.0, vec2(start + 1.0, -start)));
     float plane = 1.0 - smoothstep(0.002, 0.01, error);
     float reach = smoothstep(1.0, 2.0, speed) * (1.0 - smoothstep(24.0, 48.0, speed));
     vec4 prior = sampleTexture(pc.history, view.samplers.y, q, 0.0);
+    if (turning && plane > 0.0)
+    {
+        vec4 farther = sampleTexture(pc.history, view.samplers.y, r, 0.0);
+        vec4 middle = sampleTexture(pc.history, view.samplers.y, 0.5 * (q + r), 0.0);
+        float coverage = min(prior.a, min(middle.a, farther.a));
+        prior = mix(prior, 0.25 * (prior + farther) + 0.5 * middle, coverage);
+    }
     float weight = 0.84 * plane * reach * (1.0 - smoothstep(1.0, 4.0, age));
     return mix(current, toSpace(prior), weight * min(current.a, prior.a));
 }

@@ -233,7 +233,7 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
         if wall and frame == 22
         {
             let first = expect gpu.readTarget(target)
-            firstContrast = wallContrast(ref first)
+            firstContrast = wallContrast(ref first, name)
         }
     }
 
@@ -381,7 +381,7 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
 
     if wall
     {
-        let secondContrast = wallContrast(ref moving)
+        let secondContrast = wallContrast(ref moving, name)
         let bands = (firstContrast + secondContrast) * 0.5
         Console.printf("%: stripe contrast % and %\n", name, firstContrast, secondContrast)
         Swag.check(bands < 1, Format.toString("% wall stripes average % levels during the turn", name, bands))
@@ -474,11 +474,13 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
     Swag.check(error < 4, Format.toString("the salon wall differs from its settled image by % levels", error))
 }
 
-func wallContrast(moving: *const Image)->f32
+func wallContrast(moving: *const Image, name: string)->f32
 {
     // Subtract the linear lighting gradient across each projected tile.
     var columns: [100] f32
-    var bands:   f32
+    const Width = 12
+    var window: [Width] f32
+    var bands, sum, peak: f32
     for x in columns.count
     {
         for y in 180 until 320
@@ -488,9 +490,22 @@ func wallContrast(moving: *const Image)->f32
 
         if x >= 32
         {
-            bands += Math.abs(columns[x - 16] - (columns[x] + columns[x - 32]) * 0.5)
+            let contrast = columns[x - 16] - (columns[x] + columns[x - 32]) * 0.5
+            bands += Math.abs(contrast)
+            if x >= 48
+            {
+                // A stripe reverses contrast every half tile. Subtract the
+                // adjacent contrast to cancel smooth curvature near the pillar.
+                let adjacent = columns[x - 32] - (columns[x - 16] + columns[x - 48]) * 0.5
+                let ripple   = Math.abs(contrast - adjacent) * 0.5
+                let slot     = (x - 48) % Width
+                sum += ripple - window[slot]
+                window[slot] = ripple
+                peak = Math.max(peak, sum / Width)
+            }
         }
     }
 
+    Swag.check(peak < 1, Format.toString("% wall has a local stripe of % levels", name, peak))
     return bands / 68
 }

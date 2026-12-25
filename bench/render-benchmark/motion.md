@@ -21,9 +21,9 @@ python bench/render-benchmark/motion.py --driver ../after/prismbench.exe --refer
 
 | Selection | Inputs | Paths per driver and repetition |
 |---|---|---:|
-| Default | 26 GLBs in `std/modules/prism/tests/fixtures/glb` | 52 |
-| Add `--samples` | Eight external GLBs, including a second framing of Car Park | 70 total |
-| Also add `--local` | Two Sponza angles and two loading modes of Bistro | 76 total |
+| Default | 29 GLBs in `std/modules/prism/tests/fixtures/glb` | 58 |
+| Add `--samples` | Eight external GLBs, including a second framing of Car Park | 76 total |
+| Also add `--local` | Two Sponza angles and two loading modes of Bistro | 82 total |
 
 Both optional arguments accept a scene directory and default to
 `../filesamples/samples/scene3d`. Use `--list` to see filenames, cameras, lighting and steps.
@@ -65,6 +65,11 @@ records measurements. Check the process status before using a partial CSV.
 - Inspect the saved `f.move.N.png` and `f.settled.N.png` side by side. The local checks in
   [motion.py](motion.py) cover fixed 32 × 32 patches, wall stripes, corners, seams, peaks
   and bright trails on clear backgrounds. Whole-image averages can hide these defects.
+  For Relay Silver and Uplink Gold, `stripe` averages the contrast against columns
+  16 pixels to either side in frames 22 and 23. The Vulkan test in
+  `finalgather.motion.swg` also checks each frame for a local reversal of contrast
+  across a 12-column window. A smooth shadow near a pillar can curve without
+  alternating between bright and dark strips.
 - `gpu`, `cpu` and `p95` are moving-frame median GPU, median CPU and 95th percentile GPU
   milliseconds. `gather` sums five pass medians. Inspect the complete pass breakdown in
   `log.txt` before attributing a slowdown.
@@ -76,7 +81,10 @@ records measurements. Check the process status before using a partial CSV.
 
 ## Archived campaign
 
-[Per-path measurements](reports/gi-motion.csv) were scored from the 76 original candidate
+The six appended rows in [the baseline](reports/gi-motion.csv) cover transparency-intersection,
+transparency-layering and transparency-mask on both camera paths (Turn and Travel).
+They use the Release driver at `c1935dbe4e` with the camera fitted to each scene's bounds.
+The first 76 rows were scored from the original candidate
 captures for the renderer changes in `215b1bfa98`, measured on top of `43ea1a81ca`
 before synchronizing master. [History](reports/gi-motion-history.csv) retains the common
 metrics from 109 comparisons. The first 76 use the earlier captures with the same baseline

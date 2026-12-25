@@ -244,11 +244,12 @@ private impl BranchFlattener
     // Finds the terms of the address of the load or of the store `inst`, and tells whether this could be done.
     mtd addressOf(function: *IrFunction, inst: *const IrInst)->{isKnown: bool, address: FlatAddress}
     {
-        const MaxSteps = 8
+        const MaxSteps  = 8
+        const MaxOffset = 1_s64 << 40
 
         var result: FlatAddress
         result.size     = sizeOf(inst.type)
-        result.offset   = cast(s64, inst.imm)
+        result.offset   = cast #bit(s64, inst.imm)
         result.terms[0] = inst.a
         result.count    = 1
         var i = 0_u32
@@ -271,7 +272,7 @@ private impl BranchFlattener
             let other = .homeOf(sum.b)
             if other != NoValue and function.code[other].op == .Const
             {
-                result.offset   = result.offset + #wrap cast(s64, function.code[other].imm)
+                result.offset   = result.offset + #wrap cast #bit(s64, function.code[other].imm)
                 result.terms[i] = sum.a
                 continue
             }
@@ -286,7 +287,7 @@ private impl BranchFlattener
             result.count    += 1
         }
 
-        return {i == result.count, result}
+        return {i == result.count and result.offset < MaxOffset and result.offset > -MaxOffset, result}
     }
 
     // Remembers the place that `inst`, which every turn runs, reads or writes.

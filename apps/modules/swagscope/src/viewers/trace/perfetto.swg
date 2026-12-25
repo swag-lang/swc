@@ -13,30 +13,32 @@ func configuredTraceProcessor()->String
 }
 
 private const Query = """
+
     SELECT lane, hex(group_name), hex(track_name), start_ns, end_ns, hex(event_name), sample, hex(unit) AS unit_hex, node_id
     FROM (
-      SELECT 's' || slice.track_id AS lane,
-             coalesce(process.name, 'Slices') AS group_name,
-             coalesce(track.name, thread.name, 'Track ' || slice.track_id) AS track_name,
-             slice.ts AS start_ns, slice.ts + max(0, slice.dur) AS end_ns,
-             coalesce(slice.name, '') AS event_name, '' AS sample, '' AS unit, slice.id AS node_id
-      FROM slice JOIN track ON track.id = slice.track_id
-      LEFT JOIN thread_track ON thread_track.id = slice.track_id
-      LEFT JOIN thread USING (utid)
-      LEFT JOIN process ON process.upid = thread.upid
-      UNION ALL
-      SELECT 'p' || sched.cpu, 'CPU scheduling', 'CPU ' || sched.cpu,
-             sched.ts, sched.ts + max(0, sched.dur),
-             coalesce(thread.name, 'TID ' || thread.tid), '', '', ''
-      FROM sched JOIN thread USING (utid) WHERE thread.tid != 0
-      UNION ALL
-      SELECT 'c' || counter.track_id, 'Counters',
-             coalesce(counter_track.name, 'Track ' || counter.track_id),
-             counter.ts, counter.ts, coalesce(counter_track.name, ''), cast(counter.value AS text), coalesce(counter_track.unit, ''), ''
-      FROM counter JOIN counter_track ON counter_track.id = counter.track_id
-      UNION ALL
-      SELECT 'flow', '', '', slice_out, slice_in, '', '', '', '' FROM flow
+    SELECT 's' || slice.track_id AS lane,
+    coalesce(process.name, 'Slices') AS group_name,
+    coalesce(track.name, thread.name, 'Track ' || slice.track_id) AS track_name,
+    slice.ts AS start_ns, slice.ts + max(0, slice.dur) AS end_ns,
+    coalesce(slice.name, '') AS event_name, '' AS sample, '' AS unit, slice.id AS node_id
+    FROM slice JOIN track ON track.id = slice.track_id
+    LEFT JOIN thread_track ON thread_track.id = slice.track_id
+    LEFT JOIN thread USING (utid)
+    LEFT JOIN process ON process.upid = thread.upid
+    UNION ALL
+    SELECT 'p' || sched.cpu, 'CPU scheduling', 'CPU ' || sched.cpu,
+    sched.ts, sched.ts + max(0, sched.dur),
+    coalesce(thread.name, 'TID ' || thread.tid), '', '', ''
+    FROM sched JOIN thread USING (utid) WHERE thread.tid != 0
+    UNION ALL
+    SELECT 'c' || counter.track_id, 'Counters',
+    coalesce(counter_track.name, 'Track ' || counter.track_id),
+    counter.ts, counter.ts, coalesce(counter_track.name, ''), cast(counter.value AS text), coalesce(counter_track.unit, ''), ''
+    FROM counter JOIN counter_track ON counter_track.id = counter.track_id
+    UNION ALL
+    SELECT 'flow', '', '', slice_out, slice_in, '', '', '', '' FROM flow
     ) LIMIT 10000001
+
     """
 
 func isPerfettoPath(fileName: string)->bool

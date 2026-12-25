@@ -25,22 +25,24 @@ private struct Resource
 // Asks for the rights of the user, and for the real pixels of each screen: without it, Windows stretches the
 // windows. The start of the process is the only time when nothing else can choose first.
 private const ManifestText = """
+
     <?xml version='1.0' encoding='UTF-8' standalone='yes'?>
     <assembly xmlns='urn:schemas-microsoft-com:asm.v1' manifestVersion='1.0'>
-      <trustInfo xmlns='urn:schemas-microsoft-com:asm.v3'>
-        <security>
-          <requestedPrivileges>
-            <requestedExecutionLevel level='asInvoker' uiAccess='false' />
-          </requestedPrivileges>
-        </security>
-      </trustInfo>
-      <application xmlns='urn:schemas-microsoft-com:asm.v3'>
-        <windowsSettings>
-          <dpiAwareness xmlns='http://schemas.microsoft.com/SMI/2016/WindowsSettings'>PerMonitorV2</dpiAwareness>
-          <dpiAware xmlns='http://schemas.microsoft.com/SMI/2005/WindowsSettings'>true</dpiAware>
-        </windowsSettings>
-      </application>
+    <trustInfo xmlns='urn:schemas-microsoft-com:asm.v3'>
+    <security>
+    <requestedPrivileges>
+    <requestedExecutionLevel level='asInvoker' uiAccess='false' />
+    </requestedPrivileges>
+    </security>
+    </trustInfo>
+    <application xmlns='urn:schemas-microsoft-com:asm.v3'>
+    <windowsSettings>
+    <dpiAwareness xmlns='http://schemas.microsoft.com/SMI/2016/WindowsSettings'>PerMonitorV2</dpiAwareness>
+    <dpiAware xmlns='http://schemas.microsoft.com/SMI/2005/WindowsSettings'>true</dpiAware>
+    </windowsSettings>
+    </application>
     </assembly>
+
     """
 
 // Returns the content of `.rsrc`, which goes at the distance `address` from the start of the file.

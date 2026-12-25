@@ -2,28 +2,30 @@
 
 using Core
 
-internal const SvgFocalGradientProbe = """\
+internal const SvgFocalGradientProbe = """
     <svg xmlns='http://www.w3.org/2000/svg' width='192' height='64'>\
-      <defs>\
-        <radialGradient id='inside' gradientUnits='userSpaceOnUse' cx='32' cy='32' r='20' fx='44'>\
-          <stop stop-color='white'/><stop offset='1' stop-color='black'/>\
-        </radialGradient>\
-        <radialGradient id='edge' href='#inside' fx='52'/>\
-        <radialGradient id='outside' href='#inside' fx='60'/>\
-      </defs>\
-      <rect width='64' height='64' fill='url(#inside)'/>\
-      <g transform='translate(64)'><rect width='64' height='64' fill='url(#edge)'/></g>\
-      <g transform='translate(128)'><rect width='64' height='64' fill='url(#outside)'/></g>\
-    </svg>"""
+    <defs>\
+    <radialGradient id='inside' gradientUnits='userSpaceOnUse' cx='32' cy='32' r='20' fx='44'>\
+    <stop stop-color='white'/><stop offset='1' stop-color='black'/>\
+    </radialGradient>\
+    <radialGradient id='edge' href='#inside' fx='52'/>\
+    <radialGradient id='outside' href='#inside' fx='60'/>\
+    </defs>\
+    <rect width='64' height='64' fill='url(#inside)'/>\
+    <g transform='translate(64)'><rect width='64' height='64' fill='url(#edge)'/></g>\
+    <g transform='translate(128)'><rect width='64' height='64' fill='url(#outside)'/></g>\
+    </svg>
+    """
 
-internal const SvgFocalAffineProbe = """\
+internal const SvgFocalAffineProbe = """
     <svg xmlns='http://www.w3.org/2000/svg' width='100' height='50'>\
-      <defs><radialGradient id='g' cx='.5' cy='.4' r='.5' fx='.8'\
-             gradientTransform='matrix(.6 .1 -.2 .8 .05 .1)'>\
-        <stop stop-color='white'/><stop offset='1' stop-color='black'/>\
-      </radialGradient></defs>\
-      <rect width='100' height='50' fill='url(#g)'/>\
-    </svg>"""
+    <defs><radialGradient id='g' cx='.5' cy='.4' r='.5' fx='.8'\
+    gradientTransform='matrix(.6 .1 -.2 .8 .05 .1)'>\
+    <stop stop-color='white'/><stop offset='1' stop-color='black'/>\
+    </radialGradient></defs>\
+    <rect width='100' height='50' fill='url(#g)'/>\
+    </svg>
+    """
 
 // Chromium 154 probes the near side, the tangent limit and the larger covering root.
 #test
@@ -41,14 +43,15 @@ internal const SvgFocalAffineProbe = """\
 // Inherit a stated focal coordinate and default its other component to the final center.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='48' height='48'>\
         <defs>\
-          <radialGradient id='base' gradientUnits='userSpaceOnUse' cx='18.5' cy='12.5' r='15' fx='25.5'>\
-            <stop stop-color='white'/><stop offset='1' stop-color='black'/>\
-          </radialGradient>\
-          <radialGradient id='derived' href='#base' cy='30.5'/>\
-        </defs><rect width='48' height='48' fill='url(#derived)'/></svg>"""
+        <radialGradient id='base' gradientUnits='userSpaceOnUse' cx='18.5' cy='12.5' r='15' fx='25.5'>\
+        <stop stop-color='white'/><stop offset='1' stop-color='black'/>\
+        </radialGradient>\
+        <radialGradient id='derived' href='#base' cy='30.5'/>\
+        </defs><rect width='48' height='48' fill='url(#derived)'/></svg>
+        """
 
     let drawing = expect Svg.Drawing.parse(Source)
     let image   = drawing.rasterize(48, 48, 1)

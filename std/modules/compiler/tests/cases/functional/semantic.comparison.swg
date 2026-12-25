@@ -6,16 +6,18 @@
 #test
 {
     let source =
-        """struct A { x: s32 }
-           struct B { y: u8 }
-           func order(a, b: *const s32)->s32 => a <=> b
-           func same!{T, U}(a: *T, b: *U)->bool => a == b
-           #main { var v: [3] s32; var a: A; var b: B
-               let first = ref v[0]
-               let last = ref v[2]
-               Swag.print(order(first, last), order(last, first), order(first, first), " ")
-               Swag.print((first <=> last) == -1, first < last, first >= last, " ")
-               Swag.print(same(ref a, ref b), same(ref a, cast(*B, cast(u64, ref a))), ref a != ref b) }"""
+        """
+            struct A { x: s32 }
+            struct B { y: u8 }
+            func order(a, b: *const s32)->s32 => a <=> b
+            func same!{T, U}(a: *T, b: *U)->bool => a == b
+            #main { var v: [3] s32; var a: A; var b: B
+                let first = ref v[0]
+                let last = ref v[2]
+                Swag.print(order(first, last), order(last, first), order(first, first), " ")
+                Swag.print((first <=> last) == -1, first < last, first >= last, " ")
+                Swag.print(same(ref a, ref b), same(ref a, cast(*B, cast(u64, ref a))), ref a != ref b) }
+            """
     expectOutput(source, "-110 truetruefalse falsetruetrue")
 }
 
@@ -23,12 +25,14 @@
 #test
 {
     let source =
-        """const P: *s32 = cast(*s32, 16_u64)
-           const Q: *u8 = cast(*u8, 32_u64)
-           #assert((P <=> Q) == -1)
-           #assert((Q <=> P) == 1)
-           #assert(P < Q and Q > P and P != Q and P <= P)
-           #main { Swag.print(P <=> P) }"""
+        """
+            const P: *s32 = cast(*s32, 16_u64)
+            const Q: *u8 = cast(*u8, 32_u64)
+            #assert((P <=> Q) == -1)
+            #assert((Q <=> P) == 1)
+            #assert(P < Q and Q > P and P != Q and P <= P)
+            #main { Swag.print(P <=> P) }
+            """
     expectOutput(source, "0")
 }
 
@@ -55,13 +59,15 @@
 #test
 {
     let source =
-        """#main
-           {
-               let a = [1_u8, 2, 3]
-               var b = [1_u8, 2, 3]
-               let s: [..] const u8 = b
-               var m: [..] u8 = b
-               Swag.print(s == a, a == s, m == a, a != m, m == [1_u8, 2, 3], m == [1_u8, 2], "\\n")
-           }"""
+        """
+            #main
+            {
+                let a = [1_u8, 2, 3]
+                var b = [1_u8, 2, 3]
+                let s: [..] const u8 = b
+                var m: [..] u8 = b
+                Swag.print(s == a, a == s, m == a, a != m, m == [1_u8, 2, 3], m == [1_u8, 2], "\\n")
+            }
+            """
     expectOutput(source, "truetruetruefalsetruefalse\n")
 }

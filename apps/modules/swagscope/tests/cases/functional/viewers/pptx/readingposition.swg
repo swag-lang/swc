@@ -5,16 +5,20 @@ using Core, Gui, Viewers
 func writeSlideResumeDeck()->String
 {
     const Order         = """
+
         <p:presentation><p:sldIdLst>
         <p:sldId id="256" r:id="first"/><p:sldId id="257" r:id="middle"/><p:sldId id="258" r:id="last"/>
         </p:sldIdLst></p:presentation>
+
         """
     const Relationships = """
+
         <Relationships>
         <Relationship Id="first" Type="relationships/slide" Target="slides/first.xml"/>
         <Relationship Id="middle" Type="relationships/slide" Target="slides/middle.xml"/>
         <Relationship Id="last" Type="relationships/slide" Target="slides/last.xml"/>
         </Relationships>
+
         """
     const Slide         = "<p:sld><p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>%</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>"
     let first    = Format.toString(Slide, "Beginning")
@@ -33,9 +37,11 @@ func writeSlideResumeDeck()->String
 func writeSlideResumeDrawing()->String
 {
     return odgTestPackage("""
+
         <draw:page draw:name="Beginning"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"/></draw:page>
         <draw:page draw:name="Middle"><draw:rect svg:x="4cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"/></draw:page>
         <draw:page draw:name="End"><draw:rect svg:x="7cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"/></draw:page>
+
         """, rawPages: true)
 }
 

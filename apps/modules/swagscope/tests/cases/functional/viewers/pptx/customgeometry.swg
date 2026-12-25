@@ -5,17 +5,19 @@ using Core, Gui.Testing, Viewers
 #test
 {
     const Polygon = """
+
         <p:sp><p:spPr>
-          <a:xfrm><a:off x="9525" y="9525"/><a:ext cx="952500" cy="952500"/></a:xfrm>
-          <a:custGeom><a:avLst/><a:pathLst><a:path w="100" h="200">
-            <a:moveTo><a:pt x="0" y="0"/></a:moveTo>
-            <a:lnTo><a:pt x="100" y="100"/></a:lnTo>
-            <a:lnTo><a:pt x="0" y="200"/></a:lnTo>
-            <a:close/>
-          </a:path></a:pathLst></a:custGeom>
-          <a:solidFill><a:srgbClr val="000000"><a:lumMod val="65000"/><a:lumOff val="35000"/></a:srgbClr></a:solidFill>
-          <a:ln><a:noFill/></a:ln>
+        <a:xfrm><a:off x="9525" y="9525"/><a:ext cx="952500" cy="952500"/></a:xfrm>
+        <a:custGeom><a:avLst/><a:pathLst><a:path w="100" h="200">
+        <a:moveTo><a:pt x="0" y="0"/></a:moveTo>
+        <a:lnTo><a:pt x="100" y="100"/></a:lnTo>
+        <a:lnTo><a:pt x="0" y="200"/></a:lnTo>
+        <a:close/>
+        </a:path></a:pathLst></a:custGeom>
+        <a:solidFill><a:srgbClr val="000000"><a:lumMod val="65000"/><a:lumOff val="35000"/></a:srgbClr></a:solidFill>
+        <a:ln><a:noFill/></a:ln>
         </p:spPr></p:sp>
+
         """
     var theme = Pptx.SlideTheme.defaults()
     let shape = expect Pptx.SlideShape.parse(Polygon, ref theme)
@@ -41,33 +43,39 @@ using Core, Gui.Testing, Viewers
 #test
 {
     const Slide      = """
+
         <p:sld><p:cSld><p:spTree><p:sp><p:spPr>
-          <a:xfrm><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/></a:xfrm>
+        <a:xfrm><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/></a:xfrm>
         </p:spPr><p:txBody><a:p><a:r><a:t>Authored slide</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sld>
+
         """
     const Layout     = """
+
         <p:sldLayout showMasterSp="0"><p:cSld><p:spTree><p:grpSp>
-          <p:grpSpPr><a:xfrm><a:off x="95250" y="190500"/><a:ext cx="952500" cy="952500"/>
-            <a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/>
-          </a:xfrm></p:grpSpPr>
-          <p:sp><p:spPr>
-            <a:xfrm><a:off x="9525" y="9525"/><a:ext cx="95250" cy="95250"/></a:xfrm>
-            <a:custGeom><a:pathLst><a:path w="10" h="10"><a:moveTo><a:pt x="0" y="0"/></a:moveTo>
-              <a:lnTo><a:pt x="10" y="0"/></a:lnTo><a:lnTo><a:pt x="0" y="10"/></a:lnTo><a:close/>
-            </a:path></a:pathLst></a:custGeom>
-            <a:solidFill><a:srgbClr val="123456"/></a:solidFill><a:ln><a:noFill/></a:ln>
-          </p:spPr><p:txBody><a:p/></p:txBody></p:sp>
+        <p:grpSpPr><a:xfrm><a:off x="95250" y="190500"/><a:ext cx="952500" cy="952500"/>
+        <a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/>
+        </a:xfrm></p:grpSpPr>
+        <p:sp><p:spPr>
+        <a:xfrm><a:off x="9525" y="9525"/><a:ext cx="95250" cy="95250"/></a:xfrm>
+        <a:custGeom><a:pathLst><a:path w="10" h="10"><a:moveTo><a:pt x="0" y="0"/></a:moveTo>
+        <a:lnTo><a:pt x="10" y="0"/></a:lnTo><a:lnTo><a:pt x="0" y="10"/></a:lnTo><a:close/>
+        </a:path></a:pathLst></a:custGeom>
+        <a:solidFill><a:srgbClr val="123456"/></a:solidFill><a:ln><a:noFill/></a:ln>
+        </p:spPr><p:txBody><a:p/></p:txBody></p:sp>
         </p:grpSp><p:sp><p:spPr>
-          <a:xfrm><a:off x="95250" y="95250"/><a:ext cx="952500" cy="476250"/></a:xfrm>
+        <a:xfrm><a:off x="95250" y="95250"/><a:ext cx="952500" cy="476250"/></a:xfrm>
         </p:spPr><p:txBody><a:p><a:r><a:t>Layout label</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:sldLayout>
+
         """
     const Master     = """
+
         <p:sldMaster><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="EEEEEE"/></a:solidFill></p:bgPr></p:bg>
-          <p:spTree><p:sp><p:spPr>
-            <a:xfrm><a:off x="9525" y="9525"/><a:ext cx="95250" cy="95250"/></a:xfrm>
-            <a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:custGeom/>
-          </p:spPr></p:sp></p:spTree>
+        <p:spTree><p:sp><p:spPr>
+        <a:xfrm><a:off x="9525" y="9525"/><a:ext cx="95250" cy="95250"/></a:xfrm>
+        <a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:custGeom/>
+        </p:spPr></p:sp></p:spTree>
         </p:cSld></p:sldMaster>
+
         """
     const SlideRels  = """<Relationships><Relationship Id="layout" Target="layout.xml" Type="urn:test/slideLayout"/></Relationships>"""
     const LayoutRels = """<Relationships><Relationship Id="master" Target="master.xml" Type="urn:test/slideMaster"/></Relationships>"""

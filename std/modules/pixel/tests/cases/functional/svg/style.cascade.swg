@@ -19,12 +19,14 @@ using Swag, Core
 #test
 {
     const Source = """
+
         <svg width="32" height="16">
-          <g opacity=".5" transform="translate(2 0)">
-            <rect width="8" height="8" opacity=".5" transform="translate(4 0)"/>
-            <rect y="8" width="8" height="8" style="opacity: .5; transform: translate(4 0)"/>
-          </g>
+        <g opacity=".5" transform="translate(2 0)">
+        <rect width="8" height="8" opacity=".5" transform="translate(4 0)"/>
+        <rect y="8" width="8" height="8" style="opacity: .5; transform: translate(4 0)"/>
+        </g>
         </svg>
+
         """
     let drawing  = expect Svg.Drawing.parse(Source)
     let image    = drawing.rasterize(32, 16, 1)

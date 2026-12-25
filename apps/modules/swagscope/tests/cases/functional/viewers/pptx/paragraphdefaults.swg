@@ -6,28 +6,32 @@ using Core, Gui.Testing, Viewers
 #test
 {
     const Slide     = """
+
         <p:sld><p:cSld><p:spTree><p:sp>
-          <p:nvSpPr><p:nvPr><p:ph type="subTitle" idx="1"/></p:nvPr></p:nvSpPr>
-          <p:txBody>
-            <a:p><a:r><a:t>Base heading</a:t></a:r></a:p>
-            <a:p><a:pPr lvl="2" algn="l"><a:defRPr><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:defRPr></a:pPr>
-              <a:r><a:t>Direct paragraph</a:t></a:r>
-            </a:p>
-            <a:p><a:pPr lvl="2"/><a:r><a:t>Third level</a:t></a:r>
-              <a:r><a:rPr><a:solidFill><a:srgbClr val="6699CC"/></a:solidFill></a:rPr><a:t>Different run</a:t></a:r>
-            </a:p>
-          </p:txBody>
+        <p:nvSpPr><p:nvPr><p:ph type="subTitle" idx="1"/></p:nvPr></p:nvSpPr>
+        <p:txBody>
+        <a:p><a:r><a:t>Base heading</a:t></a:r></a:p>
+        <a:p><a:pPr lvl="2" algn="l"><a:defRPr><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:defRPr></a:pPr>
+        <a:r><a:t>Direct paragraph</a:t></a:r>
+        </a:p>
+        <a:p><a:pPr lvl="2"/><a:r><a:t>Third level</a:t></a:r>
+        <a:r><a:rPr><a:solidFill><a:srgbClr val="6699CC"/></a:solidFill></a:rPr><a:t>Different run</a:t></a:r>
+        </a:p>
+        </p:txBody>
         </p:sp></p:spTree></p:cSld></p:sld>
+
         """
     const Layout    = """
+
         <p:sldLayout><p:cSld><p:spTree><p:sp>
-          <p:nvSpPr><p:nvPr><p:ph type="subTitle" idx="1"/></p:nvPr></p:nvSpPr>
-          <p:spPr><a:xfrm><a:off x="9525" y="9525"/><a:ext cx="1905000" cy="952500"/></a:xfrm></p:spPr>
-          <p:txBody><a:lstStyle>
-            <a:lvl1pPr algn="r"><a:defRPr><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:defRPr></a:lvl1pPr>
-            <a:lvl3pPr algn="ctr"><a:defRPr><a:solidFill><a:srgbClr val="AB1234"/></a:solidFill></a:defRPr></a:lvl3pPr>
-          </a:lstStyle><a:p><a:r><a:t>Layout sample</a:t></a:r></a:p></p:txBody>
+        <p:nvSpPr><p:nvPr><p:ph type="subTitle" idx="1"/></p:nvPr></p:nvSpPr>
+        <p:spPr><a:xfrm><a:off x="9525" y="9525"/><a:ext cx="1905000" cy="952500"/></a:xfrm></p:spPr>
+        <p:txBody><a:lstStyle>
+        <a:lvl1pPr algn="r"><a:defRPr><a:solidFill><a:srgbClr val="000000"/></a:solidFill></a:defRPr></a:lvl1pPr>
+        <a:lvl3pPr algn="ctr"><a:defRPr><a:solidFill><a:srgbClr val="AB1234"/></a:solidFill></a:defRPr></a:lvl3pPr>
+        </a:lstStyle><a:p><a:r><a:t>Layout sample</a:t></a:r></a:p></p:txBody>
         </p:sp></p:spTree></p:cSld></p:sldLayout>
+
         """
     const Relations = """<Relationships><Relationship Id="layout" Target="layout.xml" Type="urn:test/slideLayout"/></Relationships>"""
     let names = ["ppt/slide.xml", "ppt/layout.xml", "ppt/_rels/slide.xml.rels"]

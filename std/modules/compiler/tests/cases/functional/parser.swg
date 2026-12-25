@@ -110,11 +110,13 @@ private func errors(text: string)->String
 
 #test
 {
-    let text     = """func f(a: s32)->s32
-{
-    if a < 0 { return 1 }
-    return a
-}"""
+    let text     = """
+        func f(a: s32)->s32
+        {
+        if a < 0 { return 1 }
+        return a
+        }
+        """
     let expected = "(FunctionDecl (FunctionParamList (SingleVarDecl s32)) s32 (EmbeddedBlock (IfStmt (RelationalExpr a 0) (EmbeddedBlock (ReturnStmt 1))) (ReturnStmt a)))"
     Swag.require(shape(text) == expected)
 }

@@ -27,11 +27,13 @@ using Core, Viewers
 // Endnote prose preserves paragraphs, whitespace elements and escaped source text.
 #test
 {
-    let notes = expect Docx.EndnoteCatalog.parse("""<w:endnotes>
+    let notes = expect Docx.EndnoteCatalog.parse("""
+        <w:endnotes>
         <w:endnote w:id="1"><w:p><w:r><w:t>First &amp; foremost</w:t><w:tab/><w:t>note</w:t></w:r></w:p>
-            <w:p><w:r><w:t>Second paragraph</w:t><w:br/><w:t>continued</w:t></w:r></w:p></w:endnote>
+        <w:p><w:r><w:t>Second paragraph</w:t><w:br/><w:t>continued</w:t></w:r></w:p></w:endnote>
         <w:endnote w:id="2"><w:p><w:r><w:t>Later note</w:t></w:r></w:p></w:endnote>
-    </w:endnotes>""")
+        </w:endnotes>
+        """)
     let first = notes.lookup("1")
     let later = notes.lookup("2")
     Swag.require(first.found and not first.limited)
@@ -43,11 +45,13 @@ using Core, Viewers
 // Direct run emphasis is retained while unsupported shapes remain readable and disclosed.
 #test
 {
-    let notes = expect Docx.EndnoteCatalog.parse("""<endnotes>
+    let notes = expect Docx.EndnoteCatalog.parse("""
+        <endnotes>
         <endnote id="8"><p><r><rPr><b/><i/><u/></rPr><t>Bold &amp; styled</t></r>
-            <r><rPr><strike/></rPr><t> crossed</t></r>
-            <r><rPr><b val="0"/><u val="none"/></rPr><t> plain</t></r></p><tbl/></endnote>
-    </endnotes>""")
+        <r><rPr><strike/></rPr><t> crossed</t></r>
+        <r><rPr><b val="0"/><u val="none"/></rPr><t> plain</t></r></p><tbl/></endnote>
+        </endnotes>
+        """)
     let note  = notes.lookup("8")
     Swag.require(note.found and note.limited)
     Swag.require(note.html == "<p><b><i><u>Bold &amp; styled</u></i></b><s> crossed</s> plain</p>")
@@ -56,12 +60,14 @@ using Core, Viewers
 // Separator and continuation records are metadata, including their reserved negative IDs.
 #test
 {
-    let notes = expect Docx.EndnoteCatalog.parse("""<endnotes>
+    let notes = expect Docx.EndnoteCatalog.parse("""
+        <endnotes>
         <endnote type="separator" id="0"><p><r><t>ignore separator</t></r></p></endnote>
         <endnote type="continuationSeparator" id="-1"><p><r><t>ignore continuation</t></r></p></endnote>
         <endnote type="continuationNotice" id="-2"><p><r><t>ignore notice</t></r></p></endnote>
         <endnote id="1"><p><r><t>Readable note</t></r></p></endnote>
-    </endnotes>""")
+        </endnotes>
+        """)
     Swag.require(not notes.lookup("0").found)
     Swag.require(not notes.lookup("-1").found)
     Swag.require(not notes.lookup("-2").found)
@@ -76,9 +82,11 @@ using Core, Viewers
     Swag.require(rootError.value() is Errors.InvalidFormatError)
 
     var duplicateError: Swag.Error
-    discard catch Docx.EndnoteCatalog.parse("""<endnotes>
+    discard catch Docx.EndnoteCatalog.parse("""
+        <endnotes>
         <endnote id="1"><p>first</p></endnote><endnote id="1"><p>duplicate</p></endnote>
-    </endnotes>""") into duplicateError
+        </endnotes>
+        """) into duplicateError
     Swag.require(duplicateError.value() is Errors.InvalidFormatError)
 
     var negativeError: Swag.Error

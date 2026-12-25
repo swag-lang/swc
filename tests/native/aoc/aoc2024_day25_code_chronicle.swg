@@ -10,45 +10,47 @@
 // reverse-view iteration, inline #returntype struct return.
 
 const SampleInput =
-    """#####
-.####
-.####
-.####
-.#.#.
-.#...
-.....
+    """
+        #####
+        .####
+        .####
+        .####
+        .#.#.
+        .#...
+        .....
 
-#####
-##.##
-.#.##
-...##
-...#.
-...#.
-.....
+        #####
+        ##.##
+        .#.##
+        ...##
+        ...#.
+        ...#.
+        .....
 
-.....
-#....
-#....
-#...#
-#.#.#
-#.###
-#####
+        .....
+        #....
+        #....
+        #...#
+        #.#.#
+        #.###
+        #####
 
-.....
-.....
-#.#..
-###..
-###.#
-###.#
-#####
+        .....
+        .....
+        #.#..
+        ###..
+        ###.#
+        ###.#
+        #####
 
-.....
-.....
-.....
-#....
-#.#..
-#.#.#
-#####"""
+        .....
+        .....
+        .....
+        #....
+        #.#..
+        #.#.#
+        #####
+        """
 
 // ---------------------------------------------------------------------------
 // Pin heights: 5 columns, each 0-5
@@ -477,13 +479,15 @@ func makeHeightPair(lock: Heights, key: Heights)->HeightPair
 #test
 {
     let single =
-        """#####
-.####
-.####
-.####
-.#.#.
-.#...
-....."""
+        """
+            #####
+            .####
+            .####
+            .####
+            .#.#.
+            .#...
+            .....
+            """
     var pr = parse(single)
     defer parseFree(ref pr)
     Swag.require(pr.lockCount == 1_u32)
@@ -500,13 +504,15 @@ func makeHeightPair(lock: Heights, key: Heights)->HeightPair
 #test
 {
     let single =
-        """.....
-#....
-#....
-#...#
-#.#.#
-#.###
-#####"""
+        """
+            .....
+            #....
+            #....
+            #...#
+            #.#.#
+            #.###
+            #####
+            """
     var pr = parse(single)
     defer parseFree(ref pr)
     Swag.require(pr.lockCount == 0_u32)
@@ -594,13 +600,15 @@ func makeHeightPair(lock: Heights, key: Heights)->HeightPair
 {
     // Verify key parsing uses .reversed() correctly
     let keyStr =
-        """.....
-.....
-.....
-.....
-.....
-#.#.#
-#####"""
+        """
+            .....
+            .....
+            .....
+            .....
+            .....
+            #.#.#
+            #####
+            """
     var pr = parse(keyStr)
     defer parseFree(ref pr)
     Swag.require(pr.keyCount == 1_u32)

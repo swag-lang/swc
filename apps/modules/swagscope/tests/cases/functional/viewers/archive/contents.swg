@@ -595,6 +595,7 @@ func requireObjects(path: string, names: [..] const string)
 }
 
 const TwoTriangles = """
+
     v 0 0 0
     v 1 0 0
     v 0 1 0
@@ -604,6 +605,7 @@ const TwoTriangles = """
     f 1 2 3
     o right
     f 1 2 3
+
     """
 
 // Every scene format gives its objects. Names that a file system refuses or confuses are changed, and

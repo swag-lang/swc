@@ -18,12 +18,13 @@ private func requirePixelsWithFont(source: string, width, height: s32, pixels: [
 // Text follows a path. A letter stands with its middle on the path, and disappears past the ends.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='160' height='120' font-size='20'>\
         <text><textPath href='#down'>AA A</textPath></text>\
         <text><textPath href='#across' startOffset='50%' text-anchor='middle'>A<tspan fill='red'>B</tspan></textPath></text>\
         <defs><path id='down' d='M20 10V95'/><path id='across' d='M60 40H100L100 100' transform='translate(20,0)'/></defs>\
-        </svg>"""
+        </svg>
+        """
 
     // The first path goes down, so letters 8 pixels high reach to its right.
     const Expected: [?] ExpectedPixel = [
@@ -44,12 +45,13 @@ private func requirePixelsWithFont(source: string, width, height: s32, pixels: [
 // Text after the element starts where the path ends, and a missing path only hides its own text.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='160' height='100' font-size='20'>\
         <path id='p' d='M10 30H70' fill='none'/>\
         <text><textPath href='#p' startOffset='20'>A</textPath>A</text>\
         <text x='10' y='80'>A<textPath href='#none'>AAA</textPath>A</text>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {20, 26, 0},
@@ -84,10 +86,11 @@ private func requirePixelsWithFont(source: string, width, height: s32, pixels: [
 // The spaces around the elements of a text collapse into one.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='160' height='40' font-size='20'>\
         <text x='10' y='20'> A <tspan> A</tspan> <tspan>A </tspan></text>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {20,  16, 0xFF000000},

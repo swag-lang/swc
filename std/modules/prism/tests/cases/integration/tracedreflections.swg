@@ -18,14 +18,16 @@ using Core, Core.Math
     var code = String.from("#version 450\n")
     code += RayScene.ShaderSource
     code += """
+
         layout(local_size_x = 4) in;
         PRISM_IMAGE(rgba32f, image2D, outputImage);
         void main()
         {
-            uint item = gl_LocalInvocationID.x;
-            uvec4 indices = passTables.y == 0u ? uvec4(0, 3, 7, 14) : uvec4(15, 16, 31, 34);
-            imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0), traceVertex(indices[item]));
+        uint item = gl_LocalInvocationID.x;
+        uvec4 indices = passTables.y == 0u ? uvec4(0, 3, 7, 14) : uvec4(15, 16, 31, 34);
+        imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0), traceVertex(indices[item]));
         }
+
         """
     let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code, name: "test.tracedreflections"},
                                                      pushConstantBytes: cast(u32, #sizeof(TraceConstants))})

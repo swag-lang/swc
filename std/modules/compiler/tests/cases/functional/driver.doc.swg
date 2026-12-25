@@ -123,34 +123,36 @@ private func addLibraries(work: *DriverWorkspace)
 
 // What the text of the sources does not say comes from a compilation of the module.
 private const ComputedApi =
-    """#global public
-enum Level { Low, High }
-struct Settings { level: Level }
-impl Settings
-{
-    mtd setLevel(value: Level) { .level = value }
-    mtd setLevel(value: s32) { .level = value > 0 ? Level.High : .Low }
-}
-struct Box!{T} { value: T }
-impl Box
-{
-    mtd put(value: T) { .value = value }
-}
-#[Swag.ConstExpr]
-func isWide()->bool => #sizeof(Settings) > 0
-#[Swag.ConstExpr]
-func makeLevel()->Level => .High
-const Best: Settings = #run
-{
-    var settings: Settings
-    var box: Box!{s32}
-    box.put(2)
-    settings.setLevel(.High)
-    return settings
-}
-struct Shape { public level = makeLevel() }
-#static if isWide() { func wide() {} } else { func narrow() {} }
-"""
+    """
+        #global public
+        enum Level { Low, High }
+        struct Settings { level: Level }
+        impl Settings
+        {
+        mtd setLevel(value: Level) { .level = value }
+        mtd setLevel(value: s32) { .level = value > 0 ? Level.High : .Low }
+        }
+        struct Box!{T} { value: T }
+        impl Box
+        {
+        mtd put(value: T) { .value = value }
+        }
+        #[Swag.ConstExpr]
+        func isWide()->bool => #sizeof(Settings) > 0
+        #[Swag.ConstExpr]
+        func makeLevel()->Level => .High
+        const Best: Settings = #run
+        {
+        var settings: Settings
+        var box: Box!{s32}
+        box.put(2)
+        settings.setLevel(.High)
+        return settings
+        }
+        struct Shape { public level = makeLevel() }
+        #static if isWide() { func wide() {} } else { func narrow() {} }
+
+        """
 
 #test
 {

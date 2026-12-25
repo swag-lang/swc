@@ -5,14 +5,16 @@ using Core, Viewers
 // Word decimal, alphabetic and Roman numbering levels map to ordered HTML lists.
 #test
 {
-    let source    = """<w:numbering>
+    let source    = """
+        <w:numbering>
         <w:abstractNum w:abstractNumId="0">
-            <w:lvl w:ilvl="0"><w:start w:val="3"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl>
-            <w:lvl w:ilvl="1"><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%2)"/></w:lvl>
-            <w:lvl w:ilvl="2"><w:numFmt w:val="upperRoman"/><w:lvlText w:val="%3."/></w:lvl>
+        <w:lvl w:ilvl="0"><w:start w:val="3"/><w:numFmt w:val="decimal"/><w:lvlText w:val="%1."/></w:lvl>
+        <w:lvl w:ilvl="1"><w:numFmt w:val="lowerLetter"/><w:lvlText w:val="%2)"/></w:lvl>
+        <w:lvl w:ilvl="2"><w:numFmt w:val="upperRoman"/><w:lvlText w:val="%3."/></w:lvl>
         </w:abstractNum>
         <w:num w:numId="7"><w:abstractNumId w:val="0"/></w:num>
-    </w:numbering>"""
+        </w:numbering>
+        """
     let numbering = expect Docx.NumberingCatalog.parse(source)
     let decimal   = numbering.lookup("7", 0)
     let letters   = numbering.lookup("7", 1)
@@ -27,14 +29,16 @@ using Core, Viewers
 // A numbering instance can restart an abstract list or replace one level's style.
 #test
 {
-    let source    = """<numbering>
+    let source    = """
+        <numbering>
         <abstractNum abstractNumId="0">
-            <lvl ilvl="0"><start val="1"/><numFmt val="decimal"/><lvlText val="%1."/></lvl>
+        <lvl ilvl="0"><start val="1"/><numFmt val="decimal"/><lvlText val="%1."/></lvl>
         </abstractNum>
         <num numId="7"><abstractNumId val="0"/><lvlOverride ilvl="0"><startOverride val="4"/></lvlOverride></num>
         <num numId="8"><abstractNumId val="0"/><lvlOverride ilvl="0"><lvl ilvl="0"><start val="2"/><numFmt val="lowerLetter"/><lvlText val="%1)"/></lvl></lvlOverride></num>
         <num numId="9"><abstractNumId val="0"/><lvlOverride ilvl="0"><startOverride val="6"/><lvl ilvl="0"><start val="2"/><numFmt val="upperRoman"/><lvlText val="%1."/></lvl></lvlOverride></num>
-    </numbering>"""
+        </numbering>
+        """
     let numbering = expect Docx.NumberingCatalog.parse(source)
     let restarted = numbering.lookup("7", 0)
     let replaced  = numbering.lookup("8", 0)
@@ -58,18 +62,20 @@ using Core, Viewers
 // Word bullet levels retain their common marker shape without trusting custom markup.
 #test
 {
-    let source       = """<numbering>
+    let source       = """
+        <numbering>
         <abstractNum abstractNumId="4">
-            <lvl ilvl="0"><numFmt val="bullet"/><lvlText val="▪"/></lvl>
-            <lvl ilvl="1"><numFmt val="bullet"/><lvlText val="o"/></lvl>
-            <lvl ilvl="2"><numFmt val="bullet"/><lvlText val="◆"/></lvl>
-            <lvl ilvl="3"><numFmt val="bullet"/><lvlText val=""/></lvl>
-            <lvl ilvl="4"><numFmt val="bullet"/><lvlText val=""/></lvl>
-            <lvl ilvl="5"><numFmt val="bullet"/><lvlText val="-"/></lvl>
-            <lvl ilvl="6"><numFmt val="bullet"/><lvlText val="·"/></lvl>
+        <lvl ilvl="0"><numFmt val="bullet"/><lvlText val="▪"/></lvl>
+        <lvl ilvl="1"><numFmt val="bullet"/><lvlText val="o"/></lvl>
+        <lvl ilvl="2"><numFmt val="bullet"/><lvlText val="◆"/></lvl>
+        <lvl ilvl="3"><numFmt val="bullet"/><lvlText val=""/></lvl>
+        <lvl ilvl="4"><numFmt val="bullet"/><lvlText val=""/></lvl>
+        <lvl ilvl="5"><numFmt val="bullet"/><lvlText val="-"/></lvl>
+        <lvl ilvl="6"><numFmt val="bullet"/><lvlText val="·"/></lvl>
         </abstractNum>
         <num numId="2"><abstractNumId val="4"/></num>
-    </numbering>"""
+        </numbering>
+        """
     let numbering    = expect Docx.NumberingCatalog.parse(source)
     let square       = numbering.lookup("2", 0)
     let circle       = numbering.lookup("2", 1)
@@ -90,10 +96,12 @@ using Core, Viewers
 // Unknown numbering references and formats are reported for the caller to disclose.
 #test
 {
-    let numbering   = expect Docx.NumberingCatalog.parse("""<numbering>
+    let numbering   = expect Docx.NumberingCatalog.parse("""
+        <numbering>
         <abstractNum abstractNumId="1"><lvl ilvl="0"><numFmt val="chicago"/></lvl></abstractNum>
         <num numId="5"><abstractNumId val="1"/></num>
-    </numbering>""")
+        </numbering>
+        """)
     let unsupported = numbering.lookup("5", 0)
     let missing     = numbering.lookup("99", 0)
     Swag.require(unsupported.limited and unsupported.tag == "ol" and unsupported.type == "1")
@@ -112,20 +120,24 @@ using Core, Viewers
 #test
 {
     var error: Swag.Error
-    discard catch Docx.NumberingCatalog.parse("""<numbering>
+    discard catch Docx.NumberingCatalog.parse("""
+        <numbering>
         <abstractNum abstractNumId="1"><lvl ilvl="0"><numFmt val="decimal"/></lvl></abstractNum>
         <abstractNum abstractNumId="1"><lvl ilvl="0"><numFmt val="bullet"/></lvl></abstractNum>
-    </numbering>""") into error
+        </numbering>
+        """) into error
     Swag.require(error.value() is Errors.InvalidFormatError)
 }
 
 // A missing nested definition inherits the closest available level from the same abstract list.
 #test
 {
-    let numbering = expect Docx.NumberingCatalog.parse("""<numbering>
+    let numbering = expect Docx.NumberingCatalog.parse("""
+        <numbering>
         <abstractNum abstractNumId="5"><lvl ilvl="0"><numFmt val="bullet"/><lvlText val="·"/></lvl></abstractNum>
         <num numId="22"><abstractNumId val="5"/></num>
-    </numbering>""")
+        </numbering>
+        """)
     let fallback  = numbering.lookup("22", 1)
     Swag.require(not fallback.limited and fallback.tag == "ul" and fallback.markerStatic == "·")
 }

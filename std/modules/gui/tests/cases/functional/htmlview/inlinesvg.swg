@@ -8,15 +8,17 @@ using Core
     var host: Testing.HeadlessHost
     host.setup(360, 180)
     let view = HtmlView.createText(ref host.root, """
-<style>
-body{margin:0;background:white}a{color:#008000}
-#icon{display:inline;width:40px}
-@media (max-width:320px){#icon{color:#c00000}}
-#hidden{display:none}
-</style>
-<a href=#target><svg id=icon width="16" height="8" viewBox="0 0 16 8" fill="currentColor" aria-hidden="true"><path d="M0 0H16V8H0Z"/></svg></a><svg id=other style="color:#0000c0" width="16" height="8" viewBox="0 0 16 8"><title>Vector label</title><path fill="currentColor" d="M0 0H16V8H0Z"/></svg>
-<svg id=hidden width="16" height="8"><rect width="16" height="8"/></svg><div id=target>After the icons</div>
-""")
+
+        <style>
+        body{margin:0;background:white}a{color:#008000}
+        #icon{display:inline;width:40px}
+        @media (max-width:320px){#icon{color:#c00000}}
+        #hidden{display:none}
+        </style>
+        <a href=#target><svg id=icon width="16" height="8" viewBox="0 0 16 8" fill="currentColor" aria-hidden="true"><path d="M0 0H16V8H0Z"/></svg></a><svg id=other style="color:#0000c0" width="16" height="8" viewBox="0 0 16 8"><title>Vector label</title><path fill="currentColor" d="M0 0H16V8H0Z"/></svg>
+        <svg id=hidden width="16" height="8"><rect width="16" height="8"/></svg><div id=target>After the icons</div>
+
+        """)
     view.resize(360, 180)
     view.applyLayout()
     view.rebuild()
@@ -87,10 +89,12 @@ body{margin:0;background:white}a{color:#008000}
     var host: Testing.HeadlessHost
     host.setup(360, 180)
     let view = HtmlView.createText(ref host.root, """
-<body style="margin:0;background:#fff"><svg id="unsupported" width="28" height="14" aria-hidden="true">
-<image href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAGCAYAAAD37n+BAAAAG0lEQVR4nGP8z8DwnwEJMKLwMAWYGEgEw0EDAGQBBArCgDwrAAAAAElFTkSuQmCC" width="28" height="14"/>
-<style>#after{background:red}</style></svg><div id="after">After the image</div>
-""")
+
+        <body style="margin:0;background:#fff"><svg id="unsupported" width="28" height="14" aria-hidden="true">
+        <image href="data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAwAAAAGCAYAAAD37n+BAAAAG0lEQVR4nGP8z8DwnwEJMKLwMAWYGEgEw0EDAGQBBArCgDwrAAAAAElFTkSuQmCC" width="28" height="14"/>
+        <style>#after{background:red}</style></svg><div id="after">After the image</div>
+
+        """)
     view.resize(360, 180)
     view.applyLayout()
     view.rebuild()

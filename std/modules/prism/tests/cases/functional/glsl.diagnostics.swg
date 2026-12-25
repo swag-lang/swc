@@ -55,22 +55,24 @@ func requireRefused(line: u32, subject, text: string, stage: Vulkan.Shader.Stage
 #test
 {
     const Text = """
-                 #version 460
-                 #extension GL_EXT_mesh_shader : require
-                 layout(local_size_x = 1) in;
-                 layout(triangles, max_vertices = 3, max_primitives = 1) out;
-                 perprimitiveEXT out gl_MeshPerPrimitiveEXT
-                 {
-                     int gl_PrimitiveID;
-                     int gl_PrimitiveShadingRateEXT;
-                 } gl_MeshPrimitivesEXT[];
-                 void main()
-                 {
-                     SetMeshOutputsEXT(3, 1);
-                     gl_MeshPrimitivesEXT[0].%
-                 }
 
-                 """
+        #version 460
+        #extension GL_EXT_mesh_shader : require
+        layout(local_size_x = 1) in;
+        layout(triangles, max_vertices = 3, max_primitives = 1) out;
+        perprimitiveEXT out gl_MeshPerPrimitiveEXT
+        {
+         int gl_PrimitiveID;
+         int gl_PrimitiveShadingRateEXT;
+        } gl_MeshPrimitivesEXT[];
+        void main()
+        {
+         SetMeshOutputsEXT(3, 1);
+         gl_MeshPrimitivesEXT[0].%
+        }
+
+
+        """
     discard expect compileGlsl(Format.toString(Text, "gl_PrimitiveID = 1;"), .Mesh)
     requireRefused(14, "gl_PrimitiveShadingRateEXT", Format.toString(Text, "gl_PrimitiveShadingRateEXT = 1;"), stage: .Mesh)
 }

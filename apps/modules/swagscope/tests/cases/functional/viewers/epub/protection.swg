@@ -7,23 +7,29 @@ private const MaskedBookIdentifier = "urn:uuid:12345678-9abc-def0-1234-56789abcd
 private func encryptionSource(algorithm, uri: string)->String
 {
     return Format.toString("""
-<encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#">
-<enc:EncryptedData><enc:EncryptionMethod Algorithm="%"/><enc:CipherData><enc:CipherReference URI="%"/></enc:CipherData></enc:EncryptedData>
-</encryption>""", algorithm, uri)
+
+        <encryption xmlns="urn:oasis:names:tc:opendocument:xmlns:container" xmlns:enc="http://www.w3.org/2001/04/xmlenc#">
+        <enc:EncryptedData><enc:EncryptionMethod Algorithm="%"/><enc:CipherData><enc:CipherReference URI="%"/></enc:CipherData></enc:EncryptedData>
+        </encryption>
+        """, algorithm, uri)
 }
 
 // Packages one chapter whose linked sheet names a font and a picture from its own folder.
 private func styledEpub(encryption: string, font: [..] const u8)->String
 {
     const Container = """<?xml version="1.0"?><container><rootfiles><rootfile full-path="OPS/book.opf"/></rootfiles></container>"""
-    const Package   = """<package unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
-<dc:identifier>isbn:1</dc:identifier><dc:identifier id="uid"> urn:uuid:12345678-9abc-def0-1234-56789abcdef0
-</dc:identifier></metadata><manifest><item id="one" href="Text/one.xhtml" media-type="application/xhtml+xml"/></manifest>
-<spine><itemref idref="one"/></spine></package>"""
+    const Package   = """
+        <package unique-identifier="uid"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/">
+        <dc:identifier>isbn:1</dc:identifier><dc:identifier id="uid"> urn:uuid:12345678-9abc-def0-1234-56789abcdef0
+        </dc:identifier></metadata><manifest><item id="one" href="Text/one.xhtml" media-type="application/xhtml+xml"/></manifest>
+        <spine><itemref idref="one"/></spine></package>
+        """
     const Chapter   = """<html><head><link rel="stylesheet" href="../Styles/book.css"/></head><body><p id="text">ABCD</p><div/></body></html>"""
-    const Sheet     = """@font-face { font-family: Shipped; src: url("../Fonts/my%20font.ttf") }
-body { margin: 0; background: white } p { margin: 0; color: #ff0000; font: 40px/1 Shipped }
-div { height: 40px; background: url("../Images/tile.svg") }"""
+    const Sheet     = """
+        @font-face { font-family: Shipped; src: url("../Fonts/my%20font.ttf") }
+        body { margin: 0; background: white } p { margin: 0; color: #ff0000; font: 40px/1 Shipped }
+        div { height: 40px; background: url("../Images/tile.svg") }
+        """
     const Tile      = "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><rect width='8' height='8' fill='#0000ff'/></svg>"
     let bytes = storedZipBytes([{name: "mimetype", bytes: cast([..] const u8, "application/epub+zip")},
                                 {name: "META-INF/container.xml", bytes: cast([..] const u8, Container)},

@@ -5,31 +5,32 @@ using Core
 
 // The first call keeps the proof that the pointer is not null, so that the processor finds it out.
 private const Source = """
-struct Box { place: maybe *s32 }
 
-#[Swag.NoInline]
-func load(p: *s32)->s32 => deref p
+    struct Box { place: maybe *s32 }
 
-#[Swag.NoInline]
-func store(p: *s32) { deref p = 3 }
+    #[Swag.NoInline]
+    func load(p: *s32)->s32 => deref p
 
-#[Swag.NoInline]
-func clear(b: *Box) { b.place = null }
+    #[Swag.NoInline]
+    func store(p: *s32) { deref p = 3 }
 
-#[Swag.NoInline]
-func read(b: *Box)->s32
-{
+    #[Swag.NoInline]
+    func clear(b: *Box) { b.place = null }
+
+    #[Swag.NoInline]
+    func read(b: *Box)->s32
+    {
     if b.place != null
     {
-        clear(b)
-        return load(cast(*s32, b.place))
+    clear(b)
+    return load(cast(*s32, b.place))
     }
 
     return 7
-}
+    }
 
-#test
-{
+    #test
+    {
     var value = 5
     var box   = Box{ref value}
     let first = Swag.catchPanic(func|ref box|() { Swag.print("read ", read(ref box), "\\n") })
@@ -41,10 +42,11 @@ func read(b: *Box)->s32
     Swag.print(third.raised, " ", value, "\\n")
     box.place = ref value
     discard read(ref box)
-}
+    }
 
-#test { Swag.print("next\\n") }
-"""
+    #test { Swag.print("next\\n") }
+
+    """
 
 // A bad address stops the test like a check that fails, at its place, and `catchPanic` sees it.
 #test
@@ -69,9 +71,11 @@ func read(b: *Box)->s32
 {
     var work: DriverWorkspace
     work.add("f.swg", """
-#premain { Swag.print(deref cast(*u32, 0x7000_0000_0000_u64)) }
-#test { Swag.print("tests\\n") }
-""")
+
+        #premain { Swag.print(deref cast(*u32, 0x7000_0000_0000_u64)) }
+        #test { Swag.print("tests\\n") }
+
+        """)
     let built = work.run("build -f f.swg -ak test -od out")
     Swag.require(Utf8.contains(cast([..] const u8, built), "exit 0\n"), built.toString())
     let path  = Path.combine(work.directory, "out/f.test")

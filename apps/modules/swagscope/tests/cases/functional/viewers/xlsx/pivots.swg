@@ -48,24 +48,28 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
         {part: "xl/workbook.xml",                      source: "<workbook><sheets><sheet name='Analysis' id='s'/></sheets><pivotCaches><pivotCache cacheId='1'/></pivotCaches></workbook>"},
         {part: "xl/_rels/workbook.xml.rels",           source: "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/summary.xml'/></Relationships>"},
         {part: "xl/worksheets/summary.xml",            source: """
+
             <worksheet><sheetData>
-              <row r='1'><c r='A1' t='inlineStr'><is><t>Count</t></is></c><c r='B1' t='inlineStr'><is><t>Quarter</t></is></c></row>
-              <row r='2'><c r='A2' t='inlineStr'><is><t>Row Labels</t></is></c><c r='B2' t='inlineStr'><is><t>Q1</t></is></c><c r='C2' t='inlineStr'><is><t>Q2</t></is></c><c r='D2' t='inlineStr'><is><t>Total</t></is></c></row>
-              <row r='3'><c r='A3' t='inlineStr'><is><t>North</t></is></c><c r='B3'><v>2</v></c><c r='D3'><v>2</v></c><c r='E3'><v>100</v></c></row>
-              <row r='4'><c r='A4' t='inlineStr'><is><t>South</t></is></c></row>
-              <row r='5'><c r='A5' t='inlineStr'><is><t>Complete</t></is></c><c r='B5'><v>3</v></c><c r='C5'><v>7</v></c><c r='D5'><v>10</v></c></row>
-              <row r='6'><c r='A6' t='inlineStr'><is><t>South Total</t></is></c><c r='B6'><v>3</v></c><c r='C6'><v>7</v></c><c r='D6'><v>10</v></c></row>
-              <row r='7'><c r='A7' t='inlineStr'><is><t>Grand Total</t></is></c><c r='B7'><v>5</v></c><c r='C7'><v>7</v></c><c r='D7'><v>12</v></c><c r='E7'><v>200</v></c></row>
-            </sheetData></worksheet>"""},
+            <row r='1'><c r='A1' t='inlineStr'><is><t>Count</t></is></c><c r='B1' t='inlineStr'><is><t>Quarter</t></is></c></row>
+            <row r='2'><c r='A2' t='inlineStr'><is><t>Row Labels</t></is></c><c r='B2' t='inlineStr'><is><t>Q1</t></is></c><c r='C2' t='inlineStr'><is><t>Q2</t></is></c><c r='D2' t='inlineStr'><is><t>Total</t></is></c></row>
+            <row r='3'><c r='A3' t='inlineStr'><is><t>North</t></is></c><c r='B3'><v>2</v></c><c r='D3'><v>2</v></c><c r='E3'><v>100</v></c></row>
+            <row r='4'><c r='A4' t='inlineStr'><is><t>South</t></is></c></row>
+            <row r='5'><c r='A5' t='inlineStr'><is><t>Complete</t></is></c><c r='B5'><v>3</v></c><c r='C5'><v>7</v></c><c r='D5'><v>10</v></c></row>
+            <row r='6'><c r='A6' t='inlineStr'><is><t>South Total</t></is></c><c r='B6'><v>3</v></c><c r='C6'><v>7</v></c><c r='D6'><v>10</v></c></row>
+            <row r='7'><c r='A7' t='inlineStr'><is><t>Grand Total</t></is></c><c r='B7'><v>5</v></c><c r='C7'><v>7</v></c><c r='D7'><v>12</v></c><c r='E7'><v>200</v></c></row>
+            </sheetData></worksheet>
+            """},
         {part: "xl/worksheets/_rels/summary.xml.rels", source: "<Relationships><Relationship Id='p' Type='local/pivotTable' Target='../pivotTables/pivot.xml'/></Relationships>"},
         {part: "xl/pivotTables/pivot.xml",             source: """
+
             <pivotTableDefinition name='Summary'>
-              <location ref='A1:D7' firstDataRow='2' firstDataCol='1'/>
-              <rowFields><field x='0'/><field x='1'/></rowFields>
-              <rowItems><i><x/></i><i><x v='1'/></i><i r='1'><x/></i><i t='default'><x v='1'/></i><i t='grand'><x/></i></rowItems>
-              <colFields><field x='3'/></colFields><colItems><i/><i/><i t='grand'/></colItems>
-              <dataFields><dataField name='Count' fld='2' subtotal='count'/></dataFields>
-            </pivotTableDefinition>"""},
+            <location ref='A1:D7' firstDataRow='2' firstDataCol='1'/>
+            <rowFields><field x='0'/><field x='1'/></rowFields>
+            <rowItems><i><x/></i><i><x v='1'/></i><i r='1'><x/></i><i t='default'><x v='1'/></i><i t='grand'><x/></i></rowItems>
+            <colFields><field x='3'/></colFields><colItems><i/><i/><i t='grand'/></colItems>
+            <dataFields><dataField name='Count' fld='2' subtotal='count'/></dataFields>
+            </pivotTableDefinition>
+            """},
         {part: "xl/pivotTables/_rels/pivot.xml.rels",  source: "<Relationships><Relationship Id='c' Type='local/pivotCacheDefinition' Target='../pivotCache/cache.xml'/></Relationships>"},
         {part: "xl/pivotCache/cache.xml",              source: "<pivotCacheDefinition><cacheFields><cacheField name='Region'/><cacheField name='Status'/><cacheField name='Project'/><cacheField name='Quarter'/></cacheFields></pivotCacheDefinition>"}]
 
@@ -155,45 +159,53 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
         {part: "xl/workbook.xml",                      source: "<workbook><sheets><sheet name='Analysis' id='s'/></sheets><pivotCaches><pivotCache cacheId='1'/></pivotCaches></workbook>"},
         {part: "xl/_rels/workbook.xml.rels",           source: "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/summary.xml'/></Relationships>"},
         {part: "xl/worksheets/summary.xml",            source: """
+
             <worksheet><sheetData>
-              <row r='1'><c r='A1' t='inlineStr'><is><t>Row Labels</t></is></c><c r='B1' t='inlineStr'><is><t>Count</t></is></c><c r='C1' t='inlineStr'><is><t>Effort</t></is></c></row>
-              <row r='2'><c r='A2' t='inlineStr'><is><t>North</t></is></c><c r='B2'><v>2</v></c><c r='C2'><v>7</v></c></row>
-              <row r='3'><c r='A3' t='inlineStr'><is><t>South</t></is></c></row>
-              <row r='4'><c r='A4' t='inlineStr'><is><t>Closed</t></is></c><c r='B4'><v>2</v></c><c r='C4'><v>7</v></c></row>
-              <row r='5'><c r='A5' t='inlineStr'><is><t>Open</t></is></c><c r='C5'><v>1</v></c></row>
-              <row r='6'><c r='A6' t='inlineStr'><is><t>South Total</t></is></c><c r='B6'><v>2</v></c><c r='C6'><v>8</v></c></row>
-              <row r='7'><c r='A7' t='inlineStr'><is><t>Grand Total</t></is></c><c r='B7'><v>4</v></c><c r='C7'><v>15</v></c></row>
-            </sheetData></worksheet>"""},
+            <row r='1'><c r='A1' t='inlineStr'><is><t>Row Labels</t></is></c><c r='B1' t='inlineStr'><is><t>Count</t></is></c><c r='C1' t='inlineStr'><is><t>Effort</t></is></c></row>
+            <row r='2'><c r='A2' t='inlineStr'><is><t>North</t></is></c><c r='B2'><v>2</v></c><c r='C2'><v>7</v></c></row>
+            <row r='3'><c r='A3' t='inlineStr'><is><t>South</t></is></c></row>
+            <row r='4'><c r='A4' t='inlineStr'><is><t>Closed</t></is></c><c r='B4'><v>2</v></c><c r='C4'><v>7</v></c></row>
+            <row r='5'><c r='A5' t='inlineStr'><is><t>Open</t></is></c><c r='C5'><v>1</v></c></row>
+            <row r='6'><c r='A6' t='inlineStr'><is><t>South Total</t></is></c><c r='B6'><v>2</v></c><c r='C6'><v>8</v></c></row>
+            <row r='7'><c r='A7' t='inlineStr'><is><t>Grand Total</t></is></c><c r='B7'><v>4</v></c><c r='C7'><v>15</v></c></row>
+            </sheetData></worksheet>
+            """},
         {part: "xl/worksheets/_rels/summary.xml.rels", source: "<Relationships><Relationship Id='p' Type='local/pivotTable' Target='../pivotTables/pivot.xml'/></Relationships>"},
         {part: "xl/pivotTables/pivot.xml",             source: """
+
             <pivotTableDefinition name='Summary'>
-              <location ref='A1:C7' firstDataRow='1' firstDataCol='1'/>
-              <pivotFields>
-                <pivotField><items><item x='1'/><item x='0'/></items></pivotField>
-                <pivotField><items><item x='1'/><item x='0'/></items></pivotField>
-                <pivotField/><pivotField/>
-              </pivotFields>
-              <rowFields><field x='0'/><field x='1'/></rowFields>
-              <rowItems><i><x/></i><i><x v='1'/></i><i r='1'><x/></i><i r='1'><x v='1'/></i><i t='default'><x v='1'/></i><i t='grand'><x/></i></rowItems>
-              <colFields><field x='-2'/></colFields><colItems><i/><i i='1'/></colItems>
-              <dataFields><dataField name='Count' fld='2' subtotal='count'/><dataField name='Effort' fld='3'/></dataFields>
-            </pivotTableDefinition>"""},
+            <location ref='A1:C7' firstDataRow='1' firstDataCol='1'/>
+            <pivotFields>
+            <pivotField><items><item x='1'/><item x='0'/></items></pivotField>
+            <pivotField><items><item x='1'/><item x='0'/></items></pivotField>
+            <pivotField/><pivotField/>
+            </pivotFields>
+            <rowFields><field x='0'/><field x='1'/></rowFields>
+            <rowItems><i><x/></i><i><x v='1'/></i><i r='1'><x/></i><i r='1'><x v='1'/></i><i t='default'><x v='1'/></i><i t='grand'><x/></i></rowItems>
+            <colFields><field x='-2'/></colFields><colItems><i/><i i='1'/></colItems>
+            <dataFields><dataField name='Count' fld='2' subtotal='count'/><dataField name='Effort' fld='3'/></dataFields>
+            </pivotTableDefinition>
+            """},
         {part: "xl/pivotTables/_rels/pivot.xml.rels",  source: "<Relationships><Relationship Id='c' Type='local/pivotCacheDefinition' Target='../pivotCache/cache.xml'/></Relationships>"},
         {part: "xl/pivotCache/cache.xml",              source: """
+
             <pivotCacheDefinition><cacheFields>
-              <cacheField name='Region'><sharedItems><s v='South'/><s v='North'/></sharedItems></cacheField>
-              <cacheField name='Status'><sharedItems><s v='Open'/><s v='Closed'/></sharedItems></cacheField>
-              <cacheField name='Project'/><cacheField name='Effort'/>
-            </cacheFields></pivotCacheDefinition>"""},
+            <cacheField name='Region'><sharedItems><s v='South'/><s v='North'/></sharedItems></cacheField>
+            <cacheField name='Status'><sharedItems><s v='Open'/><s v='Closed'/></sharedItems></cacheField>
+            <cacheField name='Project'/><cacheField name='Effort'/>
+            </cacheFields></pivotCacheDefinition>
+            """},
         {part: "xl/pivotCache/_rels/cache.xml.rels",   source: "<Relationships><Relationship Id='r' Type='local/pivotCacheRecords' Target='records.xml'/></Relationships>"},
         {part: "xl/pivotCache/records.xml",            source: """
+
             <pivotCacheRecords>
-              <r><x v='1'/><x v='1'/><s v=''/><n v='4'/></r>
-              <r><x v='1'/><x v='0'/><s v='p'/><n v='3'/></r>
-              <r><x v='0'/><x v='1'/><s v='q'/><n v='5'/></r>
-              <r><x v='0'/><x v='1'/><s v='r'/><n v='2'/></r>
-              <r><x v='0'/><x v='0'/><m/><n v='1'/></r>
-            </pivotCacheRecords>"""}]
+            <r><x v='1'/><x v='1'/><s v=''/><n v='4'/></r>
+            <r><x v='1'/><x v='0'/><s v='p'/><n v='3'/></r>
+            <r><x v='0'/><x v='1'/><s v='q'/><n v='5'/></r>
+            <r><x v='0'/><x v='1'/><s v='r'/><n v='2'/></r>
+            <r><x v='0'/><x v='0'/><m/><n v='1'/></r>
+            </pivotCacheRecords>
+            """}]
     let path = writePivotFixture(parts)
     defer discard catch File.delete(path)
 
@@ -238,42 +250,50 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
         {part: "xl/workbook.xml",                      source: "<workbook><sheets><sheet name='Analysis' id='s'/></sheets><pivotCaches><pivotCache cacheId='1'/></pivotCaches></workbook>"},
         {part: "xl/_rels/workbook.xml.rels",           source: "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/summary.xml'/></Relationships>"},
         {part: "xl/worksheets/summary.xml",            source: """
+
             <worksheet><sheetData>
-              <row r='1'><c r='A1' t='inlineStr'><is><t>Day</t></is></c><c r='B1' t='inlineStr'><is><t>13-Nov</t></is></c></row>
-              <row r='3'><c r='A3' t='inlineStr'><is><t>Row Labels</t></is></c><c r='B3' t='inlineStr'><is><t>Effort</t></is></c></row>
-              <row r='4'><c r='A4' t='inlineStr'><is><t>East</t></is></c><c r='B4'><v>33</v></c></row>
-              <row r='5'><c r='A5' t='inlineStr'><is><t>Grand Total</t></is></c><c r='B5'><v>33</v></c></row>
-              <row r='6'><c r='D6'><v>100</v></c></row>
-            </sheetData></worksheet>"""},
+            <row r='1'><c r='A1' t='inlineStr'><is><t>Day</t></is></c><c r='B1' t='inlineStr'><is><t>13-Nov</t></is></c></row>
+            <row r='3'><c r='A3' t='inlineStr'><is><t>Row Labels</t></is></c><c r='B3' t='inlineStr'><is><t>Effort</t></is></c></row>
+            <row r='4'><c r='A4' t='inlineStr'><is><t>East</t></is></c><c r='B4'><v>33</v></c></row>
+            <row r='5'><c r='A5' t='inlineStr'><is><t>Grand Total</t></is></c><c r='B5'><v>33</v></c></row>
+            <row r='6'><c r='D6'><v>100</v></c></row>
+            </sheetData></worksheet>
+            """},
         {part: "xl/worksheets/_rels/summary.xml.rels", source: "<Relationships><Relationship Id='p' Type='local/pivotTable' Target='../pivotTables/pivot.xml'/></Relationships>"},
         {part: "xl/pivotTables/pivot.xml",             source: """
+
             <pivotTableDefinition name='Summary'>
-              <location ref='A3:B5' rowPageCount='1' colPageCount='1' firstDataRow='1' firstDataCol='1'/>
-              <pivotFields>
-                <pivotField><items><item x='0'/><item x='1'/><item x='2'/></items></pivotField>
-                <pivotField><items><item x='0' h='1'/><item x='1' h='1'/><item x='2'/></items></pivotField>
-                <pivotField/>
-              </pivotFields>
-              <rowFields><field x='0'/></rowFields><rowItems><i><x/></i><i t='grand'><x/></i></rowItems>
-              <colItems><i/></colItems><pageFields><pageField fld='1' item='2'/></pageFields>
-              <dataFields><dataField name='Effort' fld='2'/></dataFields>
-            </pivotTableDefinition>"""},
+            <location ref='A3:B5' rowPageCount='1' colPageCount='1' firstDataRow='1' firstDataCol='1'/>
+            <pivotFields>
+            <pivotField><items><item x='0'/><item x='1'/><item x='2'/></items></pivotField>
+            <pivotField><items><item x='0' h='1'/><item x='1' h='1'/><item x='2'/></items></pivotField>
+            <pivotField/>
+            </pivotFields>
+            <rowFields><field x='0'/></rowFields><rowItems><i><x/></i><i t='grand'><x/></i></rowItems>
+            <colItems><i/></colItems><pageFields><pageField fld='1' item='2'/></pageFields>
+            <dataFields><dataField name='Effort' fld='2'/></dataFields>
+            </pivotTableDefinition>
+            """},
         {part: "xl/pivotTables/_rels/pivot.xml.rels",  source: "<Relationships><Relationship Id='c' Type='local/pivotCacheDefinition' Target='../pivotCache/cache.xml'/></Relationships>"},
         {part: "xl/pivotCache/cache.xml",              source: """
+
             <pivotCacheDefinition><cacheFields>
-              <cacheField name='Region'><sharedItems><s v='East'/><s v='West'/><s v='North'/></sharedItems></cacheField>
-              <cacheField name='Day' numFmtId='16'><sharedItems><d v='2022-11-11T00:00:00'/><d v='2022-11-12T00:00:00'/><d v='2022-11-13T00:00:00'/></sharedItems></cacheField>
-              <cacheField name='Effort'/>
-            </cacheFields></pivotCacheDefinition>"""},
+            <cacheField name='Region'><sharedItems><s v='East'/><s v='West'/><s v='North'/></sharedItems></cacheField>
+            <cacheField name='Day' numFmtId='16'><sharedItems><d v='2022-11-11T00:00:00'/><d v='2022-11-12T00:00:00'/><d v='2022-11-13T00:00:00'/></sharedItems></cacheField>
+            <cacheField name='Effort'/>
+            </cacheFields></pivotCacheDefinition>
+            """},
         {part: "xl/pivotCache/_rels/cache.xml.rels",   source: "<Relationships><Relationship Id='r' Type='local/pivotCacheRecords' Target='records.xml'/></Relationships>"},
         {part: "xl/pivotCache/records.xml",            source: """
+
             <pivotCacheRecords>
-              <r><x v='0'/><x v='0'/><n v='4'/></r>
-              <r><x v='1'/><x v='0'/><n v='5'/></r>
-              <r><x v='2'/><x v='0'/><n v='6'/></r>
-              <r><x v='1'/><x v='1'/><n v='22'/></r>
-              <r><x v='0'/><x v='2'/><n v='33'/></r>
-            </pivotCacheRecords>"""}]
+            <r><x v='0'/><x v='0'/><n v='4'/></r>
+            <r><x v='1'/><x v='0'/><n v='5'/></r>
+            <r><x v='2'/><x v='0'/><n v='6'/></r>
+            <r><x v='1'/><x v='1'/><n v='22'/></r>
+            <r><x v='0'/><x v='2'/><n v='33'/></r>
+            </pivotCacheRecords>
+            """}]
     let path = writePivotFixture(parts)
     defer discard catch File.delete(path)
 
@@ -339,41 +359,47 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
         {part: "xl/workbook.xml",                      source: "<workbook><sheets><sheet name='Analysis' id='s'/></sheets><pivotCaches><pivotCache cacheId='1'/></pivotCaches></workbook>"},
         {part: "xl/_rels/workbook.xml.rels",           source: "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/summary.xml'/></Relationships>"},
         {part: "xl/styles.xml",                        source: """
+
             <styleSheet>
-              <fonts><font><sz val='11'/></font></fonts>
-              <fills><fill/><fill><patternFill patternType='solid'><fgColor rgb='FFDBF5D0'/></patternFill></fill></fills>
-              <borders><border/></borders>
-              <cellXfs><xf fontId='0' fillId='0' borderId='0'/><xf fontId='0' fillId='1' borderId='0' applyFill='1'/></cellXfs>
-              <dxfs>
-                <dxf><fill><patternFill><bgColor rgb='FFF2F6FB'/></patternFill></fill><border><left style='thin'><color rgb='FF103050'/></left><right style='thin'><color rgb='FF103050'/></right></border></dxf>
-                <dxf><font><b/><color rgb='FFFFFFFF'/></font><fill><patternFill><bgColor rgb='FF204060'/></patternFill></fill></dxf>
-                <dxf><fill><patternFill><bgColor rgb='FFFFE4C0'/></patternFill></fill></dxf>
-                <dxf><fill><patternFill><bgColor rgb='FFD0E4EF'/></patternFill></fill></dxf>
-              </dxfs>
-              <tableStyles defaultPivotStyle='ProjectPivot'>
-                <tableStyle name='ProjectPivot' pivot='1'>
-                  <tableStyleElement type='wholeTable' dxfId='0'/>
-                  <tableStyleElement type='headerRow' dxfId='1'/>
-                  <tableStyleElement type='firstRowStripe' size='1' dxfId='2'/>
-                  <tableStyleElement type='totalRow' dxfId='3'/>
-                </tableStyle>
-              </tableStyles>
-            </styleSheet>"""},
+            <fonts><font><sz val='11'/></font></fonts>
+            <fills><fill/><fill><patternFill patternType='solid'><fgColor rgb='FFDBF5D0'/></patternFill></fill></fills>
+            <borders><border/></borders>
+            <cellXfs><xf fontId='0' fillId='0' borderId='0'/><xf fontId='0' fillId='1' borderId='0' applyFill='1'/></cellXfs>
+            <dxfs>
+            <dxf><fill><patternFill><bgColor rgb='FFF2F6FB'/></patternFill></fill><border><left style='thin'><color rgb='FF103050'/></left><right style='thin'><color rgb='FF103050'/></right></border></dxf>
+            <dxf><font><b/><color rgb='FFFFFFFF'/></font><fill><patternFill><bgColor rgb='FF204060'/></patternFill></fill></dxf>
+            <dxf><fill><patternFill><bgColor rgb='FFFFE4C0'/></patternFill></fill></dxf>
+            <dxf><fill><patternFill><bgColor rgb='FFD0E4EF'/></patternFill></fill></dxf>
+            </dxfs>
+            <tableStyles defaultPivotStyle='ProjectPivot'>
+            <tableStyle name='ProjectPivot' pivot='1'>
+            <tableStyleElement type='wholeTable' dxfId='0'/>
+            <tableStyleElement type='headerRow' dxfId='1'/>
+            <tableStyleElement type='firstRowStripe' size='1' dxfId='2'/>
+            <tableStyleElement type='totalRow' dxfId='3'/>
+            </tableStyle>
+            </tableStyles>
+            </styleSheet>
+            """},
         {part: "xl/worksheets/summary.xml",            source: """
+
             <worksheet><sheetData>
-              <row r='1'><c r='A1' t='inlineStr'><is><t>Region</t></is></c><c r='B1' t='inlineStr'><is><t>Total</t></is></c></row>
-              <row r='2'><c r='A2' t='inlineStr'><is><t>East</t></is></c><c r='B2' s='1'><v>33</v></c></row>
-              <row r='3'><c r='A3' t='inlineStr'><is><t>West</t></is></c></row>
-              <row r='4'><c r='A4' t='inlineStr'><is><t>Grand Total</t></is></c><c r='B4'><v>33</v></c></row>
-              <row r='5'><c r='C5'><v>7</v></c></row>
-            </sheetData></worksheet>"""},
+            <row r='1'><c r='A1' t='inlineStr'><is><t>Region</t></is></c><c r='B1' t='inlineStr'><is><t>Total</t></is></c></row>
+            <row r='2'><c r='A2' t='inlineStr'><is><t>East</t></is></c><c r='B2' s='1'><v>33</v></c></row>
+            <row r='3'><c r='A3' t='inlineStr'><is><t>West</t></is></c></row>
+            <row r='4'><c r='A4' t='inlineStr'><is><t>Grand Total</t></is></c><c r='B4'><v>33</v></c></row>
+            <row r='5'><c r='C5'><v>7</v></c></row>
+            </sheetData></worksheet>
+            """},
         {part: "xl/worksheets/_rels/summary.xml.rels", source: "<Relationships><Relationship Id='p' Type='local/pivotTable' Target='../pivotTables/pivot.xml'/></Relationships>"},
         {part: "xl/pivotTables/pivot.xml",             source: """
+
             <pivotTableDefinition name='Summary'>
-              <location ref='A1:B4' firstDataRow='1'/>
-              <rowItems><i/><i/><i t='grand'/></rowItems>
-              <pivotTableStyleInfo showRowStripes='1' showColHeaders='1'/>
-            </pivotTableDefinition>"""}]
+            <location ref='A1:B4' firstDataRow='1'/>
+            <rowItems><i/><i/><i t='grand'/></rowItems>
+            <pivotTableStyleInfo showRowStripes='1' showColHeaders='1'/>
+            </pivotTableDefinition>
+            """}]
     let path = writePivotFixture(parts)
     defer discard catch File.delete(path)
 
@@ -501,12 +527,14 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
     plan.measures.add(Xlsx.PivotCacheMeasure{field: 2, kind: .Minimum})
     plan.measures.add(Xlsx.PivotCacheMeasure{field: 2, kind: .Maximum})
     let records = """
+
         <pivotCacheRecords>
-          <r><x v='0'/><x v='0'/><n v='12'/></r>
-          <r><x v='0'/><x v='0'/><n v='5'/></r>
-          <r><x v='0'/><x v='0'/><s v='123'/></r>
-          <r><x v='0'/><x v='0'/><m/></r>
-        </pivotCacheRecords>"""
+        <r><x v='0'/><x v='0'/><n v='12'/></r>
+        <r><x v='0'/><x v='0'/><n v='5'/></r>
+        <r><x v='0'/><x v='0'/><s v='123'/></r>
+        <r><x v='0'/><x v='0'/><m/></r>
+        </pivotCacheRecords>
+        """
     let values  = expect Xlsx.readPivotCacheTotals(records, ref plan)
     Swag.require(values.values[0].number(.CountNumbers) == 2 and
                  values.values[1].number(.Minimum) == 5 and
@@ -517,26 +545,30 @@ func writePivotFixture(parts: [..] const PivotFixturePart)->String
 #test
 {
     let source       = """
+
         <pivotTableDefinition name='Departments'><location ref='A3:D9' firstDataRow='1' firstDataCol='1'/>
-          <rowFields><field x='0'/><field x='1'/><field x='2'/></rowFields>
-          <rowItems><i><x/></i><i r='1'><x/></i><i r='2'><x/></i>
-            <i t='default' r='1'><x/></i><i t='blank'/><i t='grand'><x/></i></rowItems>
-          <pivotTableStyleInfo name='DepartmentsStyle' showRowHeaders='1'/>
-        </pivotTableDefinition>"""
+        <rowFields><field x='0'/><field x='1'/><field x='2'/></rowFields>
+        <rowItems><i><x/></i><i r='1'><x/></i><i r='2'><x/></i>
+        <i t='default' r='1'><x/></i><i t='blank'/><i t='grand'><x/></i></rowItems>
+        <pivotTableStyleInfo name='DepartmentsStyle' showRowHeaders='1'/>
+        </pivotTableDefinition>
+        """
     let fields       = [String.from("Country"), String.from("Office"), String.from("Team")]
     var pivot        = expect Xlsx.readSavedPivot(source, fields)
     let styleSource  = """
+
         <styleSheet><dxfs>
-          <dxf><fill><patternFill><bgColor rgb='FF6098BD'/></patternFill></fill></dxf>
-          <dxf><fill><patternFill><bgColor rgb='FFCD9476'/></patternFill></fill></dxf>
-          <dxf><fill><patternFill><bgColor rgb='FFDECE94'/></patternFill></fill></dxf>
-          <dxf><fill><patternFill><bgColor rgb='FFD4D4D4'/></patternFill></fill></dxf>
+        <dxf><fill><patternFill><bgColor rgb='FF6098BD'/></patternFill></fill></dxf>
+        <dxf><fill><patternFill><bgColor rgb='FFCD9476'/></patternFill></fill></dxf>
+        <dxf><fill><patternFill><bgColor rgb='FFDECE94'/></patternFill></fill></dxf>
+        <dxf><fill><patternFill><bgColor rgb='FFD4D4D4'/></patternFill></fill></dxf>
         </dxfs><tableStyles><tableStyle name='DepartmentsStyle' table='0' pivot='1'>
-          <tableStyleElement type='firstRowSubheading' dxfId='0'/>
-          <tableStyleElement type='secondRowSubheading' dxfId='1'/>
-          <tableStyleElement type='secondSubtotalRow' dxfId='2'/>
-          <tableStyleElement type='blankRow' dxfId='3'/>
-        </tableStyle></tableStyles></styleSheet>"""
+        <tableStyleElement type='firstRowSubheading' dxfId='0'/>
+        <tableStyleElement type='secondRowSubheading' dxfId='1'/>
+        <tableStyleElement type='secondSubtotalRow' dxfId='2'/>
+        <tableStyleElement type='blankRow' dxfId='3'/>
+        </tableStyle></tableStyles></styleSheet>
+        """
     let theme        = Package.OfficeTheme.defaults()
     let colors       = expect Xlsx.CellColors.parse(styleSource, ref theme)
     let differential = Xlsx.readDifferentialStyles(styleSource, ref colors)

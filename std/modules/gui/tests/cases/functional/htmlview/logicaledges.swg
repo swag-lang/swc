@@ -8,15 +8,17 @@ using Core
     var host: Testing.HeadlessHost
     host.setup(480, 320)
     let view = HtmlView.createText(ref host.root, """
-<style>
-body { margin: 0 }
-main { width: 240px; margin-inline-start: auto; margin-inline-end: auto; height: 12px }
-.sample { margin-inline: 12px 25px; padding-inline: 4px 8px; padding-block: 3px 7px; height: 20px }
-</style>
-<main id="chapter"></main>
-<div class="sample" id="ltr"></div>
-<section dir="rtl"><div class="sample" id="rtl"></div></section>
-""")
+
+        <style>
+        body { margin: 0 }
+        main { width: 240px; margin-inline-start: auto; margin-inline-end: auto; height: 12px }
+        .sample { margin-inline: 12px 25px; padding-inline: 4px 8px; padding-block: 3px 7px; height: 20px }
+        </style>
+        <main id="chapter"></main>
+        <div class="sample" id="ltr"></div>
+        <section dir="rtl"><div class="sample" id="rtl"></div></section>
+
+        """)
     view.resize(480, 320)
     view.applyLayout()
     view.rebuild()
@@ -39,22 +41,24 @@ main { width: 240px; margin-inline-start: auto; margin-inline-end: auto; height:
     var host: Testing.HeadlessHost
     host.setup(480, 320)
     let view = HtmlView.createText(ref host.root, """
-<style>
-#source {
-    margin-left: 6px; margin-inline-start: 11px;
-    padding-inline-end: 3px; padding-right: 19px;
-    margin-block: -3px 6px; margin-block-end: 8px;
-    padding-block: 2px 6px; padding-block: 12px -1px; padding-block-end: calc(-1px);
-}
-#source { margin-left: 15px }
-#priority { margin-inline-start: 13px; padding-inline-start: 17px }
-.sample { margin-left: 66px; padding-left: 44px !important }
-#rtl { margin-inline: 14px 26px; padding-inline: 7px 12px; direction: RTL }
-#rtl { margin-right: 9px; padding-right: 13px }
-</style>
-<div id="source" class="sample"></div><div id="priority" class="sample"></div>
-<div id="rtl"></div><div dir="rtl" id="override" style="margin-inline-start: 19px; direction: ltr"></div>
-""")
+
+        <style>
+        #source {
+        margin-left: 6px; margin-inline-start: 11px;
+        padding-inline-end: 3px; padding-right: 19px;
+        margin-block: -3px 6px; margin-block-end: 8px;
+        padding-block: 2px 6px; padding-block: 12px -1px; padding-block-end: calc(-1px);
+        }
+        #source { margin-left: 15px }
+        #priority { margin-inline-start: 13px; padding-inline-start: 17px }
+        .sample { margin-left: 66px; padding-left: 44px !important }
+        #rtl { margin-inline: 14px 26px; padding-inline: 7px 12px; direction: RTL }
+        #rtl { margin-right: 9px; padding-right: 13px }
+        </style>
+        <div id="source" class="sample"></div><div id="priority" class="sample"></div>
+        <div id="rtl"></div><div dir="rtl" id="override" style="margin-inline-start: 19px; direction: ltr"></div>
+
+        """)
     view.resize(480, 320)
     view.applyLayout()
     view.rebuild()

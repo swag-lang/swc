@@ -136,10 +136,12 @@ func requireBuild(work: *DriverWorkspace, command: string, isKept: bool, loc = #
     {
         var work = workspaceOf()
         work.add("a.swg", """
+
             #[Swag.Foreign(module: "user32", link: "user32")]
             func RegisterClipboardFormatA(name: [*] const u8)->u32
             const Known = #run RegisterClipboardFormatA("SwagBuildRecord".buffer) != 0
             #main { Swag.print(Known) }
+
             """)
         requireBuild(ref work, "build -f a.swg -od out", false)
         requireBuild(ref work, "build -f a.swg -od out", true)

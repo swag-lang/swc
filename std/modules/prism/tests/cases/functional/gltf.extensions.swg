@@ -38,25 +38,27 @@ const TrianglePositions = "AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA"
 // Every ratified material extension on one material, and the defaults on others.
 #test
 {
-    let json = #raw """{"asset": {"version": "2.0"}, "textures": [{}, {}],
-"materials": [
- {"name": "All", "alphaMode": "MASK", "alphaCutoff": 0.25,
-  "pbrMetallicRoughness": {"baseColorTexture": {"index": 0, "extensions": {"KHR_texture_transform": {"offset": [0.5, 0.25], "rotation": 1.5, "scale": [2, 3], "texCoord": 2}}}},
-  "extensions": {
-   "KHR_materials_emissive_strength": {"emissiveStrength": 5},
-   "KHR_materials_ior": {"ior": 1.4},
-   "KHR_materials_specular": {"specularFactor": 0.5, "specularColorFactor": [1, 0.5, 0.25], "specularTexture": {"index": 0}, "specularColorTexture": {"index": 1}},
-   "KHR_materials_clearcoat": {"clearcoatFactor": 0.75, "clearcoatRoughnessFactor": 0.2, "clearcoatNormalTexture": {"index": 1, "scale": 0.5, "texCoord": 1}},
-   "KHR_materials_sheen": {"sheenColorFactor": [0.9, 0.8, 0.7], "sheenRoughnessFactor": 0.3, "sheenColorTexture": {"index": 0}},
-   "KHR_materials_transmission": {"transmissionFactor": 0.6},
-   "KHR_materials_volume": {"thicknessFactor": 0.1, "attenuationDistance": 2, "attenuationColor": [0.5, 0.6, 0.7]},
-   "KHR_materials_iridescence": {"iridescenceFactor": 1, "iridescenceIor": 1.8, "iridescenceThicknessMinimum": 200, "iridescenceThicknessMaximum": 800, "iridescenceThicknessTexture": {"index": 0}},
-   "KHR_materials_anisotropy": {"anisotropyStrength": 0.4, "anisotropyRotation": 1.5, "anisotropyTexture": {"index": 1}},
-   "KHR_materials_dispersion": {"dispersion": 0.3},
-   "KHR_materials_diffuse_transmission": {"diffuseTransmissionFactor": 0.25, "diffuseTransmissionColorFactor": [0.1, 0.2, 0.3], "diffuseTransmissionColorTexture": {"index": 0}},
-   "KHR_materials_unlit": {}}},
- {"alphaMode": "BLEND"},
- {"extensions": {"KHR_materials_ior": {"ior": 1.5}, "KHR_materials_specular": {}}}]}"""
+    let json = #raw """
+        {"asset": {"version": "2.0"}, "textures": [{}, {}],
+        "materials": [
+        {"name": "All", "alphaMode": "MASK", "alphaCutoff": 0.25,
+        "pbrMetallicRoughness": {"baseColorTexture": {"index": 0, "extensions": {"KHR_texture_transform": {"offset": [0.5, 0.25], "rotation": 1.5, "scale": [2, 3], "texCoord": 2}}}},
+        "extensions": {
+        "KHR_materials_emissive_strength": {"emissiveStrength": 5},
+        "KHR_materials_ior": {"ior": 1.4},
+        "KHR_materials_specular": {"specularFactor": 0.5, "specularColorFactor": [1, 0.5, 0.25], "specularTexture": {"index": 0}, "specularColorTexture": {"index": 1}},
+        "KHR_materials_clearcoat": {"clearcoatFactor": 0.75, "clearcoatRoughnessFactor": 0.2, "clearcoatNormalTexture": {"index": 1, "scale": 0.5, "texCoord": 1}},
+        "KHR_materials_sheen": {"sheenColorFactor": [0.9, 0.8, 0.7], "sheenRoughnessFactor": 0.3, "sheenColorTexture": {"index": 0}},
+        "KHR_materials_transmission": {"transmissionFactor": 0.6},
+        "KHR_materials_volume": {"thicknessFactor": 0.1, "attenuationDistance": 2, "attenuationColor": [0.5, 0.6, 0.7]},
+        "KHR_materials_iridescence": {"iridescenceFactor": 1, "iridescenceIor": 1.8, "iridescenceThicknessMinimum": 200, "iridescenceThicknessMaximum": 800, "iridescenceThicknessTexture": {"index": 0}},
+        "KHR_materials_anisotropy": {"anisotropyStrength": 0.4, "anisotropyRotation": 1.5, "anisotropyTexture": {"index": 1}},
+        "KHR_materials_dispersion": {"dispersion": 0.3},
+        "KHR_materials_diffuse_transmission": {"diffuseTransmissionFactor": 0.25, "diffuseTransmissionColorFactor": [0.1, 0.2, 0.3], "diffuseTransmissionColorTexture": {"index": 0}},
+        "KHR_materials_unlit": {}}},
+        {"alphaMode": "BLEND"},
+        {"extensions": {"KHR_materials_ior": {"ior": 1.5}, "KHR_materials_specular": {}}}]}
+        """
     let scene = expect Scene.decode(json, "")
 
     let all = ref scene.materials[0]
@@ -143,18 +145,20 @@ func quantizedBuffer()->Array!{u8}
     return result
 }
 
-const QuantizedDocument = #raw """{"asset": {"version": "2.0"}, EXTENSIONS
-"buffers": [{"uri": "data:application/octet-stream;base64,BUFFER", "byteLength": 72}],
-"bufferViews": [{"buffer": 0, "byteLength": 24, "byteStride": 8}, {"buffer": 0, "byteOffset": 24, "byteLength": 12, "byteStride": 4},
-                {"buffer": 0, "byteOffset": 36, "byteLength": 12, "byteStride": 4}, {"buffer": 0, "byteOffset": 48, "byteLength": 12, "byteStride": 4},
-                {"buffer": 0, "byteOffset": 60, "byteLength": 12, "byteStride": 4}],
-"accessors": [{"bufferView": 0, "componentType": 5123, "normalized": true, "count": 3, "type": "VEC3"},
-              {"bufferView": 1, "componentType": 5120, "normalized": true, "count": 3, "type": "VEC3"},
-              {"bufferView": 2, "componentType": 5121, "count": 3, "type": "VEC2"},
-              {"bufferView": 3, "componentType": 5120, "count": 3, "type": "VEC3"},
-              {"bufferView": 4, "componentType": 5121, "normalized": true, "count": 3, "type": "VEC3"}],
-"meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2, "COLOR_0": 4}}, {"attributes": {"POSITION": 3}}]}],
-"nodes": [{"mesh": 0}]}"""
+const QuantizedDocument = #raw """
+    {"asset": {"version": "2.0"}, EXTENSIONS
+    "buffers": [{"uri": "data:application/octet-stream;base64,BUFFER", "byteLength": 72}],
+    "bufferViews": [{"buffer": 0, "byteLength": 24, "byteStride": 8}, {"buffer": 0, "byteOffset": 24, "byteLength": 12, "byteStride": 4},
+    {"buffer": 0, "byteOffset": 36, "byteLength": 12, "byteStride": 4}, {"buffer": 0, "byteOffset": 48, "byteLength": 12, "byteStride": 4},
+    {"buffer": 0, "byteOffset": 60, "byteLength": 12, "byteStride": 4}],
+    "accessors": [{"bufferView": 0, "componentType": 5123, "normalized": true, "count": 3, "type": "VEC3"},
+    {"bufferView": 1, "componentType": 5120, "normalized": true, "count": 3, "type": "VEC3"},
+    {"bufferView": 2, "componentType": 5121, "count": 3, "type": "VEC2"},
+    {"bufferView": 3, "componentType": 5120, "count": 3, "type": "VEC3"},
+    {"bufferView": 4, "componentType": 5121, "normalized": true, "count": 3, "type": "VEC3"}],
+    "meshes": [{"primitives": [{"attributes": {"POSITION": 0, "NORMAL": 1, "TEXCOORD_0": 2, "COLOR_0": 4}}, {"attributes": {"POSITION": 3}}]}],
+    "nodes": [{"mesh": 0}]}
+    """
 
 // `KHR_mesh_quantization` admits integer attributes, decoded to floats; vertex colors are core.
 #test
@@ -200,21 +204,23 @@ func sparseBuffer()->Array!{u8}
     return result
 }
 
-const SparseDocument = #raw """{"asset": {"version": "2.0"},
-"buffers": [{"uri": "data:application/octet-stream;base64,BUFFER", "byteLength": 68}],
-"bufferViews": [{"buffer": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 4},
-                {"buffer": 0, "byteOffset": 40, "byteLength": 24}, {"buffer": 0, "byteOffset": 64, "byteLength": 4}],
-"accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
-               "sparse": {"count": 2, "indices": {"bufferView": 1, "componentType": 5123}, "values": {"bufferView": 2}}},
-              {"componentType": 5126, "count": 3, "type": "VEC3",
-               "sparse": {"count": 2, "indices": {"bufferView": 1, "componentType": 5123}, "values": {"bufferView": 2}}},
-              {"componentType": 5126, "count": 3, "type": "VEC3",
-               "sparse": {"count": 2, "indices": {"bufferView": 3, "componentType": 5123}, "values": {"bufferView": 2}}},
-              {"componentType": 5126, "count": 3, "type": "VEC3"},
-              {"componentType": 5126, "count": 1, "type": "VEC3",
-               "sparse": {"count": 2, "indices": {"bufferView": 1, "componentType": 5123}, "values": {"bufferView": 2}}}],
-"meshes": [{"primitives": [{"attributes": {"POSITION": ACCESSOR}}]}],
-"nodes": [{"mesh": 0}]}"""
+const SparseDocument = #raw """
+    {"asset": {"version": "2.0"},
+    "buffers": [{"uri": "data:application/octet-stream;base64,BUFFER", "byteLength": 68}],
+    "bufferViews": [{"buffer": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 4},
+    {"buffer": 0, "byteOffset": 40, "byteLength": 24}, {"buffer": 0, "byteOffset": 64, "byteLength": 4}],
+    "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3",
+    "sparse": {"count": 2, "indices": {"bufferView": 1, "componentType": 5123}, "values": {"bufferView": 2}}},
+    {"componentType": 5126, "count": 3, "type": "VEC3",
+    "sparse": {"count": 2, "indices": {"bufferView": 1, "componentType": 5123}, "values": {"bufferView": 2}}},
+    {"componentType": 5126, "count": 3, "type": "VEC3",
+    "sparse": {"count": 2, "indices": {"bufferView": 3, "componentType": 5123}, "values": {"bufferView": 2}}},
+    {"componentType": 5126, "count": 3, "type": "VEC3"},
+    {"componentType": 5126, "count": 1, "type": "VEC3",
+    "sparse": {"count": 2, "indices": {"bufferView": 1, "componentType": 5123}, "values": {"bufferView": 2}}}],
+    "meshes": [{"primitives": [{"attributes": {"POSITION": ACCESSOR}}]}],
+    "nodes": [{"mesh": 0}]}
+    """
 
 // Returns the positions that the sparse document's only primitive reads from `accessor`.
 func sparsePositions(accessor: string)->Array!{Vector3}
@@ -254,15 +260,17 @@ func sparsePositions(accessor: string)->Array!{Vector3}
 
 // A document with one triangle, texture coordinates read as sets 0 and 1, and the materials
 // `MATERIALS` for its primitive `PRIMITIVE`.
-const TexCoordDocument = #raw """{"asset": {"version": "2.0"}, "textures": [{}],
-"buffers": [{"uri": "data:application/octet-stream;base64,BUFFER", "byteLength": 60}],
-"bufferViews": [{"buffer": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 24}],
-"accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
-              {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"}],
-"materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}},
-              {"emissiveTexture": {"index": 0, "texCoord": 1}}],
-"meshes": [{"primitives": [PRIMITIVE]}],
-"nodes": [{"mesh": 0}]}"""
+const TexCoordDocument = #raw """
+    {"asset": {"version": "2.0"}, "textures": [{}],
+    "buffers": [{"uri": "data:application/octet-stream;base64,BUFFER", "byteLength": 60}],
+    "bufferViews": [{"buffer": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 24}],
+    "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+    {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"}],
+    "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}},
+    {"emissiveTexture": {"index": 0, "texCoord": 1}}],
+    "meshes": [{"primitives": [PRIMITIVE]}],
+    "nodes": [{"mesh": 0}]}
+    """
 
 // Returns the only primitive of `TexCoordDocument` with `primitive` in place.
 func texCoordPrimitive(primitive: string)->Primitive
@@ -299,15 +307,17 @@ func texCoordPrimitive(primitive: string)->Primitive
 // Material variants map a primitive to another material while a variant is active.
 #test
 {
-    let json = #raw """{"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_materials_variants"],
-"extensions": {"KHR_materials_variants": {"variants": [{"name": "Red"}, {"name": "Blue"}]}},
-"materials": [{"name": "Default"}, {"name": "Red"}, {"name": "Blue"}],
-"buffers": [{"uri": "data:application/octet-stream;base64,POSITIONS", "byteLength": 36}],
-"bufferViews": [{"buffer": 0, "byteLength": 36}],
-"accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
-"meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0,
-  "extensions": {"KHR_materials_variants": {"mappings": [{"material": 1, "variants": [0]}, {"material": 2, "variants": [VARIANT]}]}}}]}],
-"nodes": [{"mesh": 0}]}"""
+    let json = #raw """
+        {"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_materials_variants"],
+        "extensions": {"KHR_materials_variants": {"variants": [{"name": "Red"}, {"name": "Blue"}]}},
+        "materials": [{"name": "Default"}, {"name": "Red"}, {"name": "Blue"}],
+        "buffers": [{"uri": "data:application/octet-stream;base64,POSITIONS", "byteLength": 36}],
+        "bufferViews": [{"buffer": 0, "byteLength": 36}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0,
+        "extensions": {"KHR_materials_variants": {"mappings": [{"material": 1, "variants": [0]}, {"material": 2, "variants": [VARIANT]}]}}}]}],
+        "nodes": [{"mesh": 0}]}
+        """
     var document: String = json
     document.replace("POSITIONS", TrianglePositions)
     var valid = document
@@ -328,10 +338,12 @@ func texCoordPrimitive(primitive: string)->Primitive
 // Perspective and orthographic cameras placed by nodes.
 #test
 {
-    let scene = expect Scene.decode(#raw """{"asset": {"version": "2.0"},
-"cameras": [{"type": "perspective", "perspective": {"yfov": 0.8, "znear": 0.1, "aspectRatio": 1.5}},
-            {"type": "orthographic", "name": "Top", "orthographic": {"xmag": 2, "ymag": 3, "znear": 0.5, "zfar": 10}}],
-"nodes": [{"camera": 0}, {"camera": 1, "translation": [0, 5, 0]}]}""", "")
+    let scene = expect Scene.decode(#raw """
+        {"asset": {"version": "2.0"},
+        "cameras": [{"type": "perspective", "perspective": {"yfov": 0.8, "znear": 0.1, "aspectRatio": 1.5}},
+        {"type": "orthographic", "name": "Top", "orthographic": {"xmag": 2, "ymag": 3, "znear": 0.5, "zfar": 10}}],
+        "nodes": [{"camera": 0}, {"camera": 1, "translation": [0, 5, 0]}]}
+        """, "")
     Swag.require(scene.cameras.count == 2 and scene.nodes[0].camera == 0 and scene.nodes[1].camera == 1)
 
     // Without a far plane, the perspective is infinite; its own aspect ratio wins.
@@ -361,9 +373,11 @@ func texCoordPrimitive(primitive: string)->Primitive
     Swag.require(decodeFailure(#raw """{"asset": {"version": "2.0"}, "nodes": [{"extensions": {"KHR_lights_punctual": {"light": 0}}}]}""") ==
                  "glTF node 0 refers to missing light 0")
 
-    let scene = expect Scene.decode(#raw """{"asset": {"version": "2.0"},
-"extensions": {"KHR_lights_punctual": {"lights": [{"type": "directional", "intensity": 3}]}},
-"nodes": [{"extensions": {"KHR_lights_punctual": {"light": 0}}}]}""", "")
+    let scene = expect Scene.decode(#raw """
+        {"asset": {"version": "2.0"},
+        "extensions": {"KHR_lights_punctual": {"lights": [{"type": "directional", "intensity": 3}]}},
+        "nodes": [{"extensions": {"KHR_lights_punctual": {"light": 0}}}]}
+        """, "")
     Swag.require(scene.lights[0].kind == .Directional and
                  scene.lights[0].intensity == 3 and
                  scene.lights[0].range == 0)
@@ -375,13 +389,15 @@ func texCoordPrimitive(primitive: string)->Primitive
 // An instanced node places its mesh once per instance, from attributes of equal counts.
 #test
 {
-    let json = #raw """{"asset": {"version": "2.0"},
-"buffers": [{"uri": "data:application/octet-stream;base64,POSITIONS", "byteLength": 36}],
-"bufferViews": [{"buffer": 0, "byteLength": 36}],
-"accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
-              {"bufferView": 0, "componentType": 5126, "count": 2, "type": "VEC3"}],
-"meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
-"nodes": [NODE]}"""
+    let json = #raw """
+        {"asset": {"version": "2.0"},
+        "buffers": [{"uri": "data:application/octet-stream;base64,POSITIONS", "byteLength": 36}],
+        "bufferViews": [{"buffer": 0, "byteLength": 36}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+        {"bufferView": 0, "componentType": 5126, "count": 2, "type": "VEC3"}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+        "nodes": [NODE]}
+        """
 
     func document(json, node: string)->String
     {
@@ -408,11 +424,13 @@ func texCoordPrimitive(primitive: string)->Primitive
 // A material keeps what the scene can hold, and the scene names the two extensions left out of it.
 #test
 {
-    const json = #raw """{"asset": {"version": "2.0"},
-"extensionsUsed": ["KHR_materials_scatter", "KHR_materials_retroreflection"],
-"materials": [{"pbrMetallicRoughness": {"roughnessFactor": 0.25}, "extensions": {
-  "KHR_materials_scatter": {"multiscatterColor": [1, 0.5, 0.25]},
-  "KHR_materials_retroreflection": {"retroreflectionFactor": 1}}}]}"""
+    const json = #raw """
+        {"asset": {"version": "2.0"},
+        "extensionsUsed": ["KHR_materials_scatter", "KHR_materials_retroreflection"],
+        "materials": [{"pbrMetallicRoughness": {"roughnessFactor": 0.25}, "extensions": {
+        "KHR_materials_scatter": {"multiscatterColor": [1, 0.5, 0.25]},
+        "KHR_materials_retroreflection": {"retroreflectionFactor": 1}}}]}
+        """
     let scene = expect Scene.decode(json, "")
     Swag.require(scene.materials[0].roughness == 0.25)
     Swag.require(scene.ignoredExtensions.count == 2)

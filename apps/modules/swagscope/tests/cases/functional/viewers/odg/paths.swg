@@ -6,19 +6,23 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     const Styles = """
+
         <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0">
-          <office:automatic-styles>
-            <style:style style:name="Region" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#6AAED6" draw:stroke="solid" svg:stroke-color="#1A4F7A" svg:stroke-width="1.5pt" svg:fill-rule="evenodd"/></style:style>
-          </office:automatic-styles>
+        <office:automatic-styles>
+        <style:style style:name="Region" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#6AAED6" draw:stroke="solid" svg:stroke-color="#1A4F7A" svg:stroke-width="1.5pt" svg:fill-rule="evenodd"/></style:style>
+        </office:automatic-styles>
         </office:document-styles>
+
         """
     const Body   = """
+
         <draw:g draw:transform="translate(72pt 0pt)">
-          <draw:path draw:style-name="Region" svg:x="72pt" svg:y="36pt" svg:width="72pt" svg:height="36pt"
-                     svg:viewBox="10,20 100 50" svg:d="M10,20 L110,20 110,70 10,70Z M40,30 L80,30 80,60 40,60Z">
-            <svg:desc>Île-de-France &amp; voisins</svg:desc>
-          </draw:path>
+        <draw:path draw:style-name="Region" svg:x="72pt" svg:y="36pt" svg:width="72pt" svg:height="36pt"
+        svg:viewBox="10,20 100 50" svg:d="M10,20 L110,20 110,70 10,70Z M40,30 L80,30 80,60 40,60Z">
+        <svg:desc>Île-de-France &amp; voisins</svg:desc>
+        </draw:path>
         </draw:g>
+
         """
     let fileName = odgTestPackage(Body, Styles)
     defer discard catch File.delete(fileName)

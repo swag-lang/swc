@@ -38,10 +38,12 @@ private func shadingDocument(definition, content: string)->Document
 #test
 {
     const Definition = """
+
         << /ShadingType 2 /ColorSpace /DeviceCMYK /Coords [0 0 200 0] /Extend [true true]
-           /Function << /FunctionType 2 /Domain [0 1]
-                       /Range [0.2 0.69 0.15 0.8 0.25 0.55 0.3 0.75]
-                       /C0 [0.05 0 0.1 0.1] /C1 [0.85 0.95 0.6 0.9] /N 1 >> >>
+        /Function << /FunctionType 2 /Domain [0 1]
+        /Range [0.2 0.69 0.15 0.8 0.25 0.55 0.3 0.75]
+        /C0 [0.05 0 0.1 0.1] /C1 [0.85 0.95 0.6 0.9] /N 1 >> >>
+
         """
     let document = shadingDocument(Definition, "/A sh")
     let page     = document.editPage(0)
@@ -153,10 +155,12 @@ private func shadingDocument(definition, content: string)->Document
 #test
 {
     const Definition = """
+
         << /ShadingType 2 /ColorSpace /DeviceRGB /Coords [0 0 200 0] /Extend [true true]
-           /Function << /FunctionType 3 /Domain [0 1] /Bounds [0.5] /Encode [0 1 1 0]
-                       /Functions [<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>
-                                   << /FunctionType 2 /Domain [0 1] /C0 [0 0 1] /C1 [1 1 0] /N 1 >>] >> >>
+        /Function << /FunctionType 3 /Domain [0 1] /Bounds [0.5] /Encode [0 1 1 0]
+        /Functions [<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >>
+                 << /FunctionType 2 /Domain [0 1] /C0 [0 0 1] /C1 [1 1 0] /N 1 >>] >> >>
+
         """
     let document = shadingDocument(Definition, "/A sh")
     let page     = document.editPage(0)
@@ -202,11 +206,15 @@ private func shadingDocument(definition, content: string)->Document
 #test
 {
     const Resources = """
+
         /Pattern << /Axial 5 0 R /Moved 6 0 R >>
+
         """
     const Content   = """
+
         /Pattern cs /Axial scn 10 10 80 30 re f
         q 2 0 0 2 0 0 cm /Pattern cs /Moved scn 60 30 m 90 30 l 75 45 l f Q
+
         """
     const Function  = "/Function << /FunctionType 3 /Domain [0 1] /Bounds [0.5] /Encode [0 1 0 1] /Functions [<< /FunctionType 2 /Domain [0 1] /C0 [1 0 0] /C1 [0 0 1] /N 1 >> << /FunctionType 2 /Domain [0 1] /C0 [0 0 1] /C1 [0 1 0] /N 1 >>] >>"
     var extra: Array!{u8}

@@ -18,6 +18,7 @@ const MeshPushBytes = cast(u32, #sizeof(MeshPush))
 
 // One triangle whose clip corners a storage buffer holds, in the pushed color.
 const TriangleMesh = """
+
     #version 450
     layout(local_size_x = 1) in;
     layout(triangles, max_vertices = 3, max_primitives = 1) out;
@@ -26,18 +27,20 @@ const TriangleMesh = """
     layout(location = 0) out vec4 meshColor[];
     void main()
     {
-        SetMeshOutputsEXT(3, 1);
-        for (uint corner = 0u; corner < 3u; ++corner)
-        {
-            gl_MeshVerticesEXT[corner].gl_Position = prismBuffer(meshCorners, push.entry).corners[corner];
-            meshColor[corner] = push.color;
-        }
-        gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0u, 1u, 2u);
+    SetMeshOutputsEXT(3, 1);
+    for (uint corner = 0u; corner < 3u; ++corner)
+    {
+    gl_MeshVerticesEXT[corner].gl_Position = prismBuffer(meshCorners, push.entry).corners[corner];
+    meshColor[corner] = push.color;
     }
+    gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0u, 1u, 2u);
+    }
+
     """
 
 // Launches one mesh workgroup for each of the pushed count of bands, from each task workgroup.
 const BandsTask = """
+
     #version 450
     #extension GL_ARB_shader_draw_parameters : require
     layout(local_size_x = 1) in;
@@ -46,14 +49,16 @@ const BandsTask = """
     taskPayloadSharedEXT Bands bands;
     void main()
     {
-        bands = Bands(push.count, gl_WorkGroupID.x, gl_NumWorkGroups.x, uint(gl_DrawIDARB));
-        EmitMeshTasksEXT(push.count, 1u, 1u);
+    bands = Bands(push.count, gl_WorkGroupID.x, gl_NumWorkGroups.x, uint(gl_DrawIDARB));
+    EmitMeshTasksEXT(push.count, 1u, 1u);
     }
+
     """
 
 // Covers a cell of the view, its column the mesh workgroup and its row the task workgroup, with two
 // triangles. The red channel tells the column, the green one the row and the blue one the draw.
 const BandsMesh = """
+
     #version 450
     layout(local_size_x = 4) in;
     layout(triangles, max_vertices = 4, max_primitives = 2) out;
@@ -62,30 +67,34 @@ const BandsMesh = """
     layout(location = 0) out vec4 meshColor[];
     void main()
     {
-        SetMeshOutputsEXT(4, 2);
-        uint corner = gl_LocalInvocationID.x;
-        uvec2 cell  = uvec2(gl_WorkGroupID.x, bands.row);
-        vec2 place  = vec2(cell + uvec2(corner & 1u, corner >> 1)) / vec2(bands.count, bands.rows);
-        gl_MeshVerticesEXT[corner].gl_Position = vec4(place * 2.0 - 1.0, 0.0, 1.0);
-        meshColor[corner] = vec4(vec3(uvec3(cell, bands.draw) + 1u) / 255.0, 1.0);
-        if (corner == 0u)
-        {
-            gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0u, 1u, 2u);
-            gl_PrimitiveTriangleIndicesEXT[1] = uvec3(1u, 3u, 2u);
-        }
+    SetMeshOutputsEXT(4, 2);
+    uint corner = gl_LocalInvocationID.x;
+    uvec2 cell  = uvec2(gl_WorkGroupID.x, bands.row);
+    vec2 place  = vec2(cell + uvec2(corner & 1u, corner >> 1)) / vec2(bands.count, bands.rows);
+    gl_MeshVerticesEXT[corner].gl_Position = vec4(place * 2.0 - 1.0, 0.0, 1.0);
+    meshColor[corner] = vec4(vec3(uvec3(cell, bands.draw) + 1u) / 255.0, 1.0);
+    if (corner == 0u)
+    {
+    gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0u, 1u, 2u);
+    gl_PrimitiveTriangleIndicesEXT[1] = uvec3(1u, 3u, 2u);
     }
+    }
+
     """
 
 const MeshColorFragment = """
+
     #version 450
     layout(location = 0) in vec4 meshColor;
     layout(location = 0) out vec4 fragment;
     void main() { fragment = meshColor; }
+
     """
 
 // Four cells side by side whose eight triangles share ten vertices, each triangle with a color of its
 // own, and the third cell culled.
 const TintsMesh = """
+
     #version 450
     layout(local_size_x = 10) in;
     layout(triangles, max_vertices = 10, max_primitives = 8) out;
@@ -93,57 +102,65 @@ const TintsMesh = """
     layout(location = 1) perprimitiveEXT out vec4 meshTint[];
     void main()
     {
-        SetMeshOutputsEXT(10, 8);
-        uint lane = gl_LocalInvocationID.x;
-        vec2 place = vec2(float(lane >> 1) / 4.0, float(lane & 1u));
-        gl_MeshVerticesEXT[lane].gl_Position = vec4(place * 2.0 - 1.0, 0.0, 1.0);
-        meshPlace[lane] = place;
-        if (lane < 8u)
-        {
-            gl_PrimitiveTriangleIndicesEXT[lane] = uvec3(lane, lane + 1u, lane + 2u);
-            gl_MeshPrimitivesEXT[lane].gl_CullPrimitiveEXT = (lane >> 1) == 2u;
-            meshTint[lane] = vec4(float((lane >> 1) + 1u) / 255.0, float((lane & 1u) + 1u) / 255.0, 0.0, 1.0);
-        }
+    SetMeshOutputsEXT(10, 8);
+    uint lane = gl_LocalInvocationID.x;
+    vec2 place = vec2(float(lane >> 1) / 4.0, float(lane & 1u));
+    gl_MeshVerticesEXT[lane].gl_Position = vec4(place * 2.0 - 1.0, 0.0, 1.0);
+    meshPlace[lane] = place;
+    if (lane < 8u)
+    {
+    gl_PrimitiveTriangleIndicesEXT[lane] = uvec3(lane, lane + 1u, lane + 2u);
+    gl_MeshPrimitivesEXT[lane].gl_CullPrimitiveEXT = (lane >> 1) == 2u;
+    meshTint[lane] = vec4(float((lane >> 1) + 1u) / 255.0, float((lane & 1u) + 1u) / 255.0, 0.0, 1.0);
     }
+    }
+
     """
 
 const TintsFragment = """
+
     #version 450
     #extension GL_EXT_mesh_shader : require
     layout(location = 0) in vec2 meshPlace;
     layout(location = 1) perprimitiveEXT in vec4 meshTint;
     layout(location = 0) out vec4 fragment;
     void main() { fragment = vec4(meshTint.xy, floor(meshPlace.x * 16.0) / 255.0, 1.0); }
+
     """
 
 // Two triangles that share their first vertex and halve the view. Each has its layer and its viewport.
 const LayersMesh = """
+
     #version 450
     layout(local_size_x = 1) in;
     layout(triangles, max_vertices = 4, max_primitives = 2) out;
     void main()
     {
-        SetMeshOutputsEXT(4, 2);
-        for (uint i = 0u; i < 4u; ++i)
-            gl_MeshVerticesEXT[i].gl_Position = vec4(vec2(i == 1u || i == 2u, i >= 2u) * 2.0 - 1.0, 0.0, 1.0);
-        for (uint i = 0u; i < 2u; ++i)
-        {
-            gl_PrimitiveTriangleIndicesEXT[i] = uvec3(0u, i + 1u, i + 2u);
-            gl_MeshPrimitivesEXT[i].gl_PrimitiveID = int(20u + i);
-            gl_MeshPrimitivesEXT[i].gl_Layer = int(3u + i);
-            gl_MeshPrimitivesEXT[i].gl_ViewportIndex = int(7u - i);
-        }
+    SetMeshOutputsEXT(4, 2);
+    for (uint i = 0u; i < 4u; ++i)
+    gl_MeshVerticesEXT[i].gl_Position = vec4(vec2(i == 1u || i == 2u, i >= 2u) * 2.0 - 1.0, 0.0, 1.0);
+    for (uint i = 0u; i < 2u; ++i)
+    {
+    gl_PrimitiveTriangleIndicesEXT[i] = uvec3(0u, i + 1u, i + 2u);
+    gl_MeshPrimitivesEXT[i].gl_PrimitiveID = int(20u + i);
+    gl_MeshPrimitivesEXT[i].gl_Layer = int(3u + i);
+    gl_MeshPrimitivesEXT[i].gl_ViewportIndex = int(7u - i);
     }
+    }
+
     """
 
 const LayersFragment = """
+
     #version 450
     layout(location = 0) out vec4 fragment;
     void main() { fragment = vec4(vec3(gl_PrimitiveID, gl_Layer, gl_ViewportIndex) / 255.0, 1.0); }
+
     """
 
 // The pushed count of points of one pixel, on the diagonal of a view of sixteen pixels.
 const PointsMesh = """
+
     #version 450
     layout(local_size_x = 1) in;
     layout(points, max_vertices = 16, max_primitives = 16) out;
@@ -151,42 +168,47 @@ const PointsMesh = """
     layout(location = 0) out vec4 meshColor[];
     void main()
     {
-        SetMeshOutputsEXT(push.count, push.count);
-        for (uint i = 0u; i < push.count; ++i)
-        {
-            gl_MeshVerticesEXT[i].gl_Position = vec4((vec2(i) + 0.5) / 8.0 - 1.0, 0.0, 1.0);
-            gl_MeshVerticesEXT[i].gl_PointSize = 1.0;
-            gl_PrimitivePointIndicesEXT[i] = i;
-            meshColor[i] = push.color;
-        }
+    SetMeshOutputsEXT(push.count, push.count);
+    for (uint i = 0u; i < push.count; ++i)
+    {
+    gl_MeshVerticesEXT[i].gl_Position = vec4((vec2(i) + 0.5) / 8.0 - 1.0, 0.0, 1.0);
+    gl_MeshVerticesEXT[i].gl_PointSize = 1.0;
+    gl_PrimitivePointIndicesEXT[i] = i;
+    meshColor[i] = push.color;
     }
+    }
+
     """
 
 // Leaves the color of its last vertex without a value.
 const UnsetMesh = """
+
     #version 450
     layout(local_size_x = 3) in;
     layout(triangles, max_vertices = 3, max_primitives = 1) out;
     layout(location = 0) out vec4 meshColor[];
     void main()
     {
-        SetMeshOutputsEXT(3, 1);
-        uint lane = gl_LocalInvocationID.x;
-        gl_MeshVerticesEXT[lane].gl_Position = vec4(lane == 1u ? 3.0 : -1.0, lane == 2u ? 3.0 : -1.0, 0.0, 1.0);
-        if (lane < 2u)
-            meshColor[lane] = vec4(1.0);
-        gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0u, 1u, 2u);
+    SetMeshOutputsEXT(3, 1);
+    uint lane = gl_LocalInvocationID.x;
+    gl_MeshVerticesEXT[lane].gl_Position = vec4(lane == 1u ? 3.0 : -1.0, lane == 2u ? 3.0 : -1.0, 0.0, 1.0);
+    if (lane < 2u)
+    meshColor[lane] = vec4(1.0);
+    gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0u, 1u, 2u);
     }
+
     """
 
 const PlainVertex = """
+
     #version 450
     layout(location = 0) out vec4 meshColor;
     void main()
     {
-        gl_Position = vec4(gl_VertexIndex == 1 ? 3.0 : -1.0, gl_VertexIndex == 2 ? 3.0 : -1.0, 0.0, 1.0);
-        meshColor = vec4(1.0);
+    gl_Position = vec4(gl_VertexIndex == 1 ? 3.0 : -1.0, gl_VertexIndex == 2 ? 3.0 : -1.0, 0.0, 1.0);
+    meshColor = vec4(1.0);
     }
+
     """
 
 // Returns the description of a mesh pipeline that culls nothing.

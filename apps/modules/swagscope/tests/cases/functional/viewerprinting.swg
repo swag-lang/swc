@@ -346,8 +346,10 @@ func selectPdfPrintDestination(host: *Testing.HeadlessHost)
 #test
 {
     var word = String.from(#raw """
-<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
-""")
+
+        <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
+
+        """)
     var writer: String
     for row in 100
     {
@@ -357,10 +359,12 @@ func selectPdfPrintDestination(host: *Testing.HeadlessHost)
 
     word += "</w:body></w:document>"
     const Types = #raw """
-<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-<Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
-</Types>
-"""
+
+        <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+        <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+        </Types>
+
+        """
     let bytes = storedZipBytes([{name: "[Content_Types].xml", bytes: cast([..] const u8, Types)},
                                 {name: "word/document.xml", bytes: word.toSlice()}])
     let docx = Testing.tempFilePath("scope-print-word-", ".docx")

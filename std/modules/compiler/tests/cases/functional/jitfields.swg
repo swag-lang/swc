@@ -7,112 +7,114 @@ using Core
 #test
 {
     let source =
-        """struct Pixel { r, g, b, a: u8 }
-           struct Sound { left, right: s16 }
+        """
+            struct Pixel { r, g, b, a: u8 }
+            struct Sound { left, right: s16 }
 
-           var g_From: [160] Pixel
-           var g_Into: [160] Pixel
-           var g_Sounds: [160] Sound
-           var g_Mixed: [160] Sound
+            var g_From: [160] Pixel
+            var g_Into: [160] Pixel
+            var g_Sounds: [160] Sound
+            var g_Mixed: [160] Sound
 
-           #[Swag.NoInline]
-           func same(x: s32)->s32 => x
+            #[Swag.NoInline]
+            func same(x: s32)->s32 => x
 
-           // Fields read at several places, and each one in its own lane.
-           #[Swag.NoInline]
-           func blur(o, p: [*] Pixel, count: u64)
-           {
-               for i in count
-               {
-                   o[i].r = cast(u8, (cast(u32, p[i].r) + p[i + 1].r * 2_u32 + p[i + 2].r) >> 2)
-                   o[i].g = cast(u8, (cast(u32, p[i].g) + p[i + 1].g * 2_u32 + p[i + 2].g) >> 2)
-                   o[i].b = cast(u8, (cast(u32, p[i].b) + p[i + 1].b * 2_u32 + p[i + 2].b) >> 2)
-                   o[i].a = cast(u8, (cast(u32, p[i].a) + p[i + 1].a * 2_u32 + p[i + 2].a) >> 2)
-               }
-           }
+            // Fields read at several places, and each one in its own lane.
+            #[Swag.NoInline]
+            func blur(o, p: [*] Pixel, count: u64)
+            {
+                for i in count
+                {
+                    o[i].r = cast(u8, (cast(u32, p[i].r) + p[i + 1].r * 2_u32 + p[i + 2].r) >> 2)
+                    o[i].g = cast(u8, (cast(u32, p[i].g) + p[i + 1].g * 2_u32 + p[i + 2].g) >> 2)
+                    o[i].b = cast(u8, (cast(u32, p[i].b) + p[i + 1].b * 2_u32 + p[i + 2].b) >> 2)
+                    o[i].a = cast(u8, (cast(u32, p[i].a) + p[i + 1].a * 2_u32 + p[i + 2].a) >> 2)
+                }
+            }
 
-           // The fields come from other ones.
-           #[Swag.NoInline]
-           func turn(o, p: [*] Pixel, count: u64)
-           {
-               for i in count
-               {
-                   o[i].r = cast #wrap(u8, p[i].b * 3_u32 + 1)
-                   o[i].g = cast #wrap(u8, p[i].g * 3_u32 + 2)
-                   o[i].b = cast #wrap(u8, p[i].r * 3_u32 + 3)
-                   o[i].a = cast #wrap(u8, p[i].a * 3_u32 + 4)
-               }
-           }
+            // The fields come from other ones.
+            #[Swag.NoInline]
+            func turn(o, p: [*] Pixel, count: u64)
+            {
+                for i in count
+                {
+                    o[i].r = cast #wrap(u8, p[i].b * 3_u32 + 1)
+                    o[i].g = cast #wrap(u8, p[i].g * 3_u32 + 2)
+                    o[i].b = cast #wrap(u8, p[i].r * 3_u32 + 3)
+                    o[i].a = cast #wrap(u8, p[i].a * 3_u32 + 4)
+                }
+            }
 
-           // The numbers have a sign.
-           #[Swag.NoInline]
-           func mix(o, p: [*] Sound, count: u64, gain: s32)
-           {
-               for i in count
-               {
-                   o[i].left  = cast #wrap(s16, (p[i].left * #wrap gain + p[i + 1].left) >> 8)
-                   o[i].right = cast #wrap(s16, (p[i].right * #wrap gain + p[i + 1].right) >> 8)
-               }
-           }
+            // The numbers have a sign.
+            #[Swag.NoInline]
+            func mix(o, p: [*] Sound, count: u64, gain: s32)
+            {
+                for i in count
+                {
+                    o[i].left  = cast #wrap(s16, (p[i].left * #wrap gain + p[i + 1].left) >> 8)
+                    o[i].right = cast #wrap(s16, (p[i].right * #wrap gain + p[i + 1].right) >> 8)
+                }
+            }
 
-           // One field only counts for what it is, whatever the others hold.
-           #[Swag.NoInline]
-           func addField(p: [*] Pixel, count: u64)->u32
-           {
-               var sum = 0_u32
-               for i in count
-               {
-                   sum += p[i].b
-               }
+            // One field only counts for what it is, whatever the others hold.
+            #[Swag.NoInline]
+            func addField(p: [*] Pixel, count: u64)->u32
+            {
+                var sum = 0_u32
+                for i in count
+                {
+                    sum += p[i].b
+                }
 
-               return sum
-           }
+                return sum
+            }
 
-           #main
-           {
-               var wrong = 0_u32
-               for i in 160_u32
-               {
-                   let bits = i * #wrap 2654435761_u32
-                   g_From[i]   = Pixel{cast(u8, bits >> 24), cast(u8, bits >> 16 & 255), cast(u8, bits >> 8 & 255), cast(u8, 255 - i)}
-                   g_Sounds[i] = Sound{cast #wrap(s16, bits >> 16), cast #wrap(s16, bits)}
-               }
+            #main
+            {
+                var wrong = 0_u32
+                for i in 160_u32
+                {
+                    let bits = i * #wrap 2654435761_u32
+                    g_From[i]   = Pixel{cast(u8, bits >> 24), cast(u8, bits >> 16 & 255), cast(u8, bits >> 8 & 255), cast(u8, 255 - i)}
+                    g_Sounds[i] = Sound{cast #wrap(s16, bits >> 16), cast #wrap(s16, bits)}
+                }
 
-               for count in 75_u32
-               {
-                   let isWide = cast(u64, count)
-                   for ref o in g_Into { deref o = Pixel{9, 9, 9, 9} }
-                   for ref o in g_Mixed { deref o = Sound{9, 9} }
-                   blur(ref g_Into[1], ref g_From[3], isWide)
-                   turn(ref g_Into[80], ref g_From[3], isWide)
-                   mix(ref g_Mixed[1], ref g_Sounds[3], isWide, 300)
-                   var sum = 0_u32
-                   for i in 78_u32
-                   {
-                       let isInside = i < count
-                       let a = cast([*] u8, ref g_From[i + 3])
-                       let b = cast([*] u8, ref g_Into[i + 1])
-                       let c = cast([*] u8, ref g_Into[i + 80])
-                       for k in 4
-                       {
-                           let blurred = same(a[k] + a[k + 4] * 2_s32 + a[k + 8]) >> 2
-                           let turned  = same(a[k == 0 ? 2 : k == 2 ? 0 : k] * 3_s32 + cast(s32, k) + 1) & 255
-                           wrong += b[k] != (isInside ? blurred : 9) ? 1_u32 : 0
-                           wrong += c[k] != (isInside ? turned : 9) ? 1_u32 : 0
-                       }
+                for count in 75_u32
+                {
+                    let isWide = cast(u64, count)
+                    for ref o in g_Into { deref o = Pixel{9, 9, 9, 9} }
+                    for ref o in g_Mixed { deref o = Sound{9, 9} }
+                    blur(ref g_Into[1], ref g_From[3], isWide)
+                    turn(ref g_Into[80], ref g_From[3], isWide)
+                    mix(ref g_Mixed[1], ref g_Sounds[3], isWide, 300)
+                    var sum = 0_u32
+                    for i in 78_u32
+                    {
+                        let isInside = i < count
+                        let a = cast([*] u8, ref g_From[i + 3])
+                        let b = cast([*] u8, ref g_Into[i + 1])
+                        let c = cast([*] u8, ref g_Into[i + 80])
+                        for k in 4
+                        {
+                            let blurred = same(a[k] + a[k + 4] * 2_s32 + a[k + 8]) >> 2
+                            let turned  = same(a[k == 0 ? 2 : k == 2 ? 0 : k] * 3_s32 + cast(s32, k) + 1) & 255
+                            wrong += b[k] != (isInside ? blurred : 9) ? 1_u32 : 0
+                            wrong += c[k] != (isInside ? turned : 9) ? 1_u32 : 0
+                        }
 
-                       let left  = same(g_Sounds[i + 3].left * 300_s32 + g_Sounds[i + 4].left) >> 8
-                       let right = same(g_Sounds[i + 3].right * 300_s32 + g_Sounds[i + 4].right) >> 8
-                       wrong += g_Mixed[i + 1].left != (isInside ? cast #wrap(s16, left) : 9) ? 1_u32 : 0
-                       wrong += g_Mixed[i + 1].right != (isInside ? cast #wrap(s16, right) : 9) ? 1_u32 : 0
-                       sum += isInside ? cast(u32, same(a[2])) : 0
-                   }
+                        let left  = same(g_Sounds[i + 3].left * 300_s32 + g_Sounds[i + 4].left) >> 8
+                        let right = same(g_Sounds[i + 3].right * 300_s32 + g_Sounds[i + 4].right) >> 8
+                        wrong += g_Mixed[i + 1].left != (isInside ? cast #wrap(s16, left) : 9) ? 1_u32 : 0
+                        wrong += g_Mixed[i + 1].right != (isInside ? cast #wrap(s16, right) : 9) ? 1_u32 : 0
+                        sum += isInside ? cast(u32, same(a[2])) : 0
+                    }
 
-                   wrong += sum != addField(ref g_From[3], isWide) ? 1_u32 : 0
-               }
+                    wrong += sum != addField(ref g_From[3], isWide) ? 1_u32 : 0
+                }
 
-               Swag.print(wrong, "\\n")
-           }"""
+                Swag.print(wrong, "\\n")
+            }
+            """
     expectCompiledOutput(source, "0\n")
 }
 

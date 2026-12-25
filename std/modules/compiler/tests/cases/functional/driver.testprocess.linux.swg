@@ -47,45 +47,47 @@ private func eventsOf(text: string)->String
     work.root = rootOfSources()
     work.add("w/modules/m/module.swg", Setup)
     work.add("w/modules/m/tests/t.swg", """
-#global private
-using Core
-var g_Lock:   Swag.Mutex
-var g_Beats:  Swag.AtomicValue!{u64}
-var g_Count:  u32
-var g_Thread: Threading.Thread
 
-#[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
-func signal(number: s32, handler: *const void)->maybe *const void
-#[Swag.CallingConvention(.C)]
-func onSignal(number: s32) { discard number }
+        #global private
+        using Core
+        var g_Lock:   Swag.Mutex
+        var g_Beats:  Swag.AtomicValue!{u64}
+        var g_Count:  u32
+        var g_Thread: Threading.Thread
 
-#init { Console.print("init\\n") }
-#drop { Console.print("drop\\n") }
-#test { g_Count += 1 }
-#test
-{
-    expect g_Thread.init(func(_) { for { discard g_Beats.add(1); Threading.Thread.sleep(1_ms) } })
-    expect g_Thread.start()
-    while g_Beats.load() < 3 { Threading.Thread.sleep(1_ms) }
-    g_Lock.lock()
-    defer g_Lock.unlock()
-    g_Count += 1
-    discard signal(11, cast(*const void, ref onSignal))
-    Swag.require(g_Count == 9, "holds the lock")
-}
-#test
-{
-    g_Lock.lock()
-    defer g_Lock.unlock()
-    g_Count += 1
-    let first = g_Beats.load()
-    Threading.Thread.sleep(20_ms)
-    Console.print("third ", g_Count, " ", g_Beats.load() - first, " ", Env.isSandboxed(), "\\n")
-}
-#test { Swag.check(g_Count == 9, "first"); Swag.check(g_Count == 8, "second"); g_Count += 1 }
-#test { Console.print("fifth ", g_Count, "\\n"); Swag.require(false, "stops") }
-#test { Console.print("sixth ", g_Count, "\\n") }
-""")
+        #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
+        func signal(number: s32, handler: *const void)->maybe *const void
+        #[Swag.CallingConvention(.C)]
+        func onSignal(number: s32) { discard number }
+
+        #init { Console.print("init\\n") }
+        #drop { Console.print("drop\\n") }
+        #test { g_Count += 1 }
+        #test
+        {
+        expect g_Thread.init(func(_) { for { discard g_Beats.add(1); Threading.Thread.sleep(1_ms) } })
+        expect g_Thread.start()
+        while g_Beats.load() < 3 { Threading.Thread.sleep(1_ms) }
+        g_Lock.lock()
+        defer g_Lock.unlock()
+        g_Count += 1
+        discard signal(11, cast(*const void, ref onSignal))
+        Swag.require(g_Count == 9, "holds the lock")
+        }
+        #test
+        {
+        g_Lock.lock()
+        defer g_Lock.unlock()
+        g_Count += 1
+        let first = g_Beats.load()
+        Threading.Thread.sleep(20_ms)
+        Console.print("third ", g_Count, " ", g_Beats.load() - first, " ", Env.isSandboxed(), "\\n")
+        }
+        #test { Swag.check(g_Count == 9, "first"); Swag.check(g_Count == 8, "second"); g_Count += 1 }
+        #test { Console.print("fifth ", g_Count, "\\n"); Swag.require(false, "stops") }
+        #test { Console.print("sixth ", g_Count, "\\n") }
+
+        """)
     for configuration in ["devmode", "release"]
     {
         let actual = runTests(ref work, Format.toString("test -w w -e jit -bc %", configuration))
@@ -102,18 +104,20 @@ func onSignal(number: s32) { discard number }
         Swag.require(not Utf8.contains(cast([..] const u8, actual), "init\n"), actual)
         let events = eventsOf(actual)
         Swag.require(events == """
-event=start executed=0 failed=0 name=t.swg:16
-event=pass executed=1 failed=0 name=t.swg:16
-event=start executed=1 failed=0 name=t.swg:17
-event=fail executed=2 failed=1 name=t.swg:17
-event=start executed=2 failed=1 name=t.swg:28
-event=pass executed=3 failed=1 name=t.swg:28
-event=start executed=3 failed=1 name=t.swg:37
-event=fail executed=4 failed=2 name=t.swg:37
-event=start executed=4 failed=2 name=t.swg:38
-event=fail executed=5 failed=3 name=t.swg:38
-event=start executed=5 failed=3 name=t.swg:39
-event=pass executed=6 failed=3 name=t.swg:39""", events)
+
+            event=start executed=0 failed=0 name=t.swg:16
+            event=pass executed=1 failed=0 name=t.swg:16
+            event=start executed=1 failed=0 name=t.swg:17
+            event=fail executed=2 failed=1 name=t.swg:17
+            event=start executed=2 failed=1 name=t.swg:28
+            event=pass executed=3 failed=1 name=t.swg:28
+            event=start executed=3 failed=1 name=t.swg:37
+            event=fail executed=4 failed=2 name=t.swg:37
+            event=start executed=4 failed=2 name=t.swg:38
+            event=fail executed=5 failed=3 name=t.swg:38
+            event=start executed=5 failed=3 name=t.swg:39
+            event=pass executed=6 failed=3 name=t.swg:39
+            """, events)
     }
 }
 
@@ -140,14 +144,16 @@ event=pass executed=6 failed=3 name=t.swg:39""", events)
 {
     var work: DriverWorkspace
     work.add("a.swg", """
-#[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
-func _exit(status: s32)
-#test { Swag.require(false, "first") }
-#test { Swag.print("second\\n") }
-#test { Swag.print("third\\n"); _exit(0) }
-#test { Swag.print("fourth\\n") }
-#test { Swag.print("fifth\\n"); Swag.require(false, "last") }
-""")
+
+        #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
+        func _exit(status: s32)
+        #test { Swag.require(false, "first") }
+        #test { Swag.print("second\\n") }
+        #test { Swag.print("third\\n"); _exit(0) }
+        #test { Swag.print("fourth\\n") }
+        #test { Swag.print("fifth\\n"); Swag.require(false, "last") }
+
+        """)
     let actual = runTests(ref work, "test -f a.swg -e jit")
     requireText(actual, "second\n")
     requireText(actual, "the process of the test ended with code 0")

@@ -4,59 +4,61 @@ using Core
 
 // Each source has functions that call each other in a circle and say nothing of what they end, and one that calls a private method of
 // a type of the next source.
-const Lines = """#global public
-                 #global #[Swag.StrictSafety]
+const Lines = """
+    #global public
+    #global #[Swag.StrictSafety]
 
-                 using Core
+    using Core
 
-                 struct Bag@
-                 {
-                     items: Array!{String}
-                     names: Array!{String}
-                     spare: Array!{String}
-                 }
+    struct Bag@
+    {
+        items: Array!{String}
+        names: Array!{String}
+        spare: Array!{String}
+    }
 
-                 private func first(bag: *Bag@, depth: u32)
-                 {
-                     bag.items.clear()
-                     if depth != 0 { second(bag, depth - 1) }
-                 }
+    private func first(bag: *Bag@, depth: u32)
+    {
+        bag.items.clear()
+        if depth != 0 { second(bag, depth - 1) }
+    }
 
-                 private func second(bag: *Bag@, depth: u32)
-                 {
-                     bag.names.clear()
-                     if depth != 0 { third(bag, depth - 1) }
-                 }
+    private func second(bag: *Bag@, depth: u32)
+    {
+        bag.names.clear()
+        if depth != 0 { third(bag, depth - 1) }
+    }
 
-                 private func third(bag: *Bag@, depth: u32)
-                 {
-                     bag.spare.clear()
-                     if depth != 0 { first(bag, depth - 1) }
-                 }
+    private func third(bag: *Bag@, depth: u32)
+    {
+        bag.spare.clear()
+        if depth != 0 { first(bag, depth - 1) }
+    }
 
-                 impl Bag@
-                 {
-                     private mtd reset() { .items.clear() }
+    impl Bag@
+    {
+        private mtd reset() { .items.clear() }
 
-                     mtd clear()
-                         where ends .spare
-                     {
-                         third(me, 3)
-                         .reset()
-                     }
-                 }
+        mtd clear()
+            where ends .spare
+        {
+            third(me, 3)
+            .reset()
+        }
+    }
 
-                 impl Bag#
-                 {
-                     mtd forget()->string
-                         where ends .names
-                     {
-                         let shown = .items[0].toString()
-                         .reset()
-                         return shown
-                     }
-                 }
-                 """
+    impl Bag#
+    {
+        mtd forget()->string
+            where ends .names
+        {
+            let shown = .items[0].toString()
+            .reset()
+            return shown
+        }
+    }
+
+    """
 
 const Sources = 12_u32
 

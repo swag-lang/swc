@@ -7,20 +7,22 @@ using Core, Pixel
 #test
 {
     let source = """
-<style>
-body { margin: 0; background: white }
-.box { position: absolute; top: 10px; width: 30px; height: 100px; display: flex; flex-direction: column; background: yellow }
-.item { height: 20px; background: red }
-#top { left: 0 }
-#mid { left: 40px; justify-content: center }
-#end { left: 80px; justify-content: flex-end }
-#spread { left: 120px; justify-content: space-between }
-</style>
-<div class=box id=top><div class=item></div></div>
-<div class=box id=mid><div class=item></div></div>
-<div class=box id=end><div class=item></div></div>
-<div class=box id=spread><div class=item></div><div class=item></div></div>
-"""
+
+        <style>
+        body { margin: 0; background: white }
+        .box { position: absolute; top: 10px; width: 30px; height: 100px; display: flex; flex-direction: column; background: yellow }
+        .item { height: 20px; background: red }
+        #top { left: 0 }
+        #mid { left: 40px; justify-content: center }
+        #end { left: 80px; justify-content: flex-end }
+        #spread { left: 120px; justify-content: space-between }
+        </style>
+        <div class=box id=top><div class=item></div></div>
+        <div class=box id=mid><div class=item></div></div>
+        <div class=box id=end><div class=item></div></div>
+        <div class=box id=spread><div class=item></div><div class=item></div></div>
+
+        """
     let image  = expect HtmlView.renderFixedImage(source, {160, 120}, {0, 0, 160, 120}, 1)
     let red    = Color.fromArgb(Argb.Red)
     let yellow = Color.fromArgb(Argb.Yellow)

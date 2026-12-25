@@ -134,30 +134,36 @@ using Core, Core.Math, Gui, Pixel
 #test
 {
     const Scene            = """
-                  {
-                    "asset": {"version": "2.0"},
-                    "scene": 0,
-                    "scenes": [{"nodes": [%]}],
-                    "nodes": [
-                      {"mesh": 0, "translation": [-3, 0, 0]},
-                      {"mesh": 0, "translation": [3, 0, 0]}%
-                    ],
-                    "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
-                    "materials": [{"pbrMetallicRoughness": {"metallicFactor": 0}}],
-                    "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [-1, -1, 0], "max": [1, 1, 0]}],
-                    "bufferViews": [{"buffer": 0, "byteLength": 36}],
-                    "buffers": [{"byteLength": 36, "uri": "data:application/octet-stream;base64,AACAvwAAgL8AAAAAAACAPwAAgL8AAAAAAAAAAAAAgD8AAAAA"}]%
-                  }
-                  """
+
+        {
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [%]}],
+        "nodes": [
+        {"mesh": 0, "translation": [-3, 0, 0]},
+        {"mesh": 0, "translation": [3, 0, 0]}%
+        ],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
+        "materials": [{"pbrMetallicRoughness": {"metallicFactor": 0}}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [-1, -1, 0], "max": [1, 1, 0]}],
+        "bufferViews": [{"buffer": 0, "byteLength": 36}],
+        "buffers": [{"byteLength": 36, "uri": "data:application/octet-stream;base64,AACAvwAAgL8AAAAAAACAPwAAgL8AAAAAAAAAAAAAgD8AAAAA"}]%
+        }
+
+        """
     const AuthoredNodes    = """
-                          , {"camera": 0, "translation": [100, 0, 3]},
-                          {"extensions": {"KHR_lights_punctual": {"light": 0}}}
-                          """
+
+        , {"camera": 0, "translation": [100, 0, 3]},
+        {"extensions": {"KHR_lights_punctual": {"light": 0}}}
+
+        """
     const AuthoredSettings = """
-                             , "cameras": [{"type": "perspective", "perspective": {"yfov": 1, "znear": 0.1}}],
-                             "extensionsUsed": ["KHR_lights_punctual"],
-                             "extensions": {"KHR_lights_punctual": {"lights": [{"type": "directional", "color": [1, 0, 0], "intensity": 100}]}}
-                             """
+
+        , "cameras": [{"type": "perspective", "perspective": {"yfov": 1, "znear": 0.1}}],
+        "extensionsUsed": ["KHR_lights_punctual"],
+        "extensions": {"KHR_lights_punctual": {"lights": [{"type": "directional", "color": [1, 0, 0], "intensity": 100}]}}
+
+        """
     let fileName = Testing.tempFilePath("scope-model-thumbnail-studio-", ".gltf")
     defer discard catch File.delete(fileName)
     discard expect File.writeAllText(fileName, Format.toString(Scene, "0, 1", "", ""))
@@ -189,22 +195,24 @@ using Core, Core.Math, Gui, Pixel
 #test
 {
     const Triangle = """
-                     {
-                       "asset": {"version": "2.0"},
-                       "scene": 0,
-                       "scenes": [{"nodes": [0]}],
-                       "nodes": [{"mesh": 0}],
-                       "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
-                       "materials": [{
-                         "alphaMode": "BLEND",
-                         "emissiveFactor": [1, 0, 0],
-                         "pbrMetallicRoughness": {"baseColorFactor": [0, 0, 0, 0.5]}
-                       }],
-                       "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [-1, -1, 0], "max": [1, 1, 0]}],
-                       "bufferViews": [{"buffer": 0, "byteLength": 36}],
-                       "buffers": [{"byteLength": 36, "uri": "data:application/octet-stream;base64,AACAvwAAgL8AAAAAAACAPwAAgL8AAAAAAAAAAAAAgD8AAAAA"}]
-                     }
-                     """
+
+        {
+        "asset": {"version": "2.0"},
+        "scene": 0,
+        "scenes": [{"nodes": [0]}],
+        "nodes": [{"mesh": 0}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0}]}],
+        "materials": [{
+         "alphaMode": "BLEND",
+         "emissiveFactor": [1, 0, 0],
+         "pbrMetallicRoughness": {"baseColorFactor": [0, 0, 0, 0.5]}
+        }],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [-1, -1, 0], "max": [1, 1, 0]}],
+        "bufferViews": [{"buffer": 0, "byteLength": 36}],
+        "buffers": [{"byteLength": 36, "uri": "data:application/octet-stream;base64,AACAvwAAgL8AAAAAAACAPwAAgL8AAAAAAAAAAAAAgD8AAAAA"}]
+        }
+
+        """
     let fileName = Testing.tempFilePath("scope-alpha-model-thumbnail-", ".gltf")
     defer discard catch File.delete(fileName)
     discard expect File.writeAllText(fileName, Triangle)
@@ -222,18 +230,20 @@ using Core, Core.Math, Gui, Pixel
 #test
 {
     const Quad = """
-                 mtllib assets/%.mtl
-                 v -1 -1 0
-                 v 1 -1 0
-                 v 1 1 0
-                 v -1 1 0
-                 vt 0 0
-                 vt 1 0
-                 vt 1 1
-                 vt 0 1
-                 usemtl Paint
-                 f 1/1 2/2 3/3 4/4
-                 """
+
+        mtllib assets/%.mtl
+        v -1 -1 0
+        v 1 -1 0
+        v 1 1 0
+        v -1 1 0
+        vt 0 0
+        vt 1 0
+        vt 1 1
+        vt 0 1
+        usemtl Paint
+        f 1/1 2/2 3/3 4/4
+
+        """
     let folder = Testing.tempFilePath("scope-obj-texture-", "")
     let assets = Path.combine(folder, "assets")
     expect Directory.create(assets, recurse: true)

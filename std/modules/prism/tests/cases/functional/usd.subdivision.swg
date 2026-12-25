@@ -2,18 +2,24 @@
 
 using Core, Core.Math
 
-const Cube = """int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
-                int[] faceVertexIndices = [0, 3, 2, 1, 4, 5, 6, 7, 0, 1, 5, 4, 1, 2, 6, 5, 2, 3, 7, 6, 3, 0, 4, 7]
-                point3f[] points = [(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1), (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)]"""
+const Cube = """
+    int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+    int[] faceVertexIndices = [0, 3, 2, 1, 4, 5, 6, 7, 0, 1, 5, 4, 1, 2, 6, 5, 2, 3, 7, 6, 3, 0, 4, 7]
+    point3f[] points = [(-1, -1, -1), (1, -1, -1), (1, 1, -1), (-1, 1, -1), (-1, -1, 1), (1, -1, 1), (1, 1, 1), (-1, 1, 1)]
+    """
 
-const Quad = """int[] faceVertexCounts = [4]
-                int[] faceVertexIndices = [0, 1, 2, 3]
-                point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]"""
+const Quad = """
+    int[] faceVertexCounts = [4]
+    int[] faceVertexIndices = [0, 1, 2, 3]
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+    """
 
 // Four unit squares around the origin.
-const Grid = """int[] faceVertexCounts = [4, 4, 4, 4]
-                int[] faceVertexIndices = [0, 1, 4, 3, 1, 2, 5, 4, 3, 4, 7, 6, 4, 5, 8, 7]
-                point3f[] points = [(-1, -1, 0), (0, -1, 0), (1, -1, 0), (-1, 0, 0), (0, 0, 0), (1, 0, 0), (-1, 1, 0), (0, 1, 0), (1, 1, 0)]"""
+const Grid = """
+    int[] faceVertexCounts = [4, 4, 4, 4]
+    int[] faceVertexIndices = [0, 1, 4, 3, 1, 2, 5, 4, 3, 4, 7, 6, 4, 5, 8, 7]
+    point3f[] points = [(-1, -1, 0), (0, -1, 0), (1, -1, 0), (-1, 0, 0), (0, 0, 0), (1, 0, 0), (-1, 1, 0), (0, 1, 0), (1, 1, 0)]
+    """
 
 func sceneOf(parts: [..] const string, options: ImportOptions = {})->Scene
 {
@@ -87,11 +93,13 @@ func countAt(primitive: *const Primitive, position: Vector3, normal: Vector3 = {
     Swag.require(countAt(ref corner, {1, 1, 1}) == 1 and countAt(ref corner, {-0.5, -0.5, -0.5}) == 1)
 
     // What names nothing of the mesh changes nothing.
-    let stray = primitiveOf([Cube, """int[] cornerIndices = [-1, 99]
-                                      float[] cornerSharpnesses = [3]
-                                      int[] creaseIndices = [0, 6, 0, 99, -4, 1, 2]
-                                      int[] creaseLengths = [2, 1, 0, 2, 50, -3]
-                                      float[] creaseSharpnesses = [10]"""])
+    let stray = primitiveOf([Cube, """
+        int[] cornerIndices = [-1, 99]
+        float[] cornerSharpnesses = [3]
+        int[] creaseIndices = [0, 6, 0, 99, -4, 1, 2]
+        int[] creaseLengths = [2, 1, 0, 2, 50, -3]
+        float[] creaseSharpnesses = [10]
+        """])
     Swag.require(stray.positions.toSlice() == primitiveOf([Cube]).positions.toSlice())
 }
 
@@ -112,10 +120,12 @@ func countAt(primitive: *const Primitive, position: Vector3, normal: Vector3 = {
 // b = (5/8 - (3/8)^2) / 4. Other faces than triangles are drawn as they are, and listed.
 #test
 {
-    let octahedron = primitiveOf(["""int[] faceVertexCounts = [3, 3, 3, 3, 3, 3, 3, 3]
-                                     int[] faceVertexIndices = [0, 2, 4, 2, 1, 4, 1, 3, 4, 3, 0, 4, 2, 0, 5, 1, 2, 5, 3, 1, 5, 0, 3, 5]
-                                     point3f[] points = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]
-                                     uniform token subdivisionScheme = "loop" """])
+    let octahedron = primitiveOf(["""
+        int[] faceVertexCounts = [3, 3, 3, 3, 3, 3, 3, 3]
+        int[] faceVertexIndices = [0, 2, 4, 2, 1, 4, 1, 3, 4, 3, 0, 4, 2, 0, 5, 1, 2, 5, 3, 1, 5, 0, 3, 5]
+        point3f[] points = [(1, 0, 0), (-1, 0, 0), (0, 1, 0), (0, -1, 0), (0, 0, 1), (0, 0, -1)]
+        uniform token subdivisionScheme = "loop" 
+        """])
     Swag.require(octahedron.triangleCount() == 128 and
                  octahedron.positions.count == 66 and
                  facesOutward(ref octahedron))
@@ -131,9 +141,11 @@ func countAt(primitive: *const Primitive, position: Vector3, normal: Vector3 = {
     const Bilinear = "uniform token subdivisionScheme = \"bilinear\""
     Swag.require(primitiveOf([Cube, Bilinear]).triangleCount() == 12)
 
-    let saddle = primitiveOf(["""int[] faceVertexCounts = [4]
-                                 int[] faceVertexIndices = [0, 1, 2, 3]
-                                 point3f[] points = [(0, 0, 1), (1, 0, 0), (1, 1, 1), (0, 1, 0)]""", Bilinear])
+    let saddle = primitiveOf(["""
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(0, 0, 1), (1, 0, 0), (1, 1, 1), (0, 1, 0)]
+        """, Bilinear])
     Swag.require(saddle.triangleCount() == 32)
     for point in saddle.positions
     {
@@ -150,8 +162,10 @@ func countAt(primitive: *const Primitive, position: Vector3, normal: Vector3 = {
     {
         let grid = primitiveOf([Grid,
                                 Format.toString("token faceVaryingLinearInterpolation = \"%\"", rule),
-                                """texCoord2f[] primvars:st = [(0, 0), (1, 0), (2, 0), (0, 1), (1.36, 1), (2, 1), (0, 2), (1, 2), (2, 2)] ( interpolation = "faceVarying" )
-                                   int[] primvars:st:indices = [0, 1, 4, 3, 1, 2, 5, 4, 3, 4, 7, 6, 4, 5, 8, 7]"""])
+                                """
+                                    texCoord2f[] primvars:st = [(0, 0), (1, 0), (2, 0), (0, 1), (1.36, 1), (2, 1), (0, 2), (1, 2), (2, 2)] ( interpolation = "faceVarying" )
+                                    int[] primvars:st:indices = [0, 1, 4, 3, 1, 2, 5, 4, 3, 4, 7, 6, 4, 5, 8, 7]
+                                    """])
         Swag.require(grid.positions.count == 81)
         for position, vertex in grid.positions where isNear(position, {})
         {
@@ -170,8 +184,10 @@ func countAt(primitive: *const Primitive, position: Vector3, normal: Vector3 = {
 
     // Two islands that meet along x = 0.
     let seam = primitiveOf([Grid,
-                            """texCoord2f[] primvars:st = [(0, 0), (1, 0), (0, 1), (1, 1), (0, 2), (1, 2), (5, 0), (6, 0), (5, 1), (6, 1), (5, 2), (6, 2)] ( interpolation = "faceVarying" )
-                               int[] primvars:st:indices = [0, 1, 3, 2, 6, 7, 9, 8, 2, 3, 5, 4, 8, 9, 11, 10]"""])
+                            """
+                                texCoord2f[] primvars:st = [(0, 0), (1, 0), (0, 1), (1, 1), (0, 2), (1, 2), (5, 0), (6, 0), (5, 1), (6, 1), (5, 2), (6, 2)] ( interpolation = "faceVarying" )
+                                int[] primvars:st:indices = [0, 1, 3, 2, 6, 7, 9, 8, 2, 3, 5, 4, 8, 9, 11, 10]
+                                """])
     Swag.require(seam.positions.count == 90 and countAt(ref seam, {0, 0, 0}) == 2)
     for coordinates, vertex in seam.texCoords()
     {
@@ -212,12 +228,14 @@ func countAt(primitive: *const Primitive, position: Vector3, normal: Vector3 = {
 // Holes and material subsets of the control mesh cover the faces made from theirs.
 #test
 {
-    let scene      = sceneOf([Cube, """int[] holeIndices = [0]
-                                  def GeomSubset "Top"
-                                  {
-                                      uniform token familyName = "materialBind"
-                                      int[] indices = [1, 0]
-                                  }"""])
+    let scene      = sceneOf([Cube, """
+        int[] holeIndices = [0]
+        def GeomSubset "Top"
+        {
+        uniform token familyName = "materialBind"
+        int[] indices = [1, 0]
+        }
+        """])
     let primitives = ref scene.meshes[0].primitives
     Swag.require(primitives.count == 2 and
                  primitives[0].triangleCount() == 128 and
@@ -231,32 +249,34 @@ func countAt(primitive: *const Primitive, position: Vector3, normal: Vector3 = {
 // Joints and blend shapes reach the points between those of the control mesh.
 #test
 {
-    let scene     = expect sceneOfUsda(Format.toString("""def SkelRoot "Root"
-    {
+    let scene     = expect sceneOfUsda(Format.toString("""
+        def SkelRoot "Root"
+        {
         def Skeleton "Skel"
         {
-            uniform token[] joints = ["A", "B"]
-            uniform matrix4d[] bindTransforms = [((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)), ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (1, 0, 0, 1))]
-            uniform matrix4d[] restTransforms = [((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)), ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (1, 0, 0, 1))]
+        uniform token[] joints = ["A", "B"]
+        uniform matrix4d[] bindTransforms = [((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)), ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (1, 0, 0, 1))]
+        uniform matrix4d[] restTransforms = [((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1)), ((1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (1, 0, 0, 1))]
         }
 
         def Mesh "Body"
         {
-            %
-            rel skel:skeleton = </Root/Skel>
-            int[] primvars:skel:jointIndices = [0, 1, 1, 0] ( interpolation = "vertex" )
-            float[] primvars:skel:jointWeights = [1, 1, 1, 1] ( interpolation = "vertex" )
-            uniform token[] skel:blendShapes = ["Fold", "Rise"]
-            rel skel:blendShapeTargets = [</Root/Body/Fold>, </Root/Body/Rise>]
-            def BlendShape "Fold"
-            {
-                uniform vector3f[] offsets = [(0, 0, 1)]
-                uniform int[] pointIndices = [0]
-            }
-
-            def BlendShape "Rise" { uniform vector3f[] offsets = [(0, 0, 2), (0, 0, 2), (0, 0, 2), (0, 0, 2)] }
+        %
+        rel skel:skeleton = </Root/Skel>
+        int[] primvars:skel:jointIndices = [0, 1, 1, 0] ( interpolation = "vertex" )
+        float[] primvars:skel:jointWeights = [1, 1, 1, 1] ( interpolation = "vertex" )
+        uniform token[] skel:blendShapes = ["Fold", "Rise"]
+        rel skel:blendShapeTargets = [</Root/Body/Fold>, </Root/Body/Rise>]
+        def BlendShape "Fold"
+        {
+        uniform vector3f[] offsets = [(0, 0, 1)]
+        uniform int[] pointIndices = [0]
         }
-    }""", Quad))
+
+        def BlendShape "Rise" { uniform vector3f[] offsets = [(0, 0, 2), (0, 0, 2), (0, 0, 2), (0, 0, 2)] }
+        }
+        }
+        """, Quad))
     let primitive = ref scene.meshes[0].primitives[0]
     let set       = ref primitive.influences[0]
     Swag.require(primitive.positions.count == 25 and
@@ -300,10 +320,12 @@ func countAt(primitive: *const Primitive, position: Vector3, normal: Vector3 = {
 
         for scheme in ["catmullClark", "bilinear"]
         {
-            let scene = sceneOf([Format.toString("""int[] faceVertexCounts = [%]
-                                                    int[] faceVertexIndices = [%]
-                                                    point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0.5), (0, 1, 0), (0, 0, 1), (1, 0, 1), (9, 9, 9)]
-                                                    uniform token subdivisionScheme = "%" """, counts, indices, scheme)])
+            let scene = sceneOf([Format.toString("""
+                int[] faceVertexCounts = [%]
+                int[] faceVertexIndices = [%]
+                point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0.5), (0, 1, 0), (0, 0, 1), (1, 0, 1), (9, 9, 9)]
+                uniform token subdivisionScheme = "%" 
+                """, counts, indices, scheme)])
             for mesh in scene.meshes
             {
                 for position in mesh.primitives[0].positions

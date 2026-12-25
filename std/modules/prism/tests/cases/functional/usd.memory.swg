@@ -38,68 +38,70 @@ func requireNoKeptBlock(action: func||())
 }
 
 // Names longer than a string stores in place, so that each copy of one takes a block.
-const Stage = """#usda 1.0
-(
+const Stage = """
+    #usda 1.0
+    (
     "a comment that is long enough to need a block"
     defaultPrim = "TheRootOfTheWholeStage"
     metersPerUnit = 1
     customLayerData = { string aLongNameForAnEntry = "a long text that needs a block" }
     expressionVariables = { string aLongVariableName = "TheGivenPrototype" }
     relocates = { </TheRootOfTheWholeStage/TheFirstInstance/TheOriginalChild>: </TheRootOfTheWholeStage/TheFirstInstance/TheRelocatedChild> }
-)
-class "TheClassOfTheInstances" { custom string aPropertyOfTheClass = "a long text that needs a block" }
-def "TheGivenPrototype"
-{
+    )
+    class "TheClassOfTheInstances" { custom string aPropertyOfTheClass = "a long text that needs a block" }
+    def "TheGivenPrototype"
+    {
     def Xform "TheOriginalChild"
     {
-        custom string aLongCustomProperty = "a long text that needs a block"
-        float3 xformOp:translate:theLongSuffix = (1, 2, 3)
-        uniform token[] xformOpOrder = ["xformOp:translate:theLongSuffix"]
+    custom string aLongCustomProperty = "a long text that needs a block"
+    float3 xformOp:translate:theLongSuffix = (1, 2, 3)
+    uniform token[] xformOpOrder = ["xformOp:translate:theLongSuffix"]
     }
-}
-def Material "TheGivenMaterialOfTheMesh"
-{
+    }
+    def Material "TheGivenMaterialOfTheMesh"
+    {
     token outputs:surface.connect = </TheGivenMaterialOfTheMesh/TheSurfaceShader.outputs:surface>
     def Shader "TheSurfaceShader"
     {
-        uniform token info:id = "UsdPreviewSurface"
-        color3f inputs:diffuseColor.connect = </TheGivenMaterialOfTheMesh/TheMissingTexture.outputs:rgb>
-        float inputs:roughness = 0.25
-        token outputs:surface
+    uniform token info:id = "UsdPreviewSurface"
+    color3f inputs:diffuseColor.connect = </TheGivenMaterialOfTheMesh/TheMissingTexture.outputs:rgb>
+    float inputs:roughness = 0.25
+    token outputs:surface
     }
     def Shader "TheMissingTexture"
     {
-        uniform token info:id = "UsdUVTexture"
-        asset inputs:file = @theMissingImageOfTheMaterial.png@
-        float3 outputs:rgb
+    uniform token info:id = "UsdUVTexture"
+    asset inputs:file = @theMissingImageOfTheMaterial.png@
+    float3 outputs:rgb
     }
-}
-def Xform "TheRootOfTheWholeStage" (
+    }
+    def Xform "TheRootOfTheWholeStage" (
     variants = { string theLongSetOfVariants = "theChosenVariant" }
     prepend variantSets = "theLongSetOfVariants"
-)
-{
+    )
+    {
     def "TheFirstInstance" (
-        "a comment that is long enough to need a block"
-        prepend references = </TheGivenPrototype>
-        prepend inherits = </TheClassOfTheInstances>
-        prefixSubstitutions = { "TheLongLeftPrefix": "TheLongRightPrefix" }
+    "a comment that is long enough to need a block"
+    prepend references = </TheGivenPrototype>
+    prepend inherits = </TheClassOfTheInstances>
+    prefixSubstitutions = { "TheLongLeftPrefix": "TheLongRightPrefix" }
     ) {}
     def Mesh "TheMeshOfTheStage" (prepend apiSchemas = ["MaterialBindingAPI"])
     {
-        int[] faceVertexCounts = [3]
-        int[] faceVertexIndices = [0, 1, 2]
-        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
-        texCoord2f[] primvars:theLongTextureSet = [(0, 0), (1, 0), (0, 1)] (interpolation = "vertex")
-        uniform token subdivisionScheme = "none"
-        rel material:binding = </TheGivenMaterialOfTheMesh>
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0, 1, 2]
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    texCoord2f[] primvars:theLongTextureSet = [(0, 0), (1, 0), (0, 1)] (interpolation = "vertex")
+    uniform token subdivisionScheme = "none"
+    rel material:binding = </TheGivenMaterialOfTheMesh>
     }
     variantSet "theLongSetOfVariants" = {
-        "theChosenVariant" { def Xform "TheChildOfTheVariant" {} }
-        "theOtherVariantOfTheSet" { def Xform "TheOtherChild" {} }
+    "theChosenVariant" { def Xform "TheChildOfTheVariant" {} }
+    "theOtherVariantOfTheSet" { def Xform "TheOtherChild" {} }
     }
-}
-"""
+    }
+
+    """
 
 // Imports `bytes`, which make a scene.
 func importScene(bytes: [..] const u8)->Scene

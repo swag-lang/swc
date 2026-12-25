@@ -14,6 +14,7 @@ struct MeshTestConstants
 
 // One triangle whose clip corners a storage buffer holds, drawn in the pushed color.
 const TriangleMesh = """
+
     #version 450
     layout(local_size_x = 1) in;
     layout(triangles, max_vertices = 3, max_primitives = 1) out;
@@ -22,32 +23,36 @@ const TriangleMesh = """
     layout(location = 0) out vec4 meshColor[];
     void main()
     {
-        SetMeshOutputsEXT(3, 1);
-        for (uint corner = 0u; corner < 3u; ++corner)
-        {
-            gl_MeshVerticesEXT[corner].gl_Position = prismBuffer(meshCorners, push.positions).corners[corner];
-            meshColor[corner] = push.color;
-        }
-        gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0u, 1u, 2u);
+    SetMeshOutputsEXT(3, 1);
+    for (uint corner = 0u; corner < 3u; ++corner)
+    {
+    gl_MeshVerticesEXT[corner].gl_Position = prismBuffer(meshCorners, push.positions).corners[corner];
+    meshColor[corner] = push.color;
     }
+    gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0u, 1u, 2u);
+    }
+
     """
 
 // Launches one mesh workgroup per vertical band of the view, as many as the push constants say.
 const BandsTask = """
+
     #version 450
     layout(local_size_x = 1) in;
     PRISM_PUSH_CONSTANTS { vec4 color; uint positions; uint halves; } push;
     taskPayloadSharedEXT uint bandCount;
     void main()
     {
-        bandCount = push.halves;
-        EmitMeshTasksEXT(push.halves, 1u, 1u);
+    bandCount = push.halves;
+    EmitMeshTasksEXT(push.halves, 1u, 1u);
     }
+
     """
 
 // Covers band `gl_WorkGroupID.x` of the view with two triangles, red for the first band and lime
 // for the others.
 const BandsMesh = """
+
     #version 450
     layout(local_size_x = 4) in;
     layout(triangles, max_vertices = 4, max_primitives = 2) out;
@@ -55,26 +60,29 @@ const BandsMesh = """
     layout(location = 0) out vec4 meshColor[];
     void main()
     {
-        SetMeshOutputsEXT(4, 2);
-        uint  corner = gl_LocalInvocationID.x;
-        float width  = 2.0 / float(bandCount);
-        float x      = -1.0 + width * float(gl_WorkGroupID.x + (corner & 1u));
-        float y      = (corner & 2u) != 0u ? 1.0 : -1.0;
-        gl_MeshVerticesEXT[corner].gl_Position = vec4(x, y, 0.0, 1.0);
-        meshColor[corner] = gl_WorkGroupID.x == 0u ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 0.0, 1.0);
-        if (corner == 0u)
-        {
-            gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0u, 1u, 2u);
-            gl_PrimitiveTriangleIndicesEXT[1] = uvec3(1u, 3u, 2u);
-        }
+    SetMeshOutputsEXT(4, 2);
+    uint  corner = gl_LocalInvocationID.x;
+    float width  = 2.0 / float(bandCount);
+    float x      = -1.0 + width * float(gl_WorkGroupID.x + (corner & 1u));
+    float y      = (corner & 2u) != 0u ? 1.0 : -1.0;
+    gl_MeshVerticesEXT[corner].gl_Position = vec4(x, y, 0.0, 1.0);
+    meshColor[corner] = gl_WorkGroupID.x == 0u ? vec4(1.0, 0.0, 0.0, 1.0) : vec4(0.0, 1.0, 0.0, 1.0);
+    if (corner == 0u)
+    {
+    gl_PrimitiveTriangleIndicesEXT[0] = uvec3(0u, 1u, 2u);
+    gl_PrimitiveTriangleIndicesEXT[1] = uvec3(1u, 3u, 2u);
     }
+    }
+
     """
 
 const MeshColorFragment = """
+
     #version 450
     layout(location = 0) in vec4 meshColor;
     layout(location = 0) out vec4 fragment;
     void main() { fragment = meshColor; }
+
     """
 
 // Draws into `target` after clearing it to blue, with `record` recording the draw, and returns
@@ -848,15 +856,19 @@ func meshCounts(gpu: IDevice, renderer: *Renderer)->MeshClusterCounts
 
 // The triangle of `TriangleMesh`, counter-clockwise on screen, drawn by a vertex stage.
 const FacingVertex = """
+
     #version 450
     void main() { gl_Position = vec4(vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0, 0.0, 1.0); }
+
     """
 
 // Lime where the triangle is front facing, red where it is not.
 const FacingFragment = """
+
     #version 450
     layout(location = 0) out vec4 fragment;
     void main() { fragment = gl_FrontFacing ? vec4(0.0, 1.0, 0.0, 1.0) : vec4(1.0, 0.0, 0.0, 1.0); }
+
     """
 
 // A mesh pipeline takes the front face of its description as a vertex pipeline does: the same

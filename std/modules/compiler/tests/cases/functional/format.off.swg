@@ -1,19 +1,23 @@
 // Line comment disables number formatting.
 #test
 {
-    const Source = """#assert(0xabcd)
-                      // swc-format off
-                      #assert(0xabcd)
-                      // swc-format on
-                      #assert(0xabcd)
-                      """
+    const Source = """
+        #assert(0xabcd)
+        // swc-format off
+        #assert(0xabcd)
+        // swc-format on
+        #assert(0xabcd)
 
-    const Expected = """#assert(0xABCD)
-                        // swc-format off
-                        #assert(0xabcd)
-                        // swc-format on
-                        #assert(0xABCD)
-                        """
+        """
+
+    const Expected = """
+        #assert(0xABCD)
+        // swc-format off
+        #assert(0xabcd)
+        // swc-format on
+        #assert(0xABCD)
+
+        """
 
     requireFormat(Source, Expected, "hex-literal-case = upper")
 }
@@ -21,17 +25,21 @@
 // No on comment_ rest of file raw.
 #test
 {
-    const Source = """#assert(0xabcd)
-                      // swc-format off
-                      #assert(0xabcd)
-                      #assert(0xabcd)
-                      """
+    const Source = """
+        #assert(0xabcd)
+        // swc-format off
+        #assert(0xabcd)
+        #assert(0xabcd)
 
-    const Expected = """#assert(0xABCD)
-                        // swc-format off
-                        #assert(0xabcd)
-                        #assert(0xabcd)
-                        """
+        """
+
+    const Expected = """
+        #assert(0xABCD)
+        // swc-format off
+        #assert(0xabcd)
+        #assert(0xabcd)
+
+        """
 
     requireFormat(Source, Expected, "hex-literal-case = upper")
 }
@@ -39,27 +47,31 @@
 // Multiple regions.
 #test
 {
-    const Source = """#assert(0xabcd)
-                      // swc-format off
-                      #assert(0xabcd)
-                      // swc-format on
-                      #assert(0xabcd)
-                      // swc-format off
-                      #assert(0xabcd)
-                      // swc-format on
-                      #assert(0xabcd)
-                      """
+    const Source = """
+        #assert(0xabcd)
+        // swc-format off
+        #assert(0xabcd)
+        // swc-format on
+        #assert(0xabcd)
+        // swc-format off
+        #assert(0xabcd)
+        // swc-format on
+        #assert(0xabcd)
 
-    const Expected = """#assert(0xABCD)
-                        // swc-format off
-                        #assert(0xabcd)
-                        // swc-format on
-                        #assert(0xABCD)
-                        // swc-format off
-                        #assert(0xabcd)
-                        // swc-format on
-                        #assert(0xABCD)
-                        """
+        """
+
+    const Expected = """
+        #assert(0xABCD)
+        // swc-format off
+        #assert(0xabcd)
+        // swc-format on
+        #assert(0xABCD)
+        // swc-format off
+        #assert(0xabcd)
+        // swc-format on
+        #assert(0xABCD)
+
+        """
 
     requireFormat(Source, Expected, "hex-literal-case = upper")
 }
@@ -67,19 +79,23 @@
 // Block comment.
 #test
 {
-    const Source = """#assert(0xabcd)
-                      /* swc-format off */
-                      #assert(0xabcd)
-                      /* swc-format on */
-                      #assert(0xabcd)
-                      """
+    const Source = """
+        #assert(0xabcd)
+        /* swc-format off */
+        #assert(0xabcd)
+        /* swc-format on */
+        #assert(0xabcd)
 
-    const Expected = """#assert(0xABCD)
-                        /* swc-format off */
-                        #assert(0xabcd)
-                        /* swc-format on */
-                        #assert(0xABCD)
-                        """
+        """
+
+    const Expected = """
+        #assert(0xABCD)
+        /* swc-format off */
+        #assert(0xabcd)
+        /* swc-format on */
+        #assert(0xABCD)
+
+        """
 
     requireFormat(Source, Expected, "hex-literal-case = upper")
 }
@@ -87,24 +103,30 @@
 // Custom markers.
 #test
 {
-    const Source = """#assert(0xabcd)
-                      // fmt:off
-                      #assert(0xabcd)
-                      // fmt:on
-                      #assert(0xabcd)
-                      """
+    const Source = """
+        #assert(0xabcd)
+        // fmt:off
+        #assert(0xabcd)
+        // fmt:on
+        #assert(0xabcd)
 
-    const Expected = """#assert(0xABCD)
-                        // fmt:off
-                        #assert(0xabcd)
-                        // fmt:on
-                        #assert(0xABCD)
-                        """
+        """
 
-    const Style = """hex-literal-case = upper
-                     format-off-comment = fmt:off
-                     format-on-comment = fmt:on
-                     """
+    const Expected = """
+        #assert(0xABCD)
+        // fmt:off
+        #assert(0xabcd)
+        // fmt:on
+        #assert(0xABCD)
+
+        """
+
+    const Style = """
+        hex-literal-case = upper
+        format-off-comment = fmt:off
+        format-on-comment = fmt:on
+
+        """
     requireFormat(Source, Expected, Style)
 }
 

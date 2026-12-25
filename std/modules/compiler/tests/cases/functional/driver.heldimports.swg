@@ -7,6 +7,7 @@ const Program = "#main { Swag.print(Lib.sum(3), Lib.Text, \"\\n\") }\n"
 
 // A module whose code depends on what the program uses first: views, generic functions, variables, constants and types.
 const Library = """
+
     #global public
     const Text = "abc"
     var g_Count: s32
@@ -18,17 +19,18 @@ const Library = """
     func pick!{T}(a, b: T)->T => a > b ? a : b
     func sum(x: s32)->s32
     {
-        let square = Square{x}
-        g_Count += pick(1, 2)
-        return areaOf(square) + g_Count
+    let square = Square{x}
+    g_Count += pick(1, 2)
+    return areaOf(square) + g_Count
     }
     func areaOf(value: any)->s32 => (expect cast(IShape, value)).area()
     func circle(x: s32)->Circle => {x, "made"}
     func round(x: s32)->s32
     {
-        let circle = Circle{x, "round"}
-        return pick(areaOf(circle), areaOf(Square{x})) + g_Count
+    let circle = Circle{x, "round"}
+    return pick(areaOf(circle), areaOf(Square{x})) + g_Count
     }
+
     """
 
 func workspaceOf()->DriverWorkspace
@@ -161,6 +163,7 @@ func requireSame(work: *DriverWorkspace, text: string, command = Command, loc = 
 
 // Variables whose end the program runs, when it uses them.
 const Ended = """
+
     #global public
     struct Noisy { id: s32; }
     impl Noisy { mtd opDrop() { Swag.print("drop ", .id, " "); } }
@@ -177,10 +180,11 @@ const Ended = """
     func quiet()->s32 => g_Quiet
     func inside!{T}(value: T)->s32
     {
-        global kept = Noisy{cast(s32, #sizeof(T)) * 10}
-        kept.id += 1
-        return kept.id
+    global kept = Noisy{cast(s32, #sizeof(T)) * 10}
+    kept.id += 1
+    return kept.id
     }
+
     """
 
 // Returns what the program prints.

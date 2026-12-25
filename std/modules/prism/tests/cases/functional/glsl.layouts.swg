@@ -34,16 +34,18 @@ func offsetsOf(words: [..] const u32)->Array!{u32}
 #test
 {
     const Text = """
-                 #version 450
-                 #extension GL_EXT_scalar_block_layout : require
-                 layout(local_size_x = 1) in;
-                 layout(%) % Block
-                 {
-                     float a; vec3 b; float c; vec2 d; mat3 e; float f[3]; mat2x3 g; vec4 h; uint i;
-                 };
-                 shared float used;
-                 void main() { used = a; }
-                 """
+
+        #version 450
+        #extension GL_EXT_scalar_block_layout : require
+        layout(local_size_x = 1) in;
+        layout(%) % Block
+        {
+         float a; vec3 b; float c; vec2 d; mat3 e; float f[3]; mat2x3 g; vec4 h; uint i;
+        };
+        shared float used;
+        void main() { used = a; }
+
+        """
 
     func requireOffsets(rules, storage: string, expected: [..] const u32)
     {
@@ -60,16 +62,18 @@ func offsetsOf(words: [..] const u32)->Array!{u32}
 #test
 {
     let words = expect compileGlsl("""
-                                   #version 450
-                                   layout(local_size_x = 1) in;
-                                   layout(set = 0, binding = 0) buffer Block
-                                   {
-                                       layout(offset = 32) vec2 x;
-                                       layout(align = 64) float y;
-                                       float z;
-                                   };
-                                   void main() { z = y; }
-                                   """)
+
+        #version 450
+        layout(local_size_x = 1) in;
+        layout(set = 0, binding = 0) buffer Block
+        {
+         layout(offset = 32) vec2 x;
+         layout(align = 64) float y;
+         float z;
+        };
+        void main() { z = y; }
+
+        """)
     SoftGpu.requireWords(offsetsOf(words.toSlice()).toSlice(), [32, 64, 68])
 }
 
@@ -78,23 +82,25 @@ func offsetsOf(words: [..] const u32)->Array!{u32}
 #test
 {
     const Text = """
-                 #version 450
-                 layout(set = 0, binding = 0) uniform Frame { vec4 color; };
-                 layout(set = 0, binding = 1) readonly buffer Data { uint data[]; };
-                 layout(set = 1, binding = 0) uniform sampler2D combined[4];
-                 layout(set = 1, binding = 1) uniform textureCube cube;
-                 layout(set = 1, binding = 2) uniform sampler alone;
-                 layout(set = 1, binding = 3, rgba8) uniform writeonly image3D volume;
-                 layout(set = 2, binding = 5) uniform samplerBuffer texels;
-                 layout(push_constant) uniform Push { layout(offset = 16) vec4 tint; uint index; };
-                 layout(location = 2) in vec2 uv;
-                 layout(location = 1) out vec4 result;
-                 void main()
-                 {
-                     imageStore(volume, ivec3(0), color);
-                     result = tint + float(data[index]) + texture(combined[2], uv) + texture(samplerCube(cube, alone), vec3(uv, 1.0)) + texelFetch(texels, 3);
-                 }
-                 """
+
+        #version 450
+        layout(set = 0, binding = 0) uniform Frame { vec4 color; };
+        layout(set = 0, binding = 1) readonly buffer Data { uint data[]; };
+        layout(set = 1, binding = 0) uniform sampler2D combined[4];
+        layout(set = 1, binding = 1) uniform textureCube cube;
+        layout(set = 1, binding = 2) uniform sampler alone;
+        layout(set = 1, binding = 3, rgba8) uniform writeonly image3D volume;
+        layout(set = 2, binding = 5) uniform samplerBuffer texels;
+        layout(push_constant) uniform Push { layout(offset = 16) vec4 tint; uint index; };
+        layout(location = 2) in vec2 uv;
+        layout(location = 1) out vec4 result;
+        void main()
+        {
+         imageStore(volume, ivec3(0), color);
+         result = tint + float(data[index]) + texture(combined[2], uv) + texture(samplerCube(cube, alone), vec3(uv, 1.0)) + texelFetch(texels, 3);
+        }
+
+        """
     let kinds:  [7] Vulkan.Shader.ResourceKind      = [.UniformBuffer, .StorageBuffer, .CombinedImageSampler, .SampledImage, .Sampler, .StorageImage, .UniformTexelBuffer]
     let levels: [2] Vulkan.Shader.OptimizationLevel = [.None, .Performance]
     for level in levels
@@ -122,15 +128,17 @@ func offsetsOf(words: [..] const u32)->Array!{u32}
 #test
 {
     const Text = """
-                 #version 450
-                 uniform Draw { mat4 model; };
-                 uniform sampler2D colorMap;
-                 in mat3 frame;
-                 in vec3 position;
-                 out vec3 normal;
-                 out vec2 uv;
-                 void main() { normal = frame[2]; uv = texture(colorMap, position.xy).xy; gl_Position = model * vec4(position, 1.0); }
-                 """
+
+        #version 450
+        uniform Draw { mat4 model; };
+        uniform sampler2D colorMap;
+        in mat3 frame;
+        in vec3 position;
+        out vec3 normal;
+        out vec2 uv;
+        void main() { normal = frame[2]; uv = texture(colorMap, position.xy).xy; gl_Position = model * vec4(position, 1.0); }
+
+        """
     let stage = reflect(Text, .Vertex, .Implicit)
     Swag.require(stage.bindings.count == 2 and stage.inputs.count == 2 and stage.outputs.count == 2)
     Swag.require(stage.bindings[0].name == "Draw" and stage.bindings[1].name == "colorMap")
@@ -169,21 +177,25 @@ func offsetsOf(words: [..] const u32)->Array!{u32}
     }
 
     requireInvariant("""
-                     #version 450
-                     layout(location = 0) in vec4 i;
-                     layout(location = 0) out vec4 before;
-                     #pragma STDGL invariant ( all )
-                     layout(location = 1) out vec4 after;
-                     void main() { before = i; after = i; gl_Position = i; }
-                     """,
+
+        #version 450
+        layout(location = 0) in vec4 i;
+        layout(location = 0) out vec4 before;
+        #pragma STDGL invariant ( all )
+        layout(location = 1) out vec4 after;
+        void main() { before = i; after = i; gl_Position = i; }
+
+        """,
                      1,
                      1)
     requireInvariant("""
-                     #version 450
-                     #pragma STDGL invariant(all)
-                     layout(location = 0) out Varyings { vec4 a; vec4 b; } varyings;
-                     void main() { varyings.a = vec4(1); varyings.b = vec4(2); gl_Position = vec4(1); }
-                     """,
+
+        #version 450
+        #pragma STDGL invariant(all)
+        layout(location = 0) out Varyings { vec4 a; vec4 b; } varyings;
+        void main() { varyings.a = vec4(1); varyings.b = vec4(2); gl_Position = vec4(1); }
+
+        """,
                      0,
                      3)
     requireInvariant("#version 450\nlayout(location = 0) out vec4 o;\nvoid main() { o = vec4(1); }\n", 0, 0)

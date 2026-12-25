@@ -23,17 +23,19 @@ private func summaryTextPoint(view: *HtmlView, id: string, fraction = 0.5_f32)->
     var host: Testing.HeadlessHost
     host.setup(520, 270)
     let view = HtmlView.createText(ref host.root, """
-<style>details[open] > summary { color: #b00000 }</style>
-<details id=details>
-<summary id=summary><strong id=label>Changelog</strong></summary>
-Hidden direct text<div id=note>Added in version 6.0.</div>
-<summary id=secondary>Additional summary</summary>
-</details>
-<details id=authored open>
-<summary><span id=already>First state is open</span></summary>
-<p>Another note.</p>
-</details>
-""")
+
+        <style>details[open] > summary { color: #b00000 }</style>
+        <details id=details>
+        <summary id=summary><strong id=label>Changelog</strong></summary>
+        Hidden direct text<div id=note>Added in version 6.0.</div>
+        <summary id=secondary>Additional summary</summary>
+        </details>
+        <details id=authored open>
+        <summary><span id=already>First state is open</span></summary>
+        <p>Another note.</p>
+        </details>
+
+        """)
 
     view.resize(520, 270)
     view.applyLayout()
@@ -72,10 +74,12 @@ Hidden direct text<div id=note>Added in version 6.0.</div>
     var host: Testing.HeadlessHost
     host.setup(480, 200)
     let view = HtmlView.createText(ref host.root, """
-<details id=details><summary><b id=label>Changelog</b> <a id=link href="#destination">Reference</a></summary>
-<p>Details for this release.</p></details>
-<p style="margin-top:450px;height:500px" id=destination>Destination</p>
-""")
+
+        <details id=details><summary><b id=label>Changelog</b> <a id=link href="#destination">Reference</a></summary>
+        <p>Details for this release.</p></details>
+        <p style="margin-top:450px;height:500px" id=destination>Destination</p>
+
+        """)
     view.resize(480, 200)
     view.applyLayout()
     view.rebuild()

@@ -7,31 +7,35 @@ using Core, Viewers
 #test
 {
     const Styles = """
+
         <a:tblStyleLst>
-          <a:tblStyle styleId="lecture">
-            <a:wholeTbl><a:tcStyle>
-              <a:tcBdr><a:left><a:ln><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></a:ln></a:left></a:tcBdr>
-              <a:fill><a:solidFill><a:schemeClr val="accent1"><a:tint val="20000"/></a:schemeClr></a:solidFill></a:fill>
-            </a:tcStyle></a:wholeTbl>
-            <a:band1H><a:tcStyle><a:fill><a:solidFill>
-              <a:schemeClr val="accent1"><a:tint val="40000"/></a:schemeClr>
-            </a:solidFill></a:fill></a:tcStyle></a:band1H>
-            <a:band2H><a:tcStyle><a:tcBdr/></a:tcStyle></a:band2H>
-            <a:firstRow><a:tcStyle><a:fill><a:solidFill>
-              <a:schemeClr val="accent1"/>
-            </a:solidFill></a:fill></a:tcStyle></a:firstRow>
-          </a:tblStyle>
+        <a:tblStyle styleId="lecture">
+        <a:wholeTbl><a:tcStyle>
+        <a:tcBdr><a:left><a:ln><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></a:ln></a:left></a:tcBdr>
+        <a:fill><a:solidFill><a:schemeClr val="accent1"><a:tint val="20000"/></a:schemeClr></a:solidFill></a:fill>
+        </a:tcStyle></a:wholeTbl>
+        <a:band1H><a:tcStyle><a:fill><a:solidFill>
+        <a:schemeClr val="accent1"><a:tint val="40000"/></a:schemeClr>
+        </a:solidFill></a:fill></a:tcStyle></a:band1H>
+        <a:band2H><a:tcStyle><a:tcBdr/></a:tcStyle></a:band2H>
+        <a:firstRow><a:tcStyle><a:fill><a:solidFill>
+        <a:schemeClr val="accent1"/>
+        </a:solidFill></a:fill></a:tcStyle></a:firstRow>
+        </a:tblStyle>
         </a:tblStyleLst>
+
         """
     const Table  = """
+
         <a:tbl>
-          <a:tblPr firstRow="1" bandRow="1"><a:tableStyleId>lecture</a:tableStyleId></a:tblPr>
-          <a:tblGrid><a:gridCol w="240000"/></a:tblGrid>
-          <a:tr h="80000"><a:tc/></a:tr>
-          <a:tr h="80000"><a:tc><a:txBody><a:p><a:r><a:t>First</a:t></a:r></a:p></a:txBody></a:tc></a:tr>
-          <a:tr h="80000"><a:tc/></a:tr>
-          <a:tr h="80000"><a:tc><a:tcPr><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:tcPr></a:tc></a:tr>
+        <a:tblPr firstRow="1" bandRow="1"><a:tableStyleId>lecture</a:tableStyleId></a:tblPr>
+        <a:tblGrid><a:gridCol w="240000"/></a:tblGrid>
+        <a:tr h="80000"><a:tc/></a:tr>
+        <a:tr h="80000"><a:tc><a:txBody><a:p><a:r><a:t>First</a:t></a:r></a:p></a:txBody></a:tc></a:tr>
+        <a:tr h="80000"><a:tc/></a:tr>
+        <a:tr h="80000"><a:tc><a:tcPr><a:solidFill><a:srgbClr val="123456"/></a:solidFill></a:tcPr></a:tc></a:tr>
         </a:tbl>
+
         """
     var theme = Pptx.SlideTheme.defaults()
     theme.office.colors[4] = "30ACEC"
@@ -52,19 +56,21 @@ using Core, Viewers
 #test
 {
     const Table = """
+
         <a:tbl>
-          <a:tblGrid><a:gridCol w="240000"/><a:gridCol w="240000"/><a:gridCol w="240000"/></a:tblGrid>
-          <a:tr h="80000">
-            <a:tc gridSpan="2"><a:txBody><a:p><a:r><a:t>Wide</a:t></a:r></a:p></a:txBody></a:tc>
-            <a:tc hMerge="1"><a:txBody><a:p/></a:txBody></a:tc>
-            <a:tc rowSpan="2"><a:txBody><a:p><a:r><a:t>Tall</a:t></a:r></a:p></a:txBody></a:tc>
-          </a:tr>
-          <a:tr h="80000">
-            <a:tc><a:txBody><a:p><a:r><a:t>A</a:t></a:r></a:p></a:txBody></a:tc>
-            <a:tc><a:txBody><a:p><a:r><a:t>B</a:t></a:r></a:p></a:txBody></a:tc>
-            <a:tc vMerge="1"><a:txBody><a:p/></a:txBody></a:tc>
-          </a:tr>
+        <a:tblGrid><a:gridCol w="240000"/><a:gridCol w="240000"/><a:gridCol w="240000"/></a:tblGrid>
+        <a:tr h="80000">
+        <a:tc gridSpan="2"><a:txBody><a:p><a:r><a:t>Wide</a:t></a:r></a:p></a:txBody></a:tc>
+        <a:tc hMerge="1"><a:txBody><a:p/></a:txBody></a:tc>
+        <a:tc rowSpan="2"><a:txBody><a:p><a:r><a:t>Tall</a:t></a:r></a:p></a:txBody></a:tc>
+        </a:tr>
+        <a:tr h="80000">
+        <a:tc><a:txBody><a:p><a:r><a:t>A</a:t></a:r></a:p></a:txBody></a:tc>
+        <a:tc><a:txBody><a:p><a:r><a:t>B</a:t></a:r></a:p></a:txBody></a:tc>
+        <a:tc vMerge="1"><a:txBody><a:p/></a:txBody></a:tc>
+        </a:tr>
         </a:tbl>
+
         """
     var theme  = Pptx.SlideTheme.defaults()
     let result = expect Pptx.SlideTable.parse(Table, ref theme, 640)
@@ -94,18 +100,20 @@ using Core, Viewers
 #test
 {
     const Table = """
+
         <a:tbl>
-          <a:tblGrid><a:gridCol w="240000"/><a:gridCol w="240000"/></a:tblGrid>
-          <a:tr h="80000">
-            <a:tc><a:txBody><a:p><a:r><a:t>Lined</a:t></a:r></a:p></a:txBody>
-              <a:tcPr marL="190500" marT="0" anchor="ctr">
-                <a:lnR w="38100"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:prstDash val="dash"/></a:lnR>
-                <a:lnB w="0"><a:noFill/></a:lnB>
-              </a:tcPr></a:tc>
-            <a:tc><a:txBody><a:p><a:r><a:t>Plain</a:t></a:r></a:p></a:txBody>
-              <a:tcPr anchor="b"><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></a:tcPr></a:tc>
-          </a:tr>
+        <a:tblGrid><a:gridCol w="240000"/><a:gridCol w="240000"/></a:tblGrid>
+        <a:tr h="80000">
+        <a:tc><a:txBody><a:p><a:r><a:t>Lined</a:t></a:r></a:p></a:txBody>
+        <a:tcPr marL="190500" marT="0" anchor="ctr">
+        <a:lnR w="38100"><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill><a:prstDash val="dash"/></a:lnR>
+        <a:lnB w="0"><a:noFill/></a:lnB>
+        </a:tcPr></a:tc>
+        <a:tc><a:txBody><a:p><a:r><a:t>Plain</a:t></a:r></a:p></a:txBody>
+        <a:tcPr anchor="b"><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></a:tcPr></a:tc>
+        </a:tr>
         </a:tbl>
+
         """
     var theme  = Pptx.SlideTheme.defaults()
     let result = expect Pptx.SlideTable.parse(Table, ref theme, 640)
@@ -123,26 +131,30 @@ using Core, Viewers
 #test
 {
     const Styles = """
+
         <a:tblStyleLst>
-          <a:tblStyle styleId="regions">
-            <a:wholeTbl><a:tcStyle><a:tcBdr>
-              <a:insideH><a:ln w="12700"><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></a:ln></a:insideH>
-            </a:tcBdr><a:fill><a:solidFill><a:srgbClr val="F0F0F0"/></a:solidFill></a:fill></a:tcStyle></a:wholeTbl>
-            <a:band1V><a:tcStyle><a:fill><a:solidFill><a:srgbClr val="111111"/></a:solidFill></a:fill></a:tcStyle></a:band1V>
-            <a:lastCol><a:tcStyle><a:fill><a:solidFill><a:srgbClr val="222222"/></a:solidFill></a:fill></a:tcStyle></a:lastCol>
-            <a:lastRow><a:tcStyle><a:tcBdr><a:top><a:ln w="38100"><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></a:ln></a:top></a:tcBdr>
-              <a:fill><a:solidFill><a:srgbClr val="333333"/></a:solidFill></a:fill></a:tcStyle></a:lastRow>
-          </a:tblStyle>
+        <a:tblStyle styleId="regions">
+        <a:wholeTbl><a:tcStyle><a:tcBdr>
+        <a:insideH><a:ln w="12700"><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></a:ln></a:insideH>
+        </a:tcBdr><a:fill><a:solidFill><a:srgbClr val="F0F0F0"/></a:solidFill></a:fill></a:tcStyle></a:wholeTbl>
+        <a:band1V><a:tcStyle><a:fill><a:solidFill><a:srgbClr val="111111"/></a:solidFill></a:fill></a:tcStyle></a:band1V>
+        <a:lastCol><a:tcStyle><a:fill><a:solidFill><a:srgbClr val="222222"/></a:solidFill></a:fill></a:tcStyle></a:lastCol>
+        <a:lastRow><a:tcStyle><a:tcBdr><a:top><a:ln w="38100"><a:solidFill><a:srgbClr val="0000FF"/></a:solidFill></a:ln></a:top></a:tcBdr>
+        <a:fill><a:solidFill><a:srgbClr val="333333"/></a:solidFill></a:fill></a:tcStyle></a:lastRow>
+        </a:tblStyle>
         </a:tblStyleLst>
+
         """
     const Table  = """
+
         <a:tbl>
-          <a:tblPr lastRow="1" lastCol="1" bandCol="1"><a:tableStyleId>regions</a:tableStyleId></a:tblPr>
-          <a:tblGrid><a:gridCol w="100000"/><a:gridCol w="100000"/><a:gridCol w="100000"/></a:tblGrid>
-          <a:tr h="80000"><a:tc/><a:tc/><a:tc/></a:tr>
-          <a:tr h="80000"><a:tc/><a:tc/><a:tc/></a:tr>
-          <a:tr h="80000"><a:tc/><a:tc/><a:tc/></a:tr>
+        <a:tblPr lastRow="1" lastCol="1" bandCol="1"><a:tableStyleId>regions</a:tableStyleId></a:tblPr>
+        <a:tblGrid><a:gridCol w="100000"/><a:gridCol w="100000"/><a:gridCol w="100000"/></a:tblGrid>
+        <a:tr h="80000"><a:tc/><a:tc/><a:tc/></a:tr>
+        <a:tr h="80000"><a:tc/><a:tc/><a:tc/></a:tr>
+        <a:tr h="80000"><a:tc/><a:tc/><a:tc/></a:tr>
         </a:tbl>
+
         """
     var theme  = Pptx.SlideTheme.defaults()
     let result = expect Pptx.SlideTable.parse(Table, ref theme, 640, Styles)
@@ -160,10 +172,12 @@ using Core, Viewers
 #test
 {
     const Table = """
+
         <a:tbl>
-          <a:tblGrid><a:gridCol w="240000"/></a:tblGrid>
-          <a:tr h="80000"><a:tc><a:txBody><a:p><a:r><a:t>Only</a:t></a:r></a:p></a:txBody></a:tc></a:tr>
+        <a:tblGrid><a:gridCol w="240000"/></a:tblGrid>
+        <a:tr h="80000"><a:tc><a:txBody><a:p><a:r><a:t>Only</a:t></a:r></a:p></a:txBody></a:tc></a:tr>
         </a:tbl>
+
         """
     var theme  = Pptx.SlideTheme.defaults()
     let result = expect Pptx.SlideTable.parse(Table, ref theme, 640)

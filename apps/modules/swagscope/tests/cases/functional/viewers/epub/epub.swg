@@ -103,11 +103,15 @@ using Core, Gui, Gui.Testing, Viewers
 {
     func loadSpine(spine: string)->Swag.Error
     {
-        const Container = """<?xml version="1.0"?>
-<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"""
-        const Manifest  = """<item id="a" href="first.xhtml" media-type="application/xhtml+xml"/>
-<item id="a" href="second.xhtml" media-type="application/xhtml+xml"/>
-<item id="p" href="picture.png" media-type="image/png"/>"""
+        const Container = """
+            <?xml version="1.0"?>
+            <container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>
+            """
+        const Manifest  = """
+            <item id="a" href="first.xhtml" media-type="application/xhtml+xml"/>
+            <item id="a" href="second.xhtml" media-type="application/xhtml+xml"/>
+            <item id="p" href="picture.png" media-type="image/png"/>
+            """
         let package = Format.toString("<package><manifest>%</manifest><spine>%</spine></package>", Manifest, spine)
         let page    = "<html><body>page</body></html>"
         let bytes   = storedZipBytes([{name: "mimetype", bytes: cast([..] const u8, "application/epub+zip")},

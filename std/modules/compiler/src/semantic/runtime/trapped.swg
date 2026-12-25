@@ -7,79 +7,81 @@ using Core
 //
 // The trap stops the program when nothing looks at it, so that its report is the same with and without a runtime.
 const TrapText = """
-namespace Swag
-{
+
+    namespace Swag
+    {
     struct __TrapSource
     {
-        first, path, pathCount, lines, lineCount: u32
+    first, path, pathCount, lines, lineCount: u32
     }
     struct __TrapSources
     {
-        count, end: u32
+    count, end: u32
     }
     struct __TrapTables
     {
-        sources:  maybe *const __TrapSources
-        texts:    maybe [..] const string
+    sources:  maybe *const __TrapSources
+    texts:    maybe [..] const string
     }
     var __trapTables: __TrapTables
 
     #[Swag.Safety(.All, false)]
     func __readTrapNumber(from: [*] const u8, number: *u32)->[*] const u8
     {
-        var at    = from
-        var shift = 0_u32
-        while true
-        {
-            let byte = at[0]
-            deref number |= (cast(u32, byte) & 127) << shift
-            shift += 7
-            at    += 1
-            if byte < 128 { return at }
-        }
+    var at    = from
+    var shift = 0_u32
+    while true
+    {
+    let byte = at[0]
+    deref number |= (cast(u32, byte) & 127) << shift
+    shift += 7
+    at    += 1
+    if byte < 128 { return at }
+    }
     }
 
     #[Swag.Safety(.All, false), Swag.NoInline]
     func __trapped(code, position: u32)
     {
-        defer if let forget = __forgetBorrows { forget() }
-        let context = Swag.getContext()
-        if context.panic == null { return; }
+    defer if let forget = __forgetBorrows { forget() }
+    let context = Swag.getContext()
+    if context.panic == null { return; }
 
-        let sources  = __trapTables.sources
-        let texts    = __trapTables.texts
-        if sources == null or texts == null { return; }
-        var loc: SourceCodeLocation
-        if position < sources.end
-        {
-            let bytes   = cast([*] const u8, sources)
-            let records = cast([*] const __TrapSource, bytes + #sizeof(__TrapSources))
-            var index   = 0_u32
-            while index + 1 < sources.count and position >= records[index + 1].first { index += 1 }
+    let sources  = __trapTables.sources
+    let texts    = __trapTables.texts
+    if sources == null or texts == null { return; }
+    var loc: SourceCodeLocation
+    if position < sources.end
+    {
+    let bytes   = cast([*] const u8, sources)
+    let records = cast([*] const __TrapSource, bytes + #sizeof(__TrapSources))
+    var index   = 0_u32
+    while index + 1 < sources.count and position >= records[index + 1].first { index += 1 }
 
-            let source = records[index]
-            let place  = position - source.first
-            var at     = bytes + source.lines
-            var line, start = 0_u32
-            for source.lineCount
-            {
-                var number, distance = 0_u32
-                at = __readTrapNumber(at, ref number)
-                at = __readTrapNumber(at, ref distance)
-                if start + distance > place { break }
-                line  += number
-                start += distance
-            }
-
-            loc.fileName = Swag.makeString(bytes + source.path, source.pathCount)
-            loc.lineStart, loc.lineEnd = line + 1
-            loc.colStart, loc.colEnd = place - start + 1
-        }
-
-        __callHook(texts[code], loc)
+    let source = records[index]
+    let place  = position - source.first
+    var at     = bytes + source.lines
+    var line, start = 0_u32
+    for source.lineCount
+    {
+    var number, distance = 0_u32
+    at = __readTrapNumber(at, ref number)
+    at = __readTrapNumber(at, ref distance)
+    if start + distance > place { break }
+    line  += number
+    start += distance
     }
-}
-"""
+
+    loc.fileName = Swag.makeString(bytes + source.path, source.pathCount)
+    loc.lineStart, loc.lineEnd = line + 1
+    loc.colStart, loc.colEnd = place - start + 1
+    }
+
+    __callHook(texts[code], loc)
+    }
+    }
+
+    """
 
 // A source that [[packSources]] writes.
 private struct PackedSource

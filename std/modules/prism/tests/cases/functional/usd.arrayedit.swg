@@ -47,20 +47,22 @@ func numbersOf(value: Usd.Value)->String
 #test
 {
     let stage   = composeText("""
-def "Base" {
-    int[] a = [1, 2, 3]
-    int[] b = [1, 2]
-    int[] c.timeSamples = { 1: [1, 2], 2: [5] }
-    int[] d.timeSamples = { 0: [1], 2: [5] }
-}
-def "P" (references = </Base>) {
-    int[] a = edit [prepend 0; write [1] to [3]; erase [-1]; insert 5 at [-1]; resize 6 fill 8; maxsize 5]
-    int[] b.timeSamples = { 1: edit [append 4], 2: [7] }
-    int[] c = edit [append 4]
-    int[] d.timeSamples = { 1: edit [append 4], 3: edit [append 5] }
-    int[] e = edit [write 9 to [0]; append 4]
-}
-""")
+
+        def "Base" {
+        int[] a = [1, 2, 3]
+        int[] b = [1, 2]
+        int[] c.timeSamples = { 1: [1, 2], 2: [5] }
+        int[] d.timeSamples = { 0: [1], 2: [5] }
+        }
+        def "P" (references = </Base>) {
+        int[] a = edit [prepend 0; write [1] to [3]; erase [-1]; insert 5 at [-1]; resize 6 fill 8; maxsize 5]
+        int[] b.timeSamples = { 1: edit [append 4], 2: [7] }
+        int[] c = edit [append 4]
+        int[] d.timeSamples = { 1: edit [append 4], 3: edit [append 5] }
+        int[] e = edit [write 9 to [0]; append 4]
+        }
+
+        """)
     let prim    = ref stage.layer.prims[stage.layer.findPrim("/P")]
     let samples = func|prim|(name: string)->String
     {

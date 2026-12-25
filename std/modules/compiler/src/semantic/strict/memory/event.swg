@@ -59,7 +59,7 @@ impl MemoryChecker
         .findNamed()
         .hasLeading = false
         .lentOut.clear()
-        if .events.isEmpty() and .stores.isEmpty() and .items.isEmpty() and not .canEndHeld()
+        if .events.isEmpty() and .stores.isEmpty() and .items.isEmpty() and .graph.codes.isEmpty() and not .canEndHeld()
         {
             // Nothing ends, and nothing is written: only the reads of what the caller has are left, which ask none of this.
             reset(ref .outside, .graph.regions.count, OnlyLocal)

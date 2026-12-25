@@ -12,11 +12,17 @@ func checkDataFunctions(program: *const Program, signatures: *const StrictSignat
 {
     // The module that writes a constant has the answer, and the one that asks for an instance has it for what is in the instance.
     var seen: HashSet!{u64}
+    var free: HashSet!{u32}
+    for ref known in program.lambdas where known.outer == NoValue
+    {
+        discard free.add(known.function)
+    }
+
     for ref item in program.dataFunctions where not program.units[item.unit].isLazy or item.isMade
     {
         let function = program.owners[item.target]
         let info     = ref program.functions[function]
-        if info.isLambda or seen.add(cast(u64, item.position) << 32 | item.target) == null
+        if free.contains(function) or seen.add(cast(u64, item.position) << 32 | item.target) == null
         {
             // The body of a function value written there owes the clause itself.
             continue

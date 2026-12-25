@@ -89,36 +89,39 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   moved is empty, and `items = #move .items` followed by `.items.add` is correct code of today.
 - Evidence: a value that a call takes with `#move` ends with the call, for the caller: what its end does to what it shows is an event of
   the call, and the callee needs no clause for it. A callee that keeps the value costs its callers these views too.
-- Holes found by the attack, each with its case in `tests/strict/open`. An interface shows nothing of what it was made from
-  (`memory.interface_view.swg`). A pointer to a number of a tagged union outlives its case (`memory.union_pointer.swg`). What an `opDrop` reads can have ended before it (`memory.drop_reads.swg`),
-  which goes with the drop that reads its parent.
-- Hole: a `defer` that ends the owner of a `string` that the function returns is accepted, also when a variable holds the text
-  (`memory.defer_return.swg`). The same function that returns a pointer to an element is refused. People often make this mistake.
-- Hole: a variable shows either a field of an object or what a public function found in the same object, whose signature says that it
-  shows any part of it. The end of the owner is then not seen, also for the other views of the object in the function, and a clause
-  `ends` that is right is refused as missing (`memory.picked_part.swg`).
-- Refusal of a right program, found by the attack: two records with a text and a number of 8 bits cannot change places, since a text shows
-  numbers of this type (`memory.swapped_records.swg`).
+- Holes found by the attack, each with its case in `tests/strict/open`. An `opDrop` that reads its parent
+  (`memory.drop_parent.swg`).
+- Evidence: an event can end some addresses of a region and not the others (`memorycase.swg`): those of the case of a union, and those
+  that a call found inside an object that the same variable can show (`memory.found_part.swg`). The end of a value with an `opDrop` reads
+  what this value shows (`memorydrop.swg`). The result is read again at the end of the function (`memory.deferred_end.swg`).
+- Evidence: the addresses of a type count in the work of a function, and arrays inside arrays no longer list each one of their elements
+  (`memory.nested_arrays.swg`).
+- Decided: a text never shows a field that is one number of 8 bits, so that two records with a text and such a number can change places
+  (`memory.swapped_records.swg`). Two records with a text and an array of bytes cannot.
+- Evidence: a call through an interface reads the method that the compiler wrote down for this call (`memory.interface_view.swg`). The checker
+  looked for it in the code before, and did not find it for an interface that a variable holds in two registers.
 - Evidence: a closure is one value for the checker, with its code and its captures, whatever holds it (`memoryclosure.swg`). The cases are
   `memory.closure_value.swg`, `memory.closure_values.swg`, `memory.closure_capture.swg`, `memory.closure_argument.swg`,
-  `memory.taken_again.swg` and `memory.move_capture.swg`. `strictwatch.swg` with 40 seeds and every form accepts 1 function of 342 with an
-  ended or released storage, through an interface; it accepted 49 of 217 with 25 seeds before.
+  `memory.taken_again.swg` and `memory.move_capture.swg`. `strictwatch.swg` with 40 seeds and every form accepts none of 342 with an
+  ended or released storage; it accepted 49 of 217 with 25 seeds before.
 - Decided: a closure can move a capture that is empty after its move, such as a `String`, and not an `Own`. Tests of `tests/jit`,
   `tests/native` and `core` show that the place is empty for the next call, and that the value is released once.
 - Evidence: a hole is left (`memory.closure_stored.swg`). When the checker does not know the code of a closure that an object has, a call that
   receives the object can run it, and so can a method of the object. What the closure captured, which can be the object itself, can end
   there, and no signature says it.
-- Question: what can a stored closure end? A type `func||` has no clause. Proposal: a closure that ends something of its captures can be
-  called, held by a local and given to a parameter that only runs it during the call, and it is refused where something else keeps it. The
-  other way is that each call that can reach a stored closure ends all that this one shows. To count first in `gui` and in the applications,
-  whose handlers are such closures.
+- Question: what can a stored closure end? A type `func||` has no clause. The first way is the rule of the design: a type without
+  clauses accepts only functions that need none, so a closure that ends something is refused where something else keeps it. The second is
+  that a call of a stored closure ends every view that is not local, `me` and the parameters included, unless something says what stays.
+  The third is that the type of the field says it with the clause that exists, as `onChange: func||() where ends any Editor.items`.
+  To count first with the checker, in `gui` and in two applications: how many stored closures end something that others show, and how
+  many functions use a view that is not local after they call one. Until then the hole stays.
 - Next, only if step 3 shows that many tasks move an `Own` out of their closure: a clause on the parameter of `TaskGroup.spawn`,
   `Task.submit` and `Work.submit` that says that the closure runs once. `Swag.MovedFunc` cannot say it, since it is also the type of a closure
   that is called many times, and a `maybe Own!{T}` does not exist.
 - Evidence: `core`, `compiler` and `swagvault`, marked as strict without one clause, are read to their end, in 1, 3 and 20 seconds.
   Past 256 places that one call can show, those of one type are no longer told apart.
 - Decided: two parameters are apart in the body, for reads and for calls alike, since each caller shows that they are.
-  `memory.two_paths.swg` and `memory.shared_argument.swg` of `open` expect the opposite, and leave.
+  `memory.apart_parameters.swg` checks each way to call: by name, a closure, a function value and an interface.
 - Evidence: a raised error owns its texts. The runtime copies each field `string` and cuts what does not fit in the 760 bytes of the
   error, as the owner decided, so no text stays a view (`tests/jit/flow/error_text_limit.swg`). So `fail` is the only place to check,
   for the slices, the pointers and the `any`, and a call says nothing of its errors. The checker still judges the calls too, and an

@@ -54,6 +54,17 @@ struct MemoryEvent
     name:        NameId            // Variable that ends, or zero
     firstRegion: u32               // First of the regions that it ends, in [[Compiler.Semantic.MemoryChecker.ended]]
     regionCount: u32
+    firstPart:   u32               // The same for the regions that also stand for a part of themselves
+    partCount:   u32
+    firstInner:  u32               // The same for the addresses of the values of a case, in [[Compiler.Semantic.MemoryFlow.inner]]
+    innerCount:  u32
+}
+
+// Holds a region that stands for an object and for what a call found inside it.
+struct FoundPart
+{
+    region: u32
+    type:   TypeId     // Of the content that ends
 }
 
 // Holds a view that goes to a place.
@@ -159,6 +170,7 @@ struct MemoryChecker
     moved:      Array!{MemoryPlace}      // Places whose value went elsewhere
     moveAts:    Array!{u32}              // Instruction that moves each one
     ended:      Array!{u32}
+    foundParts: Array!{FoundPart}
     isEnd:      Array!{bool}     // By instruction: it runs what a value does at its end
     isTrusted:  Array!{bool}     // By instruction
 
@@ -169,6 +181,7 @@ struct MemoryChecker
     facts:        Array!{StrictFact}     // What a function without clause does
     kept:         Array!{KeptClosure}     // Closures that calls put somewhere
     captured:     Array!{u32}             // Regions that the captures of this closure show, as its parameters do
+    holders:      Array!{u32}             // Regions of the closures that belong to the function
     captures:     u32 = NoValue           // Region of what this closure captured
     called:       HashTable!{u32, u32}     // By instruction: a closure that it calls
     circles:      Array!{MemoryCircle}
@@ -220,6 +233,9 @@ struct MemoryChecker
 
     partSteps:   Array!{MemoryRoot}     // Places above the content that ends
     partSeen:    RegionVisits           // Regions of these
+    reached:     Array!{u32}            // Regions that a search from a place found
+    reachedSeen: RegionVisits           // These
+    endedSeen:   RegionVisits           // Regions that the event under judgment ends
     outlineSeen: MarkTable              // By outline and part of a place: its regions were already looked at
     looseTypes:  MarkTable       // Types with a region that can be any part of something
     wordTargets: MarkTable       // By region and offset: an address at this offset shows it
@@ -261,6 +277,7 @@ impl MemoryChecker
         .copyMarks()
         .readAll()
         .readScopes()
+        .readCases()
         .finish()
         if not .graph.isOver()
         {
@@ -665,7 +682,7 @@ impl MemoryChecker
             }
 
             words.clear()
-            .types.addWords(capture.type, capture.offset, ref words)
+            .listWords(capture.type, capture.offset, ref words)
             for ref word in words where word.use != .None
             {
                 var fact = deref word
@@ -708,38 +725,58 @@ impl MemoryChecker
         .reportAt(id, .positionAt(at), args)
     }
 
+    // Returns the source that a position is in, or `NoValue`. It is nearly always the one of the function.
+    private mtd const unitAt(position: u32)->u32
+    {
+        let units = ref .program!.units
+        if .info != null and isIn(ref units[.info.unit], position)
+        {
+            return .info.unit
+        }
+
+        for ref unit, i in units where isIn(unit, position)
+        {
+            return cast(u32, i)
+        }
+
+        return NoValue
+    }
+
     mtd reportAt(id: DiagnosticId, position: u32, args: StrictArgument...)
     {
         let program = unwrap .program
-        for ref unit, i in program.units where not unit.isOwn and position >= unit.base and position - unit.base < unit.source.count()
+        let i       = .unitAt(position)
+        if i == NoValue
         {
-            // The tokens follow each other.
-            let items = ref unit.syntax.tokens.items
-            let start = position - unit.base
-            var low   = 0_u64
-            var high  = items.count
-            while low < high
-            {
-                let middle = (low + high) / 2
-                if items[middle].start < start
-                {
-                    low = middle + 1
-                }
-                else
-                {
-                    high = middle
-                }
-            }
-
-            var finding = StrictFinding{unit: cast(u32, i), start: start, length: low < items.count and items[low].start == start ? items[low].shortLength : 1, id: id}
-            for k in Math.min(args.count, 3)
-            {
-                finding.args[k] = args[k]
-            }
-
-            .findings!.add(#move finding)
             return
         }
+
+        // The tokens follow each other.
+        let unit  = ref program.units[i]
+        let items = ref unit.syntax.tokens.items
+        let start = position - unit.base
+        var low   = 0_u64
+        var high  = items.count
+        while low < high
+        {
+            let middle = (low + high) / 2
+            if items[middle].start < start
+            {
+                low = middle + 1
+            }
+            else
+            {
+                high = middle
+            }
+        }
+
+        var finding = StrictFinding{unit: i, start: start, length: low < items.count and items[low].start == start ? items[low].shortLength : 1, id: id}
+        for k in Math.min(args.count, 3)
+        {
+            finding.args[k] = args[k]
+        }
+
+        .findings!.add(#move finding)
     }
 
     // Returns the place of an instruction in the source of the function: a macro can be in another one.
@@ -770,4 +807,10 @@ impl MemoryChecker
 
         return best
     }
+}
+
+// Returns whether a position of the program is in a source that the errors can name.
+private func isIn(unit: *const SourceUnit, position: u32)->bool
+{
+    return not unit.isOwn and position >= unit.base and position - unit.base < unit.source.count()
 }

@@ -61,6 +61,8 @@ impl MemoryChecker
         }
 
         .readOutside()
+        .foundParts.clear()
+        .flow.wordOwner.clear()
         for i in .events.count where not .graph.isOver()
         {
             let event = .events.opIndexPtr(i)
@@ -165,7 +167,8 @@ impl MemoryChecker
         .climbed.clear()
         .roots.clear()
         var start = MemoryRoot{region: .graph.find(region), first: first, size: size}
-        for ref param, i in .paramPlace where base != NoValue and param.base == base and .writes[base] == 0
+        let asParam = base == NoValue ? NoValue : .isSettled ? .paramOf(.sourceOf(base), 0) : .paramOf(base, 0)
+        for ref param, i in .paramPlace where i == asParam
         {
             // The parameter itself, whatever another variable that shows it can also show.
             if not .isInClass(ref start, .graph.regions[start.region].type)
@@ -439,6 +442,8 @@ impl MemoryChecker
         .stamp += 1
         .queue.clear()
         let place = event.place
+        event.firstPart = cast(u32, .foundParts.count)
+        defer event.partCount = cast(u32, .foundParts.count) - event.firstPart
         if event.kind == .Class
         {
             let held = event.isStorage ? place.type : .typeAt(place.type, place.first, place.size)
@@ -446,6 +451,11 @@ impl MemoryChecker
             for i in .graph.regions.count where .graph.regions[i].up == i and .graph.regions[i].flags != .Fixed
             {
                 let type = .graph.regions[i].type
+                if .graph.regions[i].isLoose and .graph.regions[i].flags != .Zero
+                {
+                    .foundParts.add({cast(u32, i), held})
+                }
+
                 if .graph.regions[i].flags & .Local and type == Native.Invalid
                 {
                     continue
@@ -625,6 +635,12 @@ impl MemoryChecker
         }
 
         let part = back.region
+        if part == step.region and .graph.regions[part].isLoose
+        {
+            // It stands for what a call found inside it too.
+            .foundParts.add({part, type})
+        }
+
         if part != region and .graph.regions[part].isLoose
         {
             let held = .graph.regions[part].type
@@ -939,7 +955,7 @@ impl MemoryChecker
             return true
         }
 
-        .types.addWords(place.type, 0, ref words)
+        .listWords(place.type, 0, ref words)
         for word in words where word.use != .View
         {
             return true
@@ -1249,7 +1265,15 @@ impl MemoryChecker
 
             if signature.isInferred
             {
-                .addFound(StrictFact{kind: .Keeps, place: .factOf(goal, false), source: .factOf(root, false)})
+                var source = .factOf(root, false)
+                if .isClosureParam(root.index)
+                {
+                    // A closure goes with its code and all that it captured.
+                    source.count = 0
+                    source.type  = .paramPlace[root.index].type
+                }
+
+                .addFound(StrictFact{kind: .Keeps, place: .factOf(goal, false), source: source})
                 continue
             }
 
@@ -1322,6 +1346,12 @@ impl MemoryChecker
             let param = event.given != NoValue ? event.given : event.param
             let inst  = ref code.code[event.at]
             let args  = rangeOf(ref code.arguments, inst.b, inst.imm)
+            .endedSeen.start(.graph.regions.count)
+            for region in .endedBy(ref event)
+            {
+                discard .endedSeen.add(region)
+            }
+
             if event.closure != NoValue and event.kind != .Class and .leadsToEnded(ref event, .graph.find(event.closure), event.closureAt, ClosureCaptureSize + 8)
             {
                 .report(.StrictErrSharedArgument, event.at, {"value", String.from(.eventName(ref event))})
@@ -1383,8 +1413,10 @@ impl MemoryChecker
     {
         // What ends every object of a type has no place.
         let goal  = event.place.region != NoValue ? .graph.find(event.place.region) : NoValue
-        let ended = .endedBy(event)
-        var seen: Array!{u32}     // Regions, twice their number, with one more when a closure leads there
+        let seen = ref .reached     // Regions, twice their number, with one more when a closure leads there
+        seen.clear()
+        .reachedSeen.start(2 * .graph.regions.count)
+        discard .reachedSeen.add(2 * start)
         seen.add(2 * start)
         var at = 0_u64
         while at < seen.count
@@ -1398,7 +1430,7 @@ impl MemoryChecker
             let isPlace  = not isOwn and
                            region == goal and
                            (at != 0 or meets(first, size, event.place.first, event.place.size))
-            if not isInside and (isPlace or Slice.contains(ended, region))
+            if not isInside and (isPlace or .endedSeen.contains(region))
             {
                 return true
             }
@@ -1419,13 +1451,13 @@ impl MemoryChecker
                 if item.use != .None and not isIts and (at != 0 or meets(item.offset, item.size, first, size))
                 {
                     let isCaptured = isInside or holder != NoValue
-                    if isCaptured and item.use != .Owned and Slice.contains(ended, next)
+                    if isCaptured and item.use != .Owned and .endedSeen.contains(next)
                     {
                         return true
                     }
 
                     let way = 2 * next + (isCaptured ? 1_u32 : 0)
-                    if not Slice.contains(seen.toSlice(), way)
+                    if .reachedSeen.add(way)
                     {
                         seen.add(way)
                     }

@@ -189,6 +189,24 @@ private func useOf(program: *Program, field: *const Field, isInOwner: bool, allo
     }
 }
 
+// Returns whether a field says if it owns, shows or points back.
+func hasMark(program: *const Program, field: *const Field)->bool
+{
+    var item = field.uses
+    while item != 0
+    {
+        let use = ref program.attributeUses[item - 1]
+        if use.known != 0 and Slice.contains(["Owns", "View", "Up"], program.names.get(use.known))
+        {
+            return true
+        }
+
+        item = use.previous
+    }
+
+    return false
+}
+
 // Returns whether a value of a type starts with one of another type, or is one.
 func startsWith(types: *const TypeTable, type, base: TypeId)->bool
 {
@@ -222,6 +240,10 @@ func startsWith(types: *const TypeTable, type, base: TypeId)->bool
 
 // Stands for an offset that nothing tells.
 const AnyOffset = Swag.U64.Max
+
+// Stands for the bytes of a text, among the types that an address can show. A field that is one number of 8 bits is none: only trusted
+// code makes a text from its address.
+const TextBytes = Swag.U32.Max - 1
 
 private struct TypeStep
 {
@@ -259,7 +281,8 @@ struct MemoryTypes
         met:     HashTable!{u64, bool}     // The same, and what the tables of handles find
         ended:   HashTable!{u64, bool}     // The same as `owned`, for an object that can only start with the type
         viewing: HashTable!{u32, bool}
-        seen:    HashSet!{u32}
+        unions:  HashTable!{u32, bool}     // Whether a value of a type has a tagged union
+        seen:    MarkTable     // Types of a search, twice their number, with one more for the content
         waiting: Array!{TypeStep}
         listed:  MarkTable     // By type: the place of its addresses in `words`
         words:   Array!{AddressWord}
@@ -288,6 +311,7 @@ impl MemoryTypes
             .met.clear()
             .ended.clear()
             .viewing.clear()
+            .unions.clear()
             .listed.clear()
             .words.clear()
             .placed.clear()
@@ -299,6 +323,9 @@ impl MemoryTypes
         .program = program
         .facts   = facts
     }
+
+    // Returns what the mark of a field, or its type, says.
+    mtd const useOf(field: u32)->AddressUse => .facts!.useOf(field)
 
     // Returns whether a value of `type` has one of type `item` inside, by itself or through what it owns.
     //
@@ -353,6 +380,39 @@ impl MemoryTypes
         default:
             return false
         }
+    }
+
+    // Returns whether a value of a type has a tagged union inside, by itself.
+    mtd hasUnion(type: TypeId)->bool
+    {
+        let types  = ref .program!.types
+        let first  = types.plainOf(type)
+        let record = types.get(first)
+        if record.kind == .Array
+        {
+            return .hasUnion(record.element)
+        }
+
+        if record.kind != .Struct and record.kind != .Record
+        {
+            return false
+        }
+
+        let answer = .unions.tryFind(first)
+        if answer != null
+        {
+            return answer.value
+        }
+
+        let layout = types.structOf(first)
+        var result = record.flags & .Union and layout.tag != Native.Invalid
+        for i in layout.firstField until layout.firstField + layout.fieldCount
+        {
+            result = result or .hasUnion(types.fields[i].type)
+        }
+
+        .unions.add(first, result)
+        return result
     }
 
     // Returns whether a value of a type shows something, by itself or in what it owns.
@@ -432,7 +492,7 @@ impl MemoryTypes
 
         let types  = ref .program!.types
         let first  = types.plainOf(type)
-        let goal   = types.plainOf(item)
+        let goal   = item == TextBytes ? TextBytes : types.plainOf(item)
         let key    = cast(u64, first) << 32 | goal
         let answer = known.tryFind(key)
         if answer != null
@@ -462,7 +522,7 @@ impl MemoryTypes
         {
             let step   = .waiting.popBack()
             let record = types.get(step.type)
-            if step.isContent and step.type == goal
+            if step.isContent and (step.type == goal or goal == TextBytes and step.type == Native.U8)
             {
                 return true
             }
@@ -479,7 +539,7 @@ impl MemoryTypes
                     continue
                 }
 
-                discard .seen.add(mark)
+                .seen.set(mark, 0)
                 let layout = types.structOf(step.type)
                 for i in layout.firstField until layout.firstField + layout.fieldCount
                 {
@@ -564,6 +624,15 @@ impl MemoryTypes
 
             heir = facts.nextHeir[heir]
         }
+    }
+
+    // Returns what an address of a type shows, for the search of a place that has it: a text only shows bytes of texts.
+    mtd const goalOf(type, target: TypeId)->TypeId
+    {
+        let types = ref .program!.types
+        let kind  = types.kindOf(types.plainOf(type))
+        let isText = kind == .String or kind == .CString or kind == .Slice and types.plainOf(target) == Native.U8
+        return isText ? TextBytes : target
     }
 
     // Returns whether nothing is known of the values of a type.
@@ -685,6 +754,11 @@ impl MemoryTypes
             use  = .facts!.useOf(found)
             rest -= types.fields[found].offset
             item = types.plainOf(types.fields[found].type)
+            if use == .None and types.kindOf(item) == .Array and not .facts.finds(found)
+            {
+                // The field has no address itself, and its elements can.
+                use = .View
+            }
         }
 
         let kind = types.storageKind(item)
@@ -749,16 +823,17 @@ impl MemoryTypes
     mtd wayOf(word: AddressWord, goal: TypeId)->TypeWay
         where ends .waiting
     {
-        let isAny = goal == Native.Invalid or word.target == Native.Invalid
+        let isAny  = goal == Native.Invalid or word.target == Native.Invalid
+        let isGoal = word.target == (goal == TextBytes ? Native.U8 : goal)
         return {
             word,
             word.use != .Owned and
             (isAny or
-             word.target == goal or
+             isGoal or
              .holds(word.target, goal) or
              .ownsInside(word.target, goal)),
             isAny or .leadsTo(word.target, goal),
-            word.target == goal and goal != Native.Invalid and not .ownsInside(goal, goal)}
+            isGoal and goal != Native.Invalid and not .ownsInside(word.target, goal)}
     }
 
     // Lists the ways from the addresses of a type to an object of type `goal`, or to anything when `goal` is `Invalid`.
@@ -805,16 +880,41 @@ impl MemoryTypes
         where ends words
     {
         const MaxElements = 8_u64
+        const MaxWords    = 64_u64
         let types  = ref .program!.types
         let item   = types.plainOf(type)
         let record = types.get(item)
         switch record.kind
         {
         case .Array:
-            let size = types.sizeOf(record.element)
-            for i in Math.min(record.count, MaxElements)
+            if not record.count
             {
-                .listWords(record.element, record.count > MaxElements ? AnyOffset : offset + i * size, words)
+                return
+            }
+
+            // One element tells what they all have when their places are not told apart.
+            let first = words.count
+            let isAny = offset == AnyOffset or record.count > MaxElements
+            .listWords(record.element, isAny ? AnyOffset : offset, words)
+            if isAny
+            {
+                return
+            }
+
+            if (words.count - first) * record.count > MaxWords
+            {
+                for i in first until words.count
+                {
+                    words[i].offset = AnyOffset
+                }
+
+                return
+            }
+
+            let size = types.sizeOf(record.element)
+            for i in 1 until record.count
+            {
+                .listWords(record.element, offset + i * size, words)
             }
 
         case .Struct, .Record:

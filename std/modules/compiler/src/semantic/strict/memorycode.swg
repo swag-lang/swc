@@ -209,7 +209,7 @@ impl MemoryChecker
             case .Call, .CallHost, .CallIndirect:
                 if inst.op == .CallIndirect
                 {
-                    .callees[i] = .methodCalled(inst)
+                    .callees[i] = .methodCalled(cast(u32, i), inst)
                 }
 
                 .readCall(at, inst)
@@ -257,7 +257,7 @@ impl MemoryChecker
         let type  = .graph.regions[.graph.find(place.region)].type
         var words: Array!{AddressWord}
         var shown: Array!{ShownPart}
-        .types.addWords(type, place.first, ref words)
+        .listWords(type, place.first, ref words)
         for word in words where types.kindOf(types.plainOf(word.type)) != .String
         {
             if word.use == .View or word.use == .Up or word.use == .Unknown
@@ -278,8 +278,13 @@ impl MemoryChecker
     }
 
     // Finds the method that a call through an interface asks for, or `NoValue`.
-    private mtd methodCalled(inst: *const IrInst)->u32
+    private mtd methodCalled(at: u32, inst: *const IrInst)->u32
     {
+        for ref mark in .marks!.methods where mark.at == at
+        {
+            return mark.function
+        }
+
         if .loads[inst.a] == NoValue
         {
             return NoValue
@@ -474,7 +479,7 @@ impl MemoryChecker
         // An offset in a block of elements is the same in each one.
         let size = .program!.types.sizeOf(type)
         let rest = start == AnyOffset or size == 0 ? 0_u64 : start % size
-        .types.addWords(type, 0, ref words)
+        .listWords(type, 0, ref words)
         for word in words
         {
             let isAny = start == AnyOffset or word.offset == AnyOffset
@@ -538,7 +543,7 @@ impl MemoryChecker
         var words: Array!{AddressWord}
         if type != Native.Invalid
         {
-            .types.addWords(type, 0, ref words)
+            .listWords(type, 0, ref words)
         }
 
         for word in words
@@ -684,17 +689,38 @@ impl MemoryChecker
 
         for ref scoped in marks.strict where scoped.kind == .Scope
         {
+            // The blocks follow each other in the code.
+            var firstBlock = 0_u64
+            var end        = code.blocks.count
+            while firstBlock < end
+            {
+                let middle = (firstBlock + end) / 2
+                let block  = ref code.blocks[middle]
+                if block.first + block.count <= scoped.first
+                {
+                    firstBlock = middle + 1
+                }
+                else
+                {
+                    end = middle
+                }
+            }
+
             for ref place in marks.places where place.extent == scoped.what and
                                                 slotOf[place.value] != NoValue and
                                                 place.kind != .Temporary
             {
                 let region = .slotRegion[slotOf[place.value]]
                 var event  = MemoryEvent{at: scoped.last, kind: .Leaves, place: {region: region, type: .graph.regions[.graph.find(region)].type}, isStorage: true, isEntry: true, isGiven: true, name: place.name}
-                for ref block in code.blocks
+                for ref block in code.blocks[firstBlock until code.blocks.count]
                 {
+                    if block.first >= scoped.last
+                    {
+                        break
+                    }
+
                     let last = block.first + block.count - 1
-                    if block.first < scoped.last and
-                       scoped.last <= last and
+                    if scoped.last <= last and
                        block.first + block.count > scoped.first
                     {
                         // The code goes on after the block.

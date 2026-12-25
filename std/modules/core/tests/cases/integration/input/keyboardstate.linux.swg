@@ -20,7 +20,7 @@
                                                              arguments: [script.toString(), argument.toString(), temporary.toString()],
                                                              standardOutput: .Pipe, standardError: .Pipe})
         defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
-        Threading.waitUntil("the peer is ready or has stopped", func|ref peer, ref ready|()->bool => File.exists(ready) or not peer.isRunning())
+        Threading.waitUntil("the peer is ready or has stopped", func|ref peer, ready|()->bool => File.exists(ready) or not peer.isRunning())
 
         Swag.require(File.exists(ready), "native keypad peer did not become ready")
         var keyboard: Input.Keyboard
@@ -67,7 +67,7 @@
                                                              arguments: [script.toString(), argument.toString(), temporary.toString()],
                                                              standardOutput: .Pipe, standardError: .Pipe})
         defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
-        Threading.waitUntil("the peer is ready or has stopped", func|ref peer, ref ready|()->bool => File.exists(ready) or not peer.isRunning())
+        Threading.waitUntil("the peer is ready or has stopped", func|ref peer, ready|()->bool => File.exists(ready) or not peer.isRunning())
 
         Swag.require(File.exists(ready), "native pointer peer did not become ready")
         let left   = Input.Mouse.isButtonPressed(.Left)

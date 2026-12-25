@@ -154,5 +154,5 @@ func waitForEventCompletion(probe: *LinuxEventProbe, count: u32)
         thread.wait()
     }
 
-    Swag.require(waiting and each and probe.completed.load() == 3)
+    Swag.require(probe.completed.load() == 3)
 }

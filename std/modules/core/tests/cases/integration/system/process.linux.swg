@@ -98,7 +98,7 @@
     Swag.require(Linux.kill(pid, 0) == 0)
 
     // A zombie keeps its entry, so this never completes unless the closed child is reaped.
-    Threading.waitUntil("the closed child is reaped", func|ref directory|()->bool => not Directory.exists(directory.toString()))
+    Threading.waitUntil("the closed child is reaped", func|directory|()->bool => not Directory.exists(directory.toString()))
 }
 
 #[Swag.TestTag("integration.process")]

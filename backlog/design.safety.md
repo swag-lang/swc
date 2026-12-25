@@ -158,16 +158,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   itself, or the window, shows storage that ended. `spread` takes each region without a type for a part of what ends, since a type that is
   not known has everything inside. A window always leads to such regions: `Wnd.userData` is a `*void`, its signals keep closures whose
   captures are not known, and `IWnd` hides the type of the object. So any clause `ends any T.f` ends every window.
-  Question: what do these three show? Proposal: a `*void` shows nothing in a strict source, since only a trusted block can make a typed
-  address from it. A closure or an interface that is kept in an object can show an object, and never an element that a collection can move:
-  the place that keeps it refuses this. Then `ends any T.f` leaves them, and `ends any T` still counts them. Tried on `gui` with every
-  source strict, both rules leave 1,970 errors `strict_err_ended_view` of 2,379, and the corpus passes.
-- Evidence against the second half of this proposal (`tests/strict/memory/memory.kept_unknown.swg`): the corpus had no case for it, and
-  the trial accepted wrong programs. `ends any Panel.things` also releases the objects that the list owns, which a kept closure can
-  show. And the place that keeps a closure cannot refuse an element: a function that receives `first: *Thing` and keeps it in a closure
-  does not know that its caller gave `list[0]`, and the caller does not see the closure. It would need both: the default left as it is when the
-  field owns objects, and an error at each call that gives an element, or a text, to what is kept by a type that can hold a
-  closure or an interface.
+  Decided: a `*void` will show nothing in a strict source, once only a trusted block can make a typed address from it. A closure or an
+  interface that an object keeps still counts as a part of everything. To leave them out was tried and is not chosen, since it accepts
+  storage that ended (`tests/strict/memory/memory.kept_unknown.swg`, and "Not chosen" of the design).
 - Question, from `gui`: a `Theme` is counted by hand in `ThemeStyleRef`, and ends as soon as its last style leaves it, inside a `measure`. So
   each function that measures a control says `ends any Theme`. Proposal: `Application` releases it between two events, as the windows.
 - For the Memory agent, from `swagvault`: `return result` with a `defer` that closes `result` unless a flag says that it left is refused

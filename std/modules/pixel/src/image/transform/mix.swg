@@ -32,22 +32,22 @@ impl Image
         let bottom = cast(s32, bottom64)
 
         var context = {
-            dst: dstImage,
-            src: ref srcImage,
-            dstX: left,
-            dstY: top,
-            srcX: cast(s32, (left64 - x64)),
-            srcY: cast(s32, (top64 - y64)),
+            dst: dstImage.geometry(),
+            src: cast(*const Image, ref srcImage),
+            dstX: cast(u64, left),
+            srcX: cast(u64, (left64 - x64)),
+            srcY: cast(u64, (top64 - y64)),
             width: right - left,
             mode: mode}
 
-        parallel for |ref context| parIndex in cast(u64, (bottom - top))
+        let stride = cast(u64, dstImage.rowStride)
+        let rows   = Swag.partsOf(dstImage.pixels.toSlice()[cast(u64, top) * stride until cast(u64, bottom) * stride], stride)
+        parallel for |const context, rows| row in rows.count()
         {
-            let row    = cast(u32, parIndex)
-            let dst    = cast(*Image, context.dst)
-            let src    = cast(*const Image, context.src)
-            let dstRow = dst.pixels.storage() + cast(u64, (context.dstY + row)) * cast(u64, dst.rowStride) + cast(u64, context.dstX) * dst.bytesPerPixel
-            let srcRow = src.pixels.storage() + cast(u64, (context.srcY + row)) * cast(u64, src.rowStride) + cast(u64, context.srcX) * src.bytesPerPixel
+            let dst    = ref context.dst
+            let src    = context.src
+            let dstRow = rows[row].buffer + context.dstX * dst.bytesPerPixel
+            let srcRow = src.pixels.storage() + (context.srcY + row) * cast(u64, src.rowStride) + context.srcX * src.bytesPerPixel
 
             if context.mode == .Copy and
                dst.pixelFormat == src.pixelFormat and

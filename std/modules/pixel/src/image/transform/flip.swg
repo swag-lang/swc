@@ -10,13 +10,13 @@ impl Image
         }
 
         let source   = .pixels.storage()
-        let target   = destination.pixels.storage()
+        let target   = destination.storedRows()
         let height   = cast(u64, .height)
         let rowBytes = cast(u64, .rowStride)
-        parallel for |source, target, height, rowBytes| row in height
+        parallel for |source, target, height, rowBytes| row in target.count()
         {
             let reversed = height - row - 1
-            Memory.copy(target + reversed * rowBytes, source + row * rowBytes, rowBytes)
+            Memory.copy(target[row].buffer, source + reversed * rowBytes, rowBytes)
         }
     }
 

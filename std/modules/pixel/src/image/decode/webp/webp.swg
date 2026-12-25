@@ -66,7 +66,8 @@ internal struct Decoder
     container: Container
 }
 
-func readU24(data: [*] const u8)->u32 => data[0] | (cast(u32, data[1]) << 8) | (cast(u32, data[2]) << 16)
+func readU24(data: [*] const u8)->u32
+    where never writes => data[0] | (cast(u32, data[1]) << 8) | (cast(u32, data[2]) << 16)
 
 func parseContainer(buffer: [..] const u8, options: DecodeOptions = {})->Container fail
 {

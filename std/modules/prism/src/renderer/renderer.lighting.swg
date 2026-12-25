@@ -746,7 +746,13 @@ private impl Renderer
         headlight.direction = -toLight
         headlight.kind      = cast(u32, LightKind.Directional)
         headlight.radiance  = {.settings.headlight, .settings.headlight, .settings.headlight}
-        try .rayScene.prepareFrame(.device, world, traced, unwrap .frameEnvironment, .clampSampler, .baker.brdfTable, headlight, .frameSun())
+        var frame = traced
+        if .panoramaSelected and .frameEnvironment == .environment
+        {
+            frame.counts[3] |= TraceFrameData.PanoramaFlag
+        }
+
+        try .rayScene.prepareFrame(.device, world, frame, unwrap .frameEnvironment, .clampSampler, .baker.brdfTable, headlight, .frameSun())
         let top = try .prepareTracedStructures()
         try .rayScene.writeFrame(.device, top)
     }

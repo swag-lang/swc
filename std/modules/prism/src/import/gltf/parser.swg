@@ -1236,12 +1236,17 @@ impl Parser
                 fail invalidError("glTF rectangle % needs positive finite dimensions", index)
             }
 
+            if not Math.isFinite(rectangle.visibleFraction) or rectangle.visibleFraction < 0 or rectangle.visibleFraction > 1
+            {
+                fail invalidError("glTF rectangle % needs a visible fraction between zero and one", index)
+            }
+
             with scene.lights[index]
             {
-                .kind       = .Rect
-                .width      = rectangle.width
-                .height     = rectangle.height
-                .intensity /= area
+                .kind      = .Rect
+                .width     = rectangle.width
+                .height    = rectangle.height
+                .intensity = .intensity / area * rectangle.visibleFraction
             }
         }
 

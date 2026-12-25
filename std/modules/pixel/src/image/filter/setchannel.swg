@@ -187,22 +187,22 @@ public impl Image
             return
         }
 
-        var context = {image: me, selectedChannels: selectedChannels, value: value, color: color}
-        parallel for |ref context| parIndex in cast(u64, .height)
+        let image = .geometry()
+        let rows  = .storedRows()
+        parallel for |const image, rows, selectedChannels, value, color| row in rows.count()
         {
-            let row    = cast(u32, parIndex)
-            let params = ref context
-            let image  = cast(*Image, params.image)
-            let pixels = image.pixels.storage() + cast(u64, row) * cast(u64, image.rowStride)
-            for x in image.width
+            // Local values: a write of a byte could change what a closure captured.
+            let mode   = selectedChannels
+            let source = value
+            let fixed  = color
+            let size   = cast(u64, image.bytesPerPixel)
+            var pix    = rows[row].buffer
+            for image.width
             {
-                let pix  = pixels + cast(u64, x) * image.bytesPerPixel
-                let mode = params.selectedChannels
-
                 var channelValue: u8
-                switch #complete params.value
+                switch #complete source
                 {
-                case .Color:   channelValue = params.color
+                case .Color:   channelValue = fixed
                 case .MinRGB:  channelValue = Math.min(pix[0], pix[1], pix[2])
                 case .MaxRGB:  channelValue = Math.max(pix[0], pix[1], pix[2])
                 case .MeanRGB: channelValue = cast(u8, ((pix[0] + #prom pix[1] + #prom pix[2]) / 3))
@@ -228,6 +228,8 @@ public impl Image
                 {
                     pix[3] = channelValue
                 }
+
+                pix += size
             }
         }
     }

@@ -2037,7 +2037,7 @@ func losslessPredictSpan(transform: *const LosslessTransform, data: [*] u32, y, 
     }
 }
 
-func losslessInverseCrossColorRows(transform: *const LosslessTransform, data: [*] u8, firstRow, lastRow: s32)
+func losslessInverseCrossColorRows(transform: *const LosslessTransform, rows: [..] u8, firstRow: s32)
 {
     using Math.Simd
 
@@ -2059,9 +2059,10 @@ func losslessInverseCrossColorRows(transform: *const LosslessTransform, data: [*
     let tileWidth    = 1_s32 << transform.bits
     let tilesPerRow  = losslessTileCount(width, transform.bits)
     let coefficients = transform.pixels.storage()
-    for y in firstRow until lastRow
+    for index in cast(s32, rows.count / (cast(u64, width) * 4))
     {
-        let row     = data + cast(u64, y) * cast(u64, width) * 4
+        let y       = firstRow + index
+        let row     = rows.buffer + cast(u64, index) * cast(u64, width) * 4
         let tileRow = coefficients + cast(u64, ((y >> transform.bits) * tilesPerRow)) * 4
         for tile in tilesPerRow
         {

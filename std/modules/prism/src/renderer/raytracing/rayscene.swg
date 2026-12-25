@@ -358,6 +358,7 @@ impl TraceFrameData
 {
     // Flags of `counts`, with the values of `raytrace.glsl`.
     const EmittersLitFlag    = 2_u32     // The emissive pass lights the surfaces of the image, and the probes leave this light out.
+    const PanoramaFlag       = 8_u32     // The frame uses an explicit sky panorama.
     const SparseEmittersFlag = 4_u32     // Cosine rays seldom find the emitting surfaces.
 
     mtd const hasTop()->bool => .topAddress[0] != 0 or .topAddress[1] != 0

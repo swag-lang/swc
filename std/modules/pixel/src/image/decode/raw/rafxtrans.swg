@@ -279,15 +279,15 @@ private struct RafXTransRaster
 
 private impl RafXTransRaster
 {
-    mtd const renderRow(destination: *Image, row, side: u32)
+    mtd const renderRow(output: [..] u8, row, side: u32)
     {
         let layout = .layout
         let crop   = ref layout.crop
         let top    = row * side
         let bottom = Math.min(top + side, crop.height / 3 * 3)
         let right  = crop.width / 3 * 3
-        var pixel  = destination.pixels.storage() + cast(u64, cast(u32, destination.height) - row - 1) * cast(u64, destination.rowStride)
-        for column in cast(u32, destination.width)
+        var pixel  = output.buffer
+        for column in cast(u32, output.count / 3)
         {
             let first = column * side
             let end   = Math.min(first + side, right)
@@ -328,10 +328,11 @@ private impl RafXTransRaster
         result.init(cast(s32, (crop.width / 3 * 3 + side - 1) / side), cast(s32, (crop.height / 3 * 3 + side - 1) / side), .RGB8)
         result.allocPixels()
         let raster = me
-        let image  = ref result
-        parallel for |raster, image, side| row in cast(u32, result.height)
+        let rows   = result.storedRows()
+        parallel for |raster, rows, side| row in rows.count()
         {
-            raster.renderRow(image, cast(u32, row), side)
+            // An image stores its rows from the bottom.
+            raster.renderRow(rows.fromEnd(row), cast(u32, row), side)
         }
 
         try Jpg.checkDecodeCancellation()

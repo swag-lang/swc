@@ -35,6 +35,9 @@ Two optional Prism extensions live on the document. `PRISM_lighting.sky` is a co
 RGB radiance in nits. Each entry in `PRISM_lighting.rectangles` names a punctual point
 `light` and its full `width` and `height` in meters. The point intensity is the on-axis
 candela of the rectangle, which faces local -Z. Other readers keep the point fallback.
+The optional `visibleFraction` scales the rectangle's radiance by the share of its emitting
+area left uncovered by a fixed housing inside the shadow map's near plane. It ranges from
+zero to one and defaults to one. Leave it at one for occlusion resolved by the renderer.
 The optional `indirect` array supplies a nonnegative bounce multiplier per light in file order.
 The `scattering` array does the same for volumetric scattering. The optional `fog` object
 sets `density`, `baseHeight`, `heightFalloff`, `albedo`, `anisotropy` and `maxDistance` in

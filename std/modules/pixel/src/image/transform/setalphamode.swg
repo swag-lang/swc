@@ -63,13 +63,11 @@ impl Image
             {
                 // Every batch owns a separate range of pixels in the packed buffer.
                 let length  = (count + workers - 1) / workers
-                let batches = (count + length - 1) / length
-                parallel for |pixels, length, count| batch in batches
+                let batches = Swag.partsOf(.pixels.toSlice()[until count * 4], length * 4)
+                parallel for |batches| batch in batches.count()
                 {
-                    let start  = batch * length
-                    let range  = Math.min(count - start, length)
-                    let target = pixels + start * 4
-                    PackedPixel.writeStraightAlpha8(target, target, range, false)
+                    let target = batches[batch]
+                    PackedPixel.writeStraightAlpha8(target.buffer, target.buffer, target.count / 4, false)
                 }
             }
             else
@@ -81,16 +79,16 @@ impl Image
             return
         }
 
-        var context = {image: me, oldMode: .alphaMode, newMode: newMode}
-        parallel for |ref context| parIndex in cast(u64, .height)
+        let image   = .geometry()
+        let oldMode = .alphaMode
+        let rows    = .storedRows()
+        parallel for |const image, rows, oldMode, newMode| row in rows.count()
         {
-            let row    = cast(u32, parIndex)
-            let image  = cast(*Image, context.image)
-            let pixels = image.pixels.storage() + cast(u64, row) * cast(u64, image.rowStride)
+            let pixels = rows[row].buffer
             for x in image.width
             {
                 let pixel = pixels + cast(u64, x) * image.bytesPerPixel
-                writeLogicalPixelValue(pixel, image.pixelFormat, context.newMode, readLogicalPixelValue(pixel, image.pixelFormat, context.oldMode))
+                writeLogicalPixelValue(pixel, image.pixelFormat, newMode, readLogicalPixelValue(pixel, image.pixelFormat, oldMode))
             }
         }
 

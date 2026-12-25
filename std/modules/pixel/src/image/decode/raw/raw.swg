@@ -219,8 +219,10 @@ internal struct Reader
 
 internal impl Reader
 {
-    mtd const read16(offset: u64)->u32 => Tiff.rd16(.bytes.buffer + offset, .littleEndian)
-    mtd const read32(offset: u64)->u32 => Tiff.rd32(.bytes.buffer + offset, .littleEndian)
+    mtd const read16(offset: u64)->u32
+        where never writes => Tiff.rd16(.bytes.buffer + offset, .littleEndian)
+    mtd const read32(offset: u64)->u32
+        where never writes => Tiff.rd32(.bytes.buffer + offset, .littleEndian)
 
     mtd const checkedRange(offset, length: u64)->[..] const u8 fail
     {
@@ -263,6 +265,7 @@ internal impl Reader
     }
 
     mtd const valueAt(values: Values, index: u32)->u32
+        where never writes
     {
         let offset = values.offset + cast(u64, index) * values.size
         return values.size == 2 ? .read16(offset) : .read32(offset)

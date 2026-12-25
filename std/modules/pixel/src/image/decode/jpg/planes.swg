@@ -236,14 +236,16 @@ impl Decoder
             let across      = cast(u64, coefficient.blockNumX)
             plane.stride = across * 8
             plane.samples.resize(plane.stride * cast(u64, coefficient.blockNumY) * 8)
-            try parallel for |plane, coefficient, weights, across| row in cast(u64, coefficient.blockNumY)
+            let stride    = plane.stride
+            let blockRows = Swag.partsOf(plane.samples.toSlice(), Math.max(stride, 1) * 8)
+            try parallel for |blockRows, stride, coefficient, weights, across| row in blockRows.count()
             {
                 try checkDecodeCancellation()
                 let blocks = coefficient.values.storage() + row * across * 64
-                let target = plane.samples.storage() + row * 8 * plane.stride
+                let target = blockRows[row].buffer
                 for column in across
                 {
-                    transformBlock(blocks + column * 64, weights, target + column * 8, plane.stride)
+                    transformBlock(blocks + column * 64, weights, target + column * 8, stride)
                 }
             }
         }
@@ -282,9 +284,10 @@ impl Decoder
     }
 
     // Converts a batch of rows, counted from the top of the image.
-    private mtd const writePlaneRows(planes: *const SamplePlanes, image: *Image, first, last: s32)
+    private mtd const writePlaneRows(planes: *const SamplePlanes, output: [..] u8, format: PixelFormat, first, last: s32)
     {
         let width  = cast(u64, .imageSizeX)
+        let stride = output.count / cast(u64, last - first)
         var wide: [MaxComponents] Array!{u16}
         var source = SampleRow{scale: unwrap planes.scale.buffer, limit: (1 << .precision) - 1}
         for y in first until last
@@ -310,8 +313,8 @@ impl Decoder
                 source.rows[component] = target
             }
 
-            let keepGray = image.pixelFormat == .Gray8 or image.pixelFormat == .Gray16
-            let target   = image.pixels.storage() + cast(u64, .imageSizeY - 1 - y) * cast(u64, image.rowStride)
+            let keepGray = format == .Gray8 or format == .Gray16
+            let target   = output.buffer + cast(u64, last - 1 - y) * stride
             if .precision > 8
             {
                 .writePlaneRow!{u16}(planes, ref source, cast([*] u16, target), keepGray)
@@ -379,11 +382,12 @@ impl Decoder
         result.allocPixels()
         let source: *const Decoder      = me
         let shared: *const SamplePlanes = ref planes
-        let target = ref result
-        parallel for |source, shared, target| batch in (.imageSizeY + RowsPerBatch - 1) / RowsPerBatch
+        let parts = result.storedBands(cast(u64, RowsPerBatch))
+        parallel for |source, shared, parts, format| batch in parts.count()
         {
-            let first = cast(s32, batch * RowsPerBatch)
-            source.writePlaneRows(shared, target, first, Math.min(first + RowsPerBatch, source.imageSizeY))
+            // An image stores its rows from the bottom, so the first part has the last rows.
+            let end = source.imageSizeY - cast(s32, batch) * RowsPerBatch
+            source.writePlaneRows(shared, parts[batch], format, Math.max(end - RowsPerBatch, 0), end)
         }
 
         result.metadata = #move .metadata

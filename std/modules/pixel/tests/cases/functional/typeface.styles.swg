@@ -23,12 +23,12 @@ using Core
     let realBold = expect TypeFace.loadStyledAt(path, 1, .Bold)
     Swag.require(realBold.isBold() and not realBold.forceBold)
 
-    // Rasterizing a variant cannot overwrite the ordinary face's borrowed glyph workspace.
+    // Rasterizing a variant cannot overwrite what the ordinary face rasterized.
     let originalBitmap = expect ordinary.renderGlyph('A', 16)
     let width          = originalBitmap.width
-    let height         = originalBitmap.rows
+    let height         = originalBitmap.height
     discard expect combined.renderGlyph('W', 40)
-    Swag.require(originalBitmap.width == width and originalBitmap.rows == height)
+    Swag.require(originalBitmap.width == width and originalBitmap.height == height)
     Swag.require(not ordinary.forceBold and not ordinary.forceItalic)
 
     requireError(try TypeFace.loadStyledAt(path, 2, .Bold))

@@ -234,7 +234,9 @@ python3 tools/tool.py clauses core
 Without a name it takes the modules listed at the top of `tools/clauses.py`, whose clauses are complete. It runs
 `swc sema --check-clauses` for Linux and for Windows. The findings that stay are in `tools/clauses.txt`, each one with its
 reason; a line that no finding needs any more is an error too. A generic function is checked for the types that its module
-uses it with.
+uses it with. A function with `#[Swag.Trusted("reason")]` is believed: its callers follow its clauses, and its body is not
+compared with them. Prefer it to an exception when nothing that an importer can see ends or is kept: it says so once, at the
+place that does it, and `swc audit` lists it.
 
 ## Isolated Linux test campaigns
 

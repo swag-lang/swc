@@ -369,6 +369,13 @@ void main()
     bool  cut    = pc.cut != 0u && fetchTexel(pc.cut, ivec2(0), 0).x > 0.5;
     bool inFrame = all(greaterThanEqual(previous, vec2(0.0))) && all(lessThan(previous, vec2(1.0)));
     bool valid = pc.historyValid != 0u && !cut && expectedDepth > 0.0;
+
+    // A translating camera leaves the sky still while foreground moves
+    // across it. A thin-feature lock there would retain the old silhouette
+    // even after the whole neighborhood has returned to the clear color.
+    if (!moving && centerDepth >= 1.0 && lumaLow == lumaHigh && !isEyeStill(view))
+        valid = false;
+
     float support = 0.0;
     // A rotating camera preserves the relative projection of static
     // layers, but a moving foreground can still uncover the receiver.
@@ -459,6 +466,8 @@ void main()
         confidence = mix(confidence, max(confidence, 0.15), travel);
         // Release the extra history as the camera slows. The indirect
         // light of newly revealed surfaces is still settling at that point.
+        float centered = confidence;
+        float detail = 0.0;
         float balance = 0.0;
         float stableSurface = stationary * keep * support * fast * fast;
         // For a turn in place a stationary receiver keeps its viewing
@@ -494,6 +503,9 @@ void main()
             // Allow that change on a tracked receiver, fading out at edges.
             float smoothPatch = 1.0 - smoothstep(0.10, 0.40, deviation.x / max(mean.x, 1e-4));
             stableSurface *= smoothPatch;
+            // Between a flat patch and a high-contrast silhouette the
+            // center sample resolves texture that reconstruction blurs.
+            detail = stationary * keep * support * travel * (4.0 * smoothPatch * (1.0 - smoothPatch));
             if (!rotating)
                 balance = travel * stationary * keep * smoothPatch * (1.0 - fast);
             slack += stableSurface * (0.075 * max(mean.x, 0.0) + 0.25 * deviation.x);
@@ -549,6 +561,9 @@ void main()
         // a centered sample and a reprojected one. On smooth static surfaces
         // preserve the reconstruction but equalize the phase weights.
         confidence = mix(confidence, 0.45, balance);
+        // On textured surfaces favor phases that sample the output center.
+        // The wider kernel used to average lighting noise erases fine detail.
+        confidence = mix(confidence, max(0.035, centered), detail);
         weight = min(keep * accumulated + confidence, capacity);
     }
 

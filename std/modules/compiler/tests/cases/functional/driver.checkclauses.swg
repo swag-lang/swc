@@ -14,6 +14,9 @@ const Lines = """#global public
                      private scratch: Array!{Node}
                      private hidden: Array!{Node}
                      public shown: maybe *Node
+                     private last: maybe *Node
+                     #[Swag.Owns]
+                     private pages: Array!{*Node}
                  }
 
                  struct Writer { output: maybe *Bag }
@@ -42,6 +45,22 @@ const Lines = """#global public
                      mtd keep(node: *Node) { .shown = node }
                      mtd const pick(other: *const Node, useOther: bool)->*const Node => useOther ? other : ref .items[0]
                      internal mtd clearInside() { .items.clear() }
+                     #[Swag.Trusted("The items come back before the call returns")]
+                     mtd swap() { .items.clear() }
+                     mtd swapTwice() { .swap(); .swap() }
+                     #[Swag.Trusted("The clause says it all")]
+                     private mtd reload()
+                         where ends .items {}
+                     mtd reloadLater() { .reload() }
+                     mtd mark(node: *Node) { .last = node }
+                     mtd markSaid(node: *Node)
+                         where me keeps node { .last = node }
+                     mtd addPage()->*Node
+                     {
+                         let page = Memory.new!{Node}()
+                         .pages.add(page)
+                         return page
+                     }
                  }
 
                  impl Shape for Bag
@@ -55,12 +74,15 @@ const Missing = [
     "'M.Bag.clearLater' does not say 'ends .items', which its body does",
     "'M.Bag.drop' does not say 'ends .hidden', which its body does",
     "'M.Bag.keep' does not say '.shown keeps node', which its body does",
+    "'M.Bag.mark' does not say '.last keeps node', which its body does",
+    "'M.Bag.reloadLater' does not say 'ends .items', which its body does",
     "'M.Bag.pick' does not say 'result from other', which its body does",
     "'M.Writer.finish' does not say 'ends .output', which its body does",
     "'M.Shape.reset' does not say 'ends me', which 'M.Bag.Shape.reset' does"]
 
 // What a caller of another module can see has to be in the signature: neither what the body hides, nor what an internal function
-// does, is asked for.
+// does, is asked for. A trusted function does what its clauses say, and its body is not read. What a private field keeps is said by the
+// value that has the field, and the objects of a list that owns them do not move when it grows.
 #test
 {
     var work = DriverWorkspace{root: rootOfSources()}
@@ -72,7 +94,7 @@ const Missing = [
         Swag.require(Utf8.contains(cast([..] const u8, result), text), result.toString())
     }
 
-    for text in ["Bag.said", "Bag.forget", "signature of 'M.Bag.clearInside'"]
+    for text in ["Bag.said", "Bag.forget", "signature of 'M.Bag.clearInside'", "Bag.swap", "'M.Bag.reload'", "Bag.markSaid", "Bag.addPage"]
     {
         Swag.require(not Utf8.contains(cast([..] const u8, result), text), result.toString())
     }

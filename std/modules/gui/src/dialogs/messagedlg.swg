@@ -281,8 +281,6 @@ public impl MessageDlg
         where .extension keeps wndExtension
         where me keeps wndExtension
         where wndExtension.parent keeps me
-        where ends any Theme
-        where ends any ThemeStyleRef
         where ends any Wnd.children
     {
         Swag.assert(.extension == null)

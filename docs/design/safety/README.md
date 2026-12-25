@@ -711,6 +711,12 @@ On 2026-12-24, by the owner, with the [measures](measures.md):
 11. **A text that does not fit in an error is cut.** An error owns a copy of its fields `string`, in 760 bytes for all of them. A
     longer text loses its end, at the last whole character that fits, and never stays a view of the place where it was made.
 
+On 2026-12-25, by the owner:
+
+13. **A theme ends between two events**, as a window does. The last style that leaves a `Theme` gives it to its `Application`, which
+    releases it once the event is over, so that a function that measures a control ends no theme. A style without an application, or
+    that outlives it, keeps the themes that it left until it ends itself.
+
 On the same day, by the lead of the work, from the questions of the agents:
 
 - **A strict function has the errors of the strict checkers only.** Today's analyses do not report in it, once the checker of

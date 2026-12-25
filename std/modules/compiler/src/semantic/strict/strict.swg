@@ -161,7 +161,7 @@ func checkStrict(program: *Program, workers = 0_u32)
         // What each function does beside its clauses goes to those that call it, whatever their source.
         for index in list
         {
-            signatures.change(index).isInferred = true
+            signatures.change(index).isInferred = not isTrustedWhole(ref program.functions[index])
         }
 
         units.clear()
@@ -333,7 +333,7 @@ private func checkUnits(program: *const Program, states: *Array!{StrictWorker}, 
                 if program.checksClauses
                 {
                     // Nothing was known of those that call each other in a circle.
-                    signatures.change(index).isInferred = true
+                    signatures.change(index).isInferred = not isTrustedWhole(info)
                     state.memory.check(ref function, ref unit.findings)
                     state.memory.tell(signatures.change(index))
                     continue

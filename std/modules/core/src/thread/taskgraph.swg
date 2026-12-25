@@ -180,7 +180,7 @@ impl TaskGraph
     // Jobs added to a running graph come from [[Core.Threading.TaskJob.spawn]]. An error the job
     // raises cancels the graph; [[Core.Threading.TaskGraph.run]] raises the first one.
     mtd add(body: func||(TaskJob) fail)->TaskNode
-        where .blocks keeps body
+        where me keeps body
         where ends .blocks
     {
         let node = .reserveRoot()
@@ -194,7 +194,7 @@ impl TaskGraph
     // Start and wait for a graph with caller jobs on the same thread. A caller job can spawn
     // pool jobs through [[Core.Threading.TaskJob.spawn]].
     mtd addCaller(body: func||(TaskJob) fail)->TaskNode
-        where .blocks keeps body
+        where me keeps body
         where ends .blocks
     {
         let node = .reserveRoot()

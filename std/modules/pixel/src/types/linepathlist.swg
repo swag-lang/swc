@@ -7,6 +7,7 @@ using Core, Core.Math
 // Copies are deep: each path is duplicated and remains independently mutable.
 struct LinePathList
 {
+    #[Swag.Owns]
     internal paths: Array!{*LinePath}     // Owned path pointers.
 
     // Combined bounds of the paths, derived when the list is flattened.
@@ -334,6 +335,7 @@ impl LinePathList
     mtd clear()
         where ends .fillCache
         where ends .paths
+        where drops LinePath
     {
         .invalidateFillCache()
         for p in .paths
@@ -359,6 +361,7 @@ impl LinePathList
     // `scale` is the number of device pixels one path unit covers when the result is drawn;
     // see [[Pixel.LinePath.flatten]].
     mtd flatten(quality: PaintQuality = .Normal, scale = 1.0_f32)
+        where ends any LinePath.polygon.points
     {
         if .paths.isEmpty()
         {
@@ -381,6 +384,7 @@ impl LinePathList
     // Each segment maps the way [[Pixel.LinePath.transform]] describes. The combined bounds are
     // derived again by the next flattening.
     mtd transform(transform: Math.Transform2)
+        where ends any LinePath
     {
         for p in .paths
         {
@@ -392,6 +396,7 @@ impl LinePathList
 
     // Offsets every already-flattened polygon using its winding direction.
     mtd offset(value: f32)
+        where ends any LinePath.polygon.points
     {
         if Math.isZeroEpsilon(value)
         {
@@ -421,6 +426,8 @@ impl LinePathList
     // `toler` controls round-join approximation in pixels.
     mtd offset(value: f32, joinStyle: JoinStyle, toler: f32 = 0.5)
         where ends .paths
+        where ends any LinePath.polygon.points
+        where drops LinePath
     {
         if Math.isZeroEpsilon(value)
         {
@@ -541,6 +548,9 @@ impl LinePathList
     // contours of the same direction cancel instead of merging.
     mtd clean(rule = Clipper.PolyFillType.NonZero)
         where ends .paths
+        where ends any LinePath.elements
+        where ends any LinePath.polygon.points
+        where drops LinePath
     {
         var newList: LinePathList
         newList.minBounds = Vector2.Max
@@ -630,6 +640,9 @@ impl LinePathList
     // ```
     mtd intersect(clip: *LinePathList, rule = Clipper.PolyFillType.NonZero, clipRule = Clipper.PolyFillType.NonZero)
         where ends .paths
+        where ends any LinePath.elements
+        where ends any LinePath.polygon.points
+        where drops LinePath
     {
         var trf: Clipper.Transform
         for p in .paths
@@ -742,7 +755,10 @@ impl LinePathList
     // whose simple contours already express outers and holes is filled as it is; otherwise the
     // region is defined by `rule` over the winding count, and only a single simple contour
     // skips normalization. The list must be flattened first.
+    #[Swag.Trusted("The only paths that end are those of the copy that the list keeps for itself")]
     internal mtd normalizedFill(rule: Clipper.PolyFillType, byDirection: bool)->*LinePathList
+        where ends .fillCache
+        where ends .fillCacheRevisions
     {
         if .fillCacheMatches(rule, byDirection)
         {

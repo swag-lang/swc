@@ -980,7 +980,6 @@ impl MainWnd
         where ends any Application
         where ends any Gui.Timer
         where ends any TrayNotice.sigDismissed
-        where ends any Theme
     {
         .closeResidentNotice()
         let notice = TrayNotice.open(unwrap .surface, title, message, lifetime: 3_s, preview: preview)

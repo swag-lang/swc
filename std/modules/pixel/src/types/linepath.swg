@@ -772,7 +772,7 @@ public impl LinePath
     // [[Pixel.LinePath.recomputeFlattenedPolygon]] after geometric edits; a
     // later path edit may replace the contour completely.
     mtd flattenedPolygon(quality = PaintQuality.Normal)->*Polygon
-        where ends me
+        where ends .polygon.points
     {
         .flatten(quality)
         return ref .polygon
@@ -799,7 +799,7 @@ public impl LinePath
     // The cache keeps the finest flattening produced so far, whichever combination of quality
     // and scale asked for it.
     mtd flatten(quality = PaintQuality.Normal, scale = 1.0_f32)
-        where ends me
+        where ends .polygon.points
     {
         .flattenPoints(quality, scale)
         if not .hasPolygonMetrics and .polygon.points.count

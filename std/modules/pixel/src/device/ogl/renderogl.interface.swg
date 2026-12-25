@@ -50,6 +50,7 @@ impl IRenderer for RenderOgl
     mtd const impl needsNativeWindow()->bool => not .offscreen
 
     mtd impl createContext(renderHandle: maybe *const void, width, height: s32, shared: maybe *RenderContext = null)->RenderContext fail
+        where me keeps renderHandle
     {
         Swag.assert(.offscreen or renderHandle != null, "window-backed OpenGL contexts need a platform drawable")
         Swag.assert(width > 0 and height > 0, "renderer context dimensions must be positive")
@@ -80,6 +81,7 @@ impl IRenderer for RenderOgl
     }
 
     mtd impl deleteContext(context: *RenderContext)
+        where ends context.data
     {
         if not context.data
         {
@@ -142,11 +144,13 @@ impl IRenderer for RenderOgl
     }
 
     mtd impl setCurrentContext(rc: RenderContext)
+        where me keeps rc
     {
         .setCurrentContextImpl(rc)
     }
 
     mtd impl begin(rc: RenderContext)
+        where me keeps rc
     {
         .beginImpl(rc)
     }
@@ -174,12 +178,14 @@ impl IRenderer for RenderOgl
     }
 
     mtd impl draw(painter: *Painter) fail
+        where ends me
     {
         try .drawImpl(painter)
         painter.markSubmitted()
     }
 
     mtd impl bindRenderTarget(target: *RenderTarget, vp: maybe *Math.Rectangle = null)
+        where me keeps target
     {
         .bindRenderTargetImpl(target, vp)
     }
@@ -255,6 +261,7 @@ impl IRenderer for RenderOgl
     mtd impl acquireRenderTarget(width, height: s32)->*RenderTarget => .acquireRenderTargetImpl(width, height)
 
     mtd impl releaseRenderTarget(target: maybe *RenderTarget)
+        where ends target
     {
         .releaseRenderTargetImpl(target)
     }

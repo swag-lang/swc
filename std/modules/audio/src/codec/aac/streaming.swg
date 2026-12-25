@@ -120,6 +120,7 @@ impl StreamEncoder
     // input is accepted. No input is accepted after [[Audio.Aac.StreamEncoder.finish]] begins.
     // Invalid input leaves the stream and the caller's packet unchanged.
     mtd push(samples: [..] const s16, packet: *Array!{u8})->u64 fail
+        where ends packet.buffer
     {
         if .finalizing
         {
@@ -166,6 +167,7 @@ impl StreamEncoder
     // Returns true while a packet was produced. Call until false before closing the recording;
     // repeated calls after completion return false and clear `packet`. An empty stream emits none.
     mtd finish(packet: *Array!{u8})->bool fail
+        where ends packet.buffer
     {
         packet.clear()
         if .ended

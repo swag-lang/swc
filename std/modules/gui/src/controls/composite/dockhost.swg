@@ -216,8 +216,6 @@ impl DockHost
         where ends .children
         where ends .nodes
         where ends .panes
-        where ends any Theme
-        where ends any ThemeStyleRef
         where ends me
         where ends view
     {
@@ -247,8 +245,6 @@ impl DockHost
         where me keeps view
         where view.parent keeps me
         where ends .panes
-        where ends any Theme
-        where ends any ThemeStyleRef
         where ends view
     {
         .validatePane(id, view, minimumSize)

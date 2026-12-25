@@ -10810,6 +10810,8 @@ private impl Drawing
 // Missing, nonpositive, or unrepresentable natural dimensions fail. Child elements and their
 // resources are deliberately not validated; use [[Pixel.Svg.Drawing.parse]] to prepare the complete drawing.
 func parseImageSize(text: string)->Vector2 fail
+    where ends any LinePath.elements
+    where ends any LinePath.polygon.points
 {
     var drawing: Drawing
     var parser = Parser{text: text, drawing: ref drawing, dimensionsOnly: true}
@@ -10915,19 +10917,25 @@ impl Drawing
     //
     // `options` confines external image references and selects the typefaces for text;
     // see [[Pixel.Svg.ParseOptions]]. Unknown elements and attributes are ignored.
-    func parse(text: string, options: ParseOptions = {})->Drawing fail =>
+    func parse(text: string, options: ParseOptions = {})->Drawing fail
+        where ends any LinePath.elements
+        where ends any LinePath.polygon.points =>
         try parseDrawing(text, options, func(parser: *Parser, href: string)->u64 fail => try parser.loadRaster(href))
 
     // Parses an SVG document that contains vector shapes and text only.
     //
     // Uses the same geometry and paint rules as [[Pixel.Svg.Drawing.parse]]. A visible raster
     // image reference fails without loading it. Use this for vector assets such as icon sheets.
-    func parseVector(text: string, options: ParseOptions = {})->Drawing fail =>
+    func parseVector(text: string, options: ParseOptions = {})->Drawing fail
+        where ends any LinePath.elements
+        where ends any LinePath.polygon.points =>
         try parseDrawing(text, options, null)
 
     // Parses the drawing with raster references resolved exclusively by the given caller.
     // Repeated references to the same authored href reuse its image.
-    func parseWithRasterResolver(text: string, resolver: RasterResolver, options: ParseOptions = {})->Drawing fail =>
+    func parseWithRasterResolver(text: string, resolver: RasterResolver, options: ParseOptions = {})->Drawing fail
+        where ends any LinePath.elements
+        where ends any LinePath.polygon.points =>
         try parseDrawing(text, options, func(parser: *Parser, href: string)->u64 fail => try parser.loadResolvedRaster(href), resolver)
 
     private func parseDrawing(text: string, options: ParseOptions, rasterLoader: maybe RasterLoader, rasterResolver: maybe RasterResolver = null)->Drawing fail
@@ -11266,6 +11274,11 @@ impl Drawing
     // Fills follow the fill rule of each shape, normalized when the document is parsed, and
     // strokes honor width, caps, and joins scaled by `scale`.
     mtd paint(painter: *Painter, x, y: f32, scale = 1.0_f32)
+        where painter keeps .texts
+        where ends any LinePath.elements
+        where ends any LinePath.polygon.points
+        where ends painter.commandBuffer
+        where ends painter.vertexBuffer
     {
         // Contours are flattened in drawing units, so a magnified drawing needs the scale to
         // reach the tolerance or its curves show their segments. Shown smaller than its own
@@ -12215,6 +12228,8 @@ impl Drawing
     // below instead: filling the supersampled buffer is the whole cost here, and a
     // GPU backend does it in a fraction of the time.
     mtd rasterize(width, height: s32, supersample: u8 = 2)->Image
+        where ends any LinePath.elements
+        where ends any LinePath.polygon.points
     {
         Swag.assert(width > 0 and height > 0)
 
@@ -12237,6 +12252,9 @@ impl Drawing
     // called — because this records a complete painter submission and executes it.
     // Returns an invalid image when the backend cannot allocate, draw, or read a tile.
     mtd rasterize(renderer: IRenderer, width, height: s32, supersample: u8 = 2)->Image
+        where ends any LinePath.elements
+        where ends any LinePath.polygon.points
+        where ends renderer
     {
         Swag.assert(width > 0 and height > 0)
         return .rasterizeWithSampleTileSide(renderer, width, height, supersample, RasterSampleTileSide)
@@ -12250,6 +12268,8 @@ impl Drawing
     // by whole pixels. Returns an invalid image for invalid dimensions, allocation failure,
     // or when it observes task cancellation through [[Swag.isCancelled]].
     mtd rasterizeRegion(x, y: f32, width, height: s32, scale: f32)->Image
+        where ends any LinePath.elements
+        where ends any LinePath.polygon.points
     {
         return .rasterizeRegionTransformed(width, height, {m11: scale, m22: scale, tx: -x, ty: -y})
     }
@@ -12260,6 +12280,8 @@ impl Drawing
     // `x` and `y` locate the region within the full image. Returns an invalid image for invalid
     // dimensions, allocation failure, or when it observes task cancellation.
     mtd rasterizeRegion(x, y: f32, width, height: s32, viewport: Vector2)->Image
+        where ends any LinePath.elements
+        where ends any LinePath.polygon.points
     {
         if viewport.x <= 0 or
            viewport.y <= 0 or

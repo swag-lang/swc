@@ -1790,7 +1790,7 @@ public impl Painter
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
-        where ends path
+        where ends path.polygon.points
     {
         let pen = Pen.createSolid(color, penSize)
         .drawPath(path, pen)
@@ -1802,7 +1802,7 @@ public impl Painter
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
-        where ends path
+        where ends path.polygon.points
     {
         .drawStrokeContour(path, pen, {})
     }
@@ -2228,6 +2228,7 @@ public impl Painter
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
+        where ends any LinePath.polygon.points
     {
         .drawPathList(pathList, pen, mode, clipSegments)
     }
@@ -2359,6 +2360,7 @@ public impl Painter
         where ends .scanContourEnds
         where ends .scanPoints
         where ends .vertexBuffer
+        where ends any LinePath.polygon.points
     {
         if pathList.paths.isEmpty()
         {

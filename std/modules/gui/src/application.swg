@@ -177,6 +177,7 @@ struct Application
     modalSurfaces:            Array!{*Surface}                   // Surface stack of the nested modal loops.
     modalWatch:               maybe func||(*Surface)->String     // Set by a test host: why the modal `surface` must not wait any longer, or nothing.
     toDelete:                 Array!{{ ptr: maybe *void, type: *const Swag.TypeInfo }}     // Deferred deletions.
+    retiredThemes:            maybe *ThemeQueue                  // Themes that no style uses any more, released with `toDelete`.
     systemReducedMotion:      bool                               // Platform client-area-animation preference.
     systemPrefersLight:       bool                               // Whether the platform asks applications for a light theme.
     inClockFrame:             bool                               // Whether a clock frame runs inside a desktop loop.
@@ -976,6 +977,30 @@ private impl Application
         }
 
         .toDelete.clear()
+
+        // The windows released just above were the last ones to use some of the themes.
+        .releaseThemes()
+    }
+
+    // Releases the themes that no style uses any more. A modal loop runs inside an event that can still read them.
+    internal mtd releaseThemes()
+        where drops Theme
+    {
+        if not .inModalLoop
+        {
+            .retiredThemes?.flush()
+        }
+    }
+
+    // Returns where the styles of this application leave the themes that they no longer use.
+    internal mtd themeQueue()->*ThemeQueue
+    {
+        if not .retiredThemes
+        {
+            .retiredThemes = Memory.new!{ThemeQueue}()
+        }
+
+        return .retiredThemes
     }
 
     // Repaints every surface that has something to repaint, and does nothing else.
@@ -1440,6 +1465,14 @@ impl Application
 
         .deletePointers()
         .releaseRenderResources()
+
+        // A style can outlive the application: it then releases its own theme.
+        .style.release()
+        if let queue = .retiredThemes
+        {
+            .retiredThemes = null
+            queue.close()
+        }
     }
 
     internal mtd retirePdfWorker(release: func||(bool)->bool)
@@ -1697,7 +1730,7 @@ impl Application
                 .theme = Memory.new!{Theme}()
             }
 
-            .style.set(.theme)
+            .style.own(.theme, me)
             registerDefaultThemeResources(ref .resources)
             registerDefaultStrings(ref .resources)
         }

@@ -315,6 +315,7 @@ impl X11Capture
     }
 
     mtd property(window: u32, name: string, format: u8, limit: u32 = 16384)->Array!{u8}
+        where ends .connection
     {
         let connection = unwrap .connection
         let atom       = .atom(name)
@@ -349,6 +350,7 @@ impl X11Capture
     }
 
     mtd textProperty(window: u32, name: string)->String
+        where ends .connection
     {
         let bytes = .property(window, name, 8)
         let text  = cast(string, bytes.toSlice())
@@ -361,6 +363,7 @@ impl X11Capture
     }
 
     mtd windowRect(window: u32)->Math.Rectangle
+        where ends .connection
     {
         let connection = unwrap .connection
         if not window
@@ -429,6 +432,7 @@ impl X11Capture
 
     // Returns the topmost viewable window under a desktop point, or zero; `ignore` is never chosen.
     mtd windowAt(ignore: u32, x, y: f32)->u32
+        where ends .connection
     {
         // A window manager lists its clients independently of decoration and reparenting frames.
         let clients = .property(.screen.root, "_NET_CLIENT_LIST_STACKING", 32, 262144)
@@ -464,6 +468,7 @@ impl X11Capture
     }
 
     mtd activeWindow()->u32
+        where ends .connection
     {
         let bytes = .property(.screen.root, "_NET_ACTIVE_WINDOW", 32, 4)
         if bytes.count != 4
@@ -477,6 +482,7 @@ impl X11Capture
     }
 
     mtd windowInfo(window: u32)->{ title: String, className: String, processId: u32 }
+        where ends .connection
     {
         var result: #returntype
         result.title = .textProperty(window, "_NET_WM_NAME")
@@ -518,6 +524,7 @@ impl X11Capture
     }
 
     mtd image(drawCursor: bool, x, y, width, height: s32)->Image fail
+        where ends .connection
     {
         var result: Image
         discard try .imageInto(ref result, drawCursor, x, y, width, height)
@@ -778,6 +785,7 @@ impl X11Capture
     {readbackMicroseconds: u64, copyMicroseconds: u64, composeMicroseconds: u64,
         copiedPixels: u64} fail
         where ends target
+        where ends .connection
     {
         let area = SourceOptions{x, y, width, height, drawCursor}
         try validateCaptureRect(area, .screen.width_in_pixels, .screen.height_in_pixels)

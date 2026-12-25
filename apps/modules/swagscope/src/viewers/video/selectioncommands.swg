@@ -137,7 +137,6 @@ impl Panel
     }
 
     mtd setNamedSubtitleStyle(arguments: [..] const string)
-        where ends any Theme
     {
         var options: SubtitleStyleOptions
         let parsed = catch Commands.parse(ref options, arguments) { return; }

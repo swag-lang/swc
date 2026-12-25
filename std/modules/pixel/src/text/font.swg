@@ -222,6 +222,7 @@ public struct FontCache
 
     internal
     {
+        #[Swag.Owns]
         glyphCaches:       Array!{maybe *GlyphCache}     // Glyph storage, one per typeface / reference size / style.
         fonts:             ArrayPtr!{Font}     // Views handed out by this cache.
         fallbackTypeFaces: Array!{*TypeFace}
@@ -255,6 +256,7 @@ public impl FontCache
     // [[Pixel.RenderOgl.opDrop]].
     mtd clear()
         where ends me
+        where drops Font
     {
         .fonts.clear()
         for it in .glyphCaches
@@ -367,6 +369,7 @@ public impl FontCache
     // 'atlasMode' is the concrete glyph cache mode; 'intent' is the creation mode stored on the
     // font and may be 'Auto'. Both take part in the identity, so an automatic font and an explicit
     // MSDF font of the same size are two distinct views.
+    #[Swag.Trusted("Only the tables of the cache grow, and nothing shows them")]
     private mtd createView(typeFace: *TypeFace, size, refSize, spread: u32, atlasMode, intent: FontRenderMode, forceBold, forceItalic: bool)->*Font
     {
         Swag.assert(typeFace != null)
@@ -413,8 +416,6 @@ public impl FontCache
     // `mode` selects the rendering technique. `Auto`, the default, adapts between bitmap and MSDF
     // rendering at draw time. The returned view is owned by this cache; never delete it.
     mtd createFont(typeFace: *TypeFace, size: u32, mode = FontRenderMode.Auto, forceBold = false, forceItalic = false)->*Font
-        where ends .fonts
-        where ends .glyphCaches
     {
         switch mode
         {
@@ -441,8 +442,6 @@ public impl FontCache
     // through `fail`. Typefaces are shared process-wide: they are immutable parsed files with no
     // graphics resource of their own, so loading the same one through two caches parses it once.
     mtd createFont(fullName: string, size: u32, mode = FontRenderMode.Auto, forceBold = false, forceItalic = false)->*Font fail
-        where ends .fonts
-        where ends .glyphCaches
     {
         Swag.assert(fullName.count != 0)
         let typeFace = try TypeFace.load(fullName)
@@ -489,6 +488,7 @@ public impl Font
     // faces and the font's cached resolutions are used. A skipped search leaves no cached miss.
     //
     // This resolves individual scalars; it does not perform cluster shaping or bidi layout.
+    #[Swag.Trusted("Only the table of fallback fonts grows, and nothing shows it")]
     mtd resolveRune(c: rune, searchSystemFallback = true)->*Font
     {
         if .glyphIndex(c)
@@ -532,8 +532,6 @@ public impl Font
     }
 
     internal mtd withTypeFace(face: *TypeFace)->*Font
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches
     {
         let bold   = .cache.typeFace.isBold() or .cache.typeFace.forceBold or .forceBold
         let italic = .cache.typeFace.isItalic() or .cache.typeFace.forceItalic or .forceItalic
@@ -544,21 +542,18 @@ public impl Font
     mtd getGlyphDesc(c: rune)->*const GlyphDesc => .resolveRune(c).cache.getGlyphDesc(c)
 
     // Returns the descriptor of a glyph index of this font's typeface, in reference-size pixels.
-    mtd getGlyphDescByIndex(glyphIndex: u32)->*const GlyphDesc
-        where ends any Face => .cache.getGlyphDescByIndex(glyphIndex)
+    mtd getGlyphDescByIndex(glyphIndex: u32)->*const GlyphDesc => .cache.getGlyphDescByIndex(glyphIndex)
 
     // Returns the descriptor of a glyph index with its metrics, whether or not it was ever drawn.
     //
     // It is the descriptor [[Pixel.Font.getGlyphDescByIndex]] returns, except that a distance-field
     // glyph gets its `uv` and `atlasIndex` only once something draws it. A field costs far more
     // than the metrics, and an automatic font measures many glyphs it then draws as bitmaps.
-    mtd getGlyphMetrics(glyphIndex: u32)->*const GlyphDesc
-        where ends any Face => .cache.getGlyphMetrics(glyphIndex)
+    mtd getGlyphMetrics(glyphIndex: u32)->*const GlyphDesc => .cache.getGlyphMetrics(glyphIndex)
 
     // Returns a glyph's horizontal advance in the font cache's reference-size pixels.
     // Loads the metrics without allocating an atlas or generating bitmap coverage.
     mtd referenceGlyphAdvance(glyphIndex: u32)->f32 fail
-        where ends any Face
     {
         let cache = .cache
         if let entry = cache.glyphRef.tryFind(glyphIndex)
@@ -596,7 +591,7 @@ public impl Font
     //
     // Zero is returned for any typeface that is not CID-keyed.
     mtd glyphIndexByCid(cid: u32)->u32
-        where ends any Face => .cache.typeFace.face.glyphIndexByCid(cid)
+        where ends any Face.size => .cache.typeFace.face.glyphIndexByCid(cid)
 
     // Returns the horizontal kerning between two glyph indices, in pixels at the drawing size.
     //
@@ -613,8 +608,6 @@ public impl Font
     // size-independent MSDF view at or above the automatic quality threshold, and a
     // crisp bitmap rasterized at the exact device pixel size below it.
     func resolveDrawFont(font: *Font, effectivePx: f32)->*Font
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches
     {
         if font.mode == .Bitmap
         {
@@ -660,6 +653,7 @@ impl GlyphCache
     // Returns horizontal kerning in reference-size pixels.
     //
     // Returns 0 when the typeface has no kerning pair for the pair.
+    #[Swag.Trusted("Only the table of kerning pairs grows, and nothing shows it")]
     mtd kerning(leftIndex, rightIndex: u32)->f32
     {
         // Most fonts carry no legacy 'kern' table: skip the per-pair hash lookup entirely.
@@ -684,9 +678,7 @@ impl GlyphCache
     }
 
     // Returns the descriptor of a rune, rendered at the reference size on first use.
-    mtd getGlyphDesc(c: rune)->*const GlyphDesc
-        where ends any Face.familyName
-        where ends any Face.glyph.bitmap.pitch => .getGlyphDescByIndex(.typeFace.face.glyphIndex(c))
+    mtd getGlyphDesc(c: rune)->*const GlyphDesc => .getGlyphDescByIndex(.typeFace.face.glyphIndex(c))
 
     // Rasterizes a typeface glyph into the face bitmap using this cache's mode.
     //
@@ -696,8 +688,6 @@ impl GlyphCache
     // This is a low-level cache operation; [[Pixel.GlyphCache.getGlyphDescByIndex]]
     // normally invokes it automatically when a descriptor is first requested.
     mtd renderGlyphBitmap(glyphIndex: u32, subpixel: u32 = 0) fail
-        where ends any Face.familyName
-        where ends any Face.glyph.bitmap.pitch
     {
         Sync.scopedLock(ref .typeFace.glyphMutex)
         try .renderGlyphBitmapLocked(glyphIndex, subpixel)
@@ -723,8 +713,6 @@ impl GlyphCache
     // carry that offset, and its advance is the same at every position. An MSDF glyph has one
     // rasterization, returned for every position.
     mtd getGlyphDescByIndex(glyphIndex: u32, subpixel: u32 = 0)->*const GlyphDesc
-        where ends any Face.familyName
-        where ends any Face.glyph.bitmap.pitch
     {
         let desc = .getGlyphMetrics(glyphIndex, subpixel)
         .requireInk(desc)
@@ -732,9 +720,8 @@ impl GlyphCache
     }
 
     // Puts a glyph that was only measured in the atlas, before a draw samples it.
+    #[Swag.Trusted("Only the atlases of the cache grow, and nothing shows them")]
     mtd requireInk(desc: *const GlyphDesc)
-        where ends any Face.familyName
-        where ends any Face.glyph.bitmap.pitch
     {
         if desc.atlasIndex >= 0 or desc.width == 0 or desc.height == 0
         {
@@ -755,9 +742,8 @@ impl GlyphCache
     //
     // A bitmap glyph is rasterized at once. A distance field is left to
     // [[Pixel.GlyphCache.requireInk]].
+    #[Swag.Trusted("Only the tables of the cache grow, and nothing shows them")]
     mtd getGlyphMetrics(glyphIndex: u32, subpixel: u32 = 0)->*const GlyphDesc
-        where ends any Face.familyName
-        where ends any Face.glyph.bitmap.pitch
     {
         let position = .renderMode == .Msdf ? 0 : subpixel % SubpixelPositions
         let key      = glyphIndex | (position << 28)

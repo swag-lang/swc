@@ -260,7 +260,6 @@ impl PropertiesCtrl
 
     // Shows the editor in the `kind` presentation, with the same structures and filters.
     mtd setKind(kind: PropertiesKind)
-        where ends any Theme
     {
         if .properties.kind == kind
         {

@@ -129,7 +129,7 @@ func decode(root: s32)
     for i in N
     {
         let v = next() % 256
-        g_Text[i] = cast(u8, v * (next() % 256) * v >> 16)
+        g_Text[i] = cast(u8, (v * (next() % 256) * v) >> 16)
     }
 
     let root = plant()

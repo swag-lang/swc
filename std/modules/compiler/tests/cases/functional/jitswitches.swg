@@ -151,7 +151,13 @@ private func countTables(module: *const IrModule)->u64
 {
     var body: X64.Body
     body.build(module, 0)
-    return body.tables.count
+    var count = 0_u64
+    for table in body.tables where table.entryCount != 0
+    {
+        count += 1
+    }
+
+    return count
 }
 
 // Every value near the tests, wherever they are among the numbers of the type.
@@ -272,6 +278,99 @@ private func countTables(module: *const IrModule)->u64
                 numbers[skips] = last
                 let end = cast(u64, ref numbers[skips]) + 8
                 Swag.require(function(ref numbers[0]) == (last < CaseCount ? end * #wrap (last * 7 + 3) : end))
+            }
+        }
+    }
+}
+
+// The start leads to the middle of the tests, whose end has a table of its own. The loop goes through all of them.
+#test
+{
+    #[Swag.CallingConvention(.C)]
+    alias Function = func(*const u64, u64)->u64
+
+    const CaseCount = 10_u32
+    for type in [IrType.I8, .I32, .I64]
+    {
+        for before in [1_u32, 2, 3, 5]
+        {
+            for isShared in [false, true]
+            {
+                var module: IrModule
+                var b       = IrWriter.start(ref module, "loop", .I64, [.I64, .I64])
+                let loop    = b.addBlock()
+                let next    = b.addBlock()
+                let more    = b.addBlock()
+                let done    = b.addBlock()
+                let place   = b.value(.I64)
+                let sum     = b.value(.I64)
+                let integer = b.value(type)
+                var tests:  [CaseCount + 1] u32
+                for i in tests.count
+                {
+                    tests[i] = b.addBlock()
+                }
+
+                // The number of elements tells whether the first tests are useful.
+                b.copy(place, 0)
+                b.copy(sum, b.integer(.I64, 1))
+                b.copy(integer, b.op(.Load, type, place))
+                let isSmall = b.op(.LtU, type, integer, b.integer(type, before))
+                b.branch(isSmall, loop, isShared ? tests[before] : loop)
+
+                b.begin(loop)
+                b.copy(integer, b.op(.Load, type, place))
+                b.jump(tests[0])
+                for i in CaseCount
+                {
+                    let own = b.addBlock()
+                    b.begin(tests[i])
+                    b.branch(b.op(.Eq, type, integer, b.integer(type, i)), own, tests[i + 1])
+                    b.begin(own)
+                    b.copy(sum, b.op(i & 1 ? .Mul : .Add, .I64, sum, b.integer(.I64, cast(s64, i) * 4 + 3)))
+                    b.jump(next)
+                }
+
+                b.begin(tests[CaseCount])
+                b.copy(sum, b.op(.Xor, .I64, sum, b.integer(.I64, 0x5555)))
+                b.jump(next)
+
+                b.begin(next)
+                b.copy(sum, b.op(.Mul, .I64, sum, b.integer(.I64, 33)))
+                b.copy(place, b.op(.Add, .I64, place, b.integer(.I64, 8)))
+                b.copy(1, b.op(.Sub, .I64, 1, b.integer(.I64, 1)))
+                b.branch(b.op(.Eq, .I64, 1, b.integer(.I64, 0)), done, more)
+                b.begin(more)
+                b.jump(loop)
+                b.begin(done)
+                b.ret(sum)
+                Swag.require(verifyModule(ref module).isValid())
+
+                // A single test before the other table stays.
+                Swag.require(countTables(ref module) == (isShared and before > 1 ? 2 : 1))
+                var body: X64.Body
+                body.build(ref module, 0)
+                let table  = body.tables.back()
+                let isFull = not isShared or before > 1
+                Swag.require(table.first == (isFull ? 0 : before) and table.entryCount == CaseCount - (isFull ? 0 : before), Format.toString("% % % %", before, isShared, table.first, table.entryCount).toString())
+
+                let program  = expect JitProgram.compile(ref module)
+                let function = cast(Function, program.address(0))
+                let mask     = X64.zeroExtend(type, Swag.U64.Max)
+                for start in 40_u64
+                {
+                    var numbers: [8] u64
+                    var wanted = 1_u64
+                    for i in numbers.count
+                    {
+                        let number = (start * #wrap 7 + #wrap i * #wrap 5) % 13
+                        numbers[i] = number == 12 ? mask : number == 11 ? mask / 2 + 1 : number
+                        wanted     = numbers[i] >= CaseCount ? wanted ^ 0x5555 : numbers[i] & 1 ? wanted * #wrap (numbers[i] * 4 + 3) : wanted + #wrap (numbers[i] * 4 + 3)
+                        wanted     = wanted * #wrap 33
+                    }
+
+                    Swag.require(function(ref numbers[0], numbers.count) == wanted)
+                }
             }
         }
     }

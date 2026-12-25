@@ -605,8 +605,10 @@ the Arc selection ground with an Arc glyph.
 A short confirmation of something the hand just did — copied, saved, removed, mounted — or a
 failure that does not need a question. One card stands centred above the bottom edge of its
 parent or the part of it the application sets aside for its work. The single-line card is 48 high with
-corner 10, 18 of side padding, a floating shadow and a strong hairline. A status badge carries
-an Arc check mark or a critical glyph. The sentence is bold, the name or path uses secondary
+corner 10, 18 of side padding, a floating shadow and a strong hairline. The card stays neutral:
+its tone is a badge filled with one color, holding an Arc check mark, an information glyph, a
+caution glyph or a critical glyph. A program may put its own picture there; one with colors of
+its own, such as the application mark on the news of an update, stands without the badge. The sentence is bold, the name or path uses secondary
 ink, and an optional action sits on a raised ground with Arc link ink ("Undo", "Show", "Details").
 
 It arrives with the floating arrival, 8 px upward; it stays 3 s, 4.5 s when it carries an

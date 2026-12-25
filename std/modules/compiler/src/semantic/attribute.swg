@@ -220,6 +220,7 @@ const KnownAttributes: [?] KnownAttribute =
         {"Workgroup", .Function, .None},
         {"ShaderField", .Field, .None},
         {"StageInput", .Parameter, .None},
+        {"Specialize", .Parameter, .None},
         {"EarlyDepthTest", .Function, .None},
         {"Trusted", .Function | .Block, .Text},
         {"PrintMicro", .Function | .Struct | .File, .Text},

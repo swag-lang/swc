@@ -185,9 +185,10 @@ struct IrStageField
 // Names a memory that a device gives to a function that it starts.
 enum IrShaderMemory: u8
 {
-    Constants     // The push constants
-    Inputs        // What the previous stage gives
-    Outputs       // What the next stage gets
+    Constants          // The push constants
+    Specialization     // What the program gives when it makes the pipeline
+    Inputs             // What the previous stage gives
+    Outputs            // What the next stage gets
 }
 
 // Describes a memory that a device gives to a function that it starts, through the address in one of its parameters.

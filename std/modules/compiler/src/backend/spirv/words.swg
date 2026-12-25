@@ -120,6 +120,16 @@ impl SpirvWords
         return id
     }
 
+    // Declares a number of 32 bits that the program gives when it makes a pipeline, and that is zero otherwise.
+    mtd newChoice(index: u32)->u32
+    {
+        let type = .uintType()
+        let id   = .newId()
+        .globals.add([headOf(.SpecConstant, 4), type, id, 0])
+        .decorate(id, .SpecId, [index])
+        return id
+    }
+
     // Declares a variable of the module, which the entry point uses.
     mtd newGlobal(storage: SpvStorage, type: u32, initializer: u32 = 0)->u32
     {

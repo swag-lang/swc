@@ -5,14 +5,15 @@ using Core
 // Names what an address starts from.
 enum PlaceRoot: u8
 {
-    None          // A number, which is not an address
-    Constants     // The push constants
-    Input         // What the previous stage gives
-    Output        // What the next stage gets
-    Resource      // What is behind a descriptor
-    Workgroup     // A variable of the workgroup
-    Slot          // A stack variable
-    Data          // The data of the module, which never changes
+    None               // A number, which is not an address
+    Constants          // The push constants
+    Specialization     // What the program gives when it makes the pipeline
+    Input              // What the previous stage gives
+    Output             // What the next stage gets
+    Resource           // What is behind a descriptor
+    Workgroup          // A variable of the workgroup
+    Slot               // A stack variable
+    Data               // The data of the module, which never changes
 }
 
 // Holds a part of an address that only the device knows: `scale` times the value `id`, in 32 bits.
@@ -119,22 +120,24 @@ struct SpirvMemory
 
     private
     {
-        module:    maybe *const IrModule
-        function:  maybe *IrFunction
-        shader:    maybe *const IrShader
-        words:     maybe *SpirvWords
-        stage:     maybe *SpirvStage
-        layouts:   Array!{IrLayout}     // Those of the module, then those of the variables themselves
-        types:     Array!{u32}          // Id of each layout, or zero
-        plains:    Array!{u32}          // The same without the places of the members, for what no other program sees
-        views:     Array!{ResourceView}
-        slotIds:   Array!{u32}
-        slotTypes: Array!{u32}     // Layout of each stack variable
-        groupIds:  Array!{u32}     // Variable of the workgroup that each table gives, or zero
-        tables:    Array!{DataTable}
-        constants: u32     // Variable of the push constants, or zero
-        indexes:   Array!{KnownIndex}
-        records:   Array!{KnownRecord}
+        module:     maybe *const IrModule
+        function:   maybe *IrFunction
+        shader:     maybe *const IrShader
+        words:      maybe *SpirvWords
+        stage:      maybe *SpirvStage
+        layouts:    Array!{IrLayout}     // Those of the module, then those of the variables themselves
+        types:      Array!{u32}          // Id of each layout, or zero
+        plains:     Array!{u32}          // The same without the places of the members, for what no other program sees
+        views:      Array!{ResourceView}
+        slotIds:    Array!{u32}
+        slotTypes:  Array!{u32}     // Layout of each stack variable
+        groupIds:   Array!{u32}     // Variable of the workgroup that each table gives, or zero
+        tables:     Array!{DataTable}
+        constants:  u32             // Variable of the push constants, or zero
+        choices:    Array!{u32}     // Constant of each word of the specialization, or zero
+        choiceList: u32             // Variable with all of them, or zero
+        indexes:    Array!{KnownIndex}
+        records:    Array!{KnownRecord}
     }
 }
 
@@ -192,6 +195,9 @@ impl SpirvMemory
         .splitVectors = 0
         .layouts      = module.device.layouts
         .constants    = 0
+        .choiceList   = 0
+        let choices = shader.layoutOf(.Specialization)
+        reset(ref .choices, choices == NoValue ? 0_u32 : (module.device.layouts[choices].size + 3) / 4, 0)
         .views.clear()
         .tables.clear()
         .indexes.clear()
@@ -334,7 +340,9 @@ impl SpirvMemory
             return .loadNarrow(place, type)
         }
 
-        let path = .findPath(place, type)
+        // The specialization is only words.
+        let isWords = place.root == .Specialization
+        let path    = isWords ? AccessPath{} : .findPath(place, type)
         if path.isGap
         {
             return .words!.constantOf(.ConstantNull, .typeOfIr(type))
@@ -361,7 +369,7 @@ impl SpirvMemory
 
         if hasLanes(type)
         {
-            .splitVectors += 1
+            .splitVectors += isWords ? 0_u32 : 1
             var lanes: Array!{u32}
             for i in laneCount(type)
             {
@@ -383,8 +391,8 @@ impl SpirvMemory
             return .words.compute(.Bitcast, .typeOfIr(.I64), [both])
         }
 
-        let word = .words!.compute(.Load, .words.uintType(), [.pointWord(place)])
-        return type == .I32 ? word : .words.compute(.Bitcast, .typeOfIr(type), [word])
+        let word = .loadWord(place)
+        return type == .I32 ? word : .words!.compute(.Bitcast, .typeOfIr(type), [word])
     }
 
     // Writes the value `id` of type `type`.
@@ -395,7 +403,10 @@ impl SpirvMemory
             return
         }
 
-        if place.root == .Data or place.root == .Constants or place.root == .Input
+        if place.root == .Data or
+           place.root == .Constants or
+           place.root == .Specialization or
+           place.root == .Input
         {
             .refuse("a write to what is constant")
             return
@@ -1105,11 +1116,67 @@ private impl SpirvMemory
     {
         let words = unwrap .words
         let uint  = words.uintType()
-        let word  = words.compute(.Load, uint, [.pointWord(place)])
+        let word  = .loadWord(place)
+        let mask  = words.uint(type == .I8 ? 0xFF_u32 : 0xFFFF)
+        if place.termCount == 0
+        {
+            let start = cast(u32, cast #bit(u64, place.offset) & 3) * 8
+            let bits  = start == 0 ? word : words.compute(.ShiftRightLogical, uint, [word, words.uint(start)])
+            return words.compute(.BitwiseAnd, uint, [bits, mask])
+        }
+
         let byte  = words.compute(.BitwiseAnd, uint, [.byteOf(place), words.uint(3)])
         let shift = words.compute(.ShiftLeftLogical, uint, [byte, words.uint(3)])
         let moved = words.compute(.ShiftRightLogical, uint, [word, shift])
-        return words.compute(.BitwiseAnd, uint, [moved, words.uint(type == .I8 ? 0xFF_u32 : 0xFFFF)])
+        return words.compute(.BitwiseAnd, uint, [moved, mask])
+    }
+
+    // Reads the word around a place.
+    mtd loadWord(place: SpirvPlace)->u32
+    {
+        let words = unwrap .words
+        if place.root != .Specialization
+        {
+            return words.compute(.Load, words.uintType(), [.pointWord(place)])
+        }
+
+        if place.termCount == 0
+        {
+            let index = cast #bit(u64, place.offset) / 4
+            if index < .choices.count
+            {
+                return .choiceAt(cast(u32, index))
+            }
+
+            .refuse("a read out of its specialization")
+            return words.uint(0)
+        }
+
+        // An index that only the device knows reads a list of all of them.
+        if .choiceList == 0
+        {
+            for i in .choices.count
+            {
+                discard .choiceAt(cast(u32, i))
+            }
+
+            let list = words.typeOf(.TypeArray, [words.uintType(), words.uint(cast(u32, .choices.count))])
+            .choiceList = words.newGlobal(.Private, list, words.constantOf(.SpecConstantComposite, list, .choices.toSlice()))
+        }
+
+        let pointer = .chain(.Private, .choiceList, [.wordOf(place)], words.uintType(), true)
+        return words.compute(.Load, words.uintType(), [pointer])
+    }
+
+    // Returns the constant of a word of the specialization.
+    mtd choiceAt(index: u32)->u32
+    {
+        if .choices[index] == 0
+        {
+            .choices[index] = .words!.newChoice(index)
+        }
+
+        return .choices[index]
     }
 
     // Reads the data of the module, which is known unless an index is not.

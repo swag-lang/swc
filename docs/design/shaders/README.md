@@ -390,7 +390,9 @@ func shadeMaterial!{Pass: ShadingPass}(input: SurfaceVaryings, push: DrawPush, #
 }
 ```
 
-Its words become specialization constants of SPIR-V, and the conditions are ordinary ones. Prism gives the key of the
+Each 32 bits of it become a specialization constant of SPIR-V, whose id is their place and whose value is zero until
+the program gives it. The conditions are ordinary ones. An element whose index is only known on the GPU is read in an
+array made of these constants. Prism gives the key of the
 material to the specializer, which sets the constants, folds the conditions that depend on them and removes the code
 and the inputs that nothing uses. The driver then gets a module as small as today. The result is cached with the hash
 of the module and the key, as `Prism.ShaderCache` does now.
@@ -489,6 +491,21 @@ None spills a register.
 | | `navi21` | 201 against 201 | 264 against 330 | 472 against 583 | 32 against 32 |
 | [tonemap](measures/tonemap.swg), the fragment | `navi31` | 903 against 929 | 282 against 292 | 1244 against 1247 | 36 against 48 |
 | | `navi21` | 771 against 802 | 406 against 426 | 1309 against 1321 | 40 against 40 |
+| [material](measures/material.swg), a painted metal | `navi31` | 412 against 408 | 281 against 281 | 2355 against 2340 | 48 against 48 |
+| | `navi21` | 340 against 339 | 422 against 420 | 2400 against 2392 | 32 against 32 |
+| material, a cutout with ten features | `navi31` | 637 against 629 | 414 against 413 | 3232 against 3814 | 48 against 48 |
+| | `navi21` | 523 against 523 | 612 against 612 | 3296 against 3880 | 32 against 32 |
+| material, a flat color | `navi31` | 227 against 231 | 202 against 202 | 578 against 609 | 36 against 36 |
+| | `navi21` | 188 against 188 | 278 against 278 | 643 against 638 | 32 against 32 |
+
+`material` is the G-buffer pass of `forward.frag`. **One module serves the three materials.** Its specialization gives
+the key of each, while each reference is compiled from the GLSL with the macros of this key, as Prism does today. So a
+choice left to the driver costs nothing on the GPU.
+
+One value is above the limit of [the rule](#the-rule): the instructions of the cutout on `navi31`, by 1.3%. The two
+versions have the same number of computations and of reads there. The eight others are hints of the scheduler of Mesa,
+such as `s_delay_alu` and `s_clause`, whose number depends on the order of the instructions. `navi21`, which has fewer
+of them, gives the same number for both.
 
 With the order of the sums, `lights` also gains 4% of inverse throughput, and the other shaders of step 1.2 stay within
 two instructions of their results.

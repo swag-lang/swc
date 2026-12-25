@@ -32,6 +32,8 @@ enum SpvOp: u16
     Constant               = 43
     ConstantComposite      = 44
     ConstantNull           = 46
+    SpecConstant           = 50
+    SpecConstantComposite  = 51
     Function               = 54
     FunctionEnd            = 56
     Variable               = 59
@@ -205,6 +207,7 @@ enum SpvCapability: u32
 // Decorations of an id or of a member.
 enum SpvDecoration: u32
 {
+    SpecId        = 1
     Block         = 2
     ArrayStride   = 6
     BuiltIn       = 11
@@ -260,6 +263,7 @@ const SpvMagic          = 0x0723_0203_u32
 const SpvVersion        = 0x0001_0600_u32
 const SpvDeviceScope    = 1_u32
 const SpvWorkgroupScope = 2_u32
+const SpvBiasOperand    = 1_u32     // Says that what is added to the mip level follows
 const SpvLodOperand     = 2_u32     // Says that the mip level follows
 
 // Memory semantics of a barrier: what it does, and the memories that it orders.

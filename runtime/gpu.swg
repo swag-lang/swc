@@ -62,8 +62,8 @@ func image2D(set, binding, index: u32, format: ImageFormat)->*Image2D
 // Reads a texture between its texels, at the coordinates `at` that go from zero to one.
 //
 // The mip level is the one whose texels have the size of a pixel, from the way the coordinates change between neighbor
-// pixels. Only a fragment has some: see [[Swag.Gpu.dFdx]].
-func sample(texture: *const Texture2D, sampler: *const Sampler, at: #simd [2] f32)->#simd [4] f32
+// pixels. Only a fragment has some: see [[Swag.Gpu.dFdx]]. `bias` is added to it, so a negative one reads smaller texels.
+func sample(texture: *const Texture2D, sampler: *const Sampler, at: #simd [2] f32, bias: f32 = 0)->#simd [4] f32
 
 // Reads a texture between its texels, at the coordinates `at` that go from zero to one, in the mip level `level`.
 // ```swag

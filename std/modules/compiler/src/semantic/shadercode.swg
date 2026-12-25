@@ -16,11 +16,12 @@ private const NoData = Swag.U64.Max
 // Mirrors `Swag.ShaderCode`.
 private struct CodeRecord
 {
-    name:         string
-    words:        [..] const u32
-    stage:        u32
-    workgroup:    [3] u32
-    constantSize: u32
+    name:               string
+    words:              [..] const u32
+    stage:              u32
+    workgroup:          [3] u32
+    constantSize:       u32
+    specializationSize: u32
 }
 
 // Evaluates `Swag.shaderOf(function)`, whose record is filled by [[compileShaders]].
@@ -207,4 +208,5 @@ private func writeCode(program: *Program, place: u64, code: *const SpirvShader, 
     }
 
     program.writeData(place + #offsetof(CodeRecord.constantSize), 4, code.constantSize)
+    program.writeData(place + #offsetof(CodeRecord.specializationSize), 4, code.specializationSize)
 }

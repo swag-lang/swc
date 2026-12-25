@@ -175,6 +175,41 @@ func placeMesh(#[Swag.StageInput] vertex: MeshVertex)->DiscVarying
 }
 
 /**
+# Specialization
+
+A parameter marked with '#[Swag.Specialize]' holds what the program chooses when it makes a
+pipeline, not when it draws. The device compiles the shader for these values, so the code of a
+choice that is not made costs nothing. One shader then serves every material of a scene.
+
+Each 32 bits of the structure are a specialization constant of SPIR-V, whose id is their place.
+One that the program does not give is zero.
+*/
+
+struct PaperKey
+{
+    hasPattern: bool
+    contrast:   f32
+}
+
+#[Swag.Shader(.Fragment)]
+func paintPaper(varying: DiscVarying, push: DiscPush, #[Swag.Specialize] key: PaperKey)->#simd [4] f32
+{
+    if not key.hasPattern
+    {
+        return push.color
+    }
+
+    let texture = Swag.Gpu.texture2D(0, 0, 0)
+    return push.color * Swag.Gpu.sample(texture, Swag.Gpu.sampler(0, 1, 0), varying.local) * key.contrast
+}
+
+#test
+{
+    Swag.require(Swag.shaderOf(paintPaper).specializationSize == #sizeof(PaperKey))
+    Swag.require(Swag.shaderOf(paintDisc).specializationSize == 0)
+}
+
+/**
 # Invocations That Work Together
 
 A 'groupshared' variable has one copy for each workgroup. 'Swag.Gpu.workgroupBarrier' waits

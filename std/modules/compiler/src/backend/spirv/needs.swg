@@ -244,7 +244,7 @@ private impl ValueNeeds
         // Each value starts as the same everywhere, and stays so when nothing that makes it differs.
         let function = unwrap .function
         reset(ref .sameness, function.values.count, Sameness.Always)
-        for i in function.paramCount where shader.parameters[i].memory != .Constants
+        for i in function.paramCount where shader.parameters[i].memory > .Specialization
         {
             .sameness[i] = .Varies
         }

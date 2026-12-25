@@ -160,11 +160,14 @@ private func addParameter(program: *Program, info: FunctionInfo, index: u32, res
     }
 
     completeType(program, param.type)
-    let isInput = hasUse(program, param.uses, "StageInput") or hasStageField(program, param.type)
-    let memory: IrShaderMemory = isInput ? .Inputs : .Constants
+    let isChosen = hasUse(program, param.uses, "Specialize")
+    let isInput  = not isChosen and (hasUse(program, param.uses, "StageInput") or hasStageField(program, param.type))
+    let memory: IrShaderMemory = isChosen ? .Specialization : isInput ? .Inputs : .Constants
     if result.layoutOf(memory) != NoValue
     {
-        return isInput ? "two parameters for what the previous stage gives" : "two parameters for its push constants"
+        return isChosen
+               ? "two parameters for its specialization"
+               : isInput ? "two parameters for what the previous stage gives" : "two parameters for its push constants"
     }
 
     if isInput and result.stage != .Vertex and result.stage != .Fragment
@@ -177,6 +180,8 @@ private func addParameter(program: *Program, info: FunctionInfo, index: u32, res
     {
         return isInput
                ? "an input with something else than numbers, vectors and arrays"
+               : isChosen
+               ? "a specialization with something else than numbers, vectors, arrays and structures"
                : "push constants with something else than numbers, vectors, arrays and structures"
     }
 

@@ -209,7 +209,7 @@ private impl SpirvWriter
         for i in .function.paramCount
         {
             let memory = shader.parameters[i].memory
-            let root: PlaceRoot = memory == .Constants ? .Constants : memory == .Inputs ? .Input : .Output
+            let root: PlaceRoot = memory == .Constants ? .Constants : memory == .Specialization ? .Specialization : memory == .Inputs ? .Input : .Output
             .placeOf[i] = i
             .places.add(SpirvPlace{root: root, index: i})
         }
@@ -1293,12 +1293,14 @@ private impl SpirvWriter
             return .words.constantOf(.ConstantNull, type)
         }
 
+        let last = .argumentOf(inst, 3)
         if call == .Sample
         {
-            return .images.sample(texture, sampler, at)
+            let bias     = .needs.definitionOf(last)
+            let isAbsent = bias and bias.op == .Const and bias.imm == 0
+            return .images.sample(texture, sampler, at, isAbsent ? 0_u32 : .wholeOf(last))
         }
 
-        let last = .argumentOf(inst, 3)
         if call == .SampleLevel
         {
             return .images.sampleLevel(texture, sampler, at, .wholeOf(last))

@@ -111,8 +111,9 @@ private func aesXorTail(stream: U8x16, source: [..] const u8, destination: [*] u
     }
 }
 
-// The mode validates its full counter range before selecting the counter width.
-internal func aesXorCounterBlocksHardware!{CounterBits: u32}(aes: *const Aes, prefix: U64x2, source: [..] const u8, destination: [..] u8, firstBlock, blockCount: u64)
+// The mode validates its full counter range before selecting the counter width. The first block of `source` has the counter `base`,
+// for a caller that gives a part of a message.
+internal func aesXorCounterBlocksHardware!{CounterBits: u32}(aes: *const Aes, prefix: U64x2, source: [..] const u8, destination: [..] u8, firstBlock, blockCount: u64, base = 0_u64)
 {
     let low              = Math.bigEndianToNative(prefix[1])
     let sourceBytes      = source.buffer
@@ -127,7 +128,7 @@ internal func aesXorCounterBlocksHardware!{CounterBits: u32}(aes: *const Aes, pr
             let count        = (fullBlockEnd - block) & ~7_u64
             let offset       = block * AesBlockSize
             let prefixSecond = CounterBits == 32 ? prefix[1] & 0xFFFF_FFFF_u64 : 0_u64
-            let firstCounter = CounterBits == 32 ? block + 2 : low + block
+            let firstCounter = CounterBits == 32 ? block + base + 2 : low + block + base
             aesXorCounterPairsHardware(aes, prefix[0], prefixSecond, firstCounter, sourceBytes + offset, destinationBytes + offset, count)
             block += count
         }
@@ -137,15 +138,16 @@ internal func aesXorCounterBlocksHardware!{CounterBits: u32}(aes: *const Aes, pr
     {
         while block + 8 <= fullBlockEnd
         {
-            let offset = block * AesBlockSize
-            aes.xorEightCountersHardware(aesCounterBlock!{CounterBits}(prefix, low, block),
-                                         aesCounterBlock!{CounterBits}(prefix, low, block + 1),
-                                         aesCounterBlock!{CounterBits}(prefix, low, block + 2),
-                                         aesCounterBlock!{CounterBits}(prefix, low, block + 3),
-                                         aesCounterBlock!{CounterBits}(prefix, low, block + 4),
-                                         aesCounterBlock!{CounterBits}(prefix, low, block + 5),
-                                         aesCounterBlock!{CounterBits}(prefix, low, block + 6),
-                                         aesCounterBlock!{CounterBits}(prefix, low, block + 7),
+            let offset  = block * AesBlockSize
+            let counter = block + base
+            aes.xorEightCountersHardware(aesCounterBlock!{CounterBits}(prefix, low, counter),
+                                         aesCounterBlock!{CounterBits}(prefix, low, counter + 1),
+                                         aesCounterBlock!{CounterBits}(prefix, low, counter + 2),
+                                         aesCounterBlock!{CounterBits}(prefix, low, counter + 3),
+                                         aesCounterBlock!{CounterBits}(prefix, low, counter + 4),
+                                         aesCounterBlock!{CounterBits}(prefix, low, counter + 5),
+                                         aesCounterBlock!{CounterBits}(prefix, low, counter + 6),
+                                         aesCounterBlock!{CounterBits}(prefix, low, counter + 7),
                                          sourceBytes + offset,
                                          destinationBytes + offset)
             block += 8
@@ -154,11 +156,12 @@ internal func aesXorCounterBlocksHardware!{CounterBits: u32}(aes: *const Aes, pr
 
     while block + 4 <= fullBlockEnd
     {
-        let offset = block * AesBlockSize
-        aes.xorFourHardware!{false, false}(aesCounterBlock!{CounterBits}(prefix, low, block),
-                                           aesCounterBlock!{CounterBits}(prefix, low, block + 1),
-                                           aesCounterBlock!{CounterBits}(prefix, low, block + 2),
-                                           aesCounterBlock!{CounterBits}(prefix, low, block + 3),
+        let offset  = block * AesBlockSize
+        let counter = block + base
+        aes.xorFourHardware!{false, false}(aesCounterBlock!{CounterBits}(prefix, low, counter),
+                                           aesCounterBlock!{CounterBits}(prefix, low, counter + 1),
+                                           aesCounterBlock!{CounterBits}(prefix, low, counter + 2),
+                                           aesCounterBlock!{CounterBits}(prefix, low, counter + 3),
                                            sourceBytes + offset,
                                            destinationBytes + offset)
         block += 4
@@ -166,16 +169,18 @@ internal func aesXorCounterBlocksHardware!{CounterBits: u32}(aes: *const Aes, pr
 
     while block < fullBlockEnd
     {
-        let offset = block * AesBlockSize
-        let stream = aes.encryptBlockHardware(aesCounterBlock!{CounterBits}(prefix, low, block))
+        let offset  = block * AesBlockSize
+        let counter = block + base
+        let stream  = aes.encryptBlockHardware(aesCounterBlock!{CounterBits}(prefix, low, counter))
         store(destinationBytes + offset, stream ^ load(sourceBytes + offset))
         block += 1
     }
 
     if block < endBlock
     {
-        let offset = block * AesBlockSize
-        aesXorTail(aes.encryptBlockHardware(aesCounterBlock!{CounterBits}(prefix, low, block)), source[offset until], destinationBytes + offset)
+        let offset  = block * AesBlockSize
+        let counter = block + base
+        aesXorTail(aes.encryptBlockHardware(aesCounterBlock!{CounterBits}(prefix, low, counter)), source[offset until], destinationBytes + offset)
     }
 }
 

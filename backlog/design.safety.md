@@ -290,7 +290,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   functions that run the loop of the events.
 - The help of `strict_err_missing_clause` can propose `where any Run.f keeps l`, for a store through an address that a parameter shows. The
   parser refuses this clause. `t.r.f keeps l` says it when a field leads there. No clause does for an element of a list, so that the store
-  has to be in the function that owns the list. The help has to name the path, or say that there is no clause.
+  has to be in the function that owns the list. The help has to name the path, or say that there is no clause. The help of
+  `strict_err_wrong_result` has the same mistake: it proposes `where result from any Leaf`.
 - Evidence: the address in a `Swag.RWLock` and in a `Swag.Condition` shows nothing, as the one in a `Swag.Mutex`.
 - Evidence: the writes of a variable that keeps an address are told apart (`memory.turns.swg`). A variable whose address is taken, or
   that is a field, still joins its views.

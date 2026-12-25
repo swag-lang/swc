@@ -136,6 +136,24 @@ def local_checks(name, motion, read):
     return values
 
 
+def moving_frames(view):
+    step = 12 if view.yaw else 8
+    return [i - offset for i in range(step, step * 5, step) for offset in (2, 1)]
+
+
+def replay_error(first, current, view):
+    """Compare identical camera poses across independent launches of one driver."""
+    errors = []
+    for frame in moving_frames(view):
+        name = f"f.move.{frame}.png"
+        with Image.open(first / name) as a, Image.open(current / name) as b:
+            if a.size != b.size:
+                raise ValueError(f"Different replay sizes for {name}")
+            errors.append(mae(np.asarray(a.convert("L"), dtype=np.float32) -
+                              np.asarray(b.convert("L"), dtype=np.float32)))
+    return round(statistics.mean(errors), 4)
+
+
 def measure(directory, view, motion):
     log = (directory / "log.txt").read_text(encoding="utf-8")
     line = next((line for line in log.splitlines() if line.startswith("motion ")), None)
@@ -151,8 +169,7 @@ def measure(directory, view, motion):
                 raise ValueError(f"Unexpected image size in {directory}")
             return np.asarray(image.convert("RGB" if rgb else "L"), dtype=np.float32)
 
-    step = 12 if view.yaw else 8
-    frames = [i - offset for i in range(step, step * 5, step) for offset in (2, 1)]
+    frames = moving_frames(view)
     settled = [read("settled", k) for k in frames]
     error = np.stack([read("move", k) - ref for k, ref in zip(frames, settled)])
     edge = error[:, :, -width//6:] if motion == "Travel" or view.yaw == 345 else error[:, :, :width//6]
@@ -181,7 +198,7 @@ LIMITS = {
     "peak": (0, .05), "corner": (.5, .05), "pillar": (.5, .05),
     "stripe": (.03, .10), "stripe15": (.1, .10), "stripe23": (.1, .10),
     "drift": (.2, .05), "gray": (.5, .05), "trails": (2, .10),
-    "gpu": (.25, .10), "p95": (.5, .15), "gather": (.05, .10),
+    "gpu": (.25, .10), "p95": (.5, .15), "gather": (.05, .10), "replay": (.05, .10),
 }
 
 
@@ -189,7 +206,7 @@ def regressions(base, result):
     if base["sha256"] != result["sha256"]:
         raise ValueError(f"Different GLB for {result['scene']}")
     for key, (floor, fraction) in LIMITS.items():
-        if key not in result:
+        if key not in result or (key == "replay" and key not in base):
             continue
         before, after = abs(float(base[key])), abs(result[key])
         if not math.isfinite(before):
@@ -287,11 +304,15 @@ def main():
             for label in order:
                 directory = output / label / view.name / motion / str(number)
                 values = capture(drivers[label], directory, output / "cache" / label, view, motion)
+                if number:
+                    values["replay"] = replay_error(directory.parent / "0", directory, view)
                 runs[label].append(values)
                 samples.append(dict(**info, driver=label, run=number, **values))
                 write_csv(output / "runs.csv", samples)
         for label, records in runs.items():
             summary = {k: statistics.median(r[k] for r in records) for k in records[0]}
+            if len(records) > 1:
+                summary["replay"] = statistics.median(r["replay"] for r in records[1:])
             results[label].append(dict(**info, **summary))
             write_csv(output / ("metrics.csv" if label == "candidate" else "reference.csv"), results[label])
         if args.reference or args.baseline:

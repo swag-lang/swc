@@ -125,6 +125,7 @@ func motionLuminance(color: Color)->f32
     checkGatherPath(gpu, "periscope-silver", travel: true, maxError: 2.5, maxEdge: 2.5, maxStopped: 2.5)
     checkGatherPath(gpu, "periscope-silver", travel: false, maxError: 4.5, maxEdge: 5, maxStopped: 3.5)
     checkGatherPath(gpu, "hall-pin", travel: false, maxError: 7, maxEdge: 9, maxStopped: 6)
+    checkGatherPath(gpu, "hall-pin", travel: true, maxError: 4, maxEdge: 4, maxStopped: 3.5)
     checkGatherPath(gpu, "canopy-amberfirst", travel: false, maxError: 3.5, maxEdge: 4, maxStopped: 2.5)
     checkGatherPath(gpu, "uplink-silver", travel: false, maxError: 4.5, maxEdge: 4, maxStopped: 4)
     checkGatherPath(gpu, "shade-warm", travel: true, maxError: 3.5, maxEdge: 4, maxStopped: 3.5)
@@ -133,8 +134,10 @@ func motionLuminance(color: Color)->f32
     checkGatherPath(gpu, "relay-silver", travel: false, maxError: 5.5, maxEdge: 9, maxStopped: 4.5)
     checkGatherPath(gpu, "uplink-gold", travel: false, maxError: 5, maxEdge: 7, maxStopped: 4)
     checkGatherPath(gpu, "periscope-black", travel: false, maxError: 5, maxEdge: 6, maxStopped: 5)
+    checkGatherPath(gpu, "periscope-black", travel: true, maxError: 3.5, maxEdge: 4, maxStopped: 3)
     checkGatherPath(gpu, "shade-cool", travel: true, maxError: 3.5, maxEdge: 4, maxStopped: 3.5)
     checkGatherPath(gpu, "arcade-gold", travel: true, maxError: 4, maxEdge: 5, maxStopped: 3.5)
+    checkGatherPath(gpu, "arcade-gold", travel: false, maxError: 4, maxEdge: 4.5, maxStopped: 3.5)
     checkGatherPath(gpu, "canopy-cyanfirst", travel: true, maxError: 3, maxEdge: 3, maxStopped: 2.5)
     checkGatherPath(gpu, "dye-ocean", travel: false, maxError: 3, maxEdge: 4, maxStopped: 3)
     checkGatherPath(gpu, "duo-blue", travel: false, maxError: 3.5, maxEdge: 4.5, maxStopped: 3)
@@ -202,12 +205,17 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
     let target = expect gpu.createTarget({width: Width, height: Height})
     defer gpu.destroyTarget(target)
 
-    for 76
+    // Reproduce the benchmark's nine loading frames before the 64 warmup
+    // and twelve still frames for the pin lights' near-field paths.
+    let pins = travel and name == "hall-pin"
+    let warmup = pins ? 85 : 76
+    for warmup
     {
         expect renderer.render(ref world, start, target, {})
     }
 
     var camera: OrbitCamera
+    var pinViews: [2] Pixel.Image
 
     // Stop with the pillar or the unbroken wall just inside the left edge.
     var firstContrast: f32
@@ -227,6 +235,11 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
         }
 
         expect renderer.render(ref world, camera, target, {})
+
+        if pins and (frame == 7 or frame == 14)
+        {
+            pinViews[frame == 7 ? 0 : 1] = expect gpu.readTarget(target)
+        }
 
         // Measure the two consecutive views of the same wall. A single
         // random probe packet can raise the contrast for one frame.
@@ -252,6 +265,42 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
     let previous = expect gpu.readTarget(target)
     expect renderer.render(ref world, camera, target, {})
     let settled = expect gpu.readTarget(target)
+    if pins
+    {
+        // A hot cache cell can contaminate a settled view while the last
+        // frame of the path still looks clean. Keep pose six in the sequence
+        // to reproduce the same history at the two affected poses.
+        for frame, index in [6, 7, 14]
+        {
+            camera = start
+            camera.target += camera.axes().right * (0.006 * camera.distance * cast(f32, frame))
+            for 64
+            {
+                expect renderer.render(ref world, camera, target, {})
+            }
+
+            if not index
+            {
+                continue
+            }
+
+            let reference = expect gpu.readTarget(target)
+            var error: f32
+            for y in Height
+            {
+                for x in Width
+                {
+                    let px = cast(s32, x)
+                    let py = cast(s32, y)
+                    error += Math.abs(motionLuminance(pinViews[index - 1].pixelColor(px, py)) - motionLuminance(reference.pixelColor(px, py)))
+                }
+            }
+
+            error /= Width * Height
+            Swag.check(error < 4.5, Format.toString("pin lights change the settled view by % levels at frame %", error, frame))
+        }
+    }
+
     var motionError, edge, after, flicker, totalLight, lightChange: f32
     const Strip = 160
     for y in Height

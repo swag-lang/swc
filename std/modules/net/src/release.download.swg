@@ -61,21 +61,14 @@ func downloadAsset(asset: *const ReleaseAsset, destination: string, options: Dow
         fail InvalidFormatError{"the file is larger than accepted"}
     }
 
-    let partial = Format.toString("%.part-%", destination, Guid128.random())
+    var staged = File.stage(destination)
     var state: DownloadState
-    state.file     = try File.open(partial.toString(), .CreateNew, .Write, .Zero)
+    state.file     = try File.open(staged.path.toString(), .CreateNew, .Write, .Zero)
     state.total    = asset.size
     state.progress = options.progress
 
-    var isComplete = false
-    defer
-    {
-        state.file.close()
-        if not isComplete
-        {
-            discard catch File.delete(partial.toString())
-        }
-    }
+    // The staged file cannot be deleted while it is open.
+    defer state.file.close()
 
     var request: Http.RequestOptions
     request.timeoutMs    = options.timeoutMs
@@ -118,10 +111,8 @@ func downloadAsset(asset: *const ReleaseAsset, destination: string, options: Dow
         }
     }
 
-    try state.file.flush()
     state.file.close()
-    try File.move(destination, partial.toString(), replace: true)
-    isComplete = true
+    try staged.commit()
 }
 
 private func writeDownload(context: maybe *void, bytes: [..] const u8)->bool

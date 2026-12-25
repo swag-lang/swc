@@ -552,19 +552,6 @@ acting on an entry that proposes a boundary change.
 - Evidence: `jsonText` escapes only quote, backslash, line feed, carriage return and tab, so other
   control characters give invalid JSON. `compiler/src/doc/search.swg` does the same.
 
-### std.core.077 — Publish a file atomically through one operation
-
-- Tags: #bug #refactor #dedup #dataloss #robustness #api
-- Next: add to `Core.File` a publication that writes a temporary peer, flushes it, renames it over
-  the target and removes it on failure, with one naming scheme and an optional no-replace; migrate
-  the copies.
-- Done when: no application or module writes its own temporary-then-rename sequence, direct
-  overwrites of user files (`Pixel.Image.save` included) go through it, and the explorer hides its
-  temporaries by one predicate.
-- Evidence: about 25 copies exist in Capture, Scope, Core, Video and Prism. Only `scc.swg`, the
-  Linux session startup and printing flush before the rename, so a power loss can leave an empty
-  file elsewhere.
-
 ### std.core.078 — Resolve untrusted relative paths in one place
 
 - Tags: #refactor #dedup #security #api

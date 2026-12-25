@@ -131,7 +131,7 @@ private func appendAll(result: *ConcatBuffer, images: [..] const Image) fail
 public func save(fileName: string, images: [..] const Image) fail
 {
     let buffer = try encodeAll(images)
-    discard try File.writeAllBytes(fileName, buffer)
+    try File.writeAllBytesAtomic(fileName, buffer)
 }
 
 // Total size of the DIB written for one image.

@@ -385,7 +385,7 @@ impl ThumbnailCache
         let activation = policy.activation
         try Directory.create(unwrap Path.directoryName(path), recurse: true)
         let encoded = try Png.encodeToBytes(deref image, pngOptions)
-        var staged  = File.stage(path.toString())
+        var staged  = File.stage(path)
         discard try File.writeAllBytes(staged.path.toString(), encoded.toSlice())
         try staged.commit(durable: false)
         discard policy.refresh()

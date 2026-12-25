@@ -131,7 +131,7 @@ private func writeImage(job: *CaptureImageWriteJob) fail
     if job.libraryItem
     {
         let encoded = try Png.encodeToBytes(job.image)
-        try File.writeAllBytes(job.target, encoded.toSlice())
+        try File.writeAllBytesAtomic(job.target.toString(), encoded.toSlice())
         return
     }
 

@@ -14,4 +14,6 @@ public func makeExecutable(fullName: string) fail
 // A new Windows file receives the access list of its directory, which the replaced one had too.
 internal func keepPermissions(target, staged: string) fail
 {
+    discard target
+    discard staged
 }

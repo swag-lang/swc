@@ -2,6 +2,14 @@
 
 using Core, Core.Math
 
+// How the camera got where it is.
+enum SceneCamera
+{
+    Moved
+    Turned     // In place.
+    Still
+}
+
 // What the screen-space passes read of a small scene, a floor with balls and the sky above, computed without a renderer.
 //
 // The camera moves a little between the previous frame and this one.
@@ -32,7 +40,7 @@ impl ScreenScene
         return result
     }
 
-    private func viewOf(eye: Vector3)->Matrix4x4 => Matrix4x4.createLookAt(eye, {0, 0.5, 0}, {0, 1, 0})
+    private func viewOf(eye: Vector3, target: Vector3 = {0, 0.5, 0})->Matrix4x4 => Matrix4x4.createLookAt(eye, target, {0, 1, 0})
 
     private func projectionOf(isOrthographic: bool)->Matrix4x4
     {
@@ -40,11 +48,12 @@ impl ScreenScene
         return isOrthographic ? Matrix4x4.createOrthographic(-2 * aspect, 2 * aspect, -2, 2, 0.1, 50) : Matrix4x4.createPerspective(0.9, aspect, 0.1, 50)
     }
 
-    func create(isOrthographic = false)->ScreenScene
+    func create(isOrthographic = false, camera = SceneCamera.Moved)->ScreenScene
     {
         var result: #returntype
         let eye        = Vector3{2.5, 2, 4}
-        let before     = Vector3{2.45, 2.02, 4.01}
+        let before     = camera == .Moved ? Vector3{2.45, 2.02, 4.01} : eye
+        let target     = camera == .Turned ? Vector3{0.15, 0.45, 0} : Vector3{0, 0.5, 0}
         let projection = projectionOf(isOrthographic)
         const Jitter: Shading.F32x2 = [0.004, -0.006]
 
@@ -54,7 +63,7 @@ impl ScreenScene
         result.view.inverseViewProjection  = columnsOf(viewProjection.inverted())
         result.view.view                   = columnsOf(view)
         result.view.inverseView            = columnsOf(view.inverted())
-        result.view.previousViewProjection = columnsOf(viewOf(before).multiplied(projection))
+        result.view.previousViewProjection = columnsOf(viewOf(before, target).multiplied(projection))
         result.view.projection             = [projection.m[0, 0], projection.m[1, 1], projection.m[2, 2], projection.m[3, 2]]
         result.view.viewport               = [cast(f32, Width), cast(f32, Height), 1 / cast(f32, Width), 1 / cast(f32, Height)]
         result.view.jitter                 = [Jitter.x, Jitter.y, -0.003, 0.002]

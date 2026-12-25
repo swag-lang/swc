@@ -310,8 +310,11 @@ impl Renderer
         .multisample = .settings.samples > 1
         if let device = .deferredPipelines where .settings.emissiveLights and .rayScene.uploaded
         {
-            let source = EmissiveLighting.source()
-            device.prepareComputePipeline({shaders: {glslCompute: source, name: "restir.comp"}})
+            for pass in cast(u32, EmissiveLighting.PassCount)
+            {
+                let source = EmissiveLighting.source(pass)
+                device.prepareComputePipeline(EmissiveLighting.pipelineDesc(device, pass, source))
+            }
         }
 
         // Resident geometry already has its final vertex layout.
@@ -830,6 +833,7 @@ private impl Renderer
             gpu.key |= ShaderKey.DecalBit
             record.attenuationColor.w = cast(f32, .decalGrid.descriptor.index)
         }
+
         record.maps = gpu.maps
         .materials.add(gpu)
         .materialTable.add(record)
@@ -898,11 +902,11 @@ private impl Renderer
             }
         }
 
-        result.key           = ShaderKey.ofMaterial(material, mask)
-        result.transparent   = material.alphaMode == .Blend or (not material.unlit and material.transmission > 0)
-        result.filtersLight  = filtersLight(ref material)
+        result.key             = ShaderKey.ofMaterial(material, mask)
+        result.transparent     = material.alphaMode == .Blend or (not material.unlit and material.transmission > 0)
+        result.filtersLight    = filtersLight(ref material)
         result.frontFaceShadow = material.frontFaceShadow
-        result.castsNoShadow = castsNoShadow(ref material)
+        result.castsNoShadow   = castsNoShadow(ref material)
         return result
     }
 }

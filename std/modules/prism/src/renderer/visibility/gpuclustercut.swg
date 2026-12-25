@@ -422,9 +422,10 @@ impl ClusterCutTables
         .dirty.clear()
     }
 
-    private const Modes: [3] string = ["CLUSTER_CUT_RESET", "CLUSTER_CUT_TEST", "CLUSTER_CUT_OCCLUSION"]
+    const Modes: [3] string = ["CLUSTER_CUT_RESET", "CLUSTER_CUT_TEST", "CLUSTER_CUT_OCCLUSION"]
+    private const SwagStages: [3] string = #run [swagStageOf("resetCut"), swagStageOf("cutClusters"), swagStageOf("testClusters")]
 
-    private func stage(mode: string)->String
+    func stage(mode: string)->String
     {
         var source = String.from("#version 450\n#define ")
         source += mode
@@ -434,16 +435,28 @@ impl ClusterCutTables
         return source
     }
 
+    // Returns an entry point of the cut in Swag.
+    private func swagStageOf(entry: string)->string
+    {
+        return kept(swagStage(entry, [SwagCommon, Renderer.SwagLod, Renderer.SwagCutRecords, swagFile("clustercut.swg", #include("shaders/clustercut.swg"))]))
+    }
+
+    // Returns pass `mode` of [[Modes]], whose GLSL is `glsl`.
+    func shaders(glsl: string, mode: u64)->ShaderSources
+    {
+        return {glslCompute: glsl, swagCompute: SwagStages[mode], name: "clustercut.comp"}
+    }
+
     // The first resident page can arrive mid-frame. Start its three compute
     // stages with instance culling to avoid compiling on that draw.
     func queuePipelines(device: *VulkanDevice)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        for mode in Modes
+        for mode, index in Modes
         {
             let source = stage(mode)
-            device.prepareComputePipeline({shaders: {glslCompute: source, name: "clustercut.comp"}, pushConstantBytes: cast(u32, #sizeof(ClusterCutConstants))})
+            device.prepareComputePipeline({shaders: shaders(source, index), pushConstantBytes: cast(u32, #sizeof(Shading.ClusterCutPush))})
         }
     }
 
@@ -453,7 +466,7 @@ impl ClusterCutTables
         for mode, index in Modes where not .pipelines[index].isValid()
         {
             let source = stage(mode)
-            .pipelines[index] = device.adoptCompute({shaders: {glslCompute: source, name: "clustercut.comp"}, pushConstantBytes: cast(u32, #sizeof(ClusterCutConstants))})
+            .pipelines[index] = device.adoptCompute({shaders: shaders(source, index), pushConstantBytes: cast(u32, #sizeof(Shading.ClusterCutPush))})
             if not .pipelines[index].isValid()
             {
                 break
@@ -483,7 +496,7 @@ impl ClusterCutTables
         for mode, index in Modes where not .pipelines[index].isValid()
         {
             let source = stage(mode)
-            .pipelines[index] = try device.createComputePipeline({shaders: {glslCompute: source, name: "clustercut.comp"}, pushConstantBytes: cast(u32, #sizeof(ClusterCutConstants))})
+            .pipelines[index] = try device.createComputePipeline({shaders: shaders(source, index), pushConstantBytes: cast(u32, #sizeof(Shading.ClusterCutPush))})
         }
     }
 
@@ -526,7 +539,7 @@ struct ClusterCutBucket
 // passes over the whole queue raise the values, remove what the resident cut cannot refine and
 // list the clusters each cut draws. Each step is an indirect dispatch of one invocation per entry
 // it works on, so a view of many groups spreads over as many workgroups as many views do
-// ([[ClusterCutStep]]).
+// ([[Shading.ClusterCutStep]]).
 //
 // Each frame slot has the views of its frame and the table of its buckets, written by the CPU in
 // upload memory, and a cut buffer in device memory: the length of the drawn list, the length of
@@ -568,8 +581,8 @@ struct GpuClusterCut
 {
     frames:    Array!{ClusterCutFrame}     // One per frame slot.
     current:   u32
-    pipelines: [3] PipelineHandle      // Those of the tables.
-    constants: ClusterCutConstants     // Of the current frame.
+    pipelines: [3] PipelineHandle         // Those of the tables.
+    constants: Shading.ClusterCutPush     // Of the current frame.
 
     visibility:           BufferHandle     // The visibility of the views of the last frame that occluded.
     visibilityDescriptor: Descriptor
@@ -587,36 +600,6 @@ struct GpuClusterCut
     hides:                bool            // Whether the traversal of the current frame tests the reach of groups against the depth.
     groupOcclusion:       bool = true     // Whether frames that occlude test the reach of groups against the depth; off only to measure what it saves.
     cameraGates:          bool = true     // Whether the camera's seeded views decide between their clusters and their classic level; off, they always draw their clusters, as a primitive without classic levels does.
-}
-
-// The steps of the cut's pass ([[GpuClusterCut.recordTraversal]]), the low byte of
-// [[ClusterCutConstants.step]]; a step's argument lies above it.
-enum ClusterCutStep: u32
-{
-    Setup     = 0      // One invocation per view resolves it and queues its root.
-    WaveArgs  = 1      // The groups of the next wave: the entries the wave before queued.
-    Expand    = 2      // One invocation per entry of the wave visits the producers of its children.
-    QueueArgs = 3      // The groups of a dispatch over the whole queue.
-    Raise     = 4      // What the groups of one level ask raises the groups above them; argument: the level.
-    Resident  = 5      // The resident cut starts as the wanted one.
-    PassArgs  = 6      // Whether the next residency pass runs; argument: one for the first.
-    Remove    = 7      // A residency pass over the queue.
-    Converge  = 8      // A workgroup per view repeats its residency passes until they hold.
-    ViewArgs  = 9      // Whether the resident cuts need a workgroup per view.
-    Emit      = 10     // One invocation per refined group lists the clusters it draws.
-    Clear     = 11     // The visibility bits of the views that occlude give way to the second phase's.
-    Gate      = 12     // One invocation per view decides for each gated instance, caster or camera's, between its clusters and its classic level; argument: one once the undecided views descended their hidden groups.
-    GatedEmit = 13     // One invocation per refined group of a gated instance that keeps its clusters lists them.
-    Phase     = 14     // The second phase of occlusion starts its own part of the queue.
-    Test      = 15     // The second phase tests the reach of the groups the first could leave hidden, and queues again those it left hidden that show.
-    PhaseArgs = 16     // The groups of a dispatch over the second phase's part of the queue.
-
-    // The descent of the gated camera views whose hidden groups leave their choice undecided
-    // (std.prism.135): it starts its own part of the queue, queues again their hidden groups, and
-    // the groups of a dispatch over its part.
-    Descend     = 17
-    Requeue     = 18
-    DescendArgs = 19
 }
 
 // The camera of a frame as the cut reads it: where the eye is and how the camera projects, for the
@@ -861,43 +844,15 @@ struct ClusterCameraGate
     room:      u64
 }
 
-// The push constants of `shaders/clustercut.comp`.
-struct ClusterCutConstants
-{
-    tables:          u32
-    residency:       u32
-    views:           u32
-    output:          u32
-    viewCount:       u32     // Views, one workgroup each.
-    listBase:        u32     // Word of the cut buffer where the drawn list starts.
-    listCapacity:    u32
-    bucketTable:     u32     // Word of the views where the bucket table starts.
-    resetWords:      u32     // Words the reset zeroes.
-    meshRecords:     u32     // Word of the cut buffer where the mesh task arguments of the buckets start.
-    occlusion:       u32     // One when the draws split in two phases.
-    visibility:      u32     // Buffer table entry of the visibility of the views.
-    visibilityTable: u32     // Word of the views where the first visibility word of each view starts, then the rows of the camera's transform.
-    stamp:           u32     // Of this frame.
-    testBase:        u32     // Word of the cut buffer where the clusters listed for the second phase start, two words each.
-    testCapacity:    u32
-    bucketCount:     u32     // Buckets of the first lists; their second lists follow.
-    pyramid:         u32     // Texture table entry of the depth pyramid, set when the second phase records,
-    sampler:         u32     // and sampler table entry it is read with.
-    levels:          u32     // Levels of the pyramid.
-    viewWidth:       u32     // Pixels of the depth it reduces.
-    viewHeight:      u32
-    pyramidWidth:    u32     // Texels of its first level.
-    pyramidHeight:   u32
-    cutStamp:        u32     // Marks the groups the traversal visits in this frame; never zero.
-    frameTable:      u32     // Word of the views where the frame's camera starts.
-    drawTable:       u32     // Buffer table entry of the draw records, for the seeded views.
-    seedBase:        u32     // Word of the cut buffer where the work block starts: the counters of the cut, then the seeds.
-    seedTable:       u32     // Word of the views where the seeding of each primitive starts.
-    seedCapacity:    u32     // Seeds the work block holds; zero without seeding.
-    step:            u32     // The [[ClusterCutStep]] of the dispatch, its argument from bit 8.
-}
-
-#assert(#sizeof(ClusterCutConstants) <= 128)
+#assert(#sizeof(Shading.ClusterCutPush) == 31 * 4)
+#assert(#sizeof(Shading.ClusterMesh) == ClusterCutTables.MeshWords * 4 and
+        #sizeof(Shading.ClusterGroup) == ClusterCutTables.GroupWords * 4 and
+        #sizeof(Shading.Cluster) == ClusterCutTables.ClusterWords * 4 and
+        #sizeof(Shading.ClusterBounds) == ClusterCutTables.BoundWords * 4)
+#assert(#sizeof(Shading.CutHeader) == GpuClusterCut.HeaderWords * 4 and
+        #sizeof(Shading.ResolvedView) == GpuClusterCut.ResolvedWords * 4 and
+        #offsetof(Shading.ResolvedView.visited) == #sizeof(ClusterCutView) and
+        #sizeof(Shading.CutFeedback) == ClusterSeedPrimitive.FeedbackWords * 4)
 
 impl GpuClusterCut
 {
@@ -949,11 +904,6 @@ impl GpuClusterCut
     // traversal skipped, and the groups the first phase left hidden that the second descended.
     const HiddenWord  = 10_u64
     const RevivedWord = 11_u64
-
-    // Marks a step of the second phase of occlusion, over the part of the queue it fills, and a
-    // step of the descent of the undecided gated views, over its own part.
-    const LateStep    = 0x80_u32
-    const DescendStep = 0x40_u32
 
     // Words of the work block that count the hidden groups the descent queued again, the gated
     // views that hid groups and that their bounds decided, and those they left undecided, which
@@ -1352,7 +1302,7 @@ impl GpuClusterCut
         .constants            = {tables: tables.tables.descriptor.index,
                                  residency: tables.residency.descriptor.index,
                                  views: frame.viewsDescriptor.index,
-                                 output: frame.outputDescriptor.index,
+                                 outputs: frame.outputDescriptor.index,
                                  viewCount: cast(u32, views.count),
                                  listBase: cast(u32, listBase),
                                  listCapacity: cast(u32, pairs),
@@ -1371,18 +1321,16 @@ impl GpuClusterCut
             let layout = HzbLayout.of(occlusion.width, occlusion.height)
             with ref .constants
             {
-                .occlusion     = me.hides ? 3 : 1
-                .visibility    = me.visibilityDescriptor.index
-                .stamp         = me.stamp
-                .testBase      = cast(u32, testBase)
-                .testCapacity  = cast(u32, tests)
-                .bucketCount   = occlusion.buckets
-                .sampler       = occlusion.sampler
-                .levels        = layout.levels
-                .viewWidth     = occlusion.width
-                .viewHeight    = occlusion.height
-                .pyramidWidth  = layout.width
-                .pyramidHeight = layout.height
+                .occlusion    = Shading.ClusterCutPush.HidesClusters | (me.hides ? Shading.ClusterCutPush.HidesGroups : 0)
+                .visibility   = me.visibilityDescriptor.index
+                .stamp        = me.stamp
+                .testBase     = cast(u32, testBase)
+                .testCapacity = cast(u32, tests)
+                .bucketCount  = occlusion.buckets
+                .sampler      = occlusion.sampler
+                .levels       = layout.levels
+                .viewSize     = [occlusion.width, occlusion.height]
+                .pyramidSize  = [layout.width, layout.height]
             }
         }
     }
@@ -1402,7 +1350,7 @@ impl GpuClusterCut
             frame.output           = try device.createBuffer(BufferDesc{size: capacity * #sizeof(u32), usage: .Storage | .Indirect | .CopySource}, [])
             frame.outputDescriptor = try device.createBufferDescriptor(frame.output, 0, 0)
             frame.outputCapacity   = capacity
-            .constants.output      = frame.outputDescriptor.index
+            .constants.outputs     = frame.outputDescriptor.index
             .constants.resetWords  = .constants.listBase
         }
 
@@ -1475,7 +1423,7 @@ impl GpuClusterCut
     // Records the part of the second phase that tests the groups the traversal could leave hidden
     // and descends those that show, as [[recordTraversal]] does over its own part of the queue,
     // with `constants`, which name the pyramid.
-    mtd const recordHidden(commands: *CommandList, constants: ClusterCutConstants)
+    mtd const recordHidden(commands: *CommandList, constants: Shading.ClusterCutPush)
         where ends commands.barrierData
         where ends commands.commands
     {
@@ -1518,13 +1466,13 @@ impl GpuClusterCut
     // Records step `step` of the second phase with argument `argument`, from `constants`, as
     // [[recordStep]] records a step of the first; the visibility the steps before wrote is visible
     // too.
-    mtd const recordLateStep(commands: *CommandList, constants: ClusterCutConstants, step: ClusterCutStep, argument: u32, arguments: u64)
+    mtd const recordLateStep(commands: *CommandList, constants: Shading.ClusterCutPush, step: Shading.ClusterCutStep, argument: u32, arguments: u64)
         where ends commands.barrierData
         where ends commands.commands
     {
         .barrierSteps(commands)
         var stepped = constants
-        stepped.step = cast(u32, step) | LateStep | (argument << 8)
+        stepped.step = cast(u32, step) | Shading.ClusterCutPush.SecondPhase | (argument << 8)
         .dispatchStep(commands, stepped, arguments)
     }
 
@@ -1577,7 +1525,7 @@ impl GpuClusterCut
     // Records the cut of the current frame once its counters are reset and its seeds appended: the
     // setup of every view, a wave per level of the hierarchies, the raise of the values level by
     // level, the residency passes, and the clusters each cut draws, each step an indirect dispatch
-    // over the queue the steps before filled ([[ClusterCutStep]]); then the copy of the wanted
+    // over the queue the steps before filled ([[Shading.ClusterCutStep]]); then the copy of the wanted
     // indices and the demand to the readback buffer of the slot.
     mtd const recordTraversal(commands: *CommandList)
         where ends commands.barrierData
@@ -1649,34 +1597,34 @@ impl GpuClusterCut
         where ends commands.barrierData
         where ends commands.commands
     {
-        .recordStep(commands, .Descend, 0, OneGroup, DescendStep)
-        .recordStep(commands, .Requeue, 0, QueueArgs, DescendStep)
+        .recordStep(commands, .Descend, 0, OneGroup, Shading.ClusterCutPush.Descent)
+        .recordStep(commands, .Requeue, 0, QueueArgs, Shading.ClusterCutPush.Descent)
         for .levels
         {
-            .recordStep(commands, .WaveArgs, 0, OneGroup, DescendStep)
-            .recordStep(commands, .Expand, 0, WaveArgs, DescendStep)
+            .recordStep(commands, .WaveArgs, 0, OneGroup, Shading.ClusterCutPush.Descent)
+            .recordStep(commands, .Expand, 0, WaveArgs, Shading.ClusterCutPush.Descent)
         }
 
-        .recordStep(commands, .DescendArgs, 0, OneGroup, DescendStep)
+        .recordStep(commands, .DescendArgs, 0, OneGroup, Shading.ClusterCutPush.Descent)
         for level in .levels
         {
-            .recordStep(commands, .Raise, level, QueueArgs, DescendStep)
+            .recordStep(commands, .Raise, level, QueueArgs, Shading.ClusterCutPush.Descent)
         }
 
-        .recordStep(commands, .Resident, 0, QueueArgs, DescendStep)
+        .recordStep(commands, .Resident, 0, QueueArgs, Shading.ClusterCutPush.Descent)
         if .resident
         {
             for pass in ResidencyPasses
             {
-                .recordStep(commands, .PassArgs, pass == 0 ? 1 : 0, OneGroup, DescendStep)
-                .recordStep(commands, .Remove, 0, PassArgs, DescendStep)
+                .recordStep(commands, .PassArgs, pass == 0 ? 1 : 0, OneGroup, Shading.ClusterCutPush.Descent)
+                .recordStep(commands, .Remove, 0, PassArgs, Shading.ClusterCutPush.Descent)
             }
 
-            .recordStep(commands, .ViewArgs, 0, OneGroup, DescendStep)
-            .recordStep(commands, .Converge, 0, ConvergeArgs, DescendStep)
+            .recordStep(commands, .ViewArgs, 0, OneGroup, Shading.ClusterCutPush.Descent)
+            .recordStep(commands, .Converge, 0, ConvergeArgs, Shading.ClusterCutPush.Descent)
         }
 
-        .recordStep(commands, .Emit, 0, QueueArgs, DescendStep)
+        .recordStep(commands, .Emit, 0, QueueArgs, Shading.ClusterCutPush.Descent)
         .recordStep(commands, .Gate, 1, SetupArgs)
         .recordStep(commands, .QueueArgs, 0, OneGroup)
     }
@@ -1684,7 +1632,7 @@ impl GpuClusterCut
     // Records step `step` of the cut with argument `argument`, once what the steps before wrote is
     // visible: one workgroup with `OneGroup`, an indirect dispatch whose arguments lie at word
     // `arguments` of the work block otherwise. `marks` marks a step of the descent.
-    mtd const recordStep(commands: *CommandList, step: ClusterCutStep, argument: u32, arguments: u64, marks = 0_u32)
+    mtd const recordStep(commands: *CommandList, step: Shading.ClusterCutStep, argument: u32, arguments: u64, marks = 0_u32)
         where ends commands.barrierData
         where ends commands.commands
     {
@@ -1701,7 +1649,7 @@ impl GpuClusterCut
 
     // Dispatches a step with `constants`: one workgroup with `OneGroup`, an indirect dispatch
     // whose arguments lie at word `arguments` of the work block otherwise.
-    mtd const dispatchStep(commands: *CommandList, constants: ClusterCutConstants, arguments: u64)
+    mtd const dispatchStep(commands: *CommandList, constants: Shading.ClusterCutPush, arguments: u64)
         where ends commands.barrierData
         where ends commands.commands
     {
@@ -1925,7 +1873,7 @@ impl Renderer
                features.indirect and
                features.indirectCount and
                features.storageBuffers and
-               features.maxPushConstantBytes >= #sizeof(ClusterCutConstants)
+               features.maxPushConstantBytes >= #sizeof(Shading.ClusterCutPush)
     }
 
     // Brings the tables of the hierarchies and the residency of their pages up to date on the GPU,

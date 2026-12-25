@@ -24,7 +24,7 @@ impl ProbeScene
     const Atlases  = 8_u64
 
     // `retains` gives the atlas more slots than the active grid has probes, and `isCentered` puts it around the origin.
-    func create(retains: bool, isCentered = false)->ProbeScene
+    func create(retains: bool, isCentered = false, seed = 0_u32)->ProbeScene
     {
         var result: #returntype
         result.volume.counts        = [4, 4, 4]
@@ -41,7 +41,12 @@ impl ProbeScene
         result.constant.schedule[1] = 12
         result.constant.params[3]   = cast #bit (f32, 20_u32)
 
-        var random:  Random.Generator
+        var random: Random.Generator
+        if seed != 0
+        {
+            random.seedU32(seed)
+        }
+
         let storage: Shading.S32x3 = cast(Shading.S32x3, result.volume.storageCounts)
         let slots = result.volume.storageCount()
         for slot in slots

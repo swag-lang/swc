@@ -20,7 +20,9 @@ struct ClusterPageHead
     reserved:    u32
 }
 
-#assert(#sizeof(ClusterPageHead) == 64)
+#assert(#sizeof(ClusterPageHead) == 64 and
+        #sizeof(Shading.ClusterPageHead) == 64 and
+        #offsetof(ClusterPageHead.words) == #offsetof(Shading.ClusterPageHead.words))
 
 // The grid every cluster page of a primitive quantizes to: positions are whole multiples of
 // `2^positionExponent` local units, texture coordinates of `2^texCoordExponent`, those of each
@@ -262,6 +264,8 @@ namespace ClusterPage
     const ExtraFields    = 10_u32
     const ColorField     = 6_u32
     const ExtraHeadWords = 4_u32 + ExtraFields
+
+    #assert(#sizeof(Shading.ClusterPageExtraHead) == ExtraHeadWords * 4)
 
     // Most vertices a page holds: a corner of the page pool addresses its vertex in 10 bits
     // ([[ClusterPagePool]]).

@@ -35,6 +35,12 @@ func bufferAt!{T}(descriptor: u32)->[*] const T => Swag.Gpu.readBuffer!{T}(Table
 // Returns the buffer of a descriptor, to write it.
 func writableAt!{T}(descriptor: u32)->[*] T => Swag.Gpu.buffer!{T}(TableSet, BufferTable, descriptor)
 
+// Returns the record that starts at a word of a buffer, to read it, and to write it.
+//
+// It starts at any word, so its fields are scalars.
+func recordAt!{T}(words: [*] const u32, at: u32)->*const T => cast(*const T, cast(*const void, ref words[at]))
+func recordTo!{T}(words: [*] u32, at: u32)->*T => cast(*T, cast(*void, ref words[at]))
+
 // Returns a vector moved by a matrix.
 func transform(m: Columns4x4, v: F32x4)->F32x4 => m[3] * v.w + m[2] * v.z + m[1] * v.y + m[0] * v.x
 

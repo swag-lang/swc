@@ -81,15 +81,6 @@ private struct MeshSample
     reach:     f32
 }
 
-private func cosineDirection(normal: F32x3, random: *TraceRandom)->F32x3
-{
-    let u         = random.next()
-    let phi       = 2 * Pi * random.next()
-    let up: F32x3 = Swag.abs(normal.z) < 0.999 ? cast(F32x3, [0, 0, 1]) : [1, 0, 0]
-    let tangent   = normalize(Swag.vecCross(up, normal))
-    return (tangent * Swag.cos(phi) + Swag.vecCross(normal, tangent) * Swag.sin(phi)) * Swag.sqrt(u) + normal * Swag.sqrt(1 - u)
-}
-
 impl TraceScene
 {
     // Returns the density of the directions drawn over the sphere, then that of the points drawn by their power, per steradian,
@@ -240,7 +231,8 @@ impl ProbeTracer
                     continue
                 }
 
-                direction = cosineDirection(request.normal * side, random)
+                let u = random.next()
+                direction = cosineDirection(request.normal * side, u, 2 * Pi * random.next())
                 if Swag.vecDot(direction, request.geometric) * side <= 0
                 {
                     continue
@@ -653,7 +645,8 @@ impl ProbeTracer
                 }
                 else
                 {
-                    direction = cosineDirection(-path.normal, ref random)
+                    let u = random.next()
+                    direction = cosineDirection(-path.normal, u, 2 * Pi * random.next())
                     follows   = Swag.vecDot(direction, path.geometric) < 0
                 }
 

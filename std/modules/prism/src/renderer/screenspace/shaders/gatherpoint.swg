@@ -8,9 +8,9 @@ struct GatherPush
     world:   U32x4     // Nodes of the instances, instances, materials and frame constants.
     lights:  U32x4     // Emissive triangles, their alias table, punctual lights and the shift of a vertex page.
     pass:    U32x4     // View, depth, normals and probe volume.
-    params:  U32x4     // Image that the pass writes, scale, probe data and state of the history of the light.
-    extra:   U32x4     // Cache of the world gather, its frame, the age of the lighting and the depth tolerance.
-    history: U32x4     // Previous atlas, previous depth, camera cut, then flags and the age of the probe volume.
+    params:  U32x4     // Proposals, scale, probe data and state of the history of the light.
+    extra:   U32x4     // For the placement: cache of the world gather, its frame, the age of the lighting and the depth tolerance. For the rays: reflectance, cells of the world, their frame and flags.
+    history: U32x4     // Previous atlas, then for the placement previous depth, camera cut, flags and the age of the probe volume. For the rays: the atlas that they write.
 }
 
 const GatherHistoryValid = 1_u32     // The previous atlas holds the last frame's result.

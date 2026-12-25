@@ -165,7 +165,7 @@ impl Application
         {
             if reply.status == 0
             {
-                context.pointerCapture = surface
+                context.pointerCapture = surface.windowId
             }
 
             Linux.free(reply)
@@ -183,7 +183,7 @@ impl Application
             if .mouseCaptureWnd or context.pointerCapture
             {
                 expect LinuxDesktop.check(context, context.xcb_ungrab_pointer_checked(connection, 0))
-                context.pointerCapture = null
+                context.pointerCapture = 0
             }
         }
 

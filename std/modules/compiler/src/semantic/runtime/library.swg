@@ -5,22 +5,22 @@ using Core
 
 // The sources of the runtime that a program can need, in the order they are added to it.
 private const MathSources: [3] [..] const u8 = [
-    #include("../../../../../runtime/math.swg"), #include("../../../../../runtime/math.single.swg"),
-    #include("../../../../../runtime/math.tables.swg")]
+    #include("../../../../../../runtime/math.swg"), #include("../../../../../../runtime/math.single.swg"),
+    #include("../../../../../../runtime/math.tables.swg")]
 
 // The mathematical functions that are no intrinsic. They use the previous sources, and programs call them by name.
 private const ExtendedMathSources: [2] [..] const u8 = [
-    #include("../../../../../runtime/math.extended.swg"), #include("../../../../../runtime/math.hyperbolic.swg")]
+    #include("../../../../../../runtime/math.extended.swg"), #include("../../../../../../runtime/math.hyperbolic.swg")]
 
 private const ExtendedMathNames: [?] string = ["acosh", "asinh", "atanh", "cbrt", "expm1", "hypot", "log1p"]
 
-private const CpuSource: [..] const u8 = #include("../../../../../runtime/cpu.swg")
+private const CpuSource: [..] const u8 = #include("../../../../../../runtime/cpu.swg")
 
-private const IterationSource: [..] const u8 = #include("../../../../../runtime/iteration.swg")
+private const IterationSource: [..] const u8 = #include("../../../../../../runtime/iteration.swg")
 
-private const ReflectionSource: [..] const u8 = #include("../../../../../runtime/reflection.swg")
+private const ReflectionSource: [..] const u8 = #include("../../../../../../runtime/reflection.swg")
 
-private const AttributeSource: [..] const u8 = #include("../../../../../runtime/attributes.swg")
+private const AttributeSource: [..] const u8 = #include("../../../../../../runtime/attributes.swg")
 
 // Position of the first source that the compiler adds, after all those of a program.
 const LibraryBase = 0xC000_0000_u32

@@ -2113,10 +2113,12 @@ func gameLoop()
             checkCollisions()
             aiWave()
 
-            // Move each ghost - pass RED ghost for BLUE's CHASE mode AI
+            // Move each ghost - pass RED ghost for BLUE's CHASE mode AI. It is a copy, because the
+            // red ghost moves too.
             for ref g in g_Ghosts
             {
-                g.move(g_Ghosts[0])
+                let redGhost = g_Ghosts[0]
+                g.move(redGhost)
             }
 
             // If no fruit is currently spawned, enough pills have been eaten,

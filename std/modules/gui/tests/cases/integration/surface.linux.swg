@@ -299,18 +299,18 @@ struct NativeInputProbe
 
     let context = expect LinuxDesktop.ensure()
     target.captureMouse()
-    Swag.require(target.mouseCapture() == target and context.pointerCapture == surface)
+    Swag.require(target.mouseCapture() == target and context.pointerCapture == surface.windowId)
     target.releaseMouse()
-    Swag.require(target.mouseCapture() == null and context.pointerCapture == null)
+    Swag.require(target.mouseCapture() == null and context.pointerCapture == 0)
 
     target.captureMouse()
-    Swag.require(context.pointerCapture == surface)
+    Swag.require(context.pointerCapture == surface.windowId)
     target.hide()
-    Swag.require(target.mouseCapture() == null and context.pointerCapture == null)
+    Swag.require(target.mouseCapture() == null and context.pointerCapture == 0)
 
     target.show()
     target.captureMouse()
-    Swag.require(context.pointerCapture == surface)
+    Swag.require(context.pointerCapture == surface.windowId)
     target.disable()
-    Swag.require(target.mouseCapture() == null and context.pointerCapture == null)
+    Swag.require(target.mouseCapture() == null and context.pointerCapture == 0)
 }

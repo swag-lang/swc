@@ -10,7 +10,7 @@ using Swag, Gui, Viewers
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
 
     Swag.require(window.focusedWindow() == null)
-    Swag.require(window.outlineCaptionButton.focusPolicy == .None)
+    Swag.require((unwrap window.readingLine.outline).focusPolicy == .None)
     Swag.require(window.windowMenuCaptionButton.focusPolicy == .None)
     for child in window.infoSheet.children where child is IconButton
     {

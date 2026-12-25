@@ -1082,6 +1082,7 @@ impl MemoryChecker
             }
 
             .climb(event.place.region, event.place.first, event.place.size, .allowed.toSlice(), event.place.base)
+            var isFound, isFirstHeld: bool
             for ref root in .climbed
             {
                 let isOwn = root.flags == .Local or
@@ -1116,17 +1117,42 @@ impl MemoryChecker
 
                 if .isInferred()
                 {
-                    .addFound(StrictFact{kind: .Ends, place: .factOf(root, true)})
-                }
-                else
-                {
-                    let text = .placeText(root)
-                    .report(.StrictErrMissingClause, event.at, {"value", String.from(.eventName(ref event))}, {"what", Format.toString("ends %", text)})
+                    // The place can be that of one parameter or of another one: the callers have to know each of them. A view of what
+                    // the first one owns is no other place.
+                    let isHeld = .isHolder(root)
+                    if not isFound or isHeld or not isFirstHeld and root.hops == 0
+                    {
+                        .addFound(StrictFact{kind: .Ends, place: .factOf(root, true)})
+                    }
+
+                    isFirstHeld = isFound ? isFirstHeld : isHeld
+                    isFound     = true
+                    continue
                 }
 
+                let text = .placeText(root)
+                .report(.StrictErrMissingClause, event.at, {"value", String.from(.eventName(ref event))}, {"what", Format.toString("ends %", text)})
                 break
             }
         }
+    }
+
+    // Returns whether the parameter or the global that a place was found from owns this place, rather than shows it.
+    private mtd isHolder(root: *const MemoryRoot)->bool
+    {
+        if root.shown == NoValue
+        {
+            return true
+        }
+
+        if root.hops != 0
+        {
+            return .isInList(root)
+        }
+
+        let isParam = root.flags & .Param and root.index < .info!.paramCount
+        let type    = isParam ? .paramPlace[root.index].type : root.flags & .Global ? .program!.symbols[root.index].type : Native.Invalid
+        return type != Native.Invalid and root.first != AnyOffset and .types.wordAt(type, root.first).use == .Owned
     }
 
     // Returns whether a value came to the function with `#move`, in `region`. The call says to the caller what its end does.
@@ -2028,6 +2054,48 @@ impl MemoryChecker
         .facts.add(fact)
     }
 
+    // Returns whether a place is a part of the objects of a list that a parameter owns, and in nothing else.
+    private mtd isInList(root: *const MemoryRoot)->bool
+    {
+        if root.hops != 1 or
+           not (root.flags & .Param) or
+           root.index >= .info!.paramCount or
+           root.size == WholeSize or
+           root.first == AnyOffset or
+           root.length == WholeSize or
+           root.from == AnyOffset or
+           not .types.wordAt(.paramPlace[root.index].type, root.first).isList
+        {
+            return false
+        }
+
+        let owner = .graph.find(root.region)
+        var isFound: bool
+        var link = .graph.regions[.graph.find(root.shown)].firstLink
+        while link != NoValue
+        {
+            let list = .graph.find(.graph.links[link].region)
+            link = .graph.links[link].next
+            var next = .graph.regions[list].firstLink
+            while next != NoValue
+            {
+                let part = ref .graph.links[next]
+                next = part.next
+                if .graph.find(part.region) == owner and meets(part.first, part.size, root.first, root.size)
+                {
+                    if .program!.types.kindOf(.program.types.plainOf(.graph.regions[list].type)) != .Pointer
+                    {
+                        return false
+                    }
+
+                    isFound = true
+                }
+            }
+        }
+
+        return isFound
+    }
+
     // Returns a place of the function as its callers see it.
     private mtd factOf(root: *const MemoryRoot, isEnd: bool)->StrictPlace
     {
@@ -2048,6 +2116,18 @@ impl MemoryChecker
                 result.steps[0] = {root.first, root.size}
                 result.steps[1] = {isKnown ? root.from : 0_u64, isKnown ? root.length : WholeSize}
                 result.type     = isKnown and root.length != WholeSize ? .typeAt(.graph.regions[root.shown].type, root.from, root.length) : .graph.regions[root.shown].type
+                return result
+            }
+
+            if .isInList(root)
+            {
+                result.root     = .Param
+                result.index    = root.index
+                result.count    = 3
+                result.steps[0] = {root.first, root.size}
+                result.steps[1] = {AnyOffset, 8}
+                result.steps[2] = {root.from, root.length}
+                result.type     = .typeAt(.graph.regions[root.shown].type, root.from, root.length)
                 return result
             }
 
@@ -2202,7 +2282,7 @@ func startsPlace(place, inner: *const StrictPlace)->bool
     {
         let step  = ref place.steps[i]
         let other = ref inner.steps[i]
-        if other.first < step.first or other.first + other.size > step.first + step.size
+        if step.first == AnyOffset or other.first == AnyOffset ? step.first != other.first : other.first < step.first or other.first + other.size > step.first + step.size
         {
             return false
         }

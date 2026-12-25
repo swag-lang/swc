@@ -79,18 +79,21 @@ impl ViewerWindow
         }
 
         var candidates: u32
-        var only: u64
-        var last: u64
+        var only:       u64
+        var last:       u64
         for cell in scene.cellCount()
         {
             let view = scene.viewInCell(cell)
-            if view == Swag.U64.Max or view == index or not scene.views[view].isBrowsing() or scene.followsPane(view, index)
+            if view == Swag.U64.Max or
+               view == index or
+               not scene.views[view].isBrowsing() or
+               scene.followsPane(view, index)
             {
                 continue
             }
 
             candidates += 1
-            only = cell + 1
+            only       = cell + 1
             if scene.views[view].document == .cutPaneSource
             {
                 last = cell + 1
@@ -114,7 +117,7 @@ impl ViewerWindow
         let source    = .paneSourceName()
         let following = not source.isEmpty()
         button.show(following or .canFollowPane())
-        button.toolTip = following ? Format.toString(appStrings().scene_PaneUnlink, source) : String.from(appStrings().scene_PaneLink)
+        button.toolTip     = following ? Format.toString(appStrings().scene_PaneUnlink, source) : String.from(appStrings().scene_PaneLink)
         button.iconPainter = func|following|(button, bc, _, flags)
         {
             let colors = button.themeColors()
@@ -135,6 +138,35 @@ impl ViewerWindow
 }
 
 const PaneLinkGlyphSize = 14.0
+
+// A tool of the document on the bottom line of its pane, which runs the command `id` and keeps a
+// frame while what it opens is open.
+func createPaneToolButton(parent: *Wnd, window: *ViewerWindow, command: WndId, id: WndId)->*IconButton
+{
+    with let button = IconButton.createQuiet(parent, menu: false, id: id)
+    {
+        .resize(Explorer.ControlSize, Explorer.ControlSize)
+        .updateFlags(add: .IconOnly | .Toggle)
+        .setCheckIndicator(.Frame)
+        .focusPolicy = .None
+        .sigPressed  += func|window, command|(_) { discard window.runCommand(command) }
+        .hide()
+        return button
+    }
+}
+
+// A mark on the bottom line of a pane: it says where the file comes from and does nothing.
+func createPaneMark(parent: *Wnd, id: WndId)->*IconButton
+{
+    with let button = IconButton.createQuiet(parent, menu: false, id: id)
+    {
+        .resize(Explorer.ControlSize, Explorer.ControlSize)
+        .updateFlags(add: .IconOnly)
+        .focusPolicy = .None
+        .hide()
+        return button
+    }
+}
 
 // The glyph that starts the bottom line of a pane.
 func createPaneLinkButton(parent: *Wnd, window: *ViewerWindow)->*IconButton

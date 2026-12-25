@@ -103,10 +103,13 @@ impl ViewerWindow
         }
 
         .updateDocumentInsets()
+        .refreshReadingTools()
+        .privacy.refreshIndicator()
         let wasVisible = .readingLine.isLocallyVisible()
         .readingLine.show(.hasCellFooter() or
                           not .fullScreen and
-                          (.readingLine.fileSteps.isLocallyVisible() or
+                          (.readingLine.hasProvenanceMark() or
+                           .readingLine.fileSteps.isLocallyVisible() or
                            .readingLine.hasContent() and
                            .canShowReadingLine() and
                            not .isEdgeToEdge()))

@@ -13,69 +13,78 @@ struct ViewerPrivacySource
 // Owns the retention policy and cleanup work for one Scope window.
 struct ViewerPrivacy
 {
-    late window:      *ViewerWindow
-    sources:          Array!{ViewerPrivacySource}
-    scan:             ViewerPrivacyScan
-    dirty:            bool
-    cleanup:          Viewer.BackgroundOperation
-    queue:            Array!{String}
-    batch:            Array!{String}
-    musicChoices:     Array!{MusicChoice}
-    folderViews:      Array!{ExplorerFolderState}
-    savedPins:        Array!{String}     // The pins that the settings already held when they were read.
-    caption:          maybe *CaptionButton
-    fileStoreCaption: maybe *CaptionButton
+    late window:  *ViewerWindow
+    sources:      Array!{ViewerPrivacySource}
+    scan:         ViewerPrivacyScan
+    dirty:        bool
+    cleanup:      Viewer.BackgroundOperation
+    queue:        Array!{String}
+    batch:        Array!{String}
+    musicChoices: Array!{MusicChoice}
+    folderViews:  Array!{ExplorerFolderState}
+    savedPins:    Array!{String}     // The pins that the settings already held when they were read.
 }
 
 impl ViewerPrivacy
 {
-    mtd createIndicator()
+    // Returns the mark of private reading where the pane shows it: under its listing, or on the
+    // line of readings of its file.
+    mtd lockMark()->maybe *IconButton
     {
-        .caption = CaptionButton.createLeading(unwrap .window.surface, .Lock)
-        .caption.hide()
-        .fileStoreCaption         = CaptionButton.createLeading(.window.surface, .Information)
-        .fileStoreCaption.toolTip = appStrings().explore_FileStoreMode
-        .fileStoreCaption.hide()
+        if .window.isExploring() and .window.explorer
+        {
+            return .window.explorer.lockMark
+        }
+
+        return .window.readingLine.lock
+    }
+
+    mtd fileStoreMark()->maybe *IconButton
+    {
+        if .window.isExploring() and .window.explorer
+        {
+            return .window.explorer.storeMark
+        }
+
+        return .window.readingLine.store
     }
 
     mtd refreshIndicator()
     {
-        if not .window.canRefreshCaption()
+        let window = .window
+        if window.readingLine == null or window.readingLine.lock == null
         {
             return
         }
 
-        let owner   = .window.isWorkspacePrimary() ? .window : .window.workspace!.primary
-        let caption = owner.privacy.caption
-        if not caption
+        let listed        = window.isExploring() ? window.explorer : null
+        let exploring     = listed != null
+        let path          = listed ? listed.listing.path.toString() : window.currentFile.toString()
+        let privateMode   = path.count and .policy(path).privateMode and not window.fullScreen
+        let fileStoreMode = listed and listed.listing.isFileStore and not window.fullScreen
+        let line          = window.readingLine
+        let marked        = line.hasProvenanceMark()
+        .showMark(unwrap line.lock, privateMode and not exploring, .Lock, appStrings().ui_PrivateVault, window.themeColors().critical)
+        .showMark(unwrap line.store, false, .Information, appStrings().explore_FileStoreMode, Color{})
+        if let explorer = window.explorer where explorer.lockMark != null
         {
-            return
+            .showMark(unwrap explorer.lockMark, privateMode and exploring, .Lock, appStrings().ui_PrivateVault, window.themeColors().critical)
+            .showMark(unwrap explorer.storeMark, fileStoreMode, .Information, appStrings().explore_FileStoreMode, Color{})
+            explorer.layoutFoot()
         }
 
-        let path        = .window.isExploring() ? .window.explorer!.listing.path.toString() : .window.currentFile.toString()
-        let privateMode = path.count and .policy(path).privateMode
-        caption.toolTip = appStrings().ui_PrivateVault
-        if privateMode
+        if marked != line.hasProvenanceMark()
         {
-            caption.setIconColor(.window.themeColors().critical)
-        }
-
-        caption.show(privateMode and not .window.fullScreen)
-        let fileStoreMode = .window.isExploring() and .window.explorer and .window.explorer.listing.isFileStore
-        let storeCaption  = owner.privacy.fileStoreCaption
-        if storeCaption
-        {
-            storeCaption.toolTip = appStrings().explore_FileStoreMode
-            storeCaption.show(fileStoreMode and not .window.fullScreen)
+            window.layoutFileInfo()
         }
     }
 
-    mtd destroyIndicator()
+    private mtd showMark(mark: *IconButton, shown: bool, glyph: ThemeIcons, hint: string, ink: Color)
     {
-        .caption?.destroy()
-        .caption = null
-        .fileStoreCaption?.destroy()
-        .fileStoreCaption = null
+        mark.toolTip = hint
+        mark.setIcon(.window.theme().icon(glyph, themeRowIconSize(.window.themeMetrics())))
+        mark.setIconColor(ink)
+        mark.show(shown)
     }
 
     mtd track(path: string, policy: File.MountPrivacy)

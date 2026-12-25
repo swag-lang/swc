@@ -43,6 +43,7 @@ internal struct GpuMaterial
     viewTextures:  u64      // Texture slot bits overridden by the current view.
     transparent:   bool     // Whether it is drawn by the transparent pass.
     filtersLight:  bool     // Whether the shadow filter draws this material.
+    frontFaceShadow: bool
     castsNoShadow: bool     // Whether light passes it without being filtered.
 }
 

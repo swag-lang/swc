@@ -2,6 +2,133 @@
 
 using Core, Core.Math
 
+// Only two-sided casters can share a GPU bucket across opposite windings.
+#test
+{
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
+    renderer.meshFirst.add(0)
+    renderer.meshFirst.add(3)
+    for index in 3
+    {
+        renderer.cullPrimitives.add(true)
+        renderer.primitives.add({material: cast(u32, index)})
+        renderer.materials.add({})
+    }
+
+    renderer.materials[0].castsNoShadow = true
+    renderer.materials[1].frontFaceShadow = true
+    var culling: ShadowCulling
+    culling.refreshEligibility(ref renderer)
+    Swag.require(not culling.primitives[0] and not culling.primitives[1] and culling.primitives[2])
+    Swag.require(not culling.meshes[0])
+}
+
+// Source size changes shadow visibility without changing intensity or spot distribution.
+#test
+{
+    var scene = expect Scene.decode(#raw """
+        {"asset":{"version":"2.0"},"extensions":{"PRISM_lighting":{"sourceRadii":[0.03,0]},
+         "KHR_lights_punctual":{"lights":[{"type":"spot","intensity":8,"spot":{}},{"type":"point"}]}}}
+        """, "")
+    Swag.require(scene.lights[0].kind == .Spot and scene.lights[0].radius == 0.03)
+    Swag.require(scene.lights[0].intensity == 8 and scene.lights[1].radius == 0)
+}
+
+// Looking through an authored camera composes its exposure with scene metering.
+#test
+{
+    var scene = expect Scene.decode(#raw """
+        {"asset":{"version":"2.0"},"cameras":[{"type":"perspective","perspective":{"yfov":1,"znear":0.1},
+         "extensions":{"PRISM_lighting":{"compensation":-2,"exposureLimits":[7.5,10]}}}],"nodes":[{"camera":0}]}
+        """, "")
+    var view: View
+    view.wake.init()
+    view.settings.autoExposure.enabled = true
+    view.sceneMetering = {enabled: true, compensation: 1}
+    var eye: OrbitCamera
+    Swag.require(eye.fitScene(ref scene, 0))
+    Swag.require(view.request(eye, 16, 16, {}) > 0)
+    let auto = view.wanted.settings.autoExposure
+    Swag.require(auto.compensation == -1 and auto.minEv100 == 7.5 and auto.maxEv100 == 10)
+    eye.fit({})
+    Swag.require(view.request(eye, 16, 16, {}) > 0)
+    Swag.require(view.wanted.settings.autoExposure.compensation == 1)
+}
+
+// Compose camera and scene settings afresh for every request. Manual exposure opts out.
+#test
+{
+    var view: View
+    view.wake.init()
+    view.settings.autoExposure = {enabled: true, compensation: 0.5, colorGain: {2, 1, 1}}
+    view.sceneMetering = {enabled: true, minEv100: 2, maxEv100: 9, compensation: -1, colorGain: {0.5, 1, 2}}
+    for 2
+    {
+        let serial = view.request({}, 16, 16, {})
+        let auto = view.wanted.settings.autoExposure
+        Swag.require(serial > 0 and auto.minEv100 == 2 and auto.maxEv100 == 9)
+        Swag.require(auto.compensation == -0.5 and auto.colorGain == Vector3{1, 1, 2})
+    }
+
+    view.settings.autoExposure.enabled = false
+    Swag.require(view.request({}, 16, 16, {}) > 0)
+    Swag.require(view.wanted.settings.autoExposure.compensation == 0.5)
+    view.settings.autoExposure.enabled = true
+    view.sceneMetering = {}
+    Swag.require(view.request({}, 16, 16, {}) > 0)
+    Swag.require(view.wanted.settings.autoExposure.minEv100 == -4)
+}
+
+// Blend by distance from the camera to the box, with later volumes taking priority.
+#test
+{
+    var scene = expect Scene.decode(#raw """
+        {"asset":{"version":"2.0"},"extensions":{"PRISM_lighting":{"meteringVolumes":[
+          {"min":[-1,-1,-1],"max":[1,1,1],"blend":2,"exposure":[0,10,2],"saturation":0.5},
+          {"min":[0,-1,-1],"max":[1,1,1],"exposure":[1,9,3]}]}}}
+        """, "")
+    var view: View
+    view.wake.init()
+    view.sceneVolumes = #move scene.meteringVolumes
+    var camera: OrbitCamera
+    let offset = camera.position()
+    for x, index in [4_f32, 2, -0.5, 0.5, 4]
+    {
+        camera.target = Vector3{x, 0, 0} - offset
+        Swag.require(view.request(camera, 16, 16, {}) > 0)
+        let expected = [0_f32, 1, 2, 3, 0]
+        Swag.require(view.wanted.settings.autoExposure.compensation == expected[index])
+        if index == 1
+        {
+            Swag.require(view.wanted.settings.autoExposure.saturation == 0.75)
+        }
+    }
+}
+
+// An emissive fixture can be visible without duplicating a separate light source.
+#test
+{
+    var scene = expect Scene.decode(#raw """
+        {"asset":{"version":"2.0"},"extensions":{"PRISM_lighting":{"visibleEmissionOnly":[0],"shadowless":[0,1]}},
+         "materials":[{"emissiveFactor":[1,1,1]},{"alphaMode":"BLEND"},{"alphaMode":"BLEND"}]}
+        """, "")
+    Swag.require(scene.materials[0].visibleEmissionOnly and scene.materials[0].emissive == Vector3{1, 1, 1})
+    Swag.require(scene.materials[0].alphaMode == .Opaque and castsNoShadow(ref scene.materials[0]))
+    Swag.require(castsNoShadow(ref scene.materials[1]) and not filtersLight(ref scene.materials[1]))
+    Swag.require(not castsNoShadow(ref scene.materials[2]) and filtersLight(ref scene.materials[2]))
+
+    var lamps = texturedSquares(2, {})
+    lamps.materials[0] = scene.materials[0]
+    lamps.materials[1] = Material{emissive: {1, 1, 1}}
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
+    renderer.settings.emissiveLights = true
+    expect renderer.upload(ref lamps)
+    Swag.require(renderer.rayScene.materials[0].emission == Vector3{1, 1, 1})
+    Swag.require(renderer.rayScene.emission[0].isEmpty() and renderer.rayScene.emission[1].count == 2)
+}
+
 // A projected texture has no draw of its own to request its streamed mips.
 #test
 {
@@ -31,21 +158,24 @@ using Core, Core.Math
     let scene = expect Scene.decode(#raw """
         {"asset":{"version":"2.0"},"extensionsUsed":["PRISM_decals","PRISM_lighting","KHR_lights_punctual"],
          "extensions":{"KHR_lights_punctual":{"lights":[{"type":"point","intensity":256}]},
-                       "PRISM_lighting":{"sky":[2,3,4],"fog":{"density":0.001,"maxDistance":60},"scattering":[5],"indirect":[3],"rectangles":[{"light":0,"width":0.23,"height":0.27}]},
+                       "PRISM_lighting":{"exposure":[1,12,-0.5],"colorGain":[0.8,1,1.2],"sky":[2,3,4],"fog":{"density":0.001,"maxDistance":60},"scattering":[5],"indirect":[3],"rectangles":[{"light":0,"width":0.23,"height":0.27}]},
                        "PRISM_decals":{"decals":[
-                         {"material":1,"matrix":[1,0,0,0,0,2,0,0,0,0,3,0,4,5,6,1]},
+                         {"material":1,"facing":0.5,"matrix":[1,0,0,0,0,2,0,0,0,0,3,0,4,5,6,1]},
                          {"material":0,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,4,5,6,1]}]}},
          "materials":[{},{}],"nodes":[{"extensions":{"KHR_lights_punctual":{"light":0}}}]}
         """, "")
     Swag.require(scene.ignoredExtensions.isEmpty() and scene.environment.isValid())
     Swag.require(scene.nodes[0].light == 0 and scene.lights.count == 1 and scene.lights[0].kind == .Rect)
     Swag.require(Math.abs(scene.lights[0].intensity - 4122.383) < 0.01)
+    Swag.require(scene.metering.enabled and scene.metering.minEv100 == 1 and scene.metering.maxEv100 == 12)
+    Swag.require(scene.metering.compensation == -0.5 and scene.metering.colorGain == Vector3{0.8, 1, 1.2})
     Swag.require(scene.fog.density == 0.001 and scene.fog.maxDistance == 60 and scene.fog.noiseStrength == 0)
     Swag.require(RenderLight.from(scene.lights[0]).scatteringScale == 5)
     let traced = TracedLight.from(RenderLight.from(scene.lights[0]))
     Swag.require(Math.abs(traced.area - 0.0621) < 0.00001)
     Swag.require(Math.abs(traced.radiance.x - 256) < 0.001 and traced.indirectBias == 2)
     Swag.require(scene.decals.count == 2 and scene.decals[0].material == 1 and scene.decals[1].material == 0)
+    Swag.require(scene.decals[0].facing == 0.5 and scene.decals[1].facing == 0)
     Swag.require(scene.decals[0].boxToWorld.transformPoint({1, 1, 1}) == Vector3{5, 7, 9})
 
     var device: RecordingDevice
@@ -64,6 +194,7 @@ using Core, Core.Math
          "KHR_lights_punctual":{"lights":[{"type":"point","intensity":80}]},
          "PRISM_lighting":{"rectangles":[{"light":0,"width":2,"height":4,"visibleFraction":0.25}]}}}
         """, "")
+    Swag.require(not scene.metering.enabled)
     Swag.require(scene.lights[0].intensity == 2.5)
     let traced = TracedLight.from(RenderLight.from(scene.lights[0]))
     Swag.require(traced.area == 8 and traced.radiance.x == 20)
@@ -76,10 +207,28 @@ using Core, Core.Math
         #raw """{"PRISM_decals":{"decals":[{"material":0,"matrix":[1,2]}]}}""",
         #raw """{"PRISM_decals":{"decals":[{"material":0,"matrix":[0,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}]}}""",
         #raw """{"PRISM_decals":{"decals":[{"material":1,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}]}}""",
+        #raw """{"PRISM_decals":{"decals":[{"material":0,"facing":1.1,"matrix":[1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]}]}}""",
+        #raw """{"PRISM_lighting":{"saturation":-1}}""",
+        #raw """{"PRISM_lighting":{"meteringVolumes":[{"min":[0,1,0],"max":[0,0,0]}]}}""",
+        #raw """{"PRISM_lighting":{"meteringVolumes":[{"min":[0,0,0],"max":[1,1,1],"blend":-1}]}}""",
+        #raw """{"PRISM_lighting":{"visibleEmissionOnly":[1]}}""",
+        #raw """{"PRISM_lighting":{"shadowless":[1]}}""",
+        #raw """{"PRISM_lighting":{"exposure":[4,2,0]}}""",
+        #raw """{"PRISM_lighting":{"exposure":[1,2]}}""",
+        #raw """{"PRISM_lighting":{"exposure":[1,2,99]}}""",
+        #raw """{"PRISM_lighting":{"colorGain":[1,0,1]}}""",
         #raw """{"PRISM_lighting":{"sky":[1,-1,1]}}""",
         #raw """{"PRISM_lighting":{"fog":{"density":-1}}}""",
         #raw """{"PRISM_lighting":{"scattering":[1]}}""",
         #raw """{"PRISM_lighting":{"indirect":[2]}}""",
+        #raw """{"PRISM_lighting":{"sourceRadii":[1]}}""",
+        #raw """{"PRISM_lighting":{"frontFaceShadow":[1]}}""",
+        #raw """{"PRISM_lighting":{"filmCurve":[0,0.5,0.3]}}""",
+        #raw """{"PRISM_lighting":{"shadows":[1,2,3]}}""",
+        #raw """{"PRISM_lighting":{"colorPower":[1,-1,1]}}""",
+        #raw """{"PRISM_lighting":{"localContrast":[1,1,0]}}""",
+        #raw """{"KHR_lights_punctual":{"lights":[{"type":"point"}]},"PRISM_lighting":{"sourceRadii":[-1]}}""",
+        #raw """{"KHR_lights_punctual":{"lights":[{"type":"directional"}]},"PRISM_lighting":{"sourceRadii":[1]}}""",
         #raw """{"KHR_lights_punctual":{"lights":[{"type":"spot"}]},"PRISM_lighting":{"indirect":[-1]}}""",
         #raw """{"PRISM_lighting":{"rectangles":[{"light":0,"width":1,"height":1}]}}""",
         #raw """{"KHR_lights_punctual":{"lights":[{"type":"point"}]},"PRISM_lighting":{"rectangles":[{"light":0,"width":0,"height":1}]}}"""

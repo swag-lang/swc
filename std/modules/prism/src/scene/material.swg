@@ -257,6 +257,9 @@ struct Material
         normalScale:         f32       = 1                     // Scale of the X and Y components of the sampled normals.
         occlusionStrength:   f32       = 1                     // Share of the occlusion applied, from 0 (none) to 1 (all).
         emissive:            Vector3                           // Linear emitted color.
+        visibleEmissionOnly: bool                              // Show emission to cameras and reflections without lighting other surfaces or sampling the mesh as a lamp.
+        frontFaceShadow:     bool                              // Only faces oriented toward the light cast shadows.
+        shadowless:          bool                              // Let direct light pass through without changing camera visibility.
         emissiveStrength:    f32       = 1                     // Multiplier of the emitted color, which may exceed 1.
         alphaMode:           AlphaMode = .Opaque               // How the base color's alpha covers the background.
         alphaCutoff:         f32       = 0.5                   // Smallest alpha drawn when `alphaMode` is `Mask`.

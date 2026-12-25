@@ -42,7 +42,7 @@ struct ShadowCasterSlots
 //
 // With [[Prism.RenderSettings.gpuCulling]] and [[Prism.RenderSettings.gpuShadowCulling]], the
 // primitives the camera culls on the GPU ([[GpuCulling]]) cast through the GPU too, but for those
-// whose material filters light, which the thin-caster pass draws from the CPU. The culling of the
+// that filter light, cast from one side or cast no shadow. The culling of the
 // shadow views on the CPU ([[ShadowMaps.cull]]) then walks only the slots of a deformed instance or
 // of a mesh with a primitive the GPU does not draw, tracked from the world's change log as the
 // camera's are ([[CpuCullSlots]]), in slot order, so that the casters it keeps are listed as with
@@ -149,7 +149,10 @@ impl ShadowCulling
         for eligible, primitive in renderer.cullPrimitives
         {
             let material = renderer.primitives[primitive].material
-            let lit      = not renderer.materials[material].filtersLight
+            // GPU buckets merge mirrored and ordinary draws. A single-sided
+            // caster needs its own winding in the CPU draw list.
+            let surface  = ref renderer.materials[material]
+            let lit      = not surface.filtersLight and not surface.castsNoShadow and not surface.frontFaceShadow
             let seeded   = primitive < .seeds.count and .seeds[primitive].paged != PipelineCache.Missing
             .primitives.add((eligible or seeded) and lit)
         }
@@ -243,7 +246,8 @@ impl Renderer
     private mtd shadowSeedPipelines(primitive: u32)->ShadowSeedPipelines fail
     {
         let gpu = ref .primitives[primitive]
-        if .materials[gpu.material].filtersLight or
+        if .materials[gpu.material].filtersLight or .materials[gpu.material].castsNoShadow or
+           .materials[gpu.material].frontFaceShadow or
            not .seedsClusterCut(primitive) or
            not gpu.indexCount or
            gpu.levelResident >= gpu.levelCount

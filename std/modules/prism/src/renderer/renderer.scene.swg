@@ -901,6 +901,7 @@ private impl Renderer
         result.key           = ShaderKey.ofMaterial(material, mask)
         result.transparent   = material.alphaMode == .Blend or (not material.unlit and material.transmission > 0)
         result.filtersLight  = filtersLight(ref material)
+        result.frontFaceShadow = material.frontFaceShadow
         result.castsNoShadow = castsNoShadow(ref material)
         return result
     }

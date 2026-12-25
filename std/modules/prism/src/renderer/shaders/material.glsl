@@ -366,7 +366,11 @@ void projectDecals(inout MaterialInfo m, vec3 position)
         if (any(greaterThan(abs(local), vec3(1.0))))
             continue;
 
-        uvec2 binding = uvec2(DECAL_ROW(first + 3u).xy);
+        vec4 projector = DECAL_ROW(first + 3u);
+        float coverage = projector.z == 0.0 ? 4.0 - 4.0 * abs(local.z) : dot(depth.xyz, m.ng) * projector.z;
+        if (coverage <= 0.0)
+            continue;
+        uvec2 binding = uvec2(projector.xy);
         uint material = binding.x;
         #define PROJECTOR prismBuffer(prismMaterialTables, prismPush.materialTable).records[nonuniformEXT(material)]
         vec2 uv = local.xy * 0.5 + 0.5;
@@ -379,7 +383,7 @@ void projectDecals(inout MaterialInfo m, vec3 position)
             continue;
         if (map.x != 0u)
             color *= decalSample(map, uv, du, dv);
-        float weight = color.a * clamp(4.0 - 4.0 * abs(local.z), 0.0, 1.0);
+        float weight = color.a * min(coverage, 1.0);
         m.baseColor.rgb = mix(m.baseColor.rgb, color.rgb, weight);
         vec2 surfaceFactors = PROJECTOR.surface.xy;
         map = PROJECTOR.maps[SlotMetallicRoughness];

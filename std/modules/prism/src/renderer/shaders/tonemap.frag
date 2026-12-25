@@ -6,9 +6,12 @@ PRISM_PUSH_CONSTANTS
     vec4  background;     // Display color shown where nothing was drawn.
     ivec4 options;        // Tone mapper in X: 0 PBR Neutral, 1 ACES, 2 clamp, 3 AgX, 4 AgX Punchy; bloom levels in Y.
     uvec4 resources;      // Bloom chain, first bloom texel, exposure state and local map entries.
-    vec4  post;           // Bloom intensity, then the width and height of bloom level zero.
-    vec4  local;          // Local strength, source width and height, then local map spacing.
+    vec4  post;           // Bloom intensity, width and height of level zero, saturation minus one.
+    uint contrast;
+    float sourceWidth, sourceHeight, spacing;
     uvec2 sceneColorEntries;     // Texture and sampler table entries of the scene color.
+    float shadowRange;
+    uint grade[8];               // Three gain/power pairs per range, then film controls.
     float dither;                // Quantization step of the display the dither spans, zero for none.
 };
 
@@ -138,12 +141,12 @@ vec4 localCell(ivec2 cell)
 float localLuminance(vec2 fragment, float pixelLog)
 {
     vec2 outputSize = vec2(textureSize(sceneColor, 0));
-    vec2 sourcePosition = fragment * local.yz / outputSize;
+    vec2 sourcePosition = fragment * vec2(sourceWidth, sourceHeight) / outputSize;
     // A partial last cell samples the last texel instead of its nominal center.
-    vec2 first = vec2(floor(local.w * 0.5) + 0.5);
-    ivec2 base = ivec2(floor((sourcePosition - first) / local.w));
-    vec2 lower = first + vec2(base) * local.w;
-    vec2 upper = min(lower + local.w, local.yz - 0.5);
+    vec2 first = vec2(floor(spacing * 0.5) + 0.5);
+    ivec2 base = ivec2(floor((sourcePosition - first) / spacing));
+    vec2 lower = first + vec2(base) * spacing;
+    vec2 upper = min(lower + spacing, vec2(sourceWidth, sourceHeight) - 0.5);
     vec2 f = clamp((sourcePosition - lower) / max(upper - lower, vec2(1.0)), 0.0, 1.0);
     vec4 cells[4] = vec4[4](localCell(base), localCell(base + ivec2(1, 0)),
                             localCell(base + ivec2(0, 1)), localCell(base + ivec2(1, 1)));
@@ -162,8 +165,49 @@ float localLuminance(vec2 fragment, float pixelLog)
     return total > 1e-30 ? sum / total : prismBuffer(exposureStates, resources.z).state.z;
 }
 
+// Join two tangent curves in log exposure space at a linear segment.
+// Anchor the toe at 18 percent gray and reserve 4 percent white headroom.
+vec3 filmResponse(vec3 rgb, float slope, float toe, float shoulder)
+{
+    float low = clamp(1.0 - toe, 0.18, 1.0);
+    float high = clamp(shoulder, 0.18, 1.0);
+    float width = 1.04 - high;
+    float pivot = low * atanh(0.18 / low - 1.0);
+    vec3 x = slope * log2(max(rgb, vec3(1e-20)) / 0.18) * 0.30102999566 + (low + pivot);
+    vec3 dark = low * (1.0 + tanh(min(x / low - 1.0, vec3(0.0)))) + max(x - low, vec3(0.0));
+    vec3 bright = high + width * tanh(max((x - high) / width, vec3(0.0))) + min(x - high, vec3(0.0));
+    if (high >= low)
+        return mix(dark, bright, step(vec3(low), x));
+    return mix(dark, bright, smoothstep(vec3(high), vec3(low), x));
+}
+
 vec3 toneMap(vec3 color)
 {
+    if (resources.z != 0u)
+    {
+        vec2 r = unpackHalf2x16(grade[0]);
+        vec2 g = unpackHalf2x16(grade[1]);
+        vec2 b = unpackHalf2x16(grade[2]);
+        vec3 powers = vec3(r.y, g.y, b.y);
+        vec3 inputColor = color;
+        if (any(notEqual(powers, vec3(1.0))))
+            color = pow(color, powers);
+        color *= vec3(r.x, g.x, b.x);
+        if (shadowRange > 0.0)
+        {
+            float luma = dot(inputColor, vec3(0.2126, 0.7152, 0.0722));
+            vec2 dr = unpackHalf2x16(grade[3]);
+            vec2 dg = unpackHalf2x16(grade[4]);
+            vec2 db = unpackHalf2x16(grade[5]);
+            vec3 shadows = pow(inputColor, vec3(dr.y, dg.y, db.y)) * vec3(dr.x, dg.x, db.x);
+            color = mix(shadows, color, smoothstep(0.0, shadowRange, luma));
+        }
+        if (post.w != 0.0)
+            color = max(vec3(0.0), color + post.w * (color - dot(color, vec3(0.2126, 0.7152, 0.0722))));
+        vec2 film = unpackHalf2x16(grade[6]);
+        if (options.x == 0 && film.x > 0.0)
+            return filmResponse(color, film.x, film.y, unpackHalf2x16(grade[7]).x);
+    }
     if (options.x == 1)
         return toneMapAces(color);
     if (options.x == 2)
@@ -214,13 +258,24 @@ void main()
     // The global meter remains the reference for local corrections; the map only changes the
     // scene's exposure around it, before the tone curve.
     float localScale = 1.0;
-    if (resources.w != 0u && local.x > 0.0)
+    if (resources.w != 0u)
     {
         float luminance = dot(color, vec3(0.2126, 0.7152, 0.0722));
         float pixelLog = log2(max(luminance, 1e-6));
         float localLog = localLuminance(gl_FragCoord.xy, pixelLog);
         float globalLog = prismBuffer(exposureStates, resources.z).state.z;
-        localScale = exp2(clamp(globalLog - localLog, -2.0, 2.0) * local.x);
+        vec2 amounts = unpackHalf2x16(contrast);
+        float detail = unpackHalf2x16(grade[7]).y;
+        if (detail > 0.0)
+        {
+            // The camera may have reached its EV limit. Center the local
+            // correction on exposed middle gray even when the histogram has not.
+            float base = localLog + log2(max(scale, 1e-20) / 0.18);
+            float slope = base < 0.0 ? amounts.x : amounts.y;
+            localScale = exp2(base * (slope - 1.0) + (pixelLog - localLog) * (detail - 1.0));
+        }
+        else
+            localScale = exp2(clamp(globalLog - localLog, -2.0, 2.0) * amounts.x);
     }
 
     // Bloom replaces a share of the frame by the average of its blurred levels.

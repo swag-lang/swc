@@ -257,16 +257,7 @@ func checkStrict(program: *Program, workers = 0_u32)
     if program.checksClauses
     {
         // A clause is owed for the storage that some function shows, wherever this one is.
-        for ref place in units[0].hidden where signatures.hidden.isShown(ref program.types, place)
-        {
-            units[0].isDone = false
-        }
-
-        if not units[0].isDone
-        {
-            checkUnits(program, ref states, ref units, ref signatures, ref effects)
-        }
-
+        checkClausesAgain(program, ref states[0], ref units[0], ref signatures, ref effects)
         var check = ClauseCheck{program: program, signatures: ref signatures}
         check.run(ref list)
         return
@@ -415,9 +406,15 @@ private func checkUnits(program: *const Program, states: *Array!{StrictWorker}, 
                 {
                     // Nothing was known of those that call each other in a circle.
                     let function = functionOf(program, signatures, index, effects)
+                    let first    = cast(u32, state.memory.hiddenRelied.count)
                     signatures.change(index).isInferred = not isTrustedWhole(function.info)
+                    state.memory.startFunction()
                     state.memory.check(ref function, ref unit.findings)
                     state.memory.tell(signatures.change(index))
+                    unit.judged.add(StrictJudged{function: index, firstHidden: first, hiddenCount: cast(u32, state.memory.hiddenRelied.count) - first})
+
+                    // The second time, one of them is judged from the start.
+                    state.memory.tied.forget(index)
                     continue
                 }
 
@@ -498,6 +495,38 @@ private func isJudgedAgain(program: *const Program, signatures: *StrictSignature
            memory.isFarEnded(rangeOf(ref unit.callees, judged.firstCallee, judged.calleeCount),
                              rangeOf(ref unit.parts, judged.firstPart, judged.partCount),
                              rangeOf(ref unit.goals, judged.firstGoal, judged.goalCount))
+}
+
+// Reads again what a function does when it ends storage that another one shows, and the callers of those that do something else then.
+private func checkClausesAgain(program: *const Program, state: *StrictWorker, unit: *StrictUnit, signatures: *StrictSignatures, effects: *const ThreadEffects)
+{
+    state.memory.startUnit()
+    state.visits.clear()
+    for ref judged in unit.judged
+    {
+        var isAgain = state.callsChanged(program, signatures, judged.function)
+        for ref place in rangeOf(ref unit.hidden, judged.firstHidden, judged.hiddenCount) where signatures.hidden.isShown(ref program.types, place)
+        {
+            isAgain = true
+            break
+        }
+
+        if not isAgain
+        {
+            continue
+        }
+
+        let function = functionOf(program, signatures, judged.function, effects)
+        let known    = deref signatures.of(judged.function)
+        state.memory.startFunction()
+        state.memory.check(ref function, ref unit.findings)
+        state.memory.tell(signatures.change(judged.function))
+        state.memory.tied.forget(judged.function)
+        if not tellsSame(ref known, signatures.of(judged.function))
+        {
+            state.visits.set(judged.function, 1)
+        }
+    }
 }
 
 // Judges again the functions that relied on something false, as [[isJudgedAgain]] says, and those that call one without clause that was judged again.

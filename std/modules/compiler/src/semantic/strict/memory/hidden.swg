@@ -1284,8 +1284,16 @@ impl MemoryChecker
         // A walk for a view of the same type noted all that is around a region that it met.
         let goal = .graph.regions[region].type
         let key  = cast(u64, goal) << 32 | owner
+        var walk = .shownAround.find(key)
+        if walk == Swag.U64.Max
+        {
+            walk = .aroundSeen.count
+            .shownAround.set(key, walk)
+            .aroundSeen.resize(walk + (.graph.regions.count + 63) / 64)
+        }
+
         .queue.clear()
-        if .shownAround.add(mixed(key, region), 1)
+        if .seesFirst(walk, region)
         {
             .queue.add(region)
         }
@@ -1318,12 +1326,12 @@ impl MemoryChecker
                     continue
                 }
 
-                if link.kind == .Inside
+                if link.kind == .Inside and .hidesInside(next)
                 {
                     .showFields(.graph.regions[next].type, link.first, link.size, goal, false)
                 }
 
-                if .shownAround.add(mixed(key, next), 1)
+                if .seesFirst(walk, next)
                 {
                     .queue.add(next)
                 }
@@ -1332,9 +1340,39 @@ impl MemoryChecker
     }
 
     // Notes the hidden field that an address of an object shows, when it does not show the whole object.
+    // Returns whether a walk meets a region for the first time.
+    private mtd seesFirst(walk: u64, region: u32)->bool
+    {
+        let word = ref .aroundSeen[walk + region / 64]
+        let bit  = 1_u64 << (region % 64)
+        if deref word & bit != 0
+        {
+            return false
+        }
+
+        deref word |= bit
+        return true
+    }
+
+    // Returns whether the type of a region has a field that can hide something.
+    private mtd hidesInside(region: u32)->bool
+    {
+        if region >= .regionHides.count
+        {
+            .regionHides.resize(.graph.regions.count)
+        }
+
+        if .regionHides[region] == .Unknown
+        {
+            .regionHides[region] = .hasHidden(.graph.regions[region].type) ? .Has : .Lacks
+        }
+
+        return .regionHides[region] == .Has
+    }
+
     private mtd showPlace(region: u32, first: u64, type: TypeId)
     {
-        if not .graph.isFixed(region)
+        if .hidesInside(region) and not .graph.isFixed(region)
         {
             .showFields(.graph.regions[region].type, first, 1, type, true)
         }
@@ -1344,7 +1382,7 @@ impl MemoryChecker
     // not behind what the part owns.
     private mtd showFields(type: TypeId, first, size: u64, goal: TypeId, isPlace: bool)
     {
-        if not .hasHidden(type) or not .fieldsShown.add(mixed(mixed(mixed(cast(u64, type) << 32 | goal, first), size), cast(u64, isPlace)), 1)
+        if not .fieldsShown.add(mixed(mixed(mixed(cast(u64, type) << 32 | goal, first), size), cast(u64, isPlace)), 1)
         {
             return
         }
@@ -1372,6 +1410,11 @@ impl MemoryChecker
             if meets(field.offset, width, step.offset, whole) and (isOne or goal == Native.Invalid or .hasInside(field.type, goal))
             {
                 .showField(step.type, i)
+                if not .hasHidden(field.type)
+                {
+                    continue
+                }
+
                 .showFields(field.type, step.offset > field.offset ? step.offset - field.offset : 0_u64, whole, goal, isPlace)
             }
         }

@@ -97,6 +97,8 @@ impl MemoryChecker
         .hasSilentEnd = false
         .shownFrom.clear()
         .shownAround.clear()
+        .aroundSeen.clear()
+        .regionHides.clear()
         .moduleCalls.clear()
         for ref inst, i in .code!.code where inst.op == .Call or inst.op == .CallHost or inst.op == .CallIndirect
         {

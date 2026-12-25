@@ -250,7 +250,9 @@ struct MemoryChecker
     isTelling:    bool                  // The call that is read is to such a function
     ownersFound:  MarkTable             // By type of an object: whether a call can reach one
     shownFrom:    MarkTable             // Regions, with what owns each one, from which a search noted what the function shows
-    shownAround:  MarkTable             // Regions whose objects around it were noted, by type of the view
+    shownAround:  MarkTable             // By type of the view and owner: the walk that noted the objects around the regions, by its place in the next list
+    aroundSeen:   Array!{u64}           // Regions that each walk met, one bit for each
+    regionHides:  Array!{HiddenInside}  // By region
     hiddenInside: Array!{HiddenInside}  // By type: whether one of its fields can hide something
     fieldsShown:  MarkTable             // Parts of a type whose fields the source shows, by type of the view
     hooksOfType:  MarkTable             // By type: its functions that another module can run, in the next list. This and the next ones stay

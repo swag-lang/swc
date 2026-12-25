@@ -192,6 +192,7 @@ enum StrictMarkKind: u8
     Scope       // The code of a block or a statement, whose number is `what`
     Place       // The value `first` is the address of a place of type `what`, or a register of this type
     Trusted     // The code of a block with `Swag.Trusted`
+    Level       // The variable at the address `first`, plus `position`, has the attributes `what`
     Use         // The value `first` is read before the instruction `last`, which nothing else tells
 }
 

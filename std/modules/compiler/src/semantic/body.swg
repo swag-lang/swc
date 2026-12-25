@@ -67,6 +67,7 @@ struct Local
     hasEnd:     IrValue        = NoValue     // Whether it received a value, when only the execution tells
     shown:      u32                          // Place in the shown variables of the function plus one, or zero
     shownAt:    u32                          // Number of instructions before it was shown
+    uses:       u32                          // Attributes of its declaration, for a variable of a strict source
 }
 
 // Names what `break` and `continue` can leave.
@@ -187,6 +188,7 @@ struct Body
     isWindows:      bool                         // They follow the one of Windows, for a program of another system
     warnings:       WarningLevels                // Levels that the attributes around give to the warnings
     isStrictFloat:  bool                         // `Swag.StrictFloat` holds around, which the declarations inherit
+    localUses:      u32                          // Attributes of the variables being declared, as `uses` of [[Compiler.Semantic.Attributes]]
     resultAddress:  IrValue        = NoValue     // Where to write a result that lives in memory
     errorAddress:   IrValue        = NoValue     // Where to write the error of a function that can fail
     errors:         Array!{ErrorTarget}          // What handles errors around the current position, the innermost one last

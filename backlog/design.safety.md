@@ -267,11 +267,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Limit: a promise of a type that has views is refused, `string` included: `give` would need to say what the other end shows.
 - Evidence: `Swag.channel!{T}(places)` is in the runtime, and `threads.channel.swg` has the cases. Each end follows the rules of a promise, and
   its own `send` or `receive` can wait while no other end is left in the function.
-- Question for the owner: how a channel gets a level. `Swag.channel!{T}(places)` has no place for one, so a function that has the ends of two
-  channels cannot wait for any of them. A stage of a pipeline, which receives from one and sends to the next, is refused, and so is a pair of
-  channels for questions and answers. The stage is right, and the pair can stop for ever when both are full.
-  Proposal: the level goes on the variable, the parameter or the field that holds the end, `#[Swag.Level("Parsed")]`, and a move
-  between two of them needs the same one. Until then the stage uses `partsOf`, or an array of promises with one end per step.
+- Decided: `Swag.Level` on the field, the parameter or the variable that holds an end gives its channel a level (`threads.channel_levels.swg`).
+  Who receives from one channel sends to a higher one, and an end that goes to a place with another level is refused.
+- Question for the owner: a function with several sending ends can wait for each one, and a function with several receiving ends cannot wait
+  to receive. One of the two has to be refused, or a circle could turn at each of them. A stage that spreads its work seemed more useful than
+  one that joins several channels, which can use one channel for all of them once an end that sends can be cloned.
+- Limit: an end inside an array or a generic type, and one given through a function value or an interface, has no level or is refused.
 - Limit: a call that receives an end by pointer and waits is refused in the function that has this end, since nothing tells that it waits for
   this channel only. The helper takes the end with `#move`.
 - Limit: a task of a group cannot send nor receive, since it can occupy every thread of the pool. A channel is useful between threads that the

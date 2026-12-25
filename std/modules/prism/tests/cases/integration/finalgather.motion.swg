@@ -140,13 +140,26 @@ func motionLuminance(color: Color)->f32
     checkGatherPath(gpu, "duo-amber", travel: false, maxError: 3.5, maxEdge: 4.5, maxStopped: 3)
     checkGatherPath(gpu, "dye-dense", travel: true, maxError: 3, maxEdge: 4, maxStopped: 3)
     checkGatherPath(gpu, "canopy-single", travel: false, maxError: 3.5, maxEdge: 4, maxStopped: 3)
+    checkGatherPath(gpu, "pbr-material-gallery", travel: true, maxError: 1.8, maxEdge: 1, maxStopped: 1.5)
 }
 
 func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge, maxStopped: f32)
 {
     let scene = expect Scene.load(testFixturePath(Format.toString("%.glb", name)))
     var start: OrbitCamera
-    Swag.require(start.fitScene(ref scene, 0))
+    let gallery = name == "pbr-material-gallery"
+    if gallery
+    {
+        // The gallery has no camera. Match the benchmark's orbit around the bounds.
+        start.verticalFov = Angle.fromDegrees(45)
+        start.fit(scene.bounds())
+        start.orbit(Angle.fromDegrees(-30), Angle.fromDegrees(15))
+    }
+    else
+    {
+        Swag.require(start.fitScene(ref scene, 0))
+    }
+
     let eye = start.position()
     var world: RenderWorld
     world.extract(ref scene)
@@ -265,10 +278,43 @@ func checkGatherPath(gpu: IDevice, name: string, travel: bool, maxError, maxEdge
     flicker     /= Width * Height
     Console.printf("%: motion %, entering edge %, stopped %, flicker %\n", name, motionError, edge, after, flicker)
     Swag.check(flicker < 0.5, Format.toString("% changes by % levels between the last two still frames", name, flicker))
-    Swag.check(totalLight > Width * Height * 20, Format.toString("% has no usable lighting reference", name))
+    Swag.check(totalLight > Width * Height * (gallery ? 5 : 20), Format.toString("% has no usable lighting reference", name))
     Swag.check(motionError < maxError, Format.toString("% differs from its settled image by % levels in motion", name, motionError))
     Swag.check(edge < maxEdge, Format.toString("% differs by % levels at the entering edge", name, edge))
     Swag.check(after < maxStopped, Format.toString("% still differs by % levels eight frames after stopping", name, after))
+    if gallery
+    {
+        // The spheres have moved left of this strip. A stale thin-feature
+        // lock leaves bright dots in the sky and biases the exposure meter.
+        var trail: u32
+        for y in 100 until 440
+        {
+            for x in 550 until 660
+            {
+                let px = cast(s32, x)
+                let py = cast(s32, y)
+                let delta = motionLuminance(moving.pixelColor(px, py)) - motionLuminance(settled.pixelColor(px, py))
+                trail += delta > 32 ? 1 : 0
+            }
+        }
+
+        // Compare the face of the gray sphere away from its silhouette.
+        var drift: f32
+        for y in 320 until 384
+        {
+            for x in 192 until 256
+            {
+                let px = cast(s32, x)
+                let py = cast(s32, y)
+                drift += motionLuminance(moving.pixelColor(px, py)) - motionLuminance(settled.pixelColor(px, py))
+            }
+        }
+
+        drift /= 64 * 64
+        Swag.check(trail < 8, Format.toString("gallery spheres leave % bright pixels behind", trail))
+        Swag.check(Math.abs(drift) < 10, Format.toString("gallery sphere changes by % levels during travel", drift))
+    }
+
     if duo
     {
         // A missing tangent darkens just the top of the entering pillar.

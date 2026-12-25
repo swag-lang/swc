@@ -238,6 +238,21 @@ The others only close holes. The two after it, against the compiler just before 
 **Each body with its judge**, the function values of constants, first values, default arguments and macros, costs nothing: 1,624 to 1,619 in `core`,
 10,167 to 10,127 in the compiler and 8,071 to 8,064 in `swagvault`, on the sources of `23245199e`.
 
+**Closures that are stored, lists of trees, and sources dealt by weight**, against the compiler just before, on the same sources: 1,659 to 1,663 in `core`,
+11,831 to 11,848 in the compiler, 7,152 to 7,171 in `swagvault`. The weights change no work, but the slowest thread has less of it. `checkStrict` in
+milliseconds, least of three runs on a loaded machine whose heavy commands have two cores each:
+
+| Threads | `core` | `compiler` | `swagvault` | `gui` |
+| --- | --- | --- | --- | --- |
+| 1 | 387, 318 | 2,010, 2,132 | 1,296, 1,109 | 9,735, 9,157 |
+| 2 | 212, 256 | 1,413, 1,362 | 1,053, 1,166 | 6,198, 5,619 |
+| 4 | 249, 216 | 1,507, 1,295 | 932, 917 | 5,576, 4,560 |
+
+What the second judgments take was measured by function, on one thread. In the compiler it is 676 ms of 2,265, for 1,307 functions. 329 ms are nine
+functions with the state of all the checkers. 197 ms are 966 functions whose answer does not change, half of them because no call can reach the view.
+In `gui` it is 2,142 ms of 11,859, for 931 functions; the answer of 449 of them changes. To tell the first group apart before
+the second judgment would take the regions that each call can reach, which the first judgment would pay for all functions, to gain 4% at best in the compiler.
+
 **One change was measured in milliseconds**, before and after it: least of three runs, on one thread and a loaded machine.
 
 | Date | Change | `core` | `compiler` | `gui` | `swagvault` |

@@ -100,6 +100,8 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(embedded.choices.count == 1 and embedded.choices[0].key == "image")
     Swag.require(not embedded.viewerMenu.isLocallyVisible())
 
+    // A page stays while a worker still filters its picture, here and in the tests below.
+    Swag.drainWork()
     view.turn(1)
     Swag.require(view.activePage == 1)
     Swag.drainWork()
@@ -119,6 +121,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(view.goToTypedPage("page") == false)
     window.sendCommandEvent("scope.comic.goToPage", ["page: 3"])
     Swag.require(view.activePage == 0 and not window.lens.isOpen())
+    Swag.drainWork()
     window.sendCommandEvent("scope.comic.goToPage", ["page:", "2"])
     Swag.drainWork()
     host.pump()
@@ -135,6 +138,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     let window = framedViewerWindow(ref host, scopeTestFixturePath("cbz/sample.cbz"), false)
     let view   = assume cast(*Comic.Panel, window.instances[window.activeChoiceIndex].view)
 
+    Swag.drainWork()
     view.rightToLeft = true
     var nextPage = KeyEvent{kind: .Pressed, key: .Left}
     view.sendEvent(ref nextPage)
@@ -189,6 +193,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(view.book.archive.entries[view.book.pages[0]].path == "01.jpg")
     Swag.require(view.book.archive.entries[view.book.pages[14]].path == "15.jpg")
 
+    Swag.drainWork()
     Swag.require(view.goToTypedPage("15"))
     Swag.drainWork()
     host.pump()

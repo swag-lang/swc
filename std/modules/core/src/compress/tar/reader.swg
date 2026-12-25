@@ -146,6 +146,8 @@ impl Reader
 
     // Fills `entry` with the next member, or returns false at the end of the archive.
     mtd next(entry: *Entry)->bool fail
+        where ends me
+        where ends entry
     {
         let fileSize = .bytes.count
         while .zeroHeaders < 2 and .at <= fileSize and BlockSize <= fileSize - .at

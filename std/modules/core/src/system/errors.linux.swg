@@ -7,6 +7,7 @@
 // long an [[Core.Errors.InvalidFileNameError]], both naming `path`; any other value becomes a
 // [[Swag.SystemError]] carrying it. The message is the system's description of the value.
 public func failLinuxError(error: s32, path: maybe string = null) fail
+    where never locks
 {
     let message = mkString(cast(string, cast(cstring, Linux.strerror(error))))
     switch error

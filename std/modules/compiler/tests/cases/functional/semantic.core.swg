@@ -1163,7 +1163,7 @@
             let s: string = "abc"
             let o = 1_u64
             Swag.assert(Math.min(s.count - o, L) == 2)
-            Swag.assert(Math.min(s.count - (o - 1), K) == 3)
+            Swag.assert(Math.min(s.count - (o - 1), cast(u64, K)) == 3)
             Swag.assert(Math.min(s.count - 2, 3) == 1)
             let l: u32 = 7
             Swag.assert(Math.min(l - 2, 3) == 3)

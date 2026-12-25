@@ -933,7 +933,7 @@ func tiffDecodeFails(bytes: [..] const u8)->bool
     var stripSizes: Array!{u32}
     for strip in 4
     {
-        let rows = Math.min(RowsPerStrip, Height - strip * RowsPerStrip)
+        let rows = Math.min(RowsPerStrip, cast(s32, Height - strip * RowsPerStrip))
         samples.resize(cast(u64, Width * rows * 3))
         Memory.set(samples.storage(), cast(u8, (39 + strip * 43)), samples.count)
         let coded = packLiteralTiffLzw(nnBytes(samples.toSlice()))

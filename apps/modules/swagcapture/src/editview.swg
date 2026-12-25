@@ -516,7 +516,7 @@ impl EditView
     }
 
     mtd canZoomIn()  => not .inPlaceEdit and not Math.isEqualEpsilon(.zoom, MaxZoom, 0.001)
-    mtd canZoomOut() => not .inPlaceEdit and not Math.isEqualEpsilon(.zoom, MinZoom, 0.001)
+    mtd canZoomOut() => not .inPlaceEdit and not Math.isEqualEpsilon(.zoom, cast(f32, MinZoom), 0.001)
 
     mtd zoomIn()
     {

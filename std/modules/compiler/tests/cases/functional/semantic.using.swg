@@ -27,7 +27,8 @@
            const A = 3
            #main { using N
             Swag.print(A) }"""
-    expectOutput(source, "5")
+    expectMessages(source, """4:13 sema_err_ambiguous_lent_name: ambiguous name 'A': a 'using' lends 'N.A', and 'A' is declared around this code; [help] write the full name of the one you mean
+        2:7 sema_note_could_be: could refer to a constant 'A'""")
 }
 
 #test

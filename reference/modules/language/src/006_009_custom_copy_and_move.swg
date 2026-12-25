@@ -258,7 +258,8 @@ move variant (the parameter behaves like '#move'). Inside the body, '#fwd' forwa
 parameter with the mode of the selected variant. Calls without '#move' then pick the dedicated
 copy variant, with no temporary. A temporary nobody else owns, a struct literal or the result of
 a call returning by value, picks the move variant instead: it is handed over without a copy.
-With several '#fwd' parameters, a mixed call picks whichever variant matches best; the '#move'
+With several '#fwd' parameters, the first parameter whose argument asks for one of the two variants
+chooses it for a mixed call, in the order of the declaration; the '#move'
 arguments are honored either way — through the move variant's parameter, or through a
 by-value move into the copy variant's parameter.
 

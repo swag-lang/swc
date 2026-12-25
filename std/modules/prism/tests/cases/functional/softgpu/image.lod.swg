@@ -13,7 +13,7 @@ private func near(a, b: f32, tolerance: f32 = 0.0001)->bool => Math.abs(a - b) <
 {
     // Level k of this 8x8 texture holds 100 * (k + 1), and the footprint picks the level.
     var texture = makeRamp(8, 8, 4)
-    let sampler: Sampler = {}
+    let sampler: Image.Sampler = {}
     let center  = 0.4375
 
     // One texel per pixel reads level zero at a texel center.
@@ -46,7 +46,7 @@ private func near(a, b: f32, tolerance: f32 = 0.0001)->bool => Math.abs(a - b) <
 {
     // A shorter derivative on one axis does not matter: only the larger one is the footprint.
     var texture = makeRamp(8, 8, 4)
-    let sampler: Sampler = {}
+    let sampler: Image.Sampler = {}
     var request = implicit(0.5, 0.5, 0, 0)
     request.dPdx = {0.25, 0.25, 0}
     request.dPdy = {-0.125, 0.125, 0}
@@ -60,7 +60,7 @@ private func near(a, b: f32, tolerance: f32 = 0.0001)->bool => Math.abs(a - b) <
     // The ramp holds x + 10 * y; with a horizontal footprint of four texels the four taps of an
     // anisotropic sample average the ramp along x and stay on level zero.
     var texture = makeRamp(8, 8, 4)
-    var sampler: Sampler = {maxAnisotropy: 8}
+    var sampler: Image.Sampler = {maxAnisotropy: 8}
     let request = implicit(0.5, 0.5, 4.0 / 8, 1.0 / 8)
     let sharp   = Sampling.sample(ref texture, ref sampler, request).x
     Swag.require(near(sharp, 3.5 + 35, 0.0002))
@@ -78,7 +78,7 @@ private func near(a, b: f32, tolerance: f32 = 0.0001)->bool => Math.abs(a - b) <
 {
     // Where the footprint is long on y it is y that is spread.
     var texture = makeRamp(8, 8, 4)
-    let sampler: Sampler = {maxAnisotropy: 8}
+    let sampler: Image.Sampler = {maxAnisotropy: 8}
     let request = implicit(0.5, 0.5, 1.0 / 8, 4.0 / 8)
     Swag.require(near(Sampling.sample(ref texture, ref sampler, request).x, 3.5 + 35, 0.0002))
 }
@@ -86,13 +86,13 @@ private func near(a, b: f32, tolerance: f32 = 0.0001)->bool => Math.abs(a - b) <
 #test
 {
     var texture                = makeRamp(8, 8, 4)
-    let sampler: Sampler       = {}
+    let sampler: Image.Sampler = {}
     let request: SampleRequest = {coord: {0.5, 0.5, 0}, dPdx: {0.25, 0, 0}, dPdy: {0, 0.25, 0}}
     let lod                    = Sampling.queryLod(ref texture, ref sampler, request)
     Swag.require(lod.x == 1 and lod.y == 1)
 
-    var biased: Sampler = {lodBias: 0.5, mipFilter: .Nearest}
-    let nearestLod      = Sampling.queryLod(ref texture, ref biased, request)
+    var biased: Image.Sampler = {lodBias: 0.5, mipFilter: .Nearest}
+    let nearestLod = Sampling.queryLod(ref texture, ref biased, request)
     Swag.require(nearestLod.x == 1 and nearestLod.y == 1.5)
     biased.mipFilter = .None
     Swag.require(Sampling.queryLod(ref texture, ref biased, request).x == 0)

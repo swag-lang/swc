@@ -221,6 +221,7 @@ struct Program
     openStructs:     u32                                 // Number of structs being laid out, whose instances wait to declare what depends on a condition
     conditions:      Array!{SymbolId}                    // Scopes of the conditions being evaluated, one inside the other
     assumed:         u64 = Swag.U64.Max                  // First of them whose outcome was assumed, or the maximum
+    choosing:        u32                                 // Conditions of declarations being evaluated, one inside the other
     openLifetimes:   u32                                 // Number of times the lifetime of a type could not be known yet
     unions:          HashTable!{u64, u32}                // Last symbol made for each tagged union without a name
     implementers:    HashTable!{u64, bool}               // Sources that implement each type

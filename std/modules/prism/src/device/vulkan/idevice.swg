@@ -1808,7 +1808,7 @@ internal impl VulkanDevice
         .vki.vkGetPhysicalDeviceMemoryProperties2(.physical, ref properties)
 
         let heaps  = ref properties.memoryProperties
-        var result = DeviceMemory{heapCount: Math.min(heaps.memoryHeapCount, MaxDeviceMemoryHeaps), measured: .memoryBudgets}
+        var result = DeviceMemory{heapCount: Math.min(heaps.memoryHeapCount, cast(u32, MaxDeviceMemoryHeaps)), measured: .memoryBudgets}
         for index in result.heapCount
         {
             let heap  = heaps.memoryHeaps[index]

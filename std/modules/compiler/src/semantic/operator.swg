@@ -120,6 +120,7 @@ private func partByName(body: *Body, node: NodeId, isWhole: bool, isComputed = f
             let local   = ref body.locals[index - 1]
             let isFixed = isWhole or
                           local.isParam or
+                          local.isFixed or
                           not (local.value.flags & .Let) or
                           local.known.isKnown() and
                           not isComputed

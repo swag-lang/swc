@@ -33,8 +33,10 @@ private struct CaptureResult
 }
 
 private const CaptureInput = #raw """
-{"type":"object","properties":{"output":{"type":"string","description":"Destination ending in .png or .mp4"},"window":{"type":"integer","minimum":1},"x":{"type":"integer"},"y":{"type":"integer"},"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1},"seconds":{"type":"integer","minimum":1,"maximum":120,"default":8},"fps":{"type":"integer","minimum":1,"maximum":120,"default":30},"qp":{"type":"integer","minimum":0,"maximum":51,"default":20},"cursor":{"type":"boolean"}},"required":["output"],"additionalProperties":false}
-"""
+
+    {"type":"object","properties":{"output":{"type":"string","description":"Destination ending in .png or .mp4"},"window":{"type":"integer","minimum":1},"x":{"type":"integer"},"y":{"type":"integer"},"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1},"seconds":{"type":"integer","minimum":1,"maximum":120,"default":8},"fps":{"type":"integer","minimum":1,"maximum":120,"default":30},"qp":{"type":"integer","minimum":0,"maximum":51,"default":20},"cursor":{"type":"boolean"}},"required":["output"],"additionalProperties":false}
+
+    """
 
 func runCaptureMcp() fail
 {

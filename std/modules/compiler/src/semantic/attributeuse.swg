@@ -23,6 +23,24 @@ struct AttributeUse
     valueCount: u32                 // Number of values
 }
 
+// Returns whether a declaration has an attribute of the runtime.
+func hasAttribute(program: *const Program, attributes: *const Attributes, name: string)->bool
+{
+    var item = attributes.uses
+    while item != 0
+    {
+        let use = ref program.attributeUses[item - 1]
+        if use.known != 0 and program.names.get(use.known) == name
+        {
+            return true
+        }
+
+        item = use.previous
+    }
+
+    return false
+}
+
 // Holds the value that an attribute gives to a parameter.
 struct AttributeValue
 {

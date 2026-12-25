@@ -5,6 +5,7 @@ using Core
 
 // What a program says when the system ends it. The first argument is what it does, the second one where.
 private const Program = """
+
     #[Swag.CallingConvention(.C)]
     alias Entry   = func(maybe *void)->maybe *void
     #[Swag.CallingConvention(.C)]
@@ -12,11 +13,11 @@ private const Program = """
 
     #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
     {
-        func pthread_create(thread: *u64, attributes: maybe *const void, entry: Entry, parameter: maybe *void)->s32
-        func pthread_join(thread: u64, result: maybe *maybe *void)->s32
-        func raise(signal: s32)->s32
-        func signal(number: s32, handler: Handler)->maybe *void
-        func _exit(code: s32)
+    func pthread_create(thread: *u64, attributes: maybe *const void, entry: Entry, parameter: maybe *void)->s32
+    func pthread_join(thread: u64, result: maybe *maybe *void)->s32
+    func raise(signal: s32)->s32
+    func signal(number: s32, handler: Handler)->maybe *void
+    func _exit(code: s32)
     }
 
     #[Swag.NoInline]
@@ -26,16 +27,16 @@ private const Program = """
     #[Swag.NoInline]
     func wide()->u64
     {
-        var numbers: [2_000_000] u64
-        return sink(ref numbers[0])
+    var numbers: [2_000_000] u64
+    return sink(ref numbers[0])
     }
 
     #[Swag.NoInline]
     func deep(count: u64)->u64
     {
-        var numbers: [64] u64
-        numbers[count & 63] = count
-        return deep(count + 1) + numbers[(count + 1) & 63]
+    var numbers: [64] u64
+    numbers[count & 63] = count
+    return deep(count + 1) + numbers[(count + 1) & 63]
     }
 
     #[Swag.NoInline]
@@ -46,19 +47,19 @@ private const Program = """
 
     func act(kind: string)
     {
-        switch kind
-        {
-        case "deep":  discard deep(1)
-        case "wide":  discard wide()
-        case "null":  discard read(16)
-        case "wrong": discard read(0x50_0000_0000)
-        case "sent":  discard raise(11)
-        case "own":
-            discard signal(11, ref leaves)
-            discard read(16)
+    switch kind
+    {
+    case "deep":  discard deep(1)
+    case "wide":  discard wide()
+    case "null":  discard read(16)
+    case "wrong": discard read(0x50_0000_0000)
+    case "sent":  discard raise(11)
+    case "own":
+    discard signal(11, ref leaves)
+    discard read(16)
 
-        default: Swag.print("nothing\\n")
-        }
+    default: Swag.print("nothing\\n")
+    }
     }
 
     var g_Kind = ""
@@ -66,40 +67,41 @@ private const Program = """
     #[Swag.CallingConvention(.C)]
     func known(_: maybe *void)->maybe *void
     {
-        Swag.enterFaultStack()
-        act(g_Kind)
-        Swag.leaveFaultStack()
-        return null
+    Swag.enterFaultStack()
+    act(g_Kind)
+    Swag.leaveFaultStack()
+    return null
     }
 
     #[Swag.CallingConvention(.C)]
     func other(_: maybe *void)->maybe *void
     {
-        act(g_Kind)
-        return null
+    act(g_Kind)
+    return null
     }
 
     #main
     {
-        let arguments = Swag.args()
-        let place     = arguments[2]
-        g_Kind = arguments[1]
-        if place == "main"
-        {
-            act(g_Kind)
-            return
-        }
-
-        // The second thread takes the stack of the first one.
-        var thread: u64
-        let kind = g_Kind
-        g_Kind = "nothing"
-        discard pthread_create(ref thread, null, ref known, null)
-        discard pthread_join(thread, null)
-        g_Kind = kind
-        discard pthread_create(ref thread, null, place == "known" ? ref known : ref other, null)
-        discard pthread_join(thread, null)
+    let arguments = Swag.args()
+    let place     = arguments[2]
+    g_Kind = arguments[1]
+    if place == "main"
+    {
+    act(g_Kind)
+    return
     }
+
+    // The second thread takes the stack of the first one.
+    var thread: u64
+    let kind = g_Kind
+    g_Kind = "nothing"
+    discard pthread_create(ref thread, null, ref known, null)
+    discard pthread_join(thread, null)
+    g_Kind = kind
+    discard pthread_create(ref thread, null, place == "known" ? ref known : ref other, null)
+    discard pthread_join(thread, null)
+    }
+
     """
 
 private struct Ending

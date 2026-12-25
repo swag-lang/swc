@@ -1027,147 +1027,149 @@ private func lowerCrypto(call: *VectorCall)->Operand
 // The processors that have these operations also have the ones on 32 bytes. The ranges can overlap, so every
 // read comes before the writes. The state stays in variables rather than in an array, to be in registers.
 private const VectorText =
-    """alias Words = #simd [4] u64
-alias Bytes = #simd [32] u8
-alias Shorts = #simd [16] s16
-alias Unsigned = #simd [16] u16
-alias Counts = #simd [8] u32
+    """
+        alias Words = #simd [4] u64
+        alias Bytes = #simd [32] u8
+        alias Shorts = #simd [16] s16
+        alias Unsigned = #simd [16] u16
+        alias Counts = #simd [8] u32
 
-func read!{T}(from: [*] const u8, at: u64)->T
-{
-    var result: T
-    Swag.memcpy(ref result, ref from[at], 32)
-    return result
-}
+        func read!{T}(from: [*] const u8, at: u64)->T
+        {
+        var result: T
+        Swag.memcpy(ref result, ref from[at], 32)
+        return result
+        }
 
-#[Swag.Inline]
-func fold(value, factor, input: Words)->Words
-{
-    return Swag.vecCarrylessMul(value, factor, 0) ^ Swag.vecCarrylessMul(value, factor, 0x11) ^ input
-}
+        #[Swag.Inline]
+        func fold(value, factor, input: Words)->Words
+        {
+        return Swag.vecCarrylessMul(value, factor, 0) ^ Swag.vecCarrylessMul(value, factor, 0x11) ^ input
+        }
 
-#[Swag.Inline]
-func shuffled(input: [*] const u8, at: u64, shuffle: Bytes)->Words
-{
-    return cast #bit (Words, Swag.vecPermute(read!{Bytes}(input, at), shuffle))
-}
+        #[Swag.Inline]
+        func shuffled(input: [*] const u8, at: u64, shuffle: Bytes)->Words
+        {
+        return cast #bit (Words, Swag.vecPermute(read!{Bytes}(input, at), shuffle))
+        }
 
-func foldQuad(state: [*] u8, input: [*] const u8, groups: u64, isShuffled: bool)
-{
-    if groups == 0 { return; }
-    var a = read!{Words}(state, 0)
-    var b = read!{Words}(state, 32)
-    var c = read!{Words}(state, 64)
-    var d = read!{Words}(state, 96)
-    var e = read!{Words}(state, 128)
-    var f = read!{Words}(state, 160)
-    var g = read!{Words}(state, 192)
-    var h = read!{Words}(state, 224)
-    let left  = read!{Words}(state, 256)
-    let right = read!{Words}(state, 288)
-    if isShuffled
-    {
-        let first  = read!{Bytes}(state, 320)
-        let second = read!{Bytes}(state, 352)
+        func foldQuad(state: [*] u8, input: [*] const u8, groups: u64, isShuffled: bool)
+        {
+        if groups == 0 { return; }
+        var a = read!{Words}(state, 0)
+        var b = read!{Words}(state, 32)
+        var c = read!{Words}(state, 64)
+        var d = read!{Words}(state, 96)
+        var e = read!{Words}(state, 128)
+        var f = read!{Words}(state, 160)
+        var g = read!{Words}(state, 192)
+        var h = read!{Words}(state, 224)
+        let left  = read!{Words}(state, 256)
+        let right = read!{Words}(state, 288)
+        if isShuffled
+        {
+         let first  = read!{Bytes}(state, 320)
+         let second = read!{Bytes}(state, 352)
+         for group in groups
+         {
+             a = fold(a, left, shuffled(input, group * 256, first))
+             b = fold(b, right, shuffled(input, group * 256 + 32, second))
+             c = fold(c, left, shuffled(input, group * 256 + 64, first))
+             d = fold(d, right, shuffled(input, group * 256 + 96, second))
+             e = fold(e, left, shuffled(input, group * 256 + 128, first))
+             f = fold(f, right, shuffled(input, group * 256 + 160, second))
+             g = fold(g, left, shuffled(input, group * 256 + 192, first))
+             h = fold(h, right, shuffled(input, group * 256 + 224, second))
+         }
+        }
+        else
+        {
+         for group in groups
+         {
+             a = fold(a, left, read!{Words}(input, group * 256))
+             b = fold(b, right, read!{Words}(input, group * 256 + 32))
+             c = fold(c, left, read!{Words}(input, group * 256 + 64))
+             d = fold(d, right, read!{Words}(input, group * 256 + 96))
+             e = fold(e, left, read!{Words}(input, group * 256 + 128))
+             f = fold(f, right, read!{Words}(input, group * 256 + 160))
+             g = fold(g, left, read!{Words}(input, group * 256 + 192))
+             h = fold(h, right, read!{Words}(input, group * 256 + 224))
+         }
+        }
+
+        let into = cast([*] Words, state)
+        into[0] = a
+        into[1] = b
+        into[2] = c
+        into[3] = d
+        into[4] = e
+        into[5] = f
+        into[6] = g
+        into[7] = h
+        }
+
+        // The products of a pair of bytes can be too large for 16 bits: the even bytes and the odd ones are
+        // extended first, which `Swag.vecMulAddPairs` then adds on 32 bits.
+        func weighBytes(result: [*] u32, input: [*] const u8, weights: [*] const s8, groups: u64)
+        {
+        let ones: Shorts = Swag.vecSplatWide(1_s16)
+        let low:  Shorts = Swag.vecSplatWide(255_s16)
+        let from   = cast([*] const u8, weights)
+        let firsts = read!{Shorts}(from, 0)
+        let lasts  = read!{Shorts}(from, 32)
+        let evens  = (firsts << 8) >> 8
+        let odds   = firsts >> 8
+        let evens2 = (lasts << 8) >> 8
+        let odds2  = lasts >> 8
+        var sums, sums2, totals, totals2: Counts
         for group in groups
         {
-            a = fold(a, left, shuffled(input, group * 256, first))
-            b = fold(b, right, shuffled(input, group * 256 + 32, second))
-            c = fold(c, left, shuffled(input, group * 256 + 64, first))
-            d = fold(d, right, shuffled(input, group * 256 + 96, second))
-            e = fold(e, left, shuffled(input, group * 256 + 128, first))
-            f = fold(f, right, shuffled(input, group * 256 + 160, second))
-            g = fold(g, left, shuffled(input, group * 256 + 192, first))
-            h = fold(h, right, shuffled(input, group * 256 + 224, second))
+         let bytes  = read!{Shorts}(input, group * 64)
+         let even   = bytes & low
+         let odd    = cast #bit (Shorts, cast #bit (Unsigned, bytes) >> 8)
+         let bytes2 = read!{Shorts}(input, group * 64 + 32)
+         let even2  = bytes2 & low
+         let odd2   = cast #bit (Shorts, cast #bit (Unsigned, bytes2) >> 8)
+         let pairs  = Swag.vecMulAddPairs(even, evens) + Swag.vecMulAddPairs(odd, odds)
+         let pairs2 = Swag.vecMulAddPairs(even2, evens2) + Swag.vecMulAddPairs(odd2, odds2)
+         totals  = totals + (sums << 6) + cast #bit (Counts, pairs)
+         totals2 = totals2 + (sums2 << 6) + cast #bit (Counts, pairs2)
+         sums    = sums + cast #bit (Counts, Swag.vecMulAddPairs(even + odd, ones))
+         sums2   = sums2 + cast #bit (Counts, Swag.vecMulAddPairs(even2 + odd2, ones))
         }
-    }
-    else
-    {
-        for group in groups
+
+        let into = cast([*] Counts, result)
+        into[0] = sums
+        into[1] = sums2
+        into[2] = totals
+        into[3] = totals2
+        }
+
+        func sumProducts(result: [*] u64, input: [*] const u8, factors: [*] const u8, shuffle: #simd [16] u8)
         {
-            a = fold(a, left, read!{Words}(input, group * 256))
-            b = fold(b, right, read!{Words}(input, group * 256 + 32))
-            c = fold(c, left, read!{Words}(input, group * 256 + 64))
-            d = fold(d, right, read!{Words}(input, group * 256 + 96))
-            e = fold(e, left, read!{Words}(input, group * 256 + 128))
-            f = fold(f, right, read!{Words}(input, group * 256 + 160))
-            g = fold(g, left, read!{Words}(input, group * 256 + 192))
-            h = fold(h, right, read!{Words}(input, group * 256 + 224))
+        var low, middle, high: Words
+        let order = Swag.vecJoin(shuffle, shuffle)
+        var start = cast(Words, [result[0], result[1], 0, 0])
+        for i in 8_u64
+        {
+         let data   = cast #bit (Words, Swag.vecPermute(read!{Bytes}(input, i * 32), order)) ^ start
+         let factor = read!{Words}(factors, i * 32)
+         start  ^= start
+         low    ^= Swag.vecCarrylessMul(data, factor, 0)
+         middle ^= Swag.vecCarrylessMul(data, factor, 0x10) ^ Swag.vecCarrylessMul(data, factor, 1)
+         high   ^= Swag.vecCarrylessMul(data, factor, 0x11)
         }
-    }
 
-    let into = cast([*] Words, state)
-    into[0] = a
-    into[1] = b
-    into[2] = c
-    into[3] = d
-    into[4] = e
-    into[5] = f
-    into[6] = g
-    into[7] = h
-}
+        let lows    = Swag.vecHalfLo(low) ^ Swag.vecHalfHi(low)
+        let middles = Swag.vecHalfLo(middle) ^ Swag.vecHalfHi(middle)
+        let highs   = Swag.vecHalfLo(high) ^ Swag.vecHalfHi(high)
+        result[0] = lows[0]
+        result[1] = lows[1] ^ middles[0]
+        result[2] = highs[0] ^ middles[1]
+        result[3] = highs[1]
+        }
 
-// The products of a pair of bytes can be too large for 16 bits: the even bytes and the odd ones are
-// extended first, which `Swag.vecMulAddPairs` then adds on 32 bits.
-func weighBytes(result: [*] u32, input: [*] const u8, weights: [*] const s8, groups: u64)
-{
-    let ones: Shorts = Swag.vecSplatWide(1_s16)
-    let low:  Shorts = Swag.vecSplatWide(255_s16)
-    let from   = cast([*] const u8, weights)
-    let firsts = read!{Shorts}(from, 0)
-    let lasts  = read!{Shorts}(from, 32)
-    let evens  = (firsts << 8) >> 8
-    let odds   = firsts >> 8
-    let evens2 = (lasts << 8) >> 8
-    let odds2  = lasts >> 8
-    var sums, sums2, totals, totals2: Counts
-    for group in groups
-    {
-        let bytes  = read!{Shorts}(input, group * 64)
-        let even   = bytes & low
-        let odd    = cast #bit (Shorts, cast #bit (Unsigned, bytes) >> 8)
-        let bytes2 = read!{Shorts}(input, group * 64 + 32)
-        let even2  = bytes2 & low
-        let odd2   = cast #bit (Shorts, cast #bit (Unsigned, bytes2) >> 8)
-        let pairs  = Swag.vecMulAddPairs(even, evens) + Swag.vecMulAddPairs(odd, odds)
-        let pairs2 = Swag.vecMulAddPairs(even2, evens2) + Swag.vecMulAddPairs(odd2, odds2)
-        totals  = totals + (sums << 6) + cast #bit (Counts, pairs)
-        totals2 = totals2 + (sums2 << 6) + cast #bit (Counts, pairs2)
-        sums    = sums + cast #bit (Counts, Swag.vecMulAddPairs(even + odd, ones))
-        sums2   = sums2 + cast #bit (Counts, Swag.vecMulAddPairs(even2 + odd2, ones))
-    }
-
-    let into = cast([*] Counts, result)
-    into[0] = sums
-    into[1] = sums2
-    into[2] = totals
-    into[3] = totals2
-}
-
-func sumProducts(result: [*] u64, input: [*] const u8, factors: [*] const u8, shuffle: #simd [16] u8)
-{
-    var low, middle, high: Words
-    let order = Swag.vecJoin(shuffle, shuffle)
-    var start = cast(Words, [result[0], result[1], 0, 0])
-    for i in 8_u64
-    {
-        let data   = cast #bit (Words, Swag.vecPermute(read!{Bytes}(input, i * 32), order)) ^ start
-        let factor = read!{Words}(factors, i * 32)
-        start  ^= start
-        low    ^= Swag.vecCarrylessMul(data, factor, 0)
-        middle ^= Swag.vecCarrylessMul(data, factor, 0x10) ^ Swag.vecCarrylessMul(data, factor, 1)
-        high   ^= Swag.vecCarrylessMul(data, factor, 0x11)
-    }
-
-    let lows    = Swag.vecHalfLo(low) ^ Swag.vecHalfHi(low)
-    let middles = Swag.vecHalfLo(middle) ^ Swag.vecHalfHi(middle)
-    let highs   = Swag.vecHalfLo(high) ^ Swag.vecHalfHi(high)
-    result[0] = lows[0]
-    result[1] = lows[1] ^ middles[0]
-    result[2] = highs[0] ^ middles[1]
-    result[3] = highs[1]
-}
-"""
+        """
 
 // Lowers an intrinsic that reads and writes ranges of memory instead of vectors.
 private func lowerRange(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u32)->Operand

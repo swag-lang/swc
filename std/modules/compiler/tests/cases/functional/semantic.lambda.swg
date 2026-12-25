@@ -4,28 +4,30 @@
 #test
 {
     let source =
-        """func go(v: s32, f: func(s32)->s32)->s32 => f(v)
-           func make()->func(s32)->s32 => func(x) => x + 2
-           struct Holder { f: func(s32)->s32
-            g: maybe func(s32)->s32 }
-           #main {
-            const K = 3
-            func twice(x: s32)->s32 => x * 2
-            Swag.print(go(4, func(x) => x * x), " ", go(4, func(x: s32) => x + x), " ", go(4, func(x)->s32 { return x - x }))
-            Swag.print(" ", go(4, func(x) => x * K + twice(x)), " ", (make())(5))
-            let add = func(x, y: s32) => x + y
-            let f: func(s32)->s32 = (func(x) => x * 3)
-            Swag.print(" ", add(1, 2), " ", f(2), " ", #typeof(add).name)
-            let h = Holder{func(x) => x + 1, func(x) => x + 7}
-            Swag.print(" ", h.f(4), " ", h.g!(5))
-            let t: [2] func(s32)->s32 = [f, func(y) => y]
-            Swag.print(" ", t[0](1), " ", t[1](9), " ", f == t[0], " ", f != t[1])
-            let text = func(s: string)->string => s
-            let copy = func(h: Holder)->Holder { var r = h
-             r.f = func(x) => x * 100
-             return r }
-            Swag.print(" ", text("ab"), " ", copy(h).f(2), " ", #run (func(x: s32)->s32 => x * 3)(4))
-           }"""
+        """
+            func go(v: s32, f: func(s32)->s32)->s32 => f(v)
+            func make()->func(s32)->s32 => func(x) => x + 2
+            struct Holder { f: func(s32)->s32
+             g: maybe func(s32)->s32 }
+            #main {
+             const K = 3
+             func twice(x: s32)->s32 => x * 2
+             Swag.print(go(4, func(x) => x * x), " ", go(4, func(x: s32) => x + x), " ", go(4, func(x)->s32 { return x - x }))
+             Swag.print(" ", go(4, func(x) => x * K + twice(x)), " ", (make())(5))
+             let add = func(x, y: s32) => x + y
+             let f: func(s32)->s32 = (func(x) => x * 3)
+             Swag.print(" ", add(1, 2), " ", f(2), " ", #typeof(add).name)
+             let h = Holder{func(x) => x + 1, func(x) => x + 7}
+             Swag.print(" ", h.f(4), " ", h.g!(5))
+             let t: [2] func(s32)->s32 = [f, func(y) => y]
+             Swag.print(" ", t[0](1), " ", t[1](9), " ", f == t[0], " ", f != t[1])
+             let text = func(s: string)->string => s
+             let copy = func(h: Holder)->Holder { var r = h
+              r.f = func(x) => x * 100
+              return r }
+             Swag.print(" ", text("ab"), " ", copy(h).f(2), " ", #run (func(x: s32)->s32 => x * 3)(4))
+            }
+            """
     expectOutput(source, "16 8 0 20 7 3 6 func(x: s32, y: s32)->s32 5 12 3 9 true true ab 200 12")
 }
 
@@ -33,29 +35,31 @@
 #test
 {
     let source =
-        """func each(f: func(value: s32, index: u64 = 5), times = 2) { for i in times { f(i) }
-            f(index: 1, value: 40) }
-           alias Count = func(args: s32...)->u64
-           #main {
-            each(func(v, i) { Swag.print(v, ":", i, " ") })
-            each(times: 1, f: func(v, i) { Swag.print(v, "/", i, " ") })
-            let x = func(val = true, name = "n") { Swag.print(val, name, " ") }
-            x()
-            x(false)
-            x(name: "m")
-            var y: maybe func(val: bool = true)
-            Swag.print(y == null, " ")
-            y = func(val) { Swag.print(val, " ") }
-            y()
-            y(false)
-            let f: func(a: s32, b: s32)->s32 = func(x, y) => x - y
-            let g: func(s32, s32)->s32 = f
-            Swag.print(f(b: 1, a: 5), g(5, 1), " ")
-            let c: Count = func(args: s32...)->u64 => args.count
-            let all = func(args: ...)->u64 => args.count
-            Swag.print(c(), c(1, 2, 3), all(1, "a"), " ")
-            Swag.print(#type func(a: s32) == #type func(b: s32), #type func(a: s32, b = 2)->bool, " ", #typeof(f).name)
-           }"""
+        """
+            func each(f: func(value: s32, index: u64 = 5), times = 2) { for i in times { f(i) }
+             f(index: 1, value: 40) }
+            alias Count = func(args: s32...)->u64
+            #main {
+             each(func(v, i) { Swag.print(v, ":", i, " ") })
+             each(times: 1, f: func(v, i) { Swag.print(v, "/", i, " ") })
+             let x = func(val = true, name = "n") { Swag.print(val, name, " ") }
+             x()
+             x(false)
+             x(name: "m")
+             var y: maybe func(val: bool = true)
+             Swag.print(y == null, " ")
+             y = func(val) { Swag.print(val, " ") }
+             y()
+             y(false)
+             let f: func(a: s32, b: s32)->s32 = func(x, y) => x - y
+             let g: func(s32, s32)->s32 = f
+             Swag.print(f(b: 1, a: 5), g(5, 1), " ")
+             let c: Count = func(args: s32...)->u64 => args.count
+             let all = func(args: ...)->u64 => args.count
+             Swag.print(c(), c(1, 2, 3), all(1, "a"), " ")
+             Swag.print(#type func(a: s32) == #type func(b: s32), #type func(a: s32, b = 2)->bool, " ", #typeof(f).name)
+            }
+            """
     expectOutput(source, "0:5 1:5 40:1 0/5 40/1 truen falsen truem true true false 44 032 truefunc(a: s32, b: s32)->bool func(a: s32, b: s32)->s32")
 }
 
@@ -63,30 +67,32 @@
 #test
 {
     let source =
-        """func run(step: func(s32)->s32 fail, v: s32)->s32 fail => try step(v)
-           func dbl(v: s32)->s32 => v * 2
-           func bad(v: s32)->s32 fail { if v > 2 { fail "no" }
-            return v }
-           func which(f: func()->s32)->s32 => f()
-           func which(f: func()->s32 fail)->s32 => (catch f() orelse 8) * 10
-           func wrap(f: func()->s32 fail)->s32 fail { return try f() + 1 }
-           #main {
-            Swag.print(expect run(ref dbl, 21), " ", expect run(func(x) => -x, 5), " ", catch run(ref bad, 3) orelse 9, " ", expect run(ref bad, 1))
-            Swag.print(" ", which(func() => 1), " ", which(func()->s32 fail { fail "x" }), " ", expect wrap(func()->s32 fail { return expect wrap(func() => 3) }))
-            let plain: func(s32)->s32 = ref dbl
-            var h: func(s32)->s32 fail = plain
-            Swag.print(" ", expect h(4), " ", #typeof(h).name)
-            h = ref bad
-            Swag.print(" ", catch h(4) orelse 77, " ", assume h(1))
-            let many: func(s64, s64, s64, s64, f64, string, string)->string fail = func(a: s64, b: s64, c: s64, d: s64, e: f64, f: string, g: string)->string fail
-            {
-             if a + b + c + d + cast(s64, e) == 15 { return g }
-             fail f
+        """
+            func run(step: func(s32)->s32 fail, v: s32)->s32 fail => try step(v)
+            func dbl(v: s32)->s32 => v * 2
+            func bad(v: s32)->s32 fail { if v > 2 { fail "no" }
+             return v }
+            func which(f: func()->s32)->s32 => f()
+            func which(f: func()->s32 fail)->s32 => (catch f() orelse 8) * 10
+            func wrap(f: func()->s32 fail)->s32 fail { return try f() + 1 }
+            #main {
+             Swag.print(expect run(ref dbl, 21), " ", expect run(func(x) => -x, 5), " ", catch run(ref bad, 3) orelse 9, " ", expect run(ref bad, 1))
+             Swag.print(" ", which(func() => 1), " ", which(func()->s32 fail { fail "x" }), " ", expect wrap(func()->s32 fail { return expect wrap(func() => 3) }))
+             let plain: func(s32)->s32 = ref dbl
+             var h: func(s32)->s32 fail = plain
+             Swag.print(" ", expect h(4), " ", #typeof(h).name)
+             h = ref bad
+             Swag.print(" ", catch h(4) orelse 77, " ", assume h(1))
+             let many: func(s64, s64, s64, s64, f64, string, string)->string fail = func(a: s64, b: s64, c: s64, d: s64, e: f64, f: string, g: string)->string fail
+             {
+              if a + b + c + d + cast(s64, e) == 15 { return g }
+              fail f
+             }
+             Swag.print(" ", expect many(1, 2, 3, 4, 5, "f", "gg"), " ", catch many(1, 2, 3, 4, 6, "f", "gg") orelse "none")
+             let known: func()->s32 fail = func() => 5
+             Swag.print(" ", expect known(), catch known() orelse 6)
             }
-            Swag.print(" ", expect many(1, 2, 3, 4, 5, "f", "gg"), " ", catch many(1, 2, 3, 4, 6, "f", "gg") orelse "none")
-            let known: func()->s32 fail = func() => 5
-            Swag.print(" ", expect known(), catch known() orelse 6)
-           }"""
+            """
     expectOutput(source, "42 -5 9 1 1 80 5 8 func(s32)->s32 fail 77 1 gg none 55")
 }
 
@@ -94,17 +100,19 @@
 #test
 {
     let source =
-        """func apply!{T}(v: T, f: func(T)->T)->T => f(v)
-           func map!{T, R}(v: T, f: func(T)->R)->R => f(v)
-           func call!{R}(f: func()->R)->R => f()
-           func next!{T}(v: T)->T { let f = func(x: T)->T => x + 1
-            return f(v) }
-           #main {
-            Swag.print(apply(4_s32, func(x) => x * 2), " ", apply!{f32}(1.5, func(x) => x + 1), " ", apply(v: 4_s32, f: (func(x: s32) => x)))
-            Swag.print(" ", map(4_s32, func(x) => x + 0.5), " ", map(4_s32, func(x)->string { return x == 4 ? "four" : "" }), " ", map("abc", func(x) => x.count))
-            Swag.print(" ", call(func() => 3), " ", call(func()->f32 => 2))
-            Swag.print(" ", next(4_u8), " ", next(4.5), " ", next(41_s64))
-           }"""
+        """
+            func apply!{T}(v: T, f: func(T)->T)->T => f(v)
+            func map!{T, R}(v: T, f: func(T)->R)->R => f(v)
+            func call!{R}(f: func()->R)->R => f()
+            func next!{T}(v: T)->T { let f = func(x: T)->T => x + 1
+             return f(v) }
+            #main {
+             Swag.print(apply(4_s32, func(x) => x * 2), " ", apply!{f32}(1.5, func(x) => x + 1), " ", apply(v: 4_s32, f: (func(x: s32) => x)))
+             Swag.print(" ", map(4_s32, func(x) => x + 0.5), " ", map(4_s32, func(x)->string { return x == 4 ? "four" : "" }), " ", map("abc", func(x) => x.count))
+             Swag.print(" ", call(func() => 3), " ", call(func()->f32 => 2))
+             Swag.print(" ", next(4_u8), " ", next(4.5), " ", next(41_s64))
+            }
+            """
     expectOutput(source, "8 2.50000000 4 4.50000000 four 3 3 2.0 5 5.50000000 42")
 }
 
@@ -154,10 +162,12 @@
 #test
 {
     let source =
-        """struct Sig!{T} { v: maybe T }
-           impl Sig { mtd opAssign!{op: Swag.Operator}(fn: T) { .v = fn } }
-           struct W { sig: Sig!{func||(*s32, string)} }
-           #main { var w: W; var n = 1; w.sig += func|v = 3|(k, t) { deref k += v; Swag.print(t) }; w.sig.v!(ref n, "a"); Swag.print(n) }"""
+        """
+            struct Sig!{T} { v: maybe T }
+            impl Sig { mtd opAssign!{op: Swag.Operator}(fn: T) { .v = fn } }
+            struct W { sig: Sig!{func||(*s32, string)} }
+            #main { var w: W; var n = 1; w.sig += func|v = 3|(k, t) { deref k += v; Swag.print(t) }; w.sig.v!(ref n, "a"); Swag.print(n) }
+            """
     expectOutput(source, "a4")
 }
 
@@ -165,32 +175,34 @@
 #test
 {
     let source =
-        """#[Swag.Signal]
-           struct Sig!{T} { first, second, third: maybe T }
-           impl Sig
-           {
-               mtd opAssign!{op: Swag.Operator}(fn: T) { .add(fn) }
-               mtd add(fn: T) { if not .first { .first = fn }
-            else if not .second { .second = fn }
-            else { .third = fn } }
-           }
-           struct Wnd { id: s32; sig: Sig!{func||(*Wnd)} }
-           impl Wnd { mtd press() { if .first() { .first()!(me) }
-            if .sig.second { .sig.second(me) }
-            if .sig.third { .sig.third(me) } }
-            mtd first()->maybe func||(*Wnd) => .sig.first }
-           struct Button { using wnd: Wnd; size: s32 = 3 }
-           struct Icon { using button: Button; icon: s32 = 9 }
-           func every(w: *Wnd) { Swag.print("w", w.id) }
-           func mid(b: *Button) { Swag.print("b", b.size) }
-           impl Icon { mtd init() { .sig += func(i) { Swag.print("i", i.icon) } } }
-           #main { var a: Icon; a.id = 1; a.init(); a.sig += ref every; a.sig.add(ref mid); a.press()
-            var b: Icon; var n = 0
-            with b { .sig += func|ref n|(i) { n += i.icon + i.size } }
-            let p = ref b
-            p.sig += func(x: *Button) { Swag.print("x", x.size) }
-            p.sig.add(func(x) { Swag.print("y", x.icon) })
-            p.press(); Swag.print(n) }"""
+        """
+            #[Swag.Signal]
+            struct Sig!{T} { first, second, third: maybe T }
+            impl Sig
+            {
+                mtd opAssign!{op: Swag.Operator}(fn: T) { .add(fn) }
+                mtd add(fn: T) { if not .first { .first = fn }
+             else if not .second { .second = fn }
+             else { .third = fn } }
+            }
+            struct Wnd { id: s32; sig: Sig!{func||(*Wnd)} }
+            impl Wnd { mtd press() { if .first() { .first()!(me) }
+             if .sig.second { .sig.second(me) }
+             if .sig.third { .sig.third(me) } }
+             mtd first()->maybe func||(*Wnd) => .sig.first }
+            struct Button { using wnd: Wnd; size: s32 = 3 }
+            struct Icon { using button: Button; icon: s32 = 9 }
+            func every(w: *Wnd) { Swag.print("w", w.id) }
+            func mid(b: *Button) { Swag.print("b", b.size) }
+            impl Icon { mtd init() { .sig += func(i) { Swag.print("i", i.icon) } } }
+            #main { var a: Icon; a.id = 1; a.init(); a.sig += ref every; a.sig.add(ref mid); a.press()
+             var b: Icon; var n = 0
+             with b { .sig += func|ref n|(i) { n += i.icon + i.size } }
+             let p = ref b
+             p.sig += func(x: *Button) { Swag.print("x", x.size) }
+             p.sig.add(func(x) { Swag.print("y", x.icon) })
+             p.press(); Swag.print(n) }
+            """
     expectOutput(source, "i9w1b3x3y912")
 }
 
@@ -198,26 +210,30 @@
 #test
 {
     let source =
-        """#[Swag.Signal]
-           struct Sig { first: maybe func||(*Wnd) }
-           impl Sig { mtd opAssign!{op: Swag.Operator}(fn: func||(*Wnd)) { .first = fn } }
-           struct Wnd { id: s32; sig: Sig }
-           struct Button { using wnd: Wnd; size: s32 = 3 }
-           struct Icon { using wnd: Wnd; icon: s32 = 9 }
-           func mid(b: *Button) { discard b }
-           #main
-           {
-               var a: Icon
-               a.sig += ref mid
-               let c = a.sig
-               let d = a
-               discard c
-               discard d
-           }"""
+        """
+            #[Swag.Signal]
+            struct Sig { first: maybe func||(*Wnd) }
+            impl Sig { mtd opAssign!{op: Swag.Operator}(fn: func||(*Wnd)) { .first = fn } }
+            struct Wnd { id: s32; sig: Sig }
+            struct Button { using wnd: Wnd; size: s32 = 3 }
+            struct Icon { using wnd: Wnd; icon: s32 = 9 }
+            func mid(b: *Button) { discard b }
+            #main
+            {
+                var a: Icon
+                a.sig += ref mid
+                let c = a.sig
+                let d = a
+                discard c
+                discard d
+            }
+            """
     let expected =
-        """11:11 sema_err_binary_operand_type: binary operator '+=' cannot be applied to types 'Sig' and 'func(b: *Button)'
-           11:5 sema_note_operand_has_type: operand has type 'Sig'
-           12:13 sema_err_cannot_copy_signal: cannot copy signal 'Sig', because its callbacks belong to the object that owns it; [help] connect the callbacks again on the new owner
-           13:13 sema_err_cannot_copy_signal: cannot copy a value of type 'Icon', because its signal 'Sig' keeps its callbacks with this object; [help] transfer ownership with '#move', or connect the callbacks again on the new owner"""
+        """
+            11:11 sema_err_binary_operand_type: binary operator '+=' cannot be applied to types 'Sig' and 'func(b: *Button)'
+            11:5 sema_note_operand_has_type: operand has type 'Sig'
+            12:13 sema_err_cannot_copy_signal: cannot copy signal 'Sig', because its callbacks belong to the object that owns it; [help] connect the callbacks again on the new owner
+            13:13 sema_err_cannot_copy_signal: cannot copy a value of type 'Icon', because its signal 'Sig' keeps its callbacks with this object; [help] transfer ownership with '#move', or connect the callbacks again on the new owner
+            """
     expectMessages(source, expected)
 }

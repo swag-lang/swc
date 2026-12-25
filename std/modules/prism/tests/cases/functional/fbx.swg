@@ -211,30 +211,32 @@ func requireTriangle(scene: *const Scene)
 }
 
 const Ascii = """
-              ; FBX 7.4.0 project file
-              FBXHeaderExtension:  {
-                  FBXVersion: 7400
-                  Flags: T, W
-              }
-              Objects:  {
-                  Geometry: 10, "Geometry::Part", "Mesh" {
-                      Vertices: *9 {
-                          a: 0,0,0,2,0,0,
-              0,3,0
-                      }
-                      PolygonVertexIndex: *3 {
-                          a: 0,1,-3
-                      }
-                  }
-                  Model: 20, "Model::Quoted &quot;name&quot;", "Mesh" {
-                  }
-              }
-              Connections:  {
-                  ;Geometry::Part, Model::Part
-                  C: "OO",10,20
-                  C: "OO",20,0
-              }
-              """
+
+    ; FBX 7.4.0 project file
+    FBXHeaderExtension:  {
+     FBXVersion: 7400
+     Flags: T, W
+    }
+    Objects:  {
+     Geometry: 10, "Geometry::Part", "Mesh" {
+         Vertices: *9 {
+             a: 0,0,0,2,0,0,
+    0,3,0
+         }
+         PolygonVertexIndex: *3 {
+             a: 0,1,-3
+         }
+     }
+     Model: 20, "Model::Quoted &quot;name&quot;", "Mesh" {
+     }
+    }
+    Connections:  {
+     ;Geometry::Part, Model::Part
+     C: "OO",10,20
+     C: "OO",20,0
+    }
+
+    """
 
 #test
 {

@@ -111,11 +111,13 @@ using Core, Viewers
 #test
 {
     let source = """
-                 <worksheet><sheetData>
-                   <row r='5'><c r='D5'><v>74.43600000000001</v></c></row>
-                   <row r='8'><c r='D8'><v>80.95699999999999</v></c></row>
-                 </sheetData></worksheet>
-                 """
+
+        <worksheet><sheetData>
+        <row r='5'><c r='D5'><v>74.43600000000001</v></c></row>
+        <row r='8'><c r='D8'><v>80.95699999999999</v></c></row>
+        </sheetData></worksheet>
+
+        """
     let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
 
@@ -237,9 +239,11 @@ using Core, Viewers
 // Style XFs resolve custom formats and inherited base formats without evaluating formulas.
 #test
 {
-    let source  = """<styleSheet><numFmts><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/></numFmts>
-                   <cellStyleXfs><xf numFmtId="9"/></cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="164"/>
-                   <xf numFmtId="0" xfId="0" applyNumberFormat="0"/></cellXfs></styleSheet>"""
+    let source  = """
+        <styleSheet><numFmts><numFmt numFmtId="164" formatCode="&quot;$&quot;#,##0.00"/></numFmts>
+        <cellStyleXfs><xf numFmtId="9"/></cellStyleXfs><cellXfs><xf numFmtId="0"/><xf numFmtId="164"/>
+        <xf numFmtId="0" xfId="0" applyNumberFormat="0"/></cellXfs></styleSheet>
+        """
     let formats = expect Xlsx.CellFormats.parse(source)
     Swag.require((expect formats.format("12.5", 0)).text == "12.5")
     Swag.require((expect formats.format("12.5", 1)).text == "$12.50")

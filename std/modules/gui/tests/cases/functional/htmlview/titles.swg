@@ -22,11 +22,13 @@ private func titledTextPoint(view: *HtmlView, id: string)->Math.Point
     var host: Testing.HeadlessHost
     host.setup(660, 240)
     let view = HtmlView.createText(ref host.root, """
-<p><span title="Inherited &lt;b&gt;"><b id=first>Alpha</b>
-<a href="#below" title="Link advisory"><code id=link>Gamma</code></a>
-<em title=""><span id=quiet>Beta</span></em></span></p>
-<div id=below style="height:600px">More text</div>
-""")
+
+        <p><span title="Inherited &lt;b&gt;"><b id=first>Alpha</b>
+        <a href="#below" title="Link advisory"><code id=link>Gamma</code></a>
+        <em title=""><span id=quiet>Beta</span></em></span></p>
+        <div id=below style="height:600px">More text</div>
+
+        """)
     view.resize(500, 240)
     view.applyLayout()
     view.rebuild()

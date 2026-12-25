@@ -40,14 +40,16 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     const Input = #raw """
+
         {"nbformat":4,"cells":[{"cell_type":"markdown","source":[
-          "Use `Shift-Enter` or the <button title='unused' onclick='unused'><i class='icon-step-forward fa fa-play' style='unused'></i></button> button.\n",
-          "Then <button><i class='icon-stop fa fa-stop'></i></button> and <button><i class='fa fa-repeat icon-repeat'></i></button>.\n\n",
-          "Example: ``<button><i class='fa-play'></i></button>``.\n\n",
-          "~~~html\n<button><i class='fa-stop'></i></button>\n~~~\n\n",
-          "Unknown: <button><i class='fa-playful'></i></button> and <img src='figure.png'>.\n",
-          "Incomplete: <button><i class='fa-repeat'></i>."
-        ]}]}"""
+        "Use `Shift-Enter` or the <button title='unused' onclick='unused'><i class='icon-step-forward fa fa-play' style='unused'></i></button> button.\n",
+        "Then <button><i class='icon-stop fa fa-stop'></i></button> and <button><i class='fa fa-repeat icon-repeat'></i></button>.\n\n",
+        "Example: ``<button><i class='fa-play'></i></button>``.\n\n",
+        "~~~html\n<button><i class='fa-stop'></i></button>\n~~~\n\n",
+        "Unknown: <button><i class='fa-playful'></i></button> and <img src='figure.png'>.\n",
+        "Incomplete: <button><i class='fa-repeat'></i>."
+        ]}]}
+        """
     let document = expect Notebook.parseNotebook(Input)
     let reading  = Notebook.renderMarkdown(ref document)
     let rendered = reading.toString()
@@ -133,12 +135,14 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     const Input = #raw """
+
         {"cells":[{"cell_type":"code","source":[],"outputs":[
-            {"output_type":"execute_result","data":{"text\u002fplain":"16512"}},
-            {"output_type":"display_data","data":{"text/plain":[]}},
-            {"output_type":"display_data","data":{}},
-            {"output_type":"display_data","data":{"application/vnd.example+json":{"text/plain":"nested","execution_count":1.25}}}
-        ]}],"nbformat":4}"""
+        {"output_type":"execute_result","data":{"text\u002fplain":"16512"}},
+        {"output_type":"display_data","data":{"text/plain":[]}},
+        {"output_type":"display_data","data":{}},
+        {"output_type":"display_data","data":{"application/vnd.example+json":{"text/plain":"nested","execution_count":1.25}}}
+        ]}],"nbformat":4}
+        """
     let document = expect Notebook.parseNotebook(Input)
     let reading  = Notebook.renderMarkdown(ref document)
     let rendered = reading.toString()
@@ -158,12 +162,14 @@ using Core, Gui, Pixel, Viewers
     let jpeg      = Base64.encode(jpegBytes.toSlice())
     let half      = png.count / 2
     let input     = Format.toString(#raw """
+
         {"cells":[{"cell_type":"code","source":[],"outputs":[
-            {"output_type":"display_data","data":{"image/png":"%","text/plain":"first alternative"}},
-            {"output_type":"execute_result","data":{"image/png":["%","%"],"text/plain":"second alternative"}},
-            {"output_type":"display_data","data":{"image/png":"unusable","image/jpeg":"%","text/plain":"JPEG alternative"}},
-            {"output_type":"display_data","data":{"image/png":{"invalid":[true]},"text/plain":"readable fallback"}}
+        {"output_type":"display_data","data":{"image/png":"%","text/plain":"first alternative"}},
+        {"output_type":"execute_result","data":{"image/png":["%","%"],"text/plain":"second alternative"}},
+        {"output_type":"display_data","data":{"image/png":"unusable","image/jpeg":"%","text/plain":"JPEG alternative"}},
+        {"output_type":"display_data","data":{"image/png":{"invalid":[true]},"text/plain":"readable fallback"}}
         ]}],"nbformat":4}
+
         """, png, png.toString()[until half], png.toString()[half to], jpeg)
     let document  = expect Notebook.parseNotebook(input)
     let rendered  = Notebook.renderMarkdown(ref document)
@@ -188,15 +194,17 @@ using Core, Gui, Pixel, Viewers
     let jpegBytes = (expect ImageCodecs.jpgEncoder().encode(ref red)).toArray()
     let jpeg      = Base64.encode(jpegBytes.toSlice())
     let input     = Format.toString(#raw """
+
         {"cells":[
-          {"cell_type":"markdown","source":["Before ![Figure](attachment:plot.png) after.\n",
-              "`![Literal](attachment:plot.png)`\n", "![Outside](https://example.org/image.png)\n",
-              "![Active](attachment:plot.svg)\n"],"attachments":{
-              "plot.png":{"image/png":"%"},"plot.svg":{"image/svg+xml":"<svg/>"}}},
-          {"cell_type":"markdown","source":"![Missing](attachment:plot.png)"},
-          {"cell_type":"markdown","source":"![Second](attachment:plot.png)",
-              "attachments":{"plot.png":{"image/png":"invalid","image/jpeg":"%"}}}
+        {"cell_type":"markdown","source":["Before ![Figure](attachment:plot.png) after.\n",
+        "`![Literal](attachment:plot.png)`\n", "![Outside](https://example.org/image.png)\n",
+        "![Active](attachment:plot.svg)\n"],"attachments":{
+        "plot.png":{"image/png":"%"},"plot.svg":{"image/svg+xml":"<svg/>"}}},
+        {"cell_type":"markdown","source":"![Missing](attachment:plot.png)"},
+        {"cell_type":"markdown","source":"![Second](attachment:plot.png)",
+        "attachments":{"plot.png":{"image/png":"invalid","image/jpeg":"%"}}}
         ],"nbformat":4}
+
         """, png, jpeg)
     let document  = expect Notebook.parseNotebook(input)
     let rendered  = Notebook.renderMarkdown(ref document)
@@ -216,13 +224,15 @@ using Core, Gui, Pixel, Viewers
 #test
 {
     const Input = #raw """
+
         {"cells":[{"cell_type":"code","source":[],"outputs":[
-          {"output_type":"execute_result","data":{"text/html":["<div><style scoped>td { color: red; }</style>",
-            "<table><thead><tr><th></th><th>A</th><th>B</th></tr></thead>",
-            "<tbody><tr><th>1</th><td>A1</td><td>B1</td></tr></tbody></table></div>"],"text/plain":"flat alternative"}},
-          {"output_type":"display_data","data":{"text/html":"<table><tr><th colspan='2'>Merged</th></tr></table>",
-            "text/plain":"merged fallback"}}
+        {"output_type":"execute_result","data":{"text/html":["<div><style scoped>td { color: red; }</style>",
+        "<table><thead><tr><th></th><th>A</th><th>B</th></tr></thead>",
+        "<tbody><tr><th>1</th><td>A1</td><td>B1</td></tr></tbody></table></div>"],"text/plain":"flat alternative"}},
+        {"output_type":"display_data","data":{"text/html":"<table><tr><th colspan='2'>Merged</th></tr></table>",
+        "text/plain":"merged fallback"}}
         ]}],"nbformat":4}
+
         """
     let document = expect Notebook.parseNotebook(Input)
     let reading  = Notebook.renderMarkdown(ref document)
@@ -289,8 +299,10 @@ func windowCount(wnd: *Wnd)->u64
         }
 
         source += Format.toString(#raw """
+
             {"cell_type":"markdown","source":"# Station %\n\nReading number % of the survey."},
             {"cell_type":"code","source":"measure(%)","outputs":[{"output_type":"stream","text":"value %"}]}
+
             """, index, index, index, index)
     }
 
@@ -332,8 +344,10 @@ func windowCount(wnd: *Wnd)->u64
     let bytes    = expect Png.encodeToBytes(red)
     let png      = Base64.encode(bytes.toSlice())
     let input    = Format.toString(#raw """
+
         {"cells":[{"cell_type":"code","source":[],"outputs":[
-            {"output_type":"display_data","data":{"image/png":"%"}}]}],"nbformat":4}
+        {"output_type":"display_data","data":{"image/png":"%"}}]}],"nbformat":4}
+
         """, png)
     let document = expect Notebook.parseNotebook(input)
     var images: Array!{String}

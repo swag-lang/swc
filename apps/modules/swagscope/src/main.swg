@@ -9,13 +9,15 @@ const ApplicationId = "swagscope"
 const SurfaceId     = "swag.scope"
 
 private const ViewerCommandHelp = """
-Swag Scope
-  swagscope [FILE_OR_FOLDER ...]
-  swagscope --mcp
-  swagscope --location-viewer=KEY FOLDER [FOLDER ...]
 
-  --help  Show this help.
-"""
+    Swag Scope
+    swagscope [FILE_OR_FOLDER ...]
+    swagscope --mcp
+    swagscope --location-viewer=KEY FOLDER [FOLDER ...]
+
+    --help  Show this help.
+
+    """
 
 // Selects a path without touching its drive; classification happens after the first frame.
 func viewerStartupFiles(arguments: [..] const string)->Array!{String}

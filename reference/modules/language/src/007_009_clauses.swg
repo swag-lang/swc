@@ -25,6 +25,7 @@ A place is a parameter, `me`, a global, or a field of one. `.items` is a field o
 | `.first keeps value` | After the call, `.first` refers to what `value` refers to |
 | `ends .items` | The call can release `.items`, or move it |
 | `ends any Pool`, `ends any Pool.items` | The same, for any object of this type |
+| `ends released` | The same, for each clause of the group `released` |
 | `ends tls` | The call can run other code of this thread, which changes its `tls` variables |
 | `drops T` | The call can end a value of type `T` |
 */
@@ -50,6 +51,25 @@ impl Pool
         .items = null
         .first = null
     }
+}
+
+// All that a round of the program releases.
+#[Swag.EndsGroup]
+func released()
+    where ends any Pool.first
+    where ends any Counter
+{}
+
+struct Counter
+{
+    value: s32
+}
+
+func runRound(pool: *Pool, counter: *Counter)
+    where ends released
+{
+    pool.first    = null
+    counter.value = 0
 }
 
 func longest(a, b: string)->string
@@ -86,6 +106,12 @@ var Answer = 42_s32
 In a file with 'Swag.StrictSafety', a public function without `locks` nor `never locks` can take any
 lock, so that nobody calls it with a lock held. Who calls a function with 'waits' has no lock either, and
 says 'waits' too.
+
+# Groups
+A list of clauses `ends any` that many functions share can have one name: a function with 'Swag.EndsGroup', no
+parameter, no result and an empty body. `ends` followed by this name says each clause of the group, for the
+function and for its callers. A group only has clauses `ends any`, and `ends` with another group. No code can call
+it nor take its address. A parameter with the same name goes first in a clause.
 
 # Effects
 `never` promises that a call does not do something: `panics`, `allocates`, `locks`, `waits`,

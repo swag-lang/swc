@@ -143,74 +143,76 @@ func corridorLinear(image: Pixel.Image, at: {x: s32, y: s32})->f32
     code += TransparentVisibilityPass.RaySource
     code += TransparentVisibilityPass.EmissionSource
     code += """
+
         layout(local_size_x = 13) in;
         PRISM_IMAGE(rgba32f, image2D, outputImage);
         void main()
         {
-            uint item = gl_LocalInvocationID.x;
-            if (item == 7u)
-            {
-                TraceHit front, rear;
-                vec2 opacity;
-                bool ordered = traceVisibilityReceivers(vec3(0.77, 0.19, 1), vec3(0, 0, -1), 1.18, front, rear, opacity);
-                imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
-                           vec4(front.t, rear.t, front.instance != TraceNone && rear.instance != TraceNone,
-                                ordered && all(equal(opacity, vec2(0.5)))));
-                return;
-            }
-            if (item == 8u)
-            {
-                vec3 origin = vec3(0.27, 0.19, 1);
-                vec3 direction = vec3(0, 0, -1);
-                TraceHit front, rear;
-                vec2 opacity;
-                bool ordered = traceVisibilityReceivers(origin, direction, 1.18, front, rear, opacity);
-                TraceHit sampled = traceHardware(origin, direction, 1.18, false);
-                imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
-                           vec4(front.instance == sampled.instance, abs(front.t - sampled.t) < 1e-5,
-                                rear.instance == TraceNone, !ordered));
-                return;
-            }
-
-            if (item == 9u)
-            {
-                imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
-                           vec4(frontVisibilitySamples(vec2(0.04, 0.5), 0.1),
-                                frontVisibilitySamples(vec2(0.04, 0.5), 0.9),
-                                frontVisibilitySamples(vec2(0.5, 0.5), 0.1),
-                                frontVisibilitySamples(vec2(0.5, 0.5), 0.9)));
-                return;
-            }
-            if (item == 10u)
-            {
-                vec4 emitted = unpackTransparentEmission(packTransparentEmission(vec4(8, 2, 0.5, 0.6)));
-                imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0), emitted);
-                return;
-            }
-            if (item == 11u)
-            {
-                imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
-                           vec4(reflectedEmitterReach(0.5, 0.0), reflectedEmitterReach(0.5, 0.5),
-                                reflectedEmitterReach(0.5, 0.70710678), reflectedEmitterReach(0.5, 1.0)));
-                return;
-            }
-            if (item == 12u)
-            {
-                vec3 normal = vec3(0, 0, 1);
-                float below = traceTriangleLight(vec3(0), normal, vec3(0, 0, -1), vec3(1, 0, -1), vec3(0, 1, -1), 0.5);
-                float coplanar = traceTriangleLight(vec3(0), normal, vec3(0), vec3(1, 0, 0), vec3(0, 1, 0), 0.5);
-                float clipped = traceTriangleLight(vec3(0), normal, vec3(0, 0, 1), vec3(0, 0, -1), vec3(0, 1, 0), 1.0);
-                float above = traceTriangleLight(vec3(0), normal, vec3(0, 0, 1), vec3(1, 0, 1), vec3(0, 1, 1), 0.5);
-                imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
-                           vec4(below == 0.0, coplanar == 0.0, !isnan(clipped) && !isinf(clipped), above > 0.0 && !isinf(above)));
-                return;
-            }
-
-            const float reach[] = float[](0.85, 0.95, 1.02, 1.1, 1.15, 1.15, 2.0);
-            float threshold = item == 5u ? 0.0625 : 0.015625;
-            float visibility = traceTransparentVisibility(vec3(0.27, 0.19, 1), vec3(0, 0, -1), reach[item], threshold);
-            imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0), vec4(visibility, 0, 0, 1));
+        uint item = gl_LocalInvocationID.x;
+        if (item == 7u)
+        {
+         TraceHit front, rear;
+         vec2 opacity;
+         bool ordered = traceVisibilityReceivers(vec3(0.77, 0.19, 1), vec3(0, 0, -1), 1.18, front, rear, opacity);
+         imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
+                    vec4(front.t, rear.t, front.instance != TraceNone && rear.instance != TraceNone,
+                         ordered && all(equal(opacity, vec2(0.5)))));
+         return;
         }
+        if (item == 8u)
+        {
+         vec3 origin = vec3(0.27, 0.19, 1);
+         vec3 direction = vec3(0, 0, -1);
+         TraceHit front, rear;
+         vec2 opacity;
+         bool ordered = traceVisibilityReceivers(origin, direction, 1.18, front, rear, opacity);
+         TraceHit sampled = traceHardware(origin, direction, 1.18, false);
+         imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
+                    vec4(front.instance == sampled.instance, abs(front.t - sampled.t) < 1e-5,
+                         rear.instance == TraceNone, !ordered));
+         return;
+        }
+
+        if (item == 9u)
+        {
+         imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
+                    vec4(frontVisibilitySamples(vec2(0.04, 0.5), 0.1),
+                         frontVisibilitySamples(vec2(0.04, 0.5), 0.9),
+                         frontVisibilitySamples(vec2(0.5, 0.5), 0.1),
+                         frontVisibilitySamples(vec2(0.5, 0.5), 0.9)));
+         return;
+        }
+        if (item == 10u)
+        {
+         vec4 emitted = unpackTransparentEmission(packTransparentEmission(vec4(8, 2, 0.5, 0.6)));
+         imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0), emitted);
+         return;
+        }
+        if (item == 11u)
+        {
+         imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
+                    vec4(reflectedEmitterReach(0.5, 0.0), reflectedEmitterReach(0.5, 0.5),
+                         reflectedEmitterReach(0.5, 0.70710678), reflectedEmitterReach(0.5, 1.0)));
+         return;
+        }
+        if (item == 12u)
+        {
+         vec3 normal = vec3(0, 0, 1);
+         float below = traceTriangleLight(vec3(0), normal, vec3(0, 0, -1), vec3(1, 0, -1), vec3(0, 1, -1), 0.5);
+         float coplanar = traceTriangleLight(vec3(0), normal, vec3(0), vec3(1, 0, 0), vec3(0, 1, 0), 0.5);
+         float clipped = traceTriangleLight(vec3(0), normal, vec3(0, 0, 1), vec3(0, 0, -1), vec3(0, 1, 0), 1.0);
+         float above = traceTriangleLight(vec3(0), normal, vec3(0, 0, 1), vec3(1, 0, 1), vec3(0, 1, 1), 0.5);
+         imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0),
+                    vec4(below == 0.0, coplanar == 0.0, !isnan(clipped) && !isinf(clipped), above > 0.0 && !isinf(above)));
+         return;
+        }
+
+        const float reach[] = float[](0.85, 0.95, 1.02, 1.1, 1.15, 1.15, 2.0);
+        float threshold = item == 5u ? 0.0625 : 0.015625;
+        float visibility = traceTransparentVisibility(vec3(0.27, 0.19, 1), vec3(0, 0, -1), reach[item], threshold);
+        imageStore(prismImage(outputImage, passTables.x), ivec2(item, 0), vec4(visibility, 0, 0, 1));
+        }
+
         """
     let pipeline = expect gpu.createComputePipeline({shaders: {glslCompute: code, name: "test.probeocclusion"},
                                                      pushConstantBytes: cast(u32, #sizeof(TraceConstants))})

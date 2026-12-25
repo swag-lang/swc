@@ -44,14 +44,16 @@ func isClose(a, b: f32)->bool => Math.abs(a - b) <= Math.abs(b) * 1e-4
 // light it gives: at the same distance in scene units, the same surface looks the same.
 #test
 {
-    const Body = """SphereLight "A"
-                    {
-                        float inputs:intensity = 40
-                        bool inputs:normalize = 1
-                        float inputs:radius = 10
-                        float3 xformOp:scale = (2, 2, 2)
-                        uniform token[] xformOpOrder = ["xformOp:scale"]
-                    }"""
+    const Body = """
+        SphereLight "A"
+        {
+            float inputs:intensity = 40
+            bool inputs:normalize = 1
+            float inputs:radius = 10
+            float3 xformOp:scale = (2, 2, 2)
+            uniform token[] xformOpOrder = ["xformOp:scale"]
+        }
+        """
     let light = lightOf(Body, "metersPerUnit = 0.01")
     Swag.require(isClose(light.radius, 0.2) and isClose(light.intensity, 10 * 1e-4))
 }
@@ -85,20 +87,22 @@ func isClose(a, b: f32)->bool => Math.abs(a - b) <= Math.abs(b) * 1e-4
 // A camera keeps its field of view, and its distances become meters.
 #test
 {
-    let scene = expect sceneOfUsda("""def Camera "Lens"
-                                      {
-                                          float focalLength = 10
-                                          float horizontalAperture = 40
-                                          float verticalAperture = 20
-                                          float2 clippingRange = (10, 1000)
-                                      }
+    let scene = expect sceneOfUsda("""
+        def Camera "Lens"
+        {
+            float focalLength = 10
+            float horizontalAperture = 40
+            float verticalAperture = 20
+            float2 clippingRange = (10, 1000)
+        }
 
-                                      def Camera "Plan"
-                                      {
-                                          token projection = "orthographic"
-                                          float horizontalAperture = 400
-                                          float verticalAperture = 200
-                                      }""", "metersPerUnit = 0.1")
+        def Camera "Plan"
+        {
+            token projection = "orthographic"
+            float horizontalAperture = 400
+            float verticalAperture = 200
+        }
+        """, "metersPerUnit = 0.1")
     let lens  = ref scene.cameras[0]
     Swag.require(isClose(lens.verticalFov.toDegrees(), 90) and lens.aspect == 2)
     Swag.require(isClose(lens.nearPlane, 1) and isClose(lens.farPlane, 100))

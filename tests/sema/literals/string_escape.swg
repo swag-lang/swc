@@ -84,43 +84,91 @@
 #assert(#raw "C:\\" == "C:\\\\")
 
 const Eol = #raw """
-"""
 
-const MultiPhysicalEol = """x
-                            y
-                            """
+
+    """
+
+const MultiPhysicalEol = """
+    x
+    y
+
+    """
 #assert(MultiPhysicalEol == "x\ny\n")
 
-const MultiAlign = """this is
-                     a
-                     string
-                     """
+const MultiAlign = """
+    this is
+    a
+    string
+
+    """
 #assert(MultiAlign == #stringof("this is", Eol, "a", Eol, "string", Eol))
 
-const RawAlign = #raw """this is
-                  a
-                  string
-                  """
+const RawAlign = #raw """
+    this is
+    a
+    string
+
+    """
 #assert(RawAlign == #stringof("this is", Eol, "a", Eol, "string", Eol))
 
-const MultiKeepShorter = """first
-                            second
-                        third
-                              fourth
-                            """
+const MultiKeepShorter = """
+    first
+    second
+    third
+      fourth
+
+    """
 #assert(MultiKeepShorter == #stringof("first", Eol, "second", Eol, "third", Eol, "  fourth", Eol))
 
-const MultiTrimAfterContinuation = """\
-                                     this is
-                                     a
-                                     string
-                                     """
+const MultiTrimAfterContinuation = """
+    this is
+    a
+    string
+
+    """
 #assert(MultiTrimAfterContinuation == #stringof("this is", Eol, "a", Eol, "string", Eol))
 
 // An escaped backslash at the end of a line does not join it to the next one.
-const MultiEscapedBackslash = """a \\
-                                 b \
-                                 c \\\
-                                 d
-                                 """
+const MultiEscapedBackslash = """
+    a \\
+    b \
+    c \\\
+    d
+
+    """
 #assert(MultiEscapedBackslash == #stringof("a \\", Eol, "b c \\d", Eol))
+
+// The value is what stands between the lines of the quotes: the indentation of the closing ones is
+// removed, and neither the line ending after the opening quotes nor the one before the closing ones
+// is part of it.
+const Bare = """
+    two
+      lines
+    """
+#assert(Bare == "two\n  lines")
+
+const BlankEnds = """
+
+    text
+
+    """
+#assert(BlankEnds == "\ntext\n")
+
+const Nothing = """
+    """
+#assert(Nothing == "")
+
+// The column of the quotes changes nothing, and a blank line may hold less than the indentation.
+const AFarLongerName = """
+    two
+
+      lines
+    """
+#assert(AFarLongerName == "two\n\n  lines")
+
+const AtTheMargin = #raw """
+a\b
+  c
+"""
+#assert(AtTheMargin == "a\\b\n  c")
+

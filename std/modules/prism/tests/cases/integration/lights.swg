@@ -3,19 +3,25 @@
 using Core, Core.Math
 
 const CoverVertex = """
+
     #version 450
     PRISM_PUSH_CONSTANTS { float depth; } cover;
     void main() { gl_Position = vec4(vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0, cover.depth, 1.0); }
+
     """
 
 const FullVertex = """
+
     #version 450
     void main() { gl_Position = vec4(vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0, 0.0, 1.0); }
+
     """
 
 const EmptyFragment = """
+
     #version 450
     void main() {}
+
     """
 
 // Push constants of the comparison shader: the table entries of the shadow map and of its
@@ -28,14 +34,16 @@ struct CompareConstants
 
 // Compares a reference depth growing along X with a shadow map, texel for texel.
 const CompareFragment = """
+
     #version 450
     PRISM_PUSH_CONSTANTS { uint shadowMap; uint samplerIndex; } compare;
     out vec4 fragment;
     void main()
     {
-        vec2 uv = gl_FragCoord.xy / 4.0;
-        fragment = vec4(texture(prismTexture2DShadow(compare.shadowMap, compare.samplerIndex), vec3(uv, gl_FragCoord.x / 4.0)), 0.0, 0.0, 1.0);
+    vec2 uv = gl_FragCoord.xy / 4.0;
+    fragment = vec4(texture(prismTexture2DShadow(compare.shadowMap, compare.samplerIndex), vec3(uv, gl_FragCoord.x / 4.0)), 0.0, 0.0, 1.0);
     }
+
     """
 
 // Side of the rendered images: odd, so that the center pixel looks along the camera axis.

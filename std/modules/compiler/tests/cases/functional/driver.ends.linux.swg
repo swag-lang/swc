@@ -4,6 +4,7 @@
 using Core
 
 const Base = """
+
     #global public
     struct Noisy { public id: s32 }
     impl Noisy { mtd opDrop() { Swag.print("drop ", .id, " ") } }
@@ -11,21 +12,26 @@ const Base = """
     var Alone = Noisy{2}
     func useBoth() { Both.id += 10 }
     func useAlone() { Alone.id += 10 }
+
     """
 
 const Provider = """
+
     #global public
     #global using Base
     var Kept = Noisy{3}
     func useKept() { Kept.id += 10; useBoth(); useAlone() }
     #drop { Swag.print("-provider "); useBoth() }
+
     """
 
 const Consumer = """
+
     using Base, Provider
     var Mine = Noisy{4}
     #drop { Swag.print("-consumer "); useKept() }
     #main { useKept(); useBoth(); Swag.print("main ") }
+
     """
 
 private func setupOf(name: string)->String => Format.toString("#run { let cfg = unwrap Swag.compiler().getBuildCfg(); cfg.moduleNamespace = \"%\" }\n", name)
@@ -51,29 +57,35 @@ private func setupOf(name: string)->String => Format.toString("#run { let cfg = 
 }
 
 const Counted = """
+
     #global public
     var Starts = 0
     #init { Starts += 1; Swag.print("+base", Starts, " ") }
     #premain { Swag.print("^base ") }
     #drop { Swag.print("-base", Starts, " ") }
     func use(user: string) { Swag.print(user, Starts, " ") }
+
     """
 
 const User = """
+
     #global public
     #global using Base
     #init { use("+NAME") }
     #premain { Swag.print("^NAME ") }
     #drop { use("-NAME") }
     func useNAME() { use("NAME") }
+
     """
 
 const Program = """
+
     using Base, First, Second
     #init { use("+program") }
     #premain { Swag.print("^program ") }
     #drop { use("-program") }
     #main { useFirst(); useSecond(); use("main") }
+
     """
 
 // A module that two libraries and the program take from its sources starts once, before all that use it, and ends once,
@@ -116,34 +128,38 @@ const Program = """
 }
 
 const Loaded = """
+
     #global public
     struct M { drops: maybe *s32 }
     impl M { mtd opDrop() { if let drops = .drops { deref drops += 1 } } }
     var Kept: M
     #drop { if let drops = Kept.drops { deref drops += 10 } }
     func count(drops: *s32) { Kept.drops = drops }
+
     """
 
 const Loader = #raw """
+
     #[Swag.Foreign(module: "libc.so.6", callconv: .C)]
     {
-        func dlopen(path: [*] const u8, flags: s32)->maybe *void
-        func dlsym(library: *void, name: [*] const u8)->maybe *void
-        func dlclose(library: *void)->s32
+    func dlopen(path: [*] const u8, flags: s32)->maybe *void
+    func dlsym(library: *void, name: [*] const u8)->maybe *void
+    func dlclose(library: *void)->s32
     }
     const Library = "@PATH@"
     #main
     {
-        var drops: s32
-        for 3
-        {
-            let library = unwrap dlopen(Library.buffer, 2)
-            cast(func(*s32), unwrap dlsym(library, "count".buffer))(ref drops)
-            Swag.print(drops, " ")
-            discard dlclose(library)
-            Swag.print(drops, " ")
-        }
+    var drops: s32
+    for 3
+    {
+    let library = unwrap dlopen(Library.buffer, 2)
+    cast(func(*s32), unwrap dlsym(library, "count".buffer))(ref drops)
+    Swag.print(drops, " ")
+    discard dlclose(library)
+    Swag.print(drops, " ")
     }
+    }
+
     """
 
 // The variables of a library end when it is closed, each time that it is.
@@ -169,6 +185,7 @@ const Loader = #raw """
 {
     var work: DriverWorkspace
     work.add("a.swg", """
+
         #[Swag.Foreign(module: "libc.so.6", callconv: .C)]
         func exit(code: s32)
         struct M { x: s32 }
@@ -176,6 +193,7 @@ const Loader = #raw """
         var a = M{1}
         #drop { Swag.print("hook ") }
         #main { a.x = 2; Swag.print("main "); exit(3) }
+
         """)
     let actual = work.run("run -f a.swg -e native -od out")
     Swag.require(actual.contains("main ") and
@@ -192,17 +210,20 @@ const Loader = #raw """
     var work: DriverWorkspace
     work.root = rootOfSources()
     work.add("engine.swgs", """
+
         #import("audio", location: "swag@std")
         #[Swag.Foreign(module: "libc.so.6", callconv: .C)]
         func alarm(seconds: u32)->u32
         #main
         {
-            discard alarm(60)
-            expect Audio.createNoSoundEngine()
-            Swag.print("main ")
+        discard alarm(60)
+        expect Audio.createNoSoundEngine()
+        Swag.print("main ")
         }
+
         """)
     work.add("event.swgs", """
+
         #import("core", location: "swag@std")
         using Core
         #[Swag.Foreign(module: "libc.so.6", callconv: .C)]
@@ -210,16 +231,17 @@ const Loader = #raw """
         var Ready, Wake: Sync.Event
         #main
         {
-            discard alarm(60)
-            Ready.init()
-            Wake.init()
-            let thread = Memory.new!{Threading.Thread}()
-            expect thread.init(func(_) { Ready.signal(); Wake.wait() })
-            expect thread.start()
-            Ready.wait()
-            Threading.Thread.sleep(500_ms)
-            Swag.print("main ")
+        discard alarm(60)
+        Ready.init()
+        Wake.init()
+        let thread = Memory.new!{Threading.Thread}()
+        expect thread.init(func(_) { Ready.signal(); Wake.wait() })
+        expect thread.start()
+        Ready.wait()
+        Threading.Thread.sleep(500_ms)
+        Swag.print("main ")
         }
+
         """)
     for configuration in ["devmode", "release"]
     {

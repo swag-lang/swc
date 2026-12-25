@@ -12,30 +12,36 @@ struct ExplicitConstants
 }
 
 const FullScreenVertex = """
+
     #version 450
     void main()
     {
-        vec2 corner = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
-        gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+    vec2 corner = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
+    gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
     }
+
     """
 
 // Samples the texture and the sampler its push constants index.
 const SampleFragment = """
+
     #version 450
     PRISM_PUSH_CONSTANTS { uint textureIndex; uint samplerIndex; uint unused0; uint unused1; };
     layout(location = 0) out vec4 fragment;
     void main() { fragment = texture(prismTexture2D(image, textureIndex, samplerIndex), vec2(0.5)); }
+
     """
 
 // Writes the value `base` plus its invocation index into the storage buffer its push constants
 // index.
 const FillCompute = """
+
     #version 450
     layout(local_size_x = 4) in;
     PRISM_PUSH_CONSTANTS { uint valuesIndex; uint base; uint unused0; uint unused1; };
     PRISM_BUFFER(Values) { uint values[]; } PRISM_BUFFER_INSTANCE(buffers);
     void main() { prismBuffer(buffers, valuesIndex).values[gl_GlobalInvocationID.x] = base + gl_GlobalInvocationID.x; }
+
     """
 
 // Submits one side of an ownership transfer on its queue.

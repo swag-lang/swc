@@ -18,31 +18,35 @@ using Core, Viewers
 #test
 {
     let source   = """
-                 <worksheet>
-                   <conditionalFormatting sqref="A1 B2:C3">
-                     <cfRule type="dataBar">
-                       <dataBar showValue="1"><cfvo type="num" val="0"/><cfvo type="num" val="100"/>
-                         <color rgb="FF123456"/>
-                       </dataBar>
-                       <extLst><ext><x14:id>first</x14:id></ext></extLst>
-                     </cfRule>
-                   </conditionalFormatting>
-                   <extLst><ext><x14:conditionalFormattings><x14:conditionalFormatting>
-                     <x14:cfRule type="dataBar" id="first">
-                       <x14:dataBar showValue="0" gradient="0" minLength="0" maxLength="100">
-                         <x14:cfvo type="num"><xm:f>0</xm:f></x14:cfvo>
-                         <x14:cfvo type="num"><xm:f>Ceiling</xm:f></x14:cfvo>
-                       </x14:dataBar>
-                     </x14:cfRule><xm:sqref>A1 B2:C3</xm:sqref>
-                   </x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst>
-                 </worksheet>
-                 """
+
+        <worksheet>
+        <conditionalFormatting sqref="A1 B2:C3">
+        <cfRule type="dataBar">
+         <dataBar showValue="1"><cfvo type="num" val="0"/><cfvo type="num" val="100"/>
+           <color rgb="FF123456"/>
+         </dataBar>
+         <extLst><ext><x14:id>first</x14:id></ext></extLst>
+        </cfRule>
+        </conditionalFormatting>
+        <extLst><ext><x14:conditionalFormattings><x14:conditionalFormatting>
+        <x14:cfRule type="dataBar" id="first">
+         <x14:dataBar showValue="0" gradient="0" minLength="0" maxLength="100">
+           <x14:cfvo type="num"><xm:f>0</xm:f></x14:cfvo>
+           <x14:cfvo type="num"><xm:f>Ceiling</xm:f></x14:cfvo>
+         </x14:dataBar>
+        </x14:cfRule><xm:sqref>A1 B2:C3</xm:sqref>
+        </x14:conditionalFormatting></x14:conditionalFormattings></ext></extLst>
+        </worksheet>
+
+        """
     let workbook = """
-                   <workbook><definedNames>
-                     <definedName name="Ceiling">200</definedName>
-                     <definedName name="Ceiling" localSheetId="0">'Local'!$A$1</definedName>
-                   </definedNames></workbook>
-                   """
+
+        <workbook><definedNames>
+        <definedName name="Ceiling">200</definedName>
+        <definedName name="Ceiling" localSheetId="0">'Local'!$A$1</definedName>
+        </definedNames></workbook>
+
+        """
     let names    = Xlsx.readDefinedNames(workbook)
     let theme    = Package.OfficeTheme.defaults()
     let colors   = expect Xlsx.CellColors.parse("", ref theme)

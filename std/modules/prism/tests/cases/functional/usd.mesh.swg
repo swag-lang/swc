@@ -3,10 +3,12 @@
 using Core, Core.Math
 
 // The numbers of two triangles of a unit square, in the XY plane.
-const Square = """uniform token subdivisionScheme = "none"
-                  int[] faceVertexCounts = [4]
-                  int[] faceVertexIndices = [0, 1, 2, 3]
-                  point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]"""
+const Square = """
+    uniform token subdivisionScheme = "none"
+    int[] faceVertexCounts = [4]
+    int[] faceVertexIndices = [0, 1, 2, 3]
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+    """
 
 func isEqual(a, b: f32)->bool     => Math.abs(a - b) < 1e-4
 func joined(a, b: string)->String => Format.toString("% %", a, b)
@@ -37,14 +39,16 @@ func areaOf(primitive: *const Primitive)->f32
 // convention of the scene, and a face-varying seam splits only the points it goes through.
 #test
 {
-    let primitive = primitiveOfUsda("""int[] faceVertexCounts = [4, 4]
-                                       int[] faceVertexIndices = [0, 1, 4, 3, 1, 2, 5, 4]
-                                       point3f[] points = [(0, 0, 0), (1, 0, 0), (2, 0, 0), (0, 1, 0), (1, 1, 0), (2, 1, 0)]
-                                       normal3f[] normals = [(0, 0, 2)] ( interpolation = "constant" )
-                                       texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1), (0.5, 0), (1, 0.25)] ( interpolation = "faceVarying" )
-                                       int[] primvars:st:indices = [0, 1, 2, 3, 1, 4, 5, 3]
-                                       color3f[] primvars:displayColor = [(1, 0, 0)]
-                                       uniform token subdivisionScheme = "none" """)
+    let primitive = primitiveOfUsda("""
+        int[] faceVertexCounts = [4, 4]
+        int[] faceVertexIndices = [0, 1, 4, 3, 1, 2, 5, 4]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (2, 0, 0), (0, 1, 0), (1, 1, 0), (2, 1, 0)]
+        normal3f[] normals = [(0, 0, 2)] ( interpolation = "constant" )
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1), (0.5, 0), (1, 0.25)] ( interpolation = "faceVarying" )
+        int[] primvars:st:indices = [0, 1, 2, 3, 1, 4, 5, 3]
+        color3f[] primvars:displayColor = [(1, 0, 0)]
+        uniform token subdivisionScheme = "none" 
+        """)
 
     // Point 1 has the same coordinates in both faces, point 4 does not.
     Swag.require(primitive.positions.count == 7 and primitive.indices.count == 12)
@@ -59,11 +63,13 @@ func areaOf(primitive: *const Primitive)->f32
 {
     func colorsOf(attributes: string)->Array!{Vector4}
     {
-        let body = Format.toString("""int[] faceVertexCounts = [3, 3]
-                                      int[] faceVertexIndices = [0, 1, 2, 0, 2, 3]
-                                      point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
-                                      uniform token subdivisionScheme = "none"
-                                      %""", attributes)
+        let body = Format.toString("""
+            int[] faceVertexCounts = [3, 3]
+            int[] faceVertexIndices = [0, 1, 2, 0, 2, 3]
+            point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+            uniform token subdivisionScheme = "none"
+            %
+            """, attributes)
         return primitiveOfUsda(body).colors
     }
 
@@ -94,9 +100,11 @@ func areaOf(primitive: *const Primitive)->f32
 // A mesh too dense to be subdivided is drawn as it is, smooth; a polygonal mesh is left faceted.
 #test
 {
-    const Ridge = """int[] faceVertexCounts = [4, 4]
-                     int[] faceVertexIndices = [0, 1, 4, 3, 1, 2, 5, 4]
-                     point3f[] points = [(0, 0, 0), (1, 0, 1), (2, 0, 0), (0, 1, 0), (1, 1, 1), (2, 1, 0)]"""
+    const Ridge = """
+        int[] faceVertexCounts = [4, 4]
+        int[] faceVertexIndices = [0, 1, 4, 3, 1, 2, 5, 4]
+        point3f[] points = [(0, 0, 0), (1, 0, 1), (2, 0, 0), (0, 1, 0), (1, 1, 1), (2, 1, 0)]
+        """
     let scene  = expect sceneOfUsda(Format.toString("def Mesh \"Body\" { % }", Ridge), options: {maxIndices: 12})
     let smooth = scene.meshes[0].primitives[0]
     Swag.require(smooth.positions.count == 6 and isNear(smooth.normals[1], {0, 0, 1}))
@@ -107,17 +115,21 @@ func areaOf(primitive: *const Primitive)->f32
 // corners draw nothing.
 #test
 {
-    let arrow = primitiveOfUsda("""uniform token subdivisionScheme = "none"
-                                   int[] faceVertexCounts = [4]
-                                   int[] faceVertexIndices = [0, 1, 2, 3]
-                                   point3f[] points = [(0, 0, 0), (2, 1, 0), (0, 2, 0), (1.5, 1, 0)]""")
+    let arrow = primitiveOfUsda("""
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(0, 0, 0), (2, 1, 0), (0, 2, 0), (1.5, 1, 0)]
+        """)
     Swag.require(arrow.triangleCount() == 2 and isEqual(areaOf(ref arrow), 0.5))
 
     // A square ring, cut open by a bridge that runs twice along the same edge.
-    let ring = primitiveOfUsda("""uniform token subdivisionScheme = "none"
-                                  int[] faceVertexCounts = [10]
-                                  int[] faceVertexIndices = [0, 1, 2, 3, 0, 4, 7, 6, 5, 4]
-                                  point3f[] points = [(0, 0, 0), (3, 0, 0), (3, 3, 0), (0, 3, 0), (1, 1, 0), (2, 1, 0), (2, 2, 0), (1, 2, 0)]""")
+    let ring = primitiveOfUsda("""
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [10]
+        int[] faceVertexIndices = [0, 1, 2, 3, 0, 4, 7, 6, 5, 4]
+        point3f[] points = [(0, 0, 0), (3, 0, 0), (3, 3, 0), (0, 3, 0), (1, 1, 0), (2, 1, 0), (2, 2, 0), (1, 2, 0)]
+        """)
     Swag.require(ring.triangleCount() == 8 and isEqual(areaOf(ref ring), 8))
     for triangle in ring.triangleCount()
     {
@@ -127,37 +139,41 @@ func areaOf(primitive: *const Primitive)->f32
         Swag.require((b - a).cross(c - a).z >= 0)
     }
 
-    let holes = primitiveOfUsda("""uniform token subdivisionScheme = "none"
-                                   int[] faceVertexCounts = [3, 2, 3]
-                                   int[] faceVertexIndices = [0, 1, 2, 0, 1, 0, 2, 3]
-                                   int[] holeIndices = [0, 9]
-                                   point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]""")
+    let holes = primitiveOfUsda("""
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [3, 2, 3]
+        int[] faceVertexIndices = [0, 1, 2, 0, 1, 0, 2, 3]
+        int[] holeIndices = [0, 9]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+        """)
     Swag.require(holes.triangleCount() == 1 and holes.positions.count == 3)
 }
 
 // Material subsets become primitives, and the faces left over another one.
 #test
 {
-    let scene      = expect sceneOfUsda("""def Mesh "Body"
-                                      {
-                                          uniform token subdivisionScheme = "none"
-                                          int[] faceVertexCounts = [3, 3, 3]
-                                          int[] faceVertexIndices = [0, 1, 2, 0, 2, 3, 0, 3, 1]
-                                          point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+    let scene      = expect sceneOfUsda("""
+        def Mesh "Body"
+        {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [3, 3, 3]
+        int[] faceVertexIndices = [0, 1, 2, 0, 2, 3, 0, 3, 1]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
 
-                                          def GeomSubset "Part"
-                                          {
-                                              uniform token elementType = "face"
-                                              uniform token familyName = "materialBind"
-                                              int[] indices = [2, 1]
-                                          }
+        def GeomSubset "Part"
+        {
+           uniform token elementType = "face"
+           uniform token familyName = "materialBind"
+           int[] indices = [2, 1]
+        }
 
-                                          def GeomSubset "Selection"
-                                          {
-                                              uniform token familyName = "other"
-                                              int[] indices = [0]
-                                          }
-                                      }""")
+        def GeomSubset "Selection"
+        {
+           uniform token familyName = "other"
+           int[] indices = [0]
+        }
+        }
+        """)
     let primitives = ref scene.meshes[0].primitives
     Swag.require(primitives.count == 2 and
                  primitives[0].triangleCount() == 1 and
@@ -169,12 +185,14 @@ func areaOf(primitive: *const Primitive)->f32
 {
     func failureOf(counts, indices: string)->String
     {
-        return failureOfUsda(Format.toString("""def Mesh "Bad"
-                                                {
-                                                    int[] faceVertexCounts = [%]
-                                                    int[] faceVertexIndices = [%]
-                                                    point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0)]
-                                                }""", counts, indices))
+        return failureOfUsda(Format.toString("""
+            def Mesh "Bad"
+            {
+                int[] faceVertexCounts = [%]
+                int[] faceVertexIndices = [%]
+                point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0)]
+            }
+            """, counts, indices))
     }
 
     Swag.require(failureOf("3", "0, 1, 3").startsWith("USD mesh /Bad has a vertex index 3 at corner 2 beyond its 3 points"))
@@ -193,20 +211,24 @@ func areaOf(primitive: *const Primitive)->f32
 {
     for points in ["int[] points = [0, 1, 2, 3]", "int points = 7", "point3f points = (0, 0, 0)", "double[] points = [0, 0, 0, 1, 0, 0, 1, 1, 0]"]
     {
-        let scene = expect sceneOfUsda(Format.toString("""def Mesh "Good" { % }
-                                                          def Mesh "Bad"
-                                                          {
-                                                              int[] faceVertexCounts = [3]
-                                                              int[] faceVertexIndices = [0, 1, 2]
-                                                              %
-                                                          }""", Square, points))
+        let scene = expect sceneOfUsda(Format.toString("""
+            def Mesh "Good" { % }
+            def Mesh "Bad"
+            {
+                int[] faceVertexCounts = [3]
+                int[] faceVertexIndices = [0, 1, 2]
+                %
+            }
+            """, Square, points))
         Swag.require(scene.triangleCount() == 2, points)
         Swag.require(scene.ignoredExtensions.count == 1 and
                      scene.ignoredExtensions[0] == "UsdGeomPointBased.points that are not an array of 3D vectors",
                      points)
     }
 
-    let empty = expect sceneOfUsda("""def Mesh "Empty" { int[] faceVertexCounts = [3]
-                                                         int[] faceVertexIndices = [0, 1, 2] }""")
+    let empty = expect sceneOfUsda("""
+        def Mesh "Empty" { int[] faceVertexCounts = [3]
+                           int[] faceVertexIndices = [0, 1, 2] }
+        """)
     Swag.require(empty.triangleCount() == 0 and empty.ignoredExtensions.isEmpty())
 }

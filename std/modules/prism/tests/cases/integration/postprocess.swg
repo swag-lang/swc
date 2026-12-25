@@ -4,15 +4,17 @@ using Core, Core.Math
 
 // Paints `inside` over the pixels of `rect` (left, top, right, bottom) and `outside` elsewhere.
 const PaintFragment = """
+
     #version 450
     PRISM_PUSH_CONSTANTS { vec4 inside; vec4 outside; vec4 rect; };
     out vec4 fragment;
     void main()
     {
-        vec2 p = gl_FragCoord.xy;
-        bool covered = p.x >= rect.x && p.y >= rect.y && p.x < rect.z && p.y < rect.w;
-        fragment = covered ? inside : outside;
+    vec2 p = gl_FragCoord.xy;
+    bool covered = p.x >= rect.x && p.y >= rect.y && p.x < rect.z && p.y < rect.w;
+    fragment = covered ? inside : outside;
     }
+
     """
 
 // Push constants of `PaintFragment`.

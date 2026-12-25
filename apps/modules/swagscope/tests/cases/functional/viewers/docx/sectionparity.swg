@@ -25,15 +25,19 @@ private func parityDocument(start: SectionStart, fileName: string) fail
     entries[3].plain.add(Format.toString("""<w:footnotes xmlns:w="%"><w:footnote w:id="1"><w:p><w:r><w:t>Note attached to later body</w:t></w:r></w:p></w:footnote></w:footnotes>""", WordNs))
     entries[10].name = "_rels/.rels"
     entries[10].plain.add(Format.toString("""
+
         <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-          <Relationship Id="document" Type="%/officeDocument" Target="word/document.xml"/>
-        </Relationships>""", RelNs))
+        <Relationship Id="document" Type="%/officeDocument" Target="word/document.xml"/>
+        </Relationships>
+        """, RelNs))
     entries[11].name = "[Content_Types].xml"
     var contentTypes = String.from("""
+
         <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-          <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-          <Default Extension="xml" ContentType="application/xml"/>
-          <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>""")
+        <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+        <Default Extension="xml" ContentType="application/xml"/>
+        <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+        """)
 
     var relationships = String.from("""<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">""")
     for kind in ["settings", "footnotes"]
@@ -80,11 +84,13 @@ private func parityDocument(start: SectionStart, fileName: string) fail
     }
 
     source += Format.toString("""
+
         <w:p><w:bookmarkStart w:id="1" w:name="LaterStart"/><w:r><w:t>Later body one</w:t><w:footnoteReference w:id="1"/></w:r><w:bookmarkEnd w:id="1"/></w:p>
         <w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:hyperlink w:anchor="LaterStart"><w:r><w:t>Later body two</w:t></w:r></w:hyperlink></w:p>
         <w:p><w:r><w:br w:type="page"/><w:t>Later body three</w:t></w:r></w:p>
         <w:sectPr>%<w:type w:val="%"/><w:pgSz w:w="14400" w:h="17280"/>%<w:titlePg/></w:sectPr>
-        </w:body></w:document>""", references, start.type, restart)
+        </w:body></w:document>
+        """, references, start.type, restart)
     entries[0].plain.add(source)
     for ref entry in entries
     {

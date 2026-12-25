@@ -47,11 +47,12 @@ using Swag, Core
     Memory.copy(source.pixels.storage(), ref samples, 8)
     let bytes = expect source.encodeToBytes("embedded.png")
     let data  = Base64.encode(bytes.toSlice())
-    let svg   = Format.toString("""\
+    let svg   = Format.toString("""
         <svg width='64' height='16' xmlns:xlink='http://www.w3.org/1999/xlink'>\
         <image width='32' height='16' href='data:image/png;base64,%'/>\
         <image width='32' height='16' xlink:href='data:image/png;base64,%' \
-        transform='translate(64,0) scale(-1,1)' opacity='0.5'/></svg>""", data, data)
+        transform='translate(64,0) scale(-1,1)' opacity='0.5'/></svg>
+        """, data, data)
 
     let drawing = expect Svg.Drawing.parse(svg.toString())
     Swag.require(drawing.rasterImages.count == 1)
@@ -85,13 +86,14 @@ using Swag, Core
 
     Swag.require(redData.count == blueData.count and redData != blueData)
 
-    let source = Format.toString("""\
+    let source = Format.toString("""
         <svg width='10' height='1'>\
         <image width='2' height='1' href='data:image/qoi;base64,%'/>\
         <image x='2' width='2' height='1' href='data:image/qoi;base64,%'/>\
         <image x='4' width='2' height='1' href='data:image/qoi;base64,%'/>\
         <image x='6' width='2' height='1' href='data:image/qoi;base64,%'/>\
-        <image x='8' width='2' height='1' href='data:image/qoi;base64,%'/></svg>""",
+        <image x='8' width='2' height='1' href='data:image/qoi;base64,%'/></svg>
+        """,
                                  redData,
                                  redData,
                                  blueData,
@@ -113,10 +115,11 @@ using Swag, Core
     let dataRoot  = unwrap Path.directoryName(imagePath.toString())
     var options: Svg.ParseOptions
     options.externalResourceRoot = dataRoot
-    const Source = """\
+    const Source = """
         <svg width='80' height='40'>\
         <image x='4' y='4' width='32' height='32' href='basi2c08.png'/>\
-        <image x='44' y='4' width='32' height='32' href='basi2c08.png'/></svg>"""
+        <image x='44' y='4' width='32' height='32' href='basi2c08.png'/></svg>
+        """
 
     let drawing = expect Svg.Drawing.parse(Source, options)
     let image   = drawing.rasterize(80, 40, 1)
@@ -157,11 +160,12 @@ using Swag, Core
     func rasterize(source: *const Image, samples = 1_u8, paired = true)->Image
     {
         let bytes   = expect source.encodeToBytes("embedded.png")
-        let svg     = Format.toString("""\
+        let svg     = Format.toString("""
             <svg width='132' height='96'>\
-                <rect width='12' height='96' fill='#193942'/>\
-                <image width='132' height='96' preserveAspectRatio='none' href='data:image/png;base64,%'/>\
-            </svg>""", Base64.encode(bytes.toSlice()))
+            <rect width='12' height='96' fill='#193942'/>\
+            <image width='132' height='96' preserveAspectRatio='none' href='data:image/png;base64,%'/>\
+            </svg>
+            """, Base64.encode(bytes.toSlice()))
         let drawing = expect Svg.Drawing.parse(svg.toString(), {preferScanFills: true})
         if samples == 1
         {

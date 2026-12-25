@@ -256,17 +256,19 @@ impl DocumentOutline
         {
             sheet += """
 
-                       faintText                  $label_TextFaint
-                       edit_Text                  $label_Text
-                       edit_Note                  $label_TextLight
-                       edit_Caret                 $label_Text
-                       edit_HotBk                 $edit_Bk
-                       edit_FocusBk               $edit_Bk
-                       edit_FocusBorder           $url_Text
-                       listItem_Text              $label_Text
-                       listItem_SelectedBk        $edit_SelectedBk
-                       listItem_FocusSelectedBk   $edit_SelectedBk
-                       listItem_HotBk             $edit_Bk"""
+
+                faintText                  $label_TextFaint
+                edit_Text                  $label_Text
+                edit_Note                  $label_TextLight
+                edit_Caret                 $label_Text
+                edit_HotBk                 $edit_Bk
+                edit_FocusBk               $edit_Bk
+                edit_FocusBorder           $url_Text
+                listItem_Text              $label_Text
+                listItem_SelectedBk        $edit_SelectedBk
+                listItem_FocusSelectedBk   $edit_SelectedBk
+                listItem_HotBk             $edit_Bk
+                """
         }
 
         applyOutlineThemeColors(me, sheet)
@@ -592,14 +594,16 @@ impl DocumentOutline
         let muted     = palette.softText.ensuredContrast(ground)
         let field     = Color.lerpRgb(ground, text, 0.05)
         let selection = Color.lerpRgb(ground, text, 0.15)
-        let sheet     = Format.toString("""view_Bk         0x%{X08}
-                                       label_Text      0x%{X08}
-                                       label_TextLight 0x%{X08}
-                                       label_TextFaint $label_TextLight
-                                       edit_Bk         0x%{X08}
-                                       edit_SelectedBk 0x%{X08}
-                                       edit_Border     $edit_SelectedBk
-                                       url_Text        $label_Text""",
+        let sheet     = Format.toString("""
+            view_Bk         0x%{X08}
+            label_Text      0x%{X08}
+            label_TextLight 0x%{X08}
+            label_TextFaint $label_TextLight
+            edit_Bk         0x%{X08}
+            edit_SelectedBk 0x%{X08}
+            edit_Border     $edit_SelectedBk
+            url_Text        $label_Text
+            """,
                                         ground.argb,
                                         text.argb,
                                         muted.argb,

@@ -3,10 +3,11 @@ using Swag, Core
 // Filter primitives compose in declaration order: blur first, then offset the result.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg width='32' height='20'><defs><filter id='soft-shift' x='-1' width='3'>\
         <feGaussianBlur stdDeviation='2'/><feOffset dx='5' dy='0'/>\
-        </filter></defs><rect x='4' y='6' width='8' height='8' fill='#ff0000' filter='url(#soft-shift)'/></svg>"""
+        </filter></defs><rect x='4' y='6' width='8' height='8' fill='#ff0000' filter='url(#soft-shift)'/></svg>
+        """
 
     let drawing = expect Svg.Drawing.parse(Source)
     let image   = drawing.rasterize(32, 20, 1)
@@ -21,22 +22,23 @@ using Swag, Core
 // SourceAlpha covers the whole group and only the leftmost covered pixels receive the shadow.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg width='28' height='20' xmlns='http://www.w3.org/2000/svg'>
-          <defs><filter id='inside' filterUnits='userSpaceOnUse' x='0' y='0' width='28' height='20' color-interpolation-filters='sRGB'>
-            <feFlood flood-opacity='0' result='clear'/>
-            <feBlend in='SourceGraphic' in2='clear' result='shape'/>
-            <feColorMatrix in='SourceAlpha' values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0' result='hard'/>
-            <feOffset dx='2'/>
-            <feComposite in2='hard' operator='arithmetic' k2='-1' k3='1'/>
-            <feColorMatrix values='0 0 0 0 1  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0'/>
-            <feBlend in2='shape'/>
-          </filter></defs>
-          <g filter='url(#inside)'>
-            <rect x='5' y='5' width='8' height='10' fill='#0000ff'/>
-            <rect x='10' y='5' width='8' height='10' fill='#00ff00'/>
-          </g>
-        </svg>"""
+        <defs><filter id='inside' filterUnits='userSpaceOnUse' x='0' y='0' width='28' height='20' color-interpolation-filters='sRGB'>
+        <feFlood flood-opacity='0' result='clear'/>
+        <feBlend in='SourceGraphic' in2='clear' result='shape'/>
+        <feColorMatrix in='SourceAlpha' values='0 0 0 0 0  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0' result='hard'/>
+        <feOffset dx='2'/>
+        <feComposite in2='hard' operator='arithmetic' k2='-1' k3='1'/>
+        <feColorMatrix values='0 0 0 0 1  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0'/>
+        <feBlend in2='shape'/>
+        </filter></defs>
+        <g filter='url(#inside)'>
+        <rect x='5' y='5' width='8' height='10' fill='#0000ff'/>
+        <rect x='10' y='5' width='8' height='10' fill='#00ff00'/>
+        </g>
+        </svg>
+        """
     let drawing = expect Svg.Drawing.parse(Source)
     let image   = drawing.rasterize(28, 20, 1)
     assertImage(image, 28, 20, .BGRA8)
@@ -50,16 +52,17 @@ using Swag, Core
 // Named inputs and filters retain the same coordinate system in a cropped viewport.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg width='30' height='22' xmlns='http://www.w3.org/2000/svg'>
-          <defs><filter id='edge' filterUnits='userSpaceOnUse' x='0' y='0' width='30' height='22' color-interpolation-filters='sRGB'>
-            <feOffset in='SourceAlpha' dx='2' result='shift'/>
-            <feGaussianBlur in='shift' stdDeviation='1.25 0.75' result='blur'/>
-            <feComposite in='blur' in2='SourceAlpha' operator='out' result='fringe'/>
-            <feColorMatrix in='fringe' values='0 0 0 0 1  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0'/>
-          </filter></defs>
-          <rect x='5' y='5' width='8' height='10' fill='#0000ff' filter='url(#edge)'/>
-        </svg>"""
+        <defs><filter id='edge' filterUnits='userSpaceOnUse' x='0' y='0' width='30' height='22' color-interpolation-filters='sRGB'>
+        <feOffset in='SourceAlpha' dx='2' result='shift'/>
+        <feGaussianBlur in='shift' stdDeviation='1.25 0.75' result='blur'/>
+        <feComposite in='blur' in2='SourceAlpha' operator='out' result='fringe'/>
+        <feColorMatrix in='fringe' values='0 0 0 0 1  0 0 0 0 0  0 0 0 0 0  0 0 0 1 0'/>
+        </filter></defs>
+        <rect x='5' y='5' width='8' height='10' fill='#0000ff' filter='url(#edge)'/>
+        </svg>
+        """
     let drawing = expect Svg.Drawing.parse(Source)
     let image   = drawing.rasterize(30, 22, 1)
     let region  = drawing.rasterizeRegion(10, 6, 9, 10, 1)
@@ -81,14 +84,15 @@ using Swag, Core
 // An unresolved input cannot move or blur the source through a partial chain.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg width='24' height='16' xmlns='http://www.w3.org/2000/svg'>
-          <defs><filter id='missing' filterUnits='userSpaceOnUse' x='0' y='0' width='24' height='16' color-interpolation-filters='sRGB'>
-            <feOffset dx='9' result='shift'/>
-            <feBlend in='not-defined' in2='shift'/>
-          </filter></defs>
-          <g filter='url(#missing)'><rect x='2' y='3' width='6' height='6' fill='#ff0000'/></g>
-        </svg>"""
+        <defs><filter id='missing' filterUnits='userSpaceOnUse' x='0' y='0' width='24' height='16' color-interpolation-filters='sRGB'>
+        <feOffset dx='9' result='shift'/>
+        <feBlend in='not-defined' in2='shift'/>
+        </filter></defs>
+        <g filter='url(#missing)'><rect x='2' y='3' width='6' height='6' fill='#ff0000'/></g>
+        </svg>
+        """
     let drawing = expect Svg.Drawing.parse(Source)
     let image   = drawing.rasterize(24, 16, 1)
     assertPixel(image, 4, 5, Color.fromRgb(255, 0, 0))
@@ -98,11 +102,12 @@ using Swag, Core
 // Without units, a region is a share of the box, and the graph works on linear light.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='60' height='40'>\
         <filter id='f'><feFlood flood-color='#804020' flood-opacity='.5' result='c'/><feBlend in='SourceGraphic' in2='c'/></filter>\
         <rect x='10' y='10' width='30' height='20' fill='#4080c0' filter='url(#f)'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {20, 20, 0xFF4080C0},
@@ -117,11 +122,12 @@ using Swag, Core
 // Percentages of a user-space region measure the view box.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='40' height='40'>\
         <filter id='f' filterUnits='userSpaceOnUse' x='0%' y='0%' width='50%' height='50%'><feColorMatrix in='SourceGraphic' values='0.5 0 0 0 0 0 0.5 0 0 0 0 0 0.5 0 0 0 0 0 1 0'/></filter>\
         <rect width='40' height='40' fill='#c08040' filter='url(#f)'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {10, 10, 0xFF8C5C2C},
@@ -133,7 +139,7 @@ using Swag, Core
 // Every operator and every blend mode combines a picture with the one behind it.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='300' height='80' fill='#c06040' fill-opacity='.8'>\
         <filter id='over'><feFlood flood-color='#4080c0' flood-opacity='.7'/><feOffset dx='6' result='o'/><feComposite in='SourceGraphic' in2='o' operator='over'/></filter><rect x='15' y='10' width='30' height='20' filter='url(#over)'/>\
         <filter id='in'><feFlood flood-color='#4080c0' flood-opacity='.7'/><feOffset dx='6' result='o'/><feComposite in='SourceGraphic' in2='o' operator='in'/></filter><rect x='75' y='10' width='30' height='20' filter='url(#in)'/>\
@@ -145,7 +151,8 @@ using Swag, Core
         <filter id='screen'><feFlood flood-color='#4080c0' flood-opacity='.7'/><feOffset dx='6' result='o'/><feBlend in='SourceGraphic' in2='o' mode='screen'/></filter><rect x='135' y='50' width='30' height='20' filter='url(#screen)'/>\
         <filter id='darken'><feFlood flood-color='#4080c0' flood-opacity='.7'/><feOffset dx='6' result='o'/><feBlend in='SourceGraphic' in2='o' mode='darken'/></filter><rect x='195' y='50' width='30' height='20' filter='url(#darken)'/>\
         <filter id='lighten'><feFlood flood-color='#4080c0' flood-opacity='.7'/><feOffset dx='6' result='o'/><feBlend in='SourceGraphic' in2='o' mode='lighten'/></filter><rect x='255' y='50' width='30' height='20' filter='url(#lighten)'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {16,  20, 0xCCC0603E},
@@ -174,13 +181,14 @@ using Swag, Core
 // A color matrix has short forms, and a primitive can work in another color space than its inputs.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='250' height='30' fill='#c06040'>\
         <filter id='a' color-interpolation-filters='sRGB'><feColorMatrix type='saturate' values='.3'/></filter><rect x='10' y='5' width='30' height='20' filter='url(#a)'/>\
         <filter id='b'><feColorMatrix type='hueRotate' values='70'/></filter><rect x='60' y='5' width='30' height='20' filter='url(#b)'/>\
         <filter id='c' color-interpolation-filters='sRGB'><feColorMatrix type='luminanceToAlpha'/></filter><rect x='110' y='5' width='30' height='20' filter='url(#c)'/>\
         <filter id='d'><feColorMatrix/></filter><rect x='160' y='5' width='30' height='20' filter='url(#d)'/>\
-        <filter id='e'><feFlood flood-color='#808080' result='f' color-interpolation-filters='sRGB'/><feFlood flood-color='#c04040' flood-opacity='.5' result='g'/><feBlend in='g' in2='f'/></filter><rect x='210' y='5' width='30' height='20' filter='url(#e)'/></svg>"""
+        <filter id='e'><feFlood flood-color='#808080' result='f' color-interpolation-filters='sRGB'/><feFlood flood-color='#c04040' flood-opacity='.5' result='g'/><feBlend in='g' in2='f'/></filter><rect x='210' y='5' width='30' height='20' filter='url(#e)'/></svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {25,  15, 0xFF8A6D63},
@@ -194,12 +202,13 @@ using Swag, Core
 // A blur, narrow or wide, ends at the region of its filter. Layers merge in order, and a shadow has its own color.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='300' height='100'>\
         <filter id='a'><feGaussianBlur stdDeviation='4'/></filter><rect x='20' y='30' width='40' height='30' fill='red' filter='url(#a)'/>\
         <filter id='b' x='-1' y='-1' width='3' height='3'><feGaussianBlur stdDeviation='15 9'/></filter><rect x='110' y='30' width='40' height='30' fill='red' filter='url(#b)'/>\
         <filter id='c' x='-1' y='-1' width='3' height='3'><feOffset in='SourceAlpha' dx='6' dy='6' result='s'/><feMerge><feMergeNode in='s'/><feMergeNode in='SourceGraphic'/></feMerge></filter><rect x='190' y='20' width='20' height='20' fill='red' filter='url(#c)'/>\
-        <filter id='d' x='-1' y='-1' width='3' height='3'><feDropShadow dx='6' dy='6' stdDeviation='1' flood-color='blue' flood-opacity='.5'/></filter><rect x='240' y='20' width='20' height='20' fill='red' filter='url(#d)'/></svg>"""
+        <filter id='d' x='-1' y='-1' width='3' height='3'><feDropShadow dx='6' dy='6' stdDeviation='1' flood-color='blue' flood-opacity='.5'/></filter><rect x='240' y='20' width='20' height='20' fill='red' filter='url(#d)'/></svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {14,  45, 0x00000000},
@@ -218,10 +227,11 @@ using Swag, Core
 // A filter without a primitive or without an area hides its element. One that does not exist changes nothing.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='80' height='20'><filter id='a'/><rect width='20' height='20' filter='url(#a)'/>\
         <filter id='b' width='0'><feOffset/></filter><rect x='20' width='20' height='20' filter='url(#b)'/><rect x='40' width='20' height='20' filter='url(#c)'/>\
-        <filter id='d'><feMerge/></filter><rect x='60' width='20' height='20' filter='url(#d)'/></svg>"""
+        <filter id='d'><feMerge/></filter><rect x='60' width='20' height='20' filter='url(#d)'/></svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {10, 10, 0x00000000},
@@ -234,11 +244,12 @@ using Swag, Core
 // The clip of an element, of its parents and of their viewports cuts the filtered picture, not its source.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='160' height='60'><clipPath id='c'><rect x='30' y='10' width='30' height='40'/></clipPath>\
         <filter id='a' x='-1' y='-1' width='3' height='3'><feOffset dx='20'/></filter>\
         <g clip-path='url(#c)'><rect x='5' y='15' width='30' height='20' fill='red' clip-path='url(#c)' filter='url(#a)'/><rect y='40' width='80' height='20'/></g>\
-        <svg x='90' width='30' height='60'><rect width='15' height='20' y='15' fill='red' filter='url(#a)'/></svg></svg>"""
+        <svg x='90' width='30' height='60'><rect width='15' height='20' y='15' fill='red' filter='url(#a)'/></svg></svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {27,  25, 0x00000000},

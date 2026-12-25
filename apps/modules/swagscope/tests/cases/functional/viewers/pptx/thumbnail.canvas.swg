@@ -5,19 +5,25 @@ using Core, Gui, Pixel, Viewers
 func storePreviewCanvas(content: string, inheritBackground = false, hiddenSlides = 1_u32)->String fail
 {
     const Relationships      = """
+
         <Relationships>
         <Relationship Id="draft" Type="relationships/slide" Target="slides/draft.xml"/>
         <Relationship Id="cover" Type="relationships/slide" Target="slides/cover.xml"/>
         <Relationship Id="later" Type="relationships/slide" Target="slides/later.xml"/>
         </Relationships>
+
         """
     const LayoutRelationship = """
+
         <Relationships><Relationship Id="layout" Type="relationships/slideLayout"
         Target="../slideLayouts/layout.xml"/></Relationships>
+
         """
     const Layout             = """
+
         <p:sldLayout><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FAF7F0"/>
         </a:solidFill></p:bgPr></p:bg></p:cSld></p:sldLayout>
+
         """
     var order: String = "<p:presentation><p:sldIdLst>"
     for hiddenSlides
@@ -26,8 +32,10 @@ func storePreviewCanvas(content: string, inheritBackground = false, hiddenSlides
     }
 
     order += """
+
         <p:sldId r:id="cover"/><p:sldId r:id="later"/>
         </p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>
+
         """
     let slideLinks = inheritBackground ? LayoutRelationship : "<Relationships/>"
     let files      = [StoredZipFile{"ppt/presentation.xml", cast([..] const u8, order)},
@@ -47,6 +55,7 @@ func storePreviewCanvas(content: string, inheritBackground = false, hiddenSlides
 #test
 {
     const Cover = """
+
         <p:sld><p:cSld><p:bg><p:bgPr><a:solidFill><a:srgbClr val="FAF7F0"/>
         </a:solidFill></p:bgPr></p:bg><p:spTree>
         <p:sp><p:spPr><a:xfrm><a:off x="1219200" y="685800"/><a:ext cx="4876800" cy="2743200"/></a:xfrm>
@@ -54,6 +63,7 @@ func storePreviewCanvas(content: string, inheritBackground = false, hiddenSlides
         <p:sp><p:spPr><a:xfrm><a:off x="7315200" y="3429000"/><a:ext cx="3657600" cy="1371600"/></a:xfrm>
         <a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="2B6CC0"/></a:solidFill></p:spPr></p:sp>
         </p:spTree></p:cSld></p:sld>
+
         """
     let file = expect storePreviewCanvas(Cover)
     defer discard catch File.delete(file)
@@ -84,25 +94,31 @@ func storePreviewCanvas(content: string, inheritBackground = false, hiddenSlides
 #test
 {
     const Picture             = """
+
         <p:sld><p:cSld><p:spTree>
         <p:sp><p:spPr><a:xfrm><a:off x="1219200" y="685800"/><a:ext cx="4876800" cy="2743200"/></a:xfrm>
         </p:spPr><p:txBody><a:p><a:r><a:t>Cover with a missing picture</a:t></a:r></a:p></p:txBody></p:sp>
         <p:pic><p:blipFill><a:blip r:embed="missing"/></p:blipFill>
         <p:spPr><a:xfrm><a:off x="7315200" y="3429000"/><a:ext cx="3657600" cy="1371600"/></a:xfrm></p:spPr></p:pic>
         </p:spTree></p:cSld></p:sld>
+
         """
     const ThemeBackground     = """
+
         <p:sld><p:cSld><p:bg><p:bgRef idx="1001"><a:srgbClr val="FAF7F0"/>
         </p:bgRef></p:bg><p:spTree>
         <p:sp><p:spPr><a:xfrm><a:off x="1219200" y="685800"/><a:ext cx="4876800" cy="2743200"/></a:xfrm>
         </p:spPr><p:txBody><a:p><a:r><a:t>Cover with a theme background</a:t></a:r></a:p></p:txBody></p:sp>
         </p:spTree></p:cSld></p:sld>
+
         """
     const InheritedBackground = """
+
         <p:sld><p:cSld><p:spTree>
         <p:sp><p:spPr><a:xfrm><a:off x="1219200" y="685800"/><a:ext cx="4876800" cy="2743200"/></a:xfrm>
         </p:spPr><p:txBody><a:p><a:r><a:t>Cover with an inherited background</a:t></a:r></a:p></p:txBody></p:sp>
         </p:spTree></p:cSld></p:sld>
+
         """
     let plugin    = Pptx.viewerPlugin()
     let thumbnail = unwrap plugin.thumbnail
@@ -134,10 +150,12 @@ func storePreviewCanvas(content: string, inheritBackground = false, hiddenSlides
 #test
 {
     const Cover = """
+
         <p:sld><p:cSld><p:spTree>
         <p:sp><p:spPr><a:xfrm><a:off x="1219200" y="685800"/><a:ext cx="4876800" cy="2743200"/></a:xfrm>
         </p:spPr><p:txBody><a:p><a:r><a:t>Late visible cover</a:t></a:r></a:p></p:txBody></p:sp>
         </p:spTree></p:cSld></p:sld>
+
         """
     let plugin    = Pptx.viewerPlugin()
     let thumbnail = unwrap plugin.thumbnail

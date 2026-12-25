@@ -5,16 +5,22 @@ using Core, Gui, Viewers
 func narratedBook(path: string, audio: [..] const u8)
 {
     const Container = """<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"""
-    const Package   = """<package><metadata/><manifest>
-<item id="chapter" href="Text/chapter.xhtml" media-type="application/xhtml+xml" media-overlay="overlay"/>
-<item id="overlay" href="Narration/chapter.smil" media-type="application/smil+xml"/>
-<item id="voice" href="Narration/voice.wav" media-type="audio/wav"/>
-<item id="style" href="style.css" media-type="text/css"/>
-</manifest><spine><itemref idref="chapter"/></spine></package>"""
-    const Chapter   = """<html><head><link rel="stylesheet" href="../style.css"/></head>
-<body><p id="phrase">Narrated passage</p></body></html>"""
-    const Overlay   = """<smil><body><seq><par><text src="../Text/chapter.xhtml#phrase"/>
-<audio src="voice.wav" clipBegin="125ms" clipEnd="1s"/></par></seq></body></smil>"""
+    const Package   = """
+        <package><metadata/><manifest>
+        <item id="chapter" href="Text/chapter.xhtml" media-type="application/xhtml+xml" media-overlay="overlay"/>
+        <item id="overlay" href="Narration/chapter.smil" media-type="application/smil+xml"/>
+        <item id="voice" href="Narration/voice.wav" media-type="audio/wav"/>
+        <item id="style" href="style.css" media-type="text/css"/>
+        </manifest><spine><itemref idref="chapter"/></spine></package>
+        """
+    const Chapter   = """
+        <html><head><link rel="stylesheet" href="../style.css"/></head>
+        <body><p id="phrase">Narrated passage</p></body></html>
+        """
+    const Overlay   = """
+        <smil><body><seq><par><text src="../Text/chapter.xhtml#phrase"/>
+        <audio src="voice.wav" clipBegin="125ms" clipEnd="1s"/></par></seq></body></smil>
+        """
     let bytes = storedZipBytes([
         {name: "mimetype",               bytes: cast([..] const u8, "application/epub+zip")},
         {name: "META-INF/container.xml", bytes: cast([..] const u8, Container)},

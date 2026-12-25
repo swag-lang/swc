@@ -313,20 +313,81 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(view.activePage == 0)
 }
 
+// Keeps a worker busy.
+struct Gate
+{
+    entered: Sync.Event
+    task:    Swag.Task!{u32}
+}
+
+// A page asked for while a worker still filters the one before is loading, and is then shown.
+#test
+{
+    if not Swag.workerCount()
+    {
+        return
+    }
+
+    var host: HeadlessHost
+    let window = openFramedViewerWindow(ref host, scopeTestFixturePath("cbz/peppercarrot-ep01.cbz"), false)
+    let view   = assume cast(*Comic.Panel, window.currentView)
+    Swag.require(view.activePage == 0 and not view.isLoading())
+
+    // Every worker is busy when the paint at another size asks for a filtered page.
+    var release: Sync.Event
+    release.init(manual: true, initState: false)
+    var gates: Array!{Gate}
+    gates.resize(Swag.workerCount())
+    for ref gate in gates
+    {
+        gate.entered = Sync.Event.create()
+        gate.task.submit(func|gate, ref release|()->u32
+        {
+            gate.entered.signal()
+            release.wait()
+            return 0
+        })
+    }
+
+    for ref gate in gates
+    {
+        gate.entered.wait()
+    }
+
+    window.resize(720, 480)
+    host.settleAnimations(window)
+
+    view.setFocus()
+    host.keyPress(.End, .Control)
+    let isLoading = view.isLoading()
+    let page      = view.activePage
+    release.signal()
+    for ref gate in gates
+    {
+        gate.task.wait()
+    }
+
+    Swag.require(isLoading and page == 0)
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(view.activePage == 2 and not view.isLoading())
+}
+
 // A `ComicInfo.xml` at the root of the book is read for the information sheet, and a manga that
 // says it reads from right to left turns its pages that way from the start.
 #test
 {
     let page = expect File.readAllBytes(scopeTestFixturePath("png/sample.png"))
-    const Info = """<?xml version="1.0"?>
-<ComicInfo xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
-  <Title>The Potion of Flight</Title>
-  <Series>Pepper &amp; Carrot</Series>
-  <Number>1</Number>
-  <Writer>David Revoy</Writer>
-  <Year>2014</Year>
-  <Manga>YesAndRightToLeft</Manga>
-</ComicInfo>"""
+    const Info = """
+        <?xml version="1.0"?>
+        <ComicInfo xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance">
+        <Title>The Potion of Flight</Title>
+        <Series>Pepper &amp; Carrot</Series>
+        <Number>1</Number>
+        <Writer>David Revoy</Writer>
+        <Year>2014</Year>
+        <Manga>YesAndRightToLeft</Manga>
+        </ComicInfo>
+        """
     let bytes    = storedZipBytes([{name: "ComicInfo.xml", bytes: cast([..] const u8, Info)}, {name: "01.png", bytes: page.toSlice()}, {name: "02.png", bytes: page.toSlice()}])
     let fileName = Gui.Testing.tempFilePath("scope-comic-info-", ".cbz")
     defer discard catch File.delete(fileName)

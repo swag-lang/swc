@@ -9,31 +9,41 @@ private const RelUri     = "http://schemas.openxmlformats.org/officeDocument/200
 private func vsdxFixture(pages, relationships, contents: string)->Array!{u8}
 {
     const Types         = """
+
         <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-          <Override PartName="/visio/document.xml" ContentType="application/vnd.ms-visio.drawing.main+xml"/>
-          <Override PartName="/visio/pages/pages.xml" ContentType="application/vnd.ms-visio.pages+xml"/>
+        <Override PartName="/visio/document.xml" ContentType="application/vnd.ms-visio.drawing.main+xml"/>
+        <Override PartName="/visio/pages/pages.xml" ContentType="application/vnd.ms-visio.pages+xml"/>
         </Types>
+
         """
     const Root          = """
+
         <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-          <Relationship Id="document" Type="http://schemas.microsoft.com/visio/2010/relationships/document" Target="visio/document.xml"/>
+        <Relationship Id="document" Type="http://schemas.microsoft.com/visio/2010/relationships/document" Target="visio/document.xml"/>
         </Relationships>
+
         """
     const DocumentLinks = """
+
         <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-          <Relationship Id="pages" Type="http://schemas.microsoft.com/visio/2010/relationships/pages" Target="pages/pages.xml"/>
+        <Relationship Id="pages" Type="http://schemas.microsoft.com/visio/2010/relationships/pages" Target="pages/pages.xml"/>
         </Relationships>
+
         """
     const PageLinks     = """
+
         <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-          <Relationship Id="image" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image.xml"/>
-          <Relationship Id="site" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.invalid/drawing" TargetMode="External"/>
+        <Relationship Id="image" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/image" Target="../media/image.xml"/>
+        <Relationship Id="site" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/hyperlink" Target="https://example.invalid/drawing" TargetMode="External"/>
         </Relationships>
+
         """
     const Omitted       = """
+
         <PageContents xmlns="http://schemas.microsoft.com/office/visio/2012/main">
-          <Shapes><Shape><Text>Omitted resource content</Text></Shape></Shapes>
+        <Shapes><Shape><Text>Omitted resource content</Text></Shape></Shapes>
         </PageContents>
+
         """
     let document = Format.toString("""<VisioDocument xmlns="%"/>""", DrawingUri)
     let manifest = Format.toString("""<Pages xmlns="%" xmlns:rel="%">%</Pages>""", DrawingUri, RelUri, pages)
@@ -105,20 +115,26 @@ private func visioRowCount(report: *const Binary.Report, label: string, value: s
 #test
 {
     const Pages   = """
+
         <Page Name="External"><Rel rel:id="remote"/></Page>
         <Page Name="Outside the pages directory"><Rel rel:id="escape"/></Page>
         <Page Name="Foreign binding"><Rel xmlns:rel="urn:other" rel:id="main"/></Page>
         <Page NameU="Available"><Rel rel:id="main"/></Page>
+
         """
     const Links   = """
+
         <Relationship Id="remote" Type="http://schemas.microsoft.com/visio/2010/relationships/page" Target="external.xml" TargetMode="External"/>
         <Relationship Id="escape" Type="http://schemas.microsoft.com/visio/2010/relationships/page" Target="../wrong.xml"/>
         <Relationship Id="main" Type="http://schemas.microsoft.com/visio/2010/relationships/page" Target="drawing.xml"/>
+
         """
     const Content = """
+
         <Shapes><Shape><Text>Visible parent</Text>
-          <Shapes><Shape><Text>Visible child</Text></Shape></Shapes>
+        <Shapes><Shape><Text>Visible child</Text></Shape></Shapes>
         </Shape><foreign:Shape xmlns:foreign="urn:other"><Text>Foreign label</Text></foreign:Shape></Shapes>
+
         """
     let path = Testing.tempFilePath("scope-visio-omissions-", ".vsdx")
     defer discard catch File.delete(path)

@@ -6,9 +6,11 @@ using Core, Gui, Viewers
 #test
 {
     const Source = """
+
         <svg xmlns="http://www.w3.org/2000/svg" width="1in" height="36pt" viewBox="10 20 48 48">
-          <path d="M10 20H22V32H10Z M40 52H52V64H40Z" fill="#2468ac"/>
+        <path d="M10 20H22V32H10Z M40 52H52V64H40Z" fill="#2468ac"/>
         </svg>
+
         """
     let fileName = Testing.tempFilePath("scope-svg-viewport-", ".svg")
     defer discard catch File.delete(fileName)

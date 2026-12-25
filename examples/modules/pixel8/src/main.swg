@@ -21,9 +21,10 @@ const Examples = [
     FormulaExample{"Piecewise function", #raw "f(x) = \begin{cases}x^2&x\ge0\\-x&x<0\end{cases}", .SlateBlue},
     FormulaExample{"Nested layout and accents", #raw "\vec{v}_{i+1} = \frac{\hat{u}+\sqrt[3]{1+\alpha_i^2}}{1+\lVert u\rVert}", .Crimson}]
 
-const Subtitle = """\
+const Subtitle = """
     Reusable LaTeX parsing, TeX atom spacing, scalable scripts, fractions, radicals, \
-    limits, delimiters and matrices."""
+    limits, delimiters and matrices.
+    """
 
 struct SceneLayout
 {

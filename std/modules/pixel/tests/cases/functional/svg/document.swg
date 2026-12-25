@@ -160,10 +160,12 @@ func makeTrianglePath()->LinePath
     }
 
     const Reference = """
+
         <svg viewBox="0 0 8.5 6.5" width="8.5" height="6.5">
         <rect width="8.5" height="6.5" fill="#143C64" fill-opacity="0.251"/>
         <path fill="#DC325A" fill-opacity="0.502" d="M-1 1.5L7.25 1.5L7.25 5.5L-1 5.5Z"/>
         </svg>
+
         """
     let drawing   = expect Svg.Drawing.parse(text.toString())
     let reference = expect Svg.Drawing.parse(Reference)

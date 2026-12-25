@@ -6,14 +6,16 @@ using Swag, Core
 #test
 {
     const Source = #raw """
+
         <svg width="112" height="88">
-          <g stroke="black" stroke-width="6" stroke-opacity=".5" stroke-linecap="round" fill="none">
-            <path d="M24 24H72 M24 24H72"/>
-            <path d="M24 48H72"/>
-            <path d="M24 48H72"/>
-            <path d="M1.13 59.79 L94.125 71.2 M2.81 71.13 L96.62 58.7"/>
-          </g>
+        <g stroke="black" stroke-width="6" stroke-opacity=".5" stroke-linecap="round" fill="none">
+        <path d="M24 24H72 M24 24H72"/>
+        <path d="M24 48H72"/>
+        <path d="M24 48H72"/>
+        <path d="M1.13 59.79 L94.125 71.2 M2.81 71.13 L96.62 58.7"/>
+        </g>
         </svg>
+
         """
     let drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
     let whole   = drawing.rasterizeRegion(0, 0, 168, 132, 1.5)
@@ -45,23 +47,25 @@ using Swag, Core
 #test
 {
     const Source = #raw """
+
         <svg width="91" height="73">
-          <defs>
-            <clipPath id="c"><ellipse cx="49" cy="34" rx="44" ry="29"/></clipPath>
-            <linearGradient id="ink">
-              <stop offset="0" stop-color="#e45428" stop-opacity=".5"/>
-              <stop offset="1" stop-color="#2164ac"/>
-            </linearGradient>
-          </defs>
-          <g clip-path="url(#c)">
-            <rect x="7.5" y="4.25" width="81" height="68" fill="url(#ink)"/>
-            <path d="M6 42L82 21L40 62L65 7" fill="none" stroke="#92246d"
-                  stroke-width="7" stroke-opacity=".63" stroke-linejoin="round"/>
-            <path d="M25 18Q73 4 79 48" fill="none" stroke="url(#ink)"
-                  stroke-width="4" stroke-opacity=".47"/>
-          </g>
-          <rect x="67" y="46" width="24" height="27" fill="#407649" opacity=".4"/>
+        <defs>
+        <clipPath id="c"><ellipse cx="49" cy="34" rx="44" ry="29"/></clipPath>
+        <linearGradient id="ink">
+        <stop offset="0" stop-color="#e45428" stop-opacity=".5"/>
+        <stop offset="1" stop-color="#2164ac"/>
+        </linearGradient>
+        </defs>
+        <g clip-path="url(#c)">
+        <rect x="7.5" y="4.25" width="81" height="68" fill="url(#ink)"/>
+        <path d="M6 42L82 21L40 62L65 7" fill="none" stroke="#92246d"
+        stroke-width="7" stroke-opacity=".63" stroke-linejoin="round"/>
+        <path d="M25 18Q73 4 79 48" fill="none" stroke="url(#ink)"
+        stroke-width="4" stroke-opacity=".47"/>
+        </g>
+        <rect x="67" y="46" width="24" height="27" fill="#407649" opacity=".4"/>
         </svg>
+
         """
     var cpu:      RenderCpu
     let renderer: IRenderer = ref cpu

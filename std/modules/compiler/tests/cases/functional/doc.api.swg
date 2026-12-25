@@ -2,202 +2,204 @@
 
 using Core
 
-const PublicApi = #raw """#global namespace DocApi
-                          #global public
+const PublicApi = #raw """
+    #global namespace DocApi
+    #global public
 
-                          //! Format: Documentation generator fixture.
-                          //! Supported: Explicit file comments marked for the module-wide documentation.
-                          //! Not supported: Publishing neighboring ordinary comments implicitly.
-                          // @LICENCE: LicenseRef-Documentation-Fixture
-                          // Returns the next integer.
-                          // The long description belongs only to the standalone symbol documentation.
-                          func documented(value: s32)->s32
-                          {
-                              return value + 1
-                          }
+    //! Format: Documentation generator fixture.
+    //! Supported: Explicit file comments marked for the module-wide documentation.
+    //! Not supported: Publishing neighboring ordinary comments implicitly.
+    // @LICENCE: LicenseRef-Documentation-Fixture
+    // Returns the next integer.
+    // The long description belongs only to the standalone symbol documentation.
+    func documented(value: s32)->s32
+    {
+        return value + 1
+    }
 
-                          // Source-order summary for an overloaded function.
-                          func ordered(value: s32) { discard value }
-                          func ordered(value: f32) { discard value }
+    // Source-order summary for an overloaded function.
+    func ordered(value: s32) { discard value }
+    func ordered(value: f32) { discard value }
 
-                          // A small public value used to verify methods and anonymous storage.
-                          //
-                          // ## Example
-                          //
-                          // ```swag
-                          // var counter: Counter
-                          // ```
-                          struct Counter
-                          {
-                              public value: s32           // Current counter value.
-                              public next:  maybe *Counter // Optional next counter in a caller-owned chain.
+    // A small public value used to verify methods and anonymous storage.
+    //
+    // ## Example
+    //
+    // ```swag
+    // var counter: Counter
+    // ```
+    struct Counter
+    {
+        public value: s32           // Current counter value.
+        public next:  maybe *Counter // Optional next counter in a caller-owned chain.
 
-                              public using storage: union // Active numeric storage.
-                              {
-                                  integer: s32
-                                  decimal: f32
-                              }
-                          }
+        public using storage: union // Active numeric storage.
+        {
+            integer: s32
+            decimal: f32
+        }
+    }
 
-                          impl Counter
-                          {
-                              // Increase the counter by one.
-                              mtd increment()
-                              {
-                                  .value += 1
-                              }
-                          }
+    impl Counter
+    {
+        // Increase the counter by one.
+        mtd increment()
+        {
+            .value += 1
+        }
+    }
 
-                          #[Swag.NoDoc]
-                          struct HiddenOwner {}
+    #[Swag.NoDoc]
+    struct HiddenOwner {}
 
-                          impl HiddenOwner
-                          {
-                              mtd hiddenOwnerMethod() {}
-                          }
+    impl HiddenOwner
+    {
+        mtd hiddenOwnerMethod() {}
+    }
 
-                          #[Swag.NoDoc]
-                          enum HiddenMode
-                          {
-                              Value
-                          }
+    #[Swag.NoDoc]
+    enum HiddenMode
+    {
+        Value
+    }
 
-                          impl HiddenMode
-                          {
-                              mtd hiddenEnumMethod() {}
-                          }
+    impl HiddenMode
+    {
+        mtd hiddenEnumMethod() {}
+    }
 
-                          // A value whose state can be reset.
-                          interface Resettable
-                          {
-                              // Reset the value to zero.
-                              mtd reset()
-                          }
+    // A value whose state can be reset.
+    interface Resettable
+    {
+        // Reset the value to zero.
+        mtd reset()
+    }
 
-                          impl Resettable for Counter
-                          {
-                              mtd impl reset()
-                              {
-                                  .value = 0
-                              }
-                          }
+    impl Resettable for Counter
+    {
+        mtd impl reset()
+        {
+            .value = 0
+        }
+    }
 
-                          // A packed public coordinate.
-                          #[Swag.Pack(1)]
-                          struct PackedCoordinate
-                          {
-                              public x: u8
-                          }
+    // A packed public coordinate.
+    #[Swag.Pack(1)]
+    struct PackedCoordinate
+    {
+        public x: u8
+    }
 
-                          // Selects a test mode.
-                          enum TestMode
-                          {
-                              Fast = 41 // Prefer lower latency.
-                              Full // Prefer complete coverage.
-                          }
+    // Selects a test mode.
+    enum TestMode
+    {
+        Fast = 41 // Prefer lower latency.
+        Full // Prefer complete coverage.
+    }
 
-                          // These names collide with lexical generic parameters, never their bindings.
-                          enum TestKey
-                          {
-                              T
-                              K
-                          }
+    // These names collide with lexical generic parameters, never their bindings.
+    enum TestKey
+    {
+        T
+        K
+    }
 
-                          // Keeps both generic type names local to this signature.
-                          func genericSignature!{T, K}(value: T, other: K)->T { return value }
+    // Keeps both generic type names local to this signature.
+    func genericSignature!{T, K}(value: T, other: K)->T { return value }
 
-                          // An explicit enum reference still links to its real case.
-                          func selectedKey(value: TestKey = TestKey.T) { discard value }
+    // An explicit enum reference still links to its real case.
+    func selectedKey(value: TestKey = TestKey.T) { discard value }
 
-                          #[Swag.Opaque]
-                          // An opaque public record.
-                          struct OpaqueRecord
-                          {
-                              implementationValue: u64
-                          }
+    #[Swag.Opaque]
+    // An opaque public record.
+    struct OpaqueRecord
+    {
+        implementationValue: u64
+    }
 
-                          // A record whose implementation state is restricted.
-                          struct RestrictedRecord
-                          {
-                              public publicValue: u64 // Part of the API.
+    // A record whose implementation state is restricted.
+    struct RestrictedRecord
+    {
+        public publicValue: u64 // Part of the API.
 
-                              // Read from anywhere, written only by the type: still part of the API.
-                              public readonly observedValue: u64
+        // Read from anywhere, written only by the type: still part of the API.
+        public readonly observedValue: u64
 
-                              internal moduleValue: u64 // Restricted to the module.
-                              private  ownedValue:  u64 // Restricted to the type.
-                              defaultValue: u64 // Restricted to the module by the default.
-                          }
+        internal moduleValue: u64 // Restricted to the module.
+        private  ownedValue:  u64 // Restricted to the type.
+        defaultValue: u64 // Restricted to the module by the default.
+    }
 
-                          private namespace DocSignatureImplementation
-                          {
-                              func read(value: s32)->s32 { return value }
-                          }
+    private namespace DocSignatureImplementation
+    {
+        func read(value: s32)->s32 { return value }
+    }
 
-                          // A short body must not appear in its declaration signature.
-                          func forwarded(value: s32)->s32 => DocSignatureImplementation.read(value)
+    // A short body must not appear in its declaration signature.
+    func forwarded(value: s32)->s32 => DocSignatureImplementation.read(value)
 
-                          // A literal body is also omitted.
-                          func literal()->s32 => 123456789
+    // A literal body is also omitted.
+    func literal()->s32 => 123456789
 
-                          attr DocLabel(text: string)
+    attr DocLabel(text: string)
 
-                          // A generic record whose declaration is documented without a concrete instance.
-                          struct GenericBox!{T}
-                          {
-                              public zeta: T // Last field alphabetically.
+    // A generic record whose declaration is documented without a concrete instance.
+    struct GenericBox!{T}
+    {
+        public zeta: T // Last field alphabetically.
 
-                              // Stored value.
-                              //
-                              // ## Semantics
-                              //
-                              // The detailed field description remains with its owner.
-                              public value: T
+        // Stored value.
+        //
+        // ## Semantics
+        //
+        // The detailed field description remains with its owner.
+        public value: T
 
-                              public alpha: T // First field alphabetically.
-                              public readonly
-                              {
-                                  inWeight: T
-                                  interpolation: T
-                              }
-                              #[Swag.NoDoc]
-                              hiddenByAttribute: T
-                              #[Swag.NoDoc]
-                              const SECRET = 1
-                              private hidden: T
-                          }
+        public alpha: T // First field alphabetically.
+        public readonly
+        {
+            inWeight: T
+            interpolation: T
+        }
+        #[Swag.NoDoc]
+        hiddenByAttribute: T
+        #[Swag.NoDoc]
+        const SECRET = 1
+        private hidden: T
+    }
 
-                          impl GenericBox
-                          {
-                              // Returns the stored value.
-                              mtd get()->T
-                              {
-                                  return .value
-                              }
+    impl GenericBox
+    {
+        // Returns the stored value.
+        mtd get()->T
+        {
+            return .value
+        }
 
-                              #[Swag.NoDoc]
-                              mtd hiddenMethod() {}
+        #[Swag.NoDoc]
+        mtd hiddenMethod() {}
 
-                              #[Swag.Inline]
-                              #[Swag.NoDoc]
-                              mtd hiddenAfterInline() {}
+        #[Swag.Inline]
+        #[Swag.NoDoc]
+        mtd hiddenAfterInline() {}
 
-                              #[DocLabel("]")]
-                              #[Swag.NoDoc]
-                              mtd hiddenAfterBracket() {}
+        #[DocLabel("]")]
+        #[Swag.NoDoc]
+        mtd hiddenAfterBracket() {}
 
-                              // Attribute arguments do not name documentation attributes.
-                              #[DocLabel("Swag.NoDoc")]
-                              mtd visibleWithLabel() {}
-                          }
+        // Attribute arguments do not name documentation attributes.
+        #[DocLabel("Swag.NoDoc")]
+        mtd visibleWithLabel() {}
+    }
 
-                          // Keep this compiler-only helper out of the API page.
-                          #[Swag.NoDoc]
-                          func hidden(value: s32)->s32
-                          {
-                              return value
-                          }
-                          """
+    // Keep this compiler-only helper out of the API page.
+    #[Swag.NoDoc]
+    func hidden(value: s32)->s32
+    {
+        return value
+    }
+
+    """
 
 // Everything a page says of a small module.
 #test
@@ -297,38 +299,40 @@ const PublicApi = #raw """#global namespace DocApi
     var sample: DocSample
     sample.input.space = "Signature_binding_test"
     sample.addRuntime("#global public\n#global namespace Swag\nstruct TypeInfo {}\n")
-    sample.add("links.swg", #raw """#global namespace SignatureLinks
-                                    #global public
-                                    using Swag
+    sample.add("links.swg", #raw """
+        #global namespace SignatureLinks
+        #global public
+        using Swag
 
-                                    enum Kind
-                                    {
-                                        TypeInfo
-                                    }
+        enum Kind
+        {
+            TypeInfo
+        }
 
-                                    struct Factory {}
+        struct Factory {}
 
-                                    impl Factory
-                                    {
-                                        #[Swag.ConstExpr]
-                                        func value()->s32 => 1
-                                    }
+        impl Factory
+        {
+            #[Swag.ConstExpr]
+            func value()->s32 => 1
+        }
 
-                                    public func accept(
-                                        label: string = "<&>",
-                                        count: s32 = Factory.value(),
-                                        first: maybe *Swag.TypeInfo = null,
-                                        // The comment is removed from the displayed declaration.
-                                        second: maybe *TypeInfo = null,
-                                        mode: Kind = .TypeInfo)
-                                    {
-                                        discard label
-                                        discard count
-                                        discard first
-                                        discard second
-                                        discard mode
-                                    }
-                                    """)
+        public func accept(
+            label: string = "<&>",
+            count: s32 = Factory.value(),
+            first: maybe *Swag.TypeInfo = null,
+            // The comment is removed from the displayed declaration.
+            second: maybe *TypeInfo = null,
+            mode: Kind = .TypeInfo)
+        {
+            discard label
+            discard count
+            discard first
+            discard second
+            discard mode
+        }
+
+        """)
     let page = sample.makePage()
     Swag.require(countParts(page, "href=\"swag.runtime.html#Swag_TypeInfo\">TypeInfo</a>") == 2)
     requirePart(page, "href=\"#Signature_binding_test_SignatureLinks_Kind_TypeInfo\">TypeInfo</a>")
@@ -555,16 +559,18 @@ private func pageOf(source, runtime: string, isRuntime = false)->String
 {
     var sample: DocSample
     sample.input.space = "M"
-    sample.add("a.swg", """#global public
-enum Kind { Add, Sub }
-attr Takes(first: s32 = 0, kind: Kind = .Add)
-attr Lists(kinds: Kind...)
-func apply!{op: Kind}() where op == .Sub {}
-struct Holder!{op: Kind} {}
-impl Holder { func inner() where .Add == op {} }
-#[Takes(kind: .Sub), Lists(.Add, .Sub)]
-func marked() {}
-""")
+    sample.add("a.swg", """
+        #global public
+        enum Kind { Add, Sub }
+        attr Takes(first: s32 = 0, kind: Kind = .Add)
+        attr Lists(kinds: Kind...)
+        func apply!{op: Kind}() where op == .Sub {}
+        struct Holder!{op: Kind} {}
+        impl Holder { func inner() where .Add == op {} }
+        #[Takes(kind: .Sub), Lists(.Add, .Sub)]
+        func marked() {}
+
+        """)
     let model = Doc.makeModel(ref sample.input)
     Swag.require(model.unknown == 0)
     let page = sample.makePage()

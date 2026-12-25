@@ -6,14 +6,15 @@ using Core
 // elements around the definition does not reach it.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='120' height='20'>\
         <g fill='red'><defs fill='lime'><rect id='a' width='20' height='20'/>\
         <g id='g' fill='orange'><rect id='b' width='20' height='20'/></g></defs></g>\
         <use href='#a'/><use href='#a' x='20' fill='purple'/>\
         <g fill='teal'><use href='#b' x='40'/><use href='#g' x='60'/></g>\
         <use href='#a' x='80' fill='blue' opacity='.5'/><use href='#a' x='100' fill='none'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {10,  10, 0xFF000000},
@@ -28,12 +29,13 @@ using Core
 // A definition can paint nothing on its own and take both paints from its reference.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='90' height='30'>\
         <defs fill='none'><path id='p' d='M5 5h20v20h-20z' stroke-width='4'/></defs>\
         <use href='#p'/><use href='#p' x='30' fill='green' stroke='blue'/>\
         <g color='red' stroke='currentColor'><use href='#p' x='60' fill='currentColor'/></g>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {15, 15, 0xFF000000},
@@ -48,12 +50,13 @@ using Core
 // References inside definitions pass on the paint of the outer reference.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='80' height='20'>\
         <defs><rect id='a' width='20' height='20'/>\
         <g id='n'><use href='#a' fill='red'/><use href='#a' x='20'/></g></defs>\
         <use href='#n'/><use href='#n' x='40' fill='blue'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {10, 10, 0xFFFF0000},
@@ -66,11 +69,12 @@ using Core
 // The visibility of a definition comes from its reference, and an undisplayed reference paints nothing.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='60' height='20'>\
         <g visibility='hidden'><defs><rect id='a' width='20' height='20'/></defs>\
         <use href='#a'/><use href='#a' x='20' visibility='visible'/></g><use href='#a' x='40' display='none'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {10, 10, 0x00000000},
@@ -83,13 +87,14 @@ using Core
 // the opacity of the marked element.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='80' height='20'>\
         <style>.m{fill:#a33}</style>\
         <g fill='green' transform='scale(3)' opacity='.5'><marker class='m' id='m' markerWidth='10' markerHeight='10' refX='5' refY='5' markerUnits='userSpaceOnUse'><rect width='10' height='10'/></marker>\
         <marker id='k' markerWidth='10' markerHeight='10' refX='5' refY='5' markerUnits='userSpaceOnUse'><rect width='10' height='10'/></marker></g>\
         <g opacity='.4'><path d='M20 10H60' marker-start='url(#m)' marker-end='url(#k)'/></g>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {20, 10, 0x66AA3232},
@@ -100,13 +105,14 @@ using Core
 // The shapes of a symbol inherit the paint of the symbol, but not that of the elements around it.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='80' height='20'>\
         <g fill='yellow'><symbol id='s' fill='blue' viewBox='0 0 10 10'><rect width='10' height='10'/></symbol>\
         <symbol id='t' viewBox='0 0 10 10'><rect width='10' height='10'/></symbol></g>\
         <use href='#s' width='20' height='20'/><use href='#s' x='20' width='20' height='20' fill='red'/>\
         <use href='#t' x='40' width='20' height='20'/><use href='#t' x='60' width='20' height='20' fill='red'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {10, 10, 0xFF0000FF},
@@ -119,13 +125,14 @@ using Core
 // A clip follows its inherited clip rule. Its shapes clip without paint, unless they are hidden.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='100' height='40'>\
         <g fill='none' clip-rule='evenodd'><clipPath id='a'><path d='M5 5h30v30h-30zM12 12h16v16h-16z'/></clipPath></g>\
         <clipPath id='b'><path fill-rule='evenodd' d='M45 5h30v30h-30zM52 12h16v16h-16z'/><rect x='80' width='20' height='10' visibility='hidden'/>\
         <rect x='85' y='15' width='10' height='10' stroke='red' stroke-width='9'/></clipPath>\
         <rect width='40' height='40' fill='red' clip-path='url(#a)'/><rect x='40' width='60' height='40' fill='blue' clip-path='url(#b)'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {10, 20, 0xFFFF0000},
@@ -140,10 +147,11 @@ using Core
 // The interior of a polyline is filled as if it were closed. A line has none.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='60' height='30'>\
         <polyline points='5,5 25,5 25,25' fill='red'/><line x1='35' y1='5' x2='55' y2='5' fill='red'/><path d='M35 5L55 5'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {20, 8,  0xFFFF0000},
@@ -155,13 +163,14 @@ using Core
 // A gradient is placed on the bounds of the whole path and follows its fill rule.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='200' height='60'>\
         <linearGradient id='g'><stop stop-color='red'/><stop offset='1' stop-color='blue' stop-opacity='.2'/></linearGradient>\
         <path d='M5 5h30v30h-30zM45 5h30v30h-30z' fill='url(#g)'/>\
         <path fill-rule='evenodd' d='M80 5h50v50h-50zM90 15h30v30h-30zM100 25h10v10h-10z' fill='url(#g)'/>\
         <path d='M140 5h50v50h-50zM150 15h30v30h-30zM160 25h10v10h-10zM189 54l.1 .1l0 .1z' fill='url(#g)'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {10,  20, 0xEFEB0014},
@@ -180,10 +189,11 @@ using Core
 // Under the nonzero rule, contours nested in one direction do not paint their area twice.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='50' height='50'>\
         <path d='M5 5h40v40h-40zM15 15h20v20h-20zM20 20h10v10h-10z' fill='red' fill-opacity='.5'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {10, 25, 0x80FF0000},
@@ -195,10 +205,11 @@ using Core
 // `pathLength` calibrates the dashes that a reference supplies.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='100' height='20'>\
         <defs><path id='a' d='M0 10H100' pathLength='10'/></defs><use href='#a' stroke='red' stroke-width='6' stroke-dasharray='1'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {5,  10, 0xFFFF0000},
@@ -212,14 +223,15 @@ using Core
 // the content outside it.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='200' height='100'>\
         <symbol id='s' viewBox='0 0 10 10'><rect width='10' height='10' fill='red'/><rect x='8' width='10' height='10' fill='blue'/></symbol>\
         <symbol id='v' viewBox='0 0 10 10' overflow='visible'><rect width='14' height='10' fill='lime'/></symbol>\
         <symbol id='d' viewBox='0 0 200 100'><rect x='100' y='80' width='30' height='20'/></symbol>\
         <use href='#s' width='60' height='30'/><use href='#s' x='70' width='20' height='60'/>\
         <use href='#v' x='120' width='30' height='30'/><use href='#d'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {5,   15, 0x00000000},
@@ -237,12 +249,13 @@ using Core
 // The viewport of a marker hides its content outside it, unless its overflow is visible.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='100' height='60'>\
         <marker id='m' markerWidth='10' markerHeight='10' refX='5' refY='5' markerUnits='userSpaceOnUse'><rect x='-5' y='-5' width='20' height='20' fill='red'/></marker>\
         <marker id='n' overflow='visible' markerWidth='10' markerHeight='10' refX='5' refY='5' markerUnits='userSpaceOnUse'><rect x='-5' y='-5' width='20' height='20' fill='red'/></marker>\
         <path d='M30 20H70' marker-start='url(#m)' marker-end='url(#n)'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {30, 20, 0xFFFF0000},
@@ -255,10 +268,11 @@ using Core
 // A corner sharper than the miter limit is beveled.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='120' height='60'>\
         <g fill='none' stroke='black' stroke-width='10'><path d='M10 55L26 13L42 55'/><path d='M77 60L86 19L95 60'/></g>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {26, 8,  0xFF000000},
@@ -270,10 +284,11 @@ using Core
 // The edges of an open contour are those of its closed form.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='60' height='60'>\
         <path d='M10 10H50V50'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {30, 20, 0xFF000000},
@@ -286,11 +301,12 @@ using Core
 // A gradient does not throw a spike out of a contour that is much smaller than a pixel.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='200' height='200'>\
         <linearGradient id='g'><stop stop-color='#ffffff' stop-opacity='.4'/><stop offset='1' stop-color='#ffffff' stop-opacity='.4'/></linearGradient>\
         <path d='M10 10h80v180h-80zM150.028 100.694c.012.085.027.174.04.259l-.008-.026-.032-.233z' fill='url(#g)'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {50,  50,  0x66FFFFFF},

@@ -6,12 +6,14 @@ using Core, Pixel
 #test
 {
     let source = """
-<style>
-body { margin: 0; background: white }
-#box { position: absolute; left: 20px; top: 20px; width: 40px; height: 30px; border: 9px double red }
-</style>
-<div id=box></div>
-"""
+
+        <style>
+        body { margin: 0; background: white }
+        #box { position: absolute; left: 20px; top: 20px; width: 40px; height: 30px; border: 9px double red }
+        </style>
+        <div id=box></div>
+
+        """
     let image  = expect HtmlView.renderFixedImage(source, {120, 90}, {0, 0, 120, 90}, 1)
     let red    = Color.fromArgb(Argb.Red)
     let white  = Color.fromArgb(Argb.White)
@@ -28,12 +30,14 @@ body { margin: 0; background: white }
 #test
 {
     let source = """
-<style>
-body { margin: 0; background: white }
-#box { position: absolute; left: 20px; top: 20px; width: 40px; height: 30px; border: 2px double red }
-</style>
-<div id=box></div>
-"""
+
+        <style>
+        body { margin: 0; background: white }
+        #box { position: absolute; left: 20px; top: 20px; width: 40px; height: 30px; border: 2px double red }
+        </style>
+        <div id=box></div>
+
+        """
     let image  = expect HtmlView.renderFixedImage(source, {120, 90}, {0, 0, 120, 90}, 1)
     Swag.require(image.pixelColor(20, 40) == Color.fromArgb(Argb.Red))
     Swag.require(image.pixelColor(21, 40) == Color.fromArgb(Argb.Red))
@@ -43,12 +47,14 @@ body { margin: 0; background: white }
 #test
 {
     let source = """
-<style>
-body { margin: 0; background: white }
-#box { position: absolute; left: 20px; top: 20px; width: 40px; height: 30px; border: 9px double red; border-radius: 6px }
-</style>
-<div id=box></div>
-"""
+
+        <style>
+        body { margin: 0; background: white }
+        #box { position: absolute; left: 20px; top: 20px; width: 40px; height: 30px; border: 9px double red; border-radius: 6px }
+        </style>
+        <div id=box></div>
+
+        """
     let image  = expect HtmlView.renderFixedImage(source, {120, 90}, {0, 0, 120, 90}, 1)
     Swag.require(image.pixelColor(21, 42) == Color.fromArgb(Argb.Red))
     Swag.require(image.pixelColor(24, 42) == Color.fromArgb(Argb.White))
@@ -59,12 +65,14 @@ body { margin: 0; background: white }
 #test
 {
     let source = """
-<style>
-body { margin: 0; background: white }
-#box { position: absolute; left: 20px; top: 20px; width: 60px; height: 20px; border-top: 3px dashed red; color: blue }
-</style>
-<div id=box></div>
-"""
+
+        <style>
+        body { margin: 0; background: white }
+        #box { position: absolute; left: 20px; top: 20px; width: 60px; height: 20px; border-top: 3px dashed red; color: blue }
+        </style>
+        <div id=box></div>
+
+        """
     let image  = expect HtmlView.renderFixedImage(source, {120, 90}, {0, 0, 120, 90}, 1)
     Swag.require(image.pixelColor(22, 21) == Color.fromArgb(Argb.Red))
     Swag.require(image.pixelColor(31, 21) == Color.fromArgb(Argb.White))
@@ -75,12 +83,14 @@ body { margin: 0; background: white }
 #test
 {
     let source = """
-<style>
-body { margin: 0; background: white }
-#box { position: absolute; left: 20px; top: 20px; width: 0; height: 0; border: 20px solid; border-top-color: red; border-right-color: blue; border-bottom-color: blue; border-left-color: blue }
-</style>
-<div id=box></div>
-"""
+
+        <style>
+        body { margin: 0; background: white }
+        #box { position: absolute; left: 20px; top: 20px; width: 0; height: 0; border: 20px solid; border-top-color: red; border-right-color: blue; border-bottom-color: blue; border-left-color: blue }
+        </style>
+        <div id=box></div>
+
+        """
     let image  = expect HtmlView.renderFixedImage(source, {120, 90}, {0, 0, 120, 90}, 1)
     Swag.require(image.pixelColor(40, 22) == Color.fromArgb(Argb.Red))
     Swag.require(image.pixelColor(22, 40) == Color.fromArgb(Argb.Blue))
@@ -90,14 +100,16 @@ body { margin: 0; background: white }
 #test
 {
     let source = """
-<style>
-body { margin: 0; background: white }
-#box { position: absolute; left: 20px; top: 20px; width: 60px; height: 40px; box-sizing: border-box; border: 5vw solid red }
-#side { position: absolute; left: 20px; top: 70px; width: 60px; height: 10px; border-left: 0 solid red; border-left-width: 5vw; border-left-style: solid }
-</style>
-<div id=box></div>
-<div id=side></div>
-"""
+
+        <style>
+        body { margin: 0; background: white }
+        #box { position: absolute; left: 20px; top: 20px; width: 60px; height: 40px; box-sizing: border-box; border: 5vw solid red }
+        #side { position: absolute; left: 20px; top: 70px; width: 60px; height: 10px; border-left: 0 solid red; border-left-width: 5vw; border-left-style: solid }
+        </style>
+        <div id=box></div>
+        <div id=side></div>
+
+        """
     let image  = expect HtmlView.renderFixedImage(source, {120, 90}, {0, 0, 120, 90}, 1)
     let red    = Color.fromArgb(Argb.Red)
     let white  = Color.fromArgb(Argb.White)

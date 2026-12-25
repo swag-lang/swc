@@ -236,7 +236,8 @@ func lowerFunction(program: *Program, index: u32)
        info.kind == .Host or
        info.kind == .Foreign or
        info.kind == .Prototype or
-       info.kind == .Attribute
+       info.kind == .Attribute or
+       info.kind == .Group
     {
         return
     }

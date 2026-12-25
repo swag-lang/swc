@@ -27,14 +27,16 @@ using Core, Gui, Viewers
 #test
 {
     const Styles = """
-                   <office:document-styles>
-                     <office:automatic-styles>
-                       <style:style style:name="solid" style:family="graphic">
-                         <style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="none"/>
-                       </style:style>
-                     </office:automatic-styles>
-                   </office:document-styles>
-                   """
+
+        <office:document-styles>
+        <office:automatic-styles>
+         <style:style style:name="solid" style:family="graphic">
+           <style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="none"/>
+         </style:style>
+        </office:automatic-styles>
+        </office:document-styles>
+
+        """
     const Shape  = """<draw:rect draw:style-name="solid" svg:x="2cm" svg:y="2cm" svg:width="8cm" svg:height="6cm"/>"""
     let file = odgTestPackage(Shape, Styles)
     defer discard catch File.delete(file)

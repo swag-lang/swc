@@ -6,26 +6,28 @@
 #test
 {
     let source =
-        """#[Swag.DynCast]
-           struct Base { k: s32 }
-           #[Swag.DynCast]
-           struct Mid { using base: Base; m: s32 }
-           #[Swag.DynCast]
-           struct Child { using mid: Mid; c: s32 }
-           #[Swag.DynCast]
-           struct Other { using base: Base; o: s32 }
-           func tell(b: *Base)
-           {
-               let c: maybe *Child = catch cast(maybe *Child, b) orelse null
-               let m: maybe *Mid = catch cast(maybe *Mid, b) orelse null
-               let o: maybe *Other = catch cast(maybe *Other, b) orelse null
-               Swag.print(c != null ? "c" : "-", m != null ? "m" : "-", o != null ? "o" : "-", " ")
-           }
-           #main { var b: Base; var m: Mid; var c: Child; var x: Other
-               tell(ref b)
-               tell(ref m.base)
-               tell(ref c.mid.base)
-               tell(ref x.base) }"""
+        """
+            #[Swag.DynCast]
+            struct Base { k: s32 }
+            #[Swag.DynCast]
+            struct Mid { using base: Base; m: s32 }
+            #[Swag.DynCast]
+            struct Child { using mid: Mid; c: s32 }
+            #[Swag.DynCast]
+            struct Other { using base: Base; o: s32 }
+            func tell(b: *Base)
+            {
+                let c: maybe *Child = catch cast(maybe *Child, b) orelse null
+                let m: maybe *Mid = catch cast(maybe *Mid, b) orelse null
+                let o: maybe *Other = catch cast(maybe *Other, b) orelse null
+                Swag.print(c != null ? "c" : "-", m != null ? "m" : "-", o != null ? "o" : "-", " ")
+            }
+            #main { var b: Base; var m: Mid; var c: Child; var x: Other
+                tell(ref b)
+                tell(ref m.base)
+                tell(ref c.mid.base)
+                tell(ref x.base) }
+            """
     expectOutput(source, "--- -m- cm- --o ")
 }
 
@@ -33,33 +35,35 @@
 #test
 {
     let source =
-        """#[Swag.DynCast]
-           struct Base { k: s32 }
-           #[Swag.DynCast]
-           struct Mid { using base: Base; m: s32 }
-           #[Swag.DynCast]
-           struct Child { using mid: Mid; c: s32 }
-           #[Swag.DynCast]
-           struct Other { using base: Base; o: s32 }
-           func tell(b: *Base)
-           {
-               let c: maybe *Child = catch cast(maybe *Child, b) orelse null
-               let m: maybe *Mid = catch cast(maybe *Mid, b) orelse null
-               let o: maybe *Other = catch cast(maybe *Other, b) orelse null
-               Swag.print(c != null ? "c" : "-", m != null ? "m" : "-", o != null ? "o" : "-", " ")
-           }
-           #main { var c: Child; var x: Other
-               var b = c.mid.base
-               tell(ref b)
-               b = x.base
-               tell(ref b)
-               c.mid.base = x.base
-               tell(ref c.mid.base)
-               var list: [2] Child
-               list[1] = c
-               tell(ref list[1].mid.base)
-               var other = c
-               tell(ref other.mid.base) }"""
+        """
+            #[Swag.DynCast]
+            struct Base { k: s32 }
+            #[Swag.DynCast]
+            struct Mid { using base: Base; m: s32 }
+            #[Swag.DynCast]
+            struct Child { using mid: Mid; c: s32 }
+            #[Swag.DynCast]
+            struct Other { using base: Base; o: s32 }
+            func tell(b: *Base)
+            {
+                let c: maybe *Child = catch cast(maybe *Child, b) orelse null
+                let m: maybe *Mid = catch cast(maybe *Mid, b) orelse null
+                let o: maybe *Other = catch cast(maybe *Other, b) orelse null
+                Swag.print(c != null ? "c" : "-", m != null ? "m" : "-", o != null ? "o" : "-", " ")
+            }
+            #main { var c: Child; var x: Other
+                var b = c.mid.base
+                tell(ref b)
+                b = x.base
+                tell(ref b)
+                c.mid.base = x.base
+                tell(ref c.mid.base)
+                var list: [2] Child
+                list[1] = c
+                tell(ref list[1].mid.base)
+                var other = c
+                tell(ref other.mid.base) }
+            """
     expectOutput(source, "--- --- cm- cm- cm- ")
 }
 
@@ -67,13 +71,15 @@
 #test
 {
     let source =
-        """#[Swag.DynCast]
-           struct Base { k: s32 }
-           #[Swag.DynCast]
-           struct Box!{T} { using base: Base; v: T }
-           func has!{T}(b: *Base)->bool { let p: maybe *Box!{T} = catch cast(maybe *Box!{T}, b) orelse null; return p != null }
-           #main { var a: Box!{s32}; var b: Box!{f32}
-               Swag.print(has!{s32}(ref a.base), has!{f32}(ref a.base), has!{s32}(ref b.base), has!{f32}(ref b.base)) }"""
+        """
+            #[Swag.DynCast]
+            struct Base { k: s32 }
+            #[Swag.DynCast]
+            struct Box!{T} { using base: Base; v: T }
+            func has!{T}(b: *Base)->bool { let p: maybe *Box!{T} = catch cast(maybe *Box!{T}, b) orelse null; return p != null }
+            #main { var a: Box!{s32}; var b: Box!{f32}
+                Swag.print(has!{s32}(ref a.base), has!{f32}(ref a.base), has!{s32}(ref b.base), has!{f32}(ref b.base)) }
+            """
     expectOutput(source, "truefalsefalsetrue")
 }
 
@@ -81,11 +87,13 @@
 #test
 {
     let source =
-        """#main { var a: [4] s32 = [1, 2, 3, 4]; var b: [4] s32
-               Swag.memcpy(ref b[1], ref a[0], 3 * #sizeof(s32))
-               Swag.memset(ref a[2], 0, 2 * #sizeof(s32))
-               let s = Swag.makeSlice(ref b[1], 3)
-               Swag.print(s[0], s[2], a[1], a[3]) }"""
+        """
+            #main { var a: [4] s32 = [1, 2, 3, 4]; var b: [4] s32
+                Swag.memcpy(ref b[1], ref a[0], 3 * #sizeof(s32))
+                Swag.memset(ref a[2], 0, 2 * #sizeof(s32))
+                let s = Swag.makeSlice(ref b[1], 3)
+                Swag.print(s[0], s[2], a[1], a[3]) }
+            """
     expectOutput(source, "1320")
 }
 
@@ -93,12 +101,14 @@
 #test
 {
     let source =
-        """#main { var a: [3] u64 = [1, 2, 3]; var b: [4] u16 = [1, 2, 3, 4]; var i = 1
-               let whole = Swag.makeSlice(cast([*] u8, ref a[0]), #sizeof(a))
-               let rest = Swag.makeSlice(cast([*] u8, ref a[1]), 2 * #sizeof(u64))
-               let moving = Swag.makeSlice(cast([*] u8, ref a[i]), 2 * #sizeof(u64))
-               let wide = Swag.makeSlice(cast([*] u32, ref b[0]), 2)
-               Swag.print(whole[16], rest[0], rest[8], moving[8], wide.count) }"""
+        """
+            #main { var a: [3] u64 = [1, 2, 3]; var b: [4] u16 = [1, 2, 3, 4]; var i = 1
+                let whole = Swag.makeSlice(cast([*] u8, ref a[0]), #sizeof(a))
+                let rest = Swag.makeSlice(cast([*] u8, ref a[1]), 2 * #sizeof(u64))
+                let moving = Swag.makeSlice(cast([*] u8, ref a[i]), 2 * #sizeof(u64))
+                let wide = Swag.makeSlice(cast([*] u32, ref b[0]), 2)
+                Swag.print(whole[16], rest[0], rest[8], moving[8], wide.count) }
+            """
     expectOutput(source, "32332")
     expectTrap("#main { var a: [3] u64; let s = Swag.makeSlice(cast([*] u8, ref a[0]), 25); discard s }", .Bounds, 1, 38)
     expectTrap("#main { var a: [3] u64; let s = Swag.makeSlice(cast([*] u8, ref a[1]), 17); discard s }", .Bounds, 1, 38)
@@ -109,10 +119,12 @@
 #test
 {
     let source =
-        """struct Entry { size: u32; name: [1] u16 }
-           #main { var room: [4] u32 = [0, 0, 0x0008_0007, 9]; let entry = cast(*const Entry, ref room[1])
-               let all = Swag.makeSlice(cast([*] const u16, ref entry.name[0]), 3)
-               Swag.print(all.count, all[2]) }"""
+        """
+            struct Entry { size: u32; name: [1] u16 }
+            #main { var room: [4] u32 = [0, 0, 0x0008_0007, 9]; let entry = cast(*const Entry, ref room[1])
+                let all = Swag.makeSlice(cast([*] const u16, ref entry.name[0]), 3)
+                Swag.print(all.count, all[2]) }
+            """
     expectOutput(source, "39")
     expectTrap("struct S { name: [1] u16; size: u32 }\n#main { var a: S; let s = Swag.makeSlice(cast([*] u16, ref a.name[0]), 2); discard s }",
                .Bounds,
@@ -124,21 +136,23 @@
 #test
 {
     let source =
-        """interface I { mtd answer()->s32 }
-           #[Swag.Strict]
-           alias A = I
-           struct M { x: s32 }
-           impl I for M { mtd impl answer()->s32 => 42 }
-           #[Swag.Strict]
-           alias N = M
-           var g: M
-           func get()->maybe I => g
-           func tell(b: any) { Swag.print(b is A, b is I, b is N, b is M, " ") }
-           #main { var v = cast(maybe A, get())
-               tell(Swag.makeAny(ref v, #typeof(v)))
-               var n = cast(N, g)
-               tell(Swag.makeAny(ref n, #typeof(n)))
-               tell(g) }"""
+        """
+            interface I { mtd answer()->s32 }
+            #[Swag.Strict]
+            alias A = I
+            struct M { x: s32 }
+            impl I for M { mtd impl answer()->s32 => 42 }
+            #[Swag.Strict]
+            alias N = M
+            var g: M
+            func get()->maybe I => g
+            func tell(b: any) { Swag.print(b is A, b is I, b is N, b is M, " ") }
+            #main { var v = cast(maybe A, get())
+                tell(Swag.makeAny(ref v, #typeof(v)))
+                var n = cast(N, g)
+                tell(Swag.makeAny(ref n, #typeof(n)))
+                tell(g) }
+            """
     expectOutput(source, "truetruefalsetrue falsefalsetruefalse truetruefalsetrue ")
 }
 
@@ -197,13 +211,15 @@
 #test
 {
     let source =
-        """func guards()->Swag.SafetyWhat
-           {
-               let cfg = unwrap Swag.compiler().getBuildCfg()
-               return cfg.safetyGuards
-           }
-           const Guards = #run guards()
-           #main { Swag.print(cast(u16, Guards & .Null) != 0, cast(u16, Guards & .Overflow) != 0) }"""
+        """
+            func guards()->Swag.SafetyWhat
+            {
+                let cfg = unwrap Swag.compiler().getBuildCfg()
+                return cfg.safetyGuards
+            }
+            const Guards = #run guards()
+            #main { Swag.print(cast(u16, Guards & .Null) != 0, cast(u16, Guards & .Overflow) != 0) }
+            """
     expectOutput(source, "truetrue")
 }
 
@@ -211,16 +227,18 @@
 #test
 {
     let source =
-        """#[Swag.Safety(.Unreachable, false)]
-           func f(a: s32)->s32
-           {
-               switch a
-               {
-               case 1: return 3
-               default: unreachable
-               }
-           }
-           #main { Swag.print(f(1)) }"""
+        """
+            #[Swag.Safety(.Unreachable, false)]
+            func f(a: s32)->s32
+            {
+                switch a
+                {
+                case 1: return 3
+                default: unreachable
+                }
+            }
+            #main { Swag.print(f(1)) }
+            """
     expectOutput(source, "3")
 }
 
@@ -228,20 +246,22 @@
 #test
 {
     let source =
-        """#[Swag.Inline]
-           func low(v: u64)->u32 { return cast(u32, v) }
-           #[Swag.NoInline, Swag.Safety(.Overflow, false)]
-           func quiet(v: u64)->u32 { return low(v) }
-           #[Swag.Inline, Swag.Safety(.Overflow, false)]
-           func own(v: u64)->u32 { return cast(u32, v) }
-           #[Swag.NoInline]
-           func loud(v: u64)->u32 { return own(v) }
-           #main
-           {
-               var v = 0x1_0000_0005_u64
-               v += 1
-               Swag.print(quiet(v), loud(v), "\\n")
-           }"""
+        """
+            #[Swag.Inline]
+            func low(v: u64)->u32 { return cast(u32, v) }
+            #[Swag.NoInline, Swag.Safety(.Overflow, false)]
+            func quiet(v: u64)->u32 { return low(v) }
+            #[Swag.Inline, Swag.Safety(.Overflow, false)]
+            func own(v: u64)->u32 { return cast(u32, v) }
+            #[Swag.NoInline]
+            func loud(v: u64)->u32 { return own(v) }
+            #main
+            {
+                var v = 0x1_0000_0005_u64
+                v += 1
+                Swag.print(quiet(v), loud(v), "\\n")
+            }
+            """
     expectOutput(source, "66\n")
 }
 
@@ -249,12 +269,14 @@
 #test
 {
     let source =
-        """#[Swag.Inline, Swag.Safety(.Lifecycle, true), Swag.Sanity(.Lifecycle, false)]
-           func take(v: *V) { let t = #move deref v; discard t }
-           #[Swag.NoInline, Swag.Safety(.Lifecycle, false), Swag.Sanity(.Lifecycle, false)]
-           func quiet(v: *V) { take(v) }
-           struct V { x: s32 }
-           #main { var v = V{5}; quiet(ref v); Swag.print(v.x == 5) }"""
+        """
+            #[Swag.Inline, Swag.Safety(.Lifecycle, true), Swag.Sanity(.Lifecycle, false)]
+            func take(v: *V) { let t = #move deref v; discard t }
+            #[Swag.NoInline, Swag.Safety(.Lifecycle, false), Swag.Sanity(.Lifecycle, false)]
+            func quiet(v: *V) { take(v) }
+            struct V { x: s32 }
+            #main { var v = V{5}; quiet(ref v); Swag.print(v.x == 5) }
+            """
     expectOutput(source, "false")
 }
 

@@ -4,12 +4,14 @@ using Swag, Core
 #test
 {
     const Source = #raw """
+
         <svg width="132" height="96">
-            <rect width="132" height="96" fill="#193942"/>
-            <g transform="translate(60.125 45.7) rotate(-24) translate(-60.125 -45.7)">
-                <path d="M 10,9 H 80 V 73 H 10 Z" fill="#6e9a43"/>
-            </g>
+        <rect width="132" height="96" fill="#193942"/>
+        <g transform="translate(60.125 45.7) rotate(-24) translate(-60.125 -45.7)">
+        <path d="M 10,9 H 80 V 73 H 10 Z" fill="#6e9a43"/>
+        </g>
         </svg>
+
         """
     let drawing = expect Svg.Drawing.parse(Source)
     let image   = drawing.rasterize(264, 192, 1)
@@ -44,9 +46,10 @@ using Swag, Core
     Swag.require(skewed.minX > 20 and skewed.maxX > 60)
 
     // Nested transforms compose: the inner turn happens in the space the outer one placed.
-    let nested = svgInkBounds("""\
-                           <svg viewBox='0 0 100 100'><g transform='translate(50,50)'><g transform='rotate(45)'>\
-                           <rect x='-20' y='-5' width='40' height='10' fill='#000'/></g></g></svg>""")
+    let nested = svgInkBounds("""
+        <svg viewBox='0 0 100 100'><g transform='translate(50,50)'><g transform='rotate(45)'>\
+        <rect x='-20' y='-5' width='40' height='10' fill='#000'/></g></g></svg>
+        """)
     Swag.require(Math.abs(nested.minX - 32) <= 1 and Math.abs(nested.maxX - 67) <= 1)
     Swag.require(Math.abs(nested.minY - 32) <= 1 and Math.abs(nested.maxY - 67) <= 1)
 }
@@ -97,13 +100,17 @@ using Swag, Core
 #test
 {
     let transformed = expect Svg.Drawing.parse("""
+
         <svg width='64' height='64'>
-          <path fill='#286490' transform='matrix(1.25 .5 -.25 .75 8 6)' d='M8 10c4-8 22 8 26-2q-4 26-22 24z'/>
-        </svg>""")
+        <path fill='#286490' transform='matrix(1.25 .5 -.25 .75 8 6)' d='M8 10c4-8 22 8 26-2q-4 26-22 24z'/>
+        </svg>
+        """)
     let mapped      = expect Svg.Drawing.parse("""
+
         <svg width='64' height='64'>
-          <path fill='#286490' d='M15.5 17.5C22.5 13.5 41 34.5 48.5 29Q37 46.5 15 36Z'/>
-        </svg>""")
+        <path fill='#286490' d='M15.5 17.5C22.5 13.5 41 34.5 48.5 29Q37 46.5 15 36Z'/>
+        </svg>
+        """)
     let first       = transformed.rasterize(64, 64, 2)
     let second      = mapped.rasterize(64, 64, 2)
     Swag.require(first.pixelColor(24, 26).a > 0)

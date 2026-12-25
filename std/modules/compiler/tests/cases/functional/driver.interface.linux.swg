@@ -5,15 +5,16 @@ using Core
 
 // Shows what crosses a library: globals, functions that can fail, errors, interfaces, closures and generic code.
 const Provider = """
+
     #global public
 
     struct Refused
     {
-        public
-        {
-            using base: Swag.BaseError
-            code: s32
-        }
+    public
+    {
+    using base: Swag.BaseError
+    code: s32
+    }
     }
 
     interface Shape { mtd const area()->s32 }
@@ -28,28 +29,30 @@ const Provider = """
     func secret()->s32 where ends hidden => hidden
     func refuse(code: s32)->s32 fail
     {
-        if code == 0 { return 7; }
-        fail Refused{"refused", code}
+    if code == 0 { return 7; }
+    fail Refused{"refused", code}
     }
     func areaOf(value: const any)->s32
     {
-        if let shape = value is Shape { return shape.area(); }
-        return -1
+    if let shape = value is Shape { return shape.area(); }
+    return -1
     }
     func each!{T}(values: [..] const T, call: func||(T)) { for value in values { call(value) }; Count += hidden }
     func apply(call: func||(s32)->s32)->s32 => call(20)
     {
-        func grouped()->s32 => 3
+    func grouped()->s32 => 3
     }
 
     #init { Count = 1; Place = ref Count; Swag.print("provider starts\\n") }
     #drop { Swag.print("provider stops ", Count, "\\n") }
     #test { Swag.require(false) }
+
     """
 
 const ProviderSetup = "#run { let cfg = unwrap Swag.compiler().getBuildCfg(); cfg.moduleNamespace = \"Provider\" }\n"
 
 const Consumer = """
+
     using Provider
 
     struct Pair { x, y: s32 }
@@ -58,19 +61,20 @@ const Consumer = """
     #init { Count += 1 }
     func check()->s32
     {
-        discard bump(4)
-        deref unwrap Place += 10
-        var code: s32
-        discard catch refuse(3) as error { if let refused = error is Refused { code = refused.code } }
-        code = code * 10 + (catch refuse(0) orelse 0)
-        var sum: s32
-        each([1_s32, 2, 3], func|ref sum|(value: s32) { sum += value })
-        Swag.print(Count, " ", code, " ", secret() + grouped(), " ", areaOf(Pair{2, 3}), " ", areaOf(Square{4}), " ", areaOf(5), " ", apply(func|sum|(value: s32)->s32 => value + sum), "\\n")
-        return Count
+    discard bump(4)
+    deref unwrap Place += 10
+    var code: s32
+    discard catch refuse(3) as error { if let refused = error is Refused { code = refused.code } }
+    code = code * 10 + (catch refuse(0) orelse 0)
+    var sum: s32
+    each([1_s32, 2, 3], func|ref sum|(value: s32) { sum += value })
+    Swag.print(Count, " ", code, " ", secret() + grouped(), " ", areaOf(Pair{2, 3}), " ", areaOf(Square{4}), " ", areaOf(5), " ", apply(func|sum|(value: s32)->s32 => value + sum), "\\n")
+    return Count
     }
 
     #main { discard check() }
     #test { Swag.require(check() == 21) }
+
     """
 
 const Expected = "provider starts\n21 37 8 6 16 -1 26\nprovider stops 21\nexit 0\n"
@@ -119,6 +123,32 @@ private func exportProvider(work: *DriverWorkspace, kind, configuration: string)
     }
 }
 
+// A clause of the interface can name a group: a strict program believes each clause of it.
+#test
+{
+    const Strict = """
+        #global #[Swag.StrictSafety]
+        func held(node: *Provider.Node)->u32
+        {
+            let value = ref node.value
+            Provider.pump()
+            return deref value
+        }
+
+        #main { Provider.pump() }
+        """
+
+    var work: DriverWorkspace
+    work.add("source/provider/module.swg", ProviderSetup)
+    work.add("source/provider/src/a.swg", "#global public\nstruct Node { public value: u32 }\n#[Swag.EndsGroup]\nfunc released()\n    where ends any Node\n{}\nfunc pump()\n    where ends released\n{}\n")
+    work.add("consumer/module.swg", "#import(\"provider\")\n")
+    work.add("consumer/src/a.swg", Strict)
+    discard exportProvider(ref work, "static-library", "release")
+    let result = work.run("sema --module consumer -bc release --import-api-dir api")
+    Swag.require(Utf8.contains(cast([..] const u8, result), "a.swg:6:5-11: error[strict_err_ended_view]"), result.toString())
+    Swag.require(Utf8.contains(cast([..] const u8, result), "[strict_err_missing_clause]"), result.toString())
+}
+
 // The imports of the module make the compiler add sources of its own, which do not move those of the interface.
 #test
 {
@@ -157,6 +187,7 @@ private func exportProvider(work: *DriverWorkspace, kind, configuration: string)
 // Declarations that an interface has to write again without a change of meaning: values that look like a body, functions
 // that share their name, a parameter that makes two functions, and files.
 const Declarations = """
+
     #global public
     struct Box { public size: s32 = 3 }
 
@@ -170,25 +201,28 @@ const Declarations = """
     namespace First { func same()->s32 => 1 }
     namespace Second
     {
-        func same()->s32 => 2
-        func same(more: s32)->s32 => 20 + more
-        func same(text: string)->s32 => 30 + cast(s32, text.count)
+    func same()->s32 => 2
+    func same(more: s32)->s32 => 20 + more
+    func same(text: string)->s32 => 30 + cast(s32, text.count)
     }
 
     const Near = #include("near.txt")
     const Far  = #include("../far.txt")
+
     """
 
 const DeclarationsUse = """
+
     using Provider
     #main
     {
-        var box: Box
-        keep()
-        Swag.print(sizeOf(), " ", shortSizeOf(), " ", bothOf().second, " ", pass(box) + pass(Box{5}), " ", Kept, "\\n")
-        Swag.print(First.same(), " ", Second.same(), " ", Second.same(3), " ", Second.same("four"), "\\n")
-        Swag.print(cast(string, cast([..] const u8, Near)), " ", cast(string, cast([..] const u8, Far)), "\\n")
+    var box: Box
+    keep()
+    Swag.print(sizeOf(), " ", shortSizeOf(), " ", bothOf().second, " ", pass(box) + pass(Box{5}), " ", Kept, "\\n")
+    Swag.print(First.same(), " ", Second.same(), " ", Second.same(3), " ", Second.same("four"), "\\n")
+    Swag.print(cast(string, cast([..] const u8, Near)), " ", cast(string, cast([..] const u8, Far)), "\\n")
     }
+
     """
 
 private func makeDeclarations()->DriverWorkspace

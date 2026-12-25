@@ -5,10 +5,11 @@ using Swag, Core
 #test
 {
     const Depth = 4096
-    var source = String.from("""\
+    var source = String.from("""
         <svg width='36' height='16'><defs><clipPath id='window'>\
         <rect width='12' height='10'/></clipPath></defs>\
-        <g transform='translate(4 2)' clip-path='url(#window)' fill='lime'><g fill='red'>""")
+        <g transform='translate(4 2)' clip-path='url(#window)' fill='lime'><g fill='red'>
+        """)
     for Depth
     {
         source += "<g>"
@@ -20,9 +21,10 @@ using Swag, Core
         source += "</g>"
     }
 
-    source += """\
+    source += """
         </g><rect x='8' width='8' height='10'/></g>\
-        <rect x='20' width='12' height='10' fill='blue'/></svg>"""
+        <rect x='20' width='12' height='10' fill='blue'/></svg>
+        """
 
     let drawing = expect Svg.Drawing.parse(source.toString())
     let image   = drawing.rasterize(36, 16, 1)

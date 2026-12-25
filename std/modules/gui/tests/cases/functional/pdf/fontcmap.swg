@@ -3,6 +3,7 @@ using Core, Pixel, Pdf
 private func cMapTestFontObjects(hasUnicode: bool)->Array!{u8}
 {
     const Encoding = """
+
         /WMode 0 def
         2 begincodespacerange
         <20> <7E>
@@ -15,6 +16,7 @@ private func cMapTestFontObjects(hasUnicode: bool)->Array!{u8}
         1 begincidrange
         <8001> <8003> 1
         endcidrange
+
         """
     const Unicode  = "3 beginbfchar\n<41> <004F>\n<8003> <03A9>\n<20> <0020>\nendbfchar\n"
     var objects: Array!{u8}

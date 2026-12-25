@@ -373,19 +373,38 @@ private impl TaskChecker
     // Returns whether a start of a task never sends twice what a call of `take` gave, when it is captured by the instruction `write`.
     mtd const isRenewed(at, write: u32, offset: u64, take: u32)->bool
     {
-        // The variable that the call gives is read here, in the block that starts the task.
+        // The task has what `write` stores, which comes from a read of the variable that the call gives. Each step uses the last run of the
+        // one before, so the steps do not run again without it.
         let code = .function!.code
         let from = code.code.opIndexPtr(write)
         var read = from.op == .Store ? .origins.definitionOf(from.b) : write
-
-        // Each step comes before the next one in this block.
-        while read != NoValue and code.code[read].op == .Copy
+        var step = write
+        if .origins.reaches(at, at, write)
         {
-            let before = .origins.definitionOf(code.code[read].a)
-            read = before != NoValue and before < read ? before : NoValue
+            return false
         }
 
-        if read == NoValue or code.code[read].op != .Load and code.code[read].op != .MemCopy
+        for
+        {
+            if read != step and (read == NoValue or .origins.reaches(step, step, read))
+            {
+                return false
+            }
+
+            if code.code[read].op != .Copy
+            {
+                break
+            }
+
+            step = read
+            read = .origins.definitionOf(code.code[read].a)
+            if read != NoValue and read >= step
+            {
+                return false
+            }
+        }
+
+        if code.code[read].op != .Load and code.code[read].op != .MemCopy
         {
             return false
         }
@@ -394,12 +413,7 @@ private impl TaskChecker
         let place = inst.op == .Load
                     ? .origins.places.placeOf(inst.a).at(inst.imm)
                     : .origins.places.placeOf(inst.b).at(offset - .origins.places.placeOf(inst.a).offset)
-        return .origins.places.placeOf(.origins.places.argumentOf(code.code.opIndexPtr(take), 0)).isSame(place) and
-               .origins.blockAt(read) == .origins.blockAt(at) and
-               read <= write and
-               write < at and
-               (take < read or take > at) and
-               not .origins.reaches(at, read, take)
+        return .origins.places.placeOf(.origins.places.argumentOf(code.code.opIndexPtr(take), 0)).isSame(place) and not .origins.reaches(read, read, take)
     }
 
     // Finds the size of what a captured slice shows, when the code tells it.

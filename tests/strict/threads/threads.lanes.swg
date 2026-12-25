@@ -330,8 +330,8 @@ func writesTheOneBefore(pixels: [..] u32)
     for 3
     {
         let lane = lanes.take()
-        if last.count != 0 { last[0] = 1; }            // swc-expected-error {{strict_err_lent_storage}}
-        group.spawn(func|lane|() { lane[0] = 1; })     // swc-expected-error {{strict_err_shared_write}}
+        if last.count != 0 { last[0] = 1; }     // swc-expected-error {{strict_err_lent_storage}}
+        group.spawn(func|lane|() { lane[0] = 1; })
         last = lane
     }
     catch group.join()
@@ -345,6 +345,33 @@ func twiceInATask(pixels: [..] u32)
     var group: Swag.TaskGroup
     group.spawn(func|lane, same|() { lane[0] = 1; same[0] = 1; })
     group.spawn(func|same|() { same[0] = 1; })     // swc-expected-error {{strict_err_shared_write}}
+    catch group.join()
+}
+
+func startsTwiceForOneLane(pixels: [..] u32)
+{
+    var lanes = Swag.lanesOf(pixels, 8, 4)
+    var group: Swag.TaskGroup
+    for i in 3
+    {
+        let lane = lanes.take()
+        if i == 1 { continue; }
+        for 2 { group.spawn(func|lane|() { lane[0] = 1; }); }     // swc-expected-error {{strict_err_shared_write}}
+    }
+    catch group.join()
+}
+
+func startsBeforeItTakes(pixels: [..] u32)
+{
+    var lanes = Swag.lanesOf(pixels, 8, 4)
+    var lane  = lanes.take()
+    var group: Swag.TaskGroup
+    for i in 3
+    {
+        group.spawn(func|lane|() { lane[0] = 1; })     // swc-expected-error {{strict_err_shared_write}}
+        if i == 1 { continue; }
+        lane = lanes.take()
+    }
     catch group.join()
 }
 
@@ -444,4 +471,31 @@ func keepsTheLastOne(pixels: [..] u32)
     }
     catch group.join()
     last[0] = 1
+}
+
+// Right.
+func skipsOneLane(pixels: [..] u32, skipped: u64)
+{
+    var lanes = Swag.lanesOf(pixels, 8, 4)
+    var group: Swag.TaskGroup
+    for i in lanes.count()
+    {
+        let lane = lanes.take()
+        if i == skipped { continue; }
+        group.spawn(func|lane|() { lane[0] = 1; })
+    }
+    catch group.join()
+}
+
+// Right.
+func startsForSomeLanes(pixels: [..] u32, skipped: u64)
+{
+    var lanes = Swag.lanesOf(pixels, 8, 4)
+    var group: Swag.TaskGroup
+    for i in lanes.count()
+    {
+        let lane = lanes.take()
+        if i != skipped { group.spawn(func|lane|() { lane[0] = 1; }); }
+    }
+    catch group.join()
 }

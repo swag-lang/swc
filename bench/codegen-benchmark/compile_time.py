@@ -3,8 +3,9 @@
 
 Three measures: one generated file of 4,000 functions, two small kernels, and the start of a script.
 Each cell is the best of three runs, in seconds. run.py calls this after the kernels, and it also runs
-alone with `run.py --only compile`. Nothing is written in the checkout, and swc keeps the code of the
-scripts in a temporary home, so the cache of the user is not touched.
+alone with `run.py --only compile`. Nothing is written in the checkout, and swc keeps the code that it
+made in a temporary home, so the cache of the user is not touched. Each build of swc starts without this
+code, but for the line that measures what it saves after a change.
 """
 import os
 import shutil
@@ -48,19 +49,37 @@ def swag_module(swc, work, name, source, env):
     return [swc, 'build', '-w', 'ws', '-m', name, '-bc']
 
 
+def clear_builds(swc, work, env):
+    """Remove what swc built, and the code of the functions that it keeps for the next build."""
+    shutil.rmtree(work / 'ws/.output', ignore_errors=True)
+    run([swc, 'clean', '--cache'], work, env)
+
+
+def change_one_function(source):
+    """Give one more turn to the loop of the first function."""
+    text = source.read_text()
+    source.write_text(text.replace('    for 4\n', '    for 5\n', 1))
+
+
 def row(label, seconds):
     print(f'{label}\t{seconds:.3f}', flush=True)
 
 
 def large_file(swc, work, env):
     subprocess.run([sys.executable, str(HERE / 'gen_compile_test.py'), str(FUNCTIONS), str(work)], check=True)
-    clear = lambda: shutil.rmtree(work / 'ws/.output', ignore_errors=True)
+    clear = lambda: clear_builds(swc, work, env)
     build = swag_module(swc, work, 'gen', work / 'gen.swg', env)
 
     print(f'\none file of {FUNCTIONS} functions\tseconds')
     for label, command in (('swc devmode', build + ['devmode']), ('swc release', build + ['release']),
                            ('swc release -j 1', build + ['release', '-j', '1'])):
         row(label, best(command, work, env, clear))
+
+    # Each run changes another function.
+    clear()
+    run(build + ['release'], work, env)
+    source = work / 'ws/modules/gen/src/main.swg'
+    row('swc release, one function changed', best(build + ['release'], work, env, lambda: change_one_function(source)))
 
     for label, command in (('gcc -O0', ['gcc', '-O0', '-o', 'gen.bin', 'gen.c']),
                            ('gcc -O2', ['gcc', '-O2', '-o', 'gen.bin', 'gen.c']),
@@ -71,8 +90,8 @@ def large_file(swc, work, env):
             row(label, best(command, work, os.environ))
 
     if shutil.which('go'):
-        # go refuses a directory with C files, and keeps what it built: each run starts from a cache that only
-        # holds the standard library.
+        # go refuses a directory with C files, and keeps what it built, the executable included: each run starts
+        # without it, from a cache that only holds the standard library.
         directory = work / 'go'
         directory.mkdir()
         shutil.copy(work / 'gen.go', directory)
@@ -81,6 +100,7 @@ def large_file(swc, work, env):
 
         def fresh():
             shutil.rmtree(cache, ignore_errors=True)
+            (directory / 'gen.bin').unlink(missing_ok=True)
             run(['go', 'build', 'std'], directory, go_env)
 
         row('go build', best(['go', 'build', '-o', 'gen.bin', 'gen.go'], directory, go_env, fresh))
@@ -91,7 +111,7 @@ def small_programs(swc, work, env):
     kernels = HERE / 'kernels'
     for name in ('nbody', 'mandel'):
         build = swag_module(swc, work, name, kernels / 'swag' / f'{name}.swg', env)
-        clear = lambda: shutil.rmtree(work / 'ws/.output', ignore_errors=True)
+        clear = lambda: clear_builds(swc, work, env)
         row(f'{name} swc release', best(build + ['release'], work, env, clear))
         for label, command in (('gcc -O2', ['gcc', '-O2', '-o', 'gen.bin', str(kernels / 'c' / f'{name}.c'), '-lm']),
                                ('clang -O2', ['clang', '-O2', '-o', 'gen.bin', str(kernels / 'c' / f'{name}.c'), '-lm']),

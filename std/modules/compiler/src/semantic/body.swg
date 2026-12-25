@@ -866,11 +866,7 @@ impl Body
         if value.kind == .Function
         {
             .program.relocate(offset, value.first, true)
-            if .program.units[.unit].isStrict
-            {
-                .program.dataFunctions.add({.unit, .builder.position, value.first, .program.expansion != 0 or instanceOf(.program, .parent) != 0})
-            }
-
+            .noteFunction(value.first)
             return
         }
 
@@ -888,6 +884,12 @@ impl Body
 
         if .isAggregate(value.type)
         {
+            let code = .kindOf(value.type) == .Closure ? .program.relocationAt(value.bits) : null
+            if code != null and code.isFunction
+            {
+                .noteFunction(cast(u32, code.target))
+            }
+
             .program.copyData(offset, value.bits, size)
             return
         }
@@ -906,6 +908,15 @@ impl Body
         }
 
         .program.relocate(offset, value.bits)
+    }
+
+    // Remembers that a constant of a strict source names a function, for [[checkDataFunctions]].
+    private mtd noteFunction(target: u32)
+    {
+        if .program.units[.unit].isStrict
+        {
+            .program.dataFunctions.add({.unit, .builder.position, target, .program.expansion != 0 or instanceOf(.program, .parent) != 0})
+        }
     }
 
     // Reads a constant of type `type` from the module data.

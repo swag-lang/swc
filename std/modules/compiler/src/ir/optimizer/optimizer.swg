@@ -159,6 +159,7 @@ internal struct Optimizer
     deadCode:  DeadCodeEliminator
     recursion: RecursionRemover
     tests:     ConditionMerger
+    ties:      TieSplitter
     ifs:       IfConverter
     closer:    LoopCloser
     rotator:   LoopRotator
@@ -190,6 +191,7 @@ internal struct Optimizer
     chains:    ChainShortener
     hoister:   BranchHoister
     storer:    StoreCarrier
+    delayer:   StoreSinker
     sinker:    AddressSinker
     ranges:    RangeSplitter
     threader:  JumpThreader
@@ -307,6 +309,17 @@ internal impl Optimizer
                 changed = true
                 .graph.forgetValues()
                 discard .cfg.run(function)
+            }
+        }
+
+        // The order of two keys is a choice of its own once their equality is apart.
+        if level == .Full
+        {
+            .graph.build(function)
+            if .ties.run(function, ref .graph)
+            {
+                changed = true
+                .graph.forgetValues()
             }
         }
 
@@ -513,6 +526,7 @@ internal impl Optimizer
 
         .rotator.isForDevice  = true
         .unroller.isForDevice = true
+        .mover.isForDevice    = true
         if .rotateLoops(function)
         {
             .numberVectors(module, function)
@@ -861,6 +875,16 @@ internal impl Optimizer
         .graph.build(function)
         .graph.findLoops()
         if .places.run(function, .plan.places.toSlice(), ref .graph)
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .numberValues(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
+        if .delayer.run(function, .plan.places.toSlice(), ref .graph)
         {
             .graph.forgetValues()
             discard .cfg.run(function)

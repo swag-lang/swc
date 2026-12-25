@@ -8,7 +8,7 @@ using Core, Core.Math
 // read it, so each view records into its own command list and can be recorded by its own job.
 // A view of many casters is split into parts recorded in parallel, one item per caster.
 // Casters are the draws culling kept against the view's frustum, drawn with the forward
-// pipelines of [[ShadingPass.Shadow]] through `recordDraws`: depth only, both faces, the depth
+// pipelines of [[ShadingPass.Shadow]] through `recordDraws`: depth only, the selected faces, the depth
 // bias of [[Prism.ShadowSettings]], masked materials tested against their cutoff, and skinned or
 // morphed instances deformed as the camera sees them. When the GPU culls the view's casters
 // ([[ShadowCulling]]), the pass then draws each of its buckets with one indirect draw, one item a

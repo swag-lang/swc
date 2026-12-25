@@ -60,7 +60,7 @@ enum IrVector: u8
     TruncToInt         // Signed 32-bit integers from 32-bit floats, toward zero; the least one when they do not fit
     RotateRight        // t = a with each lane turned right by `selector` bits, which are fewer than it has; 32 or 64 bits
     SignMask           // The 32-bit integer at t has the sign of each lane of a; 8, 32 or 64 bits
-    Select             // Each byte of t is the one of a when its high bit was set, and the one of b otherwise
+    Select             // Each byte of t is the one of a when its high bit was set, and the one of b otherwise; for floats, each lane
     MulAdd             // t = t * a + b, floats, rounded once; `b - t * a` with [[Compiler.NegatedProduct]], `t * a - b` with [[Compiler.NegatedAddend]]
     MulAdd52Low        // t = t + the low 52 bits of the product of the low 52 bits of a and of b, on 64 bits
     MulAdd52High       // The same with the high 52 bits of the product
@@ -169,7 +169,7 @@ func acceptsLanes(op: IrVector, type: IrType)->bool
     let isInt   = type >= .I8 and type <= .I64
     switch op
     {
-    case .Add, .Sub, .Eq, .Gt, .Splat:                          return isInt or isFloat
+    case .Add, .Sub, .Eq, .Gt, .Splat, .Select:                 return isInt or isFloat
     case .Mul:                                                  return type == .I16 or type == .I32 or isFloat
     case .Div, .Ge, .Ne, .Sqrt, .Floor, .Ceil, .Trunc, .MulAdd: return isFloat
     case .MulHighU, .MulHighS, .MulHighRound:                   return type == .I16

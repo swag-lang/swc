@@ -222,7 +222,7 @@ impl MemoryChecker
                 {
                     // The clause names what is kept, and not what this leads to.
                     source.isValue = isGenericValue(program, info, ref place)
-                    .isNarrow = true
+                    .isNarrow      = true
                     .keep(at, target, [source], callee, subject.count != 0 ? KeptAt.Both : KeptAt.Any)
                     .isNarrow = false
                 }
@@ -263,7 +263,7 @@ impl MemoryChecker
         }
 
         .namedCount = named
-        var isMade: bool
+        var isMade = signature.makesResult
         for ref fact in signature.found where fact.kind == .Result and fact.isMade
         {
             isMade = true
@@ -299,7 +299,11 @@ impl MemoryChecker
                 .hasMade = true
             }
 
-            if isMade
+            if signature.makesResult
+            {
+                .showNamed(region, type, callee, params.toSlice())
+            }
+            else if isMade
             {
                 .madeOf = NoValue
                 .graph.putInside(region, {kind: .Inside, region: .madeBy(shown.toSlice()), first: 0, size: WholeSize})
@@ -450,6 +454,13 @@ impl MemoryChecker
         {
             let given = types.plainOf(program.params[info.firstParam + i].type)
             let kind  = types.storageKind(given)
+            if given == types.plainOf(type)
+            {
+                // The value is one of these itself, such as the pointer that a list receives: [[MemoryChecker.isDropSaidIn]] asks for a clause
+                // for what it leads to.
+                continue
+            }
+
             if not TypeTable.isAddress(kind) and not TypeTable.isPair(kind) or types.get(given).flags & .Const
             {
                 continue
@@ -1163,9 +1174,63 @@ impl MemoryChecker
         return made
     }
 
+    // Lets the object that a result shows have views of what the `result keeps` clauses of the callee name. The body of
+    // the callee has nothing further: see [[MemoryChecker.followsResult]].
+    private mtd showNamed(region: u32, type: TypeId, callee: u32, params: [..] const MemoryPlace)
+    {
+        let program = unwrap .program
+        .namedParts.clear()
+        .madeTypes.clear()
+        for ref clause in .signatures!.of(callee).clauses where clause.kind == .Result and clause.isNew
+        {
+            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+            {
+                let known = placeOf(program, ref program.functions[callee], written)
+                let place = .resolve(ref known, params)
+                if place.region != NoValue
+                {
+                    .addNamed(ref place, known.count != 0, ref .namedParts)
+                }
+            }
+        }
+
+        .showMade(region, type)
+    }
+
+    // Lists what `result keeps y` names: the object, or what the addresses of the value show when it is a field. What the object owns has a name of
+    // its own. The caller and the function that says the clause read it the same way, each one in its regions.
+    private mtd addNamed(place: *const MemoryPlace, isField: bool, parts: *Array!{ShownPart})
+    {
+        if not place.isHeld
+        {
+            parts.add({place.region, place.first, place.size, false})
+        }
+
+        if not place.isHeld and not isField
+        {
+            return
+        }
+
+        var words: Array!{AddressWord}
+        if place.type != Native.Invalid
+        {
+            .listWords(place.type, 0, ref words)
+        }
+
+        for word in words
+        {
+            let offset = shifted(place.first, word.offset)
+            let index  = .isSettled ? .graph.wordOf(.graph.find(place.region), offset) : .graph.wordAt(place.region, offset, ref .types)
+            if index != NoValue
+            {
+                parts.add({.graph.words[index].target, 0, WholeSize, false})
+            }
+        }
+    }
+
     // Lets the object that a result shows have views of what the callee received, when none of the places that its signature names can have this
     // object: the callee made it then. A value that the callee received too is not asked, since its clause does not say it.
-    private mtd showBehind(region: u32, first: u64, type: TypeId, sources: [..] const MemoryPlace, depth: u32)
+    private mtd showBehind(region: u32, first: u64, type: TypeId, sources: [..] const MemoryPlace, depth: u32, isList = false)
     {
         if type == Native.Invalid or not .types.hasView(type) or depth == 0 and .canShowOne([type], sources[0 until .namedCount])
         {
@@ -1177,11 +1242,12 @@ impl MemoryChecker
         for word in words where word.target != Native.Invalid and not .graph.isOver()
         {
             let index = .graph.wordAt(region, shifted(first, word.offset), ref .types)
-            if word.use == .Owned
+            if word.use == .Owned or word.isItem or isList
             {
-                if depth < MaxDepth
+                // The object of a pointer that a list owns is a part of the list, and its views are not nearer than those of the others.
+                if .types.hasView(word.target) and .isNext(.graph.words[index].target, word.target, depth)
                 {
-                    .showBehind(.graph.words[index].target, 0, word.target, sources, depth + 1)
+                    .showBehind(.graph.words[index].target, 0, word.target, sources, depth + 1, word.isList)
                 }
             }
             else
@@ -1189,6 +1255,67 @@ impl MemoryChecker
                 discard .showParts(.graph.words[index].target, word.target, .types.goalOf(word.type, word.target), sources, false)
             }
         }
+    }
+
+    // Lets the views of an object that a function made, and those of what it owns, show the named places that they can show by their type.
+    private mtd showMade(region: u32, type: TypeId, isDeep = false, isList = false)
+    {
+        var words: Array!{AddressWord}
+        .listWords(type, 0, ref words)
+        for word in words where not .graph.isOver()
+        {
+            if word.use == .Owned or word.isItem or isList
+            {
+                if word.target == Native.Invalid or not .types.hasView(word.target)
+                {
+                    continue
+                }
+
+                let shown = .graph.words[.graph.wordAt(region, word.offset, ref .types)].target
+                if not isDeep
+                {
+                    .showMade(shown, word.target, true, word.isList)
+                    continue
+                }
+
+                // From there, the objects of one type are one region.
+                var known = .madeTypes.find(word.target)
+                if known == Swag.U64.Max
+                {
+                    known = .graph.add(.Zero, 0, word.target)
+                    .madeTypes.set(word.target, known)
+                    .showMade(cast(u32, known), word.target, true, word.isList)
+                }
+
+                .graph.unite(shown, cast(u32, known))
+                continue
+            }
+
+            for part in .namedParts where .canShowPart(word.target, part)
+            {
+                let shown = .graph.words[.graph.wordAt(region, word.offset, ref .types)].target
+                .graph.putInside(shown, {kind: .Inside, region: part.region, first: part.first, size: part.size})
+                .graph.regions[.graph.find(shown)].isLoose = true
+            }
+        }
+    }
+
+    // Returns whether a view of a type can show a place that a clause names, and not only something that the place owns.
+    private mtd canShowPart(type: TypeId, part: ShownPart)->bool
+    {
+        let known = .partType(part)
+        return known == Native.Invalid or
+               type == Native.Invalid or
+               .program!.types.storageKind(type) == .Interface or
+               .types.hasInline(known, type) or
+               .types.hasInline(type, known)
+    }
+
+    // Returns the type of what a clause names.
+    private mtd partType(part: ShownPart)->TypeId
+    {
+        let type = .graph.regions[.graph.find(part.region)].type
+        return part.first == 0 and part.size == WholeSize ? type : .typeAt(type, part.first, part.size)
     }
 
     // Tells whether what a value owns is still to be read. From `MaxDepth` on, its objects of one type are one region, which is read once:
@@ -1317,7 +1444,10 @@ impl MemoryChecker
             }
 
             // Two calls that show the same place give the same region.
-            let key  = cast(u64, .graph.find(part.region)) << 40 ^ part.first << 20 ^ type ^ (cast(u64, part.told) * #wrap 0x9E3779B97F4A7C15)
+            let key = cast(u64, .graph.find(part.region)) << 40 ^
+                      part.first << 20 ^
+                      type ^
+                      (cast(u64, part.told) * #wrap 0x9E3779B97F4A7C15)
             let same = .loose.find(key)
             if same != Swag.U64.Max
             {
@@ -1414,8 +1544,10 @@ impl MemoryChecker
         return type == Native.Invalid or
                goal == Native.Invalid or
                .types.holds(type, goal) or
-               not (TypeTable.isAddress(kind) or TypeTable.isPair(kind)) and .types.ownsInside(type, goal) or
-               (goal == TextBytes or isByte(goal)) and .areNumbers(type)
+               not (TypeTable.isAddress(kind) or TypeTable.isPair(kind)) and
+               .types.ownsInside(type, goal) or
+               (goal == TextBytes or isByte(goal)) and
+               .areNumbers(type)
     }
 
     // Returns the origin of the object that a clause names by a place, or `U64.Max` when this object has nothing of a type.
@@ -1523,7 +1655,10 @@ impl MemoryChecker
             }
         }
 
-        if .isNarrow and (source.isHeld or source.isValue) and source.type != Native.Invalid and not .addHeld(source, type, parts, 0)
+        if .isNarrow and
+           (source.isHeld or source.isValue) and
+           source.type != Native.Invalid and
+           not .addHeld(source, type, parts, 0)
         {
             // Too deep to name each one.
             parts.resize(start)

@@ -64,6 +64,27 @@ const Lines = """
         }
     }
 
+    struct Label { public node: maybe *const Node; public names: maybe [..] const Node }
+
+    func label(bag: *const Bag, other: *const Node)->*Label
+        where result keeps other
+    {
+        let label = Memory.new!{Label}()
+        label.node  = other
+        label.names = bag.items.toSlice()
+        return label
+    }
+
+    func labelSaid(bag: *const Bag, other: *const Node)->*Label
+        where result keeps other
+        where result keeps bag.items
+    {
+        let label = Memory.new!{Label}()
+        label.node  = other
+        label.names = bag.items.toSlice()
+        return label
+    }
+
     impl Shape for Bag
     {
         mtd impl reset() { .items.clear() }
@@ -78,6 +99,7 @@ const Missing = [
     "'M.Bag.keep' does not say '.shown keeps node', which its body does",
     "'M.Bag.mark' does not say '.last keeps node', which its body does",
     "'M.Bag.reloadLater' does not say 'ends .items', which its body does",
+    "'M.label' does not say 'result keeps bag.items', which its body does",
     "'M.Bag.pick' does not say 'result from other', which its body does",
     "'M.Writer.finish' does not say 'ends .output', which its body does",
     "'M.Shape.reset' does not say 'ends me', which 'M.Bag.Shape.reset' does"]
@@ -96,7 +118,7 @@ const Missing = [
         Swag.require(Utf8.contains(cast([..] const u8, result), text), result.toString())
     }
 
-    for text in ["Bag.said", "Bag.forget", "signature of 'M.Bag.clearInside'", "Bag.swap", "'M.Bag.reload'", "Bag.markSaid", "Bag.addPage"]
+    for text in ["Bag.said", "Bag.forget", "signature of 'M.Bag.clearInside'", "Bag.swap", "'M.Bag.reload'", "Bag.markSaid", "Bag.addPage", "M.labelSaid"]
     {
         Swag.require(not Utf8.contains(cast([..] const u8, result), text), result.toString())
     }

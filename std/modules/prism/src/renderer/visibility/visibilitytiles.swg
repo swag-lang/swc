@@ -2,33 +2,7 @@
 
 using Core, Core.Math
 
-// The push constants of `shaders/visibilityclassify.comp`.
-struct VisibilityTileConstants
-{
-    target:      u32     // Visibility texture.
-    texels:      u32     // Buffer table entries of the 64-bit visibility buffer, zero without software rasterization,
-    chunks:      u32     // and of the draw position of each of its chunks.
-    width:       u32
-    height:      u32
-    bucketChunk: u32     // First chunk of the buckets ([[VisibilityRaster]]).
-    draws:       u32     // Buffer table entry of the draws of the visibility pass ([[VisibilityDraw]]).
-    cpuDraws:    u32     // CPU draws, after which the bucket records follow.
-    culled:      u32     // Buffer table entries of the culled buffer,
-    blocks:      u32     // and of the bucket of each block of identifiers ([[VisibilityPass.LookupBlock]]).
-    entries:     u32     // Entries of the first lists.
-    buckets:     u32
-    decoded:     u32     // Buffer table entries of the decoded pixels,
-    masks:       u32     // of the permutation masks of the tiles,
-    lists:       u32     // of the tiles of each permutation,
-    arguments:   u32     // and of the indirect draw of each permutation.
-    tilesPerRow: u32
-    tiles:       u32
-    maskWords:   u32     // Words of the mask of a tile.
-    groups:      u32     // Resolve permutations.
-    counters:    u32     // Buffer table entry of the counters of the classification ([[VisibilityTileCounters]]), zero for none.
-}
-
-#assert(#sizeof(VisibilityTileConstants) == 84)
+#assert(#sizeof(Shading.VisibilityTilePush) == 84)
 
 // The covered pixels of the last frame that counted, as its classification found them.
 struct VisibilityTileCounters
@@ -108,6 +82,13 @@ impl VisibilityTiles
     const VertexSource = #run shaderText(#include("shaders/visibilitytiles.vert"))
     private const ClassifySource = #run shaderText(#include("shaders/visibilityclassify.comp"))
 
+    // The same three passes in Swag.
+    private const SwagDraws    = #run swagFile("visibilitydraws.swg", #include("shaders/visibilitydraws.swg"))
+    private const SwagClassify = #run swagFile("visibilityclassify.swg", #include("shaders/visibilityclassify.swg"))
+    private const ClearSwag    = #run kept(swagStage("clearVisibilityTiles", [SwagCommon, SwagDraws, SwagClassify]))
+    private const ClassifySwag = #run kept(swagStage("classifyVisibilityTile", [SwagCommon, SwagDraws, SwagClassify]))
+    private const ListSwag     = #run kept(swagStage("listVisibilityTiles", [SwagCommon, SwagDraws, SwagClassify]))
+
     // Returns the source of pipeline `index`: the clear, the classification, then the lists.
     func source(index: u32)->String
     {
@@ -117,10 +98,11 @@ impl VisibilityTiles
         return VisibilityRaster.source(ClassifySource, modes[index])
     }
 
-    // Returns the pipeline of `text`, a source [[VisibilityTiles.source]] returned.
-    func desc(text: string)->ComputePipelineDesc
+    // Returns pipeline `index`, whose `text` [[VisibilityTiles.source]] returned.
+    func desc(text: string, index: u32)->ComputePipelineDesc
     {
-        return {shaders: {glslCompute: text, name: "visibilityclassify.comp"}, pushConstantBytes: cast(u32, #sizeof(VisibilityTileConstants))}
+        let swag: [3] string = [ClearSwag, ClassifySwag, ListSwag]
+        return {shaders: {glslCompute: text, swagCompute: swag[index], name: "visibilityclassify.comp"}, pushConstantBytes: cast(u32, #sizeof(Shading.VisibilityTilePush))}
     }
 
     // Starts building the pipelines on the shared task pool of `device`, when it can draw through
@@ -138,7 +120,7 @@ impl VisibilityTiles
         for index in 3
         {
             let text = source(cast(u32, index))
-            device.prepareComputePipeline(desc(text))
+            device.prepareComputePipeline(desc(text, cast(u32, index)))
         }
     }
 
@@ -147,7 +129,7 @@ impl VisibilityTiles
         for index in 3 where not .pipelines[index].isValid()
         {
             let text = source(cast(u32, index))
-            .pipelines[index] = device.adoptCompute(desc(text))
+            .pipelines[index] = device.adoptCompute(desc(text, cast(u32, index)))
             if not .pipelines[index].isValid()
             {
                 return
@@ -169,7 +151,7 @@ impl VisibilityTiles
         for index in 3
         {
             let text = source(cast(u32, index))
-            .pipelines[index] = try device.createComputePipeline(desc(text))
+            .pipelines[index] = try device.createComputePipeline(desc(text, cast(u32, index)))
         }
     }
 
@@ -256,27 +238,27 @@ impl IRenderPass for VisibilityClassifyPass
         let culled    = ref draws.culled
         let frame     = .frame
         let color     = graph.resources[.target.id - 1].desc.colorCount == 4 ? 3_u32 : 0_u32
-        var constants = VisibilityTileConstants{target: graph.colorDescriptor(.target, color).index,
-                                                texels: .raster.isValid() ? graph.bufferDescriptor(.raster.texels).index : 0,
-                                                chunks: draws.visibilityChunks,
-                                                width: frame.width,
-                                                height: frame.height,
-                                                bucketChunk: .renderer.visibilityRaster.bucketChunk,
-                                                draws: draws.visibilityDraws,
-                                                cpuDraws: cast(u32, draws.keys.count),
-                                                culled: culled.entry,
-                                                blocks: draws.visibilityBlocks,
-                                                entries: culled.entries,
-                                                buckets: cast(u32, culled.buckets.count),
-                                                decoded: graph.bufferDescriptor(frame.decoded).index,
-                                                masks: graph.bufferDescriptor(frame.masks).index,
-                                                lists: graph.bufferDescriptor(frame.lists).index,
-                                                arguments: graph.bufferDescriptor(frame.arguments).index,
-                                                tilesPerRow: frame.tilesPerRow,
-                                                tiles: frame.tiles,
-                                                maskWords: frame.maskWords,
-                                                groups: frame.groups,
-                                                counters: .counters}
+        var constants = Shading.VisibilityTilePush{target: graph.colorDescriptor(.target, color).index,
+                                                   texels: .raster.isValid() ? graph.bufferDescriptor(.raster.texels).index : 0,
+                                                   chunks: draws.visibilityChunks,
+                                                   width: frame.width,
+                                                   height: frame.height,
+                                                   bucketChunk: .renderer.visibilityRaster.bucketChunk,
+                                                   draws: draws.visibilityDraws,
+                                                   cpuDraws: cast(u32, draws.keys.count),
+                                                   culled: culled.entry,
+                                                   blocks: draws.visibilityBlocks,
+                                                   entries: culled.entries,
+                                                   buckets: cast(u32, culled.buckets.count),
+                                                   decoded: graph.bufferDescriptor(frame.decoded).index,
+                                                   masks: graph.bufferDescriptor(frame.masks).index,
+                                                   lists: graph.bufferDescriptor(frame.lists).index,
+                                                   arguments: graph.bufferDescriptor(frame.arguments).index,
+                                                   tilesPerRow: frame.tilesPerRow,
+                                                   tiles: frame.tiles,
+                                                   maskWords: frame.maskWords,
+                                                   groups: frame.groups,
+                                                   counters: .counters}
 
         // Each step reads what the one before wrote, the counters included.
         let counters = .counters ? .renderer.visibilityTiles.counters : BufferHandle{}

@@ -358,3 +358,13 @@ editable capture, so the editor can keep memory bounded and seek, trim and expor
 - Next: hold the worker at its start until the test has read the former order, through something that the test controls, such as a flag that
   `computeRanks` waits for in a test build. Do not remove the checks of the former order.
 - Done when: the test gives the same result with a pause at each step.
+
+### app.capture.051 — Capture and record without releasing windows inside a command
+
+- Tags: #bug #robustness #ui
+- Evidence: `waitForCapture` in `screenshot.swg` and the three loops of `recorder.swg` call `Application.runFrame` from a command, outside of any
+  modal loop. Each frame releases the windows that closed, although the command, and what called it, can still hold one of them.
+- Next: run these loops as a modal loop of `gui` does, with frames that release nothing. The recorder can last for hours:
+  see std.gui.078 first.
+- Done when: a window that closes during a capture or a recording is still in memory when the command returns, and a test shows it.
+- Related: std.gui.078

@@ -42,6 +42,8 @@ struct VulkanDeviceOptions
 
         // Bytes of `memoryBudget` reserved for allocations outside streaming uploads.
         renderMemoryReserve: u64
+
+        shaderLanguage: ShaderLanguage     // Language of the shaders, while Prism has them in GLSL and in Swag.
     }
 }
 
@@ -170,6 +172,7 @@ struct VulkanDevice
     heaps:      Array!{VulkanHeap}
 
     shaderCache:       ShaderCache
+    shaderLanguage:    ShaderLanguage
     shaderFeatures:    String     // Device features in every shader key.
     pipelineCache:     VkPipelineCache
     pipelineCacheLock: Swag.RWLock     // Shared by the driver compilations, exclusive to a save of the cache meanwhile.
@@ -968,6 +971,7 @@ internal impl VulkanDevice
             tiers.add(Cook.Tier{path: .options.sharedShaders, shared: true})
         }
 
+        .shaderLanguage = ShaderLanguage.chosen(.options.shaderLanguage)
         .shaderCache.profileCapture = .pipelineProfile
         .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: .options.compileShaders})
         .pipelineLaneLimit = VulkanPipelineLane.defaultCount()

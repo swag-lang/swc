@@ -71,6 +71,16 @@ struct FlagTest
     parity: ParityRule
 }
 
+// Holds the code of the comparison that the branch at the end of `block` tests.
+private struct TestCode
+{
+    block: u32 = NoValue
+    count: u32
+    bytes: [MaxTestBytes] u8
+}
+
+private const MaxTestBytes = 8_u32
+
 enum ParityRule: u8
 {
     Ignored
@@ -216,6 +226,8 @@ struct Emitter
         homeBase:   s32          // Offset of the vectors that a loop reads there
         incoming:   s32          // Offset of the first stack argument of the function
         flags:      FlagTest     // What the last comparison written left in the flags
+        tested:     TestCode     // The last comparison of two registers before a branch
+        arrivals:   Array!{u32}      // Ways to each block, once [[onlyFollows]] needs them
         zeroReg:    Reg          // Register whose value the zero flag tells, up to offset `zeroEnd` of the code
         zeroEnd:    u32
         equalValue: u32          // Result of the comparison of memory that the flags tell, or `NoValue`
@@ -801,6 +813,8 @@ private impl Emitter
     {
         .jumpsFit = true
         .nextFar  = 0
+        .tested   = {}
+        .arrivals.clear()
         .jumps.clear()
         .cold.clear()
         .tableUses.clear()
@@ -2014,8 +2028,22 @@ private impl Emitter
             return mem
         }
 
+        let isBase = mem.fix == .Data and not address.scale     // No register holds a base then
+        let held   = .regOf(address.index)
+        if isBase
+        {
+            mem.base = held
+            if held == NoReg
+            {
+                .load(R11, address.index)
+                mem.base = R11
+            }
+
+            return mem
+        }
+
         mem.scale = address.scale
-        mem.index = .regOf(address.index)
+        mem.index = held
         if mem.index != NoReg
         {
             return mem
@@ -3379,14 +3407,15 @@ private impl Emitter
         }
     }
 
-    // Writes comparison `inst` and returns the flags that tell its result.
-    mtd emitCompare(inst: *const Inst)->FlagTest
+    // Writes comparison `inst` and returns the flags that tell its result. An equality of floats swaps its operands when
+    // `isReversed` is set.
+    mtd emitCompare(inst: *const Inst, isReversed = false)->FlagTest
     {
         const LastImmediates: [4] s32 = [0x7F, 0x7FFF, 0x7FFF_FFFF, 0x7FFF_FFFF]
 
         if traits(inst.op) & .Float
         {
-            return .emitCompareFloat(inst)
+            return .emitCompareFloat(inst, isReversed)
         }
 
         if inst.form == .Carry
@@ -3501,7 +3530,7 @@ private impl Emitter
         }
     }
 
-    mtd emitCompareFloat(inst: *const Inst)->FlagTest
+    mtd emitCompareFloat(inst: *const Inst, isReversed: bool)->FlagTest
     {
         let double  = inst.type == .F64
         let scratch = .abi.floatScratch
@@ -3528,8 +3557,137 @@ private impl Emitter
             .load(left, inst.a)
         }
 
-        .asm.ucomis(double, left, right)
+        if isReversed
+        {
+            .asm.ucomis(double, right.reg, regOperand(left))
+        }
+        else
+        {
+            .asm.ucomis(double, left, right)
+        }
+
         return inst.op == .EqF ? FlagTest{.Equal, .AndClear} : FlagTest{.NotEqual, .OrSet}
+    }
+
+    // Forgets the comparison written since `start` when the only branch that leads to its block did the same one.
+    //
+    // The code of both must be equal, so the flags are. `a < b` before `a == b` only takes one comparison then.
+    mtd reuseTest(inst: *const Inst, start: u32)
+    {
+        let compare = ref .body.insts[inst.c]
+        let count   = .asm.size() - start
+        if .isCopying or
+           compare.flags & (.MemA | .MemB) or
+           count == 0 or
+           count > MaxTestBytes or
+           not .isInRegister(compare.a) or
+           not (compare.flags & .ImmB) and not .isInRegister(compare.b)
+        {
+            return
+        }
+
+        // A copy of the previous branch can come just after an operation that gives the zero flag, and compare nothing.
+        if compare.flags & .ImmB and not compare.imm
+        {
+            return
+        }
+
+        var code: TestCode
+        code.block = .block
+        code.count = count
+        Memory.copy(ref code.bytes[0], .asm.code.storage() + start, count)
+        if start == .labels[.block] and
+           count == .tested.count and
+           Memory.compare(ref code.bytes[0], ref .tested.bytes[0], count) == 0 and
+           .onlyFollows(.block, .tested.block)
+        {
+            .asm.truncate(start, .asm.fixups.count)
+        }
+
+        if inst.op == .Branch
+        {
+            .tested = code
+        }
+    }
+
+    // Tells whether the branch at the end of `previous` is the only way to `block`.
+    mtd onlyFollows(block, previous: u32)->bool
+    {
+        let branch = ref .body.insts[.body.blocks[previous].end - 1]
+        if branch.op != .Branch or (branch.a == block) == (branch.b == block)
+        {
+            return false
+        }
+
+        if .arrivals.isEmpty()
+        {
+            .arrivals.resize(.body.blocks.count)
+            .arrivals[0] = 1
+            for ref it in .body.blocks
+            {
+                let last = ref .body.insts[it.end - 1]
+                if last.op == .Branch or last.op == .Jump and last.form != .Table
+                {
+                    .arrivals[last.a] += 1
+                }
+
+                if last.op == .Branch
+                {
+                    .arrivals[last.b] += 1
+                }
+            }
+
+            for target in .body.tableEntries
+            {
+                .arrivals[target] += 1
+            }
+        }
+
+        return .arrivals[block] == 1
+    }
+
+    // Tells whether a block after the equality that `branch` tests starts by asking which float is the smallest. The
+    // machine compares the second one with the first for this, so the equality does it too.
+    mtd const isReversed(branch: *const Inst)->bool
+    {
+        const MaxDistance = 4_u32
+
+        let equality = ref .body.insts[branch.c]
+        if (equality.op != .EqF and equality.op != .NeF) or equality.flags & (.MemA | .MemB)
+        {
+            return false
+        }
+
+        for target in [branch.a, branch.b]
+        {
+            let block = ref .body.blocks[target]
+            if block.predecessors != 1
+            {
+                continue
+            }
+
+            for at in block.first until Math.min(block.end, block.first + MaxDistance)
+            {
+                let inst = ref .body.insts[at]
+                if (inst.op != .Select and inst.op != .Branch) or not (inst.flags & .Fused)
+                {
+                    continue
+                }
+
+                let order = ref .body.insts[inst.c]
+                if (order.op == .LtF or order.op == .LeF) and
+                   not (order.flags & (.MemA | .MemB)) and
+                   order.a == equality.a and
+                   order.b == equality.b
+                {
+                    return .isInRegister(order.a) and .isInRegister(order.b)
+                }
+
+                break
+            }
+        }
+
+        return false
     }
 
     // Writes the test of the condition of a `Branch` or of a `Select`.
@@ -3542,8 +3700,10 @@ private impl Emitter
         }
         else if inst.flags & .Fused
         {
-            test   = .emitCompare(ref .body.insts[inst.c])
+            let start = .asm.size()
+            test   = .emitCompare(ref .body.insts[inst.c], inst.op == .Branch and .isReversed(inst))
             .flags = test
+            .reuseTest(inst, start)
         }
         else if inst.c == .equalValue
         {

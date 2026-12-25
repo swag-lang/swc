@@ -1,0 +1,148 @@
+#global internal
+#global namespace Shading
+
+// The push constants of [[traceScreenReflections]].
+struct ReflectionScreenPush
+{
+    view:          u32
+    parameters:    u32
+    depth:         u32
+    normals:       u32
+    hzb:           u32
+    lit:           u32
+    previousDepth: u32
+    motion:        u32
+    cut:           u32
+    rays:          u32
+    radiance:      u32
+    misses:        u32
+}
+
+private const MaxDispatch    = 65535_u32
+private const SceneGroupSize = 64_u32
+
+private groupshared var MissCount: u32
+private groupshared var MissBase:  u32
+
+// Follows a ray in the depth hierarchy, and stores its light where the previous frame shows it.
+//
+// An occluded or invalid history sample leaves the ray for scene traversal.
+private func traceScreenReflection(push: *const ReflectionScreenPush, parameters: *const ReflectionParameters, view: *const ScreenView, cell: S32x2, position, normal, direction: F32x3, depth: f32)->bool
+{
+    let reach  = view.reach(depth)
+    let ray    = view.projectRay(position + normal * (0.002 * reach), direction, Swag.min(parameters.distance, parameters.screenDistance))
+    let levels = cast(s32, Swag.Gpu.levelCount(textureAt(push.hzb)))
+    let hit    = traceHierarchicalDepth(view, {push.hzb, push.depth, push.normals, levels}, ray, direction, parameters.screenThickness, cast(s32, parameters.iterations))
+    if not hit.hit or hit.storedDepth >= 1
+    {
+        return false
+    }
+
+    let point = view.worldPosition(hit.position.xy, hit.storedDepth)
+    if Swag.vecDot(point - position, normal) <= 0.001 * reach
+    {
+        return false
+    }
+
+    let motion = fetchTexel(push.motion, hit.texel)
+    let uv     = view.previousRasterCoordinates(hit.position.xy, motion.xy, push.previousDepth)
+    if Swag.vecAny(uv < 0) or Swag.vecAny(uv >= 1)
+    {
+        return false
+    }
+
+    let expected = Swag.exp2(motion.z)
+    let previous = sampleTexture(push.previousDepth, view.samplers.x, uv).x
+    if expected <= 0 or Swag.abs(previous - expected) > 0.005 * expected
+    {
+        return false
+    }
+
+    let confidence = specularHistoryConfidence(view.towardCamera(point), direction, hit.roughness, hit.metallic) * borderFade(uv, 0.05)
+    if sampleNoise(cell, cast(u32, view.camera.w), 8).x >= confidence
+    {
+        return false
+    }
+
+    // The lit copy carries the luminance of view textures through the bilinear footprint. A changing display cannot reuse a long
+    // history.
+    let lit        = sampleTexture(push.lit, view.samplers.y, uv)
+    let light      = Swag.min(lit.xyz / Swag.max(view.exposure.y, 1e-8), ReflectionHalfMax)
+    let isChanging = motion.w > 0 or lit.w > 0.2 * Swag.vecDot(lit.xyz, Luminance)
+    Swag.Gpu.store(imageAt!{.Rgba32F}(push.rays), cell, [point.x, point.y, point.z, 1])
+    Swag.Gpu.store(imageAt!{.Rgba16F}(push.radiance), cell, [light.x, light.y, light.z, isChanging ? 0.0_f32 : 1.0_f32])
+    return true
+}
+
+// Draws each GGX ray once, tests the screen and compacts unresolved rays for scene traversal.
+#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+func traceScreenReflections(push: ReflectionScreenPush)
+{
+    if Swag.Gpu.localInvocationIndex() == 0
+    {
+        MissCount = 0
+    }
+
+    Swag.Gpu.workgroupBarrier()
+    let parameters = reflectionParameters(push.parameters)
+    let at         = Swag.Gpu.globalInvocationId().xy
+    let cell       = cast(S32x2, at)
+    var isMiss     = false
+    var direction: F32x3
+    if Swag.vecAll(at < parameters.raySize)
+    {
+        let view         = screenView(push.view)
+        let p            = view.signalPixel(cell, parameters.scale, view.signalOffset(parameters.scale))
+        let d            = fetchTexel(push.depth, p).x
+        let surface      = readGBuffer(push.normals, p)
+        let hasWorldRay  = surface.roughness <= parameters.maxRoughness
+        let hasScreenRay = push.lit != 0 and surface.roughness <= parameters.screenRoughness
+        var isAccepted   = false
+        if d < 1 and (hasWorldRay or hasScreenRay)
+        {
+            let position = view.worldPosition(texelCenter(p, view.viewport.xy), d)
+            let v        = normalize(view.towardCamera(position))
+            let n        = surface.normal
+            direction = sampleReflectionDirection(ref surface, v, TracedMinAlpha, cell, cast(u32, view.camera.w), 7)
+            let isAbove = Swag.vecDot(direction, n) > 0
+            isMiss = isAbove and hasWorldRay
+            if isAbove and hasScreenRay
+            {
+                if fetchTexel(push.cut, [0, 0]).x <= 0.5
+                {
+                    isAccepted = traceScreenReflection(ref push, ref parameters, ref view, cell, position, n, direction, view.linearDepth(d))
+                }
+
+                isMiss = hasWorldRay and not isAccepted
+            }
+        }
+
+        if not isAccepted and not isMiss
+        {
+            Swag.Gpu.store(imageAt!{.Rgba32F}(push.rays), cell, [0, 0, 0, -1])
+            Swag.Gpu.store(imageAt!{.Rgba16F}(push.radiance), cell, splat4(0))
+        }
+    }
+
+    var slot = 0_u32
+    if isMiss
+    {
+        slot = Swag.Gpu.atomicAdd(ref MissCount, 1)
+    }
+
+    Swag.Gpu.workgroupBarrier()
+    if Swag.Gpu.localInvocationIndex() == 0 and MissCount != 0
+    {
+        let header = writableAt!{ReflectionMissHeader}(push.misses)
+        MissBase = Swag.Gpu.atomicAdd(ref header[0].count, MissCount)
+        let groups = (MissBase + MissCount + SceneGroupSize - 1) / SceneGroupSize
+        discard Swag.Gpu.atomicMax(ref header[0].groupsX, Swag.min(groups, MaxDispatch))
+        discard Swag.Gpu.atomicMax(ref header[0].groupsY, (groups + MaxDispatch - 1) / MaxDispatch)
+    }
+
+    Swag.Gpu.workgroupBarrier()
+    if isMiss
+    {
+        reflectionMisses(push.misses)[MissBase + slot] = {[direction.x, direction.y, direction.z], at.y * parameters.raySize.x + at.x}
+    }
+}

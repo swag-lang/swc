@@ -271,6 +271,26 @@ impl TestNoise
     mtd range(low, high: f32)->f32 => low + (high - low) * .next()
 }
 
+// A world of `count` point and spot lights scattered in front of the camera, with ranges.
+func scatteredLights(count: u32)->RenderWorld
+{
+    var result: #returntype
+    var noise:  TestNoise
+    for index in count
+    {
+        var light = Light{kind: index % 3 == 0 ? .Spot : .Point,
+                          intensity: noise.range(0.5, 50),
+                          range: index % 2 == 0 ? noise.range(0.5, 6) : 0,
+                          outerConeAngle: Angle.fromDegrees(noise.range(10, 80))}
+        light.innerConeAngle = light.outerConeAngle * 0.5
+        let rotation = Quaternion.fromAxisAngle(Vector3{noise.range(-1, 1), noise.range(-1, 1), 0.3}.normalized(), noise.range(0, 6))
+        let place    = Matrix4x4.createTRS({noise.range(-20, 20), noise.range(-5, 8), noise.range(-40, 9)}, rotation, {1, 1, 1})
+        discard result.addLight(light, place)
+    }
+
+    return result
+}
+
 // A camera at (0, 2, 10) looking at the origin, 1280 by 720 pixels.
 func gridView()->LightView
 {

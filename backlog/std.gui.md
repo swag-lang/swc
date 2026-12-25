@@ -478,3 +478,12 @@ Operating-system integrations, including native accessibility and input methods,
   or the pump.
 - Evidence: Capture and Vault rewrite the job plumbing, and the Capture and Scope MCP files
   duplicate the pump.
+
+### std.gui.078 — Bound the memory of a modal loop that stays open
+
+- Tags: #perf #robustness #ui
+- Evidence: the frames of a modal loop release nothing, since the event that opened the loop can still read what closes. A dialog that
+  stays open for hours, and opens and closes others, keeps all their windows, timers, themes and sent events until the
+  outer frame. It was the same when the releases tested `inModalLoop`.
+- Next: measure a dialog that stays open while timers and tasks post events. The events are the first candidates: each belongs to the frame that sent it.
+- Done when: a test keeps a dialog open for many frames with a bounded number of objects that wait for their release.

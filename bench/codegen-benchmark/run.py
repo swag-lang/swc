@@ -28,7 +28,8 @@ KERNELS = ['nbody', 'matmul', 'matmulT', 'matmulS', 'sieve', 'collatz', 'mandel'
            'base64', 'sudoku', 'raster', 'kmeans', 'regex',
            'noise', 'utf8', 'dct', 'lexer', 'knapsack', 'bvh',
            'radix', 'floyd', 'stencil', 'adpcm', 'aes', 'expr',
-           'crc', 'median', 'btree', 'csv']
+           'crc', 'median', 'btree', 'csv',
+           'fannkuch', 'trie', 'hull', 'suffix']
 # tag -> (source language, command prefix)
 TOOLS = {
     'gcc-O2': ('c', ['gcc', '-O2']),

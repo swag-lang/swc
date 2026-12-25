@@ -59,6 +59,7 @@ struct StrictSignature
     isRuntime:   bool                        // The compiler writes its calls, which use nothing of the program
     needsResult: bool                        // It has several views, and does not say which ones its result shows
     hasResult:   bool                        // A clause says what its result shows
+    makesResult: bool                        // A clause says that this can be a new object
     isInferred:  bool                        // Only its source calls it, and it has no clause: `found` is what its body does
     isFound:     bool                        // Its body was read, and `found` holds what it does
     leaves:      u64                         // The same for the parameters whose objects can keep a view of a part that ended, one bit for each
@@ -537,12 +538,16 @@ private func readResult(types: *MemoryTypes, program: *const Program, info: *con
 {
     for ref clause in item.clauses where clause.kind == .Result
     {
-        item.hasResult = true
+        item.hasResult   = true
+        item.makesResult = item.makesResult or clause.isNew
         for ref place in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount) where place.root == .Param
         {
             item.result |= 1_u64 << Math.min(place.index, 63)
         }
+    }
 
+    if item.hasResult
+    {
         return
     }
 

@@ -116,9 +116,14 @@ struct VulkanRawBuffer
 }
 
 // Returns `text` with its `#version` line replaced by `prelude`: the version line of the device
-// and the Vulkan prelude.
+// and the Vulkan prelude. A stage written in Swag needs neither.
 func vulkanSource(text: string, prelude: string)->String
 {
+    if isSwagStage(text)
+    {
+        return text
+    }
+
     var result = String.from(prelude)
     var body   = text
     var index  = 0_u64
@@ -216,6 +221,11 @@ impl VulkanDevice
     {
         // The driver has less to read. The optimizer shares the large functions, since a driver that
         // gets a copy for each call takes much longer to compile a traced shader.
+        if isSwagStage(glsl)
+        {
+            return {text: glsl, stage: stage, fileName: fileName, dialect: .Swag}
+        }
+
         return {text: glsl, stage: stage, fileName: fileName, dialect: .Implicit, compileOptions: {optimization: .Performance}, features: .shaderFeatures}
     }
 

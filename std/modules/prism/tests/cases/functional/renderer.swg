@@ -798,10 +798,10 @@ func countOf(commands: Array!{Command}, kind: CommandKind)->u32
     let copy = passes[2].commands
     Swag.require(copy[0].kind == .BeginTexturePass and device.texture(copy[0].texture.id).mipmaps)
     Swag.require(countOf(copy, .Dispatch) == 1 and countOf(copy, .GenerateMipmaps) == 0)
-    var levels: DownsampleConstants
-    for command in copy where command.kind == .SetPushConstants and command.dataSize == #sizeof(DownsampleConstants)
+    var levels: Shading.DownsamplePush
+    for command in copy where command.kind == .SetPushConstants and command.dataSize == #sizeof(Shading.DownsamplePush)
     {
-        Memory.copy(ref levels, (unwrap passes[2].uniforms.buffer) + command.dataOffset, #sizeof(DownsampleConstants))
+        Memory.copy(ref levels, (unwrap passes[2].uniforms.buffer) + command.dataOffset, #sizeof(Shading.DownsamplePush))
     }
 
     Swag.require(levels.second != 0 and levels.third != 0 and levels.second != levels.third)

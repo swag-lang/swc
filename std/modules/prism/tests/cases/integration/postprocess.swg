@@ -85,7 +85,7 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     }
 
     output = {pipeline: renderer.toneMapPipeline, sceneColor: lit, display: shown, sampler: renderer.clampEntry.index}
-    output.constants.toneMapper = cast(s32, ToneMapper.Clamp)
+    output.constants.toneMapper = cast(s32, settings.autoExposure.filmCurve.x > 0 ? ToneMapper.PbrNeutral : ToneMapper.Clamp)
     renderer.post.declare(graph, lit, settings, ref output, ref recorders)
 
     let mapped = graph.addPass("output")
@@ -229,6 +229,38 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
     Swag.require(Math.abs(Exposure{scale}.ev100() - Math.log2(4_f32)) < 0.26)
     Swag.require(Math.abs(cast(s32, (expect gpu.readTarget(display)).pixelColor(10, 10).r) - srgbCode(0.5 * scale)) <= 2)
 
+    // Camera gains change the displayed channels without changing the histogram or the EV.
+    settings.autoExposure.colorGain = {0.5, 1, 2}
+    showPainted(gpu, ref renderer, ref graph, display, uniform, settings, Size)
+    Swag.require(requireMetered(gpu, ref renderer, ref graph, settings.autoExposure) == scale)
+    let balanced = (expect gpu.readTarget(display)).pixelColor(10, 10)
+    Swag.require(Math.abs(cast(s32, balanced.r) - srgbCode(0.25 * scale)) <= 2)
+    Swag.require(Math.abs(cast(s32, balanced.g) - srgbCode(0.5 * scale)) <= 2)
+    Swag.require(Math.abs(cast(s32, balanced.b) - srgbCode(scale)) <= 2)
+    settings.autoExposure.saturation = 0
+    showPainted(gpu, ref renderer, ref graph, display, uniform, settings, Size)
+    let gray = (expect gpu.readTarget(display)).pixelColor(10, 10)
+    Swag.require(gray.r == gray.g and gray.g == gray.b and gray.r > 0)
+    settings.autoExposure.saturation = 1
+    settings.autoExposure.colorGain = {1, 1, 1}
+
+    // Anchor a metered gray at the pivot of the film response, then exercise
+    // a separate shadow grade without changing the meter or the camera.
+    settings.autoExposure.filmCurve = {0.88, 0.55, 0.26}
+    let pivot = 0.18 / (0.5 * scale)
+    settings.autoExposure.colorGain = {pivot, pivot, pivot}
+    showPainted(gpu, ref renderer, ref graph, display, uniform, settings, Size)
+    let filmGray = (expect gpu.readTarget(display)).pixelColor(10, 10)
+    Swag.require(Math.abs(cast(s32, filmGray.r) - srgbCode(0.18)) <= 2)
+    settings.autoExposure.shadowRange = 1
+    settings.autoExposure.shadowGain = {0.1, 1, 2}
+    settings.autoExposure.localContrast = {1, 1, 1}
+    settings.autoExposure.localStrength = 1
+    showPainted(gpu, ref renderer, ref graph, display, uniform, settings, Size)
+    let graded = (expect gpu.readTarget(display)).pixelColor(10, 10)
+    Swag.require(graded.r < graded.g and graded.g < graded.b)
+    settings.autoExposure = {enabled: true, localStrength: 0, adaptationSpeed: 0}
+
     // Half the frame a hundred times brighter: the average of the middle percentiles lies between.
     let split = PaintPass{pipeline: pipeline, constants: {inside: {2, 2, 2, 1}, outside: {0.02, 0.02, 0.02, 1}, rect: {66, 0, Size, Size}}}
     showPainted(gpu, ref renderer, ref graph, display, split, settings, Size)
@@ -292,10 +324,10 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
         let sourceEntry = expect gpu.createTextureDescriptor(source)
         defer gpu.destroyDescriptor(sourceEntry)
 
-        var constants: HistogramConstants
+        var constants: Shading.HistogramPush
         constants.tables = [post.histogramEntry.index, sourceEntry.index, post.samplerEntry.index, 0]
         constants.size   = [cast(s32, Width), cast(s32, Height), 0, 0]
-        constants.range  = {PostProcess.MinLog2, PostProcess.RangeLog2, PostProcess.HistogramWeightBase, PostProcess.HistogramWeightAccent}
+        constants.range  = [PostProcess.MinLog2, PostProcess.RangeLog2, PostProcess.HistogramWeightBase, PostProcess.HistogramWeightAccent]
         var commands: CommandList
         commands.barrier(Barrier.ofBuffer(post.histogram, .AnyRead, .ShaderWrite))
         commands.setPipeline(post.histogramPipeline)

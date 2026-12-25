@@ -795,7 +795,7 @@ func occlusionReach(device: *RecordingDevice, renderer: *Renderer, world: *const
             }
             else if command.kind == .SetPushConstants and pipeline == renderer.screenSpace.gtaoPipeline.id
             {
-                return cast(*const GtaoConstants, ref submission.uniforms[command.dataOffset]).radius
+                return cast(*const Shading.GtaoPush, ref submission.uniforms[command.dataOffset]).radius
             }
         }
     }

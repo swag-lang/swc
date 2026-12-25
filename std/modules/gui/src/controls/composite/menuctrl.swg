@@ -1952,8 +1952,10 @@ public impl MenuCtrl
     // Creates a persistent horizontal menu bar.
     #[Swag.Discardable]
     func createBar(parent: *Wnd, pos: Math.Rectangle = {}, id: maybe WndId = null, owner: maybe *Wnd = null)->*MenuCtrl
-        where result from nothing
         where ends parent.children
+        where result keeps parent
+        where result keeps parent.itf
+        where result keeps owner
     {
         Swag.assert(parent != null)
         with let res = Wnd.create!{MenuCtrl}(parent, null, pos, id)
@@ -2200,6 +2202,9 @@ public impl MenuCtrl
     #[Swag.Discardable]
     mtd addWidget(widget: *Wnd, icon: Icon = {}, dismissOnClick = false, fullWidth = false)->*PopupMenuItem
         where ends .items
+        where result keeps .items
+        where result keeps widget
+        where result keeps icon
     {
         Swag.assert(not .bar, "interactive rows belong in popup menus")
         Swag.assert(widget != null and widget.parent == me, "the widget must be a direct child of this popup")
@@ -2422,7 +2427,7 @@ public impl MenuCtrl
         let srf = unwrap .surface
         while not .endModal
         {
-            srf.app.runFrame()
+            srf.app.runModalFrame()
         }
 
         .app().inModalLoop -= 1

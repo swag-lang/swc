@@ -9,8 +9,14 @@ using Core
 // needs a loop that does not write what it reads, and an address that is read in any case.
 //
 // In `(x * a) * b`, when only `x` changes, nothing can leave. Written `x * (a * b)`, a product does.
+//
+// What leaves a loop holds a register during all of its turns. A device has few of them for each invocation, and runs fewer
+// invocations at once when they need more. There a computation stays in a long loop, where it costs little beside the rest. A
+// load still leaves it, with what computes its address.
 struct LoopInvariantMover
 {
+    isForDevice: bool
+
     private
     {
         definitions: maybe *Definitions
@@ -25,6 +31,8 @@ struct LoopInvariantMover
         landing:     Array!{u32}     // Block added before each loop, or `NoValue`
         loopAt:      Array!{u32}     // Loop each block is the header of, or `NoValue`
         reads:       Array!{u32}     // Number of reads of each value, once something needs it
+        sizes:       Array!{u32}     // For a device, operations of each loop, with those of the loops inside of it
+        stayed:      Array!{u32}     // For a device, the loop that a value could leave and did not, or `NoValue`
         code:        Array!{IrInst}
         blocks:      Array!{IrBlock}
     }
@@ -32,6 +40,9 @@ struct LoopInvariantMover
 
 // A variable written in more places is taken for one that changes.
 private const MaxWriters = 32
+
+// Operations of a loop that keeps its computations on a device.
+private const LongLoop = 512_u32
 
 private struct MovedInst
 {
@@ -68,10 +79,17 @@ impl LoopInvariantMover
                     certain = false
                 }
 
-                if loop != NoValue and not .isFreeTest(function, inst, block)
+                if loop == NoValue or .isFreeTest(function, inst, block)
                 {
-                    .move(graph, inst, loop)
+                    continue
                 }
+
+                if .isForDevice and .staysInLoop(function, graph, inst, block, loop)
+                {
+                    continue
+                }
+
+                .move(graph, inst, loop)
             }
         }
 
@@ -97,6 +115,11 @@ private impl LoopInvariantMover
         .writers.clear()
         .moved.clear()
         .reads.clear()
+        if .isForDevice
+        {
+            reset(ref .stayed, function.values.count, NoValue)
+            .measureLoops(function, graph)
+        }
 
         for ref block, i in function.blocks where graph.loopOf[i] != NoValue
         {
@@ -119,12 +142,76 @@ private impl LoopInvariantMover
         }
     }
 
+    mtd measureLoops(function: *IrFunction, graph: *const FlowGraph)
+    {
+        reset(ref .sizes, graph.loops.count, 0)
+        for ref block, i in function.blocks where graph.loopOf[i] != NoValue
+        {
+            .sizes[graph.loopOf[i]] += block.count
+        }
+
+        // A loop comes after the ones that it contains.
+        for ref loop, i in graph.loops where loop.parent != NoValue
+        {
+            .sizes[loop.parent] += .sizes[i]
+        }
+    }
+
+    // Keeps in a long loop what `inst` computes, or takes out of it, before a load, what gives its address.
+    //
+    // `loop` is the outermost one that it can leave.
+    mtd staysInLoop(function: *IrFunction, graph: *const FlowGraph, inst: *IrInst, block, loop: u32)->bool
+    {
+        let traits = traitsOf(inst.op)
+        if not (traits & .LoadsMemory) and .sizes[loop] > LongLoop
+        {
+            // It can still leave the short ones that are inside.
+            var short = NoValue
+            var at    = graph.loopOf[block]
+            while at != loop and .sizes[at] <= LongLoop
+            {
+                short = at
+                at    = graph.loops[at].parent
+            }
+
+            .stayed[inst.dst] = loop
+            if short != NoValue
+            {
+                .takeOperands(function, graph, inst, short)
+                .move(graph, inst, short)
+            }
+
+            return true
+        }
+
+        .takeOperands(function, graph, inst, loop)
+        return false
+    }
+
+    // Takes out of `loop` the operands of `inst` that stayed in it.
+    mtd takeOperands(function: *IrFunction, graph: *const FlowGraph, inst: *IrInst, loop: u32)
+    {
+        visitReads(function, inst)
+        {
+            let value = deref operand
+            if .stayed[value] != NoValue and isInside(graph, .home[value], loop)
+            {
+                let def = ref function.code[.definitions!.at[value]]
+                .takeOperands(function, graph, def, loop)
+                .move(graph, def, loop)
+            }
+        }
+    }
+
     // Tells whether `value` holds the same thing during all the turns of `loop`.
     mtd isInvariant(graph: *const FlowGraph, value, loop: u32)->bool
     {
         if not .definitions!.isVariable[value]
         {
-            return not isInside(graph, .home[value], loop)
+            return not isInside(graph, .home[value], loop) or
+                   .isForDevice and
+                   .stayed[value] != NoValue and
+                   isInside(graph, loop, .stayed[value])
         }
 
         var writer = .firstWriter[value]
@@ -224,7 +311,12 @@ private impl LoopInvariantMover
             return
         }
 
-        let loop    = graph.loopOf[block]
+        let loop = graph.loopOf[block]
+        if .isForDevice and .sizes[loop] > LongLoop
+        {
+            return
+        }
+
         let isFirst = .isInvariant(graph, inst.a, loop)
         if isFirst == .isInvariant(graph, inst.b, loop)
         {
@@ -259,6 +351,11 @@ private impl LoopInvariantMover
         .home.add(loop)
         .firstWriter.add(NoValue)
         .reads.add(1)
+        if .isForDevice
+        {
+            .stayed.add(NoValue)
+        }
+
         .definitions.isVariable.add(false)
         .definitions.writes.add(1)
         .definitions.at.add(NoValue)
@@ -268,6 +365,11 @@ private impl LoopInvariantMover
         inst.b = sum.dst
 
         let target = .outermostLoop(function, graph, ref sum, NoValue, block, false)
+        if .isForDevice
+        {
+            .takeOperands(function, graph, ref sum, target)
+        }
+
         .move(graph, ref sum, target)
     }
 

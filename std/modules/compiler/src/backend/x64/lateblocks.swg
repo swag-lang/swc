@@ -41,7 +41,7 @@ impl Emitter
     // Tells whether the code of `block` is not where its index tells.
     mtd const isWrittenLate(block: u32)->bool => not .isLate.isEmpty() and .isLate[block]
 
-    // Returns the end of the blocks from `index` that only run when an integer is equal to a constant, or `index` when
+    // Returns the end of the blocks from `index` that only run when a number is equal to another one, or `index` when
     // there are none.
     private mtd const rareSideEnd(index: u32)->u32
     {
@@ -97,7 +97,7 @@ impl Emitter
         return isJoint ? other : index
     }
 
-    // Tells whether only the block before goes to `block`, when an integer is equal to a constant.
+    // Tells whether only the block before goes to `block`, when a number is equal to another one.
     private mtd const isRareSide(index: u32)->bool
     {
         let block = ref .body.blocks[index]
@@ -113,16 +113,14 @@ impl Emitter
         }
 
         // A truth value or a few bits are as often equal as not.
-        let test = ref .body.insts[last.c]
-        if (test.op != .Eq and test.op != .Ne) or
-           test.form != .None or
-           not (test.flags & .ImmB) or
-           (test.type == .I8 and test.imm < 2)
+        let test       = ref .body.insts[last.c]
+        let isEquality = test.op == .Eq or test.op == .EqF
+        if not isEquality and test.op != .Ne and test.op != .NeF or test.form != .None or test.type == .I8 and (not (test.flags & .ImmB) or test.imm < 2)
         {
             return false
         }
 
-        let isYes = (test.op == .Eq) != (last.flags & .Invert != .Zero)
+        let isYes = isEquality != (last.flags & .Invert != .Zero)
         return (isYes ? last.a : last.b) == index
     }
 

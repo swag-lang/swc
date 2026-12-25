@@ -182,16 +182,16 @@ using Core.Math, Prism.Vulkan
             // The extra rays after a pan must use the previous state
             // of this view, never the texture being written this frame.
             let rayState    = boundResource(screen, screen.gatherPipeline, #offsetof(TraceConstants.passParams) + 12)
-            let filterState = boundResource(screen, gather, #offsetof(ScreenTemporalConstants.previousLength))
+            let filterState = boundResource(screen, gather, #offsetof(Shading.TemporalPush.previousLength))
             Swag.check(rayState.isValid() and rayState.id == filterState.id)
             let spatial = boundResource(screen, screen.gatherFilterPipeline, 16, .Storage)
-            let signal  = boundResource(screen, gather, #offsetof(ScreenTemporalConstants.current))
+            let signal  = boundResource(screen, gather, #offsetof(Shading.TemporalPush.current))
             Swag.check(spatial.isValid() and spatial.id == signal.id)
             var found = false
             for ref dispatch in screen.dispatches where dispatch.pipeline == gather
             {
                 Swag.check(dispatch.groupsX == 13 and dispatch.groupsY == 19)
-                let age = dispatch.constants[#offsetof(ScreenTemporalConstants.probeAge) / 4]
+                let age = dispatch.constants[#offsetof(Shading.TemporalPush.probeAge) / 4]
                 Swag.check(age > 0 and age == screen.probes.age)
                 found = true
             }

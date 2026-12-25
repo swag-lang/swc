@@ -2,8 +2,8 @@
 #global private
 using Core
 
-// Right code that is refused: the function makes a page that shows its window, and a window leads to its pages. `result from window` reads as "one of
-// the pages of the window", so that it does not say that a new page shows the window. The program must be accepted.
+// The function makes a page that shows its window, and a window leads to its pages. `result from window` reads as "one of the pages of the
+// window", and `result keeps window` as "a new page that shows the window".
 
 struct Window
 {
@@ -19,7 +19,7 @@ struct Page
 }
 
 internal func create(window: *Window)->*Page
-    where result from window
+    where result keeps window
 {
     let page = Memory.new!{Page}()
     page.window = window
@@ -44,6 +44,6 @@ func readsAfter()->u64
         page = create(ref window)
     }
 
-    let parent = page ? page.window : null
-    return parent ? parent.count : 0     // swc-expected-error {{strict_err_ended_view}}
+    let parent = page ? page.window : null     // swc-expected-error {{strict_err_ended_view}}
+    return parent ? parent.count : 0
 }

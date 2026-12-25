@@ -798,11 +798,6 @@ private impl Application
     internal mtd sendDestroyEvents()
         where ends .toDelete
     {
-        if .inModalLoop
-        {
-            return
-        }
-
         for w in .postDestroy
         {
             .destroyWnd(w)
@@ -952,13 +947,10 @@ private impl Application
         }
     }
 
+    // Releases what closed or was replaced during an event. Call it between two events only: the
+    // code that runs in one can still read all of it.
     internal mtd deletePointers()
     {
-        if .inModalLoop
-        {
-            return
-        }
-
         .releaseTimers()
         for p in .toDelete
         {
@@ -971,15 +963,10 @@ private impl Application
         .releaseThemes()
     }
 
-    // Releases the timers that were removed. A modal loop runs inside an event that can still read them.
+    // Releases the timers that were removed. Call it between two events only.
     internal mtd releaseTimers()
         where drops Timer
     {
-        if .inModalLoop
-        {
-            return
-        }
-
         for t in .timersToDelete
         {
             .timers.remove(t)
@@ -989,14 +976,11 @@ private impl Application
         .timersToDelete.clear()
     }
 
-    // Releases the themes that no style uses any more. A modal loop runs inside an event that can still read them.
+    // Releases the themes that no style uses any more. Call it between two events only.
     internal mtd releaseThemes()
         where drops Theme
     {
-        if not .inModalLoop
-        {
-            .retiredThemes?.flush()
-        }
+        .retiredThemes?.flush()
     }
 
     // Returns where the styles of this application leave the themes that they no longer use.
@@ -1137,9 +1121,39 @@ private impl Application
     //
     // Native surfaces yield after idle turns, waking for queued native input. Headless
     // applications process the cycle without waiting.
+    //
+    // What closed during the cycle is released at the end of it, except inside a modal loop: the
+    // event that opened the loop can still read it, and the outer cycle releases it.
     public mtd runFrame()
     {
+        if .inModalLoop
+        {
+            .runModalFrame()
+            return
+        }
+
         let startedAt = Time.monotonicMicroseconds()
+        .sendEvents()
+        .sendDestroyEvents()
+        .paintSurfaces()
+        .deletePointers()
+        .finishFrame(startedAt)
+    }
+
+    // Processes a cycle inside an event, which can still read what closes meanwhile. It reaches no
+    // release: windows, timers, themes and sent events stay in memory until the outer cycle, however
+    // long the modal loop runs.
+    internal mtd runModalFrame()
+    {
+        let startedAt = Time.monotonicMicroseconds()
+        .sendEvents()
+        .paintSurfaces()
+        .finishFrame(startedAt)
+    }
+
+    // Sends everything that waits to the windows.
+    mtd sendEvents()
+    {
         .frameTrace.beginFrame()
         .advanceClock()
         Memory.releaseTemporaryAllocations()
@@ -1152,9 +1166,11 @@ private impl Application
         .sendKeyboardEvents()
         .sendMouseEvents()
         .sendPostedEvents()
-        .sendDestroyEvents()
-        .paintSurfaces()
-        .deletePointers()
+    }
+
+    // Ends a cycle once its surfaces are painted.
+    mtd finishFrame(startedAt: u64)
+    {
         .collectRetiredPdfWorkers(false)
 
         .sigFrame.call(me)
@@ -1197,6 +1213,9 @@ private impl Application
         return .runModalLoop(surface, cb, restoreTo, dim: true)
     }
 
+    // Reports whether nothing destroyed a surface, which leaves the list only at the end of the outer cycle.
+    mtd isOpen(surface: *Surface)->bool => .surfaces.contains(surface) and not surface.wnd.isPendingDestroy
+
     // A short wait can reserve input without tinting the newly disabled surfaces.
     internal mtd runModalLoop(surface: maybe *Surface, cb: maybe FrameCallback, restoreTo: maybe *Surface, dim: bool)->WndId
     {
@@ -1236,19 +1255,20 @@ private impl Application
         var refused: String
         while not .mustQuit and not .endModal
         {
-            if surface and not .surfaces.contains(surface)
+            if surface and not .isOpen(surface)
             {
                 break
             }
 
-            .runFrame()
+            .runModalFrame()
             if cb
             {
                 cb(me)
             }
 
-            // A frame callback can destroy the modal surface while its loop is running.
-            if surface and not .surfaces.contains(surface)
+            // A frame callback can destroy the modal surface while its loop is running. The outer cycle
+            // releases it, so that it is still one of the surfaces here.
+            if surface and not .isOpen(surface)
             {
                 break
             }
@@ -1271,12 +1291,11 @@ private impl Application
             .modalSurfaces.removeBack()
         }
 
-        // A surface disabled on the way in can be destroyed while the loop runs: it has left
-        // `surfaces`, but this list still holds the raw pointer, and enabling or focusing it
-        // would touch freed windows. Keep only the survivors.
+        // A surface disabled on the way in can be destroyed while the loop runs, and this list
+        // still holds it. Keep only the survivors: nothing gives the keyboard to the others.
         for index in reversed(disabledSurfaces.count)
         {
-            if not .surfaces.contains(disabledSurfaces[index])
+            if not .isOpen(disabledSurfaces[index])
             {
                 disabledSurfaces.removeAtOrdered(index)
             }
@@ -1302,13 +1321,13 @@ private impl Application
         // the surface that raised it. The last surface re-enabled is only a last resort: it is the
         // end of the application's list, which is not necessarily where the reader was.
         var restoreSurface: maybe *Surface
-        for candidate in .modalSurfaces.reversed() where .surfaces.contains(candidate)
+        for candidate in .modalSurfaces.reversed() where .isOpen(candidate)
         {
             restoreSurface = candidate
             break
         }
 
-        if not restoreSurface and restoreTo and restoreTo != surface and .surfaces.contains(restoreTo)
+        if not restoreSurface and restoreTo and restoreTo != surface and .isOpen(restoreTo)
         {
             restoreSurface = restoreTo
         }
@@ -1318,7 +1337,7 @@ private impl Application
             restoreSurface = disabledSurfaces.back()
         }
 
-        if mustRestore and restoreSurface and .surfaces.contains(restoreSurface)
+        if mustRestore and restoreSurface and .isOpen(restoreSurface)
         {
             if .renderer.needsNativeWindow() and restoreSurface != .nativeFocusSurface
             {
@@ -2502,6 +2521,8 @@ impl Application
     // with [[Gui.Application.removeTimer]], or let the destruction of `target` retire it.
     mtd addTimer(time: Time.Duration, target: *Wnd)->*Timer
         where ends .timers
+        where .timers keeps target
+        where result keeps target
     {
         let timer = Memory.new!{Timer}()
         Swag.assert(time.milliseconds() > 0, "timer period must be positive")
@@ -2644,13 +2665,16 @@ impl Application
     //
     // Closing the main surface or requesting quit destroys the remaining surfaces before this
     // returns false. The host may create a new main surface and start another session.
+    //
+    // Inside a modal loop, it releases nothing and only reports whether the session is still open.
     mtd runHostedFrame()->bool
         where ends .toDelete
     {
         .runFrame()
-        if .mainSurface and not .mustQuit
+        let isOpen = .mainSurface != null and not .mustQuit
+        if isOpen or .inModalLoop != 0
         {
-            return true
+            return isOpen
         }
 
         for surface in .surfaces

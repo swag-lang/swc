@@ -19,6 +19,7 @@ struct OrbitCamera
         verticalFov: Angle = Angle.fromDegrees(45)     // Vertical field of view.
         sceneRadius: f32   = 1     // Radius of what is shown, which places the depth range.
         halfHeight:  f32           // Half the height an orthographic view shows, in world units, 0 for a perspective view.
+        metering:    CameraMetering     // Exposure adjustments inherited by looking through a scene camera.
     }
 }
 
@@ -40,6 +41,7 @@ impl OrbitCamera
     // Frames `bounds` entirely, keeping the current yaw, pitch and projection.
     mtd fit(bounds: Bounds)
     {
+        .metering = {}
         if bounds.isEmpty()
         {
             .target      = {}
@@ -187,6 +189,7 @@ impl OrbitCamera
         let elevation = Math.toDegrees(Math.asin(Math.clamp(direction.y, -1, 1)))
         .yaw        = Angle.fromRadians(Math.atan2(direction.x, direction.z))
         .pitch      = Angle.fromDegrees(Math.clamp(elevation, -MaxPitch, MaxPitch))
+        .metering   = camera.metering
         .halfHeight = camera.kind == .Orthographic ? Math.max(Math.abs(camera.yMagnify), 1e-6) : 0
         if camera.kind == .Perspective
         {

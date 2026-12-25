@@ -43,13 +43,6 @@ impl AlphaResources
     }
 }
 
-struct AlphaClearConstants
-{
-    layers: u32
-    width:  u32
-    region: TransmissionRegion
-}
-
 struct AlphaClearPass
 {
     pipeline: PipelineHandle
@@ -63,7 +56,7 @@ impl IRenderPass for AlphaClearPass
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         commands.setPipeline(.pipeline)
-        commands.setPushConstants(AlphaClearConstants{graph.bufferDescriptor(.layers).index, .width, .region})
+        commands.setPushConstants(Shading.AlphaClearPush{graph.bufferDescriptor(.layers).index, .width, .region.left, .region.top, .region.right, .region.bottom})
         commands.dispatch((.region.right - .region.left + 31) / 32, (.region.bottom - .region.top + 1) / 2)
     }
 }

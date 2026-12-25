@@ -63,11 +63,11 @@ impl CpuDevice
         var task: Array!{u32}
         if desc.shaders.glslTask.count
         {
-            let taskText = try .meshStageText(desc.shaders.glslTask)
+            let taskText = try .meshStageText(desc.shaders.text(.Task, .shaderLanguage))
             task = try .loadStage(.stageSource(taskText, .Task, "task"), name)
         }
 
-        let meshText  = try .meshStageText(desc.shaders.glslMesh)
+        let meshText  = try .meshStageText(desc.shaders.text(.Mesh, .shaderLanguage))
         let mesh      = try .loadStage(.stageSource(meshText, .Mesh, "mesh"), name)
         let meshStage = try Vulkan.Shader.Reflection.parse(mesh.toSlice())
         let fragment  = try .loadFragment(desc, ref meshStage)

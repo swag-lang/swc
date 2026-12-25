@@ -1782,8 +1782,10 @@ private func resolveVariable(program: *Program, id: SymbolId)
     }
     else if typeNode == 0 or type != Native.Invalid
     {
+        body.locate(init)
         value = settle(ref body, evaluateInitial(ref body, init, type, symbol.name), init)
         value = requireKnown(ref body, value, init)
+        body.locate(init)
         if type == Native.Invalid or isOpenArray(program, type)
         {
             type = value.type
@@ -2246,7 +2248,9 @@ private func buildDefault(body: *Body, index: u32)
             continue
         }
 
+        body.locate(field.init)
         let value = requireKnown(body, evaluateInitial(body, field.init, field.type, field.name), field.init)
+        body.locate(field.init)
         if value.isError()
         {
             continue
@@ -2294,7 +2298,9 @@ private func buildParts(body: *Body, index: u32)
             continue
         }
 
+        body.locate(field.init)
         let value = requireKnown(body, evaluateInitial(body, field.init, field.type, field.name), field.init)
+        body.locate(field.init)
         if value.isError()
         {
             continue

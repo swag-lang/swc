@@ -234,6 +234,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   like any function that others call, and a function named there cannot have an effect that its type does not say. `driver.strictbodies.swg` has one
   test for each place, wrong and right, for the three checkers. Left: a default argument, or a constant alone, that names a function by `ref` is
   only refused where it is used, so that the module that writes it is not told when it does not use it.
+- Right code refused: in a tree whose nodes own a list of nodes, `root.pages.add(Memory.new!{Page}())` ends a view of a child of a child of
+  `root`. The new object and the elements of the list are one region, whose place is not known, so that the list of an element can be
+  the one that grows. A mark on a region that only has objects made by the function would tell them apart.
 - Time of this rule, to take back: `checkStrict` went from 7,914 to 10,167 M instructions in the compiler (+28%), from 6,356 to 8,071 in
   `swagvault` (+27%), from 1,439 to 1,624 in `core` (+13%) and from 74,226 to 79,418 in `gui` (+7%). In the compiler, the second judgments take
   1,416 M of the 2,253. What the calls can end takes 602 M, and what a function shows 357 M, in both judgments. Next: judge the second time only the
@@ -248,7 +251,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Refused on purpose: `Memory.delete(.item)` then `.item = Memory.new!{Item}()`, for a field with `Swag.Owns`. The program can have a handle or
   a closure that leads to the struct, so that the second call could read the field. Make the new object first, or write null before.
 - Next: declare `released` in `gui` with `Swag.EndsGroup`, once the clauses for storage that no signature shows are gone, and use it in the
-  functions that run the loop of the events.
+  five public functions that release what closed (decision 14 of the design). `runFrame` and `runHostedFrame` release nothing
+  inside a modal loop, by a test at run time: the check of a caller has to refuse them in a handler.
 - The help of `strict_err_missing_clause` can propose `where any Run.f keeps l`, for a store through an address that a parameter shows. The
   parser refuses this clause. `t.r.f keeps l` says it when a field leads there. No clause does for an element of a list, so that the store
   has to be in the function that owns the list. The help has to name the path, or say that there is no clause. The help of
@@ -272,6 +276,18 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: right code is refused: `node.name = value` on the result of `Memory.new!{Node}()` asks for `ends any Node.name`.
 - Evidence: right code is refused: a variable that can have one of two closures joins what they captured, so that a call of one of them ends
   what the other captured too (`tests/strict/open/memory.two_closures.swg`).
+- Evidence: `result keeps y` says what a new object shows (`memory.result_keeps.swg`, `memory.result_keeps_made.swg`, `memory.result_owned.swg`).
+  It is written in `gui` for `Application.addTimer`, `ListCtrl.createLine` with a parent line, `ListCtrl.setItem`, `MenuCtrl.addWidget`,
+  `MenuCtrl.createBar`, `ToolDock.addTool`, `EditBox.create`, `Header.addColumn` and `Tab.addItem`. The other functions of `gui` and
+  `swagvault` that return a new object wait for one of these:
+  - A tree whose nodes have views, where one region stands for all the windows (`tests/strict/open/memory.tree_views.swg`): `Wnd.create` and
+    the `create` of the controls, dialogs and pages that call it, `createSurface`, `createPopup`, `createCommandMenu`, `addNoteRow`,
+    `addButton`, `addRowAction`, `addTextField`, and `ListCtrl.createLine` with an icon, for the tree of the lines.
+  - The result is an object that the graph already has, so the clause is `result from`: `TaskGraph.spawn` and `TaskGraph.spawnCaller`.
+  - `id` shows a string of the new item itself: `addItem` of `MenuCtrl`, `PopupListCtrl` and `ComboBox`, and `MenuCtrl.addPopup`.
+  - The result is an old object or a new one, held by a table as a pointer without a type: `FontCache.getGlyphMetrics`.
+- Evidence: right code is refused: a new object that gets an `Own!{T}` whose object shows `y` is refused with `result keeps y`, though the clause
+  says it. The way through the owner is not followed as a part of the new object.
 - Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
 - Related: design.safety.003, design.safety.007

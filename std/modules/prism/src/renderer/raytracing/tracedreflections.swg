@@ -2,23 +2,6 @@
 
 using Core, Core.Math
 
-// Parameters of the traced reflection passes, one record of a storage buffer, in the std430
-// layout of `TracedReflectionParameters` in `shaders/tracedreflections.glsl`.
-struct TracedReflectionParameters
-{
-    raySize:         [2] u32
-    scale:           u32
-    samples:         u32
-    maxRoughness:    f32
-    screenRoughness: f32
-    distance:        f32
-    screenDistance:  f32
-    screenThickness: f32
-    roughnessFade:   f32
-    iterations:      u32
-    minWeight:       f32
-}
-
 // Push constants of the opaque scene traversal. Glass uses its own layout.
 struct TracedReflectionTraceConstants
 {
@@ -26,45 +9,14 @@ struct TracedReflectionTraceConstants
     extra: [4] u32
 }
 
-// Push constants of `shaders/tracedreflections.screen.comp`.
-struct TracedReflectionScreenConstants
+// Returns the text of a pass of the traced reflections written in Swag. Call it through `#run`.
+func reflectionShader(entry, name: string, source: [..] const u8)->string
 {
-    view:          u32
-    parameters:    u32
-    depth:         u32
-    normals:       u32
-    hzb:           u32
-    lit:           u32
-    previousDepth: u32
-    motion:        u32
-    cut:           u32
-    rays:          u32
-    radiance:      u32
-    misses:        u32
+    return kept(swagStage(entry, [SwagCommon, SwagScreenSpace, SwagReflections, swagFile(name, source)]))
 }
 
-// Push constants of `shaders/tracedreflections.resolve.comp`.
-struct TracedReflectionResolveConstants
-{
-    view:        u32
-    guide:       u32
-    parameters:  u32
-    rays:        u32
-    radiance:    u32
-    destination: u32
-    hitDistance: u32
-}
-
-// Push constants of `shaders/tracedreflections.compose.comp`.
-struct TracedReflectionComposeConstants
-{
-    view:       u32
-    depth:      u32
-    normals:    u32
-    parameters: u32
-    signal:     u32
-    composed:   u32
-}
+// What the passes of the traced reflections written in Swag share.
+const SwagReflections = #run swagFile("tracedreflections.swg", #include("shaders/tracedreflections.swg"))
 
 // Records the trace of the traced reflections, whose push constants are those of the traced
 // scene; the descriptors of the graph's resources are filled when it records.
@@ -117,7 +69,7 @@ struct TracedReflections
     composePipeline:  PipelineHandle
     parameters:       BufferHandle     // The parameters of the frame.
     parameterEntry:   Descriptor
-    record:           TracedReflectionParameters
+    record:           Shading.ReflectionParameters
     clearMisses:      ScreenDispatch
     screenTrace:      ScreenDispatch
     trace:            TracedReflectionTrace
@@ -126,17 +78,19 @@ struct TracedReflections
 
 impl TracedReflections
 {
-    private const CommonSource    = #run shaderText(#include("shaders/tracedreflections.glsl"))
-    private const TraceSource     = #run shaderText(#include("shaders/tracedreflections.trace.comp"))
-    private const GlassSource     = #run shaderText(#include("shaders/tracedreflections.glass.comp"))
-    private const LightingSource  = #run shaderText(#include("shaders/tracedreflectionlighting.glsl"))
-    private const ClearSource     = #run shaderText(#include("shaders/tracedreflections.clear.comp"))
-    private const CandidateSource = #run shaderText(#include("shaders/tracedreflections.screen.comp"))
-    private const ResolveSource   = #run shaderText(#include("shaders/tracedreflections.resolve.comp"))
-    private const ComposeSource   = #run shaderText(#include("shaders/tracedreflections.compose.comp"))
-    private const ScreenSource    = #run shaderText(#include("../screenspace/shaders/screenspace.glsl"))
-    private const ProbesSource    = #run shaderText(#include("../../lighting/shaders/probes.glsl"))
-    private const CacheSource     = #run shaderText(#include("../../lighting/shaders/radiancecache.glsl"))
+    // The passes that also have a text in Swag, in the two languages.
+    const ClearShaders   = ShaderSources{glslCompute: #run shaderText(#include("shaders/tracedreflections.clear.comp")), swagCompute: #run reflectionShader("clearReflectionMisses", "clear.swg", #include("shaders/tracedreflections.clear.swg")), name: "tracedreflections.clear.comp"}
+    const ScreenShaders  = ShaderSources{glslCompute: #run shaderText(#include("shaders/tracedreflections.screen.comp")), swagCompute: #run reflectionShader("traceScreenReflections", "screen.swg", #include("shaders/tracedreflections.screen.swg")), name: "tracedreflections.screen.comp"}
+    const ResolveShaders = ShaderSources{glslCompute: #run shaderText(#include("shaders/tracedreflections.resolve.comp")), swagCompute: #run reflectionShader("resolveTracedReflections", "resolve.swg", #include("shaders/tracedreflections.resolve.swg")), name: "tracedreflections.resolve.comp"}
+    const ComposeShaders = ShaderSources{glslCompute: #run shaderText(#include("shaders/tracedreflections.compose.comp")), swagCompute: #run reflectionShader("composeReflections", "compose.swg", #include("shaders/tracedreflections.compose.swg")), name: "tracedreflections.compose.comp"}
+
+    private const CommonSource   = #run shaderText(#include("shaders/tracedreflections.glsl"))
+    private const TraceSource    = #run shaderText(#include("shaders/tracedreflections.trace.comp"))
+    private const GlassSource    = #run shaderText(#include("shaders/tracedreflections.glass.comp"))
+    private const LightingSource = #run shaderText(#include("shaders/tracedreflectionlighting.glsl"))
+    private const ScreenSource   = #run shaderText(#include("../screenspace/shaders/screenspace.glsl"))
+    private const ProbesSource   = #run shaderText(#include("../../lighting/shaders/probes.glsl"))
+    private const CacheSource    = #run shaderText(#include("../../lighting/shaders/radiancecache.glsl"))
 
     // The G-buffer and the software BVH both use the screen-space passes' compute features.
     func supports(features: DeviceFeatures)->bool => ScreenSpaceLighting.supports(features)
@@ -195,7 +149,7 @@ impl TracedReflections
     }
 
     // Returns the compute stage of the screen-space pass `body`.
-    private func screenSource(body: string)->String
+    func screenSource(body: string)->String
     {
         var text = String.from(TracedReflections.CommonSource)
         text += body
@@ -208,9 +162,12 @@ impl TracedReflections
                 pushConstantBytes: cast(u32, #sizeof(TracedReflectionTraceConstants))}
     }
 
-    private func screenDesc(name, source: string)->ComputePipelineDesc
+    // Returns the pipeline of a pass, of which `source` is the whole GLSL.
+    private func screenDesc(shaders: ShaderSources, source: string)->ComputePipelineDesc
     {
-        return {shaders: {glslCompute: source, name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes}
+        var full = shaders
+        full.glslCompute = source
+        return {shaders: full, pushConstantBytes: ScreenDispatch.PushConstantBytes}
     }
 
     // Starts building the reflection passes that every scene uses. The trace through the software
@@ -225,10 +182,10 @@ impl TracedReflections
             device.prepareComputePipeline(traceDesc(trace, false))
         }
 
-        device.prepareComputePipeline(screenDesc("tracedreflections.clear.comp", screenSource(ClearSource)))
-        device.prepareComputePipeline(screenDesc("tracedreflections.screen.comp", screenSource(CandidateSource)))
-        device.prepareComputePipeline(screenDesc("tracedreflections.resolve.comp", screenSource(ResolveSource)))
-        device.prepareComputePipeline(screenDesc("tracedreflections.compose.comp", screenSource(ComposeSource)))
+        device.prepareComputePipeline(screenDesc(ClearShaders, screenSource(ClearShaders.glslCompute)))
+        device.prepareComputePipeline(screenDesc(ScreenShaders, screenSource(ScreenShaders.glslCompute)))
+        device.prepareComputePipeline(screenDesc(ResolveShaders, screenSource(ResolveShaders.glslCompute)))
+        device.prepareComputePipeline(screenDesc(ComposeShaders, screenSource(ComposeShaders.glslCompute)))
     }
 
     internal func prepareHardwareTrace(device: *VulkanDevice)
@@ -269,22 +226,22 @@ impl TracedReflections
 
         if not .clearPipeline.isValid()
         {
-            .clearPipeline = device.adoptCompute(screenDesc("tracedreflections.clear.comp", screenSource(ClearSource)))
+            .clearPipeline = device.adoptCompute(screenDesc(ClearShaders, screenSource(ClearShaders.glslCompute)))
         }
 
         if not .screenPipeline.isValid()
         {
-            .screenPipeline = device.adoptCompute(screenDesc("tracedreflections.screen.comp", screenSource(CandidateSource)))
+            .screenPipeline = device.adoptCompute(screenDesc(ScreenShaders, screenSource(ScreenShaders.glslCompute)))
         }
 
         if not .resolvePipeline.isValid()
         {
-            .resolvePipeline = device.adoptCompute(screenDesc("tracedreflections.resolve.comp", screenSource(ResolveSource)))
+            .resolvePipeline = device.adoptCompute(screenDesc(ResolveShaders, screenSource(ResolveShaders.glslCompute)))
         }
 
         if not .composePipeline.isValid()
         {
-            .composePipeline = device.adoptCompute(screenDesc("tracedreflections.compose.comp", screenSource(ComposeSource)))
+            .composePipeline = device.adoptCompute(screenDesc(ComposeShaders, screenSource(ComposeShaders.glslCompute)))
         }
 
         return .traceFor(hardware).isValid() and
@@ -329,31 +286,31 @@ impl TracedReflections
 
             if not .clearPipeline.isValid()
             {
-                .clearPipeline = try device.createComputePipeline(screenDesc("tracedreflections.clear.comp", screenSource(ClearSource)))
+                .clearPipeline = try device.createComputePipeline(screenDesc(ClearShaders, screenSource(ClearShaders.glslCompute)))
             }
 
             if not .screenPipeline.isValid()
             {
-                .screenPipeline = try device.createComputePipeline(screenDesc("tracedreflections.screen.comp", screenSource(CandidateSource)))
+                .screenPipeline = try device.createComputePipeline(screenDesc(ScreenShaders, screenSource(ScreenShaders.glslCompute)))
             }
 
             if not .resolvePipeline.isValid()
             {
-                .resolvePipeline = try device.createComputePipeline(screenDesc("tracedreflections.resolve.comp", screenSource(ResolveSource)))
+                .resolvePipeline = try device.createComputePipeline(screenDesc(ResolveShaders, screenSource(ResolveShaders.glslCompute)))
             }
 
             if not .composePipeline.isValid()
             {
-                .composePipeline = try device.createComputePipeline(screenDesc("tracedreflections.compose.comp", screenSource(ComposeSource)))
+                .composePipeline = try device.createComputePipeline(screenDesc(ComposeShaders, screenSource(ComposeShaders.glslCompute)))
             }
 
-            .parameters     = try device.createBuffer(BufferDesc{size: #sizeof(TracedReflectionParameters), usage: .Storage}, [])
-            .parameterEntry = try device.createBufferDescriptor(.parameters, 0, #sizeof(TracedReflectionParameters))
+            .parameters     = try device.createBuffer(BufferDesc{size: #sizeof(Shading.ReflectionParameters), usage: .Storage}, [])
+            .parameterEntry = try device.createBufferDescriptor(.parameters, 0, #sizeof(Shading.ReflectionParameters))
             .prepared       = true
         }
 
         let size = reflectionSignalSize(settings.resolution, width, height)
-        var record: TracedReflectionParameters
+        var record: Shading.ReflectionParameters
         record.scale           = size.scale
         record.raySize         = [size.width, size.height]
         record.samples         = Math.clamp(settings.samples, 1, 8)
@@ -366,7 +323,7 @@ impl TracedReflections
         record.iterations      = screen.reflections.iterations
         record.minWeight       = Math.max(settings.minWeight, 0)
         .record                = record
-        try device.writeBuffer(.parameters, 0, Swag.makeSlice(cast([*] const u8, ref record), #sizeof(TracedReflectionParameters)))
+        try device.writeBuffer(.parameters, 0, Swag.makeSlice(cast([*] const u8, ref record), #sizeof(Shading.ReflectionParameters)))
     }
 
     // Releases what `prepare` created.
@@ -432,23 +389,23 @@ impl TracedReflections
         let scale      = .record.scale
 
         // The rays, with what each brings back.
-        let rays     = graph.createTexture("traced reflection rays", {width: raySize[0], height: raySize[1], format: .Rgba32Float, mipmaps: false, storage: true})
-        let radiance = graph.createTexture("traced reflection light", {width: raySize[0], height: raySize[1], format: .Rgba16Float, mipmaps: false, storage: true})
+        let rays     = graph.createTexture("traced reflection rays", {width: raySize.x, height: raySize.y, format: .Rgba32Float, mipmaps: false, storage: true})
+        let radiance = graph.createTexture("traced reflection light", {width: raySize.x, height: raySize.y, format: .Rgba16Float, mipmaps: false, storage: true})
 
         // Three indirect arguments and a count, followed by one direction and index per miss.
-        let missBytes = (1 + cast(u64, raySize[0]) * raySize[1]) * 16
+        let missBytes = (1 + cast(u64, raySize.x) * raySize.y) * 16
         let misses    = graph.createBuffer("reflection screen misses", {size: missBytes, usage: .Storage | .Indirect})
-        .clearMisses = ScreenDispatch.of(.clearPipeline, 0_u32, 1, 1)
-        .clearMisses.bind(0, misses, .Buffer)
+        .clearMisses = ScreenDispatch.of(.clearPipeline, Shading.ReflectionClearPush{}, 1, 1)
+        .clearMisses.bind(#offsetof(Shading.ReflectionClearPush.misses), misses, .Buffer)
         let clear = graph.addPass("clear reflection misses", .Compute)
         graph.write(clear, misses)
 
-        .screenTrace = ScreenDispatch.of(.screenPipeline, TracedReflectionScreenConstants{view: view, parameters: parameters}, raySize[0], raySize[1])
-        .screenTrace.bind(#offsetof(TracedReflectionScreenConstants.depth), gbuffer, .Depth)
-        .screenTrace.bind(#offsetof(TracedReflectionScreenConstants.normals), gbuffer, .Color, 0)
-        .screenTrace.bind(#offsetof(TracedReflectionScreenConstants.rays), rays, .Storage)
-        .screenTrace.bind(#offsetof(TracedReflectionScreenConstants.radiance), radiance, .Storage)
-        .screenTrace.bind(#offsetof(TracedReflectionScreenConstants.misses), misses, .Buffer)
+        .screenTrace = ScreenDispatch.of(.screenPipeline, Shading.ReflectionScreenPush{view: view, parameters: parameters}, raySize.x, raySize.y)
+        .screenTrace.bind(#offsetof(Shading.ReflectionScreenPush.depth), gbuffer, .Depth)
+        .screenTrace.bind(#offsetof(Shading.ReflectionScreenPush.normals), gbuffer, .Color, 0)
+        .screenTrace.bind(#offsetof(Shading.ReflectionScreenPush.rays), rays, .Storage)
+        .screenTrace.bind(#offsetof(Shading.ReflectionScreenPush.radiance), radiance, .Storage)
+        .screenTrace.bind(#offsetof(Shading.ReflectionScreenPush.misses), misses, .Buffer)
         let candidates = graph.addPass("traced reflection screen", .Compute)
         graph.read(candidates, gbuffer)
         graph.use(candidates, gbuffer, .DepthRead)
@@ -456,11 +413,11 @@ impl TracedReflections
         graph.write(candidates, misses)
         if lit.isValid() and .record.screenRoughness >= 0
         {
-            .screenTrace.bind(#offsetof(TracedReflectionScreenConstants.hzb), hzb, .Texture)
-            .screenTrace.bind(#offsetof(TracedReflectionScreenConstants.lit), lit, .Texture)
-            .screenTrace.bind(#offsetof(TracedReflectionScreenConstants.previousDepth), screen.previousDepth, .Texture)
-            .screenTrace.bind(#offsetof(TracedReflectionScreenConstants.motion), gbuffer, .Color, 1)
-            .screenTrace.bind(#offsetof(TracedReflectionScreenConstants.cut), screen.cut, .Texture)
+            .screenTrace.bind(#offsetof(Shading.ReflectionScreenPush.hzb), hzb, .Texture)
+            .screenTrace.bind(#offsetof(Shading.ReflectionScreenPush.lit), lit, .Texture)
+            .screenTrace.bind(#offsetof(Shading.ReflectionScreenPush.previousDepth), screen.previousDepth, .Texture)
+            .screenTrace.bind(#offsetof(Shading.ReflectionScreenPush.motion), gbuffer, .Color, 1)
+            .screenTrace.bind(#offsetof(Shading.ReflectionScreenPush.cut), screen.cut, .Texture)
             graph.read(candidates, hzb)
             graph.read(candidates, lit)
             graph.read(candidates, screen.previousDepth)
@@ -501,18 +458,18 @@ impl TracedReflections
         graph.write(traced, radiance)
 
         // The guide of the rays' resolution, the screen-space passes' own when they declared it.
-        let size  = {width: raySize[0], height: raySize[1], scale: scale}
+        let size  = {width: raySize.x, height: raySize.y, scale: scale}
         let guide = screen.guide(graph, size, ref .dispatches)
 
         // Their light at every ray texel.
-        let resolved    = graph.createTexture("traced reflection resolve", {width: raySize[0], height: raySize[1], format: .Rgba16Float, mipmaps: false, storage: true})
-        let hitDistance = graph.createTexture("traced reflection hit distance", {width: raySize[0], height: raySize[1], format: .R32Float, mipmaps: false, storage: true})
-        var resolve     = ScreenDispatch.of(.resolvePipeline, TracedReflectionResolveConstants{view: view, parameters: parameters}, raySize[0], raySize[1])
-        resolve.bind(#offsetof(TracedReflectionResolveConstants.guide), guide, .Texture)
-        resolve.bind(#offsetof(TracedReflectionResolveConstants.rays), rays, .Texture)
-        resolve.bind(#offsetof(TracedReflectionResolveConstants.radiance), radiance, .Texture)
-        resolve.bind(#offsetof(TracedReflectionResolveConstants.destination), resolved, .Storage)
-        resolve.bind(#offsetof(TracedReflectionResolveConstants.hitDistance), hitDistance, .Storage)
+        let resolved    = graph.createTexture("traced reflection resolve", {width: raySize.x, height: raySize.y, format: .Rgba16Float, mipmaps: false, storage: true})
+        let hitDistance = graph.createTexture("traced reflection hit distance", {width: raySize.x, height: raySize.y, format: .R32Float, mipmaps: false, storage: true})
+        var resolve     = ScreenDispatch.of(.resolvePipeline, Shading.TracedReflectionResolvePush{view: view, parameters: parameters}, raySize.x, raySize.y)
+        resolve.bind(#offsetof(Shading.TracedReflectionResolvePush.guide), guide, .Texture)
+        resolve.bind(#offsetof(Shading.TracedReflectionResolvePush.rays), rays, .Texture)
+        resolve.bind(#offsetof(Shading.TracedReflectionResolvePush.radiance), radiance, .Texture)
+        resolve.bind(#offsetof(Shading.TracedReflectionResolvePush.destination), resolved, .Storage)
+        resolve.bind(#offsetof(Shading.TracedReflectionResolvePush.hitDistance), hitDistance, .Storage)
         let resolving = graph.addPass("traced reflection resolve", .Compute)
         graph.read(resolving, guide)
         graph.read(resolving, rays)
@@ -536,11 +493,11 @@ impl TracedReflections
                                               screen.previousDepthValid,
                                               ref .dispatches)
         let composed = graph.createTexture("composed reflections", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        var compose  = ScreenDispatch.of(.composePipeline, TracedReflectionComposeConstants{view: view, parameters: parameters}, width, height)
-        compose.bind(#offsetof(TracedReflectionComposeConstants.depth), gbuffer, .Depth)
-        compose.bind(#offsetof(TracedReflectionComposeConstants.normals), gbuffer, .Color, 0)
-        compose.bind(#offsetof(TracedReflectionComposeConstants.signal), denoised, .Texture)
-        compose.bind(#offsetof(TracedReflectionComposeConstants.composed), composed, .Storage)
+        var compose  = ScreenDispatch.of(.composePipeline, Shading.ReflectionComposePush{view: view, parameters: parameters}, width, height)
+        compose.bind(#offsetof(Shading.ReflectionComposePush.depth), gbuffer, .Depth)
+        compose.bind(#offsetof(Shading.ReflectionComposePush.normals), gbuffer, .Color, 0)
+        compose.bind(#offsetof(Shading.ReflectionComposePush.signal), denoised, .Texture)
+        compose.bind(#offsetof(Shading.ReflectionComposePush.composed), composed, .Storage)
         let composing = graph.addPass("traced reflection composition", .Compute)
         graph.read(composing, gbuffer)
         graph.use(composing, gbuffer, .DepthRead)

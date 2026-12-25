@@ -822,10 +822,18 @@ impl HeadlessHost
     }
 
     // Drains posted events, destruction, deferred layout, and object deletion.
+    //
+    // Inside a modal loop it destroys and deletes nothing, as [[Gui.Application.runFrame]] does.
     mtd pump()
     {
         .app.renderer.setCurrentContext(.surface.rc)
         .pumpPostedEvents()
+        if .app.isInModalLoop()
+        {
+            .root.flushLayout()
+            return
+        }
+
         .pumpDestroyEvents()
         .app.renderer.setCurrentContext(.surface.rc)
         .root.flushLayout()
@@ -1670,7 +1678,7 @@ impl HeadlessHost
         target.sendEvent(ref evt)
     }
 
-    // Drains the application's posted event queue.
+    // Drains the application's posted event queue. Inside a modal loop, the events wait for the outer cycle to release them.
     mtd pumpPostedEvents()
     {
         // Other threads post while the test runs, exactly as they do beside the real event loop.
@@ -1697,7 +1705,14 @@ impl HeadlessHost
                 needUpdateState = true
             }
 
-            Memory.delete(it.buffer, Swag.kindOf(it))
+            if .app.isInModalLoop()
+            {
+                .app.toDelete.add({ptr: it.buffer, type: Swag.kindOf(it)})
+            }
+            else
+            {
+                Memory.delete(it.buffer, Swag.kindOf(it))
+            }
         }
 
         if needUpdateState and not .root.isPendingDestroy
@@ -1719,11 +1734,14 @@ impl HeadlessHost
         }
     }
 
-    // Releases the timers that were removed.
+    // Releases the timers that were removed. Inside a modal loop, they wait for the outer cycle.
     mtd pumpTimerQueues()
         where ends .app
     {
-        .app.releaseTimers()
+        if not .app.isInModalLoop()
+        {
+            .app.releaseTimers()
+        }
     }
 
     // Releases objects queued for deferred deletion.

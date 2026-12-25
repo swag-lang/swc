@@ -351,6 +351,9 @@ for all the invocations of the workgroup, which then see what the others wrote t
 An atomic such as 'Swag.Gpu.atomicAdd' changes a number that several invocations change at
 once, in a buffer or in a 'groupshared' variable, and returns what it was. The number has 32 or 64
 bits. An atomic orders nothing else: 'Swag.Gpu.memoryBarrier' does it for the memories that it names.
+
+When invocations read what others write in a buffer while the shader runs, name it by
+'Swag.Gpu.coherentBuffer' instead of 'Swag.Gpu.buffer'.
 */
 
 struct CountPush

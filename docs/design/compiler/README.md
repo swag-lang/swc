@@ -394,6 +394,9 @@ it, so discuss the contract before the code.
   position in a text. The loads go away, with one before the loop, and every store stays: no other function or thread
   sees a difference. The loop calls nothing, and its other stores are known to be in other variables or in other bytes.
   What is added to the address of a variable is taken to stay in it.
+- `storesinker.swg` then writes once after a loop what the loop wrote there at each turn, such as the position of a reader
+  that goes through a text. Only for a loop that always writes the place before it ends, so nothing is written that was
+  not, and that neither calls a function nor uses an address that nothing tells.
 - `placereuser.swg` reads in a value what the memory is known to have when each way to a load has just written or read
   the place, such as the turns of a loop and what comes before it. The value then goes from one loop to the next without
   a wait for the memory. A place is a variable, or what is at an index that did not change since. A variable that a loop
@@ -417,16 +420,22 @@ it, so discuss the contract before the code.
   `next = at + 1` becomes `text[next - 1]`, whose displacement costs nothing. The old index then ends where the new one
   starts, and `mergeCopies` in the allocator gives one register to all the variables that follow each other this way.
 - A Linux executable that is always loaded at the same place reads the variables of a module at an address that is in the
-  instruction, beside an index. No register then holds the start of a table. Libraries, Windows executables and the code
+  instruction, beside an index. No register then holds the start of a table, and an offset that nothing scales takes the
+  place of the base, which is shorter than an index and faster. Libraries, Windows executables and the code
   that the JIT writes compute it from the address of the instruction. `ProcessStart.isFixed` says which one a file is.
-- `lateblocks.swg`, in the backend, writes after the function what a loop only runs when an integer is equal to a constant,
-  such as the escapes in a text. The other turns take no jump before the end of the loop.
+- `lateblocks.swg`, in the backend, writes after the function what a loop only runs when a number is equal to another one,
+  such as the escapes in a text, or what separates two keys that are the same. The other turns take no jump before the end of the loop.
+- `reuseTest`, in the emitter, leaves out a comparison at the start of a block when the only branch that leads there wrote
+  the same bytes: `a < b`, then `a == b`, compares once. The flags are still there, as a jump and a move keep them.
 - `testsplitter.swg`, in the backend, gives two branches to a condition that needs a number to be under a limit and its
   bit to be set in a constant, such as a test of blanks. It comes last, for the other passes to see one condition.
 - `worksinker.swg` moves what a block computes to the branches that use it, when a path does without, such as the fields
   of an instruction that each case of an interpreter reads. It runs twice. Before branches become selections, only for
   what several branches share: with the value at hand, `if a < b { at = value }` would become a selection, and the next
   turn would wait for it. At the end, for the rest, when a selection or a vector no longer needs a branch without work.
+- `tiesplitter.swg` asks whether two keys are equal before it asks which one is the smallest, when the answer only chooses a
+  value: `x < y or x == y and ...`, in a sort or a heap of records. The order is as often true as false, and the equality
+  nearly never. The order is then a choice without a branch, and what a tie needs is out of the way.
 - `branchhoister.swg` computes before a branch what both of its sides start by computing, such as the place of a key in a
   table: a load that takes long no longer waits for a branch that the processor did not guess.
 - `edgesplitter.swg` takes out of the middle of a loop of one block the tests that only matter at its ends, such as

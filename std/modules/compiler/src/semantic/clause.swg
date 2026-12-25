@@ -11,7 +11,7 @@ using Core, Swag
 // Tells what a clause says.
 enum ClauseKind: u8
 {
-    Result     // `result from <places>`: what the result shows
+    Result     // `result from <places>`: what the result shows, or `result keeps <place>`: what a new object shows
     Keeps      // `<place> keeps <parameter>`
     Ends       // `ends <place>`, `ends any <type>.<field>`
     Drops      // `drops <type>`: a value of this type can end
@@ -68,6 +68,7 @@ struct Clause
     firstPlace: u32             // First of its places in [[Compiler.Semantic.Program.clausePlaces]]
     placeCount: u32             // Number of these
     name:       NameId          // The level or the executor, whose declaration is not looked for
+    isNew:      bool            // The result can be an object that the function made, which shows the places
 }
 
 private const EffectNames: [..] const {name: string, effect: Effects} = [
@@ -191,7 +192,7 @@ func readClauses(body: *Body, index: u32)
             continue
         }
 
-        var clause = Clause{kind: kindOfWord(word), node: child}
+        var clause = Clause{kind: kindOfWord(word), node: child, isNew: tree.node(child).flags & NodeFlag.ClauseNew != 0}
         var places: Array!{ClausePlace}
         let nodes  = tree.childList(child, Slot.ClauseDecl.Places)
         switch clause.kind
@@ -219,10 +220,11 @@ func readClauses(body: *Body, index: u32)
         default:
             let isAny     = tree.node(child).flags & NodeFlag.ClauseAny != 0
             var isRefused = false
+            let name      = clause.isNew ? "keeps" : word
             for node in nodes
             {
                 var place: ClausePlace
-                isRefused = not (isAny ? readClass(body, node, ref place) : readPlace(body, index, node, word, ref place)) or isRefused
+                isRefused = not (isAny ? readClass(body, node, ref place) : readPlace(body, index, node, name, ref place)) or isRefused
                 places.add(place)
             }
 

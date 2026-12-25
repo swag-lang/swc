@@ -25,7 +25,7 @@ private func locked(window: *ViewerWindow)->bool
     host.setup(880, 560)
     defer host.shutdown()
     host.surface.updateFlags(.StandardWindow | .NoShadow)
-    let window  = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+    let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     Swag.require(not locked(window))
     window.openExplorer(privateFolder)
     completeExplorer(ref host, unwrap window.explorer)

@@ -19,6 +19,47 @@ alias BodyHandler = func(context: maybe *void, bytes: [..] const u8)->bool
 // Fills part or all of a request-body chunk and returns its byte count; zero signals end of input.
 alias BodyReader = func(context: maybe *void, buffer: [..] u8)->u64
 
+// The method of a request sent through an [[Net.Http.Client]].
+enum Method
+{
+    Get         // Reads a resource.
+    Head        // Reads the headers of a resource, without its body.
+    Post        // Sends data to be processed.
+    Put         // Stores data at the target.
+    Patch       // Changes part of a resource.
+    Delete      // Removes a resource.
+    Options     // Asks what the target supports.
+}
+
+// Reports a request stopped by its [[Net.Http.Cancellation]].
+struct CancelledError
+{
+    public using base: Swag.BaseError     // Embedded base state.
+}
+
+// A request to stop transfers, which another thread can raise while they run.
+//
+// One value can be shared by several requests, such as all those of a page. It cannot be lowered
+// once raised. Linux notices it during a transfer, within about a second when nothing moves.
+// Windows checks it between native calls, so a call that waits ends at its timeout first.
+#[Swag.NoCopy]
+struct Cancellation
+{
+    internal flag: Swag.AtomicFlag
+}
+
+impl Cancellation
+{
+    // Stops the requests that use this value, now and later. Safe from any thread.
+    mtd cancel()
+    {
+        .flag.raise()
+    }
+
+    // Returns whether [[Net.Http.Cancellation.cancel]] was called.
+    mtd const isCancelled()->bool => .flag.isRaised()
+}
+
 // Limits, headers, and optional body streaming callbacks for a synchronous HTTP request.
 struct RequestOptions
 {
@@ -34,6 +75,8 @@ struct RequestOptions
         requestBodyLength: u64                          // Exact number of bytes the request body reader will produce.
         bodyReader:        maybe BodyReader             // Supplies request chunks when sending a streamed body.
         requestContext:    maybe *void                  // Borrowed state passed to `bodyReader` for this call.
+        decompress:        bool                         // Asks for a compressed body and delivers its content; excludes `bodyHandler`.
+        cancellation:      maybe *Cancellation          // Borrowed request to stop, checked during this call.
     }
 }
 

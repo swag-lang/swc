@@ -46,6 +46,12 @@ const CURLOPT_PATH_AS_IS               = 234_s32
 const CURLOPT_CURLU                    = 10282_s32
 const CURLOPT_HTTP09_ALLOWED           = 285_s32
 const CURLOPT_POST                     = 47_s32
+const CURLOPT_NOBODY                   = 44_s32
+const CURLOPT_NOPROGRESS               = 43_s32
+const CURLOPT_CUSTOMREQUEST            = 10036_s32
+const CURLOPT_FRESH_CONNECT            = 74_s32
+const CURLOPT_XFERINFODATA             = 10057_s32
+const CURLOPT_XFERINFOFUNCTION         = 20219_s32
 const CURLOPT_READDATA                 = 10009_s32
 const CURLOPT_READFUNCTION             = 20012_s32
 const CURLOPT_POSTFIELDSIZE_LARGE      = 30120_s32
@@ -108,6 +114,8 @@ alias curl_version_info_fn   = func(s32)->*const curl_version_info_data
 alias curl_easy_init_fn      = func()->maybe *void
 #[Swag.CallingConvention(.C)]
 alias curl_easy_cleanup_fn   = func(*void)
+#[Swag.CallingConvention(.C)]
+alias curl_easy_reset_fn     = func(*void)
 #[Swag.CallingConvention(.C)]
 alias curl_easy_setopt_fn    = func(*void, s32, ...)->s32
 #[Swag.CallingConvention(.C)]

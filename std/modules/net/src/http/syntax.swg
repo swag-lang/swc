@@ -131,3 +131,44 @@ func authorityHost(host: string)->String
 {
     return Utf8.contains(host, ':'_u8) ? Format.toString("[%]", host) : String.from(host)
 }
+
+// Returns the name of a method as the request line writes it.
+func methodName(method: Method)->string
+{
+    switch #complete method
+    {
+    case .Get:     return "GET"
+    case .Head:    return "HEAD"
+    case .Post:    return "POST"
+    case .Put:     return "PUT"
+    case .Patch:   return "PATCH"
+    case .Delete:  return "DELETE"
+    case .Options: return "OPTIONS"
+    }
+}
+
+// Returns the method of the request that follows a redirect of status `status`.
+func redirectedMethod(status: u32, method: Method)->Method
+{
+    if (status == 303 and method != .Head) or ((status == 301 or status == 302) and method == .Post)
+    {
+        return .Get
+    }
+
+    return method
+}
+
+// Returns whether a client goes on from a response, rather than handing it to its caller.
+//
+// A streamed request body cannot be sent twice, so a redirect that keeps it is not followed.
+func isFollowedRedirect(status: u32, response: *const Response, method: Method, streamed: bool)->bool
+{
+    switch status
+    {
+    case 301, 302, 303, 307, 308:
+        return response.header("location").count != 0 and
+               not (streamed and redirectedMethod(status, method) == method)
+    }
+
+    return false
+}

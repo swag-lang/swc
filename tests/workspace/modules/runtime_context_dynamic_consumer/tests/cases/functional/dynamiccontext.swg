@@ -129,8 +129,8 @@ func verifyDynamicallyLoadedRuntimeContext()
     #static if #os == Swag.TargetOs.Linux
     {
         // A zombie keeps its entry, so this only completes once the closed child is reaped.
-        let childPath = Format.toString("/proc/%", closedChildId)
-        Threading.waitUntil("the closed child is reaped", func|childPath|()->bool => not Directory.exists(childPath.toString()))
+        var childPath = Format.toString("/proc/%", closedChildId)
+        Threading.waitUntil("the closed child is reaped", func|ref childPath|()->bool => not Directory.exists(childPath.toString()))
     }
 
     var reloaded = expect NativeLibrary.load(path)
@@ -184,7 +184,7 @@ func verifyDynamicallyLoadedRuntimeContext()
         Swag.require(childId != 0)
         library.close()
 
-        let childPath = Format.toString("/proc/%", childId)
-        Threading.waitUntil("the closed child is reaped", func|childPath|()->bool => not Directory.exists(childPath.toString()))
+        var childPath = Format.toString("/proc/%", childId)
+        Threading.waitUntil("the closed child is reaped", func|ref childPath|()->bool => not Directory.exists(childPath.toString()))
     }
 }

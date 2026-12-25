@@ -10,7 +10,7 @@
     let created   = Linux.mkdtemp(temporary.storage())
     Swag.require(created == temporary.buffer)
     defer expect Directory.delete(temporary, recurse: true)
-    let ready  = Path.combine(temporary, "ready")
+    var ready  = Path.combine(temporary, "ready")
     let done   = Path.combine(temporary, "done")
     let script = Path.combine(testSourceRoot(), "fixtures/py/keypad.x11.peer.py")
     for mode in 5
@@ -20,7 +20,7 @@
                                                              arguments: [script.toString(), argument.toString(), temporary.toString()],
                                                              standardOutput: .Pipe, standardError: .Pipe})
         defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
-        Threading.waitUntil("the peer is ready or has stopped", func|ref peer, ready|()->bool => File.exists(ready) or not peer.isRunning())
+        Threading.waitUntil("the peer is ready or has stopped", func|ref peer, ref ready|()->bool => File.exists(ready) or not peer.isRunning())
 
         Swag.require(File.exists(ready), "native keypad peer did not become ready")
         var keyboard: Input.Keyboard
@@ -57,7 +57,7 @@
     let created   = Linux.mkdtemp(temporary.storage())
     Swag.require(created == temporary.buffer)
     defer expect Directory.delete(temporary, recurse: true)
-    let ready  = Path.combine(temporary, "ready")
+    var ready  = Path.combine(temporary, "ready")
     let done   = Path.combine(temporary, "done")
     let script = Path.combine(testSourceRoot(), "fixtures/py/pointerbutton.x11.peer.py")
     for button in [1, 3]
@@ -67,7 +67,7 @@
                                                              arguments: [script.toString(), argument.toString(), temporary.toString()],
                                                              standardOutput: .Pipe, standardError: .Pipe})
         defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
-        Threading.waitUntil("the peer is ready or has stopped", func|ref peer, ready|()->bool => File.exists(ready) or not peer.isRunning())
+        Threading.waitUntil("the peer is ready or has stopped", func|ref peer, ref ready|()->bool => File.exists(ready) or not peer.isRunning())
 
         Swag.require(File.exists(ready), "native pointer peer did not become ready")
         let left   = Input.Mouse.isButtonPressed(.Left)

@@ -147,8 +147,8 @@ func waitForPriorityChanges(thread: *const Threading.Thread)
     Swag.require(threadNice(thread.id) == (denied ? lowered : normal))
     Swag.require(thread.priority == (denied ? .Lowest : .Normal))
     thread.safeForceEnd()
-    let taskPath = Format.toString("/proc/self/task/%", thread.id)
-    Threading.waitUntil("the ended thread leaves the process", func|taskPath|()->bool => not Directory.exists(taskPath))
+    var taskPath = Format.toString("/proc/self/task/%", thread.id)
+    Threading.waitUntil("the ended thread leaves the process", func|ref taskPath|()->bool => not Directory.exists(taskPath))
     var finished = false
     catch thread.setPriority(.Normal) as e
     {

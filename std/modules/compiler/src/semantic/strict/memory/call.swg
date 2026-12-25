@@ -450,6 +450,13 @@ impl MemoryChecker
         {
             let given = types.plainOf(program.params[info.firstParam + i].type)
             let kind  = types.storageKind(given)
+            if given == types.plainOf(type)
+            {
+                // The value is one of these itself, such as the pointer that a list receives: [[MemoryChecker.isDropSaidIn]] asks for a clause
+                // for what it leads to.
+                continue
+            }
+
             if not TypeTable.isAddress(kind) and not TypeTable.isPair(kind) or types.get(given).flags & .Const
             {
                 continue

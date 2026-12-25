@@ -234,6 +234,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   like any function that others call, and a function named there cannot have an effect that its type does not say. `driver.strictbodies.swg` has one
   test for each place, wrong and right, for the three checkers. Left: a default argument, or a constant alone, that names a function by `ref` is
   only refused where it is used, so that the module that writes it is not told when it does not use it.
+- Right code refused: in a tree whose nodes own a list of nodes, `root.pages.add(Memory.new!{Page}())` ends a view of a child of a child of
+  `root`. The new object and the elements of the list are one region, whose place is not known, so that the list of an element can be
+  the one that grows. A mark on a region that only has objects made by the function would tell them apart.
 - Time of this rule, to take back: `checkStrict` went from 7,914 to 10,167 M instructions in the compiler (+28%), from 6,356 to 8,071 in
   `swagvault` (+27%), from 1,439 to 1,624 in `core` (+13%) and from 74,226 to 79,418 in `gui` (+7%). In the compiler, the second judgments take
   1,416 M of the 2,253. What the calls can end takes 602 M, and what a function shows 357 M, in both judgments. Next: judge the second time only the

@@ -51,7 +51,8 @@ public impl HdrPlanarView
     // Plane pointers must still refer to readable storage for the described rows.
     mtd const isValidLayout()->bool
     {
-        func isDepth(bits: u32)->bool => bits >= 8 and bits <= 16
+        func isDepth(bits: u32)->bool
+            where never writes => bits >= 8 and bits <= 16
 
         if .width <= 0 or
            .height <= 0 or

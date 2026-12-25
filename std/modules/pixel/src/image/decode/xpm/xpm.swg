@@ -24,7 +24,8 @@ private struct Tokens
 }
 
 #[Swag.Inline]
-internal func isSpace(value: u8)->bool => value == ' ' or (value >= 9 and value <= 13)
+internal func isSpace(value: u8)->bool
+    where never writes => value == ' ' or (value >= 9 and value <= 13)
 
 impl Tokens
 {

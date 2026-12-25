@@ -354,6 +354,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   conversions. The instructions of 125 filters were counted before and after: the worst are `crop` and `flip`, with 1.0% to 1.7% more, which
   is about 4,000 instructions for each call to make the splitter. A turn that writes bytes copies first in local
   variables what the closure captured: a write of a byte could change it, so that it is read again for each pixel.
+- Evidence: `fix --clauses` proposes clauses for 68 functions of `pixel`. The 24 `never writes` are in the sources. The clauses `ends` and `keeps`
+  are not: those of the glyphs name private fields of the font reader, such as `any Face.glyph.bitmap.pitch`, which is a number, in public
+  signatures. The proposal has to name the storage and not its first field (design.safety.004).
 - Question: `Image.visitPixels` is public and gives `image` to its block, which can read any pixel while other turns write theirs. This is 20
   of the 91, and `applyKernel` really reads the neighbours, in another picture. Proposal: a second macro that gives the size and the
   format only, for the filters that need nothing else, and `visitPixels` for a picture that nothing writes.

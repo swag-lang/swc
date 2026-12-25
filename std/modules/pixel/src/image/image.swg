@@ -359,6 +359,7 @@ impl Image
     // Reports whether the image has complete packed pixel storage matching its geometry.
     #[Swag.Inline]
     mtd const isValid()->bool
+        where never writes
     {
         if not .pixels.buffer or
            .width <= 0 or

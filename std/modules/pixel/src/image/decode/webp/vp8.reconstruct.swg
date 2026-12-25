@@ -5,7 +5,7 @@
 //
 #global namespace Webp
 
-using Core
+using Core, Core.Math.Simd
 
 const VP8_PLANE_Y1_WITH_Y2 = 0
 const VP8_PLANE_Y2         = 1

@@ -1,6 +1,6 @@
 #global namespace Collada
 
-using Core, Core.Math, Usd
+using Core, Core.Math, Swag, Usd
 
 // Nodes nested deeper than this are refused: poses are computed by walking the hierarchy.
 private const MaxHierarchyDepth = 1024_u32

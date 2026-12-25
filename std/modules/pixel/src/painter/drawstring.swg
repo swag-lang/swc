@@ -1,6 +1,6 @@
 #global public
 
-using Core
+using Core, Core.Math
 
 // Selects horizontal placement of text inside its layout rectangle.
 enum StringHorzAlignment

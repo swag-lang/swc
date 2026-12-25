@@ -1,3 +1,5 @@
+using Core, Gui
+
 impl MainWindow
 {
     // Starts `kind` on the worker and polls it until `finishOperation` takes the result.

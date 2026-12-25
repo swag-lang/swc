@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Gui
 
 func testAddMonitor(main: *MainWnd, idx: u32)
 {

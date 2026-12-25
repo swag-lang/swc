@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Core.Math
+using Core, Core.Math, Core.Math.Geometry
 
 // What the instance culling pass reads of one instance slot, in the draw table ([[DrawTable]]):
 // its world box, the mesh it places and how it is drawn, in two four-float elements.

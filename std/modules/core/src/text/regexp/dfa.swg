@@ -1,6 +1,8 @@
 #global namespace Parser.Regex
 #global internal
 
+using Swag
+
 // The state that no match can continue from; its identifier is zero so a cleared transition
 // table reads as "dead" rather than as a valid state.
 const DeadState = 0_u32

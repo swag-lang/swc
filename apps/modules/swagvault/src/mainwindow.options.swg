@@ -1,3 +1,5 @@
+using Core
+
 impl MainWindow
 {
     // Applies privacy without firing the switch's save callback.

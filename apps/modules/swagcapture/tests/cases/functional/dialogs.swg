@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Gui
 
 // The caption appearance action reaches the standard application about dialog and closes it
 // through the normal modal action.

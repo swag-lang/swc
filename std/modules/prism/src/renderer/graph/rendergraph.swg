@@ -1,6 +1,6 @@
 #global internal
 
-using Core
+using Core, Swag
 
 // Names a resource of a [[RenderGraph]] frame; the zero value names nothing.
 struct GraphResource

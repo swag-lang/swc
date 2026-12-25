@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Core.Math
+using Core, Core.Math, Swag
 
 // Where the marks of a mesh lie in [[SceneMarks.sets]].
 struct MarkRange

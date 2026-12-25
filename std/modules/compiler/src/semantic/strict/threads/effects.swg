@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // What the calls take and wait for: what the signatures say, and what is found in the bodies that need no clause.
 

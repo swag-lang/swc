@@ -1,5 +1,7 @@
 #global namespace Serialization
 
+using Core.Errors, Core.Math
+
 #[Swag.Inline]
 internal func jsonEscapeMask(block: Simd.U8x16)->u32
 {

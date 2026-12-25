@@ -6,7 +6,7 @@
 #global namespace Mp4
 #global export
 
-using Core, Core.Errors
+using Core, Core.Errors, Audio.Mp4
 
 private const MovieExtendsId                    = fourCc('m'_u32, 'v'_u32, 'e'_u32, 'x'_u32)
 private const TrackExtendsId                    = fourCc('t'_u32, 'r'_u32, 'e'_u32, 'x'_u32)

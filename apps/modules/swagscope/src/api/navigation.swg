@@ -1,7 +1,7 @@
 #global public
 #global namespace Viewer
 
-using Core, Gui
+using Core, Gui, Pixel
 
 // Width reserved for a page counter, independent of its current number of digits.
 const PageReadoutWidth = 96.0

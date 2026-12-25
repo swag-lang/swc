@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 func readFixture(name: string)->Array!{u8} => expect File.readAllBytes(testFixturePath(name))
 

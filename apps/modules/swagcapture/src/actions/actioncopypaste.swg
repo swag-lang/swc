@@ -1,4 +1,4 @@
-using Gui
+using Gui, Core
 
 // The clipboard commands on forms and on the image inside a form.
 struct ActionCopyPaste {}

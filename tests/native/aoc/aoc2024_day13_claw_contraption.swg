@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 // Advent of Code 2024 Day 13: find minimum token cost to reach prizes by
 // pressing two claw-machine buttons (A costs 3, B costs 1). Each button
 // moves the claw by a fixed delta. Solve the 2×2 linear system for each

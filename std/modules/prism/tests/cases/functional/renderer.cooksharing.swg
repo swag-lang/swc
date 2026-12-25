@@ -1,6 +1,6 @@
 #global private
 
-using Core
+using Core, Prism.Vulkan
 
 // Equivalent paged meshes at different offsets share a cold cook and keep independent tickets.
 #test

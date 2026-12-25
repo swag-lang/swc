@@ -1,6 +1,6 @@
 #global internal
 
-using Core
+using Core, Swag
 
 struct MeshPlanScratch
 {

@@ -75,7 +75,7 @@ private func makeWorkspace()->DriverWorkspace
 #test
 {
     var work = makeWorkspace()
-    work.add("w/modules/beta/tests/a.swg", "#test { touch(); Swag.print(\"test \") }\n")
+    work.add("w/modules/beta/tests/a.swg", "using Alpha\n#test { touch(); Swag.print(\"test \") }\n")
     for engine in ["jit", "native"]
     {
         let actual = work.run(Format.toString("test --module w/modules/beta -e % -od out", engine))

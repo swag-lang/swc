@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core, Core.Errors, Pixel
+using Swag, Core, Core.Errors, Pixel, Core.Math
 
 const TransformedTiles = "generated-hevc-transformed-tiles.heic"
 

@@ -1,4 +1,4 @@
-using Core
+using Core, Core.Errors
 
 private struct OggTestPage
 {

@@ -1,4 +1,4 @@
-using Core, Pixel
+using Core, Pixel, Core.Directory, Gui.Properties
 
 // Displays the identity of an application: its tile, its name, a mono line of version and date,
 // descriptive rich text with its links, and optional sections.

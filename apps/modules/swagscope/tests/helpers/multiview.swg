@@ -1,6 +1,6 @@
 #global internal
 
-using Gui, Pixel
+using Gui, Pixel, Swagscope.Viewers
 
 func testWorkspace(host: *Testing.HeadlessHost, light = false, width = 1080, height = 640, dpiScale = 1.0_f32)->*ViewerWorkspace
 {

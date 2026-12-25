@@ -1,6 +1,8 @@
 #global namespace SoftGpu.Image
 #global internal
 
+using Core
+
 // Little-endian access to texel bytes and the float to integer conversions of stored texels.
 
 #[Swag.Inline]

@@ -1,6 +1,6 @@
 #global namespace Usd
 
-using Core, Core.Math
+using Core, Core.Math, Swag
 
 private const CancellationCurve = 1024_u64
 

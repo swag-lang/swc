@@ -1,6 +1,8 @@
 #global private
 #global #[Swag.Safety(.Overflow, false)]     // The numbers wrap
 
+using Core
+
 // Atomic operations, alone and between threads.
 
 const UpdateOps: [6] IrOp   = [.AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare]

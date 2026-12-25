@@ -1,4 +1,4 @@
-using Core, TrueType
+using Core, TrueType, Swag
 
 // Loaded font-face data used to create fonts and rasterize glyphs.
 //

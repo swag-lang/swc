@@ -2,6 +2,8 @@
 #global internal
 #global namespace NativeSocket
 
+using Core
+
 /*
 Winsock calls behind the portable TCP, UDP and DNS types. Every function reports a failed call as
 a [[Net.NetworkError]] carrying the Winsock code; callers check that their socket is open.

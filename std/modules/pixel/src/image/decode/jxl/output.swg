@@ -5,7 +5,7 @@
 #global private
 #global #[Swag.Safety(.NaN, false)]
 
-using Core.Math.Simd
+using Core.Math.Simd, Core.Math
 using Swag, Core, Core.Errors
 
 // Describes the conversion from the internal color representation.

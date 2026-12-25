@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // Bytes that a kept error has for its value. A larger one is refused.
 private const ErrorCapacity = 496_u64

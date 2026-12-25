@@ -1,6 +1,8 @@
 #global namespace SoftGpu.Image
 #global internal
 
+using Core
+
 // BC1 to BC5 blocks.
 
 // Expands a 5-bit or 6-bit channel to eight bits by repeating its high bits.

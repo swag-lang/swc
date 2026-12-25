@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core, File
+using Swag, Core, Core.Threading, Gui, Pixel, File
 
 struct LibraryRejectAllocator {}
 

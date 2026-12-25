@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Code
 
-using Core
+using Core, Gui
 
 // Decoded bytes the symbol scan reads. A longer source keeps the symbols of its beginning.
 const SymbolByteLimit = 8 * 1024 * 1024_u64

@@ -1,7 +1,7 @@
 #global namespace Avif
 #global internal
 
-using Core, Core.Errors
+using Core, Core.Errors, Core.Math
 
 const MaxDimension   = 4096_u32
 const MaxPictureSize = 8_912_896_u32     // AV1 level 5.0.

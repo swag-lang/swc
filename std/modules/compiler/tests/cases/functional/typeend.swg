@@ -1,5 +1,7 @@
 #global private
 
+using Core
+
 // Returns the names of the types that end with a value of the type called `name`, in the order of the letters.
 private func endedBy(program: *Semantic.Program, name: string)->String
 {

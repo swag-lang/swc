@@ -1,6 +1,6 @@
 #global namespace Collada
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Usd
 
 private const NoIndex = Swag.U32.Max
 

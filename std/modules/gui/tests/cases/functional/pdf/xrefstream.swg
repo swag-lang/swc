@@ -1,4 +1,4 @@
-using Core, Pdf
+using Core, Swag, Pdf
 
 private func appendXrefField(bytes: *Array!{u8}, value: u64, width: u64)
 {

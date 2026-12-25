@@ -1,3 +1,5 @@
+using Core
+
 // Rules of the language that cross several constructs.
 
 #test

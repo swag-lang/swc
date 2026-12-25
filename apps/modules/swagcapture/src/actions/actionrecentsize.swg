@@ -1,4 +1,4 @@
-using Gui
+using Gui, Core
 
 // The commands that size the thumbnails of the recent strip and of the library.
 struct ActionRecentSize {}

@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Pixel
 
 // The retained form renderings (see FormCache) are an invisible optimization: whatever
 // mix of cached, scaled, and freshly rendered forms a repaint composites, the pixels

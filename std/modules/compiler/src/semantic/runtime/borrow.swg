@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // A value given by address stays the one of the caller while the call runs. `Swag.SafetyWhat.ValueBorrow` asks the
 // program to find what writes in it meanwhile: the runtime knows the values that the calls hold, and each write

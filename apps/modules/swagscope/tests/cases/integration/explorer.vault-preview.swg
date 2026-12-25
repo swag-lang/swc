@@ -1,4 +1,4 @@
-#global if WINDOWS and #hastag("vault.preview.integration")
+#global if Core.WINDOWS and #hastag("vault.preview.integration")
 #global private
 
 using Core, Gui, Pixel, Video, Viewers

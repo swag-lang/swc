@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core.Errors
+using Swag, Core.Errors, Core
 
 // Absolute clock conversion stays exact at four hours and rounds AAC cut boundaries once.
 #test

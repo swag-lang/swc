@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Pixel
 
 // Wheel zoom preserves the image point under the pointer while the centred origin moves.
 #test

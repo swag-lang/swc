@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Pixel
 
 // Capture save/load round-trips every concrete form type and its regression-sensitive fields.
 #test

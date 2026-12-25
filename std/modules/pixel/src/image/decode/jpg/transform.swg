@@ -5,7 +5,7 @@
 //
 #global namespace Jpg
 
-using Swag, Core, Core.Errors
+using Swag, Core, Core.Errors, Core.Math
 
 // Byte permutations that weave three channel vectors into eight RGB or BGR triplets.
 //

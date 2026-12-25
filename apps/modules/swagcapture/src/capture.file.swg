@@ -1,3 +1,5 @@
+using Core, Core.Serialization, Pixel
+
 impl Capture
 {
     // Returns the name a reader knows the capture by: the title they gave it, the application it

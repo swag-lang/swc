@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 func pushNullAllocatorContext()->bool
 {
     let prev = Swag.getContext()

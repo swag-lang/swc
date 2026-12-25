@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // Holds one source of the program.
 struct SourceUnit
@@ -62,15 +62,14 @@ struct LoadedLibrary
     handle: NativeLibrary
 }
 
-// Lends the names of a scope to another one, for the code of a module or of one source.
+// Lends the names of a scope to another one, for the code of one source.
 struct Using
 {
     place:      SymbolId     // Scope that receives the names
     unit:       u32          // Source that has the declaration
     from:       SymbolId     // Namespace, struct or enum that has them
-    isPrivate:  bool         // Only this source can use them there
+    isPrivate:  bool         // Written `private`: a name it lends is not taken from another source of the module
     next:       u32          // Next one of the same source plus one, or zero
-    nextShared: u32          // Next one that the module shares in the same scope plus one, or zero
 }
 
 // Holds a `using` declaration whose targets are not known yet.
@@ -135,8 +134,6 @@ struct Program
     signatures:      Array!{NamedFunction}               // Functions whose parameters are known, linked by a hash of what they have in common
     receivers:       HashTable!{u32, bool}               // Whether each function read for it writes its receiver
     usings:          Array!{Using}                       // Scopes whose names can be used from another one
-    firstShared:     Array!{u32}                         // For each scope, the first one that the other sources of its module can use too plus one, or zero
-    lastShared:      Array!{u32}                         // For each scope, the last of those
     waitingUsings:   Array!{WaitingUsing}                // `using` declarations whose targets are not known yet
     modules:         Array!{ModuleInfo}                  // Modules of the sources, or nothing when they have no name
     library:         Library                             // Sources of the runtime that something needed
@@ -335,8 +332,6 @@ impl Program
         .lowered       = 0
         .loweredNeeded = 0
         .later         = {}
-        .firstShared.clear()
-        .lastShared.clear()
         .constrained.clear()
         .constrainedIn.clear()
         .waitingUsings.clear()

@@ -14,7 +14,7 @@
 // or, for mode 7, a two-subset pattern written as a three-subset BC7 pattern.
 #global namespace Uastc
 
-using Core
+using Core, Core.Errors
 
 // BC7 pattern of each two-subset UASTC pattern, and whether its subsets are swapped.
 const Bc7Patterns2Ids: [30] u8   = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 29, 32, 33, 52]

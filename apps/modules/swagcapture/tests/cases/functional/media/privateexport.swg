@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gui, Pixel
+using Core, Gui, Pixel, Core.Threading
 
 // A private mount that holds one animation of three frames, opened in the editor.
 #[Swag.NoCopy]

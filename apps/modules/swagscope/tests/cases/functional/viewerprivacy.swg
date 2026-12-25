@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gui, Pixel
+using Core, Gui, Pixel, Swagscope.Viewers
 
 // A failed settings write keeps the cleanup pending, so the next save retries the redaction.
 #test

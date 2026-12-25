@@ -1,6 +1,6 @@
 #global private
 
-using Swag
+using Swag, Core
 
 const Thumbnail = Cook.Cooker{name: "thumbnail", version: 1}
 

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // The glTF cube, rendered by the renderer on the CPU device at 96 by 96 pixels with one sample and
 // the cheapest settings, is the same on every host: the device opens no GPU. The image is exact.

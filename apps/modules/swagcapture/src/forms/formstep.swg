@@ -1,3 +1,5 @@
+using Core, Gui, Pixel
+
 // How a step marker counts.
 enum FormStepType
 {

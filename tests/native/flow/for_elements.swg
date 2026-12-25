@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 enum ForeachAliasPriority: u32
 {
     Low    = 1

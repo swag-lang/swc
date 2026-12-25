@@ -7,7 +7,7 @@
 //! Role: This file owns intra luma and chroma prediction.
 //
 
-using Core
+using Core, Core.Math
 
 // Intra prediction, section 8.3. Every routine predicts straight into the picture plane,
 // reading the already reconstructed neighboring samples from it. The diagonal modes follow

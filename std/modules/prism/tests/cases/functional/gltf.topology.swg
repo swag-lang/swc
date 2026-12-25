@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // Vertices of the zigzag: a strip over them in order is a flat band that faces +Z.
 const ZigzagCount = 8_u64

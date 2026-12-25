@@ -1,3 +1,5 @@
+using Core, Gui, Pixel
+
 // Typing the words of a form in place, on the canvas: a text, a callout, the label of a step.
 //
 // A double click on the form, or Enter or F2 on the selected form, lays its words out as fields

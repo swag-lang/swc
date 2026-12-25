@@ -1,5 +1,7 @@
 #global #[Swag.StrictSafety]
 
+using Core
+
 // Splits a path into its names, on either separator.
 //
 // Windows never allows '/' inside a name, so a '/' that reaches the volume can only be a

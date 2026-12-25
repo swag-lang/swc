@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Archive
 
-using Core
+using Core, Swagscope.Viewers.Binary
 
 // An encoded payload's half-open range in its immediate archive file.
 struct MemberRange

@@ -1,6 +1,6 @@
 #global public
 
-using Core, Pixel
+using Core, Pixel, Swag
 
 // Selects how rows can be selected in a list control.
 enum ListSelectionMode

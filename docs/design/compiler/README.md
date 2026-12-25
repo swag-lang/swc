@@ -394,6 +394,9 @@ it, so discuss the contract before the code.
   position in a text. The loads go away, with one before the loop, and every store stays: no other function or thread
   sees a difference. The loop calls nothing, and its other stores are known to be in other variables or in other bytes.
   What is added to the address of a variable is taken to stay in it.
+- `storesinker.swg` then writes once after a loop what the loop wrote there at each turn, such as the position of a reader
+  that goes through a text. Only for a loop that always writes the place before it ends, so nothing is written that was
+  not, and that neither calls a function nor uses an address that nothing tells.
 - `placereuser.swg` reads in a value what the memory is known to have when each way to a load has just written or read
   the place, such as the turns of a loop and what comes before it. The value then goes from one loop to the next without
   a wait for the memory. A place is a variable, or what is at an index that did not change since. A variable that a loop

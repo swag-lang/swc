@@ -309,10 +309,35 @@ func reusePlaces(module: *IrModule)->bool
     return reuser.run(function, places.toSlice(), ref graph)
 }
 
+// Keeps the places that the loops read in values, then only writes them after the loops. Returns whether a store moved.
+func sinkStores(module: *IrModule)->bool
+{
+    var places: Array!{KeptPlace}
+    for it in module.variables
+    {
+        places.add(KeptPlace{it.offset, it.size})
+    }
+
+    var graph:  FlowGraph
+    var keeper: PlaceKeeper
+    var sinker: StoreSinker
+    let function = ref module.functions[0]
+    graph.build(function)
+    graph.findLoops()
+    if keeper.run(function, places.toSlice(), ref graph)
+    {
+        graph.forgetValues()
+        graph.build(function)
+        graph.findLoops()
+    }
+
+    return sinker.run(function, places.toSlice(), ref graph)
+}
+
 // Runs the code as it is written, with the places alone, and once optimized. It first writes all its data.
 #test
 {
-    var reused = 0_u32
+    var reused, sunk: u32
     for seed in seedCount(600)
     {
         var writer: PlaceWriter
@@ -340,6 +365,22 @@ func reusePlaces(module: *IrModule)->bool
             }
         }
 
+        var second = deref source
+        if sinkStores(ref second)
+        {
+            sunk += 1
+            Swag.require(verifyModule(ref second).isValid())
+            let after = compileVariant(ref second, 0)
+            for i in 4_u64
+            {
+                if after.call(0, i, i * 7 + 1, seed, i) != plain.call(0, i, i * 7 + 1, seed, i)
+                {
+                    Console.println("seed ", seed, " sunk")
+                    Swag.require(false)
+                }
+            }
+        }
+
         var module = deref source
         optimizeModule(ref module, .Full)
         for v in VariantCount
@@ -359,6 +400,7 @@ func reusePlaces(module: *IrModule)->bool
     }
 
     Swag.require(reused > seedCount(600) * 3 / 4, Format.toString("% reused", reused).toString())
+    Swag.require(sunk > seedCount(600) / 20, Format.toString("% sunk", sunk).toString())
 }
 
 // Writes `while items[counter] != 0 { items[counter + 32] = 1; counter += 1 }`. The store of `isUnknown` can write anything.
@@ -473,5 +515,104 @@ func buildDraws(b: *IrBuilder, count: u32)
         let plain = compileVariant(ref b.module, 0)
         let fast  = compileVariant(ref module, 0)
         Swag.require(plain.call(0, 5, 9, 0, 0) == fast.call(0, 5, 9, 0, 0))
+    }
+}
+
+// Tells what a loop that counts in memory does besides.
+enum CountShape
+{
+    Plain        // It counts before it can end
+    Twice        // It counts in two places of the turn
+    Late         // It can end before it counts
+    Read         // Another address can be that of the counter
+    Part         // It also writes one byte of the counter
+    Neighbor     // It also writes what follows the counter
+    Calling      // It calls a function
+}
+
+// Writes `while true { counter += 1; if items[counter & 63] < 20 { break }; sum += counter }`.
+func buildCount(b: *IrBuilder, shape: CountShape)
+{
+    b.module.data.resize(AllData + 16)
+    b.module.variables.add(IrVariable{Counter, 9, 8, false})
+    b.module.variables.add(IrVariable{Fields, 33, 8, false})
+    b.module.variables.add(IrVariable{Array0, Items * 8 + 1, 8, false})
+    discard b.begin("count", .I64, [.I64, .I64, .I64, .I64])
+    let isPart  = shape == .Part or shape == .Neighbor
+    let counter = b.emit(.GlobalAddress, .I64, .I64, NoValue, NoValue, isPart ? Fields : Counter)
+    let items   = b.emit(.GlobalAddress, .I64, .I64, NoValue, NoValue, Array0)
+    let unknown = b.emit(.Select, .I64, .I64, counter, items, b.compare(.Eq, .I64, b.binary(.And, .I64, 1, b.constant(.I64, 1)), b.constant(.I64, 1)))
+    let one     = b.constant(.I64, 1)
+    let sum     = b.value(.I64)
+    let loop    = b.newBlock()
+    let more    = b.newBlock()
+    let done    = b.newBlock()
+
+    func count(b: *IrBuilder, counter, one: u32)
+    {
+        b.store(.I64, counter, b.binary(.Add, .I64, b.load(.I64, counter, 0), one), 0)
+    }
+
+    b.store(.I64, counter, b.binary(.And, .I64, 0, b.constant(.I64, 7)), 0)
+    b.copy(sum, one)
+    b.jump(loop)
+    b.enter(loop)
+    if shape != .Late
+    {
+        count(b, counter, one)
+    }
+
+    let at    = b.load(.I64, counter, 0)
+    let place = b.binary(.Shl, .I64, b.binary(.And, .I64, at, b.constant(.I64, Items - 1)), b.constant(.I64, 3))
+    b.copy(sum, b.binary(.Add, .I64, b.binary(.Mul, .I64, sum, b.constant(.I64, 31)), b.load(.I64, b.binary(.Add, .I64, items, place), 0)))
+    b.branch(b.compare(.LtU, .I64, at, b.constant(.I64, 40)), more, done)
+    b.enter(more)
+    if shape == .Twice or shape == .Late
+    {
+        count(b, counter, one)
+    }
+
+    switch shape
+    {
+    case .Read:     b.copy(sum, b.binary(.Xor, .I64, sum, b.load(.I64, unknown, 0)))
+    case .Part:     b.store(.I8, counter, b.constant(.I8, 3), 5)
+    case .Neighbor: b.store(.I8, counter, b.constant(.I8, 3), 8)
+    case .Calling:  discard b.call(.Call, .Void, 1, [items])
+    default:        break
+    }
+
+    b.jump(loop)
+    b.enter(done)
+    b.ret(.I64, b.binary(.Add, .I64, b.binary(.Mul, .I64, sum, b.constant(.I64, 31)), b.load(.I64, counter, 0)))
+    discard b.begin("touch", .Void, [.I64])
+    b.current().isKept = true
+    b.store(.I64, 0, b.constant(.I64, 1), 0)
+    b.retVoid()
+}
+
+// The counter is only written after the loop, when it always is before the end of the loop and nothing else can tell.
+#test
+{
+    for shape in CountShape
+    {
+        var b: IrBuilder
+        buildCount(ref b, shape)
+        let source = ref b.module
+        Swag.require(verifyModule(source).isValid(), verifyModule(source).message)
+        let isSunk = shape == .Plain or shape == .Twice or shape == .Neighbor
+        var module = deref source
+        Swag.require(sinkStores(ref module) == isSunk, Format.toString("%", shape).toString())
+        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        var best = deref source
+        optimizeModule(ref best, .Full)
+        let plain = compileVariant(source, 0)
+        let after = compileVariant(ref module, 0)
+        let fast  = compileVariant(ref best, 0)
+        for i in 4_u64
+        {
+            let wanted = plain.call(0, i, i, 0, 0)
+            Swag.require(after.call(0, i, i, 0, 0) == wanted, Format.toString("% %", shape, i).toString())
+            Swag.require(fast.call(0, i, i, 0, 0) == wanted, Format.toString("% %", shape, i).toString())
+        }
     }
 }

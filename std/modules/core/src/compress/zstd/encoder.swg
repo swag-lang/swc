@@ -130,6 +130,7 @@ internal impl ReverseWriter
 {
     #[Swag.Inline]
     mtd write!{Output}(output: *Output, value, count: u32)
+        where ends output
     {
         .bits  |= cast(u64, value) << .width
         .width += count
@@ -167,12 +168,14 @@ internal impl ReverseWriter
     }
 
     mtd finish!{Output}(output: *Output)
+        where ends output
     {
         .write(output, 1, 1)
         .flush(output)
     }
 
     mtd flush!{Output}(output: *Output)
+        where ends output
     {
         appendLittle(output, .bits, (.width + 7) >> 3)
         .bits  = 0
@@ -182,6 +185,7 @@ internal impl ReverseWriter
 
 #[Swag.Inline]
 internal func appendLittle!{Output}(output: *Output, value: u64, count: u32)
+    where ends output
 {
     let buffer = output.emplaceAddress(count)
     for index in count

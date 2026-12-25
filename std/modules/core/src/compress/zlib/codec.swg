@@ -57,6 +57,7 @@ impl ZLibChunks
 
     // Moves the bytes at `index` into the result and leaves an empty part at that position.
     mtd movePart(index: u64)->Array!{u8}
+        where ends me
     {
         Swag.assert(index < .partCount)
         return #move .parts[index]
@@ -64,6 +65,7 @@ impl ZLibChunks
 
     // Moves the remaining parts into one byte array in stream order.
     mtd moveToArray()->Array!{u8}
+        where ends me
     {
         if .partCount == 1
         {
@@ -175,6 +177,7 @@ impl ZLib
     // can reallocate the destination, invalidating borrowed views even on failure.
     mtd decompress(result: *Array!{u8}, buffer: [..] const u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max) fail
         where .decoder.stream.stream keeps buffer
+        where ends result
     {
         if overlapsStorage(result, buffer)
         {

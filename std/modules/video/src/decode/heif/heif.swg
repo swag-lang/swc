@@ -1780,17 +1780,18 @@ internal func checkGeometry(width, height: s32, options: DecodeOptions, format =
 private func convertMonochromeToRgb!{Sample}(image: *Image, width, height: s32, samples: [*] const Sample, stride: u64, shift: u32, studioRange: bool)
 {
     deref image = Image.create(width, height, .RGB8)
-    parallel for |image, samples, stride, shift, studioRange| row in height
+    let rows = Swag.partsOf(image.pixels.toSlice()[until image.byteCount], cast(u64, image.rowStride))
+    parallel for |rows, samples, width, stride, shift, studioRange| row in rows.count()
     {
         let input  = samples + row * stride
-        let output = image.pixels.storage() + (cast(u64, image.height - 1) - row) * cast(u64, image.rowStride)
+        let output = rows.fromEnd(row).buffer
         if studioRange
         {
-            packMonochromeRow!{Sample, true}(output, input, image.width, shift)
+            packMonochromeRow!{Sample, true}(output, input, width, shift)
         }
         else
         {
-            packMonochromeRow!{Sample, false}(output, input, image.width, shift)
+            packMonochromeRow!{Sample, false}(output, input, width, shift)
         }
     }
 }
@@ -1856,17 +1857,18 @@ private func convertColorToRgb(planes: *const PlanarFrame, image: *Image, identi
 private func convertIdentityToRgb!{Sample}(image: *Image, width, height: s32, red, green, blue: [*] const Sample, stride: u64, shift: u32, studioRange: bool)
 {
     deref image = Image.create(width, height, .RGB8)
-    parallel for |image, red, green, blue, stride, shift, studioRange| row in height
+    let rows = Swag.partsOf(image.pixels.toSlice()[until image.byteCount], cast(u64, image.rowStride))
+    parallel for |const rows, red, green, blue, width, stride, shift, studioRange| row in rows.count()
     {
         let start  = row * stride
-        let output = image.pixels.storage() + (cast(u64, image.height - 1) - row) * cast(u64, image.rowStride)
+        let output = rows.fromEnd(row).buffer
         if studioRange
         {
-            packIdentityRow!{Sample, true}(output, red + start, green + start, blue + start, image.width, shift)
+            packIdentityRow!{Sample, true}(output, red + start, green + start, blue + start, width, shift)
         }
         else
         {
-            packIdentityRow!{Sample, false}(output, red + start, green + start, blue + start, image.width, shift)
+            packIdentityRow!{Sample, false}(output, red + start, green + start, blue + start, width, shift)
         }
     }
 }

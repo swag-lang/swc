@@ -72,9 +72,9 @@ impl Frame
         target.studioRange = true
         target.matrix      = .matrix
         target.fieldOrder  = .order
-        .writePlane(0, target.luma.storage(), target.strideLuma)
-        .writePlane(1, target.chromaB.storage(), target.strideChroma)
-        .writePlane(2, target.chromaR.storage(), target.strideChroma)
+        .writePlane(0, target.luma.toSlice(), target.strideLuma)
+        .writePlane(1, target.chromaB.toSlice(), target.strideChroma)
+        .writePlane(2, target.chromaR.toSlice(), target.strideChroma)
     }
 
     // Gives `target`, which holds the colour of this frame, the alpha it was decoded with.
@@ -88,14 +88,15 @@ impl Frame
         }
     }
 
-    private mtd const writePlane(index: u64, target: [*] u8, width: u64)
+    private mtd const writePlane(index: u64, target: [..] u8, width: u64)
     {
         let source = .planes[index].storage()
         let stride = .strides[index]
         let shift  = .depth() - 8
-        parallel for |source, target, stride, width, shift| row in cast(u64, .height)
+        let rows   = Swag.partsOf(target[until width * .height], width)
+        parallel for |source, rows, stride, width, shift| row in rows.count()
         {
-            reduceRow(target + row * width, source + row * stride, width, shift)
+            reduceRow(rows[row].buffer, source + row * stride, width, shift)
         }
     }
 

@@ -1882,19 +1882,21 @@ private impl Decoder
             let pixels  = (try source.peek(size)).buffer
             let workers = cast(u64, target.width) * height >= 3840_u64 * 2160 ? Swag.workerCount() : 1_u32
             let bands   = Math.min(cast(u64, workers), (height + 63) / 64)
+            let output  = target.pixels.toSlice()[until target.byteCount]
+            let layout  = .bitmapLayout()
             if bands <= 1
             {
-                .copyRows(pixels, target, 0, height)
+                layout.copyRows(pixels, output, height)
             }
             else
             {
-                let decoder = me
-                parallel for |decoder, pixels, target, height, bands| index in bands
+                let lanes = Swag.lanesOf(output, cast(u64, target.rowStride), bands)
+                parallel for |const layout, pixels, lanes, height| index in lanes.count()
                 {
-                    let first     = index * height / bands
-                    let end       = (index + 1) * height / bands
-                    let sourceRow = decoder.isTopDown ? height - end : first
-                    decoder.copyRows(pixels + sourceRow * decoder.rowBytes, target, first, end - first)
+                    let first     = lanes.firstRow(index)
+                    let end       = lanes.firstRow(index + 1)
+                    let sourceRow = layout.isTopDown ? height - end : first
+                    layout.copyRows(pixels + sourceRow * layout.rowBytes, lanes[index], end - first)
                 }
             }
 
@@ -1911,28 +1913,22 @@ private impl Decoder
             .payload.resize(capacity)
         }
 
+        let layout   = .bitmapLayout()
         var readRows = 0_u64
         while readRows < height
         {
             let count = Math.min(rowsPerRead, height - readRows)
             try source.readExact(.payload.toSlice()[until count * .rowBytes])
             let destRow = .isTopDown ? height - readRows - count : readRows
-            .copyRows(.payload.storage(), target, destRow, count)
+            let first   = destRow * cast(u64, target.rowStride)
+            layout.copyRows(.payload.storage(), target.pixels.toSlice()[first until first + count * cast(u64, target.rowStride)], count)
             readRows += count
         }
 
         try source.skip(payloadSize - size)
     }
 
-    mtd const copyRows(pixels: [*] const u8, target: *Image, firstRow, count: u64)
-    {
-        switch .bytesPerPixel
-        {
-        case 2: copyBitmapRows!{2}(pixels, target, .rowBytes, .isTopDown, .isRgb565, firstRow, count)
-        case 3: copyBitmapRows!{3}(pixels, target, .rowBytes, .isTopDown, false, firstRow, count)
-        case 4: copyBitmapRows!{4}(pixels, target, .rowBytes, .isTopDown, false, firstRow, count)
-        }
-    }
+    mtd const bitmapLayout()->BitmapLayout => {.info.width, .rowBytes, .bytesPerPixel, .isTopDown, .isRgb565}
 
     // Reuses the frame the caller already has, and creates one only when it cannot hold this one.
     //
@@ -1942,6 +1938,30 @@ private impl Decoder
         if target.width != .info.width or target.height != .info.height or target.pixelFormat != .RGB8
         {
             deref target = Image.create(.info.width, .info.height, .RGB8)
+        }
+    }
+}
+
+// How the rows of an uncompressed frame are stored, without the decoder, for the tasks that convert them.
+private struct BitmapLayout
+{
+    width:         s32      // Pixels of a row.
+    rowBytes:      u64      // Bytes from one row to the next one.
+    bytesPerPixel: u64      // Two, three or four.
+    isTopDown:     bool     // Whether the first row is the one at the top.
+    isRgb565:      bool     // Whether a pixel of two bytes has six bits of green.
+}
+
+private impl BitmapLayout
+{
+    // Converts `count` rows of the bitmap to `output`, which holds exactly these rows of the picture.
+    mtd const copyRows(pixels: [*] const u8, output: [..] u8, count: u64)
+    {
+        switch .bytesPerPixel
+        {
+        case 2: copyBitmapRows!{2}(pixels, output, .width, .rowBytes, .isTopDown, .isRgb565, count)
+        case 3: copyBitmapRows!{3}(pixels, output, .width, .rowBytes, .isTopDown, false, count)
+        case 4: copyBitmapRows!{4}(pixels, output, .width, .rowBytes, .isTopDown, false, count)
         }
     }
 }
@@ -1985,22 +2005,21 @@ private func storeRgb5658(target: [*] u8, pixels: Math.Simd.U16x8)
 }
 
 private func copyBitmapRows!{PIXEL_BYTES: u64}(pixels: [*] const u8,
-                                               target: *Image,
+                                               output: [..] u8,
+                                               width: s32,
                                                sourceStride: u64,
                                                topDown,
                                                isRgb565: bool,
-                                               firstRow,
                                                rows: u64)
 {
-    let targetStride = cast(u64, target.rowStride)
-    let output       = target.pixels.storage() + firstRow * targetStride
+    let targetStride = output.count / rows
     for y in rows
     {
         // Pixel storage is bottom-up, so a top-down bitmap is turned over here.
         let sourceY     = topDown ? rows - y - 1 : y
         var source      = pixels + sourceY * sourceStride
-        var destination = output + y * targetStride
-        var count       = target.width
+        var destination = output.buffer + y * targetStride
+        var count       = width
 
         #static if PIXEL_BYTES == 2
         {

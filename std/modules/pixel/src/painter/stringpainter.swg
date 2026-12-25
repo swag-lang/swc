@@ -55,7 +55,6 @@ impl StringPainter
         where ends .str.text
         where ends painter
         where ends .str.chunks
-        where ends any Face.glyph
     {
         .str.set(what)
         painter.drawRichString(rect, ref .str, .fmt)

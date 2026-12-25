@@ -29,7 +29,7 @@ func writeText()
     var at = 0_s64
     while at < N
     {
-        let w = (next() % 4096) * (next() % 4096) >> 12
+        let w = ((next() % 4096) * (next() % 4096)) >> 12
         for k in g_Sizes[w] where at < N
         {
             g_Text[at] = g_Words[w][k]
@@ -87,7 +87,7 @@ func compress()->s64
     while i + 12 < N
     {
         let v    = read32(i)
-        let h    = v * 2654435761 >> 16
+        let h    = (v * 2654435761) >> 16
         let from = cast(s64, g_Table[h]) - 1
         g_Table[h] = cast(u32, i + 1)
         if from < 0 or i - from > 65535 or read32(from) != v
@@ -105,8 +105,8 @@ func compress()->s64
 
         put(ref o, cast(u8, Swag.min(run, 15) << 4 | Swag.min(size - 4, 15)))
         putRun(ref o, start, run)
-        put(ref o, cast(u8, i - from & 0xFF))
-        put(ref o, cast(u8, i - from >> 8))
+        put(ref o, cast(u8, (i - from) & 0xFF))
+        put(ref o, cast(u8, (i - from) >> 8))
         if size - 4 >= 15
         {
             putLength(ref o, size - 4 - 15)

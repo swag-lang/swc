@@ -445,7 +445,7 @@ func compute(op: IrOp, type, from: IrType, a, b: u64)->u64
 private func highOf(a, b: u64)->u64
 {
     const Mask = 0xFFFF_FFFF_u64
-    let middle = (a >> 32) * (b & Mask) + ((a & Mask) * (b & Mask) >> 32)
+    let middle = (a >> 32) * (b & Mask) + (((a & Mask) * (b & Mask)) >> 32)
     let other  = (a & Mask) * (b >> 32) + (middle & Mask)
     return (a >> 32) * (b >> 32) + (middle >> 32) + (other >> 32)
 }

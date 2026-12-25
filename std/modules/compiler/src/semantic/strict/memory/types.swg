@@ -1139,7 +1139,7 @@ impl MemoryTypes
 
         let first = .words.count
         .listWords(type, 0, ref .words)
-        let result = first << 32 | .words.count - first
+        let result = first << 32 | (.words.count - first)
         .listed.set(type, result)
         return result
     }

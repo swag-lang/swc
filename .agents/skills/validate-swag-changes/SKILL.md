@@ -41,8 +41,8 @@ Inspect the final diff and decide, in order:
 `dm` chooses the devmode `swc`. `-bc release` chooses the configuration of the
 Swag program the compiler builds. Routine validation in the Swag workspaces uses the release `swc`
 and explicitly selects the Release program configuration. The release campaign also
-uses the Release compiler. It validates the Windows `release` and `devmode` program configurations
-before testing Linux in Release. See [Prompt 9](../../../backlog/repo.prompts.md#9-official-release-release).
+uses the Release compiler. It validates the Windows `release` program configuration in full, and
+`devmode` with the functional tests only, before testing Linux in Release. See [Prompt 9](../../../backlog/repo.prompts.md#9-official-release-release).
 
 Cloud and sandbox Linux sessions use the same commands (see "Cloud and sandbox sessions" in
 `tools/README.md`): build with `g++-14`, install `libegl1`, run `python3 tools/tool.py linux-tests`. The runner

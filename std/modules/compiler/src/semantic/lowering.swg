@@ -767,7 +767,8 @@ internal impl Lowering
     mtd split(split: *ProgramSplit)->LoweredProgram
     {
         let program = ref .program
-        var result  = .conclude(.isSplit())
+        Semantic.settleBorrows(program)
+        var result = .conclude(.isSplit())
         let count   = program.module.functions.count
         split.slots.resize(count)
         split.isAbsent.resize(count)
@@ -843,9 +844,6 @@ internal impl Lowering
         result.printed    = #move program.printed
         return result
     }
-
-    // Returns whether a source of the program or of its modules has `Swag.StrictSafety`.
-    mtd const isStrict()->bool => .program.isStrict
 
     // Returns whether [[start]] left functions for later.
     mtd const isSplit()->bool => not .program.later.items.isEmpty()

@@ -194,7 +194,7 @@ impl MemoryChecker
             }
         }
 
-        let result = first << 32 | goals.ways.count - first
+        let result = first << 32 | (goals.ways.count - first)
         goals.waysOf.set(key, result)
         return result
     }

@@ -183,7 +183,7 @@ impl MemoryChecker
             }
         }
 
-        let result = first << 32 | written.shown.count - first
+        let result = first << 32 | (written.shown.count - first)
         written.shownOf.set(type, result)
         return result
     }

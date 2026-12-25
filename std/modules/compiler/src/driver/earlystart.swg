@@ -44,9 +44,7 @@ impl EarlyStart
     {
         .use.open(unwrap .owner!.cache)
         .lowering.start(sources, options, .use.isKnown ? ref .use.unused : null)
-        // The checks of strict safety look at the whole program: a part of it does not run as the whole does.
-        deref isSplit = not .lowering.isStrict() and
-                        (.lowering.isSplit() or not .use.isKnown and .lowering.count() >= .owner.options.earlyStartSize)
+        deref isSplit = .lowering.isSplit() or not .use.isKnown and .lowering.count() >= .owner.options.earlyStartSize
         return deref isSplit ? .lowering.split(ref .split) : .lowering.finish()
     }
 
@@ -67,6 +65,11 @@ impl EarlyStart
         let isStarted = .startThread()
         .traceCalls(ref lowered.module, .split.keys.toSlice(), .split.calls)
         .moved = .removeUnused(lowered, .split.count)
+        for slot, i in .split.slots where slot != 0 and .moved[i] != NoValue
+        {
+            lowered.module.functions[.moved[i]].isReplaced = true
+        }
+
         optimizeModule(ref lowered.module, level, workers)
         let reason = .load(ref lowered.module)
         if reason.length

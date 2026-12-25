@@ -14,7 +14,7 @@ impl RegionSets
 {
     mtd start(count: u64)
     {
-        .width = count + 63 >> 6
+        .width = (count + 63) >> 6
         .bits.clear()
     }
 

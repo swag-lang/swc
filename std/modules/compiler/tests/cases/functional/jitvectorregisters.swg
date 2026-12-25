@@ -56,7 +56,7 @@ private func buildBlur(module: *IrModule)
     var from: [Row * 3] u8
     for i in from.count
     {
-        from[i] = cast #wrap (u8, i * 0x9E37_79B9 >> 13)
+        from[i] = cast #wrap (u8, (i * 0x9E37_79B9) >> 13)
     }
 
     let program = expect JitProgram.compile(ref module)

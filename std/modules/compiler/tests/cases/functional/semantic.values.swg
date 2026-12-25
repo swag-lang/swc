@@ -348,7 +348,7 @@
                var a = 2
                var b = 3
                var c = 4
-               Swag.print(a + b * c, " ", (a + b) * c, " ", a << 1 + 1, " ", a | b & c, " ", a * b % 4, " ", a - b - c, " ", a + 1 < b + 1)
+               Swag.print(a + b * c, " ", (a + b) * c, " ", a << (1 + 1), " ", a | b & c, " ", a * b % 4, " ", a - b - c, " ", a + 1 < b + 1)
            }"""
     expectOutput(source, "14 20 8 2 2 -5 true")
 }

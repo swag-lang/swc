@@ -379,7 +379,8 @@ it, so discuss the contract before the code.
   does not access its place, where a register is more useful, unless this loop is very short. `placefinder.swg` tells which variable an
   access is in, for this pass and for `placekeeper.swg`.
 - `chainshortener.swg` adds last, in a loop of one block, what comes from the turn before: the order of the terms of
-  a sum of integers is free, and the processor can then start a turn sooner.
+  a sum of integers is free, and the processor can then start a turn sooner. For the same reason, it adds a constant to
+  both sides of a choice instead of to the choice, as in the distance between two words.
 - `inliner.swg` allows more instructions to a function without calls that two places call, when it writes a variable of the
   module and one of the calls is in a loop or in a function that calls itself back: a parser then keeps its position in a
   register while it reads a text. A larger function that two loops call is copied too when the constants that it

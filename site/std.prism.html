@@ -3296,10 +3296,10 @@ source.<span class="SFct">open</span>(<span class="SKwd">expect</span> <span cla
 <section class="api-guide"><h2 id="guide_Cook_shaders">Cook shaders</h2>
 <p><a href="#Prism_ShaderCache">Prism.ShaderCache</a> treats a compiled shader as a cooked asset of <a href="#namespace_Prism_Cook">Prism.Cook</a>: it finds the SPIR-V of a <a href="#Prism_Vulkan_Shader_Source">Prism.Vulkan.Shader.Source</a> by its content, its included files, its definitions, its target and its compiler in any tier, a local one, a baked set shipped read-only with a program, or a shared one, and compiles it with a <a href="#Prism_Vulkan_Shader_Compiler">Prism.Vulkan.Shader.Compiler</a> only when no tier holds it. A cache opened with <span class="code-inline">compile</span> off finds what a build cooked and compiles nothing.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ComputeText</span> = <span class="SStr">""</span><span class="SStr">"
-                    #version 450
-                    layout(local_size_x = TILE) in;
-                    void main() {}
-                    "</span><span class="SStr">""</span>
+    #version 450
+    layout(local_size_x = TILE) in;
+    void main() {}
+    "</span><span class="SStr">""</span>
 
 <span class="SKwd">let</span> tiers: [<span class="SNum">2</span>] <span class="SCst"><a href="#namespace_Prism">Prism</a></span>.<span class="SCst"><a href="#namespace_Prism_Cook">Cook</a></span>.<span class="SCst"><a href="#Prism_Cook_Tier">Tier</a></span> = [{path: <span class="SStr">"cache/shaders"</span>}, {path: <span class="SStr">"shaders"</span>, access: .<span class="SCst"><a href="#Prism_Streaming_Read">Read</a></span>}]
 <span class="SKwd">var</span> cache: <span class="SCst"><a href="#namespace_Prism">Prism</a></span>.<span class="SCst"><a href="#Prism_ShaderCache">ShaderCache</a></span>
@@ -3316,10 +3316,10 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 <li><a href="#Prism_Vulkan_Shader_Reflection_parse">Prism.Vulkan.Shader.Reflection.parse</a> reads the SPIR-V words of one stage, and <a href="#Prism_Vulkan_Shader_Layout_merge">Prism.Vulkan.Shader.Layout.merge</a> combines the stages of a pipeline into its descriptor sets and push-constant range.</li>
 </ul>
 <div class="code-block"><span class="SCde"><span class="SKwd">const</span> <span class="SCst">ComputeText</span> = <span class="SStr">""</span><span class="SStr">"
-                    #version 450
-                    layout(local_size_x = TILE) in;
-                    void main() {}
-                    "</span><span class="SStr">""</span>
+    #version 450
+    layout(local_size_x = TILE) in;
+    void main() {}
+    "</span><span class="SStr">""</span>
 
 <span class="SKwd">let</span> source   = <span class="SCst"><a href="#namespace_Prism_Vulkan">Vulkan</a></span>.<span class="SCst"><a href="#namespace_Prism_Vulkan_Shader">Shader</a></span>.<span class="SCst"><a href="#Prism_Vulkan_Shader_Source">Source</a></span>{text: <span class="SCst">ComputeText</span>, stage: .<span class="SCst">Compute</span>, defines: [{<span class="SStr">"TILE"</span>, <span class="SStr">"16"</span>}], compileOptions: {optimization: .<span class="SCst"><a href="#Prism_Vulkan_Shader_OptimizationLevel_Performance">Performance</a></span>}}
 <span class="SKwd">var</span> compiler: <span class="SCst"><a href="#namespace_Prism_Vulkan">Vulkan</a></span>.<span class="SCst"><a href="#namespace_Prism_Vulkan_Shader">Shader</a></span>.<span class="SCst"><a href="#Prism_Vulkan_Shader_Compiler">Compiler</a></span>
@@ -3693,7 +3693,7 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_ImportCancelledError">Prism.ImportCancelledError</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>An import stopped because the work running it was asked to stop (<a href="swag.runtime.html#Swag_isCancelled">Swag.isCancelled</a>).</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Prism_ImportOptions">Prism.ImportOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Bounds what an importer reads and builds, so a hostile file cannot exhaust memory.</p>
+<tr><td class="code-type"><a href="#Prism_ImportOptions">Prism.ImportOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Controls resource budgets for scene import.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_IndirectDiffuseSettings">Prism.IndirectDiffuseSettings</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Gathers diffuse light from surfaces visible to the camera.</p>
 </td></tr>
@@ -7819,7 +7819,7 @@ cache.<span class="SFct">open</span>({cook: {tiers: tiers}})
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_ImportCancelledError">Prism.ImportCancelledError</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>An import stopped because the work running it was asked to stop (<a href="swag.runtime.html#Swag_isCancelled">Swag.isCancelled</a>).</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Prism_ImportOptions">Prism.ImportOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Bounds what an importer reads and builds, so a hostile file cannot exhaust memory.</p>
+<tr><td class="code-type"><a href="#Prism_ImportOptions">Prism.ImportOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Controls resource budgets for scene import.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Prism_IndirectDiffuseSettings">Prism.IndirectDiffuseSettings</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Gathers diffuse light from surfaces visible to the camera.</p>
 </td></tr>
@@ -14385,7 +14385,7 @@ profiler.<span class="SFct">endJob</span>(extract)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_HlodMountBudget" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.HlodMountBudget</span> <a class="api-item-permalink" href="#Prism_HlodMountBudget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/renderer/hlod/hloddisk.swg#L586">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_HlodMountBudget" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.HlodMountBudget</span> <a class="api-item-permalink" href="#Prism_HlodMountBudget" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/renderer/hlod/hloddisk.swg#L578">src</a></div>
 <p>Per-call limits for <a href="#Prism_WorldStreaming_mountHlodStep">Prism.WorldStreaming.mountHlodStep</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">HlodMountBudget</span></span></div>
 </section>
@@ -14402,7 +14402,7 @@ profiler.<span class="SFct">endJob</span>(extract)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_HlodRegion" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.HlodRegion</span> <a class="api-item-permalink" href="#Prism_HlodRegion" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/renderer/hlod/hloddisk.swg#L598">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_HlodRegion" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.HlodRegion</span> <a class="api-item-permalink" href="#Prism_HlodRegion" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/renderer/hlod/hloddisk.swg#L590">src</a></div>
 <p>A regional index ready to attach to a running world. Geometry stays on disk.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>, </span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Opaque">Opaque</a>]</span>
 <span class="SKwd">struct</span> <span class="SCst">HlodRegion</span></span></div>
@@ -14625,7 +14625,7 @@ profiler.<span class="SFct">endJob</span>(extract)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_ImportCancelledError" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.ImportCancelledError</span> <a class="api-item-permalink" href="#Prism_ImportCancelledError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L105">src</a></div>
+<div class="api-item api-item-struct"><span id="Prism_ImportCancelledError" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.ImportCancelledError</span> <a class="api-item-permalink" href="#Prism_ImportCancelledError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L108">src</a></div>
 <p>An import stopped because the work running it was asked to stop (<a href="swag.runtime.html#Swag_isCancelled">Swag.isCancelled</a>).</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">ImportCancelledError</span></span></div>
 </section>
@@ -14638,8 +14638,9 @@ profiler.<span class="SFct">endJob</span>(extract)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Prism_ImportOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.ImportOptions</span> <a class="api-item-permalink" href="#Prism_ImportOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L60">src</a></div>
-<p>Bounds what an importer reads and builds, so a hostile file cannot exhaust memory.</p>
+<div class="api-item api-item-struct"><span id="Prism_ImportOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Prism.ImportOptions</span> <a class="api-item-permalink" href="#Prism_ImportOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L63">src</a></div>
+<p>Controls resource budgets for scene import.</p>
+<p>Defaults allow the full range of byte counts and scene indices. Set smaller budgets before loading untrusted assets. Format validation and device limits still apply.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">ImportOptions</span></span></div>
 </section>
 <h3>Fields</h3>
@@ -14658,7 +14659,7 @@ profiler.<span class="SFct">endJob</span>(extract)
 </td></tr>
 <tr><td id="Prism_ImportOptions_maxIndices" class="code-type">maxIndices</td><td class="code-type">u64</td><td><p>Triangle indices over all primitives.</p>
 </td></tr>
-<tr><td id="Prism_ImportOptions_maxInputBytes" class="code-type">maxInputBytes</td><td class="code-type">u64</td><td><p>Bytes read: the file plus every buffer and image it loads, not the files it leaves to streaming.</p>
+<tr><td id="Prism_ImportOptions_maxInputBytes" class="code-type">maxInputBytes</td><td class="code-type">u64</td><td><p>Bytes read from the file and its resources, excluding deferred files.</p>
 </td></tr>
 <tr><td id="Prism_ImportOptions_maxInstances" class="code-type">maxInstances</td><td class="code-type">u64</td><td><p>Mesh instances over all instanced nodes.</p>
 </td></tr>
@@ -14811,7 +14812,7 @@ profiler.<span class="SFct">endJob</span>(extract)
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-interface"><span id="Prism_ISceneImporter" class="api-item-title"><span class="api-item-title-kind">interface</span> <span class="api-item-title-strong">Prism.ISceneImporter</span> <a class="api-item-permalink" href="#Prism_ISceneImporter" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L124">src</a></div>
+<div class="api-item api-item-interface"><span id="Prism_ISceneImporter" class="api-item-title"><span class="api-item-title-kind">interface</span> <span class="api-item-title-strong">Prism.ISceneImporter</span> <a class="api-item-permalink" href="#Prism_ISceneImporter" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L127">src</a></div>
 <p>Reads one 3D scene file format into a <a href="#Prism_Scene">Prism.Scene</a>.</p>
 <p>Register an implementation with <a href="#Prism_Scene_registerImporter">Prism.Scene.registerImporter</a>. <a href="#Prism_Scene_load">Prism.Scene.load</a> then selects it by content, or by extension when no importer recognizes the content.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">interface</span> <span class="SCst">ISceneImporter</span></span></div>
@@ -37143,22 +37144,22 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isBefore</span>(other: *<span class="SKwd">const</span> <span class="SCst"><a href="#Prism_SoftGpu_Ray_Hit">Hit</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_HlodRegion_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">HlodRegion.open</span> <a class="api-item-permalink" href="#Prism_HlodRegion_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/renderer/hlod/hloddisk.swg#L615">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_HlodRegion_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">HlodRegion.open</span> <a class="api-item-permalink" href="#Prism_HlodRegion_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/renderer/hlod/hloddisk.swg#L607">src</a></div>
 <p>Reads a regional index on a loading thread. Pass it to <a href="#Prism_WorldStreaming_mountHlod">Prism.WorldStreaming.mountHlod</a> or <a href="#Prism_WorldStreaming_mountHlodStep">Prism.WorldStreaming.mountHlodStep</a> between frames. The file must remain available until the renderer releases its catalog. File and index errors follow <a href="#Prism_Scene_loadHlodLevel">Prism.Scene.loadHlodLevel</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">open</span>(path: <span class="STpe">string</span>, cellSize: <span class="STpe">u32</span>, maxIndexBytes: <span class="STpe">u64</span> = <span class="SNum">64</span> * <span class="SNum">1024</span> * <span class="SNum">1024</span>)-&gt;<span class="SCst"><a href="#Prism_HlodRegion">HlodRegion</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_HlodRegion_remainingMeshes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">HlodRegion.remainingMeshes</span> <a class="api-item-permalink" href="#Prism_HlodRegion_remainingMeshes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/renderer/hlod/hloddisk.swg#L633">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_HlodRegion_remainingMeshes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">HlodRegion.remainingMeshes</span> <a class="api-item-permalink" href="#Prism_HlodRegion_remainingMeshes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/renderer/hlod/hloddisk.swg#L625">src</a></div>
 <p>Returns the number of unregistered mesh descriptors.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">remainingMeshes</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_HlodRegion_remainingNodes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">HlodRegion.remainingNodes</span> <a class="api-item-permalink" href="#Prism_HlodRegion_remainingNodes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/renderer/hlod/hloddisk.swg#L639">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_HlodRegion_remainingNodes" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">HlodRegion.remainingNodes</span> <a class="api-item-permalink" href="#Prism_HlodRegion_remainingNodes" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/renderer/hlod/hloddisk.swg#L631">src</a></div>
 <p>Returns the number of nodes still needing renderer mesh indices.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">remainingNodes</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_HlodRegion_remainingPrimitives" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">HlodRegion.remainingPrimitives</span> <a class="api-item-permalink" href="#Prism_HlodRegion_remainingPrimitives" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/renderer/hlod/hloddisk.swg#L636">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_HlodRegion_remainingPrimitives" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">HlodRegion.remainingPrimitives</span> <a class="api-item-permalink" href="#Prism_HlodRegion_remainingPrimitives" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/renderer/hlod/hloddisk.swg#L628">src</a></div>
 <p>Returns the number of unregistered primitive descriptors.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">remainingPrimitives</span>()-&gt;<span class="STpe">u64</span></span></div>
 </section>
@@ -37995,19 +37996,19 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">release</span>(device: <span class="SCst"><a href="#Prism_IDevice">IDevice</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_ISceneImporter_format" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ISceneImporter.format</span> <a class="api-item-permalink" href="#Prism_ISceneImporter_format" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L130">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_ISceneImporter_format" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ISceneImporter.format</span> <a class="api-item-permalink" href="#Prism_ISceneImporter_format" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L133">src</a></div>
 <p>Describes the format this importer reads.</p>
 <p>The registry stores the result once, at registration. It is called on an importer with no instance behind it, so it must return a constant and must not read the importer's state.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">format</span>()-&gt;<span class="SCst"><a href="#Prism_SceneFormat">SceneFormat</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_ISceneImporter_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ISceneImporter.load</span> <a class="api-item-permalink" href="#Prism_ISceneImporter_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L144">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_ISceneImporter_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ISceneImporter.load</span> <a class="api-item-permalink" href="#Prism_ISceneImporter_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L147">src</a></div>
 <p>Imports one complete file held in <span class="code-inline">bytes</span>.</p>
 <p>Files the scene refers to are read from <span class="code-inline">baseDirectory</span>. When it is null, a file the format cannot do without fails, and an optional material or texture is left out. The importer enforces <span class="code-inline">options</span> and validates every index it stores in the scene. It observes <a href="swag.runtime.html#Swag_isCancelled">Swag.isCancelled</a> between the parts of the file it reads, and fails with <a href="#Prism_ImportCancelledError">Prism.ImportCancelledError</a> once the work running it is asked to stop.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">load</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, baseDirectory: <span class="SKwd">maybe</span> <span class="STpe">string</span>, options: <span class="SCst"><a href="#Prism_ImportOptions">ImportOptions</a></span>)-&gt;<span class="SCst"><a href="#Prism_Scene">Scene</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_ISceneImporter_matches" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ISceneImporter.matches</span> <a class="api-item-permalink" href="#Prism_ISceneImporter_matches" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L136">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_ISceneImporter_matches" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">ISceneImporter.matches</span> <a class="api-item-permalink" href="#Prism_ISceneImporter_matches" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L139">src</a></div>
 <p>Reports whether <span class="code-inline">head</span>, the first bytes of a file, carries this format's signature.</p>
 <p>Like <a href="#Prism_ISceneImporter_format">Prism.ISceneImporter.format</a>, it is called with no instance behind it. It must be cheap and allocate nothing. A format without a signature returns false.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">matches</span>(head: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="STpe">bool</span></span></div>
@@ -39745,13 +39746,13 @@ loader.<span class="SFct">release</span>(request)</span></div>
     <span class="SLgc">where</span> ends .meshes</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Scene_canLoad" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.canLoad</span> <a class="api-item-permalink" href="#Prism_Scene_canLoad" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L304">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Scene_canLoad" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.canLoad</span> <a class="api-item-permalink" href="#Prism_Scene_canLoad" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L307">src</a></div>
 <p>Returns whether a registered importer claims the extension of <span class="code-inline">fileName</span>.</p>
 <p>No file is opened, so a file can still fail to load.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">canLoad</span>(fileName: <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Scene_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.decode</span> <a class="api-item-permalink" href="#Prism_Scene_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L345">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Scene_decode" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.decode</span> <a class="api-item-permalink" href="#Prism_Scene_decode" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L348">src</a></div>
 <p>Imports a 3D scene file held in memory.</p>
 <p><span class="code-inline">fileName</span> is only an extension hint and can be empty. Files the scene refers to are read from <span class="code-inline">baseDirectory</span>. When it is null, a required file fails, and an optional material or texture is left out.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decode</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>, fileName: <span class="STpe">string</span>, baseDirectory: <span class="SKwd">maybe</span> <span class="STpe">string</span> = <span class="SKwd">null</span>, options: <span class="SCst"><a href="#Prism_ImportOptions">ImportOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Prism_Scene">Scene</a></span> <span class="SKwd">fail</span></span></div>
@@ -39769,7 +39770,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">imageOf</span>(reference: <span class="SCst"><a href="#Prism_TextureRef">TextureRef</a></span>)-&gt;<span class="STpe">u32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Scene_importableFormats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.importableFormats</span> <a class="api-item-permalink" href="#Prism_Scene_importableFormats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L284">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Scene_importableFormats" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.importableFormats</span> <a class="api-item-permalink" href="#Prism_Scene_importableFormats" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L287">src</a></div>
 <p>Returns the format read by each registered importer, built-in ones first.</p>
 <p>The caller owns the result, a snapshot that later registrations do not change.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">importableFormats</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Prism_SceneFormat">SceneFormat</a></span>}</span></div>
@@ -39787,14 +39788,14 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isolatedObject</span>(node: <span class="STpe">u32</span>)-&gt;<span class="SCst"><a href="#Prism_Scene">Scene</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Scene_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.load</span> <a class="api-item-permalink" href="#Prism_Scene_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L317">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Scene_load" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.load</span> <a class="api-item-permalink" href="#Prism_Scene_load" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L320">src</a></div>
 <p>Loads the 3D scene file <span class="code-inline">fileName</span> with the importer its content selects.</p>
 <p>The extension breaks ties and is the fallback for content no importer recognizes. Files the scene refers to are read from the directory of <span class="code-inline">fileName</span>. Fails with <span class="code-inline">UnsupportedFormatError</span> when no importer accepts the file, and with the importer's error when the file is malformed or exceeds <span class="code-inline">options</span>. Run as a <a href="swag.runtime.html#Swag_Task">Swag.Task</a>, the load fails with <a href="#Prism_ImportCancelledError">Prism.ImportCancelledError</a> soon after the task is cancelled.</p>
 <p>With either deferral option enabled, a GLB file is read by range. The input budget then covers the JSON and ranges needed during import. Keep the source files available and unchanged while the renderer streams the scene.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">load</span>(fileName: <span class="STpe">string</span>, options: <span class="SCst"><a href="#Prism_ImportOptions">ImportOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Prism_Scene">Scene</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Scene_loadHlodLevel" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.loadHlodLevel</span> <a class="api-item-permalink" href="#Prism_Scene_loadHlodLevel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/renderer/hlod/hloddisk.swg#L471">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Scene_loadHlodLevel" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.loadHlodLevel</span> <a class="api-item-permalink" href="#Prism_Scene_loadHlodLevel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/renderer/hlod/hloddisk.swg#L463">src</a></div>
 <p>Opens a disk level produced by <a href="#Prism_Scene_buildHlodLevel">Prism.Scene.buildHlodLevel</a> before renderer upload.</p>
 <p>Use the same base cell size and material catalog as at generation. Appends mesh descriptors and returns the nodes with relocated mesh indices. Only the index is read here. Keep the file unchanged while any scene or renderer references it. Use <a href="#Prism_WorldStreaming_prefetchHlod">Prism.WorldStreaming.prefetchHlod</a> to request a node.</p>
 <p>File errors propagate. Invalid metadata, an incompatible grid, missing material indices or an index larger than maxIndexBytes fail without appending meshes. The loader checks each payload when it is requested.</p>
@@ -39807,7 +39808,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">morphWeights</span>(node: <span class="STpe">u32</span>)-&gt;[..] <span class="SKwd">const</span> <span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_Scene_registerImporter" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.registerImporter</span> <a class="api-item-permalink" href="#Prism_Scene_registerImporter" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L266">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_Scene_registerImporter" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Scene.registerImporter</span> <a class="api-item-permalink" href="#Prism_Scene_registerImporter" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/import/importer.swg#L269">src</a></div>
 <p>Registers an importer type unless it is already present.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> registerImporter!{<span class="SCst">T</span>}()</span></div>
 <p>Registers an importer described by reflection, unless that type is already registered.</p>
@@ -40776,13 +40777,13 @@ loader.<span class="SFct">release</span>(request)</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isReady</span>(id: <span class="STpe">u64</span>, readiness = <span class="SCst"><a href="#Prism_WorldCellReadiness">WorldCellReadiness</a></span>.<span class="SCst"><a href="#Prism_WorldCellReadiness_Strict">Strict</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_WorldStreaming_mountHlod" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WorldStreaming.mountHlod</span> <a class="api-item-permalink" href="#Prism_WorldStreaming_mountHlod" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/renderer/hlod/hloddisk.swg#L727">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_WorldStreaming_mountHlod" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WorldStreaming.mountHlod</span> <a class="api-item-permalink" href="#Prism_WorldStreaming_mountHlod" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/renderer/hlod/hloddisk.swg#L719">src</a></div>
 <p>Attaches a prepared region immediately, completing any steps already taken on this controller. See <a href="#Prism_WorldStreaming_mountHlodStep">Prism.WorldStreaming.mountHlodStep</a> for lifetime and errors.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">mountHlod</span>(region: *<span class="SCst"><a href="#Prism_HlodRegion">HlodRegion</a></span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="#Prism_HlodCell">HlodCell</a></span>} <span class="SKwd">fail</span>
     <span class="SLgc">where</span> ends region.meshIds</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_WorldStreaming_mountHlodStep" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WorldStreaming.mountHlodStep</span> <a class="api-item-permalink" href="#Prism_WorldStreaming_mountHlodStep" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/renderer/hlod/hloddisk.swg#L746">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_WorldStreaming_mountHlodStep" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WorldStreaming.mountHlodStep</span> <a class="api-item-permalink" href="#Prism_WorldStreaming_mountHlodStep" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/renderer/hlod/hloddisk.swg#L738">src</a></div>
 <p>Advances a region between frames on the renderer thread. An empty result means more work remains. Repeat on the same controller until the complete node array is returned, then request selected nodes with <a href="#Prism_WorldStreaming_prefetchHlod">Prism.WorldStreaming.prefetchHlod</a>. Regions may be interleaved. Dropping a partial region leaves registered descriptors dormant until the next upload. A completed region is consumed.</p>
 <p>The timer is checked after batches of up to 64 primitives or 128 nodes. A mesh is indivisible. Table growth can exceed the time limit. Use <a href="#Prism_WorldStreaming_reserveHlod">Prism.WorldStreaming.reserveHlod</a> during loading to reserve the expected cumulative catalog capacity.</p>
 <p>Fails before advancing with BadParameterError for zero count limits, an empty or consumed region, a different controller, grid mismatch or unknown material, or OverflowError for catalog overflow.</p>
@@ -40835,7 +40836,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
     <span class="SLgc">where</span> ends <span class="STpe">any</span> <span class="SCst"><a href="#Prism_RenderWorld">RenderWorld</a></span>.freeSlots</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Prism_WorldStreaming_reserveHlod" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WorldStreaming.reserveHlod</span> <a class="api-item-permalink" href="#Prism_WorldStreaming_reserveHlod" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/renderer/hlod/hloddisk.swg#L648">src</a></div>
+<div class="api-item api-item-func"><span id="Prism_WorldStreaming_reserveHlod" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WorldStreaming.reserveHlod</span> <a class="api-item-permalink" href="#Prism_WorldStreaming_reserveHlod" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/prism/src/renderer/hlod/hloddisk.swg#L640">src</a></div>
 <p>Reserves space for additional HLOD meshes and primitives during loading. This can relocate existing tables. It adds no meshes, instances or geometry requests. Fails with BadParameterError for empty counts or fewer primitives than meshes, or OverflowError if the resulting catalog would exhaust the renderer index range.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">reserveHlod</span>(meshes, primitives: <span class="STpe">u32</span>) <span class="SKwd">fail</span></span></div>
 </section>
@@ -41010,7 +41011,7 @@ loader.<span class="SFct">release</span>(request)</span></div>
 </section>
 </article>
 <footer class="site-footer">
-<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1201</div>
+<div class="swag-watermark">Generated with <a href="https://github.com/swag-lang/swc">swc</a> 0.1.1202</div>
 </footer>
 </section>
 </main>
@@ -45161,14 +45162,14 @@ loader.<span class="SFct">release</span>(request)</span></div>
 "v|Prism.Vulkan.Shader.Source.text|Prism_Vulkan_Shader_Source_text|GLSL source text.",
 "s|Prism.ImportCancelledError|Prism_ImportCancelledError|An import stopped because the work running it was asked to stop (Swag.isCancelled).",
 "v|Prism.ImportCancelledError.base|Prism_ImportCancelledError_base|Embedded base state.",
-"s|Prism.ImportOptions|Prism_ImportOptions|Bounds what an importer reads and builds, so a hostile file cannot exhaust memory.",
+"s|Prism.ImportOptions|Prism_ImportOptions|Controls resource budgets for scene import.",
 "v|Prism.ImportOptions.deferExternalAboveBytes|Prism_ImportOptions_deferExternalAboveBytes|Enables both deferral options for glTF when the document and its local buffer and image",
 "v|Prism.ImportOptions.deferImageFiles|Prism_ImportOptions_deferImageFiles|Whether file-backed images are left undecoded, their place recorded in",
 "v|Prism.ImportOptions.deferMeshBuffers|Prism_ImportOptions_deferMeshBuffers|Whether the geometry of primitives stored in files is left there, so that",
 "v|Prism.ImportOptions.maxImageBytes|Prism_ImportOptions_maxImageBytes|Bytes in one decoded texture image.",
 "v|Prism.ImportOptions.maxImagePixels|Prism_ImportOptions_maxImagePixels|Pixels in one decoded texture image.",
 "v|Prism.ImportOptions.maxIndices|Prism_ImportOptions_maxIndices|Triangle indices over all primitives.",
-"v|Prism.ImportOptions.maxInputBytes|Prism_ImportOptions_maxInputBytes|Bytes read: the file plus every buffer and image it loads, not the files it leaves to streaming.",
+"v|Prism.ImportOptions.maxInputBytes|Prism_ImportOptions_maxInputBytes|Bytes read from the file and its resources, excluding deferred files.",
 "v|Prism.ImportOptions.maxInstances|Prism_ImportOptions_maxInstances|Mesh instances over all instanced nodes.",
 "v|Prism.ImportOptions.maxNodes|Prism_ImportOptions_maxNodes|Nodes in the hierarchy.",
 "v|Prism.ImportOptions.maxVertices|Prism_ImportOptions_maxVertices|Vertices over all primitives.",

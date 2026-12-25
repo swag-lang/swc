@@ -44,7 +44,7 @@ func waitsInATask(barrier: *Swag.Barrier) fail
 {
     var name = String.from("a")
     var group: Swag.TaskGroup
-    group.spawn(func|#move name, barrier|() { discard barrier.arrive(); discard name.length; })     // swc-expected-error {{strict_err_missing_clause}}
+    group.spawn(func|#move name, barrier|() { discard barrier.arrive(); discard name.length; })     // swc-expected-error {{strict_err_unbounded_wait}}
     try group.join()
 }
 

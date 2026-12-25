@@ -716,6 +716,10 @@ private impl ThreadChecker
             .report(.StrictErrUnboundedWait, inst.position, {"sym", nameOfCallee(program, callee)})
             return
 
+        case .Gather:
+            .report(.StrictErrUnboundedWait, inst.position, {"type", String.from("arrive")})
+            return
+
         case .Meet:
             .meet(at, {waits: true, floor: AnyLevel}, nameOfCallee(program, callee).toString())
             return

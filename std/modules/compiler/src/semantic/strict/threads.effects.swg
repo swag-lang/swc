@@ -17,7 +17,8 @@ enum ThreadCall: u8
     UnlockTwo       // Gives two back
     Wait            // Waits for what nobody owes, without a limit of time
     Help            // Runs any task of the program until something is true, without a limit of time
-    Meet            // Waits for the other parts of a barrier
+    Gather          // Waits for the other parts of a barrier, which no task owes
+    Meet            // Waits for the other end of a promise or of a channel
     WaitLimited     // Gives back the lock that it receives, waits, and takes it again
     WaitUntil       // The same, until the function that it receives tells that it is enough
     Start           // Starts a task, or runs it when nothing else can
@@ -1293,7 +1294,7 @@ private impl ThreadEffects
             case .WaitLimited:
                 item.waits = true
 
-            case .Wait, .Meet:
+            case .Wait, .Gather, .Meet:
                 item.waits = true
                 item.floor = AnyLevel
 
@@ -1593,7 +1594,7 @@ private const CallNames: [..] const {type: string, name: string, call: ThreadCal
     {"Condition", "wait",                .Wait},
     {"Condition", "waitFor",             .WaitLimited},
     {"Semaphore", "acquire",             .Wait},
-    {"Barrier",   "arrive",              .Meet},
+    {"Barrier",   "arrive",              .Gather},
     {"Promised",  "wait",                .Meet},
     {"Sender",    "send",                .Meet},
     {"Receiver",  "receive",             .Meet},

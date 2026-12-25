@@ -1006,6 +1006,7 @@ impl Array
     //
     // Asserts if the array is empty.
     mtd popBack()->T
+        where result from nothing
         where ends .buffer
     {
         Swag.assert(.count > 0, "array is empty")

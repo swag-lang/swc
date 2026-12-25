@@ -27,6 +27,8 @@ impl MemoryChecker
 
             .events.clear()
             .stores.clear()
+            .items.clear()
+            .gives.clear()
             .moved.clear()
             .movedPlain.clear()
             .indexed.clear()
@@ -423,6 +425,11 @@ impl MemoryChecker
 
         let source = .regionOf[value]
         let shift  = .shiftOf[value]
+        if .graph.words[word].isItem
+        {
+            .items.add({at, value})
+        }
+
         if .graph.words[word].use != .Owned
         {
             .stores.add(MemoryStore{at: at, target: target, source: source, first: shift, size: WholeSize, base: .baseOf[value]})
@@ -442,7 +449,7 @@ impl MemoryChecker
             return
         }
 
-        if .graph.regions[.graph.find(holder)].flags == .Local
+        if .graph.regions[.graph.find(holder)].flags == .Local or .graph.words[word].isItem
         {
             .graph.words[word].shift = .graph.words[word].shift == shift or not .graph.hasWords(.graph.find(target)) ? shift : AnyOffset
             .graph.unite(target, source)
@@ -529,6 +536,11 @@ impl MemoryChecker
         }
 
         let shown = .graph.words[from].target
+        if .graph.words[into].isItem and not .graph.words[from].isItem
+        {
+            .items.add({at, NoValue})
+        }
+
         if use == .Owned
         {
             // What is owned goes with it, and what this shows is the same.
@@ -569,6 +581,11 @@ impl MemoryChecker
             }
 
             let shown = .graph.words[from].target
+            if .graph.words[into].isItem
+            {
+                .copyItems(at, ref place, from)
+            }
+
             if word.use == .Owned
             {
                 .shareViews(at, place, .graph.words[into].target, shown, callee, depth + 1)

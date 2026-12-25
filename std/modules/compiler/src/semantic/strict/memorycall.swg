@@ -176,10 +176,20 @@ impl MemoryChecker
             }
         }
 
+        if shown.isEmpty() and .givesElement(callee)
+        {
+            shown.add(params[0])
+            if .isOwnedList(ref params[0])
+            {
+                .gives.add(at)
+            }
+        }
+
         .readClosures(at, args, callee)
         .readGiven(at, callee, info, rangeOf(ref params, 0, info.paramCount), ref shown)
         if shown.isEmpty()
         {
+            .nameNew(at, inst, info)
             return
         }
 
@@ -331,7 +341,8 @@ impl MemoryChecker
         let types   = ref program.types
         let info    = ref program.functions[callee]
         let known   = program.lifetimes.tryFind(types.plainOf(type))
-        if known == null or not (known.value & .Drop)
+        let isPlain = known == null or not (known.value & .Drop)
+        if isPlain and not .signatures!.structs.hasLists
         {
             return
         }
@@ -356,6 +367,11 @@ impl MemoryChecker
             .listWords(held, 0, ref words)
             for ref word in words where word.use == .Owned or word.use == .Unknown
             {
+                if isPlain and not word.isList and not word.isItem
+                {
+                    continue
+                }
+
                 let isBehind = word.target == Native.Invalid or word.target != Native.Void and (.types.holds(word.target, type) or .types.ownsInside(word.target, type))
                 if not isBehind and not .isInside(held, types.plainOf(type), word.offset)
                 {
@@ -369,7 +385,9 @@ impl MemoryChecker
                     place: {region: place.region, first: shifted(place.first, word.offset), size: size, type: .typeAt(held, word.offset, word.size), base: place.base},
                     callee: callee,
                     param: cast(u32, i),
-                    drops: types.plainOf(type)})
+                    drops: types.plainOf(type),
+                    isList: .isListOf(word, type),
+                    hasItems: .signatures!.structs.hasLists})
             }
         }
     }
@@ -468,11 +486,13 @@ impl MemoryChecker
         let capture = place.root == .Param and place.index == info.paramCount and place.count != 0
                       ? .captureRange(callee, place.steps[0].first)
                       : CaptureRange{AnyOffset, 0}
+        let isDeleted = isWhole and isOwner and not found.isHeld and .deletes(callee, found.type)
         .events.add(MemoryEvent{
             at: at,
             kind: .Ends,
             place: found,
-            isStorage: isWhole and not isOwner and not found.isHeld,
+            isStorage: isWhole and not isOwner and not found.isHeld or isDeleted,
+            isDeleted: isDeleted,
             callee: callee,
             param: place.root == .Param and .effect == NoValue ? place.index : NoValue,
             effect: .effect,
@@ -766,7 +786,12 @@ impl MemoryChecker
             }
 
             let index = .graph.wordAt(region, shifted(first, word.offset), ref .types)
-            if word.use == .Owned
+            if .graph.words[index].isItem and .keepItem(at, index, word.target, sources)
+            {
+                continue
+            }
+
+            if .graph.words[index].use == .Owned
             {
                 if depth < MaxDepth and word.target != Native.Invalid and .types.hasView(word.target)
                 {

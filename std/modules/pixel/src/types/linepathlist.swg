@@ -333,6 +333,7 @@ impl LinePathList
     // Releases and removes all owned paths.
     mtd clear()
         where ends .fillCache
+        where ends .paths
     {
         .invalidateFillCache()
         for p in .paths
@@ -419,6 +420,7 @@ impl LinePathList
     //
     // `toler` controls round-join approximation in pixels.
     mtd offset(value: f32, joinStyle: JoinStyle, toler: f32 = 0.5)
+        where ends .paths
     {
         if Math.isZeroEpsilon(value)
         {
@@ -538,6 +540,7 @@ impl LinePathList
     // `EvenOdd` for geometry authored under the alternating rule, where two overlapping
     // contours of the same direction cancel instead of merging.
     mtd clean(rule = Clipper.PolyFillType.NonZero)
+        where ends .paths
     {
         var newList: LinePathList
         newList.minBounds = Vector2.Max
@@ -626,6 +629,7 @@ impl LinePathList
     // shape.intersect(ref frame)
     // ```
     mtd intersect(clip: *LinePathList, rule = Clipper.PolyFillType.NonZero, clipRule = Clipper.PolyFillType.NonZero)
+        where ends .paths
     {
         var trf: Clipper.Transform
         for p in .paths

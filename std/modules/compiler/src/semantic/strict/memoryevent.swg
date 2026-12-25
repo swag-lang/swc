@@ -11,6 +11,7 @@ impl MemoryChecker
     private mtd finish()
     {
         .joinLoose()
+        .tieWays()
         .graph.trim()
         .climbLists.clear()
         .climbKept.clear()
@@ -61,6 +62,7 @@ impl MemoryChecker
         }
 
         .readOutside()
+        .readLentOut()
         .foundParts.clear()
         .flow.wordOwner.clear()
         for i in .events.count where not .graph.isOver()
@@ -376,7 +378,7 @@ impl MemoryChecker
     // Returns whether a part of a region is in a place.
     private mtd covers(place: *const MemoryPlace, step: *const MemoryRoot)->bool
     {
-        if .graph.find(place.region) != step.region
+        if .graph.find(place.region) != step.region or .isJudging and step.shown != NoValue and not .isView(place, step)
         {
             return false
         }
@@ -386,6 +388,13 @@ impl MemoryChecker
                step.first >= place.first and
                step.size != WholeSize and
                step.first + step.size <= place.first + place.size
+    }
+
+    // Returns whether a place is an address, and names the object that it shows. Any other place names only what it owns.
+    private mtd const isView(place: *const MemoryPlace, step: *const MemoryRoot)->bool
+    {
+        let kind = .program!.types.storageKind(place.type)
+        return place.type == Native.Invalid or step.hops == 0 and place.size != WholeSize and (TypeTable.isAddress(kind) or TypeTable.isPair(kind))
     }
 
     // Returns whether the function says that it ends a part of every object of a type that has this part of a region.
@@ -535,7 +544,7 @@ impl MemoryChecker
     // Returns whether `drops` says what an event ends: what a value of a generic type owns, in what the function receives.
     private mtd isDropSaid(event: *const MemoryEvent)->bool
     {
-        let type = event.drops != Native.Invalid ? event.drops : event.kind == .Drops or event.kind == .Moves ? event.place.type : 0_u32
+        let type = event.effectType != Native.Invalid ? event.effectType : event.drops != Native.Invalid ? event.drops : event.kind == .Drops or event.kind == .Moves ? event.place.type : 0_u32
         if type == Native.Invalid
         {
             return false
@@ -760,7 +769,7 @@ impl MemoryChecker
     // Adds what others can show of the content that ends.
     private mtd pushOthers(region: u32, type: TypeId)
     {
-        let kind = .outside[region]
+        let kind = Slice.contains(.lentOut.toSlice(), region) ? OfOthers : .outside[region]
         if kind == OnlyLocal
         {
             return
@@ -821,7 +830,7 @@ impl MemoryChecker
                     continue
                 }
 
-                if event.effect != NoValue and .isHanded(root) or root.flags == .Global and (.takesItsLock(root.index) or event.given != NoValue and .isShared(event.at, root.index))
+                if event.effect != NoValue and (.isHanded(root) or .isDropSaid(ref event)) or root.flags == .Global and (.takesItsLock(root.index) or event.given != NoValue and .isShared(event.at, root.index))
                 {
                     continue
                 }

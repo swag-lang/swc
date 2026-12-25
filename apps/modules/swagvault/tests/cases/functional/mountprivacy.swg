@@ -10,9 +10,10 @@ using Core, Gui
     defer catch Directory.delete(root, recurse: true)
     var host: Testing.HeadlessHost
     let window = testSetupMainWindow(ref host)
-    let mount  = Memory.new!{MountedVault}()
+    var owner  = Own!{MountedVault}.create(MountedVault{})
+    let mount  = owner.getMutable()
     expect mount.privacy.open(root)
-    window.mountedDrives.drives.add({volume: mount, path: "test-vault", drive: root})
+    window.mountedDrives.drives.add({volume: #move owner, path: "test-vault", drive: root})
     var reader = File.MountPrivacy.query(root)
     Swag.require(reader.privateMode)
     window.privacyMode = false
@@ -27,8 +28,7 @@ using Core, Gui
     window.privacyMode = false
     window.publishMountPrivacy()
     let detached = window.mountedDrives.detach(0)
-    Swag.require(detached == mount)
+    Swag.require(detached.get() == mount)
     discard reader.refresh()
     Swag.require(not reader.privateMode)
-    Memory.delete(mount)
 }

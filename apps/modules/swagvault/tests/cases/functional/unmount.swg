@@ -51,13 +51,14 @@ func releaseAfterNativeClose(thread: *const Threading.Thread)
         native.mount.context        = Memory.new!{WinFsp.NativeMountContext}()
         native.mount.context.volume = ref native.volume
         native.mount.context.activity.handles = busy ? 1 : 0
-        let mount = Memory.new!{MountedVault}()
+        var owner = Own!{MountedVault}.create(MountedVault{})
+        let mount = owner.getMutable()
         mount.handle = native
         var entry: MountedDrive
-        entry.volume        = mount
+        entry.volume        = #move owner
         entry.path          = path
         entry.needsPassword = true
-        window.mountedDrives.drives.add(entry)
+        window.mountedDrives.drives.add(#move entry)
         window.addVault(path)
         return native
     }
@@ -156,13 +157,14 @@ func releaseAfterNativeClose(thread: *const Threading.Thread)
         native.mount.context        = Memory.new!{WinFsp.NativeMountContext}()
         native.mount.context.volume = ref native.volume
         native.mount.context.activity.handles = 1
-        let mount = Memory.new!{MountedVault}()
+        var owner = Own!{MountedVault}.create(MountedVault{})
+        let mount = owner.getMutable()
         mount.handle = native
         var entry: MountedDrive
-        entry.volume        = mount
+        entry.volume        = #move owner
         entry.path          = path
         entry.needsPassword = true
-        window.mountedDrives.drives.add(entry)
+        window.mountedDrives.drives.add(#move entry)
         window.addVault(path)
 
         window.handleAutoUnmount(.SessionLock)

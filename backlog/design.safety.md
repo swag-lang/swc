@@ -115,9 +115,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   that leads there, `way.plain keeps name`, and the caller then follows the object that this field shows (`memory.keeps_behind.swg`).
 - Decided: a plain value that leaves an element of a block, as in a `swap` or a sort, says nothing of the other elements, and may stay out of its
   place at the end of the function. The elements of a block are not told apart, so a read of the element itself is accepted.
-- Refusals of right programs (`memory.stream_through.swg`): a value that writes through the list that it shows cannot write twice. So the
-  functions of `Core.ByteStream` that write have no clause `ends .writeBuffer.buffer`, and a strict caller can read a view of the list
-  that they released.
 - Evidence: an event can end some addresses of a region and not the others (`memorycase.swg`): those of the case of a union, and those
   that a call found inside an object that the same variable can show (`memory.found_part.swg`). The end of a value with an `opDrop` reads
   what this value shows (`memorydrop.swg`). The result is read again at the end of the function (`memory.deferred_end.swg`).
@@ -127,13 +124,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`memory.swapped_records.swg`). Two records with a text and an array of bytes cannot.
 - Evidence: a call through an interface reads the method that the compiler wrote down for this call (`memory.interface_view.swg`). The checker
   looked for it in the code before, and did not find it for an interface that a variable holds in two registers.
-- Hole: when two fields of an object lead to the same type, a view that goes through a field of the result of a call is no longer tied
-  to the local that it shows (`tests/strict/open/memory.two_ways.swg`). With the real `Array`, the program reads storage that was
-  released in `release`, `devmode` and `release-safe`. With one such field, the error comes. A parameter is judged by its type, and is not
-  concerned.
-- Hole: in a body, `ends pair`, `ends me` or `ends .items` also covers what a pointer in this place only shows, and the caller, who knows
-  that `pair` does not own it, keeps its views of it (`tests/strict/open/memory.behind_a_view.swg`). Proposal: such a clause covers what the
-  place owns, and the body needs `ends pair.item` or `ends any Item` for the rest, as it does when it has no clause at all.
+- Evidence: what a call finds in an object can be a part of several places. Its addresses are tied to those of each place that only the
+  function reaches (`memoryways.swg`, `memory.two_ways.swg`), and the events look by type at the places that others reach. A search
+  behind addresses follows types for 4 addresses, and after them what the code wrote. `strictways.swg`, a test of the compiler module,
+  writes 3,456 functions: a chain of 1 to 6 objects, by a view, an `Own`, an `Array` or a field, with one or two fields of the same
+  type, from a parameter or a local, each wrong function beside a right one. Of 174 wrong reads of locals tried before, 60 were accepted.
+- Refusal of a right program (`tests/strict/open/memory.moved_parameter.swg`): what a function writes in an object that came by `#move`
+  counts as something that its caller shows, and asks for a clause `ends any`.
+- Refusal of a right program (`tests/strict/open/memory.moved_from_element.swg`): an `Own` moved out of an element of an array into a local
+  is refused when the local is read, as if the local had been moved. `swap` with an empty owner is accepted.
+- Decided: `ends pair` covers in the body what `pair` owns, and nothing that a field of it only shows. The body needs `ends pair.item` or
+  `ends any Item` for this, as the caller knows that `pair` does not own it (`memory.behind_a_view.swg`).
 - Evidence: a closure is one value for the checker, with its code and its captures, whatever holds it (`memoryclosure.swg`). The cases are
   `memory.closure_value.swg`, `memory.closure_values.swg`, `memory.closure_capture.swg`, `memory.closure_argument.swg`,
   `memory.taken_again.swg` and `memory.move_capture.swg`. `strictwatch.swg` with 40 seeds and every form accepts none of 342 with an
@@ -191,13 +192,23 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Decided: a `*void` will show nothing in a strict source, once only a trusted block can make a typed address from it. A closure or an
   interface that an object keeps still counts as a part of everything. To leave them out was tried and is not chosen, since it accepts
   storage that ended (`tests/strict/memory/memory.kept_unknown.swg`, and "Not chosen" of the design).
-- Question, from `core`: an object with a view of a part of itself, as `ConcatBuffer` with the address of its cursor. After a call that ends this
-  part, the caller cannot read the view, although the method gave it a new value: 37 of the 149 places where the checker reports an ended view
-  in `core` name `me`, not all for this reason. Proposal, without a new notation: a method that ends a part of an object leaves no view that
-  ended in the fields of this object. The method is judged for it at its end, and its callers rely on it
-  (`tests/strict/open/memory.own_view.later.swg`).
+- Decided: a function that ends a part of an object of its caller leaves no view that ended in the fields of this object, at each way out and
+  before a call that can reach the object. Its callers rely on it, and read the object after the call (`memoryown.swg`,
+  `memory.own_view.swg`, `memory.stream_through.swg`). A private function without a clause is not held to it: its callers know which objects
+  it leaves so. Only the fields of the object itself count, and not what is in the storage that it owns.
+- Refusals of right programs: a field that shows bytes from elsewhere, in an object that owns a list of bytes. Nothing says that the field never
+  shows this list, so the method that adds to the list must give the field a value again. `.input` of `tagbin/reader.swg`, `.origin` of
+  `ByteSink` and `.escapedKeys` of the reader of JSON are so.
 - Refused on purpose: `swap` and the sorts of `core`, for a type that owns an object. The two addresses can be the same one, and the elements of a
-  block are not told apart, so that nothing proves that the value read was not moved. These functions are trusted blocks of `core`.
+  block are not told apart, so that nothing proves that the value read was not moved. They need trusted blocks in `core`.
+- Question, from `core` and `pixel`: a list of raw pointers that owns its objects, as `ArrayPtr`, `LinePathList.paths` and
+  `FontCache.glyphCaches`. `ends .items` says nothing of the objects, and `ends any T` ends the list itself, so a strict caller cannot add to an
+  `ArrayPtr` that it cleared. Proposal: `Swag.Owns` is accepted on a list of pointers, and `ends .items` then covers its objects, in the body as at
+  the call (`tests/strict/open/memory.owned_list.later.swg`).
+- Hole: `Memory.delete(item)` says `ends item`, which leaves the object itself, and `item.count` can be read after it. It is a raw operation, that
+  only a trusted block can call (`tests/strict/open/memory.raw_delete.swg`).
+- Evidence for the next question, from `pixel`: its bodies ask for 1030 clauses that they do not have. 204 are about storage that a program
+  that imports it can see, and are written. The others name internal functions, or private lists as `FontCache.fonts` and `Image.workingBuffer`.
 - Question for the owner, from `gui`: a clause that names a list that nobody outside can see. 175 of the 323 clauses `ends any` of `gui`, counted by
   text, name a private or internal list: 79 for `Application` and its animations, 70 for `FontCache.fonts` and `glyphCaches`, 21 for
   `HtmlDocument`, 5 others. What they end is mostly the storage of the list. Proposal: a list that no signature shows needs no clause. In

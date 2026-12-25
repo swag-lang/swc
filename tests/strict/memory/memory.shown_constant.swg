@@ -155,3 +155,28 @@ func oneBranch(isGiven: bool)
     name.clear()
     use(text.count != 0 ? 1 : 0)
 }
+
+struct Shower
+{
+    #[Swag.View]
+    text: maybe string
+
+    #[Swag.View]
+    other: maybe *u8
+}
+
+func showerOf(text: string)->Shower
+    where result from text
+{
+    return {text: text, other: null}
+}
+
+// Wrong: the result of the call replaces the constant.
+func afterAResult()->u64
+{
+    var name   = String.from("name")
+    var shower = Shower{text: null, other: null}
+    shower = showerOf(name.toString())
+    name.clear()
+    return shower.text ? shower.text.count + shower.text[0] : 0     // swc-expected-error {{strict_err_ended_view}}
+}

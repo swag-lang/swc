@@ -867,6 +867,7 @@ impl Track
     // Copies the display name into caller-owned storage.
     #[Swag.NoInline]
     mtd const copyDisplayName(result: *String)
+        where ends result
     {
         result.clear()
         deref result += .name.toString()
@@ -875,6 +876,7 @@ impl Track
     // Copies the language tag into caller-owned storage.
     #[Swag.NoInline]
     mtd const copyLanguageTag(result: *String)
+        where ends result
     {
         result.clear()
         deref result += .language.toString()
@@ -995,6 +997,7 @@ impl Track
     // Copies one cue's text into caller-owned storage.
     #[Swag.NoInline]
     mtd const copyCueContent(index: u64, result: *String)
+        where ends result
     {
         result.clear()
         if index < .cues.count
@@ -1103,6 +1106,7 @@ impl Track
     func decodeInto(result: *Track, fileName, source: string, withWebVttSource = false) fail
         where ends result.cues
         where ends result.voiceAnnotations
+        where ends result.textStorage
     {
         result.name.clear()
         result.language.clear()
@@ -1158,6 +1162,8 @@ impl Track
     func loadInto(result: *Track, fileName: string, withWebVttSource = false) fail
         where ends result.cues
         where ends result.voiceAnnotations
+        where ends result.name
+        where ends result.textStorage
     {
         let bytes    = try File.readAllBytes(fileName)
         let encoding = Text.detectEncoding(bytes.toSlice())
@@ -1220,6 +1226,7 @@ impl Track
     mtd addCue(startSeconds, endSeconds: f64, text: string)
         where ends .cues
         where ends .voiceAnnotations
+        where ends .textStorage
     {
         let noVoices = Array!{String}{}
         .appendCue(startSeconds, endSeconds, text, noVoices.toSlice())
@@ -1289,6 +1296,7 @@ impl Track
     mtd addEncodedCue(startSeconds, endSeconds: f64, text: string)
         where ends .cues
         where ends .voiceAnnotations
+        where ends .textStorage
     {
         let content = .format == .SubStationAlpha ? commaTail(text, 7) : text
         var clean: String
@@ -1339,6 +1347,7 @@ impl Track
     // Copies the active cue text into caller-owned storage and returns the next transition.
     #[Swag.NoInline]
     mtd const copyPresentationAt(seconds: f64, result: *String)->f64
+        where ends result
     {
         result.clear()
         result.reserve(17)

@@ -75,6 +75,7 @@ impl GaplessTag
 
     // Leaves what the tag states out of a sound. A tag that does not describe the whole sound changes nothing.
     mtd const trim(packets: *SoundPackets, options: *PacketStreamOptions)
+        where ends packets.packets
     {
         // The tag of HE-AAC can count at half of the decoded rate.
         let total = .priming + .length + .padding
@@ -101,6 +102,7 @@ impl GaplessTag
 // Reads the tag from the user data of a movie, which ends at `end`. The result is empty when it has none.
 #[Swag.NoDoc]
 func readGaplessTag(source: *ByteSource, end: u64)->GaplessTag fail
+    where ends source.window
 {
     let meta = try findChild(source, end, MetaId)
     if not meta.kind or meta.end - meta.data < FullBoxSize

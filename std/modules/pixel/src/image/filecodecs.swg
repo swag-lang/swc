@@ -45,7 +45,7 @@ public impl ImageFileDecoder
     // The returned codec borrows its storage from `codecs`.
     func find(fileName: string, codecs: [..] const ImageFileDecoder)->maybe *const ImageFileDecoder
         where result from codecs =>
-        findFileCodec(fileName, codecs)
+            findFileCodec(fileName, codecs)
 
     // Selects a codec by its content signature, using the extension to resolve ties or as a fallback.
     //
@@ -148,7 +148,7 @@ public impl ImageFileEncoder
     // The returned codec borrows its storage from `codecs`.
     func find(fileName: string, codecs: [..] const ImageFileEncoder)->maybe *const ImageFileEncoder
         where result from codecs =>
-        findFileCodec(fileName, codecs)
+            findFileCodec(fileName, codecs)
 
     // Encodes a borrowed `image` into an owned buffer, using the encoder's options or defaults.
     //

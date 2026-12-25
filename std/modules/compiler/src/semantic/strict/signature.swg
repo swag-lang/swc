@@ -57,6 +57,7 @@ struct StrictSignature
     hasResult:   bool        // A clause says what its result shows
     isInferred:  bool        // Only its source calls it, and it has no clause: `found` is what its body does
     isFound:     bool        // Its body was read, and `found` holds what it does
+    leaves:      u64         // The same for the parameters whose objects can keep a view of a part that ended, one bit for each
     found:       Array!{StrictFact}
 }
 

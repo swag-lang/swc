@@ -173,6 +173,10 @@ written is checked, and is then what the callers see.
 
 These rules make a call safe without its body:
 
+- `ends <place>` ends what the place owns. What a field there only shows belongs to somebody else, and its end is
+  another place (`ends pair.item`), or `ends any <type>`.
+- A function that ends a part of an object of its caller leaves no view that ended in the fields of this object, at each
+  way out and before a call that can reach the object. The caller reads the object after the call.
 - What a call ends must not be reached by another of its arguments. Two locals are apart. Two pointers that can lead
   to the same type, by what their types hold, are not. The body can then use its parameters without asking whether
   they are the same.

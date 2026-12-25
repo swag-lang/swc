@@ -918,6 +918,7 @@ public impl Image
     // crop always uses the original pixels, even when search downscaling is enabled. The crop
     // uses whole pixels, so an extreme aspect ratio keeps at least one pixel on its narrow side.
     mtd smartCrop(rect: Math.Rectangle, opts: SmartCropSearchOpts = {})
+        where ends .pixels
     {
         Swag.assert(rect.width > 0 and rect.height > 0)
 

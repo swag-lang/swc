@@ -17,7 +17,7 @@ struct StrictWriter
     group:   String     // The group of tasks that can be used here, or nothing
     isTask:  bool       // Writes the body of a task, which starts no other one
     isPlain: bool       // This function has no lock and no task, so a fault about them hides no other one
-    isWide:  bool       // Also writes what the checkers are known to miss: closures as values, what they give or keep, and two ways to one type (design.safety.004)
+    isWide:  bool       // Also writes what the checkers are known to miss: closures as values, and what they give or keep (design.safety.004)
     held:    String     // The structure whose own lock is held here, or nothing
 }
 
@@ -272,7 +272,7 @@ impl StrictWriter
         .line("g_Dice.store(seed)")
         .line("var locks: Locks")
         .line("discard locks")
-        if .isWide and .dice.chance(30)
+        if .dice.chance(30)
         {
             // Nearly all that such a function does is about the box, by one way or by another.
             .isPlain = true
@@ -747,7 +747,7 @@ impl StrictWriter
         }
         else if choice < 32
         {
-            if .isWide and .dice.chance(30)
+            if .dice.chance(30)
             {
                 .fork()
             }

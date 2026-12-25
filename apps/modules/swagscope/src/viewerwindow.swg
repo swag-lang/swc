@@ -119,6 +119,7 @@ struct ViewerWindow
     workspace:          maybe *ViewerWorkspace
     folderCard:         maybe *FolderCard     // Stands in for a file in a pane given a folder.
     cardFolder:         String                // The folder that card names, or empty.
+    cutPaneSource:      maybe *ViewerWindow     // The pane the last cut link came from, to restore it.
     pathDragPath:       String                // Level of a breadcrumb under a press that may become a drag.
     pathDragOrigin:     Math.Point
     thumbnailMode:      bool

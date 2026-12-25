@@ -57,6 +57,7 @@ impl Bundle
     // such as the result of `#include`. Registering the same name again replaces the
     // previous bytes, so registration is idempotent.
     mtd addEmbedded(name: string, bytes: [..] const u8)
+        where .embedded keeps bytes
         where ends .embedded
     {
         .setEmbedded({name, bytes, false, 0})
@@ -67,6 +68,7 @@ impl Bundle
     // `load` transparently returns the decoded resource with the same owned-byte contract as
     // [[addEmbedded]]. Compression is useful for large, lossless resources such as bundled fonts.
     mtd addEmbeddedZlib(name: string, bytes: [..] const u8, uncompressedSize: u64)
+        where .embedded keeps bytes
         where ends .embedded
     {
         .setEmbedded({name, bytes, true, uncompressedSize})

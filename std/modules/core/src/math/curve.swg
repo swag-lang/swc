@@ -409,6 +409,7 @@ impl Curve
 
     // Removes every key, leaving the user-space window untouched.
     mtd clear()
+        where ends .keys
     {
         .keys.clear()
     }
@@ -440,6 +441,7 @@ impl Curve
 
     // Removes the key at `index`, keeping the remaining ones in order.
     mtd removeKeyAt(index: u64)
+        where ends .keys
     {
         .keys.removeAtOrdered(index)
     }

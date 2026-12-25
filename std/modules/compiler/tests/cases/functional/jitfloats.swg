@@ -479,3 +479,81 @@ private func roundedProduct(b: *IrBuilder)->u32
     Swag.require(Slice.equals(places.toSlice(), [0_u32, 1, 3, 4]))
     Swag.require(b.module.functions[1].code[1].op == .NegF)
 }
+
+// Where the total of the products of a loop starts.
+private enum TotalStart
+{
+    Inside     // Just before the loop
+    Before     // Before another loop around it
+    Twice      // In two places
+}
+
+// Writes `for z in 3 { total = 0; for k in 0 until turns { total += x[k] * y[k] } }`, as the front end does.
+private func addProducts(module: *IrModule, turns, step: s64, start: TotalStart)
+{
+    var b     = IrWriter.start(module, "products", .F64, [.I64, .I64, .I64, .I64])
+    let sum   = b.value(.F64)
+    let total = b.value(.F64)
+    let outer = b.value(.I32)
+    let inner = b.value(.I32)
+    let zero  = b.op(.Const, .F64, 0, 0)
+    b.copy(sum, zero)
+    if start != .Inside
+    {
+        b.copy(total, zero)
+    }
+
+    b.copy(outer, b.integer(.I32, 0))
+    var blocks: [8] u32
+    for ref block in blocks
+    {
+        deref block = b.addBlock()
+    }
+
+    b.jump(blocks[0])
+    b.begin(blocks[0])
+    b.branch(b.op(.LtS, .I32, outer, b.integer(.I32, 3)), blocks[1], blocks[7])
+    b.begin(blocks[1])
+    if start != .Before
+    {
+        b.copy(total, zero)
+    }
+
+    let limit = b.integer(.I32, turns)
+    b.copy(inner, b.integer(.I32, 0))
+    b.jump(blocks[2])
+    b.begin(blocks[2])
+    b.branch(b.op(.LtS, .I32, inner, limit), blocks[3], blocks[5])
+    b.begin(blocks[3])
+    let number  = b.op(.IntToFloatS, .I32, inner)
+    let product = b.op(.MulF, .F64, number, b.op(.AddF, .F64, number, sum))
+    b.copy(total, b.op(.AddF, .F64, total, product))
+    b.jump(blocks[4])
+    b.begin(blocks[4])
+    b.copy(inner, b.op(.Add, .I32, inner, b.integer(.I32, step)))
+    b.jump(blocks[2])
+    b.begin(blocks[5])
+    b.copy(sum, b.op(.AddF, .F64, sum, total))
+    b.jump(blocks[6])
+    b.begin(blocks[6])
+    b.copy(outer, b.op(.Add, .I32, outer, b.integer(.I32, 1)))
+    b.jump(blocks[0])
+    b.begin(blocks[7])
+    b.ret(sum)
+}
+
+// The total of a loop only rounds each product when the loop is short and always starts a new total.
+#test
+{
+    for start in TotalStart
+    {
+        for it in [{turns: 1_s64, step: 1_s64, isShort: true}, {3, 1, true}, {8, 1, true}, {9, 1, false}, {16, 2, true}, {17, 2, false}, {1000, 1, false}, {0, 1, false}, {4, 0, false}, {4, -1, false}]
+        {
+            var module: IrModule
+            addProducts(ref module, it.turns, it.step, start)
+            contractFloats(ref module.functions[0])
+            let isJoined = it.isShort and start == .Inside
+            Swag.require(countOf(ref module, 0, .MulAddF) == (isJoined ? 1 : 0), Format.toString("% turns by %", it.turns, it.step).toString())
+        }
+    }
+}

@@ -3,14 +3,25 @@ using Core
 // Finds the products of a function that a sum uses without rounding them first.
 private struct Contraction
 {
-    uses:   Array!{u32}      // Reads of each value
-    writes: Array!{u32}      // Definitions of each value, a parameter having one
-    at:     Array!{u32}      // Index of the last definition met, `NoValue` for a parameter
-    loops:  Array!{bool}     // Blocks that a loop runs again
-    slots:  Array!{u32}      // Number of instructions that give the address of each stack variable
-    filled: Array!{u32}      // Index of the last operation on vectors that wrote at each address, or `NoValue`
+    uses:   Array!{u32}          // Reads of each value
+    writes: Array!{u32}          // Definitions of each value, a parameter having one
+    at:     Array!{u32}          // Index of the last definition met, `NoValue` for a parameter
+    loops:  Array!{LoopSpan}     // Smallest loop around each block
+    slots:  Array!{u32}          // Number of instructions that give the address of each stack variable
+    filled: Array!{u32}          // Index of the last operation on vectors that wrote at each address, or `NoValue`
     added:  Array!{AddedInst}
 }
+
+// The blocks of a loop.
+private struct LoopSpan
+{
+    first: u32
+    last:  u32
+    isSet: bool
+}
+
+private const MaxShortTurns = 8     // Turns of a loop that the optimizer copies one after the other
+private const MaxStep       = 1_u64 << 16     // What such a loop adds to its counter
 
 // An instruction to put after the one at `index`.
 private struct AddedInst
@@ -33,13 +44,13 @@ private impl Contraction
                 {
                     // The second operand comes first, except for a difference in a loop: `x * x - y * y + z` then waits
                     // less for `x`, that the loop often computes from itself.
-                    let isLoop = .loops[number]
+                    let isLoop = .loops[number].isSet
                     let isLeft = isLoop and inst.op == .SubF
                     let left   = inst.a
                     let right  = inst.b
-                    if not .contract(function, block.first, index, isLeft ? left : right, isLeft ? right : left, isLoop)
+                    if not .contract(function, block.first, index, isLeft ? left : right, isLeft ? right : left, .loops[number])
                     {
-                        discard .contract(function, block.first, index, isLeft ? right : left, isLeft ? left : right, isLoop)
+                        discard .contract(function, block.first, index, isLeft ? right : left, isLeft ? left : right, .loops[number])
                     }
                 }
 
@@ -47,7 +58,7 @@ private impl Contraction
                 {
                     if .isExactLanes(inst, .Add) or .isExactLanes(inst, .Sub)
                     {
-                        let isLeft = .loops[number] and vectorOpOf(inst.detail) == .Sub
+                        let isLeft = .loops[number].isSet and vectorOpOf(inst.detail) == .Sub
                         let left   = inst.b
                         let right  = cast(u32, inst.imm)
                         if not .contractLanes(function, block.first, index, isLeft ? left : right, isLeft ? right : left)
@@ -74,7 +85,7 @@ private impl Contraction
         reset(ref .uses, function.values.count, 0)
         reset(ref .writes, function.values.count, 0)
         reset(ref .at, function.values.count, NoValue)
-        reset(ref .loops, function.blocks.count, false)
+        reset(ref .loops, function.blocks.count, LoopSpan{})
         reset(ref .slots, function.slots.count, 0)
         reset(ref .filled, function.values.count, NoValue)
         for i in function.paramCount
@@ -116,13 +127,17 @@ private impl Contraction
 
             for i in start until cast(u32, number) + 1
             {
-                .loops[i] = true
+                let span = ref .loops[i]
+                if not span.isSet or cast(u32, number) - start < span.last - span.first
+                {
+                    deref span = {start, cast(u32, number), true}
+                }
             }
         }
     }
 
     // Makes the sum at `index` compute `product`, one of its operands, without rounding it.
-    mtd contract(function: *IrFunction, first, index: u32, product, other: IrValue, isLoop: bool)->bool
+    mtd contract(function: *IrFunction, first, index: u32, product, other: IrValue, loop: LoopSpan)->bool
     {
         // The value may have gone through a constant that has a name.
         var value = product
@@ -154,10 +169,13 @@ private impl Contraction
         }
 
         // A total that a loop adds to keeps its two roundings: each turn waits for the one before.
-        if isLoop and .writes[other] > 1
+        if loop.isSet and .writes[other] > 1
         {
             let next = ref function.code[index + 1]
-            if next.op == .Copy and next.a == sum.dst and next.dst == other
+            if next.op == .Copy and
+               next.a == sum.dst and
+               next.dst == other and
+               not .isShortTotal(function, other, loop)
             {
                 return false
             }
@@ -201,6 +219,92 @@ private impl Contraction
         }
 
         return true
+    }
+
+    // Tells whether `loop` makes a few turns, always as many, and adds to a `total` that starts just before it, as the
+    // product of two small matrices does. The turns then follow one another, and the next total waits for none of them.
+    mtd isShortTotal(function: *IrFunction, total: IrValue, loop: LoopSpan)->bool
+    {
+        let start = .at[total]
+        if .writes[total] != 2 or start == NoValue or loop.first == 0
+        {
+            return false
+        }
+
+        var block = loop.first
+        while function.blocks[block].first > start
+        {
+            block -= 1
+        }
+
+        let around = .loops[block]
+        let before = .loops[loop.first - 1]
+        if block >= loop.first or
+           around.isSet != before.isSet or
+           (around.isSet and around.first != before.first)
+        {
+            return false
+        }
+
+        // The loop starts with `counter < limit`.
+        let header = function.blocks[loop.first]
+        let last   = header.first + header.count - 1
+        if header.count < 2 or function.code[last].op != .Branch
+        {
+            return false
+        }
+
+        let test = ref function.code[last - 1]
+        if test.dst != function.code[last].dst or
+           (test.op != .LtS and test.op != .LtU) or
+           .writes[test.a] != 2
+        {
+            return false
+        }
+
+        // It adds the same constant at each turn, in one place.
+        var step = 0_u64
+        for ref span in function.blocks.toSlice()[loop.first until loop.last + 1]
+        {
+            for i in span.first until span.first + span.count
+            {
+                let inst = ref function.code[i]
+                if inst.op == .Copy and inst.dst == test.a and i != span.first
+                {
+                    let sum = ref function.code[i - 1]
+                    for at in span.first until i - 1 where sum.op == .Add and sum.dst == inst.a and sum.a == test.a
+                    {
+                        let found = ref function.code[at]
+                        step = found.op == .Const and found.dst == sum.b and .writes[sum.b] == 1 ? found.imm : step
+                    }
+                }
+            }
+        }
+
+        let first = .at[test.a]
+        if step == 0 or step > MaxStep or first == NoValue or function.code[first].op != .Copy
+        {
+            return false
+        }
+
+        let from  = .constantOf(function, function.code[first].a)
+        let limit = .constantOf(function, test.b)
+        return from != null and
+               limit != null and
+               from.imm < limit.imm and
+               limit.imm <= Swag.S32.Max and
+               (limit.imm - from.imm - 1) / step < MaxShortTurns
+    }
+
+    // Returns the constant that `value` always is, or null.
+    mtd constantOf(function: *IrFunction, value: IrValue)->maybe *IrInst
+    {
+        if .writes[value] != 1 or .at[value] == NoValue or function.code[.at[value]].op != .Const
+        {
+            return null
+        }
+
+        return ref function.code[.at[value]]
     }
 
     // Tells whether `inst` is operation `op` on vectors of floats, and has no mark.
@@ -339,9 +443,9 @@ private impl Contraction
 // Everything that runs the function must do it: call this on the code that the sources give, before any pass
 // copies or moves it. The interpreter, the machine code and a constant then give the same bits, wherever the
 // function is copied. A total that a loop adds to keeps its two roundings: each turn then waits for an addition,
-// not for the longer operation. So do the operations marked with [[Compiler.RoundedFloat]] or
-// [[Compiler.RoundedLanes]], and a function with [[Compiler.IrFunction.isStrictFloat]]. Vectors follow the same
-// rules, but for the total of a loop.
+// not for the longer operation. A loop that starts a new total and always makes a few turns does not wait.
+// The operations marked with [[Compiler.RoundedFloat]] or [[Compiler.RoundedLanes]] keep their roundings too, as a
+// function with [[Compiler.IrFunction.isStrictFloat]] does. Vectors follow the same rules, but for the total of a loop.
 //
 // When this adds instructions, `places` gets the place of what comes before each instruction, and of the end: one
 // more than there were instructions. It is left as it is otherwise.

@@ -165,6 +165,9 @@ impl HashSet
     // Replaces the content with copies of the keys in `slice`, ignoring duplicates.
     mtd opSet(slice: [..] const K)
         where Reflection.canCopy(K)
+        where me keeps slice
+        where ends .table
+        where drops K
     {
         if not slice.count
         {
@@ -478,6 +481,8 @@ impl HashSet
     // The key is copied; pass it with `#move` to move it instead.
     #[Discardable]
     mtd add(key: #fwd K)->*HashSetEntry
+        where result from .table
+        where .table keeps key
         where ends .table
         where drops K
     {
@@ -576,6 +581,9 @@ impl HashSet
     // The key is copied when inserted; pass it with `#move` to move it instead.
     #[Discardable]
     mtd toggle(key: #fwd K)->bool
+        where .table keeps key
+        where ends .table
+        where drops K
     {
         if not .table
         {
@@ -703,6 +711,8 @@ impl HashSet
 
     // Drops every key and leaves the set empty, keeping its slots for reuse.
     mtd clear()
+        where ends .table
+        where drops K
     {
         // Free every slot, dropping what live and deleted slots still hold.
         if .count or .deleted

@@ -153,6 +153,9 @@ impl OrderedMap
     //
     // Requests at or below the current capacity, including zero, do nothing.
     mtd reserve(newCapacity: u64)
+        where ends .entries.buffer
+        where drops K
+        where drops V
     {
         if newCapacity <= .capacity()
         {
@@ -241,6 +244,7 @@ impl OrderedMap
     //
     // The returned pointer is invalidated by insertion or removal.
     mtd tryFind(key: K)->maybe *OrderedMapEntry
+        where result from .entries.buffer
     {
         let index = .lowerBound(key)
         if index == .count or .compareKeys(.entries[index].key, key) != 0
@@ -255,6 +259,7 @@ impl OrderedMap
     //
     // The returned pointer is invalidated by insertion or removal.
     mtd const tryFind(key: K)->maybe *const OrderedMapEntry
+        where result from .entries.buffer
     {
         let index = .lowerBound(key)
         if index == .count or .compareKeys(.entries[index].key, key) != 0
@@ -267,6 +272,7 @@ impl OrderedMap
 
     // Returns the entry for `key` and asserts if the key is absent.
     mtd find(key: K)->*OrderedMapEntry
+        where result from .entries.buffer
     {
         let result = .tryFind(key)
         Swag.assert(result != null, "key not found")
@@ -275,6 +281,7 @@ impl OrderedMap
 
     // Returns the entry for `key` and asserts if the key is absent.
     mtd const find(key: K)->*const OrderedMapEntry
+        where result from .entries.buffer
     {
         let result = .tryFind(key)
         Swag.assert(result != null, "key not found")
@@ -282,10 +289,12 @@ impl OrderedMap
     }
 
     // Returns the mutable address of the value for `key` and asserts if the key is absent.
-    mtd opIndexPtr(key: K)->*V => ref .find(key).value
+    mtd opIndexPtr(key: K)->*V
+        where result from .entries.buffer => ref .find(key).value
 
     // Returns the address of the value for `key` and asserts if the key is absent.
-    mtd const opIndexPtr(key: K)->*const V => ref .find(key).value
+    mtd const opIndexPtr(key: K)->*const V
+        where result from .entries.buffer => ref .find(key).value
 
     // Adds a key-value pair in sorted position, replacing the value of an existing key, and returns the entry.
     //
@@ -295,6 +304,12 @@ impl OrderedMap
     // The key and value are copied; pass either with `#move` to transfer it.
     #[Discardable]
     mtd add(key: #fwd K, value: #fwd V)->*OrderedMapEntry
+        where result from .entries.buffer
+        where .entries.buffer.key keeps key
+        where .entries.buffer.value keeps value
+        where ends .entries.buffer
+        where drops K
+        where drops V
     {
         let index = .lowerBound(key)
         if index < .count and .compareKeys(.entries[index].key, key) == 0
@@ -310,12 +325,20 @@ impl OrderedMap
 
     // Assigns `value` to `key`, inserting the key when necessary.
     mtd opIndexSet(key: K, value: V)
+        where me keeps key
+        where me keeps value
+        where ends .entries.buffer
+        where drops K
+        where drops V
     {
         discard .add(key, value)
     }
 
     // Removes `key` and returns whether an entry was present.
     mtd remove(key: K)->bool
+        where ends .entries.buffer
+        where drops K
+        where drops V
     {
         let index = .lowerBound(key)
         if index == .count or .compareKeys(.entries[index].key, key) != 0
@@ -330,6 +353,9 @@ impl OrderedMap
 
     // Removes all entries while retaining allocated capacity and the selected comparator.
     mtd clear()
+        where ends .entries.buffer
+        where drops K
+        where drops V
     {
         .entries.clear()
         .count = 0
@@ -337,6 +363,9 @@ impl OrderedMap
 
     // Removes all entries and releases allocated storage.
     mtd free()
+        where ends .entries.buffer
+        where drops K
+        where drops V
     {
         .entries.free()
         .count = 0

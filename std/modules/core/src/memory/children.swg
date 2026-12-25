@@ -80,11 +80,13 @@ impl Children
     //
     // `owner` is the object that has this field.
     mtd add(owner: *Owner, child: #move Own!{T}, loc = #callerlocation)->*T
-        where hasUp(T) => .insertAt(.count(), owner, #move child, loc)
+        where hasUp(T)
+        where ends .items.buffer => .insertAt(.count(), owner, #move child, loc)
 
     // Moves `value` to the heap, adds it after the others, and returns it.
     mtd addNew!{D}(owner: *Owner, value: #move D, loc = #callerlocation)->*T
-        where hasUp(T) => .add(owner, Own!{T}.create(#move value), loc)
+        where hasUp(T)
+        where ends .items.buffer => .add(owner, Own!{T}.create(#move value), loc)
 
     // Adds an object before the one at `index`, or after the last one, and returns it.
     //
@@ -93,6 +95,7 @@ impl Children
     // This is not seen when `Owner` is another type than `T`.
     mtd insertAt(index: u64, owner: *Owner, child: #move Own!{T}, loc = #callerlocation)->*T
         where hasUp(T)
+        where ends .items.buffer
     {
         let place = cast(u64, me)
         let start = cast(u64, owner)
@@ -124,6 +127,7 @@ impl Children
 
     // Takes the object at `index` out, keeping the order of the others. Its link to the owner becomes null.
     mtd take(index: u64)->Own!{T}
+        where ends .items.buffer
     {
         Debug.safetyBoundCheck(index < .count(), "index out of range")
         var child = #move .items[index]
@@ -134,12 +138,14 @@ impl Children
 
     // Deletes the object at `index`, keeping the order of the others.
     mtd deleteAt(index: u64)
+        where ends .items.buffer
     {
         discard .take(index)
     }
 
     // Deletes every object. The links to the owner are all null before the first one ends.
     mtd clear()
+        where ends .items.buffer
     {
         .unlink()
         .items.clear()

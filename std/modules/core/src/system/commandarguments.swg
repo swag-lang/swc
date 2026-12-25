@@ -167,6 +167,7 @@ private func storeList(destination: *void, type: typeinfo, values: [..] const st
 // Fails, with fields possibly already set, for a token that names no field, a missing value, or a
 // value its field cannot hold.
 func parse!{T}(st: *T, arguments: [..] const string)->CommandLine.Result!{T} fail
+    where ends st
 {
     var result: #returntype
     result.destination = st

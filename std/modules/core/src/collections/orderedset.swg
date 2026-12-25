@@ -97,6 +97,8 @@ impl OrderedSet
     //
     // Requests at or below the current capacity, including zero, do nothing.
     mtd reserve(newCapacity: u64)
+        where ends .keys.buffer
+        where drops K
     {
         if newCapacity <= .capacity()
         {
@@ -190,6 +192,9 @@ impl OrderedSet
     // The key is copied; pass it with `#move` to transfer it.
     #[Discardable]
     mtd add(key: #fwd K)->bool
+        where .keys.buffer keeps key
+        where ends .keys.buffer
+        where drops K
     {
         let index = .lowerBound(key)
         if index < .count and .compareKeys(.keys[index], key) == 0
@@ -204,6 +209,8 @@ impl OrderedSet
 
     // Removes `key` and returns whether it was present.
     mtd remove(key: K)->bool
+        where ends .keys.buffer
+        where drops K
     {
         let index = .lowerBound(key)
         if index == .count or .compareKeys(.keys[index], key) != 0
@@ -218,6 +225,8 @@ impl OrderedSet
 
     // Removes all keys while retaining allocated capacity and the selected comparator.
     mtd clear()
+        where ends .keys.buffer
+        where drops K
     {
         .keys.clear()
         .count = 0
@@ -225,6 +234,8 @@ impl OrderedSet
 
     // Removes all keys and releases allocated storage.
     mtd free()
+        where ends .keys.buffer
+        where drops K
     {
         .keys.free()
         .count = 0

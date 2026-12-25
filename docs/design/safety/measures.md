@@ -178,30 +178,30 @@ touches a checker adds a line. The sources that are measured stay the same from 
 | `475e6908f2`: an object that the function made is judged with the views that it carries | 1,416 | 11,951 | 6,678 | 81,877 |
 | A clause and what a private function tells have one distance | 1,459 | 8,787 | 7,068 | 82,812 |
 | `fed6c19a49`: what a call leaves in an object that a list shows is in this object under each name, on the sources of that day | 1,460 | 9,199 | 7,068 | 82,908 |
-| No clause for storage that no signature shows | 1,598 | 14,078 | 8,471 | 86,905 |
+| `4cdfddc526`, on other sources: those of `23245199e` | 1,439 | 7,914 | 6,356 | 74,226 |
+| No clause for storage that no signature shows, on the same ones | 1,624 | 10,167 | 8,071 | 79,418 |
 
 An empty cell was not measured. The limit of `gui` comes from its analyses of today: 6,519 for the views and 1,629 for the releases.
 
 The sources that are measured changed once, since the language did and old ones no longer compile: a line compares with the one before it, and the four
-lines before the last one have the same sources. The last push does not change the number of steps of the checker: the compiler takes more there
+lines before that of `fed6c19a49` have the same sources. The last push does not change the number of steps of the checker: the compiler takes more there
 because its sources have grown. The compiler that is measured takes the other changes of `master` too: just before `475e6908f2`, it was at
 1,407, 11,874, 6,583 and 75,490, and just before the line after it at 1,418, 11,984, 6,709 and 82,321. The compiler has five more functions that give all the state of the checkers to a closure, which took close to half of
 its 22,506.
 
-**The limit is not met**: the checkers are at 2.8 times the limit in `core`, 4.9 times in the compiler, 2.7 times in `swagvault` and 20.3 times in `gui`.
+**The limit is not met**: the checkers are at 3.1 times the limit in `core`, 5.7 times in the compiler, 3.1 times in `swagvault` and 19.5 times in `gui`.
 
-**The rule on hidden storage made the checkers slower**: 14% in `core`, 22% in the compiler, 27% in `swagvault` and 6% in `gui`. It closes a hole,
-and its cost was accepted. In the compiler it adds 2,529 M:
+**The rule on hidden storage made the checkers slower**: 13% in `core`, 28% in the compiler, 27% in `swagvault` and 7% in `gui`. It closes a
+hole, and the owner's rule of 10% is not kept in the first three: `design.safety.004` says what is left to do. In the compiler it adds 2,253 M:
 
-- 1,486 M in the second judgments: 852 more functions have a call that can end a view of theirs;
-- 993 M in the first ones. In both, what a function shows takes 490 M, the calls that can end what it holds 698 M, and what it ends in
-  silence 262 M.
+- 1,416 M in the second judgments: 849 more judgments, for functions with a call that can end a view of theirs;
+- 775 M in the first ones. In both, what the calls can end takes 602 M, what a function shows 357 M, and what it ends in silence 250 M.
 
-On the whole `sema` this is 3,612 to 3,725 M in `core`, 11,739 to 13,086 in the compiler, 11,785 to 12,628 in `swagvault` and 51,263 to 53,840 in
-`gui`: 3%, 11%, 7% and 5%.
+On the whole `sema` this is 3,702 to 3,806 M in `core`, 9,916 to 11,108 in the compiler, 12,079 to 12,872 in `swagvault` and 50,720 to 53,308 in
+`gui`: 3%, 12%, 7% and 5%.
 
-Every line but the last four gives the same errors as the one before it, on the compiler, `pixel`, `swagvault` and `gui`. The first of these
-four closes three holes, and its other changes keep the errors:
+Every line but the last six gives the same errors as the one before it, on the compiler, `pixel`, `swagvault` and `gui`. The first of these
+six closes three holes, and its other changes keep the errors:
 
 - What is stored through the result of a call is in the variable that this result is a part of (`memory.found_variable.swg`), and what one
   name of an object received is read by a call that has another name (`memory.stored_in_owned.swg`).

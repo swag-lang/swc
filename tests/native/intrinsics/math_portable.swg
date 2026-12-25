@@ -3,7 +3,7 @@
 // thousands of results spread over the whole range. A deliberate change of an algorithm replaces it.
 #global private
 
-func mix(hash, bits: u64)->u64 => (hash ^ bits) * #wrap 0x9FB2_1C65_1E98_DF25 ^ (hash >> 29)
+func mix(hash, bits: u64)->u64 => ((hash ^ bits) * #wrap 0x9FB2_1C65_1E98_DF25) ^ (hash >> 29)
 
 // Numbers whose exponents cover the format, then numbers where most programs are.
 #[Swag.Inline]

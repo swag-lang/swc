@@ -13,7 +13,7 @@ using Swag, Core
         {
             let light = cast(u32, ((5 * x + 3 * y + x * y / 32) & 255))
             let alpha = cast(u32, (255 - (x / 256) % 3))
-            row[x] = light * 0x010101 | (alpha << 24)
+            row[x] = (light * 0x010101) | (alpha << 24)
         }
     }
 

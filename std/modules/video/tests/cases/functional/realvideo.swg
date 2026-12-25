@@ -164,7 +164,7 @@ func realVideoCompare(name: string)
     var prediction: [28] u8
     for ref sample, index in prediction
     {
-        deref sample = cast(u8, (index * 47 & 255))
+        deref sample = cast(u8, ((index * 47) & 255))
     }
 
     for dc in [-32768_s32, -1532, -511, -4, -3, 0, 3, 4, 511, 1532, 32767]

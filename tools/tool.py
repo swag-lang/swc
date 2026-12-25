@@ -33,6 +33,7 @@ TEST_PASSES = ('functional', 'goldens', 'smoke', 'integrations')
 COMPILER_TOOLS = ('build', 'format', 'docs', 'scripts', 'coverage', 'vault')
 HOST_TOOLS = {
     'batches': 'test-batches.py',
+    'sessions': 'sessions.py',
     'clauses': 'clauses.py',
     'wsl': 'linux.py',
     'linux-tests': 'linux-tests.py',
@@ -300,6 +301,9 @@ def test_pass_stages(compiler, source_root, test_pass, options, *, devmode, wind
             for script in sorted((source_root / 'examples/scripts').glob('*.swgs')):
                 command = [str(compiler), 'smoke', '-f', str(script), '--num-cores', '0', *options]
                 stages.append(Stage(f'smoke-{script.stem}', command))
+        # A script can also start before all of its functions are compiled, which `swc smoke` never does.
+        stages.append(Stage('start-scripts', [sys.executable, str(Path(__file__).parent / 'compiler' / 'script-start.py'),
+                                              str(compiler), str(source_root / 'examples/scripts')]))
         return stages + [module_stage(compiler, source_root, workspace, 'smoke', None, options)
                          for workspace in ('examples', 'apps')]
 

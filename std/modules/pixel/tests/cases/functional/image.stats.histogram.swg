@@ -63,7 +63,7 @@ using Core
     var image = Image.create(5, 7, .RGB8)
     for offset in image.byteCount
     {
-        image.pixels[offset] = cast(u8, offset * 37 & 0xFF)
+        image.pixels[offset] = cast(u8, (offset * 37) & 0xFF)
     }
 
     let whole = image.histogram()

@@ -834,7 +834,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
     {
         for x in image.width
         {
-            let level = cast(u8, x * 16 & 0xFF)
+            let level = cast(u8, (x * 16) & 0xFF)
             let at    = y * image.rowStride + x * 3
             image.pixels[at], image.pixels[at + 1], image.pixels[at + 2] = level
         }
@@ -903,7 +903,7 @@ private func edgeSpread(image: *Image, row: s32)->s32
     var image = Image.create(40, 600, .RGB8)
     for offset in image.byteCount
     {
-        image.pixels[offset] = cast(u8, offset * 31 & 0xFF)
+        image.pixels[offset] = cast(u8, (offset * 31) & 0xFF)
     }
 
     view.setImage(image)

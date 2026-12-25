@@ -117,9 +117,10 @@ in the initializer ('MyStruct{...}') or in the annotation ('let v: MyStruct = {.
 is a matter of where the type reads best, never of syntax. Braces without a type take
 it from their destination: a declared type, an assignment, a parameter or a return.
 
-Values fill the fields in order, and 'field: value' names one. A bare identifier that
-names a field initializes that field wherever it appears, so '{y, x}' cannot swap them;
-any other bare identifier is an ordinary positional value.
+Values fill the fields in order, and 'field: value' names one. A bare identifier that names a
+field stands for 'field: field'. Before the first named value, it must stand at the place of that
+field: '{y, x}' is refused, because it reads as a swap. Any other bare identifier is an ordinary
+positional value.
 */
 #test
 {
@@ -148,10 +149,10 @@ any other bare identifier is an ordinary positional value.
     Swag.require(v3.x == 10)
     Swag.require(v3.y == 20)
 
-    // Identifiers named like fields initialize those fields
-    let y = 30
+    // Identifiers named like fields initialize those fields, at their places
     let x = 40
-    let v4: MyStruct = {y, x}
+    let y = 30
+    let v4: MyStruct = {x, y}
     Swag.require(v4.x == 40)
     Swag.require(v4.y == 30)
 

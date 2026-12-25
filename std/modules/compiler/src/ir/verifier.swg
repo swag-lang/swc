@@ -234,7 +234,7 @@ private impl IrVerifier
             }
 
             let ends = traitsOf(function.code[i].op) & .Ends
-            if ends != .Zero != (i + 1 == end)
+            if (ends != .Zero) != (i + 1 == end)
             {
                 return ends ? .fails("ends the block before its last instruction") : .fails("does not end the block")
             }

@@ -9,7 +9,7 @@ using Core
     var reduced = 0_u32
     for qp in 40_u64
     {
-        let scale = cast(s64, H264.Dequant4Scale[(qp % 6) * 3]) * 16 << cast(u32, qp / 6)
+        let scale = (cast(s64, H264.Dequant4Scale[(qp % 6) * 3]) * 16) << cast(u32, qp / 6)
         for seed in 256_u64
         {
             var levels: [4] s16

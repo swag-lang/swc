@@ -31,6 +31,7 @@ enum StrictKind: u8
     Names        // `Array!{String}`
     Box          // An owner with one field of each kind of owner
     Item         // An owner that an interface can show
+    Drawer       // An owner with a list that no signature shows. Another source ends it, and its functions say nothing
     Registry     // An owner of objects, which gives handles to them. Its variable has one, named with an `h` after it
     Shared       // An owner whose fields are guarded by its lock
     Tree         // An owner of nodes, each made by a call that says nothing of where it goes
@@ -54,6 +55,35 @@ struct StrictPlace
     base: String     // The variable that holds it
     lock: String     // The variable whose lock guards it, or nothing
 }
+
+// The second source of the programs. Its functions end the list of a `Drawer`, and no clause says it.
+const StrictSecond = """#global #[Swag.StrictSafety]
+#global namespace Attack
+#global public
+using Core
+
+struct Drawer
+{
+    internal names: Array!{String}
+}
+
+struct Desk
+{
+    #[Swag.View]
+    drawer: *Drawer
+}
+
+func stash(drawer: *Drawer) { drawer.names.add(String.from("uv")); }
+
+func stashIn(desk: *Desk) { desk.drawer.names.add(String.from("uv")); }
+
+func unstash(drawer: *Drawer) { drawer.names.clear(); }
+
+func counted(drawer: *const Drawer)->u64
+    where never writes => drawer.names.count
+
+func runs(what: func||()) { what(); }
+"""
 
 // What each source starts with.
 const StrictHeader = """
@@ -320,7 +350,7 @@ const StrictHeader = """
 
     """
 
-private const Owners:   [9] StrictKind    = [.Name, .Numbers, .Names, .Box, .Item, .Registry, .Shared, .Shared, .Tree]
+private const Owners:   [10] StrictKind   = [.Drawer, .Name, .Numbers, .Names, .Box, .Item, .Registry, .Shared, .Shared, .Tree]
 private const LinkWays: [..] const string = ["%.box", "boxIn(ref %)"]
 private const ForkWays: [..] const string = ["%.left.box", "%.right.box", "linkOf(ref %).box", "boxOf(ref %)"]
 private const Views:    [7] StrictKind    = [.Text, .One, .Row, .Some, .Shown, .Seen, .Node]
@@ -670,6 +700,11 @@ impl StrictWriter
             .places.add(StrictPlace{text: Format.toString("%.name", text), kind: .Name, base: text, lock: lock})
         }
 
+        if kind == .Drawer
+        {
+            .places.add(StrictPlace{text: Format.toString("%.names", text), kind: .Names, base: text})
+        }
+
         if kind == .Box or kind == .Shared
         {
             .places.add(StrictPlace{text: Format.toString("%.numbers", text), kind: .Numbers, base: text, lock: lock})
@@ -793,6 +828,10 @@ impl StrictWriter
         case .Item:
             .line(Format.toString("var % = Item{String.from(\"mn\")}", name))
 
+        case .Drawer:
+            .line(Format.toString("var %: Drawer", name))
+            .line(Format.toString("stash(ref %)", name))
+
         case .Registry:
             .line(Format.toString("var %: Registry", name))
             .line(Format.toString("let %h = %.create(\"op\")", name, name))
@@ -850,6 +889,7 @@ impl StrictWriter
         case .One:            .line(Format.toString("use(deref %)", place))
         case .Row:            .line(Format.toString("use(cast(u32, %.length))", place))
         case .Item:           .line(Format.toString("if %.name.length { use(%.name.toString()[0]); }", place, place))
+        case .Drawer:         .line(Format.toString("use(cast(u32, counted(ref %)))", place))
         case .Seen:           .line(Format.toString("use(cast(u32, %.size()))", place))
         case .Tree, .Node:    .line(Format.toString("use(cast(u32, %.name.length + %.nodes.count))", place, place))
         case .Found:          .line(Format.toString("use(cast(u32, %.name.length))", place))
@@ -903,6 +943,24 @@ impl StrictWriter
 
         case .Item:
             .line(Format.toString("% = Item{String.from(\"qr\")}", place))
+
+        case .Drawer:
+            switch choice
+            {
+            case 0:
+                .line(Format.toString("unstash(ref %)", place))
+
+            case 1:
+                .line(Format.toString("runs(func|ref %|() { stash(ref %); })", place, place))
+
+            case 2:
+                let desk = .newName()
+                .line(Format.toString("var % = Desk{ref %}", desk, place))
+                .line(Format.toString("stashIn(ref %)", desk))
+
+            default:
+                .line(Format.toString("stash(ref %)", place))
+            }
 
         case .Registry:
             .line(Format.toString(.dice.chance(50) ? "%.release(%h)" : "discard %.create(\"st\"); discard %h", place, place))

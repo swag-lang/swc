@@ -276,11 +276,11 @@ private func attack(campaign: *Campaign, seed, count: u32, isWide: bool)
         ends.add(cast(u32, writer.text.length))
     }
 
-    let judged = ParsedSources.from([writer.text.toString(), Swag.makeString(ref Support[0], Support.count)])
+    let judged = ParsedSources.from([writer.text.toString(), Swag.makeString(ref Support[0], Support.count), StrictSecond])
     discard lowerSources(judged.sources.toSlice(), {workers: 1})
 
     // Neither the number of threads nor another run changes a word.
-    let again = ParsedSources.from([writer.text.toString(), Swag.makeString(ref Support[0], Support.count)])
+    let again = ParsedSources.from([writer.text.toString(), Swag.makeString(ref Support[0], Support.count), StrictSecond])
     discard lowerSources(again.sources.toSlice(), {workers: 4})
     Swag.require(textOf(ref judged.units[0].diagnostics) == textOf(ref again.units[0].diagnostics))
     var isRefused: Array!{bool}
@@ -298,7 +298,7 @@ private func attack(campaign: *Campaign, seed, count: u32, isWide: bool)
     }
 
     // The code only exists without errors, so nothing is judged here.
-    let sources = ParsedSources.from([writer.text.toString(), Swag.makeString(ref Support[0], Support.count)])
+    let sources = ParsedSources.from([writer.text.toString(), Swag.makeString(ref Support[0], Support.count), StrictSecond])
     var program = lowerSources(sources.sources.toSlice(), {skipsValues: true})
     Swag.require(not sources.units[0].diagnostics.hasErrors())
     Swag.require(not sources.units[1].diagnostics.hasErrors())

@@ -398,7 +398,6 @@ impl View
     // Closes the sheet and ends its modal loop.
     mtd close()
         where ends any Application.timersToDelete
-        where ends any Timer
     {
         .removePendingTimer()
         .ended = true

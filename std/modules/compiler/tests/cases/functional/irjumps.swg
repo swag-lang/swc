@@ -6,11 +6,11 @@ using Core
 private enum JumpShape
 {
     Peek
-    Constant        // The join compares what a path wrote with a constant
-    Looped          // The reads are in a loop that they end
-    Rewritten       // The condition of the second read is another one
-    Storing         // Memory changes between them
-    Dividing        // The join does something too long to copy
+    Constant      // The join compares what a path wrote with a constant
+    Looped        // The reads are in a loop that they end
+    Rewritten     // The condition of the second read is another one
+    Storing       // Memory changes between them
+    Dividing      // The join does something too long to copy
 }
 
 private const FirstKept = JumpShape.Rewritten
@@ -181,10 +181,10 @@ private func countOf(module: *const IrModule, op: IrOp, type: IrType)->u32
 private enum FailShape
 {
     Direct
-    After           // Another part of the error is written after its address
-    Number          // A number that can be zero is written, and not an address
-    Over            // Something overwrites a part of the address
-    Hidden          // Something writes where nobody knows
+    After      // Another part of the error is written after its address
+    Number     // A number that can be zero is written, and not an address
+    Over       // Something overwrites a part of the address
+    Hidden     // Something writes where nobody knows
 }
 
 // Writes a loop that stores the address of an error at parameter 0 for some values, and that stops when there is one.
@@ -288,10 +288,120 @@ private func testsFailure(module: *const IrModule)->bool
                 // The number is an address in the last shape.
                 var a, b: [3] u64
                 let other = shape == .Hidden
-                let x = cast(Run, expected.address(0))(ref a[0], at, other ? cast(u64, ref a[number]) : number)
-                let y = cast(Run, found.address(0))(ref b[0], at, other ? cast(u64, ref b[number]) : number)
+                let x     = cast(Run, expected.address(0))(ref a[0], at, other ? cast(u64, ref a[number]) : number)
+                let y     = cast(Run, found.address(0))(ref b[0], at, other ? cast(u64, ref b[number]) : number)
                 Swag.require(x == y and (a[0] == 0) == (b[0] == 0))
             }
+        }
+    }
+}
+
+// Tells what comes between a search and the test of how it ended.
+private enum SearchShape
+{
+    Plain
+    Inverted     // The test is the opposite of the one of the search
+    Other        // It compares with another number
+    Written      // One of the ways out writes what was read
+    Late         // The join does
+}
+
+// Writes a search that its caller tests again. The loop tests at its end, so what it read comes from two places.
+private func addSearch(module: *IrModule, shape: SearchShape)
+{
+    var b     = IrWriter.start(module, "search", .I64, [.I64, .I64])
+    let key   = b.op(.Or, .I64, b.op(.And, .I64, 0, b.integer(.I64, 7)), b.integer(.I64, 1))
+    let place = b.op(.SlotAddress, .I64, b.slot(64))
+    for i in 8
+    {
+        let item = b.op(.And, .I64, b.op(.ShrU, .I64, 1, b.integer(.I64, i * 3)), b.integer(.I64, i == 7 ? 0 : 7))
+        b.store(.I64, place, item, cast(u64, i) * 8)
+    }
+
+    let index = b.value(.I64)
+    let item  = b.value(.I64)
+    let zero  = b.integer(.I64, 0)
+    let limit = shape == .Other ? b.integer(.I64, 3) : zero
+
+    func read(b: *IrWriter, place, index, item: u32)
+    {
+        b.copy(item, b.op(.Load, .I64, b.op(.Add, .I64, place, b.op(.Shl, .I64, index, b.integer(.I64, 3)))))
+    }
+
+    let blocks = [b.addBlock(), b.addBlock(), b.addBlock()]
+    let join   = b.addBlock()
+    let none   = b.addBlock()
+    let found  = b.addBlock()
+    let leave  = shape == .Written ? b.addBlock() : join
+    b.copy(index, b.op(.And, .I64, 0, b.integer(.I64, 3)))
+    read(ref b, place, index, item)
+    b.branch(b.op(.Eq, .I64, item, zero), join, blocks[0])
+    b.begin(blocks[0])
+    b.branch(b.op(.Eq, .I64, item, key), leave, blocks[1])
+    b.begin(blocks[1])
+    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+    read(ref b, place, index, item)
+    b.branch(b.op(.Ne, .I64, item, zero), blocks[2], join)
+    b.begin(blocks[2])
+    b.branch(b.op(.Ne, .I64, item, key), blocks[1], join)
+    if shape == .Written
+    {
+        b.begin(leave)
+        b.copy(item, b.op(.And, .I64, item, b.integer(.I64, 2)))
+        b.jump(join)
+    }
+
+    b.begin(join)
+    if shape == .Late
+    {
+        b.copy(item, b.op(.And, .I64, item, b.integer(.I64, 4)))
+    }
+
+    let test = b.op(shape == .Inverted ? .Ne : .Eq, .I64, item, limit)
+    if shape == .Inverted
+    {
+        b.branch(test, found, none)
+    }
+    else
+    {
+        b.branch(test, none, found)
+    }
+
+    b.begin(none)
+    b.ret(b.op(.Add, .I64, index, b.integer(.I64, 100)))
+    b.begin(found)
+    b.ret(b.op(.Add, .I64, b.op(.Mul, .I64, index, b.integer(.I64, 1000)), item))
+    Swag.require(verifyModule(module).isValid(), verifyModule(module).message)
+}
+
+// The end of a search is not tested again when what it read is still there.
+#test
+{
+    for shape in SearchShape
+    {
+        var module: IrModule
+        addSearch(ref module, shape)
+        let source = module
+
+        var graph: FlowGraph
+        graph.build(ref module.functions[0])
+        var threader: JumpThreader
+        let isThreaded = threader.run(ref module.functions[0], ref graph)
+        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        Swag.require(isThreaded == (shape < .Other or shape == .Written), Format.toString("%", shape).toString())
+        optimizeModule(ref module)
+
+        let expected = expect JitProgram.compile(ref source)
+        let found    = expect JitProgram.compile(ref module)
+
+        #[Swag.CallingConvention(.C)]
+        alias Search = func(u64, u64)->u64
+
+        var dice = IrDice{7}
+        for at in 400_u64
+        {
+            let items = cast(u64, dice.below(1 << 21))
+            Swag.require(cast(Search, expected.address(0))(at, items) == cast(Search, found.address(0))(at, items), Format.toString("% %", shape, at).toString())
         }
     }
 }

@@ -1085,7 +1085,6 @@ internal impl HtmlView
 
     mtd scheduleMore()
         where ends any Application.timers
-        where ends any Application.timersToAdd
     {
         if .loadTimer or .preparation or (.sourceDone and not .virtualPendingSeek)
         {
@@ -1097,7 +1096,6 @@ internal impl HtmlView
 
     mtd stopLoading()
         where ends any Application.timersToDelete
-        where ends any Timer
     {
         if .loadTimer
         {
@@ -1258,7 +1256,6 @@ internal impl HtmlView
     // caller to treat the link as a destination of its own.
     public mtd navigateToFragment(url: string)->bool
         where ends any Application.timers
-        where ends any Application.timersToAdd
     {
         let hash = Utf8.indexOf(url, '#'_rune)
         if hash != 0
@@ -1578,8 +1575,7 @@ internal impl HtmlView
     // [[Gui.HtmlView.linkHandler]] is not consulted, so a handler can call this. Returns false when
     // this view cannot show the destination, and emits no signal for it.
     public mtd followLink(url: string)->bool
-        where ends any Application.timers
-        where ends any Application.timersToAdd => not .embedded and (.navigateToFragment(url) or .navigateToLocalDocument(url))
+        where ends any Application.timers => not .embedded and (.navigateToFragment(url) or .navigateToLocalDocument(url))
 
     // Replaces the page with another local file and returns to a passage captured in it.
     //

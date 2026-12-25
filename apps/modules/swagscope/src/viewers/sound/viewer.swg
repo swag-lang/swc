@@ -1430,7 +1430,6 @@ impl Panel
     // Requests teardown without waiting on the GUI thread, and reports whether deferred GUI destruction may release this view.
     mtd retire()->bool
         where ends any Application
-        where ends any Timer
     {
         if .retired
         {
@@ -1472,7 +1471,6 @@ impl Panel
     // Tears the view down for window destruction, which can wait for the workers.
     mtd retireBlocking()
         where ends any Application
-        where ends any Timer
     {
         discard .retire()
         .finishRetire()

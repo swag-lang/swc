@@ -171,6 +171,7 @@ internal struct Optimizer
     safeLoops: LoopGuardMover
     copies:    CopyCoalescer
     chains:    ChainShortener
+    hoister:   BranchHoister
     storer:    StoreCarrier
     sinker:    AddressSinker
     ranges:    RangeSplitter
@@ -339,6 +340,7 @@ internal impl Optimizer
             {
                 .graph.forgetValues()
                 .numberValues(module, function)
+                discard .cfg.run(function)
             }
 
             .graph.build(function)
@@ -346,6 +348,13 @@ internal impl Optimizer
             if .work.run(function, ref .graph)
             {
                 .graph.forgetValues()
+            }
+
+            if .hoister.run(function)
+            {
+                .graph.forgetValues()
+                .numberValues(module, function)
+                discard .cfg.run(function)
             }
         }
 

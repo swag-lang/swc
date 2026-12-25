@@ -201,7 +201,7 @@ struct Explorer
         sortButton:     *IconButton     // Opens the sort choices for the tiles.
         pinFolder:      *IconButton
         paneForm:       *PaneSelector     // Tree, Folder or File.
-        linkButton:     *IconButton       // Names the pane this one follows, and cuts or restores the link.
+        linkButton:     *IconButton       // The link of the pane, which starts its foot.
         addButton:      *IconButton       // Opens a pane beside this one.
         closeButton:    *IconButton       // Closes the pane.
         backButton:     *IconButton
@@ -343,10 +343,10 @@ func kindFilterIcon(filter: ExplorerKindFilter)->ThemeIcons
 
 impl Explorer
 {
-    // The air between the page and the edges of the cell, a fortieth of its width between the
-    // two bounds, and the size the title of an album is set in.
-    const PageMargin       = 32.0
-    const MinPageMargin    = 16.0
+    // The air between a pane and its edges, the same at every width: a pane fills the room it has.
+    const PageMargin       = 12.0
+
+    // The size the title of an album is set in.
     const TitleFontSize    = 36_u32
     const MinTitleFontSize = 28_u32
 
@@ -819,15 +819,6 @@ impl Explorer
             .resize(ControlSize, ControlSize)
             .toolTip    = appStrings().ui_FilterFiles
             .sigPressed += func|view = me|(_) { view.toggleFilter() }
-        }
-
-        with .linkButton = IconButton.createQuiet(.tools, menu: false, id: "scope.pane.link")
-        {
-            .layoutSpec.alignY = .Center
-            .setIcon(theme.icon(.Link, iconSize))
-            .resize(ControlSize, ControlSize)
-            .updateFlags(add: .IconOnly)
-            .sigPressed += func|view = me|(_) { view.window.togglePaneLink(view.linkButton) }
         }
 
         with .addButton = IconButton.createQuiet(.tools, menu: false, id: "scope.pane.addButton")

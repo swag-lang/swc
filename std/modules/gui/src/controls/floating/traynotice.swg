@@ -207,7 +207,6 @@ impl TrayNotice
     // Dismisses this notice without changing its preference control.
     mtd close()
         where ends any Application.timersToDelete
-        where ends any Timer
     {
         .stopTimer(ref .timer)
         .surface?.destroy()

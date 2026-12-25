@@ -91,6 +91,7 @@ impl TypeFace
         return tf
     }
 
+    #[Swag.Trusted("The paths that it changes are new in `pathList`")]
     func addOutlineToPathList(pathList: *LinePathList, commands: [..] const OutlineCommand)
         where ends pathList
     {
@@ -401,7 +402,6 @@ public impl TypeFace
     // Coordinates are in pixels with the baseline at zero and `y` growing downward. `embolden`
     // widens the outline and the advance by that many pixels.
     mtd buildRuneOutline(c: rune, size: u32, embolden: u32 = 0)->{outline: LinePathList, advance: f32} fail
-        where ends any LinePath.elements
     {
         Sync.scopedLock(ref .glyphMutex)
         try .face.setPixelSize(0, size)
@@ -414,7 +414,6 @@ public impl TypeFace
     // Coordinates are in pixels with the baseline at zero and `y` growing downward.
     // Emboldening widens the outline and advance by the given number of pixels.
     mtd buildGlyphOutline(glyphIndex: u32, size: u32, embolden: u32 = 0)->{outline: LinePathList, advance: f32} fail
-        where ends any LinePath.elements
     {
         Sync.scopedLock(ref .glyphMutex)
         try .face.setPixelSize(0, size)
@@ -457,7 +456,6 @@ public impl TypeFace
     // Runes are laid out on one baseline by their advances, without kerning. The contours of each
     // rune form one group, so path-list boolean operations keep the glyphs apart.
     mtd buildStringOutline(text: string, size: u32, embolden: u32 = 0)->LinePathList fail
-        where ends any LinePath.elements
     {
         Sync.scopedLock(ref .glyphMutex)
         var result: #returntype

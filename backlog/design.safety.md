@@ -246,6 +246,18 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   - a view of the list that leaves by a result, or in a field of a public type, makes the clause needed again, with a message where the
     clause is missing;
   - inside the module, a callback, a method of an interface and a stored closure are calls that can write.
+- Evidence: a list or a field with `Swag.Owns` is judged when `add` puts an object in it. The write of an element or of the field, the copy of
+  the list and the `delete` of a view of a kept object are not, so that two owners can release one object
+  (`tests/strict/open/memory.owned_twice.swg`).
+- Question for the owner, from `gui`: the functions that run the loop of the events, as `Application.runFrame` and a modal box, can end each
+  thing that the application releases between two events: windows, themes, timers, images, items. About 87 functions of `gui`, and each
+  strict function that calls one, need more than ten clauses for it. Proposal: one name for "what the application releases between two
+  events", which `gui` declares once and a clause can name, as `ends released` with a list of types on the declaration.
+- Question for the owner, from `pixel`: a clause cannot name what the items of an owned list own, as `ends .paths.polygon.points`, so that a
+  function that fills one new path must say `ends any LinePath.elements`. Four functions are trusted for it today. Proposal: accept a field
+  of the element type after an owned list, about each element. The caller then loses only its views of this list.
+- Question for the owner, from `audio`: `Swag.Owns` needs a pointer, and `Voice.codec` is a `maybe ICodec` that the voice releases. Proposal:
+  accept it on an interface, whose object ends with the `drops` of the interface.
 - Evidence: the address in a `Swag.RWLock` and in a `Swag.Condition` shows nothing, as the one in a `Swag.Mutex`.
 - Evidence: the writes of a variable that keeps an address are told apart (`memory.turns.swg`). A variable whose address is taken, or
   that is a field, still joins its views.
@@ -254,6 +266,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`effects.callOf(callee)` is `.Unlock` or `.UnlockTwo`, and `.WaitLimited` or `.WaitUntil` for a wait that
   gives it back) ends the views of the fields that `levels.guardOf` binds to this lock, and
   a call that waits (`effects.of(program, callee).waits`, or `.Wait`, `.Meet`, `.Join` and `parallel for`) ends the views of `tls`.
+- Evidence: the regions of one type share their words from the first address on that a search follows by its type (`MaxPaths`), and the
+  addresses of two regions are compared through lists by offset and type (`memoryways.swg`). A function can use 16 million steps, and no
+  function of `core`, `compiler`, `pixel`, `gui` and `swagvault` needs more than 10. The checker takes 2.7 s of one thread on
+  `swagvault` and 12 s on `gui`, mostly to tie the objects that calls made to the places that they can be.
+- Evidence: a hole is left, and does not depend on the above. A closure that empties a list with `Swag.Owns` does not end its objects for
+  the function that calls it, even by its name: `let kid = root.create()`, `let end = func|ref root|() { root.clear(); }`, `end()`, then
+  `kid.name.length` is accepted, where `root.clear()` in place of `end()` is refused.
+- Evidence: right code is refused: `node.name = value` on the result of `Memory.new!{Node}()` asks for `ends any Node.name`.
 - Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
 - Related: design.safety.003, design.safety.007

@@ -30,7 +30,6 @@ struct VaultResident
 impl VaultResident
 {
     mtd start()
-        where ends any Timer
         where ends any Application.timersToDelete
         where ends any FontCache.fonts
         where ends any FontCache.glyphCaches
@@ -55,7 +54,6 @@ impl VaultResident
     mtd isHidden()->bool => .running and .window.surface!.isHidden
 
     mtd activate()
-        where ends any Timer
         where ends any Application.timersToDelete
     {
         .activationRequested = true
@@ -66,7 +64,6 @@ impl VaultResident
     }
 
     mtd showWindow()
-        where ends any Timer
         where ends any Application.timersToDelete
     {
         .notice?.close()
@@ -137,7 +134,6 @@ impl VaultResident
     }
 
     mtd remind()
-        where ends any Timer
         where ends any Application.timersToDelete
         where ends any FontCache.fonts
         where ends any FontCache.glyphCaches
@@ -152,7 +148,6 @@ impl VaultResident
     }
 
     mtd notify(message: string, reminder = false)
-        where ends any Timer
         where ends any Application.timersToDelete
         where ends any FontCache.fonts
         where ends any FontCache.glyphCaches
@@ -222,7 +217,6 @@ impl VaultResident
 
     mtd setSessionStartup(enabled: bool)
         where ends any Surface
-        where ends any Timer
     {
         if enabled and not .settings.enabled
         {
@@ -244,7 +238,6 @@ impl VaultResident
     // Never exit while a mount, an operation or an unreviewed synchronization failure remains.
     mtd unmountAll(quit: bool)
         where ends any Surface
-        where ends any Timer
     {
         if .batch
         {
@@ -365,7 +358,6 @@ impl VaultResident
     }
 
     mtd stop()
-        where ends any Timer
         where ends any Application.timersToDelete
     {
         .running = false

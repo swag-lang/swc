@@ -836,8 +836,9 @@ func scopedAlignmentWave(path: string, delay: u32)
     }
 
     content.refreshPaneBar()
-    Swag.require(content.paneBar.link.isLocallyVisible() and content.paneBar.link.isChecked)
-    Swag.require(Utf8.contains(content.paneBar.link.toolTip, Path.fileName(folder) orelse folder))
+    let link = unwrap content.readingLine.link
+    Swag.require(link.isLocallyVisible())
+    Swag.require(Utf8.contains(link.toolTip, Path.fileName(folder) orelse folder))
     workspace.selectView(1)
     Swag.require(workspace.focusLinkedExplorer(content))
     Swag.require(workspace.activeDocument() == workspace.primary and explorer.isAncestorOf(workspace.primary.focusedWindow()))

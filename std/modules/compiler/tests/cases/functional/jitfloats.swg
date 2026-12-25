@@ -547,7 +547,7 @@ private func addProducts(module: *IrModule, turns, step: s64, start: TotalStart)
 {
     for start in TotalStart
     {
-        for it in [{turns: 1_s64, step: 1_s64, isShort: true}, {3, 1, true}, {8, 1, true}, {9, 1, false}, {16, 2, true}, {17, 2, false}, {1000, 1, false}, {0, 1, false}, {4, 0, false}, {4, -1, false}]
+        for it in [{turns: 1_s64, step: 1_s64, isShort: false}, {2, 1, true}, {2, 2, false}, {3, 1, true}, {8, 1, true}, {9, 1, false}, {16, 2, true}, {17, 2, false}, {1000, 1, false}, {0, 1, false}, {4, 0, false}, {4, -1, false}]
         {
             var module: IrModule
             addProducts(ref module, it.turns, it.step, start)

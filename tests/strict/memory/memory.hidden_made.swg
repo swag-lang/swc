@@ -56,7 +56,7 @@ impl Quiet
             mark.row = ref .rows[0]
         }
 
-        let count = mark.row ? cast(u64, mark.row.name.length()) : 0_u64
+        let count = mark.row ? cast(u64, mark.row.name.length) : 0_u64
         Memory.delete(mark)
         return count
     }

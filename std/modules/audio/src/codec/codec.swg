@@ -512,6 +512,7 @@ public func registerCodec!{T}()
 // module. The registry itself remains module-internal.
 #[Swag.NoDoc]
 public func registerCodecImplementation(type: *const Swag.TypeInfoStruct, itf: ICodec)
+    where g_Codecs keeps itf
 {
     g_Codecs.add({type, itf})
 }
@@ -532,6 +533,7 @@ public func registerPacketCodec!{T}()
 // caller's module.
 #[Swag.NoDoc]
 public func registerPacketCodecImplementation(type: *const Swag.TypeInfoStruct, itf: IPacketCodec)
+    where g_PacketCodecs keeps itf
 {
     g_PacketCodecs.add({type, itf})
 }

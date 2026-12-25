@@ -562,7 +562,6 @@ impl SurfaceWnd
     }
 
     mtd applyChromeTheme(wnd: *Wnd, evt: *ThemeEvent)
-        where ends any Theme
     {
         if not .hasChromePalette
         {
@@ -676,8 +675,6 @@ impl SurfaceWnd
     internal mtd registerCaptionButton(button: *IconButton)
         where .captionButtons keeps button
         where ends .captionButtons
-        where ends any Theme
-        where ends any ThemeStyleRef
     {
         Swag.assert(button.parent == me)
         .captionButtons.add(button)
@@ -690,8 +687,6 @@ impl SurfaceWnd
     internal mtd registerLeadingCaptionButton(button: *IconButton)
         where .leadingCaptionButtons keeps button
         where ends .leadingCaptionButtons
-        where ends any Theme
-        where ends any ThemeStyleRef
     {
         Swag.assert(button.parent == me)
         .leadingCaptionButtons.add(button)
@@ -1054,8 +1049,6 @@ impl SurfaceWnd
         where userView.hookOnEvent keeps hook
         where userView.parent keeps me
         where ends .children
-        where ends any Theme
-        where ends any ThemeStyleRef
         where ends any Wnd.children
     {
         .computeStyle()

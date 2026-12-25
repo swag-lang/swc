@@ -198,7 +198,6 @@ impl MainWindow
     // Opens an error box and keeps its summary and cause on the notice line.
     mtd showError(key: *const string, err: maybe any = null, shortTitle = false, number = 0_u64)
         where .statusHeadline.key keeps key
-        where ends any Timer
         where ends any Application.timersToDelete
         where ends any FontCache.fonts
         where ends any FontCache.glyphCaches

@@ -19,7 +19,7 @@ SIGNATURE = re.compile(r"^the signature of '(?P<name>.+?)' does not say '(?P<cla
 INTERFACE = re.compile(r"^'(?P<name>.+?)' does not say '(?P<clauses>.+)', which '.+?' does$")
 TOO_LARGE = re.compile(r"^'(?P<name>.+?)' handles more places than the memory checker can follow$")
 # The modules whose public functions say all that they do. Add one here once it has no finding left.
-MODULES = ('core', 'net')
+MODULES = ('core', 'net', 'truetype', 'audio', 'video', 'screen', 'pixel')
 # A function can have another body, or exist, on one system only.
 SYSTEMS = ('linux', 'windows')
 

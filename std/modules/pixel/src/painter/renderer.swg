@@ -84,6 +84,7 @@ interface IRenderer
     // The returned context remains owned by the caller until [[Pixel.IRenderer.deleteContext]].
     mtd createContext(renderHandle: maybe *const void, width, height: s32, shared: maybe *RenderContext = null)->RenderContext fail
         where result from renderHandle
+        where me keeps renderHandle
         where ends me
 
     // Releases renderer state held by `context` and invalidates the descriptor.
@@ -285,6 +286,7 @@ interface IRenderer
 // File access and decoding errors use `fail`. A backend that cannot upload the decoded
 // pixels returns an invalid texture, as with [[Pixel.IRenderer.addImage]].
 func loadTexture(renderer: IRenderer, fileName: string)->Texture fail
+    where ends renderer
 {
     let image = try Image.load(fileName)
     return renderer.addImage(image)

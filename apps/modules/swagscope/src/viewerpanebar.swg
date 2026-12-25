@@ -2,6 +2,13 @@
 
 using Core, Gui, Pixel
 
+// Gives a menu row the arguments its command parses, written as the command line writes them.
+func setMenuArguments!{T}(item: *PopupMenuItem, values: T)
+{
+    let tokens = Commands.arguments!{T}(values)
+    item.setArguments(CommandLine.argumentViews(tokens.toSlice()).toSlice())
+}
+
 // The Tree, Folder and File choice that starts the top bar of every pane.
 struct PaneSelector
 {
@@ -61,18 +68,19 @@ impl PaneSelector
         let text  = appStrings()
         let names = [text.scene_FormTree, text.scene_FormFolder, text.scene_FormFile]
         let menu  = MenuCtrl.createPopup(me, owner: .window)
+        let size  = .themeMetrics().menuPopup_IconSize
         for form, index in PaneSelector.Forms
         {
-            let item = menu.addItem(names[index], PaneCommands.SetKind, Icon{})
-            item.setArguments([Format.toString("kind: %", form)])
+            let item = menu.addItem(names[index], PaneCommands.SetKind, .window.paneFormIcon(form, size))
+            setMenuArguments!{PaneKindOptions}(item, {kind: form})
         }
 
         .refresh(.compact, .folded)
         discard menu.doModal(anchor.localToSurface(Math.Point{0, anchor.position.height}), autoDestroy: true)
     }
 
-    // Names the forms, or draws their glyphs when the pane is narrow, and marks the current one.
-    // A narrower pane still keeps only the current one.
+    // Draws each form with its glyph and name, or its glyph alone when the pane is narrow, and marks
+    // the current one. A narrower pane still keeps only the current one.
     mtd refresh(compact = false, folded = false)
     {
         .compact = compact
@@ -91,19 +99,7 @@ impl PaneSelector
                 continue
             }
 
-            // Three glyphs of one ink: the folder mode is not a folder, so it takes its own.
-            var icon: Icon
-            if compact
-            {
-                switch target
-                {
-                case .Tree:   icon = .theme().icon(.Outline, size)
-                case .Folder: icon = .window.scopeIcon(.FolderView, size)
-                case .File:   icon = .theme().icon(.File, size)
-                }
-            }
-
-            button.setIcon(icon)
+            button.setIcon(.window.paneFormIcon(target, size))
             button.toolTip = names[index]
             if compact
             {
@@ -127,8 +123,8 @@ impl PaneSelector
     mtd width()->f32 => .position.width
 }
 
-// The bar across the top of a pane that reads a file: its form, its place, its link, and what
-// applies to it.
+// The bar across the top of a pane that reads a file: its form, its place, and what applies to
+// it.
 struct PaneBar
 {
     using wnd:     Wnd
@@ -137,7 +133,6 @@ struct PaneBar
     late previous: *IconButton
     late next:     *IconButton
     late address:  *PathBar
-    late link:     *IconButton
     late add:      *IconButton
     late choices:  *IconButton
     late contents: *IconButton
@@ -207,21 +202,13 @@ impl PaneBar
             }
         }
 
-        bar.link = glyph(bar, .Link, "scope.pane.link")
-        bar.link.updateFlags(add: .Toggle)
-        bar.link.sigCheckedChanged += func|bar|(_)
-        {
-            bar.window.togglePaneLink(bar.link)
-            bar.refresh()
-        }
-
-        bar.add                 = glyph(bar, .Plus, "scope.pane.addButton")
-        bar.add.toolTip         = appStrings().scene_PaneAdd
-        bar.add.sigPressed      += func|bar|(_) { bar.window.showAddPaneMenu(bar.add) }
-        bar.choices             = glyph(bar, .Duplicate, "scope.pane.viewAs")
-        bar.choices.toolTip     = appStrings().lens_ViewAs
-        bar.choices.sigPressed  += func|window|(_) { window.showViewerChoicesMenu() }
-        bar.contents            = glyph(bar, .ExploreFolder, "scope.pane.contents")
+        bar.add = glyph(bar, .Plus, "scope.pane.addButton")
+        bar.add.toolTip    = appStrings().scene_PaneAdd
+        bar.add.sigPressed += func|bar|(_) { bar.window.showAddPaneMenu(bar.add) }
+        bar.choices = glyph(bar, .Duplicate, "scope.pane.viewAs")
+        bar.choices.toolTip    = appStrings().lens_ViewAs
+        bar.choices.sigPressed += func|window|(_) { window.showViewerChoicesMenu() }
+        bar.contents = glyph(bar, .ExploreFolder, "scope.pane.contents")
         bar.contents.sigPressed += func|window|(_) { window.postCommandEvent(ViewerCommands.ExploreContents) }
         bar.facts               = glyph(bar, .Information, "scope.pane.information")
         bar.facts.toolTip       = appStrings().cmd_Information
@@ -294,30 +281,9 @@ impl PaneBar
             .bringToFront()
         }
 
-        let width = .clientRect().width
-        .form.refresh(width < 520, width < 420)
+        let width   = .clientRect().width
+        .form.refresh(width < 600, width < 420)
         let workspace = window.workspace
-        let source    = window.paneSourceName()
-        let following = not source.isEmpty()
-        .link.show(following or window.canFollowPane())
-        .link.toolTip = following ? Format.toString(appStrings().scene_Following, source) : String.from(appStrings().scene_PaneFollow)
-
-        // A wide pane writes the name of its source beside the glyph.
-        if following and width >= 560
-        {
-            .link.updateFlags(remove: .IconOnly)
-            .link.setQuietText(source)
-            .link.resize(Math.ceil(Math.min(.link.itf.measureContent({}).x, 180)), Explorer.ControlSize)
-        }
-        else
-        {
-            .link.setQuietText("")
-            .link.updateFlags(add: .IconOnly)
-            .link.resize(Explorer.ControlSize, Explorer.ControlSize)
-        }
-
-        .link.setChecked(following)
-
         .add.show(workspace?.canAddPane() orelse false)
 
         // A narrow pane keeps these in the menu of the path.
@@ -388,7 +354,7 @@ impl PaneBar
         // The same line as the Explorer header: one height, one inset, one set of gaps.
         let area  = .clientRect()
         let top   = Math.round((Explorer.HeaderHeight - Explorer.ControlSize) * 0.5)
-        let inset = Math.clamp(area.width / 40, Explorer.MinPageMargin, Explorer.PageMargin)
+        let inset = Explorer.PageMargin
         var x     = inset
         .form.setPosition({x, top, .form.width(), Explorer.ControlSize})
         x += .form.width() + Explorer.HeaderGap
@@ -399,7 +365,7 @@ impl PaneBar
         }
 
         var right = area.width - inset
-        for button in [.close, .facts, .choices, .contents, .add, .link] where button.isLocallyVisible()
+        for button in [.close, .facts, .choices, .contents, .add] where button.isLocallyVisible()
         {
             let width = Math.max(button.position.width, Explorer.ControlSize)
             right -= width
@@ -459,12 +425,24 @@ impl ViewerWindow
         return String.from(Path.fileName(.currentFile) orelse .currentFile.toString())
     }
 
+    // Three glyphs of one ink: the folder form is not a folder, so it takes its own.
+    mtd paneFormIcon(form: PaneForm, size: f32)->Icon
+    {
+        switch form
+        {
+        case .Tree:   return .theme().icon(.Outline, size)
+        case .Folder: return .scopeIcon(.FolderView, size)
+        case .File:   return .theme().icon(.File, size)
+        }
+    }
+
     // Offers the three forms of a new pane on either side.
     mtd showAddPaneMenu(anchor: *Wnd)
     {
         let text  = appStrings()
         let menu  = MenuCtrl.createPopup(me, owner: me)
         let names = [text.scene_FormTree, text.scene_FormFolder, text.scene_FormFile]
+        let size  = .themeMetrics().menuPopup_IconSize
         for side, sideIndex in [PaneSide.Right, .Left]
         {
             if sideIndex
@@ -475,8 +453,8 @@ impl ViewerWindow
             let label = side == .Left ? text.scene_AddLeft : text.scene_AddRight
             for form, index in PaneSelector.Forms
             {
-                let item = menu.addItem(Format.toString("% %", label, names[index]), PaneCommands.Add, Icon{})
-                item.setArguments([Format.toString("side: %", side), Format.toString("kind: %", form)])
+                let item = menu.addItem(Format.toString("% %", label, names[index]), PaneCommands.Add, .paneFormIcon(form, size))
+                setMenuArguments!{PaneAddOptions}(item, {side: side, kind: form})
             }
         }
 
@@ -503,8 +481,9 @@ impl ViewerWindow
             }
 
             let document = unwrap scene.views[index].document
-            let item     = menu.addItem(Format.toString(appStrings().scene_Following, document.paneName()), PaneCommands.Follow, Icon{})
-            item.setArguments([Format.toString("source: %", cell + 1)])
+            let icon     = .theme().icon(.Link, .themeMetrics().menuPopup_IconSize)
+            let item     = menu.addItem(Format.toString(appStrings().scene_Following, document.paneName()), PaneCommands.Follow, icon)
+            setMenuArguments!{PaneFollowOptions}(item, {source: cell + 1})
         }
 
         discard menu.doModal(anchor.localToSurface(Math.Point{0, anchor.position.height}), autoDestroy: true)

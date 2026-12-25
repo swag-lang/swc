@@ -893,7 +893,6 @@ impl GridView
 
     mtd stopSelection()
         where ends any Application
-        where ends any Timer
     {
         .selecting = false
         .stopTimer(ref .selectionTimer)

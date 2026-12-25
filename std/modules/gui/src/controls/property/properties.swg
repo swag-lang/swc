@@ -618,8 +618,6 @@ impl Properties
         where header.parent keeps me
         where me keeps header
         where ends any PropertiesView.children
-        where ends any Theme
-        where ends any ThemeStyleRef
     {
         header.setParent(.edView)
         .layoutHeader()

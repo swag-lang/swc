@@ -16,6 +16,7 @@ impl MemoryChecker
         .climbLists.clear()
         .climbKept.clear()
         .isSettled = true
+        .hasRoots  = false
         .findNamed()
         let count = .graph.regions.count
         reset(ref .backStart, count + 1, 0_u32)
@@ -1126,6 +1127,7 @@ impl MemoryChecker
         }
 
         .judged.clear()
+        .toldStores.clear()
         .resultShows.clear()
         for i in .stores.count where not .graph.isOver()
         {
@@ -1158,12 +1160,25 @@ impl MemoryChecker
             return
         }
 
-        .climbGoal = .Own
-        .climb(store.source, store.first, store.size, [], store.base)
-        .climbGoal = .All
-        if .hasLocal(store.at)
+        if .canBeOwn(store)
         {
-            .resultShows.add(.graph.find(store.source))
+            .climbGoal = .Own
+            .climb(store.source, store.first, store.size, [], store.base)
+            .climbGoal = .All
+            if .hasLocal(store.at)
+            {
+                .resultShows.add(.graph.find(store.source))
+                return
+            }
+        }
+
+        if not signature.isInferred and (goal.flags != .Result or goal.index == 1) and not .canBeWrong(store, ref goal)
+        {
+            if goal.flags == .Result
+            {
+                .resultShows.add(.graph.find(store.source))
+            }
+
             return
         }
 
@@ -1433,11 +1448,10 @@ impl MemoryChecker
         let info      = unwrap .info
         for ref root in .climbed where root.flags & .Param
         {
-            let isSame = goal.flags & .Param and goal.index == root.index
-            if info.isClosure and (goal.flags & .Param and goal.index == info.paramCount or root.index == info.paramCount)
+            if signature.isInferred and info.isClosure and (goal.flags & .Param and goal.index == info.paramCount or root.index == info.paramCount)
             {
-                // Two captures are two things, as two parameters are.
-                if signature.isInferred and (not isSame or goal.first != root.first or goal.first == AnyOffset)
+                let isSame = goal.flags & .Param and goal.index == root.index
+                if not isSame or goal.first != root.first or goal.first == AnyOffset
                 {
                     .addFound(StrictFact{kind: .Keeps, place: .behindOf(goal), source: .behindOf(root)})
                 }
@@ -1445,60 +1459,18 @@ impl MemoryChecker
                 continue
             }
 
-            if isSame
-            {
-                if root.shown == NoValue
-                {
-                    if .selfAccepted.contains(selfKeyOf(store, .graph.find(store.target.region), .graph.find(store.source)))
-                    {
-                        continue
-                    }
-
-                    .report(.StrictErrEscapingView, store.at)
-                    return
-                }
-
-                continue
-            }
-
-            // A value that was handed over goes with what it shows.
-            if root.index < info.paramCount
-            {
-                let param = ref .program!.params[info.firstParam + root.index]
-                if param.isMove or param.isForward
-                {
-                    continue
-                }
-            }
-
-            var isSaid: bool
-            for ref clause in signature.clauses where clause.kind == .Keeps
-            {
-                let subject = ref clause.subject
-                let place   = placeOf(unwrap .program, info, subject)
-                let isGoal  = place.root == .Param and goal.flags & .Param and place.index == goal.index or place.root == .Global and goal.flags == .Global and place.index == goal.index
-                if not isGoal or
-                   place.count == 0 and
-                   goal.shown != NoValue and
-                   place.root == .Param or
-                   place.count != 0 and
-                   (goal.first == AnyOffset or
-                    goal.first < place.steps[0].first or
-                    goal.size == WholeSize or
-                    goal.first + goal.size > place.steps[0].first + place.steps[0].size)
-                {
-                    continue
-                }
-
-                for ref written in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount)
-                {
-                    isSaid = isSaid or written.root == .Param and written.index == root.index
-                }
-            }
-
-            if isSaid
+            let answer = .answerOf(store, goal, root.index, root.shown != NoValue)
+            let key    = keyOfAnswer(store, goal, root.index, answer)
+            if answer == .Right or not signature.isInferred and .toldStores.contains(key)
             {
                 continue
+            }
+
+            .toldStores.set(key, 1)
+            if answer == .Escapes
+            {
+                .report(.StrictErrEscapingView, store.at)
+                return
             }
 
             if signature.isInferred

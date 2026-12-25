@@ -325,7 +325,6 @@ impl MainWnd
         where ends .imageWritesWaiting
         where ends any Application
         where ends any LibraryWnd.exportFiles
-        where ends any Timer
     {
         var image = capture.toImage()
         if not image.isValid()
@@ -557,7 +556,6 @@ impl MainWnd
     internal mtd superviseMediaExport()
         where ends any Application
         where ends any TimedReader
-        where ends any Timer
     {
         let job = .mediaExportJob
         if not job

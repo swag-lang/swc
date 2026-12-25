@@ -278,7 +278,8 @@ impl StrictWatcher
 
         if offset >= .top or size > .top - offset
         {
-            .stop("an address of nothing")
+            // The block of a variable ended, and its next turn cleared the address that was there.
+            .report(.Released)
             return false
         }
 

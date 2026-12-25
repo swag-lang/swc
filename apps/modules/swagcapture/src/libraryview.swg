@@ -759,7 +759,6 @@ impl LibraryView
     // from the front of the recent strip.
     mtd openItem(item: *LibraryItem)
         where ends any Capture
-        where ends any Gui.Timer
         where ends any Surface
     {
         if item.kind == .Image

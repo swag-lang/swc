@@ -118,6 +118,7 @@ impl FragmentedPacketReader
     // represented by [[Video.EncodedPacket]] and produces an unsupported-format error.
     mtd readPacket(index: u64, bytes: *Array!{u8})->EncodedPacket fail
         where result from bytes
+        where ends bytes.buffer
     {
         if index >= .layout.track.fragments.count
         {
@@ -171,6 +172,7 @@ impl FragmentedPacketReader
     // can be passed to [[Video.Mp4.FragmentedWriter.addAudioPacket]].
     mtd readAudioPacket(trackIndex, packetIndex: u64, bytes: *Array!{u8})->EncodedPacket fail
         where result from bytes
+        where ends bytes.buffer
     {
         if trackIndex >= .layout.audioTracks.count or
            packetIndex >= .layout.audioTracks[trackIndex].fragments.count

@@ -46,7 +46,10 @@ impl Decoder
         discard try .decodePacket(source, width, height, false)
     }
 
+    #[Swag.Trusted("The state drops its view of the packet before this call returns")]
     private mtd decodePacket(source: [..] const u8, width, height: s32, displayedOnly: bool)->YuvPlanarView fail
+        where result from me
+        where ends me
     {
         defer #fail .prediction.haveKey = false
 

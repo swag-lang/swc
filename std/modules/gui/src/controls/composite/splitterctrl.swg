@@ -578,8 +578,6 @@ impl SplitterCtrl
         where pane.parent keeps me
         where ends .children
         where ends .items
-        where ends any Theme
-        where ends any ThemeStyleRef
     {
         pane.setParent(me)
         .numVisiblePanes += 1

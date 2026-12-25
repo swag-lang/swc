@@ -25,7 +25,6 @@ internal impl PdfView
     }
 
     mtd cancelRegionCopy()->bool
-        where ends any Timer
         where ends any Application.animator.animations
         where ends any Application.timersToDelete
     {
@@ -65,7 +64,6 @@ internal impl PdfView
     }
 
     mtd regionCopyMouse(evt: *MouseEvent, local: Math.Point)->bool
-        where ends any Timer
         where ends any Application.animator.animations
         where ends any Application.timersToDelete
     {

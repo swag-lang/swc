@@ -11,6 +11,7 @@ impl Painter
     // version 1 fonts can supply legacy version 0 layers. A glyph with invalid color data
     // or an unavailable palette uses its ordinary outline.
     mtd drawStringWithColorGlyphs(left, top: f32, text: string, font: *Font, foreground: Color, paletteIndex = 0_u16)
+        where me keeps font
         where ends .commandBuffer
         where ends .vertexBuffer
     {

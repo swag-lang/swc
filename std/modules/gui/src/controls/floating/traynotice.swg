@@ -68,7 +68,6 @@ impl TrayNotice
         where result from nothing
         where ends any FontCache.fonts
         where ends any FontCache.glyphCaches
-        where ends any Theme.res.icons.lists
     {
         Swag.assert(lifetime.seconds > 0, "a tray notice needs a positive lifetime")
 
@@ -208,7 +207,6 @@ impl TrayNotice
     // Dismisses this notice without changing its preference control.
     mtd close()
         where ends any Application.timersToDelete
-        where ends any Timer
     {
         .stopTimer(ref .timer)
         .surface?.destroy()

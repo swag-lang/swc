@@ -17,6 +17,7 @@ var g_Driver: Driver
 // Sandboxed runs use [[Audio.DriverKind.NoSound]] unless explicitly launched with
 // `--run-arg swag.audio.native-output=true` for a native audio integration test.
 public func createEngine(kind: DriverKind = .Default) fail
+    where ends any Voice
 {
     if g_Driver.isCreated
     {
@@ -39,13 +40,16 @@ public func createEngine(kind: DriverKind = .Default) fail
 // This is equivalent to [[Audio.createEngine]] with
 // [[Audio.DriverKind.NoSound]] and is intended for deterministic tests and
 // headless programs.
-public func createNoSoundEngine() fail => try createEngine(.NoSound)
+public func createNoSoundEngine() fail
+    where ends any Voice => try createEngine(.NoSound)
 
 // Destroys the process-wide audio engine and its backend resources.
 //
 // Voices and buses still alive are stopped and released first, so every pointer to them is
 // invalid afterward. Calling this without an engine does nothing.
 public func destroyEngine()
+    where ends any Bus
+    where ends any Voice
 {
     if not g_Driver.isCreated
     {

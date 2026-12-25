@@ -264,11 +264,11 @@ func dropOnPanes(workspace: *ViewerWorkspace, path: string, position: Math.Point
     Swag.require(listing.runCommand(ViewerCommands.TreeFiles) and explorer.treeShowsFiles())
 }
 
-// The glyph on the edge between two panes cuts and restores their link, and a following pane
-// names its source.
+// The glyph that starts the bottom line of a following pane cuts its link, and restores it to the
+// pane it was cut from; a pane nothing drives shows it only where one could.
 #test
 {
-    let root = Testing.tempFilePath("scope-pane-edge-", "")
+    let root = Testing.tempFilePath("scope-pane-link-", "")
     expect Directory.create(root, recurse: true)
     defer catch Directory.delete(root, recurse: true)
 
@@ -278,16 +278,25 @@ func dropOnPanes(workspace: *ViewerWorkspace, path: string, position: Math.Point
     let listing = workspace.primary
     listing.openExplorer(root)
     completeExplorer(ref host, explorerOf(listing))
+    Swag.require(not (explorerOf(listing)).linkButton.isLocallyVisible())
     Swag.require(workspace.addPane(.Left, .Tree))
     host.pump()
 
     let scene = unwrap workspace.scene()
     let tree  = paneAt(scene, 0)
-    Swag.require(workspace.linkEdges.count == 1 and followedPane(scene, listing) == tree)
+    let link  = (explorerOf(listing)).linkButton
+    Swag.require(followedPane(scene, listing) == tree and link.isLocallyVisible())
     Swag.require(not listing.paneSourceName().isEmpty() and tree.paneSourceName().isEmpty())
-    Swag.require(workspace.toggleEdgeLink(0) and followedPane(scene, listing) == null)
-    Swag.require(listing.paneSourceName().isEmpty())
-    Swag.require(workspace.toggleEdgeLink(0) and followedPane(scene, listing) == tree)
+    Swag.require(Utf8.contains(link.toolTip, listing.paneSourceName().toString()))
+
+    host.clickWnd(link)
+    host.pump()
+    Swag.require(followedPane(scene, listing) == null and listing.paneSourceName().isEmpty())
+    Swag.require(link.isLocallyVisible())
+
+    host.clickWnd(link)
+    host.pump()
+    Swag.require(followedPane(scene, listing) == tree)
 }
 
 // A reader that follows a tree shows the card of a folder chosen there, and reads again when a
@@ -319,4 +328,82 @@ func dropOnPanes(workspace: *ViewerWorkspace, path: string, position: Math.Point
     Swag.require(workspace.openLinkedExplorerFile(tree, file))
     completeQueuedViewerFile(ref host, reader)
     Swag.require(reader.cardFolder.isEmpty() and Path.equals(reader.currentFile, file))
+}
+
+// Clicks `anchor`, then clicks row `row` of the menu it opens, as the pointer would.
+func chooseFromAddMenu(host: *Testing.HeadlessHost, anchor: *Wnd, row: u64)
+{
+    var chosen: bool
+    host.app.sigFrame += func|host, row, chosen = ref chosen|(_)
+    {
+        let menu = host.capturedPopupMenu()
+        if deref chosen or not menu
+        {
+            return
+        }
+
+        host.finishAnimations()
+        deref chosen = true
+        let item = unwrap menu.items[row]
+        Swag.require(not item.hidden and not item.disabled and item.icon.isValid())
+        var point = menu.localToSurface(Math.Point{menu.position.width * 0.5, item.pos + item.size * 0.5})
+        menu.surface!.surfaceToScreen(ref point)
+        host.click(point)
+    }
+
+    host.clickWnd(anchor)
+    host.app.sigFrame.clear()
+    host.pump()
+    Swag.require(chosen)
+}
+
+// Every row of the add menu opens its pane, from a lone listing that no tab holds yet as from a
+// tree or a file.
+#test
+{
+    let root = Testing.tempFilePath("scope-pane-menu-", "")
+    let file = Path.combine(root, "Notes.txt")
+    expect Directory.create(root, recurse: true)
+    defer catch Directory.delete(root, recurse: true)
+    discard expect File.writeAllText(file, "Notes")
+
+    for source in [PaneForm.Folder, .Tree, .File]
+    {
+        for side, sideIndex in [PaneSide.Right, .Left]
+        {
+            for form, formIndex in PaneSelector.Forms
+            {
+                var host: Testing.HeadlessHost
+                let workspace = testWorkspace(ref host, width: 1280)
+                defer host.shutdown()
+                let document = workspace.primary
+                document.openExplorer(root)
+                completeExplorer(ref host, explorerOf(document))
+                if source == .Tree
+                {
+                    Swag.require(workspace.setPaneForm(document, .Tree))
+                }
+                else if source == .File
+                {
+                    workspace.openDocument(file)
+                    completeQueuedViewerFile(ref host, workspace.activeDocument())
+                }
+
+                let pane = workspace.activeDocument()
+                pane.applyLayout()
+                host.pump()
+                let anchor = pane.isExploring() ? (explorerOf(pane)).addButton : pane.paneBar.add
+                Swag.require(anchor.isVisible())
+
+                // Three rows a side, the two sides parted by one separator.
+                chooseFromAddMenu(ref host, anchor, cast(u64, sideIndex) * 4 + formIndex)
+
+                let scene = unwrap workspace.scene()
+                Swag.require(scene.views.count == 2)
+                let added = paneAt(scene, side == .Left ? 0 : 1)
+                Swag.require(added != pane and paneAt(scene, side == .Left ? 1 : 0) == pane)
+                Swag.require(added.paneForm() == form or form == .File)
+            }
+        }
+    }
 }

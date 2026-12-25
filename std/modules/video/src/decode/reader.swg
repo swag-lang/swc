@@ -430,6 +430,7 @@ impl Reader
     // module. The registry itself remains module-internal.
     #[Swag.NoDoc]
     func registerDecoderImplementation(type: *const Swag.TypeInfoStruct, itf: IDecoder)
+        where decoders keeps itf
     {
         for codec in BuiltinDecoders where codec.type == type
         {
@@ -1138,6 +1139,7 @@ impl Reader
     // [[Video.Reader.hasPlanarFrames]] first. A damaged frame fails as it does for
     // [[Video.Reader.decodeFrameInto]].
     mtd decodeFramePlanesInto(target: *PlanarFrame, index: u64) fail
+        where .planarDecoder keeps target
         where ends .missingFrames
     {
         try .decodePlanarInto(target, index)
@@ -1392,6 +1394,7 @@ impl Reader
     // See [[Video.Reader.decodeFrameNear]] for which frame that is and what the position means, and
     // [[Video.Reader.decodeFramePlanesInto]] for the layout.
     mtd decodeFramePlanesNear(target: *PlanarFrame, seconds: f64)->FramePosition fail
+        where .planarDecoder keeps target
         where ends .missingFrames => try .decodePlanarNear(target, seconds)
 
     // Decodes the frame presented at `seconds` into `target` at the precision of its codec.

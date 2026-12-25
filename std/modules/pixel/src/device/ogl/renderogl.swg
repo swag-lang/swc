@@ -239,6 +239,7 @@ struct RenderOgl
         activeTextureValid:      bool                                // Whether that unit is known in the active submission.
         activeTextureCaching:    bool                                // Direct renderer operations stay uncached outside drawImpl.
 
+        #[Swag.Owns]
         stackReleasedRT: Array!{maybe *RenderTarget}     // Targets queued for deferred release.
         stackRT:         Array!{maybe *RenderTarget}     // Nested bound render targets.
         curRT:           maybe *RenderTarget             // Active off-screen target, if any.
@@ -1223,6 +1224,7 @@ impl RenderOgl
         glFlush()
     }
 
+    #[Swag.Trusted("The renderer owns the targets that it deletes: they ended for their users when they came back to it")]
     private mtd retireFrameScratch()
     {
         // Keep hot scratch images, but retire those unused by this frame (for example,
@@ -3894,10 +3896,9 @@ impl RenderOgl
     }
 
     // Executes a completed painter command stream.
+    #[Swag.Trusted("What the commands release ended for its users when the painter recorded it")]
     internal mtd drawImpl(dc: *Painter) fail
-        where .stackReleasedRT keeps dc
-        where ends .stackRT
-        where ends .stackReleasedRT
+        where ends me
     {
         // The GL context is public to callers between submissions. Forget this mirror at
         // the boundary, then elide redundant binds only while this command stream executes.

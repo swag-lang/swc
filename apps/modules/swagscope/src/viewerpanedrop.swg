@@ -314,8 +314,8 @@ impl Explorer
             menu.addSeparator()
             for form, index in PaneSelector.Forms where form != .window.paneForm()
             {
-                let item = menu.addItem(names[index], PaneCommands.SetKind, Icon{})
-                item.setArguments([Format.toString("kind: %", form)])
+                let item = menu.addItem(names[index], PaneCommands.SetKind, .window.paneFormIcon(form, .themeMetrics().menuPopup_IconSize))
+                setMenuArguments!{PaneKindOptions}(item, {kind: form})
             }
         }
 
@@ -324,8 +324,9 @@ impl Explorer
             menu.addSeparator()
             for side in [PaneSide.Right, .Left]
             {
-                let item = menu.addItem(side == .Left ? text.scene_AddLeft : text.scene_AddRight, PaneCommands.Add, Icon{})
-                item.setArguments([Format.toString("side: %", side), "kind: Folder"])
+                let icon = .window.paneFormIcon(.Folder, .themeMetrics().menuPopup_IconSize)
+                let item = menu.addItem(side == .Left ? text.scene_AddLeft : text.scene_AddRight, PaneCommands.Add, icon)
+                setMenuArguments!{PaneAddOptions}(item, {side: side, kind: PaneForm.Folder})
             }
         }
     }

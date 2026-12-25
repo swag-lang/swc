@@ -188,7 +188,6 @@ impl Timeline
 
     mtd select(location: Location, reveal = false, frame = true)
         where ends any Application
-        where ends any Timer
     {
         .stopTimer(ref .pickTimer)
         .selection = location

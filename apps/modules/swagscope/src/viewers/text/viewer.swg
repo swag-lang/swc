@@ -1269,7 +1269,6 @@ impl Panel
 
     mtd stopLoading()
         where ends any Application
-        where ends any Timer
     {
         .stopTimer(ref .loadTimer)
         .pendingSeek = false

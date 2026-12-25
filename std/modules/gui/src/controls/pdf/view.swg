@@ -941,7 +941,6 @@ internal impl PdfView
     mtd requestPrepare(entry: *PdfResidentPage, wanted: f32)
         where .preparingPage keeps entry
         where ends any Application.timers
-        where ends any Application.timersToAdd
     {
         if .preparing or wanted <= entry.preparedScale
         {
@@ -1042,7 +1041,6 @@ internal impl PdfView
 
     mtd ensurePollTimer()
         where ends any Application.timers
-        where ends any Application.timersToAdd
     {
         if not .pollTimer
         {
@@ -1052,7 +1050,6 @@ internal impl PdfView
 
     mtd stopPollTimer()
         where ends any Application.timersToDelete
-        where ends any Timer
     {
         if .pollTimer
         {
@@ -1063,7 +1060,6 @@ internal impl PdfView
 
     mtd stopZoomPreview()
         where ends any Application.timersToDelete
-        where ends any Timer
     {
         if .zoomTimer
         {

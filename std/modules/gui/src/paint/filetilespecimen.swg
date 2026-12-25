@@ -239,7 +239,6 @@ private impl Sketch
 func paintSpecimen(host: *Wnd, painter: *Painter, rect: Math.Rectangle, specimen: *const Specimen)
     where ends any FontCache.fonts
     where ends any FontCache.glyphCaches
-    where ends any Theme
     where ends painter
 {
     if specimen.kind == .None or rect.width <= 0 or rect.height <= 0

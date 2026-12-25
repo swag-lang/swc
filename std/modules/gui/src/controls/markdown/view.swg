@@ -160,7 +160,6 @@ internal impl VisualBlock
 
     // Reports the highlighted range in surface coordinates.
     mtd searchMatchRect(result: *Math.Rectangle)->bool
-        where ends any ThemeStyleRef
     {
         if .inline
         {
@@ -732,7 +731,6 @@ private impl View
         where ends any InlineView.lines
         where ends any TableView.columnWidths
         where ends any TableView.rowHeights
-        where ends any Theme
     {
         let viewport = .scroll.paddedClientRect()
         if viewport.width <= 0
@@ -2109,7 +2107,6 @@ impl View
 
     // Empties the selection.
     mtd clearSelection()
-        where ends any Timer
         where ends any Application.animator.animations
         where ends any Painter
     {
@@ -2907,7 +2904,6 @@ internal impl View
 
     // Starts a selection drag at one position of one text view.
     mtd beginSelection(view: *InlineView, offset: u64)
-        where ends any Timer
         where ends any Application.animator.animations
         where ends any Painter
     {
@@ -2957,7 +2953,6 @@ internal impl View
     // Selects the word around one position, the double-click gesture.
     mtd selectWordAt(view: *InlineView, offset: u64)
         where ends any Painter
-        where ends any Timer
     {
         if not .retainedBlocks.isEmpty()
         {

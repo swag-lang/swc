@@ -179,14 +179,13 @@ struct Application
     mustQuit:                 bool                               // Whether the run loop stops at the end of the frame.
     endModal:                 bool                               // Whether the innermost modal loop stops.
     mutexPostedEvents:        Swag.Mutex                         // Guards 'postedEvents' against other threads.
-    duringTimerEvents:        bool                               // Whether timer callbacks are running, so lists defer.
-    timers:                   Array!{*Timer}                     // Active timers.
-    timersToAdd:              Array!{*Timer}                     // Timers added while callbacks were running.
-    timersToDelete:           Array!{*Timer}                     // Timers removed while callbacks were running.
+    timers:                   Array!{*Timer}                     // Active timers, and those of `timersToDelete`.
+    timersToDelete:           Array!{*Timer}                     // Removed timers, released with `toDelete`.
     frameEvents:              Array!{*Wnd}                       // Windows asking for a per-frame event.
     modalSurfaces:            Array!{*Surface}                   // Surface stack of the nested modal loops.
     modalWatch:               maybe func||(*Surface)->String     // Set by a test host: why the modal `surface` must not wait any longer, or nothing.
     toDelete:                 Array!{{ ptr: maybe *void, type: *const Swag.TypeInfo }}     // Deferred deletions.
+    retiredThemes:            maybe *ThemeQueue                  // Themes that no style uses any more, released with `toDelete`.
     systemReducedMotion:      bool                               // Platform client-area-animation preference.
     systemPrefersLight:       bool                               // Whether the platform asks applications for a light theme.
     inClockFrame:             bool                               // Whether a clock frame runs inside a desktop loop.
@@ -901,24 +900,15 @@ private impl Application
                 t.isPendingRemoval = true
             }
         }
-
-        // A timer created by another timer callback is staged until the current dispatch ends.
-        // Retire that one too when its target is destroyed by the same callback.
-        for t in .timersToAdd
-        {
-            if t.target == wnd and not t.isPendingRemoval
-            {
-                .timersToDelete.add(t)
-                t.isPendingRemoval = true
-            }
-        }
     }
 
-    mtd sendTimerEvents()
+    internal mtd sendTimerEvents()
     {
-        .duringTimerEvents = true
-        for t in .timers
+        // A callback can add timers, which wait for the next pass. None leaves the list before
+        // the end of the event.
+        for index in .timers.count
         {
+            let t = .timers[index]
             if t.isPendingRemoval
             {
                 continue
@@ -937,25 +927,6 @@ private impl Application
                 t.stopwatch.restart()
             }
         }
-
-        .duringTimerEvents = false
-
-        // Add new registered timers
-        for t in .timersToAdd
-        {
-            .timers.add(t)
-        }
-
-        .timersToAdd.clear()
-
-        // Remove some timers
-        for t in .timersToDelete
-        {
-            t.isPendingRemoval = false
-            .removeTimer(t)
-        }
-
-        .timersToDelete.clear()
     }
 
     internal mtd sendFrameEvents()
@@ -986,12 +957,55 @@ private impl Application
             return
         }
 
+        .releaseTimers()
         for p in .toDelete
         {
             Memory.delete(p.ptr, p.type)
         }
 
         .toDelete.clear()
+
+        // The windows released just above were the last ones to use some of the themes.
+        .releaseThemes()
+    }
+
+    // Releases the timers that were removed. A modal loop runs inside an event that can still read them.
+    internal mtd releaseTimers()
+        where drops Timer
+    {
+        if .inModalLoop
+        {
+            return
+        }
+
+        for t in .timersToDelete
+        {
+            .timers.remove(t)
+            Memory.delete(t)
+        }
+
+        .timersToDelete.clear()
+    }
+
+    // Releases the themes that no style uses any more. A modal loop runs inside an event that can still read them.
+    internal mtd releaseThemes()
+        where drops Theme
+    {
+        if not .inModalLoop
+        {
+            .retiredThemes?.flush()
+        }
+    }
+
+    // Returns where the styles of this application leave the themes that they no longer use.
+    internal mtd themeQueue()->*ThemeQueue
+    {
+        if not .retiredThemes
+        {
+            .retiredThemes = Memory.new!{ThemeQueue}()
+        }
+
+        return .retiredThemes
     }
 
     // Repaints every surface that has something to repaint, and does nothing else.
@@ -1455,7 +1469,23 @@ impl Application
         }
 
         .deletePointers()
+
+        // A window that nothing owns any more can still have timers.
+        for timer in .timers
+        {
+            Memory.delete(timer)
+        }
+
+        .timers.clear()
         .releaseRenderResources()
+
+        // A style can outlive the application: it then releases its own theme.
+        .style.release()
+        if let queue = .retiredThemes
+        {
+            .retiredThemes = null
+            queue.close()
+        }
     }
 
     internal mtd retirePdfWorker(release: func||(bool)->bool)
@@ -1717,7 +1747,7 @@ impl Application
                 .theme = Memory.new!{Theme}()
             }
 
-            .style.set(.theme)
+            .style.own(.theme, me)
             registerDefaultThemeResources(ref .resources)
             registerDefaultStrings(ref .resources)
         }
@@ -2468,25 +2498,19 @@ impl Application
     // with [[Gui.Application.removeTimer]], or let the destruction of `target` retire it.
     mtd addTimer(time: Time.Duration, target: *Wnd)->*Timer
         where ends .timers
-        where ends .timersToAdd
     {
         let timer = Memory.new!{Timer}()
         Swag.assert(time.milliseconds() > 0, "timer period must be positive")
         timer.periodMilliseconds = time.milliseconds()
         timer.target = target
-        if .duringTimerEvents
-        {
-            .timersToAdd.add(timer)
-        }
-        else
-        {
-            .timers.add(timer)
-        }
-
+        .timers.add(timer)
         return timer
     }
 
-    // Removes and destroys a timer created by [[Gui.Application.addTimer]].
+    // Removes a timer created by [[Gui.Application.addTimer]].
+    //
+    // The timer sends no event from here on. The application releases it once the current event is
+    // over, so that the code which runs during the event can still read it.
     //
     // Scheduling a target window for destruction retires its timers, so a window that still names
     // one from its own cleanup lands here on a timer this application no longer owns. The registry
@@ -2495,28 +2519,11 @@ impl Application
     mtd removeTimer(timer: *Timer)
         where .timersToDelete keeps timer
         where ends .timersToDelete
-        where ends timer
     {
-        if not .ownsTimer(timer)
-        {
-            return
-        }
-
-        // Retirement is already queued for the end of the current dispatch.
-        if timer.isPendingRemoval
-        {
-            return
-        }
-
-        if .duringTimerEvents
+        if .ownsTimer(timer) and not timer.isPendingRemoval
         {
             timer.isPendingRemoval = true
             .timersToDelete.add(timer)
-        }
-        else
-        {
-            Memory.delete(timer)
-            .timers.remove(timer)
         }
     }
 
@@ -2524,11 +2531,6 @@ impl Application
     internal mtd const ownsTimer(timer: *const Timer)->bool
     {
         for t in .timers where t == timer
-        {
-            return true
-        }
-
-        for t in .timersToAdd where t == timer
         {
             return true
         }

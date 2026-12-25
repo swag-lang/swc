@@ -114,6 +114,7 @@ struct RegionGraph
     regionTypes: Array!{RegionType}
     codes:       Array!{RegionCode}
     steps:       u64     // Work done for the function, which has a limit
+    unions: u64     // Times that two regions became one
     limit:       u64
 
     private outlines:  MarkTable     // By type: the region with the words of those that the code does not name
@@ -989,6 +990,7 @@ impl RegionGraph
 
             let item = .regions[from]
             .regions[from].up = into
+            .unions += 1
             let kept = ref .regions[into]
             let head = item.outline != NoValue ? .regions[item.outline].firstWord : NoValue
             if kept.outline == NoValue and item.outline != NoValue

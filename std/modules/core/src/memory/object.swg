@@ -33,6 +33,7 @@ func new(type: typeinfo, allocator: maybe IAllocator = null, alignment: u32 = 0,
 
 // Allocates one value of `T` and default-initializes it.
 func new!{T}(allocator: maybe IAllocator = null, alignment: u32 = 0, hint: maybe string = null, loc = #callerlocation)->*T
+    where result from nothing
 {
     let userHint = hint orelse #stringof(T)
     let effectiveAlignment = Swag.max(alignment, cast(u32, #alignof(T)))
@@ -84,6 +85,7 @@ func delete(ptr: maybe *void, type: typeinfo, allocator: maybe IAllocator = null
 //
 // `num` must not be zero. Panics if the total byte size exceeds the addressable range.
 func new!{T}(num: u64, allocator: maybe IAllocator = null, alignment: u32 = 0, hint: maybe string = null, loc = #callerlocation)->[*] T
+    where result from nothing
 {
     Swag.assert(num > 0)
 

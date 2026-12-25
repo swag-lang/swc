@@ -133,7 +133,6 @@ impl RecordHud
     // Opens the pill of `recorder` beside the frame `frame`, in physical screen pixels, on a
     // monitor of scale `scale`: under the frame, over it, or beside it when vertical room is tight.
     func open(recorder: *Recorder, frame: Math.Rectangle, scale: f32)->maybe *RecordHud
-        where ends any Theme
     {
         let preparing     = recorder.state == .Preparing
         let logicalWidth  = widthFor(recorder.limit, recorder.readoutLabel(), preparing, recorder.screenSelection ? screenChoiceWidth(recorder.main) : 0)
@@ -164,14 +163,12 @@ impl RecordHud
 
     // Moves the pill with an attached recording area.
     mtd follow(frame: Math.Rectangle, scale: f32)
-        where ends any ThemeStyleRef
     {
         .surface?.setPosition(placement(.recorder, frame, scale))
     }
 
     // Places the pill beside the frame, or inside the monitor when the frame fills it.
     func placement(recorder: *Recorder, frame: Math.Rectangle, scale: f32)->Math.Rectangle
-        where ends any Theme
     {
         let preparing     = recorder.state == .Preparing
         let logicalWidth  = widthFor(recorder.limit, recorder.readoutLabel(), preparing, recorder.screenSelection ? screenChoiceWidth(recorder.main) : 0)
@@ -722,7 +719,6 @@ impl RecordScreenChoices
 
     mtd close()
         where ends any Application
-        where ends any Gui.Timer
     {
         .stopTimer(ref .watch)
         .hud.screenChoices = null

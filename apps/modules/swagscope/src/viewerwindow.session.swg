@@ -1069,7 +1069,6 @@ impl ViewerWindow
     // Ends the wait presentation at once, whatever its clocks say: the document it announced is gone.
     mtd stopLoadingIndicator()
         where ends any Application
-        where ends any Timer
     {
         .stopTimer(ref .loadingTimer)
 

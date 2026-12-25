@@ -145,7 +145,6 @@ private func captionLead(host: *Wnd, icon: Icon, width: f32)->f32
 func paint(host: *Wnd, painter: *Painter, imageRect: Math.Rectangle, content: *const Content, options: Options = {})->bool
     where ends any FontCache.fonts
     where ends any FontCache.glyphCaches
-    where ends any Theme
     where ends painter
 {
     if imageRect.width <= 0 or imageRect.height <= 0

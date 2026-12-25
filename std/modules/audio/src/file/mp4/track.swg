@@ -144,11 +144,13 @@ interface ITrackReader
 {
     // Reads `box`, a child of the track box or of the box named `parent` in it.
     mtd readChild(source: *ByteSource, parent: u32, box: Box) fail
+        where ends me
 }
 
 // Hands every child of the box named `parent`, which ends at `end`, to `reader`.
 #[Swag.NoDoc]
 func readTrackBoxes(source: *ByteSource, parent: u32, end: u64, reader: ITrackReader) fail
+    where ends reader
 {
     while source.position() + BoxHeaderSize <= end
     {
@@ -166,6 +168,7 @@ impl Track
     mtd readBox(source: *ByteSource, parent: u32, box: Box, reader: ITrackReader) fail
         where ends me
         where ends source.window
+        where ends reader
     {
         switch parent
         {

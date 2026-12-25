@@ -32,6 +32,9 @@ struct ClauseCheck
     }
 }
 
+// Returns whether somebody read the function instead of the compiler, so that its clauses are believed.
+func isTrustedWhole(info: *const FunctionInfo)->bool => info.attributes.flags & .Trusted != .Zero
+
 // Tells whether a function runs its own code, that a call from another module can reach.
 private func isCalledOutside(program: *const Program, info: *const FunctionInfo)->bool
 {
@@ -46,6 +49,14 @@ private func isCalledOutside(program: *const Program, info: *const FunctionInfo)
     }
 
     return isPublicSymbol(program, info.symbol)
+}
+
+// Returns whether another module can name a type. A type that is no struct belongs to no module.
+private func isPublicType(program: *const Program, type: TypeId)->bool
+{
+    let types  = ref program.types
+    let symbol = types.kindOf(type) == .Struct ? types.structOf(type).symbol : 0_u32
+    return symbol == 0 or isPublicSymbol(program, symbol)
 }
 
 // Tells whether another module can name a declaration, or reach it with the type that holds it.
@@ -85,13 +96,14 @@ impl ClauseCheck
         for index in list where isCalledOutside(.program, ref .program.functions[index])
         {
             .readEnded(index)
-            for ref fact in .signatures.of(index).found where fact.kind == .Result and not fact.isView
+            for ref fact in .signatures.of(index).found where fact.kind == .Result and not fact.isView and not .isObjectOf(index, ref fact.place)
             {
                 .show(index, ref fact.place)
             }
         }
 
-        for index in list where isCalledOutside(.program, ref .program.functions[index])
+        for index in list where isCalledOutside(.program, ref .program.functions[index]) and
+                                not isTrustedWhole(ref .program.functions[index])
         {
             .compare(index)
         }
@@ -119,6 +131,42 @@ private impl ClauseCheck
                 .ended[symbolKey(.program, place.index)] = true
             }
         }
+    }
+
+    // Returns whether a result shows the objects of a list that owns them, and not the storage of the list. A list that grows ends the
+    // second only, and nobody outside then has a view of it.
+    mtd isObjectOf(function: u32, place: *const StrictPlace)->bool
+        where ends .types
+    {
+        if place.root != .Param or place.count != 1
+        {
+            return false
+        }
+
+        let types = ref .program.types
+        let info  = ref .program.functions[function]
+        let step  = place.steps[0]
+        var words: Array!{AddressWord}
+        .types.addWords(.rootOf(.program.params[info.firstParam + place.index].type), 0, ref words)
+        var hasList: bool
+        for ref word in words where step.first <= word.offset and word.offset < step.first + step.size
+        {
+            if not word.isList
+            {
+                return false
+            }
+
+            hasList = true
+        }
+
+        var shown: Array!{AddressWord}
+        .types.addWords(info.returnType, 0, ref shown)
+        for ref word in shown where .types.isOpaque(word.target) or types.kindOf(word.target) != .Struct
+        {
+            return false
+        }
+
+        return hasList and not shown.isEmpty()
     }
 
     // Notes the fields that a result leads to.
@@ -233,7 +281,9 @@ private impl ClauseCheck
             return
         }
 
-        for ref fact in signature.found where not .isHandedOver(info, fact) and (fact.kind != .Result or not .isResultSaid(function, fact))
+        for ref fact in signature.found where not .isHandedOver(info, fact) and
+                                              not .isKeptWhole(info, signature, fact) and
+                                              (fact.kind != .Result or not .isResultSaid(function, fact))
         {
             var text: String
             if .write(info, fact, ref text)
@@ -273,6 +323,8 @@ private impl ClauseCheck
     {
         let info   = ref .program.functions[method]
         let stated = .signatures.of(method)
+        var ended: String
+        discard .write(info, fact, ref ended)
         for ref clause in stated.clauses where clause.kind == fact.kind
         {
             let place  = placeOf(.program, info, clause.kind == .Ends ? ref .program.clausePlaces[clause.firstPlace] : ref clause.subject)
@@ -283,6 +335,18 @@ private impl ClauseCheck
             if isSame and (fact.kind == .Ends or .keepsSame(clause, fact.source.index))
             {
                 return
+            }
+
+            // A handle without a type leads to an object that only its own name can say.
+            if fact.kind == .Ends
+            {
+                var said: String
+                let other = StrictFact{kind: .Ends, place: place}
+                discard .write(info, ref other, ref said)
+                if said == ended
+                {
+                    return
+                }
             }
         }
 
@@ -310,6 +374,33 @@ private impl ClauseCheck
 
         let param = ref .program.params[info.firstParam + fact.place.index]
         return param.isMove or param.isForward
+    }
+
+    // Returns whether a signature says that the whole parameter keeps what one of its fields keeps, and no caller can name this field.
+    mtd isKeptWhole(info: *const FunctionInfo, signature: *const StrictSignature, fact: *const StrictFact)->bool
+    {
+        var name: String
+        if fact.kind != .Keeps or
+           fact.place.root != .Param or
+           fact.source.root != .Param or
+           .writePlace(info, ref fact.place, ref name, true)
+        {
+            return false
+        }
+
+        for ref clause in signature.clauses where clause.kind == .Keeps
+        {
+            let subject = placeOf(.program, info, ref clause.subject)
+            if subject.root == .Param and
+               subject.index == fact.place.index and
+               subject.count == 0 and
+               .keepsSame(clause, fact.source.index)
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     mtd const keepsSame(clause: *const Clause, index: u32)->bool
@@ -393,7 +484,7 @@ private impl ClauseCheck
         case .Drops:
             text.append("drops ")
             text.append(.argumentName(info, fact.place.type))
-            return true
+            return isPublicType(.program, fact.place.type)
 
         default:
             text.append("ends ")
@@ -474,9 +565,7 @@ private impl ClauseCheck
         case .Class:
             text.append("any ")
             text.append(program.typeName(place.type))
-            let kind   = program.types.kindOf(place.type)
-            let symbol = kind == .Struct ? program.types.structOf(place.type).symbol : 0_u32
-            let isSeen = symbol == 0 or isPublicSymbol(program, symbol)
+            let isSeen = isPublicType(program, place.type)
             return (place.count == 0 or .walk(place.type, place.steps[0], text, isEnd, false)) and isSeen
 
         case .Global:

@@ -114,7 +114,7 @@ impl Explorer
         defer .layingHeader = false
 
         let metrics = .themeMetrics()
-        let inset   = Math.clamp(.clientRect().width / 40, MinPageMargin, PageMargin)
+        let inset   = PageMargin
         .header.padding.x       = inset
         .header.padding.z       = inset
         .foot.padding.x         = inset
@@ -166,27 +166,10 @@ impl Explorer
         .sortButton.setQuietText(.sortLabel())
         .searchButton.show(listing)
         .addButton.show(.window.workspace?.canAddPane() orelse false)
-        let source    = .window.paneSourceName()
-        let following = not source.isEmpty()
-        .linkButton.show(following or .window.canFollowPane())
-        .linkButton.toolTip = following ? Format.toString(texts.scene_Following, source) : String.from(texts.scene_PaneFollow)
-        if following and space >= 800
-        {
-            .linkButton.updateFlags(remove: .IconOnly)
-            .linkButton.setQuietText(source)
-            .linkButton.resize(Math.ceil(Math.min(.linkButton.itf.measureContent({}).x, 180)), ControlSize)
-        }
-        else
-        {
-            .linkButton.setQuietText("")
-            .linkButton.updateFlags(add: .IconOnly)
-            .linkButton.resize(ControlSize, ControlSize)
-        }
-
-        .linkButton.setChecked(following)
-
         .closeButton.show((.window.workspace?.scene()?.views.count orelse 0) > 1)
-        .paneForm.refresh(space < 560)
+        // A field or a filter chip needs the room the names of the forms would take.
+        let filtering = listing and (open or query.count != 0 or .hasKindFilter())
+        .paneForm.refresh(space < (filtering ? 960 : 640))
         .paneForm.show()
         let modeIcon = .theme().icon(.Options, themeRowIconSize(metrics))
         .modeMenu.setIcon(modeIcon)
@@ -244,7 +227,6 @@ impl Explorer
         // offers.
         if space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth < wanted
         {
-            .linkButton.hide()
             .addButton.hide()
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
         }
@@ -274,7 +256,7 @@ impl Explorer
             room = right - HeaderGap - .navigationWidth(navCount)
         }
 
-        for button in [.searchButton, .linkButton, .addButton, .modeMenu, .closeButton] where open and room < fieldMinimum
+        for button in [.searchButton, .addButton, .modeMenu, .closeButton] where open and room < fieldMinimum
         {
             button.hide()
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
@@ -695,6 +677,8 @@ impl Explorer
             .hide()
         }
 
+        .linkButton = createPaneLinkButton(.foot, .window)
+
         with .skippedLink = IconButton.createQuiet(.foot, menu: true)
         {
             .sigPressed += func|view = me|(_) { discard view.window.runCommand(ViewerCommands.SkippedPlaces) }
@@ -811,7 +795,16 @@ impl Explorer
             return
         }
 
-        let left  = .foot.padding.x
+        // The link of the pane starts the line, its glyph where the words would start.
+        var left = .foot.padding.x
+        .window.refreshPaneLinkButton(.linkButton)
+        if .linkButton.isLocallyVisible()
+        {
+            let x = left - ViewerReadingLine.LinkOverhang
+            .linkButton.setPosition({x, Math.round((FootHeight - ControlSize) * 0.5), ControlSize, ControlSize})
+            left = x + ControlSize + ControlGap
+        }
+
         var right = Math.max(.clientRect().width - .foot.padding.z, left)
         let top   = Math.round((FootHeight - ControlSize) * 0.5)
         if .footSpace.isLocallyVisible()

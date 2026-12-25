@@ -589,7 +589,6 @@ impl InPlaceEditWnd
 
     mtd setupCapture(capture: *Capture)
         where capture keeps me
-        where ends any ThemeStyleRef
     {
         capture.gizmo.sigHasChanged = func|editor = me|() { editor.placeBar() }
         .updateEditMode()
@@ -786,7 +785,6 @@ impl InPlaceEditWnd
     // neither side. The bar is a child of the edit view, so it takes the very rectangle the view
     // draws the capture into: one conversion, and the bar cannot drift away from the zone.
     mtd placeBar()
-        where ends any ThemeStyleRef
     {
         // Once the zone is taken, the view lets its capture go while the overlay is still being
         // torn down: a recording runs frames before that, and there is nothing left to place.
@@ -805,7 +803,6 @@ impl InPlaceEditWnd
 
     // Aligns the kind button with the size reading in the same chip above the captured zone.
     mtd placeKindButton()
-        where ends any ThemeStyleRef
     {
         let view     = .editWnd.editView
         let metrics  = .themeMetrics()

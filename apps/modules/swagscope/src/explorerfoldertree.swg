@@ -469,7 +469,6 @@ impl ExplorerFolderTree
     // tree once nothing is pending.
     mtd cancelForRetirement()
         where ends any Application
-        where ends any Timer
     {
         if .retiring
         {

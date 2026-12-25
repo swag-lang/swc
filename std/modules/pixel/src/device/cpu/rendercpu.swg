@@ -31,6 +31,7 @@ struct RenderCpu
         areaScratch: AreaScratch
         scanClip:    ScanIntersection
 
+        #[Swag.Owns]
         stackReleasedRT: Array!{maybe *RenderTarget}
         stackRT:         Array!{maybe *RenderTarget}
         curRT:           maybe *RenderTarget
@@ -8350,6 +8351,7 @@ impl RenderCpu
     //
     // Every outstanding texture and render-target handle from this renderer becomes invalid.
     mtd reset()
+        where ends me
     {
         Swag.drop(me, 1)
         Swag.init(me, 1)
@@ -8379,6 +8381,7 @@ impl RenderCpu
     // Finishes a CPU frame.
     //
     // CPU rendering is synchronous, so this operation does not present or wait for work.
+    #[Swag.Trusted("The renderer owns the targets that it deletes: they ended for their users when they came back to it")]
     internal mtd endImpl()
         where ends .textures
     {
@@ -8467,7 +8470,9 @@ impl RenderCpu
     //
     // The painter must have been ended and must remain unchanged until this call returns. A
     // stream that refers to a retired render target fails before changing renderer state.
+    #[Swag.Trusted("What the commands release ended for its users when the painter recorded it, and the gradient of the last brush is not read again")]
     internal mtd drawImpl(painter: *Painter) fail
+        where ends me
     {
         var nextCommand: u64
         defer #fail

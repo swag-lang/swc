@@ -271,8 +271,6 @@ impl Dialog
     mtd setLeadingControl(control: *Wnd)
         where .leadingControl keeps control
         where ends .children
-        where ends any Theme
-        where ends any ThemeStyleRef
     {
         Swag.assert(.leadingControl == null, "a dialog has one leading control")
 

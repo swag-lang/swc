@@ -203,6 +203,7 @@ impl ViewerWindow
             .paneBar.refresh()
         }
 
+        .refreshPaneLinkButton(unwrap .readingLine.link)
         .readingLine.computeLayout()
         .explorer?.layoutFoot()
     }
@@ -362,6 +363,7 @@ impl ViewerWindow
             .dockStyle = .Bottom
             .margin    = Math.Vector4{ViewerReadingLine.LeftInset, 0, ViewerReadingLine.RightInset, ViewerReadingLine.BottomInset}
             .hide()
+            .link = createPaneLinkButton(me.readingLine, me)
         }
 
         .paneBar = PaneBar.create(.documentHost, me)

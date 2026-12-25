@@ -114,6 +114,7 @@ impl Writer
     // module. The registry itself remains module-internal.
     #[Swag.NoDoc]
     func registerEncoderImplementation(type: *const Swag.TypeInfoStruct, itf: IEncoder)
+        where encoders keeps itf
     {
         for codec in BuiltinEncoders where codec.type == type
         {
@@ -310,6 +311,7 @@ impl Writer
     // nothing; calls after failed finalization re-raise that failure.
     mtd end() fail
         where ends .encoder
+        where ends .sink
     {
         if .isEnded
         {

@@ -963,7 +963,6 @@ impl MenuCtrl
 
     mtd removeTimer()
         where ends any Application.timersToDelete
-        where ends any Timer
     {
         if not .timer
         {

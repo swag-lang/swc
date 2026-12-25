@@ -12,7 +12,7 @@ Every pane answers three questions, each with one control in the same place.
 | --- | --- | --- |
 | Which form? | A **Tree · Folder · File** selector at the top left | The form only; place, selection and links stay |
 | Which place? | The breadcrumb | The folder, archive or document being read |
-| Who drives it? | The link to another pane | What the pane follows |
+| Who drives it? | The link glyph that starts the bottom line | What the pane follows |
 
 ## The two bars
 
@@ -20,13 +20,13 @@ The top bar says where the reader is. The bottom line says what is being read.
 
 | Bar | Content |
 | --- | --- |
-| Top, every pane | Form selector, back, forward, up, breadcrumb, link, search, add pane, close |
+| Top, every pane | Form selector, back, forward, up, breadcrumb, search, add pane, close |
 | Top, File also | Previous and next file, Contents when the file has some, View As, Information |
 | Top, Folder also | Pin |
-| Bottom, state | Count and selection, or the facts of the file: dimensions, encoding, position |
+| Bottom, state | The link of the pane, then count and selection, or the facts of the file: dimensions, encoding, position |
 | Bottom, own actions | Tree: show files. Folder: sort, View, Extract All. Viewers: their current controls, such as zoom, page, outline and rotate |
 
-- The file name, close cross, link glyph and file steps leave the bottom line.
+- The file name, close cross and file steps leave the bottom line.
 - Information, View As and the linked-Explorer button leave the window caption. The caption keeps
   tabs, layouts, history, full screen and theme.
 - Floating arrows that only step between files disappear. Media transports stay on the content.
@@ -52,9 +52,12 @@ view modes.
 - A pane follows at most one other pane. Several panes may follow the same one.
 - The link belongs to the panes, not to their positions. Swapping, maximizing or changing form
   keeps it.
-- The follower's bar names its source when it has the room, and its tooltip always does. A glyph
-  in the middle of the edge two panes share cuts or restores their link; between two panes that
-  read files there is none. The browsing pane drives, and a tree drives what is beside it.
+- One glyph starts the bottom line of a pane, and nothing else in the window shows or changes a
+  link. It is quiet, never accented. While the pane follows another, it is a chain: its tooltip
+  names the source and a click cuts the link. While the pane could follow, the chain is struck
+  through: a click restores the link to the pane it was cut from, else follows the only candidate,
+  else offers the candidates. A pane that nothing can drive shows no glyph. No mark stands on the
+  edge two panes share. A browsing pane drives, and a tree drives what is beside it.
 - A selection runs down the chain, for example Tree, then Folder, then File.
 - A following Folder lists a chosen folder, and shows a chosen file in its folder. A following File
   opens a chosen file, and shows the card of a folder chosen in a tree, with a way to list it. A

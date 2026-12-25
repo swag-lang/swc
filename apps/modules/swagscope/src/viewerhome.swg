@@ -398,7 +398,6 @@ impl ViewerHomeTarget
     }
 
     mtd rect()->Math.Rectangle
-        where ends any Theme
     {
         switch #complete .kind
         {
@@ -521,6 +520,8 @@ impl ViewerHome
     // The measures of the home, from its picture.
     const ColumnWidth        = 880.0
     const ColumnMargin       = 48.0
+    const HomeMinMargin      = 16.0     // The air around the places, a fortieth of the pane between
+    const HomeMaxMargin      = 32.0     // these two bounds.
     const HeroHeight         = 150.0
     const HeroWidth          = 240.0     // A 16:10 picture: a film frame, a page, a photograph.
     const HeroGap            = 28.0
@@ -1019,7 +1020,7 @@ impl ViewerHome
         if .explorer
         {
             let client = .clientRect()
-            let inset  = Math.clamp(client.width / 40, Explorer.MinPageMargin, Explorer.PageMargin)
+            let inset  = Math.clamp(client.width / 40, HomeMinMargin, HomeMaxMargin)
             let height = .placesHeight()
             let range  = Math.max(height + 2 * inset - client.height, 0)
             return {places: {inset, inset - Math.min(.scrollY, range), Math.max(client.width - 2 * inset, 0), height},
@@ -1334,7 +1335,6 @@ impl ViewerHome
         where ends any Application
         where ends any FontCache.fonts
         where ends any FontCache.glyphCaches
-        where ends any Timer
     {
         let before = .scrollY
         .scrollY = Math.clamp(.scrollY + delta, 0, .layout().scrollRange)

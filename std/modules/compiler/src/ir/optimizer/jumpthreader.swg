@@ -26,6 +26,7 @@ struct JumpThreader
         code:        Array!{IrInst}     // The new code, after the one of the function
         blocks:      Array!{IrBlock}
         budget:      u32
+        join:        u32     // First block of the path
     }
 }
 
@@ -130,6 +131,7 @@ private impl JumpThreader
 
         .known.clear()
         .copied.clear()
+        .join = join
         var block  = join
         var size   = 0_u32
         var used   = 0_u64     // Blocks up to the last test decided
@@ -241,6 +243,15 @@ private impl JumpThreader
         {
             let other = .bitsOf(function, graph, before, inst.b)
             return other.isKnown and other.bits == 0 ? Folded{true, inst.op == .Ne ? 1 : 0} : {}
+        }
+
+        if inst.op == .Eq or inst.op == .Ne
+        {
+            let tested = .comparedBefore(function, graph, before, inst)
+            if tested.isKnown
+            {
+                return tested
+            }
         }
 
         let a = .bitsOf(function, graph, before, inst.a)
@@ -433,6 +444,100 @@ private impl JumpThreader
         }
 
         return {}
+    }
+
+    // Finds the result of the comparison `inst` of a variable, in the last blocks that lead to the join, when one of them
+    // made the same one.
+    //
+    // A search that a function did has several places where it reads, and its caller tests again how it ended.
+    mtd comparedBefore(function: *IrFunction, graph: *const FlowGraph, before: u32, inst: *const IrInst)->Folded
+    {
+        const MaxSteps = 4
+        if not .definitions!.isVariable[inst.a] or
+           .isWritten(inst.a) or
+           .definitions.isVariable[inst.b] or
+           .isWritten(inst.b)
+        {
+            return {}
+        }
+
+        var block = before
+        var next  = .join
+        for MaxSteps
+        {
+            let last    = function.terminatorOf(block)
+            let it      = function.blocks[block]
+            var at      = it.first + it.count - 1
+            var isFound = last.op != .Branch or last.a == last.b
+            while at != it.first
+            {
+                at -= 1
+                let test = ref function.code[at]
+                if not writesValue(test)
+                {
+                    continue
+                }
+
+                // What the test compared must still be there.
+                if test.dst == inst.a
+                {
+                    return {}
+                }
+
+                if isFound or test.dst != last.dst
+                {
+                    continue
+                }
+
+                isFound = true
+                if (test.op == .Eq or test.op == .Ne) and
+                   test.type == inst.type and
+                   test.a == inst.a and
+                   .isEqual(function, test.b, inst.b)
+                {
+                    return {true, (last.a == next) == (test.op == inst.op) ? 1_u64 : 0}
+                }
+            }
+
+            let predecessors = graph.predecessorsOf(block)
+            if predecessors.count != 1
+            {
+                break
+            }
+
+            next  = block
+            block = predecessors[0]
+        }
+
+        return {}
+    }
+
+    mtd const isWritten(value: u32)->bool
+    {
+        for ref item in .known where item.value == value
+        {
+            return true
+        }
+
+        return false
+    }
+
+    // Tells whether two values, each one written once, are the same one or the same constant.
+    mtd isEqual(function: *IrFunction, one, other: u32)->bool
+    {
+        if one == other
+        {
+            return true
+        }
+
+        if .definitions!.isVariable[one]
+        {
+            return false
+        }
+
+        let a = .constantOf(function, one)
+        let b = .constantOf(function, other)
+        return a.isKnown and b.isKnown and a.bits == b.bits
     }
 
     // Writes a block with the code of the first `count` blocks of the path, that goes to `target`.

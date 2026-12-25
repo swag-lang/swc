@@ -233,6 +233,7 @@ struct ViewerReadingLine
     late details:   *Label
     probe:          maybe *Label
     late fileSteps: *ViewerFileSteps
+    link:           maybe *IconButton     // The link of the pane, which starts the line.
 }
 
 impl IWnd for ViewerReadingLine
@@ -280,6 +281,7 @@ impl ViewerReadingLine
     const GroupSpacing = 16.0
     const LeftInset    = 16.0
     const RightInset   = 12.0
+    const LinkOverhang = 7.0
 
     func create(parent: *Wnd)->*ViewerReadingLine
     {
@@ -306,6 +308,7 @@ impl ViewerReadingLine
         for child in .children where child != cast(*Wnd, .details) and
                                      child != cast(maybe *Wnd, .probe) and
                                      child != cast(*Wnd, .fileSteps) and
+                                     child != cast(maybe *Wnd, .link) and
                                      child.isLocallyVisible()
         {
             result.add(child)
@@ -403,7 +406,15 @@ impl ViewerReadingLine
             right = Math.max(client.x, right - (neighbor == cast(*Wnd, .fileSteps.previous) ? actionGap : spacing))
         }
 
-        let left = client.x
+        // The link glyph is centred in its cell: the cell overhangs the inset, so that the glyph
+        // stands where the words of the line would start.
+        var left = client.x
+        if let link = .link where link.isLocallyVisible()
+        {
+            let cell = link.position.width
+            link.setPosition(Math.Rectangle{left - LinkOverhang, client.y + Math.round((client.height - cell) * 0.5), cell, cell}, computeLayout: false)
+            left += cell - LinkOverhang + .themeMetrics().action_Gap
+        }
 
         if stepping
         {

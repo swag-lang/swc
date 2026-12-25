@@ -182,6 +182,7 @@ impl Encoder
     // times the picture by more than its headers, escape bytes included.
     mtd encode(frame: *const Nv12Frame, decodeTime: u64, duration: u32)->EncodedPacket fail
         where ends .sliceScratch
+        where ends me
     {
         let expected = cast(u64, .width) * cast(u64, .height) * 3 / 2
         if frame.width != .width or frame.height != .height or frame.bytes.count != expected
@@ -305,6 +306,7 @@ impl Encoder
     // borrows its bytes until the next encode or repeat call.
     mtd repeatPrevious(decodeTime: u64, duration: u32)->EncodedPacket fail
         where ends .sliceScratch
+        where ends me
     {
         if not .hasFrame
         {

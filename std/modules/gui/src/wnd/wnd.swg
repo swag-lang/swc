@@ -168,7 +168,6 @@ interface IWnd
     mtd onHookEvent(evt: IEvent)
         where ends any Application.hookOnEvent
         where ends any Application.timersToDelete
-        where ends any Timer
 
     // Handles attachment to a surface and completion of construction.
     mtd onCreateEvent(evt: *CreateEvent)
@@ -216,7 +215,6 @@ interface IWnd
 
     // Handles a resolved-theme change.
     mtd onThemeEvent(evt: *ThemeEvent)
-        where ends any Theme
 
     // Handles expiration of a timer owned by this window.
     mtd onTimerEvent(evt: *TimerEvent)
@@ -228,9 +226,7 @@ interface IWnd
     mtd onFocusEvent(evt: *FocusEvent)
         where me keeps evt
         where ends any Application.timers
-        where ends any Application.timersToAdd
         where ends any Application.timersToDelete
-        where ends any Timer
 
     // Handles a command not consumed by an attached action.
     mtd onCommandEvent(evt: *CommandEvent)
@@ -850,8 +846,6 @@ impl Wnd
     mtd setParent(who: maybe *Wnd)
         where .parent keeps who
         where who.children keeps me
-        where ends any Theme
-        where ends any ThemeStyleRef
         where ends who.children
     {
         if who == .parent
@@ -1044,8 +1038,6 @@ impl Wnd
     //
     // A detached window keeps its current style until it is attached to a surface.
     mtd computeStyle()
-        where ends any Theme
-        where ends any ThemeStyleRef
     {
         let srf = .surface
         if srf
@@ -1636,8 +1628,6 @@ impl Wnd
     // button widens with its caption and a wrapped paragraph grows taller in a language
     // that says the same thing in more words. An axis carrying an explicit size keeps it.
     mtd measure(available: Math.Point)->SizeHint
-        where ends any Theme
-        where ends any ThemeStyleRef
     {
         .computeStyle()
         var result: #returntype
@@ -3180,14 +3170,12 @@ impl Wnd
     //
     // See [[Gui.Application.addTimer]] for ownership.
     mtd addTimer(time: Time.Duration)->*Timer
-        where ends any Application.timers
-        where ends any Application.timersToAdd => .app().addTimer(time, me)
+        where ends any Application.timers => .app().addTimer(time, me)
 
     // Removes a timer previously created for this window.
     mtd removeTimer(timer: *Timer)
         where me keeps timer
         where ends any Application.timersToDelete
-        where ends timer
     {
         let app = .app()
         if app.ownsTimer(timer) and timer.target == me
@@ -3204,7 +3192,6 @@ impl Wnd
     mtd stopTimer(timer: *maybe *Timer)
         where me keeps timer
         where ends any Application.timersToDelete
-        where ends any Timer
     {
         if let running = deref timer
         {

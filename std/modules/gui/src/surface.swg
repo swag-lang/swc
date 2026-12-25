@@ -468,7 +468,6 @@ impl Surface
     }
 
     internal func create(surface: *Surface, x, y, width, height: s32, flags: SurfaceFlags, mainSurface: maybe *Surface) fail
-        where ends any ThemeStyleRef
         where ends surface
     {
         #static if #os == Swag.TargetOs.Windows
@@ -1559,8 +1558,6 @@ impl Surface
         where me keeps view
         where view.parent keeps me
         where ends any SurfaceWnd.children
-        where ends any Theme
-        where ends any ThemeStyleRef
         where ends any Wnd.children
     {
         if .wnd.view != null

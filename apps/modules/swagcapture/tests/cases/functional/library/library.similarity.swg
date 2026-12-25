@@ -171,7 +171,7 @@ func addShades(view: *LibraryView, count: u64)
         view.selModel.select(cast(u32, rank))
     }
 
-    Threading.waitUntil("the end of the ranking to ask for a refresh", func()->bool => g_DirtyList)
+    Threading.waitUntil("the end of the ranking to ask for a refresh", func()->bool => g_DirtyList.load() != 0)
 
     f.gui.pump()
     f.gui.paint(f.main)

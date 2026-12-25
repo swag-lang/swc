@@ -15,6 +15,7 @@ struct SpirvWriter
         function:    maybe *IrFunction
         words:       SpirvWords
         memory:      SpirvMemory
+        images:      SpirvImages
         graph:       FlowGraph
         definitions: Definitions
         needs:       ValueNeeds
@@ -73,6 +74,7 @@ impl SpirvWriter
         .function = function
         .words.clear()
         .memory.start(module, function, ref .words, shader.constants)
+        .images.start(module, ref .words)
         .graph.forgetValues()
         .graph.build(function)
         .structure.build(function, ref .graph)
@@ -94,6 +96,7 @@ impl SpirvWriter
 
         .words.emit(.FunctionEnd)
         .memory.finish()
+        .images.finish()
         .words.declareCompute(main, "main", shader.workgroup)
         .module   = null
         .function = null
@@ -225,6 +228,7 @@ private impl SpirvWriter
         .words.emit(.Label, [label])
         .label = label
         .memory.startBlock()
+        .images.startBlock()
     }
 
     // Adds a way from here to a block.
@@ -834,7 +838,7 @@ private impl SpirvWriter
             result.addTerm(.numberOf(inst.a), 1)
 
         case .ResourceAddress:
-            result.root       = .Resource
+            result.root       = .module!.device.resources[inst.detail].kind == .Workgroup ? .Workgroup : .Resource
             result.index      = inst.detail
             result.descriptor = .numberOf(inst.a)
             result.isUniform  = .isUniform(inst.a)
@@ -1248,10 +1252,15 @@ private impl SpirvWriter
             return .builtInOf(call)
         }
 
+        if readsTexture(call)
+        {
+            return .textureResultOf(inst, call, type)
+        }
+
         var given: Array!{u32}
         for i in inst.imm
         {
-            let argument = .function!.arguments[inst.b + i]
+            let argument = .argumentOf(inst, i)
             given.add(call == .Any or call == .All ? .maskOf(argument) : .wholeOf(argument))
         }
 
@@ -1262,6 +1271,58 @@ private impl SpirvWriter
         case .All: return .words.compute(.All, type, given.toSlice())
         default:   return .words.extend(functionOf(call), type, given.toSlice())
         }
+    }
+
+    mtd argumentOf(inst: *const IrInst, index: u64)->u32 => .function!.arguments[inst.b + index]
+
+    // Reads a texture, or what is known of it.
+    mtd textureResultOf(inst: *const IrInst, call: IrDeviceCall, type: u32)->u32
+    {
+        let texture = .sumOf(.argumentOf(inst, 0))
+        if not .isDescriptor(texture)
+        {
+            return .words.constantOf(.ConstantNull, type)
+        }
+
+        switch call
+        {
+        case .Fetch:  return .images.fetch(texture, .wholeOf(.argumentOf(inst, 1)), .wholeOf(.argumentOf(inst, 2)))
+        case .Extent: return .images.extent(texture, .wholeOf(.argumentOf(inst, 1)), type)
+        default:      break
+        }
+
+        let sampler = .sumOf(.argumentOf(inst, 1))
+        let at      = .wholeOf(.argumentOf(inst, 2))
+        let last    = .argumentOf(inst, 3)
+        if not .isDescriptor(sampler)
+        {
+            return .words.constantOf(.ConstantNull, type)
+        }
+
+        if call == .SampleLevel
+        {
+            return .images.sample(texture, sampler, at, .wholeOf(last))
+        }
+
+        let channel = .needs.definitionOf(last)
+        if not channel or channel.op != .Const
+        {
+            .memory.refuse("a channel that is not a constant")
+        }
+
+        return .images.gather(texture, sampler, at, .wholeOf(last))
+    }
+
+    // Tells whether an address is the one of a descriptor, and refuses the shader otherwise.
+    mtd isDescriptor(place: SpirvPlace)->bool
+    {
+        let isKnown = place.root == .Resource and not place.isUnknown
+        if not isKnown
+        {
+            .memory.refuse("an image that is only known when it runs")
+        }
+
+        return isKnown
     }
 
     // Returns what a variable of the device holds.
@@ -1287,15 +1348,65 @@ private impl SpirvWriter
     // Writes a function that other invocations can see.
     mtd writeDevice(inst: *const IrInst)
     {
-        switch deviceCallOf(inst.detail)
+        let call = deviceCallOf(inst.detail)
+        var id   = 0_u32
+        switch call
         {
         case .ControlBarrier:
             let group = .words.uint(SpvWorkgroupScope)
-            .words.emit(.ControlBarrier, [group, group, .words.uint(SpvWorkgroupMemory)])
+            .words.emit(.ControlBarrier, [group, group, .words.uint(SpvAcquireRelease | SpvWorkgroupMemory)])
+
+        case .MemoryBarrier:
+            .writeMemoryBarrier(inst)
+
+        case .ImageLoad, .ImageStore:
+            let image = .sumOf(.argumentOf(inst, 0))
+            let at    = .wholeOf(.argumentOf(inst, 1))
+            if not .isDescriptor(image)
+            {
+                return
+            }
+
+            if call == .ImageLoad
+            {
+                id = .images.read(image, at)
+            }
+            else
+            {
+                .images.write(image, at, .wholeOf(.argumentOf(inst, 2)))
+            }
 
         default:
-            .memory.refuse("this function of the device")
+            let isCompared = call == .AtomicCompare
+            let last       = .wholeOf(.argumentOf(inst, inst.imm - 1))
+            let given      = [last, isCompared ? .wholeOf(.argumentOf(inst, 1)) : 0_u32]
+            id = .memory.change(atomicOf(call), .sumOf(.argumentOf(inst, 0)), isCompared, given[0 until isCompared ? 2_u64 : 1])
         }
+
+        if inst.dst != NoValue and id != 0
+        {
+            .define(inst, id)
+        }
+    }
+
+    mtd writeMemoryBarrier(inst: *const IrInst)
+    {
+        let kinds = .needs.definitionOf(.argumentOf(inst, 0))
+        if not kinds or kinds.op != .Const
+        {
+            .memory.refuse("a barrier whose memories are not a constant")
+            return
+        }
+
+        // The bits are those of `Swag.Gpu.MemoryKind`.
+        const Memories = [SpvBufferMemory, SpvWorkgroupMemory, SpvImageMemory]
+        var semantics = SpvAcquireRelease
+        for memory, i in Memories where kinds.imm & (1_u64 << cast(u32, i)) != 0
+        {
+            semantics |= memory
+        }
+
+        .words.emit(.MemoryBarrier, [.words.uint(SpvDeviceScope), .words.uint(semantics)])
     }
 }
 
@@ -1381,5 +1492,23 @@ private func functionOf(call: IrDeviceCall)->SpvExt
     case .Log:       return .Log
     case .Log2:      return .Log2
     default:         return .None
+    }
+}
+
+// Returns the instruction of an atomic.
+private func atomicOf(call: IrDeviceCall)->SpvOp
+{
+    switch call
+    {
+    case .AtomicAdd:      return .AtomicIAdd
+    case .AtomicAnd:      return .AtomicAnd
+    case .AtomicOr:       return .AtomicOr
+    case .AtomicXor:      return .AtomicXor
+    case .AtomicMinS:     return .AtomicSMin
+    case .AtomicMinU:     return .AtomicUMin
+    case .AtomicMaxS:     return .AtomicSMax
+    case .AtomicMaxU:     return .AtomicUMax
+    case .AtomicExchange: return .AtomicExchange
+    default:              return .AtomicCompareExchange
     }
 }

@@ -734,6 +734,11 @@ func symbolOperand(body: *Body, id: SymbolId, node: NodeId)->Operand
         body.locate(node)
         if symbol.value.count != 0
         {
+            if body.program.machine.isDevice
+            {
+                return deviceVariable(body, symbol, node)
+            }
+
             let place = threadLocalPlace(body, symbol.value, node)
             if body.builder.isStrict
             {

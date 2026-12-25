@@ -5,6 +5,15 @@ using Core
 
 // What a call does to the places of its caller, as its signature says.
 
+// Tells where a callee keeps something, from the place that is said.
+enum KeptAt: u8
+{
+    Any        // Nothing says it
+    Place      // In the place and what it owns
+    Object     // In the objects that the place shows
+    Both
+}
+
 // Holds a region that a view can show, and which part of it.
 struct ShownPart
 {
@@ -14,7 +23,14 @@ struct ShownPart
     isExact: bool     // It has the type that the view shows, and nothing else in it has
 }
 
-// Holds the same for the types of a group, each one being a bit.
+// Holds where an object starts in its region, and the type to read it by.
+struct ObjectStart
+{
+    first: u64
+    type:  TypeId
+}
+
+// Holds a part for the types of a group, each one being a bit.
 struct GoalPart
 {
     region: u32
@@ -198,7 +214,7 @@ impl MemoryChecker
                 let source = .resolve(ref place, params.toSlice())
                 if source.region != NoValue and target.region != NoValue
                 {
-                    .keep(at, target, [source], callee, isNamed: subject.count != 0)
+                    .keep(at, target, [source], callee, subject.count != 0 ? KeptAt.Both : KeptAt.Any)
                 }
             }
         }
@@ -209,7 +225,7 @@ impl MemoryChecker
             let source = .resolve(ref fact.source, params.toSlice())
             if source.region != NoValue and target.region != NoValue
             {
-                .keep(at, target, [source], callee)
+                .keep(at, target, [source], callee, info.isClosure ? KeptAt.Any : fact.isBehind ? KeptAt.Object : fact.place.count != 0 ? KeptAt.Place : KeptAt.Any)
                 if fact.isMade
                 {
                     .madeOf = NoValue
@@ -266,6 +282,13 @@ impl MemoryChecker
             .startShown(info.returnType)
             discard .showParts(region, type, .types.goalOf(info.returnType, type), shown.toSlice(), true)
             .showBehind(region, 0, type, shown.toSlice(), 0)
+            if isMade or not .canShowOne([type], shown[0 until named])
+            {
+                // Nothing that the signature names can have it: the callee made it.
+                .graph.regions[.graph.find(region)].isMade = true
+                .hasMade = true
+            }
+
             if isMade
             {
                 .madeOf = NoValue
@@ -894,7 +917,7 @@ impl MemoryChecker
     // What a view shows
 
     // Leaves in a place of the caller the views that the callee keeps.
-    private mtd keep(at: u32, target: MemoryPlace, sources: [..] const MemoryPlace, callee: u32, isNamed = false)
+    private mtd keep(at: u32, target: MemoryPlace, sources: [..] const MemoryPlace, callee: u32, kept = KeptAt.Any)
     {
         let types = ref .program!.types
         let kind  = types.storageKind(target.type)
@@ -912,11 +935,16 @@ impl MemoryChecker
         .keptTypes.clear()
         .keptObjects.clear()
         .keepWords(at, target, target.region, target.first, words.toSlice(), sources, callee, 0)
-        if isNamed and not (TypeTable.isAddress(kind) and target.size != WholeSize)
+
+        let isObject = TypeTable.isAddress(kind) and
+                       target.size != WholeSize and
+                       .graph.words[.graph.wordAt(target.region, target.first, ref .types)].use != .Owned
+        if (kept == .Both or kept == .Object) and not isObject
         {
-            .keepBehind(at, target, sources, callee)
+            .keepBehind(at, target, sources, callee, kept == .Object)
         }
-        if TypeTable.isAddress(kind) and target.size != WholeSize
+
+        if kept != .Place and TypeTable.isAddress(kind) and target.size != WholeSize
         {
             // The field that the clause names shows an object, which can be what keeps the views.
             let shown = .graph.words[.graph.wordAt(target.region, target.first, ref .types)]
@@ -996,10 +1024,10 @@ impl MemoryChecker
     // Lets the objects that a named list shows keep the views that the list cannot have itself: the callee can have made these objects.
     //
     // `desk.notes keeps leaf` says so of the notes when no address in the list can show a leaf, or what a leaf shows. The function that writes
-    // the clause is refused for all the other objects that it makes: see [[Compiler.Semantic.MemoryChecker.isTied]].
-    private mtd keepBehind(at: u32, place: MemoryPlace, sources: [..] const MemoryPlace, callee: u32)
+    // the clause is refused for all the other objects that it makes. With `isSaid`, a fact is about these objects and nothing else: see [[Compiler.Semantic.MemoryChecker.isTied]].
+    private mtd keepBehind(at: u32, place: MemoryPlace, sources: [..] const MemoryPlace, callee: u32, isSaid: bool)
     {
-        if .canShowOne(.keptTypes.toSlice(), sources)
+        if not isSaid and .canShowOne(.keptTypes.toSlice(), sources)
         {
             return
         }
@@ -1106,6 +1134,16 @@ impl MemoryChecker
         for ref source in sources
         {
             .graph.putInside(shown, {kind: .Inside, region: source.region, first: source.first, size: source.size})
+            if source.type != Native.Invalid
+            {
+                // It can have what the place shows too: this is all that it can have of a value, or of a place that is an address.
+                var parts: Array!{ShownPart}
+                .addShownParts(source.region, source.first, source.size, source.type, ref parts, 0)
+                for part in parts
+                {
+                    .graph.putInside(shown, {kind: .Inside, region: part.region, first: part.first, size: part.size})
+                }
+            }
         }
 
         .graph.regions[.graph.find(shown)].isLoose = true
@@ -1296,7 +1334,7 @@ impl MemoryChecker
             .shownTypes[known].region = region
         }
 
-        for ref source in sources where isByte(type) and source.bytes != Native.Invalid
+        for ref source in sources where (type == Native.Invalid or isByte(type)) and source.bytes != Native.Invalid
         {
             .graph.addType(.graph.find(region), source.bytes)
         }
@@ -1385,8 +1423,9 @@ impl MemoryChecker
                .graph.regions[.graph.find(source.region)].type != source.type
             {
                 // The place is an address: what it shows, and not where it is.
-                let word = .graph.wordAt(source.region, source.first, ref .types)
-                let next = MemoryPlace{region: .graph.words[word].target, type: .types.targetOf(source.type)}
+                let word  = .graph.wordAt(source.region, source.first, ref .types)
+                let shown = .objectAt(word, .types.targetOf(source.type))
+                let next  = MemoryPlace{region: .graph.words[word].target, first: shown.first, type: shown.type}
                 .addParts(next, type, parts)
                 return
             }
@@ -1587,6 +1626,7 @@ impl MemoryChecker
         .steps.clear()
         .seenNow.clear()
         .stepped.start(.graph.regions.count)
+        .steppedParts.clear()
         .shared.start(.graph.regions.count)
         .steps.add(start)
         var at = 0_u64
@@ -1772,7 +1812,7 @@ impl MemoryChecker
 
         if way.shown != 0
         {
-            .found.add({next, 0, WholeSize, way.shown, way.exact})
+            .found.add({next, 0, WholeSize, way.shown, .graph.words[index].shift == 0 ? way.exact : 0_u64})
         }
 
         // Views behind views count too. The type of what an `any` shows is the one of the region.
@@ -1793,11 +1833,46 @@ impl MemoryChecker
            (step.depth < MaxDepth or .isWritten(next)) and
            .types.hasView(inner)
         {
-            let fresh = .stepped.add(start, way.passed)
+            let object = .objectAt(index, inner)
+            let fresh  = .startObject(start, ref object, way.passed)
             if fresh != 0
             {
-                .steps.add(ShownStep{next, 0, WholeSize, inner, step.depth + 1, fresh})
+                .steps.add(ShownStep{next, object.first, WholeSize, object.type, step.depth + 1, fresh})
             }
         }
+    }
+
+    // Returns where the object that an address shows starts in its region, and the type to read it by. An address of `type` can have the address
+    // of a part of a larger object, and this part has other views than the start of the object.
+    private mtd const objectAt(index: u32, type: TypeId)->ObjectStart
+    {
+        let shift = .graph.words[index].shift
+        let known = .graph.regions[.graph.find(.graph.words[index].target)].type
+        if shift != AnyOffset or type == Native.Invalid
+        {
+            return {shift != AnyOffset ? shift : 0, type}
+        }
+
+        // It can be any part, so the whole object is read.
+        return {0, known}
+    }
+
+    // Remembers an object that a search reads. Returns the types that it was not read for.
+    private mtd startObject(region: u32, object: *const ObjectStart, goals: u64)->u64
+    {
+        if object.first == 0 and object.type == .graph.regions[region].type
+        {
+            return .stepped.add(region, goals)
+        }
+
+        // Two ways to the same part look for the same types, but for those that a list already gave.
+        let key = mixed(mixed(mixed(region, object.first), object.type), goals)
+        if .steppedParts.contains(key)
+        {
+            return 0
+        }
+
+        .steppedParts.set(key, goals)
+        return goals
     }
 }

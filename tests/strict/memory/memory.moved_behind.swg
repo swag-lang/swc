@@ -2,8 +2,8 @@
 #global private
 using Core
 
-// Wrong code that is accepted: a function receives a value with `#move`, and keeps what an object that the value shows shows in its turn. It
-// needs no clause, and its caller does not see it.
+// A function receives a value with `#move`, and keeps what an object that the value shows shows in its turn. The value moved, and this object did
+// not: the function needs a clause.
 
 struct Node
 {
@@ -58,7 +58,6 @@ func moves()->u64
     return node ? node.count : 0
 }
 
-// Refused today.
 func movesWithClause()->u64
 {
     var seat: Seat

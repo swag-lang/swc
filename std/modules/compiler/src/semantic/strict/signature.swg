@@ -36,6 +36,7 @@ struct StrictFact
     source: StrictPlace     // What `Keeps` keeps
     isView: bool            // The result only shows what the place does, and not the place
     isMade: bool            // It is behind an object that the function made
+    isBehind: bool          // `Keeps` is about the objects that the place shows, and not about the place
 }
 
 // Tells where a variable of the module is in its data.

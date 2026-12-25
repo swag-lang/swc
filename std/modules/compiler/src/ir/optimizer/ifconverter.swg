@@ -475,6 +475,8 @@ private impl IfConverter
             if traitsOf(inst.op) & (.Effect | .LoadsMemory | .Divides) or
                inst.op == .SqrtF or
                inst.op == .DivF or
+               inst.op == .Compute and
+               readsTexture(deviceCallOf(inst.detail)) or
                isOptional(inst) or
                (inst.op != .Nop and .definitions[inst.dst] > 1)
             {
@@ -527,6 +529,8 @@ private impl IfConverter
             if traits & (.Effect | .LoadsMemory | .Divides) or
                inst.op == .SqrtF or
                inst.op == .DivF or
+               inst.op == .Compute and
+               readsTexture(deviceCallOf(inst.detail)) or
                isOptional(inst)
             {
                 return false

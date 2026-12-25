@@ -38,16 +38,36 @@ enum IrDeviceCall: u8
     Log2
     Any                      // Tells whether a lane of a mask is set
     All                      // Tells whether every lane of a mask is set
+    SampleLevel              // Texel of a texture read by a sampler at coordinates of floats, in a mip level
+    Gather                   // Channel of the four texels around some coordinates
+    Fetch                    // Texel of a texture at coordinates of integers, in a mip level
+    Extent                   // Number of texels of a mip level in each direction
     GlobalInvocationId       // Place of the invocation among all those of the dispatch
     LocalInvocationId        // Place of the invocation in its workgroup
     LocalInvocationIndex     // The same as one number
     WorkgroupId              // Place of the workgroup in the dispatch
     WorkgroupCount           // Number of workgroups of the dispatch
     ControlBarrier           // Waits for every invocation of the workgroup, whose writes to its memory are then seen
+    MemoryBarrier            // Orders the writes to the memories that its argument tells, a constant
+    ImageLoad                // Texel of an image
+    ImageStore               // Writes a texel of an image
+    AtomicAdd                // Changes a number of 32 bits behind an address, and gives what it was
+    AtomicAnd
+    AtomicOr
+    AtomicXor
+    AtomicMinS
+    AtomicMinU
+    AtomicMaxS
+    AtomicMaxU
+    AtomicExchange
+    AtomicCompare     // Writes its last argument where the number is the second one
 }
 
 // First function that other invocations can see.
 const FirstDeviceEffect = IrDeviceCall.ControlBarrier
+
+// Tells whether a function that only depends on its arguments reads a texture, which costs far more than a computation.
+func readsTexture(call: IrDeviceCall)->bool => call >= .SampleLevel and call <= .Extent
 
 // Tells how the bytes behind an address are laid out, for a device that has to know it.
 enum IrLayoutKind: u8
@@ -84,15 +104,32 @@ enum IrResourceKind: u8
 {
     Buffer         // Memory that a shader reads and writes
     ReadBuffer     // Memory that nothing writes while the shader runs
+    Texture        // Texels that a shader reads
+    Sampler        // Way to read between texels
+    Image          // Texels that a shader reads and writes
+    Workgroup      // Memory that a workgroup shares, which has no descriptor. Its binding only tells it from the others.
+}
+
+// Names how the texels of an image are in memory, in the order of `Swag.Gpu.ImageFormat`.
+enum IrImageFormat: u8
+{
+    Rgba32F
+    Rgba16F
+    R32F
+    Rgba8
+    Rg32F
+    Rg16F
+    R16F
 }
 
 // Describes a table of descriptors of a device.
 struct IrResource
 {
     public kind:    IrResourceKind     // What each descriptor gives
-    public set:     u32     // Its descriptor set
-    public binding: u32     // Its binding there
-    public layout:  u32     // Layout of an element of a buffer
+    public set:     u32                // Its descriptor set
+    public binding: u32                // Its binding there
+    public layout:  u32                // Layout of an element of a buffer, or [[Compiler.NoValue]]
+    public format:  IrImageFormat      // How the texels of an image are
 }
 
 // Names the stage of a device that starts a function.

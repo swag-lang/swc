@@ -12,6 +12,8 @@ using Core
 // The instructions that became useless stay, for [[Compiler.DeadCodeEliminator]] to remove.
 struct ValueNumbering
 {
+    isForDevice: bool     // A choice between two truth values is one: a device keeps each of them in a mask
+
     private
     {
         function:    maybe *IrFunction
@@ -1140,7 +1142,8 @@ private impl ValueNumbering
         case .Compute:
 
             // Its name tells how many arguments it has.
-            var given: [3] u32
+            const MaxNumber = 1_u32 << 28
+            var given: [4] u32
             if inst.imm > given.count
             {
                 return .newNumber(result)
@@ -1151,7 +1154,13 @@ private impl ValueNumbering
                 given[i] = .numberOf(.function!.arguments[inst.b + i])
             }
 
-            return .numberOfExpression(inst.op, inst.type, result, given[0], given[1], given[2] | cast(u64, inst.detail) << 32)
+            // The last two share the constant with the name.
+            if given[2] >= MaxNumber or given[3] >= MaxNumber
+            {
+                return .newNumber(result)
+            }
+
+            return .numberOfExpression(inst.op, inst.type, result, given[0], given[1], given[2] | cast(u64, given[3]) << 28 | cast(u64, inst.detail & 0xFF) << 56)
 
         case .DivU, .RemU:
 
@@ -1563,6 +1572,17 @@ private impl ValueNumbering
                 deref inst = {op: .Eq, type: .I8, dst: inst.dst, a: holder, b: .constant(.I8, 0)}
                 return .simplifyBinary(inst)
             }
+        }
+
+        // `c ? 1 : b` is `c or b`, and `c ? a : 0` is `c and a`.
+        if .isForDevice and
+           inst.type == .I8 and
+           .facts[condition].isBool and
+           (whenTrue.isKnown and whenTrue.bits == 1 and .facts[b].isBool or whenFalse.isKnown and whenFalse.bits == 0 and .facts[a].isBool)
+        {
+            let isOr = whenTrue.isKnown and whenTrue.bits == 1
+            deref inst = {op: isOr ? .Or : .And, type: .I8, dst: inst.dst, a: cast(u32, inst.imm), b: isOr ? inst.b : inst.a, position: inst.position}
+            return .simplifyBinary(inst)
         }
 
         return NoValue

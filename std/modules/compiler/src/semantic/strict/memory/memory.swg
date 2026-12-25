@@ -216,6 +216,7 @@ struct MemoryChecker
     types:      MemoryTypes
     graph:      RegionGraph
 
+    changedAt:    Array!{u32}     // By value: the last instruction that told more of what it leads to
     regionOf:     Array!{u32}     // By value: what it leads to, or `NoValue` for a number
     shiftOf:      Array!{u64}
     baseOf:       Array!{u32}        // By value: the one that it was made from
@@ -288,7 +289,8 @@ struct MemoryChecker
     isCodeShown:  bool                      // They were searched
     keptOnce:     MarkTable                 // What `kept` has
     steps:        Array!{ShownStep}
-    stepped:      RegionGoals
+    stepped:      RegionGoals               // The objects read by their own type
+    steppedParts: MarkTable                 // The others, by place, type, and what is looked for
     found:        Array!{GoalPart}          // By the last search
     goals:        MemoryGoals
     shownCall:    u32                       // Its number
@@ -337,6 +339,7 @@ struct MemoryChecker
     rootsOf:      Array!{u64}      // By region, twice, with one more behind a view: the parameters that it leads to, as bits
     isQueued:     Array!{bool}     // The same: it waits in `queue`
     tied:         TiedGraphs       // Regions of the functions that can be judged again
+    lostFrom:     Array!{u32}              // Beside each type: the region that has it
     lost:         Array!{TypeId}           // What the store being judged gives as bytes, as [[Compiler.Semantic.MemoryChecker.readLost]]
     toldStores:   MarkTable        // By instruction, place and parameter: a store of this instruction was refused for it
     hasRoots:     bool             // `rootsOf` is read
@@ -533,6 +536,8 @@ impl MemoryChecker
         .result = NoValue
         .error  = NoValue
         reset(ref .regionOf, count, NoValue)
+        reset(ref .changedAt, count, 0_u32)
+        .current = 0
         reset(ref .shiftOf, count, 0_u64)
         reset(ref .baseOf, count, NoValue)
         reset(ref .pairOf, count, NoValue)
@@ -887,13 +892,18 @@ impl MemoryChecker
         let place = .types.sharedPlace(.graph.regions[.graph.find(region)].type, shift).first
         if .regionOf[value] == NoValue
         {
-            .regionOf[value] = region
-            .shiftOf[value]  = place
+            .regionOf[value]  = region
+            .shiftOf[value]   = place
+            .changedAt[value] = .current
             return
         }
 
         .graph.unite(.regionOf[value], region)
-        .shiftOf[value] = .shiftOf[value] == place ? place : AnyOffset
+        if .shiftOf[value] != place and .shiftOf[value] != AnyOffset
+        {
+            .shiftOf[value]   = AnyOffset
+            .changedAt[value] = .current
+        }
     }
 
     // ------------------------------------------------------------------------------------------------

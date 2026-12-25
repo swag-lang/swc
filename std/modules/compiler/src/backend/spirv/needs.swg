@@ -275,7 +275,7 @@ private impl ValueNeeds
         case .Device:
             for i in inst.imm
             {
-                .ask(function.arguments[inst.b + i], .Whole)
+                .askArgument(function.arguments[inst.b + i], .Whole)
             }
 
             return
@@ -331,7 +331,7 @@ private impl ValueNeeds
             let call = deviceCallOf(inst.detail)
             for i in inst.imm
             {
-                .ask(function.arguments[inst.b + i], call == .Any or call == .All ? .Mask : .Whole)
+                .askArgument(function.arguments[inst.b + i], call == .Any or call == .All ? .Mask : .Whole)
             }
 
         default:
@@ -397,11 +397,22 @@ private impl ValueNeeds
         }
     }
 
-    // Tells whether a constant amount of bits leaves some of the low 32 bits.
+    // Tells whether an amount of bits is known to leave some of the low 32 bits.
     mtd isSmall(value: u32)->bool
     {
         let inst = .definitionOf(value)
-        return inst and inst.op == .Const and inst.imm < 32
+        if not inst
+        {
+            return false
+        }
+
+        switch inst.op
+        {
+        case .Const:   return inst.imm < 32
+        case .And:     return .isSmall(inst.a) or .isSmall(inst.b)
+        case .ExtendU: return .isSmall(inst.a)
+        default:       return false
+        }
     }
 
     // Asks for what an address is the sum of.
@@ -443,6 +454,19 @@ private impl ValueNeeds
     }
 
     mtd askPlace(value: u32) { .ask(value, .definitions!.isVariable[value] ? .Low : .Place); }
+
+    // Asks for an argument of a function of the device, whose only numbers of 64 bits are addresses.
+    mtd askArgument(value: u32, form: ValueForm)
+    {
+        if .function!.values[value] == .I64
+        {
+            .askPlace(value)
+        }
+        else
+        {
+            .ask(value, form)
+        }
+    }
 
     mtd visitEach(inst: *IrInst, form: ValueForm)
     {

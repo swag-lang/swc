@@ -140,7 +140,7 @@ rest is [functions](#what-only-a-gpu-has): textures, derivatives, ray queries, t
 | `#simd [2] f32` and `#simd [3] f32`, and the same for `s32` and `u32` | The `#simd` vectors that were missing, beside `#simd [4] f32` | Two or three lanes, computed one by one |
 | `v.xy`, `v.zyx`, `v.rgb` | Any choice of lanes. It can be written when no lane comes twice | The same |
 | `Swag.min`, `Swag.sqrt` and the like on vectors; `Swag.vecDot`, `vecCross`, `vecLength`, `vecNormalized` | One instruction of the GPU each | The plain formula |
-| `groupshared var` | Memory of a workgroup, beside the `tls var` that exists | One copy for the group that runs |
+| `groupshared var` | Memory of a workgroup, beside the `tls var` that exists | One copy for each thread, as `tls var` |
 | `f16`, and `#simd` vectors of it | Half floats. Last, since no shader of Prism uses one | Conversions of the processor |
 
 Vectors are the one that matters most, and they are the `#simd` vectors that the language has, extended to two and
@@ -174,12 +174,18 @@ A resource is named by its descriptor set, its binding and its index in a table.
 ```swag
 let hits   = Gpu.buffer!{Hit}(0, 2, push.hits)               // Address of the first element, `T data[]` in SPIR-V.
 let bounds = Gpu.readBuffer!{BlockBounds}(0, 2, index)     // The same for one that nothing writes during the dispatch.
-let color  = Gpu.sample(Gpu.texture2D(0, 0, texture), Gpu.sampler(0, 1, sampler), uv)
+let color  = Gpu.sampleLevel(Gpu.texture2D(0, 0, texture), Gpu.sampler(0, 1, sampler), uv, 0)
+let target = Gpu.image2D(0, 3, push.target, .Rgba16F)          // The format is a constant too
+Gpu.store(target, id, color)
 ```
 
 `readBuffer` is `readonly` in GLSL and a shader resource view in DirectX. It is a promise about the memory, which the
 compiler cannot find by itself as soon as the shader writes in the same table: the driver then reads with scalar
 instructions what is the same for all the invocations. `cull.comp` loses 18 instructions of 395 to it.
+
+Atomics such as `Gpu.atomicAdd` take the address of a number in a buffer or in a `groupshared` variable. They say
+nothing about the rest of the memory, as in GLSL: `Gpu.memoryBarrier(.Buffer | .Workgroup)` orders the memories that it
+names, and `Gpu.workgroupBarrier()` waits for the workgroup.
 
 The compiler thus knows Vulkan and not Prism. Which table holds what is a choice of Prism, which wraps it in handles
 of a few lines: `ShaderBuffer!{T}`, `ShaderTexture2D`. Another renderer writes its own, and so do the tests of the
@@ -272,6 +278,11 @@ architecture whether its registers have lanes and whether it is a device, so a n
   loop would need costs 5 instructions to `lights.comp`.
 - What does not change in a loop leaves it: `lights.comp` gains 11% of inverse throughput on `navi31` and 12% on
   `navi21`.
+- Each `and` and `or` ends in one block that chooses by one truth value. As jumps, several of them reach the same block,
+  which nested choices can only say with one more test: `taa.comp` had 12 of them, and 2.4 times the latency.
+- The reads of textures that do not wait for one another are put side by side. The driver does it only when that costs
+  no register: `taa.comp` loses 6% of latency to it on `navi31`, for 4% of inverse throughput.
+- A read of a texture never runs for a choice that does not need it.
 - A product that is only added to something is written as `Fma`. The late fusion of a driver misses the ones that read
   three scalar registers.
 - It leaves out what is shaped for x64: wide loop counters, merged copies, vectorization and constant splitting. The
@@ -408,17 +419,19 @@ give them what they get today.
 
 ### Results of step 1.2
 
-`swc` against the better reference of each value, for the shaders that are written in Swag so far. Both give the same
-results as their references on SoftGpu, to the last bit for `cull`, and `spirv-val` accepts them.
+`swc` against the better reference of each value, for the shaders that are written in Swag so far. `lights`
+and `cull` give the same results as their references on SoftGpu, to the last bit for `cull`, and `spirv-val` accepts them.
 
 | Shader | GPU | Instructions | Inverse throughput | Latency | Vector registers |
 | --- | --- | --- | --- | --- | --- |
 | [lights](measures/lights.swg) | `navi31` | 191 against 191 | 531 against 595 | 4467 against 4980 | 48 against 48 |
 | | `navi21` | 159 against 163 | 957 against 1083 | 4691 against 5369 | 40 against 48 |
-| [cull](measures/cull.swg) | `navi31` | 372 against 371 | 199 against 198 | 1450 against 1448 | 48 against 48 |
-| | `navi21` | 320 against 320 | 285 against 283 | 1502 against 1499 | 40 against 40 |
+| [cull](measures/cull.swg) | `navi31` | 371 against 371 | 198 against 198 | 1448 against 1448 | 48 against 48 |
+| | `navi21` | 320 against 320 | 283 against 283 | 1499 against 1499 | 40 against 40 |
+| [taa](measures/taa.swg) | `navi31` | 1899 against 1913 | 439 against 435 | 3951 against 3912 | 84 against 84 |
+| | `navi21` | 1715 against 1724 | 682 against 690 | 4092 against 4137 | 80 against 80 |
 
-SoftGpu takes 14.2 ms for 4,096 blocks of `cull` and 11.8 ms for the reference. It runs `Fma` through the library of
+`taa` is compiled and measured, and its image was not compared with the one of its reference yet. SoftGpu takes 14.2 ms for 4,096 blocks of `cull` and 11.8 ms for the reference. It runs `Fma` through the library of
 functions and has one instruction for the product of a matrix and a vector. `lights` is faster than its references
 there.
 

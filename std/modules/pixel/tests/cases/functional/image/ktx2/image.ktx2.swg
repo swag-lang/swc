@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Core.Errors
 
 func ktx2AddU32(result: *ConcatBuffer, value: u32)
 {

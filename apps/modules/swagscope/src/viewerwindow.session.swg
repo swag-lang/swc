@@ -1,3 +1,5 @@
+using Core, Gui, Pixel
+
 impl ViewerWindow
 {
     // Copies bookmarks from every text session before the host discards or persists them.

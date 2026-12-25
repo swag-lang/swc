@@ -1,6 +1,6 @@
 #global private
 
-using Core
+using Core, Swag
 
 const Source = """
     enum Color: s8 { Red = -1, Green }

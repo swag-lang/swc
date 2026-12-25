@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // Returns a scene of one triangle facing the default camera, filling the middle of a frame.
 func triangleScene()->Prism.Scene

@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // Writes the clauses of the signatures from what the analyses found in the bodies.
 //

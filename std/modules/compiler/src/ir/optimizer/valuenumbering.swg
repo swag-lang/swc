@@ -12,6 +12,8 @@ using Core
 // The instructions that became useless stay, for [[Compiler.DeadCodeEliminator]] to remove.
 struct ValueNumbering
 {
+    isForDevice: bool     // A choice between two truth values is one: a device keeps each of them in a mask
+
     private
     {
         function:    maybe *IrFunction
@@ -707,6 +709,11 @@ private impl ValueNumbering
             // Another thread can change the memory: what follows reads it again.
             .visitCall(inst)
 
+        case .Device:
+
+            // Other invocations can change the memory there too.
+            .visitCall(inst)
+
         case .Return:
 
             // Nothing reads the slots of the function after it.
@@ -1122,6 +1129,37 @@ private impl ValueNumbering
             let third = .numberOf(cast(u32, inst.imm))
             return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), .numberOf(inst.b), third | cast(u64, inst.detail) << 32)
 
+        case .Each:
+            let third = .numberOf(cast(u32, inst.imm))
+            return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), .numberOf(inst.b), third | cast(u64, inst.detail) << 32)
+
+        case .Extract, .Insert, .Shuffle, .ResourceAddress:
+            let second = traits & .ReadsB ? .numberOf(inst.b) : 0_u32
+            return .numberOfExpression(inst.op, inst.type, result, .numberOf(inst.a), second, inst.detail)
+
+        case .Compute:
+
+            // Its name tells how many arguments it has.
+            const MaxNumber = 1_u32 << 28
+            var given: [4] u32
+            if inst.imm > given.count
+            {
+                return .newNumber(result)
+            }
+
+            for i in inst.imm
+            {
+                given[i] = .numberOf(.function!.arguments[inst.b + i])
+            }
+
+            // The last two share the constant with the name.
+            if given[2] >= MaxNumber or given[3] >= MaxNumber
+            {
+                return .newNumber(result)
+            }
+
+            return .numberOfExpression(inst.op, inst.type, result, given[0], given[1], given[2] | cast(u64, given[3]) << 28 | cast(u64, inst.detail & 0xFF) << 56)
+
         case .DivU, .RemU:
 
             // What is known of the dividend holds where the source divides, and not for the same division elsewhere.
@@ -1311,6 +1349,7 @@ private impl ValueNumbering
 
         if isFixed and
            isVector(inst.type) and
+           not hasLanes(inst.type) and
            inst.imm == 0 and
            .hasData(address.offset, sizeOf(inst.type))
         {
@@ -1463,6 +1502,11 @@ private impl ValueNumbering
             return .simplifyPacked(inst)
         }
 
+        if inst.op >= .Each and inst.op <= .ResourceAddress
+        {
+            return .simplifyLanes(inst)
+        }
+
         if traits & .ReadsB
         {
             return .simplifyBinary(inst)
@@ -1511,7 +1555,105 @@ private impl ValueNumbering
             }
         }
 
+        // `c ? 1 : b` is `c or b`, and `c ? a : 0` is `c and a`.
+        if .isForDevice and
+           inst.type == .I8 and
+           .facts[condition].isBool and
+           (whenTrue.isKnown and whenTrue.bits == 1 and .facts[b].isBool or whenFalse.isKnown and whenFalse.bits == 0 and .facts[a].isBool)
+        {
+            let isOr = whenTrue.isKnown and whenTrue.bits == 1
+            deref inst = {op: isOr ? .Or : .And, type: .I8, dst: inst.dst, a: cast(u32, inst.imm), b: isOr ? inst.b : inst.a, position: inst.position}
+            return .simplifyBinary(inst)
+        }
+
         return NoValue
+    }
+
+    // Finds where the lanes that an operation takes come from.
+    mtd simplifyLanes(inst: *IrInst)->u32
+    {
+        switch inst.op
+        {
+        case .Extract:
+            return .simplifyExtract(inst)
+
+        case .Spread:
+            let known = .constantOf(.numberOf(inst.a))
+            return known.isKnown ? .numberOfConstant(inst.type, known.bits) : NoValue
+
+        case .Shuffle:
+            let first = .numberOf(inst.a)
+            let count = laneCount(inst.type)
+            var isAll = .facts[first].result == inst.type
+            for i in count
+            {
+                isAll = isAll and shuffledLane(inst.detail, i) == i
+            }
+
+            return isAll ? first : NoValue
+
+        case .Each:
+
+            // The same lane everywhere gives the same result everywhere.
+            let op    = eachOpOf(inst.detail)
+            let left  = .constantOf(.numberOf(inst.a))
+            let right = .constantOf(.numberOf(inst.b))
+            let type  = .facts[.numberOf(inst.a)].result
+            if left.isKnown and
+               right.isKnown and
+               traitsOf(op) & .ReadsB and
+               not (traitsOf(op) & .ReadsImm)
+            {
+                let known = foldBinary(op, laneOf(type), left.bits, right.bits)
+                let bits  = traitsOf(op) & .Compares and known.isKnown and known.bits != 0 ? cast(u64, Swag.U32.Max) : known.bits
+                return known.isKnown ? .numberOfConstant(inst.type, bits) : NoValue
+            }
+
+            return NoValue
+
+        default:
+            return NoValue
+        }
+    }
+
+    // Reads the number that was written in a lane, behind the operations that only move lanes.
+    mtd simplifyExtract(inst: *IrInst)->u32
+    {
+        var number = .numberOf(inst.a)
+        var lane   = inst.detail
+        for
+        {
+            let fact = .facts[number]
+            switch fact.op
+            {
+            case .Const:
+                return .numberOfConstant(inst.type, fact.imm)
+
+            case .Spread:
+                return .canMaterialize(fact.a) ? fact.a : NoValue
+
+            case .Insert where fact.imm == lane:
+                return .canMaterialize(fact.b) ? fact.b : NoValue
+
+            case .Insert:
+                number = fact.a
+
+            case .Shuffle:
+                let count = laneCount(.facts[fact.a].result)
+                let place = shuffledLane(cast(u32, fact.imm), lane)
+                number = place < count ? fact.a : fact.b
+                lane   = place < count ? place : place - count
+
+            default:
+                return NoValue
+            }
+
+            if .canMaterialize(number)
+            {
+                inst.a      = .materialize(number)
+                inst.detail = lane
+            }
+        }
     }
 
     // Simplifies an operation on the integer lanes of a vector, where every 8 bytes of a constant are the same.
@@ -2192,6 +2334,15 @@ private impl ValueNumbering
         let fact = .facts[a]
         if fact.op != inst.op
         {
+            // `(x << c1) * c2` is `x * (c2 << c1)`.
+            let shift = inst.op == .Mul and fact.op == .Shl ? .constantOf(fact.b) : Folded{}
+            let moved = shift.isKnown ? .holderOf(fact.a) : NoValue
+            if moved != NoValue and shift.bits < cast(u64, sizeOf(type)) * 8
+            {
+                inst.a = moved
+                inst.b = .constant(type, bits << shift.bits & ones)
+            }
+
             return NoValue
         }
 

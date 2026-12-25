@@ -6,7 +6,7 @@
 #global namespace Hevc
 #global internal
 
-using Core
+using Core, Core.Math
 
 // Reads the four lines of a horizontal edge at one position across it.
 //

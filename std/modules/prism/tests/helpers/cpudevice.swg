@@ -1,6 +1,6 @@
 #global internal
 
-using Core.Math
+using Core.Math, Core
 
 // Opens a CPU device for a functional test. The shader cache is private to the run, unless the
 // environment variable PRISM_CPU_TEST_CACHE names a directory, which keeps the cooked shaders from

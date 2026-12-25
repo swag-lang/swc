@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Core.Math
 
 // Compares two strings. A null one is equal to an empty one.
 private func lowerStringCmp(body: *Body, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
@@ -88,6 +88,11 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
         }
 
         return Operand.nothing()
+    }
+
+    if kind == .ShaderOf
+    {
+        return lowerShaderOf(body, list[0])
     }
 
     if isVectorIntrinsic(kind)
@@ -697,6 +702,12 @@ private func lowerExtreme(body: *Body, node: NodeId, list: [..] const u32, left,
         return (order.bits != 0) == isMax ? b : a
     }
 
+    if program.machine.hasLanes
+    {
+        let isSigned = TypeTable.isSigned(body.kindOf(type))
+        return Operand.value(type, deviceNumber(body, isMax ? .Max : .Min, body.irType(type), isSigned, [body.scalar(a), body.scalar(b)]))
+    }
+
     let builder = ref body.builder
     let first   = body.scalar(isMax ? b : a)
     let second  = body.scalar(isMax ? a : b)
@@ -728,6 +739,11 @@ private func lowerAbs(body: *Body, node: NodeId, value: Operand)->Operand
 
     let type = body.irType(number.type)
     let bits = body.scalar(number)
+    if body.program.machine.hasLanes and (isFloat or TypeTable.isSigned(kind))
+    {
+        return Operand.value(number.type, deviceNumber(body, .Abs, type, not isFloat, [bits]))
+    }
+
     if isFloat
     {
         let integer = type == .F32 ? IrType.I32 : IrType.I64
@@ -960,6 +976,21 @@ private func lowerMath(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..
         }
 
         return Operand.float(type, foldMath(kind, values.toSlice(), machine == .F32))
+    }
+
+    if program.machine.hasLanes
+    {
+        if machine != .F32
+        {
+            return body.unsupported(node, "a function on 'f64' in a shader")
+        }
+
+        for ref value in values
+        {
+            registers.add(body.scalar(deref value))
+        }
+
+        return Operand.value(type, deviceNumber(body, kind, machine, true, registers.toSlice()))
     }
 
     if kind != .Floor and

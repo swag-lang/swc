@@ -1,3 +1,5 @@
+using Core, Gui, Pixel
+
 const MaxRecent = 15
 const RecentSpinnerDelay: Time.Duration = 200_ms
 

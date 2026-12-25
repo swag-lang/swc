@@ -1,3 +1,5 @@
+using Core
+
 // Swag keeps expanded functions beside one liners.
 #test
 {

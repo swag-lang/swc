@@ -1,3 +1,5 @@
+using Core, Gui
+
 impl ViewerWindow
 {
     mtd findNext()

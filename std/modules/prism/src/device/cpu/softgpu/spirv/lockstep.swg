@@ -1,6 +1,6 @@
 #global namespace SoftGpu.Spirv
 
-using Swag
+using Swag, Core
 
 // How the lanes of a run execute instructions together.
 //

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gui
+using Core, Gui, Swagscope.Viewers
 
 // General Options can rebind an active viewer command and replace the viewer's original key handler.
 #test

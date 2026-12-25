@@ -1262,7 +1262,7 @@ func isCloser(kind: TokenKind)->bool => kind == .SymRightParen or kind == .SymRi
 
 // Returns whether a token gives a variable its storage.
 #[Swag.Inline]
-func isStorageModifier(kind: TokenKind)->bool => kind == .KwdLate or kind == .KwdTls or kind == .KwdGlobal
+func isStorageModifier(kind: TokenKind)->bool => kind == .KwdLate or kind == .KwdTls or kind == .KwdGroupShared or kind == .KwdGlobal
 
 // Returns whether a token assigns its left operand.
 func isAssignOperator(kind: TokenKind)->bool

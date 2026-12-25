@@ -1,4 +1,4 @@
-using Gui
+using Gui, Core
 
 // The commands that choose how many seconds a capture waits before it is taken.
 struct ActionCaptureDelay {}

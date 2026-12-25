@@ -4,7 +4,7 @@
 // The results must not depend on the optimizer, and a value that is not a number must stay one.
 #global #[Swag.StrictFloat]
 
-using Core
+using Core, Swag
 
 // Levels of a [[Prism.SoftGpu.Ray.Hierarchy]] that a ray query can walk, the root included.
 const MaxLevels = 48_u32

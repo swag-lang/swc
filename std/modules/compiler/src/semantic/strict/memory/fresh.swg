@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // Variables that show only a constant, or nothing, at the time of an event: this one ends nothing of what they show.
 //

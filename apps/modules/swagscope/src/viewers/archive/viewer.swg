@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Archive
 
-using Core, Gui
+using Core, Gui, Swagscope.Viewers.Binary
 
 private const TreeWidth = 380.0
 

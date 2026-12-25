@@ -3,7 +3,7 @@
 //! Not supported: This file does not decode or encode a concrete sound format.
 //! Role: This file owns the common codec contracts and registry used by concrete codec subfolders.
 //
-using Core, Core.Errors
+using Core, Core.Errors, Swag
 
 var g_Codecs:       SharedList!{CodecDesc}
 var g_PacketCodecs: SharedList!{RegisteredPacketCodec}

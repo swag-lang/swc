@@ -25,7 +25,8 @@ KERNELS = ['nbody', 'matmul', 'matmulT', 'matmulS', 'sieve', 'collatz', 'mandel'
            'spectral', 'saxpy', 'cmul', 'imix', 'qsort', 'fnv', 'particles', 'trialdiv', 'reduce', 'bytes',
            'lz', 'json', 'hashmap', 'rays', 'sha256', 'vm', 'paths', 'words', 'blur',
            'fft', 'lu', 'edit', 'queens', 'treap', 'life', 'bigint', 'huffman',
-           'base64', 'sudoku', 'raster', 'kmeans', 'regex']
+           'base64', 'sudoku', 'raster', 'kmeans', 'regex',
+           'noise', 'utf8', 'dct', 'lexer', 'knapsack', 'bvh']
 # tag -> (source language, command prefix)
 TOOLS = {
     'gcc-O2': ('c', ['gcc', '-O2']),

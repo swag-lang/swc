@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math, Pixel
+using Core, Core.Math, Pixel, Prism.Vulkan
 
 func motionLuminance(color: Color)->f32
 {

@@ -1,6 +1,6 @@
 #global namespace Usd
 
-using Core, Core.Errors
+using Core, Core.Errors, Swag
 
 // Bounds what a scan by name goes through, so a hostile file cannot make it quadratic.
 private const MaxFields   = 1024_u64

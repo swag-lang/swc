@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Core.Math
+using Core, Core.Math, Core.Math.Geometry
 
 // Push constants of the column depth variant of `shaders/volumetricfog.comp`.
 struct FogTileConstants

@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 // A condition after 'where' that depends on the arguments is tested at each call.
 
 struct List

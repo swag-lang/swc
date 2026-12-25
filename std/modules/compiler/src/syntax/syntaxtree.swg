@@ -97,6 +97,7 @@ namespace NodeModifier
     const StoreLate   = 0x0001_u16     // Declarations: `late`
     const StoreTls    = 0x0002_u16     // Declarations: `tls`
     const StoreGlobal = 0x0004_u16     // Declarations: `global`
+    const StoreGroup  = 0x0008_u16     // Declarations: `groupshared`
 }
 
 // Holds the syntax of one source as a flat array of nodes.

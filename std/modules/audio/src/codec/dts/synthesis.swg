@@ -1,6 +1,6 @@
 #global namespace Dts
 
-using Core.Math
+using Core.Math, Core
 
 // The synthesis filters produce the 24-bit scale defined by ETSI TS 102 114.
 private const Pcm16Scale = 1.0 / 256.0

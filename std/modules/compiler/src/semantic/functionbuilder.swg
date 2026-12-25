@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // Number of values and of instructions that a function has room for at first.
 private const FirstCapacity = 16_u64

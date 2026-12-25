@@ -3,7 +3,7 @@
 //
 #global namespace Exr
 
-using Core, Core.Errors, Core.Math
+using Core, Core.Errors, Core.Math, Swag
 
 struct PizEncodeScratch
 {

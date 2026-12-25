@@ -1,6 +1,8 @@
 #global namespace SoftGpu.Image
 #global internal
 
+using Core
+
 // Small unsigned floats: five exponent bits with bias 15 and a mantissa of `mantissaBits`.
 //
 // The 16-bit half float, the 11-bit and the 10-bit floats of packed HDR color share this shape;

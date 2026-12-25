@@ -6,7 +6,7 @@
 #global namespace H264
 #global export
 
-using Core, Core.Errors
+using Core, Core.Errors, Core.Math
 
 private struct EncoderMotion
 {

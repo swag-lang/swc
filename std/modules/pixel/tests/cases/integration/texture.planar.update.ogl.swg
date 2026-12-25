@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Pixel.Ogl
 
 // A raw update replaces every plane of a planar texture, including rounded subsampled edges.
 #[Swag.TestTag("integration.renderer.opengl")]

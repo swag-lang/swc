@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Gui
+using Core, Gui, Swagscope.Viewers
 
 // Repackages a producer-style workbook with one controlled XML change.
 func formattedWorkbookVariant(part: string, before, after: string, replacePart = false, otherPart = "", otherText = "")->String

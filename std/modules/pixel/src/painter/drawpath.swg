@@ -1,4 +1,4 @@
-using Core
+using Core, Core.Math, Swag
 
 // Selects how a [[Pixel.LinePathList]] is stroked.
 public enum DrawPathListMode

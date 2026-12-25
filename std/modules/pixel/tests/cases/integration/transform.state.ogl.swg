@@ -1,7 +1,7 @@
 #global if #os == Swag.TargetOs.Windows or #os == Swag.TargetOs.Linux
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Pixel.Ogl
 
 func transformCommandCount(painter: *Painter)->u64
 {

@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Hex
 
-using Core
+using Core, Gui
 
 // One analysis pass reads this many bytes before publishing cancellation progress. The buffer is
 // large enough for sequential I/O and small enough that stopping never waits on a resident file.

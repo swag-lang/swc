@@ -7,7 +7,7 @@
 //! Role: This file owns normative in-loop edge filtering.
 //
 
-using Core
+using Core, Core.Math
 
 // The deblocking filter, section 8.7, for progressive frames: every macroblock filters its
 // vertical edges left to right, then its horizontal edges top to bottom, in place, in raster

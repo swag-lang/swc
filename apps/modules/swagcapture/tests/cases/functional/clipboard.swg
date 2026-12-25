@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Gui, Pixel
 
 func testSetClipboardImage(width, height: s32)
 {

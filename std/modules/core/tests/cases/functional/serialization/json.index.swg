@@ -37,7 +37,7 @@
     {
         var error: Swag.Error
         discard catch reader.indexValues(source, 16) into error
-        Swag.require(error.value() is Serialization.SyntaxError, source)
+        Swag.require(error.value() is Errors.SyntaxError, source)
     }
 
     requireError(try reader.indexValues("[1,2]", 2), Errors.UnsupportedFormatError)

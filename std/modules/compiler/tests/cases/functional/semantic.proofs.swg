@@ -1,3 +1,5 @@
+using Core
+
 // What is proven not to be null, and what makes it unknown again: writing it, or taking its address. Here,
 // a call does not, whatever the function writes.
 

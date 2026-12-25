@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gui.Testing
+using Core, Gui.Testing, Gui
 
 const RepeatedTestBlockSize = 64 * 1024_u64
 

@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // Tolerance of the floating-point comparisons of the tests.
 const Tolerance = 0.0001_f32

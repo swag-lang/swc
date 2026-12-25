@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // The cube at non-square, odd, one-pixel-wide, three-pixel-high and one-pixel targets: the aspect ratio follows the
 // target, and the degenerate targets render without a fault. Each image is exact.

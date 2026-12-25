@@ -1,3 +1,5 @@
+using Core, Gui, Pixel, Swag
+
 // The edit an undo step records, which decides the fields of `Undo` it uses.
 enum UndoKind
 {

@@ -1,4 +1,4 @@
-#global if WINDOWS
+#global if Core.WINDOWS
 #global private
 
 using Core, Gui, Pixel, Win32

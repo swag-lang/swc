@@ -86,7 +86,7 @@ func reportHidden(body: *Body, node: NodeId, name: NameId, space: SymbolId)->boo
         for i in program.usings.count where hidden == 0
         {
             let item = program.usings[i]
-            hidden = item.place == around and isLentTo(program, item, body.unit) ? findHidden(body, item.from, name) : 0
+            hidden = item.place == around and item.unit == body.unit ? findHidden(body, item.from, name) : 0
         }
 
         around = around == RootSymbol ? 0 : program.symbols[around].parent

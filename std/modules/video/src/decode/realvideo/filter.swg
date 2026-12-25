@@ -5,7 +5,7 @@
 #global namespace RealVideo
 #global internal
 
-using Core
+using Core, Core.Math
 
 private const DitherP: [16] u8 = [64, 80, 32, 96, 48, 80, 64, 48, 80, 64, 80, 48, 96, 32, 80, 64]
 private const DitherQ: [16] u8 = [64, 48, 96, 32, 80, 48, 48, 64, 64, 64, 80, 48, 32, 96, 48, 64]

@@ -1,6 +1,6 @@
 #global public
 
-using Core, Pixel
+using Core, Pixel, Swag
 
 // The floating property column of a selection, docked at the trailing edge of its parent.
 //

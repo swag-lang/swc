@@ -1,6 +1,8 @@
 #global if #os == Swag.TargetOs.Windows
 #global private
 
+using Core
+
 // Publishing a native frame must eventually leave the window idle, including after a repaint.
 #[Swag.TestTag("integration.host.windows")]
 #test

@@ -1,7 +1,7 @@
 #global internal
 #global namespace PrintDlg
 
-using Core, Pixel, Gui.Print
+using Core, Pixel, Gui.Print, Swag
 
 private const BackButton:   WndId = "gui.print.settings"
 const PreviewButton:        WndId = "gui.print.preview"

@@ -1,6 +1,6 @@
 #global public
 
-using Core, Core.Math
+using Core, Core.Math, Core.Threading
 
 // How a [[Prism.Renderer]] draws the shadows of its lights.
 //

@@ -1,3 +1,5 @@
+using Core, Gui, Swag
+
 impl Capture
 {
     // Shows the editor's context menu at `pos`: actions on the selection, clipboard, and order.

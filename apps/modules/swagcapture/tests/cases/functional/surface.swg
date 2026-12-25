@@ -1,6 +1,6 @@
 #global private
 
-using Core.Serialization
+using Core.Serialization, Gui, Pixel
 using Swag, Core
 
 // Restoring unchanged preferences does not rebuild the localized controls. Changed saved

@@ -15,7 +15,7 @@ enum FastSigned: s32
     High = 900
 }
 
-#[Serialization.EnumFlags]
+#[Swag.EnumFlags]
 enum FastBits: u16
 {
     One  = 1

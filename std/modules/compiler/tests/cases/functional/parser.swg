@@ -1,5 +1,7 @@
 #global private
 
+using Core
+
 private func textOf(source: *const SourceFile, unit: *const SyntaxUnit, token: TokenId)->string
 {
     return source.slice(unit.tokens.items[token].start, unit.tokens.lengthOf(token))

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Errors, Pixel
+using Core, Core.Errors, Pixel, Audio
 
 // Returns a big-endian 32-bit value from an independently inspected container.
 func mp4ReadU32(bytes: [..] const u8, offset: u64)->u32 => (cast(u32, bytes[offset]) << 24) |

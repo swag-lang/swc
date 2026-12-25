@@ -1,4 +1,4 @@
-using Core, Pixel
+using Core, Pixel, Gui.Properties
 
 // Editor of a Pixel.FontFamilyStyle field: the four styles side by side as segments, each one
 // lettered "Aa" in the style it stands for, so the choice is read before it is made. Registered

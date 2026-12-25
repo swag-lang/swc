@@ -5,7 +5,7 @@
 //
 #global namespace Webp
 
-using Core, Core.Errors
+using Core, Core.Errors, Core.Math.Simd
 
 // @LICENCE: BSD-3-Clause
 // @ORIGIN: Go x/image VP8L decoder, https://github.com/golang/image/tree/master/vp8l

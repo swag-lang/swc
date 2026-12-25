@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 // For with 0 iterations
 #test
 {

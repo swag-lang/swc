@@ -1,7 +1,7 @@
 #global public
 #global namespace Pdf
 
-using Core, Core.Math, Pixel
+using Core, Core.Math, Pixel, Swag
 
 private func isFiniteTransform(transform: Transform2)->bool => Math.isFinite(transform.m11) and
                                                                Math.isFinite(transform.m12) and

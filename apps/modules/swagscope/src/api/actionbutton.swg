@@ -1,7 +1,7 @@
 #global public
 #global namespace Viewer
 
-using Gui, Pixel
+using Gui, Pixel, Core
 
 // Creates a square command button showing `icon`, sized like every action of a command bar.
 func createActionButton(parent: *Wnd, icon: ThemeIcons, flags = IconButtonFlags.None)->*IconButton

@@ -1,6 +1,6 @@
 #global internal
 
-using Swag, Core
+using Swag, Core, Gui, Pixel
 
 func testAddMonitorAt(main: *MainWnd, rect: Math.Rectangle)
 {

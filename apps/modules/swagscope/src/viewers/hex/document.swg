@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Hex
 
-using Core
+using Core, Core.Errors
 
 // Bytes the viewer keeps resident at once. One window covers many screens, so a reader moving
 // through a file crosses a read every few hundred rows rather than on every scroll notch.

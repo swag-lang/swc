@@ -1,7 +1,7 @@
 #global internal
 #global namespace Vulkan.Shader.Glsl
 
-using Core
+using Core, Swag
 
 enum MacroKind: u8
 {

@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Notebook
 
-using Core, Gui, Pixel
+using Core, Gui, Pixel, Core.Errors
 
 private const FileLimit     = 256 * 1024 * 1024_u64
 private const CellTextLimit = 64 * 1024_u64

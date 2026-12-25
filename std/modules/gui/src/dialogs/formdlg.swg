@@ -1,5 +1,7 @@
 #global public
 
+using Core
+
 // Configures the surface and buttons of a [[Gui.FormDlg]].
 struct FormDlgOptions
 {

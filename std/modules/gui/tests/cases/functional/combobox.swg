@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Pixel
 
 const ComboHeadless_Item1 = "ComboHeadless.Item1"
 const ComboHeadless_Item2 = "ComboHeadless.Item2"

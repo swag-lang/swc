@@ -1,7 +1,7 @@
 #global namespace Avif
 #global internal
 
-using Core
+using Core, Swag
 
 struct HeaderBits
 {

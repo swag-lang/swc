@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Errors
+using Core, Core.Errors, Swag
 
 const IvfHeaderSize      = 32_u64
 const IvfFrameHeaderSize = 12_u64

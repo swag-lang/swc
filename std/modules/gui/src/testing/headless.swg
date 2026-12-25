@@ -1,7 +1,7 @@
 #global public
 #global namespace Testing
 
-using Swag, Core
+using Swag, Core, Pixel
 
 // One labelled edit box of a modal to fill before accepting it.
 struct AutoEdit

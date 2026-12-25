@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 #test
 {
     func boxArrayTypeInfoInAny()->bool

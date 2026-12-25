@@ -1,7 +1,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global private
 
-using Core, Pixel
+using Core, Pixel, Gui, Screen
 
 func paintCaptureWindow(window: *Env.Window, pixel: u32)
 {

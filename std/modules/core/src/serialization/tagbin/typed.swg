@@ -124,8 +124,8 @@ private func tagBinUnknownFieldsField(type: *const Swag.TypeInfoStruct)->maybe *
 private func tagBinCheckEnum(type: maybe typeinfo, data: [*] const u8) fail
 {
     if Reflection.isEnum(type) and
-       not Reflection.hasAttribute(type, Serialization.EnumFlags) and
-       not Reflection.hasAttribute(type, Serialization.Incomplete) and
+       not Reflection.hasAttribute(type, Swag.EnumFlags) and
+       not Reflection.hasAttribute(type, Swag.Incomplete) and
        not Reflection.hasDeclaredValue(type, data)
     {
         fail SerializationError{"TagBin enum value is not declared by its schema"}

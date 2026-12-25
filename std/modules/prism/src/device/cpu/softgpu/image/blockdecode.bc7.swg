@@ -1,6 +1,8 @@
 #global namespace SoftGpu.Image
 #global internal
 
+using Core
+
 // BC7 decoder (Direct3D 11 BPTC, mode 0 to 7).
 //
 // A block starts with a unary mode, then the partition, rotation and index selection fields, the

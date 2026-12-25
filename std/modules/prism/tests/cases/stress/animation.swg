@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // A thousand instances of a generated eight-joint rig are evaluated as task graph jobs into one
 // render world. The frame times of the jobs and of one thread are printed.

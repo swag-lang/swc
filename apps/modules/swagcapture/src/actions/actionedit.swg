@@ -1,4 +1,4 @@
-using Gui
+using Gui, Core, Pixel
 
 // The commands that edit the selected form in place: its text and how it is set, its inner
 // image, its rotation, and the counter of the step markers.

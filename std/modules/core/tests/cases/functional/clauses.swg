@@ -1,5 +1,7 @@
 #global private
 
+using Core.Math
+
 // Calls the generic functions of the collections with elements that own something, that show something, and that do neither. A generic
 // function has a body to compare with its clauses only where something calls it, so `tool.py clauses` reads this file beside the module.
 

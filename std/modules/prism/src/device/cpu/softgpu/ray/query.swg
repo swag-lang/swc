@@ -4,7 +4,7 @@
 // The results must not depend on the optimizer, and a value that is not a number must stay one.
 #global #[Swag.StrictFloat]
 
-using Core
+using Core, Core.Math
 
 // Ray flags, with the values of SPIR-V.
 const FlagOpaque         = 0x001_u32     // Every geometry is opaque.

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Viewers
+using Core, Gui, Viewers
 
 // Returns the bytes of the file `name` in `folder`.
 func extractedBytes(folder, name: string)->Array!{u8}

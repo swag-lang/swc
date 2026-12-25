@@ -1,6 +1,6 @@
 #global private
 
-using Core.Math
+using Core.Math, Core
 
 // BC1 encodes opaque RGB and BC5 independently encodes red and green, even at partial blocks.
 #test

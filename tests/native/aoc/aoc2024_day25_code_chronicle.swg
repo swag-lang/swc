@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 // Advent of Code 2024 Day 25: Code Chronicle
 // Part 1: count lock/key pairs that fit without overlapping.
 // Part 2: (traditional Day 25 — collect all other stars).

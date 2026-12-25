@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.PlainText
 
-using Core
+using Core, Gui
 
 // One background read of part of a text file. The GUI consumes its result only once the task has finished.
 struct Read

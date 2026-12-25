@@ -1,3 +1,5 @@
+using Core, Gui, Pixel
+
 // Returns the ink of the selection marks on the canvas: the Arc of the editor's theme, which
 // marks what is chosen. Without an editor, as in a headless fixture, the Arc of Encre.
 func selectionInk()->Color

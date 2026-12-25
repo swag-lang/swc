@@ -1,6 +1,6 @@
 #global private
 
-using Swag
+using Swag, Core
 
 const Upper = Cook.Cooker{name: "upper", version: 1}
 

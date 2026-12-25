@@ -1,6 +1,8 @@
 #global export
 #global namespace Slice
 
+using Core.Math
+
 // Applies `action` to the address of every element.
 #[Swag.Inline]
 func forEachMutable!{T}(values: [..] T, action: func||(*T))

@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 // Real-life example: screen a batch of virtual five-pin lock schematics against
 // key schematics and count how many combinations can fit without overlap.
 

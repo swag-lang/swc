@@ -1,7 +1,7 @@
 #global public
 #global namespace Testing
 
-using Core, Ogl
+using Core, Pixel.Ogl, Ogl
 
 // Submits one OpenGL draw so long that the system resets the graphics device, and returns at once.
 //

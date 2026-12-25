@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Core.Errors
 
 func psdAddU16(result: *ConcatBuffer, value: u16) => result.addBigEndian(value)
 

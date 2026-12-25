@@ -175,6 +175,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Hole: `tests/strict/open/memory.kept_far.swg` stays. A value given to a call leads to objects behind its views, and the caller only ties the
   first ones. Following them all costs 9% in `gui`, joins objects that have nothing in common, and refuses ten more right functions there. It
   waits for the far objects told apart for each value.
+- Hole: a call finds an element of a list, then a private function puts a new object in this element, and the caller reads the object by the
+  element that it has (`tests/strict/open/memory.found_row.swg`). It is in the family of `tests/strict/open/memory.found_element.swg`:
+  the list and the call give the same element under two names. The trial that closes the second one does not close this one yet.
 - Refused though right: an object that the function makes, and that receives a view after the last change of what it shows
   (`tests/strict/open/memory.made_after.swg`). The order is known for the variables only. On all sources taken as
   strict, 1,796 functions of `core`, the compiler, `swagvault` and `gui` are refused for an ended view. This is the cause in 56 to 99 of

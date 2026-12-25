@@ -1,0 +1,1 @@
+Pushed 74bcefce on master: ray queries in shaders (Swag.Gpu.RayQuery), and a new pass of the device plan only, ir/optimizer/readsplitter.swg. The plan of x64 is unchanged. Next: task and mesh stages, in the SPIR-V backend.

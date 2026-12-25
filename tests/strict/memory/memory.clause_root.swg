@@ -6,7 +6,7 @@ using Core
 
 struct Two
 {
-    one: String
+    public one: String
     two: String
 }
 
@@ -93,4 +93,28 @@ public func throughTheCallSaid(link: *Link)
     where ends link.next
 {
     endsNext(link)
+}
+
+struct HiddenTwo
+{
+    one: String
+}
+
+// Right: nothing shows the text of the other one either.
+public func endsHiddenOther(left, right: *HiddenTwo, isRight: bool)
+{
+    var one = left
+    if isRight
+    {
+        one = right
+    }
+
+    one.one.clear()
+}
+
+public func endsHiddenWhileHeld(left, right: *HiddenTwo, isRight: bool)
+{
+    let text = right.one.toString()
+    endsHiddenOther(left, right, isRight)
+    discard text.count     // swc-expected-error {{strict_err_ended_view}}
 }

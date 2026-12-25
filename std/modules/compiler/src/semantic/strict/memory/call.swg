@@ -21,6 +21,7 @@ struct ShownPart
     first:   u64
     size:    u64
     isExact: bool     // It has the type that the view shows, and nothing else in it has
+    told:    u32      // As in [[Compiler.Semantic.RegionLink]]
 }
 
 // Holds where an object starts in its region, and the type to read it by.
@@ -197,6 +198,11 @@ impl MemoryChecker
         {
             .addEnd(at, callee, ref fact.place, params.toSlice(), isDropping)
         }
+
+        // A function of the module that says what it does shows by itself what is hidden in the places that it receives.
+        let unit = ref program.units[info.unit]
+        .isTelling = not signature.isInferred and unit.isOfModule() and unit.isStrict
+        defer .isTelling = false
 
         // What it keeps.
         for ref clause in signature.clauses where clause.kind == .Keeps
@@ -1269,7 +1275,13 @@ impl MemoryChecker
             var found: Array!{ShownPart}
             for source in sources
             {
+                let first = found.count
                 .addParts(source, goal, ref found)
+                let told = .isTelling ? .toldOf(source) : 0_u32
+                for i in first until found.count
+                {
+                    found[i].told = told
+                }
             }
 
             .shownTypes.add(ShownType{goal, NoValue, #move found})
@@ -1299,7 +1311,7 @@ impl MemoryChecker
             }
 
             // Two calls that show the same place give the same region.
-            let key  = cast(u64, .graph.find(part.region)) << 40 ^ part.first << 20 ^ type
+            let key  = cast(u64, .graph.find(part.region)) << 40 ^ part.first << 20 ^ type ^ (cast(u64, part.told) * #wrap 0x9E3779B97F4A7C15)
             let same = .loose.find(key)
             if same != Swag.U64.Max
             {
@@ -1321,7 +1333,7 @@ impl MemoryChecker
             var key = cast(u64, .graph.find(sources[0].region)) << 40 ^ sources[0].first << 20 ^ type
             for part in parts
             {
-                key = mixed(key, cast(u64, .graph.find(part.region)) << 32 | part.first & 0xFFFFFFFF)
+                key = mixed(mixed(key, cast(u64, .graph.find(part.region)) << 32 | part.first & 0xFFFFFFFF), part.told)
             }
 
             let same = .many.find(key)
@@ -1342,7 +1354,7 @@ impl MemoryChecker
 
         for part in parts where not .graph.isOver()
         {
-            .graph.putInside(region, {kind: .Inside, region: part.region, first: part.first, size: part.size})
+            .graph.putInside(region, {kind: .Inside, region: part.region, first: part.first, size: part.size, told: part.told})
             if isByte(type)
             {
                 .addNumbers(.graph.find(region), .graph.find(part.region))

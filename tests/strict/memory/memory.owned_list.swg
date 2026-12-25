@@ -5,7 +5,7 @@ using Core
 // A list of raw pointers with 'Swag.Owns' owns its objects. 'ends .items' is about the list, and with 'drops Item' about its objects too.
 struct Item
 {
-    text: String
+    public text: String
 }
 
 struct List
@@ -336,4 +336,47 @@ func movesTheList()->u64
     discard list.add()
     other.items = #move list.items
     return other.items[0].text.length
+}
+
+struct HiddenItem
+{
+    text: String
+}
+
+struct HiddenList
+{
+    #[Swag.Owns]
+    items: Array!{*HiddenItem}
+}
+
+impl HiddenList
+{
+    mtd opDrop()
+        where drops HiddenItem
+    {
+        .clear()
+    }
+
+    // Right: nothing shows the list, and its objects can be seen.
+    mtd clear()
+        where drops HiddenItem
+    {
+        while not .items.isEmpty()
+        {
+            Memory.delete(.items.popBack())
+        }
+    }
+
+    // Right: the same for the text of an object.
+    mtd clearsATextOfOne()
+    {
+        .items[0].text.clear()
+    }
+
+    mtd clearsATextWhileHeld()->u64
+    {
+        let text = .items[0].text.toString()
+        .clearsATextOfOne()
+        return text.count     // swc-expected-error {{strict_err_ended_view}}
+    }
 }

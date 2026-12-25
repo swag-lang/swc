@@ -134,7 +134,7 @@ impl MemoryChecker
         for i in .events.count
         {
             let event = ref .events[i]
-            if event.isGiven or event.kind == .Class or .isTrusted[event.at]
+            if event.isGiven or event.isHidden or event.kind == .Class or .isTrusted[event.at]
             {
                 continue
             }

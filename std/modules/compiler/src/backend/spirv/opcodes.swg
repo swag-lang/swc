@@ -145,6 +145,8 @@ enum SpvOp: u16
     RayProceed                 = 4477
     RayHitType                 = 4479
     TypeScene                  = 5341     // `OpTypeAccelerationStructureKHR`
+    EmitMeshTasks              = 5294
+    SetMeshOutputs             = 5295
     DemoteToHelper             = 5380
     RayHitDistance             = 6018
     RayHitCustomIndex          = 6019
@@ -220,6 +222,7 @@ enum SpvStorage: u32
     Function        = 7
     PushConstant    = 9
     StorageBuffer   = 12
+    TaskPayload     = 5402
 }
 
 // Capabilities that a module declares.
@@ -233,6 +236,7 @@ enum SpvCapability: u32
     StorageImageExtendedFormats          = 49
     ImageQuery                           = 50
     RayQuery                             = 4472
+    MeshShading                          = 5283
     ShaderNonUniform                     = 5301
     RuntimeDescriptorArray               = 5302
     SampledImageArrayNonUniformIndexing  = 5307
@@ -259,6 +263,7 @@ enum SpvDecoration: u32
     DescriptorSet = 34
     Offset        = 35
     NoContraction = 42
+    PerPrimitive  = 5271
     NonUniform    = 5300
 }
 
@@ -277,6 +282,7 @@ enum SpvBuiltIn: u32
     LocalInvocationIndex = 29
     VertexIndex          = 42
     InstanceIndex        = 43
+    TriangleIndices      = 5296
 }
 
 // What starts an entry point.
@@ -285,6 +291,8 @@ enum SpvModel: u32
     Vertex    = 0
     Fragment  = 4
     GLCompute = 5
+    Task      = 5364
+    Mesh      = 5365
 }
 
 // Ways to run an entry point.
@@ -294,6 +302,9 @@ enum SpvMode: u32
     EarlyFragmentTests = 9
     DepthReplacing     = 12
     LocalSize          = 17
+    OutputVertices     = 26
+    OutputPrimitives   = 5270
+    OutputTriangles    = 5298
 }
 
 const SpvMagic          = 0x0723_0203_u32

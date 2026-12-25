@@ -2,19 +2,21 @@
 #global public
 using Core
 
-// Proposal of design.safety.004, which waits for the owner: a list that no signature shows needs no clause, and each call ends the views
-// that a function has of it.
+// A list that no signature shows needs no clause, and each call that can come back to the module ends the views that a function has of it.
 
 struct Timer
 {
     name: String
 }
 
-struct Hidden
+struct Runner
 {
     #[Swag.View]
     run: maybe func||()
+}
 
+struct Hidden
+{
     private items: Array!{Timer}
 }
 
@@ -59,18 +61,17 @@ impl Hidden
         .items.add(Timer{String.from(name)})
     }
 
-    mtd walksWithAClosure()
+    mtd holdsAcrossAStoredClosure(runner: *const Runner)
+        where .items.count != 0
     {
-        for ref timer in .items
-        {
-            .run!()
-            discard timer.name.length     // swc-expected-error {{strict_err_ended_view}}
-        }
+        let timer = ref .items[0]
+        runner.run!()
+        discard timer.name.length     // swc-expected-error {{strict_err_ended_view}}
     }
 
     mtd walksWithAnInterface(what: IRun)
     {
-        for ref timer in .items
+        for ref timer in .items     // swc-expected-error {{strict_err_ended_view}}
         {
             what.run()
             discard timer.name.length     // swc-expected-error {{strict_err_ended_view}}
@@ -79,10 +80,25 @@ impl Hidden
 
     mtd walksWithACallback(what: func||())
     {
-        for ref timer in .items
+        for ref timer in .items     // swc-expected-error {{strict_err_ended_view}}
         {
             what()
             discard timer.name.length     // swc-expected-error {{strict_err_ended_view}}
+        }
+    }
+
+    // Right: the view is taken again after each of them.
+    mtd takesAgain(runner: *const Runner, what: func||(), object: IRun)
+    {
+        for i in .items.count
+        {
+            runner.run!()
+            what()
+            object.run()
+            if i < .items.count
+            {
+                discard .items[i].name.length
+            }
         }
     }
 }

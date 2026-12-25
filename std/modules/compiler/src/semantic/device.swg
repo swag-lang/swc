@@ -53,6 +53,8 @@ private const DeviceNames = [
     {"fwidth", .DerivativeWidth},
     {"discardFragment", .Discard},
     {"demoteFragment", .Demote},
+    {"emitMeshTasks", .EmitTasks},
+    {"setMeshOutputs", .SetMeshCounts},
     {"sample", .Sample},
     {"workgroupBarrier", .ControlBarrier},
     {"memoryBarrier", .MemoryBarrier},

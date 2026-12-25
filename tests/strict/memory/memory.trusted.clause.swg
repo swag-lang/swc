@@ -6,7 +6,7 @@ using Core
 
 struct Bytes
 {
-    text: String
+    public text: String
 }
 
 impl Bytes
@@ -27,5 +27,29 @@ impl Bytes
         {
             .text.clear()
         }
+    }
+}
+
+struct HiddenBytes
+{
+    text: String
+}
+
+impl HiddenBytes
+{
+    // Right: nothing shows the text.
+    mtd reset()
+    {
+        #[Swag.Trusted("The text is empty after this")]
+        {
+            .text.clear()
+        }
+    }
+
+    mtd resetWhileHeld()
+    {
+        let text = .text.toString()
+        .reset()
+        discard text.count     // swc-expected-error {{strict_err_ended_view}}
     }
 }

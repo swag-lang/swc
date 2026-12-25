@@ -246,6 +246,12 @@ private impl ValueNeeds
         reset(ref .sameness, function.values.count, Sameness.Always)
         for i in function.paramCount where shader.parameters[i].memory > .Specialization
         {
+            if shader.parameters[i].memory == .Payload and shader.stage == .Mesh
+            {
+                // The whole workgroup gets the same one.
+                continue
+            }
+
             .sameness[i] = .Varies
         }
 

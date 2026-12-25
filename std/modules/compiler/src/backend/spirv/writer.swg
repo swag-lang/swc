@@ -39,7 +39,7 @@ struct SpirvWriter
         turns:      Array!{Meeting}     // Where each loop starts its next turn
         label:      u32     // Block being written
         position:   u32
-        isEnded:    bool     // The invocation has just ended
+        isEnded:    bool     // The code has just written what ends the invocation
     }
 }
 
@@ -211,9 +211,8 @@ private impl SpirvWriter
         for i in .function.paramCount
         {
             let memory = shader.parameters[i].memory
-            let root: PlaceRoot = memory == .Constants ? .Constants : memory == .Specialization ? .Specialization : memory == .Inputs ? .Input : .Output
             .placeOf[i] = i
-            .places.add(SpirvPlace{root: root, index: i})
+            .places.add(SpirvPlace{root: rootOf(memory), index: i})
         }
     }
 
@@ -343,7 +342,11 @@ private impl SpirvWriter
                 return false
 
             case .Stop:
-                .words.emit(.isEnded ? .TerminateInvocation : .Unreachable)
+                if not .isEnded
+                {
+                    .words.emit(.Unreachable)
+                }
+
                 .isEnded = false
                 return false
             }
@@ -363,6 +366,11 @@ private impl SpirvWriter
     mtd writeReturn(block: u32)
     {
         let inst = .function!.terminatorOf(block)
+        if .stage.isTask()
+        {
+            .memory.refuse("a task that can end without 'Swag.Gpu.emitMeshTasks'")
+        }
+
         if inst.type != .Void
         {
             .memory.store(SpirvPlace{root: .Output, index: .function.paramCount}, inst.type, .wholeOf(inst.a))
@@ -561,8 +569,8 @@ private impl SpirvWriter
             return id
         }
 
-        // Only a variable can be read before it is written.
-        Swag.assert(variable != NoValue, "a value is read before it is written")
+        // Only a variable can be read before it is written. A refused shader has blocks that are left empty.
+        Swag.assert(variable != NoValue or .memory.failure.count != 0, "a value is read before it is written")
         return .undefined(variable != NoValue ? .typeOfVariable(value) : .needs.isBoolean[value] ? .words.boolType() : .memory.typeOfIr(.function!.values[value]))
     }
 
@@ -1371,7 +1379,27 @@ private impl SpirvWriter
         switch call
         {
         case .Discard:
+            .words.emit(.TerminateInvocation)
             .isEnded = true
+
+        case .EmitTasks:
+            let payload = .memory.payloadId()
+            var given: Array!{u32}
+            for axis in 3_u32
+            {
+                given.add(.laneOfValue(.argumentOf(inst, 0), axis))
+            }
+
+            if payload != 0
+            {
+                given.add(payload)
+            }
+
+            .words.emit(.EmitMeshTasks, given.toSlice())
+            .isEnded = true
+
+        case .SetMeshCounts:
+            .words.emit(.SetMeshOutputs, [.wholeOf(.argumentOf(inst, 0)), .wholeOf(.argumentOf(inst, 1))])
 
         case .Demote:
             .words.use(.DemoteToHelperInvocation)
@@ -1582,5 +1610,18 @@ private func atomicOf(call: IrDeviceCall)->SpvOp
     case .AtomicMaxU:     return .AtomicUMax
     case .AtomicExchange: return .AtomicExchange
     default:              return .AtomicCompareExchange
+    }
+}
+
+// Returns what an address starts from in a memory that the device gives.
+private func rootOf(memory: IrShaderMemory)->PlaceRoot
+{
+    switch memory
+    {
+    case .Constants:      return .Constants
+    case .Specialization: return .Specialization
+    case .Inputs:         return .Input
+    case .Payload:        return .Payload
+    default:              return .Output
     }
 }

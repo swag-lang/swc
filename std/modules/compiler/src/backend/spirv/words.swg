@@ -242,9 +242,9 @@ impl SpirvWords
             result.add([headOf(.Capability, 2), cast(u32, it)])
         }
 
-        if .capabilities.contains(SpvCapability.RayQuery)
+        for it in [(SpvCapability.RayQuery, "SPV_KHR_ray_query"), (.MeshShading, "SPV_EXT_mesh_shader")] where .capabilities.contains(it.item0)
         {
-            let words = textWords("SPV_KHR_ray_query")
+            let words = textWords(it.item1)
             result.add(headOf(.Extension, words.count + 1))
             result.add(words.toSlice())
         }

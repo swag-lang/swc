@@ -13,6 +13,8 @@ struct ThreadOrigin
     isMade:      bool            // A `Swag.Once` made it: nothing changes it after
     isConst:     bool            // Its storage can only be read through this way
     isBelow:     bool            // Something that can only be read owns it
+    lanes:       u32             // Variable of the `Swag.Lanes` that gave it with `take`, when `lane` is not zero
+    lane:        u32             // This call plus one, or zero
 }
 
 // Holds an instruction that writes in a variable of the stack.
@@ -21,7 +23,8 @@ private struct SlotWrite
     at:     u32
     offset: u64
     size:   u64
-    next:   u32     // Next one of the same variable plus one, or zero
+    next:   u32      // Next one of the same variable plus one, or zero
+    isFar:  bool     // It is at an unknown distance from the start, so that it can be anywhere in the variable
 }
 
 // Finds what the values of a function lead to, whatever the order of the code.
@@ -41,8 +44,11 @@ struct ThreadOrigins
         writes:   Array!{SlotWrite}
         written:  Array!{u32}     // For each variable of the stack, its first write plus one, or zero
         seen:     Array!{u32}     // For each value, the last question that reached it
+        opened:   Array!{u32}     // For each variable of the stack, the last question that read all that it shows
         question: u32
         captures: u32     // Parameter that shows what a closure captured, or `NoValue`
+        lately:   u32     // Questions about a call of `take`
+        depth:    u32     // Calls of `take` that are followed now, which have their own part of `seen` and `opened`
     }
 }
 
@@ -61,6 +67,10 @@ impl ThreadOrigins
         .seen.clear()
         .seen.resize(code.values.count)
         .question = 0
+        .depth    = 0
+        .lately   = 0
+        .opened.clear()
+        .opened.resize(code.slots.count)
         .writes.clear()
         .written.clear()
         .written.resize(code.slots.count)
@@ -185,6 +195,7 @@ impl ThreadOrigins
         {
             let write = .writes.opIndexPtr(item - 1)
             if write.at < at and
+               not write.isFar and
                write.offset <= offset and
                offset - write.offset < write.size and
                .function!.code[write.at].op != .Call and
@@ -208,19 +219,60 @@ private impl ThreadOrigins
         let place = .places.placeOf(address).at(offset)
         if place.root == .Slot
         {
-            .writes.add({at, place.offset, size, .written[place.index]})
+            .writes.add({at, place.offset, size, .written[place.index], false})
             .written[place.index] = cast(u32, .writes.count)
         }
+        else if place.root == .Unknown or place.root == .Value
+        {
+            let slot = .slotAround(address)
+            if slot != NoValue
+            {
+                .writes.add({at, 0, Swag.U64.Max, .written[slot], true})
+                .written[slot] = cast(u32, .writes.count)
+            }
+        }
+    }
+
+    // Returns the variable of the stack that an address is in, at an unknown distance, or `NoValue`.
+    mtd const slotAround(address: IrValue)->u32
+    {
+        const MaxSteps = 32
+        var value = address
+        for MaxSteps
+        {
+            let place = .places.placeOf(value)
+            if place.root == .Slot
+            {
+                return place.index
+            }
+
+            // The address is on the left of what the index gives.
+            let from = place.root == .Value ? .definitionOf(place.index) : .definitionOf(value)
+            if from == NoValue
+            {
+                return NoValue
+            }
+
+            let inst = .function!.code.opIndexPtr(from)
+            if inst.op != .Add and inst.op != .Sub and inst.op != .Copy
+            {
+                return NoValue
+            }
+
+            value = inst.a
+        }
+
+        return NoValue
     }
 
     mtd follow(program: *const Program, signatures: *const StrictSignatures, value: IrValue, result: *Array!{ThreadOrigin})
     {
-        if value >= .seen.count or .seen[value] == .question
+        if value >= .first.count or .seen[.depth * .first.count + value] == .question
         {
             return
         }
 
-        .seen[value] = .question
+        .seen[.depth * .first.count + value] = .question
         let place = .places.placeOf(value)
         if place.root == .Slot or place.root == .Global
         {
@@ -297,7 +349,7 @@ private impl ThreadOrigins
             add(result, {isThread: true})
 
         case .Call:
-            .followResult(program, signatures, inst, result)
+            .followResult(program, signatures, at, inst, result)
 
         case .CallIndirect:
             let from = result.count
@@ -326,6 +378,12 @@ private impl ThreadOrigins
             {
                 add(result, {place: {.Capture, cast(u32, holder.offset + offset), 0}, isExact: true, isConst: .isConstCapture(program, holder.offset + offset)})
                 continue
+            }
+
+            if holder.root == .Slot and not holder.isExact
+            {
+                // Any value of the variable can be there.
+                discard .followSlot(program, signatures, {.Slot, holder.index, 0}, cast(u64, Swag.U32.Max), result)
             }
 
             if holder.root != .Slot or not holder.isExact
@@ -372,7 +430,16 @@ private impl ThreadOrigins
                 .followUnknownResult(program, signatures, inst, 1, result)
 
             default:
-                isWritten = .followKept(program, signatures, inst, place, result) or isWritten
+                isWritten = .followKept(program, signatures, write.at, place, result) or isWritten
+            }
+        }
+
+        // What has the address of a variable can put there a lane that another call gave.
+        if .lately != 0 and .isOpen(program, {.Slot, place.index, 0})
+        {
+            for ref item in result
+            {
+                item.lane = 0
             }
         }
 
@@ -381,18 +448,19 @@ private impl ThreadOrigins
 
     // Adds what a call puts in a variable of the stack: its result there, or what a clause says that a parameter keeps. Returns
     // whether it is its result.
-    mtd followKept(program: *const Program, signatures: *const StrictSignatures, inst: *const IrInst, place: ThreadPlace, result: *Array!{ThreadOrigin})->bool
+    mtd followKept(program: *const Program, signatures: *const StrictSignatures, at: u32, place: ThreadPlace, result: *Array!{ThreadOrigin})->bool
     {
         var isResult = false
+        let inst     = .function!.code.opIndexPtr(at)
         let callee   = program.owners[inst.a]
         let info     = ref program.functions[callee]
         if returnsInMemory(program, info.returnType)
         {
             let target = .places.placeOf(.places.argumentOf(inst, 0))
-            if target.root == .Slot and target.index == place.index
+            if (target.root == .Slot ? target.index : .slotAround(.places.argumentOf(inst, 0))) == place.index
             {
                 isResult = true
-                .followResult(program, signatures, inst, result)
+                .followResult(program, signatures, at, inst, result)
             }
         }
 
@@ -417,7 +485,6 @@ private impl ThreadOrigins
     // what a closure captured.
     mtd followUnknownResult(program: *const Program, signatures: *const StrictSignatures, inst: *const IrInst, first: u32, result: *Array!{ThreadOrigin})
     {
-        const Whole = cast(u64, Swag.U32.Max)
         let code = unwrap .function
         for i in first until cast(u32, inst.imm)
         {
@@ -429,17 +496,221 @@ private impl ThreadOrigins
                 result[j].isExact = false
             }
 
-            var place = .places.placeOf(value)
-            if place.root == .Slot
-            {
-                place.offset = 0
-                discard .followSlot(program, signatures, place, Whole, result)
-            }
+            .followShown(program, signatures, value, result)
+        }
+    }
+
+    // Adds what a variable of the stack shows when a value is its address, once for each question.
+    mtd followShown(program: *const Program, signatures: *const StrictSignatures, value: IrValue, result: *Array!{ThreadOrigin})
+    {
+        // A variable is never larger than that.
+        const Whole = cast(u64, Swag.U32.Max)
+        var place = .places.placeOf(value)
+        let at    = .depth * .written.count + place.index
+        if place.root == .Slot and .opened[at] != .question
+        {
+            .opened[at]  = .question
+            place.offset = 0
+            discard .followSlot(program, signatures, place, Whole, result)
         }
     }
 
     // Adds what the result of a call shows, as its signature says.
-    mtd followResult(program: *const Program, signatures: *const StrictSignatures, inst: *const IrInst, result: *Array!{ThreadOrigin})
+    mtd followResult(program: *const Program, signatures: *const StrictSignatures, at: u32, inst: *const IrInst, result: *Array!{ThreadOrigin})
+    {
+        let lanes = .lanesOf(program, inst)
+        if lanes == NoValue
+        {
+            .followShownBy(program, signatures, inst, result)
+            return
+        }
+
+        // What it gives is apart from what the rest of the question finds, even in the same storage.
+        var found: Array!{ThreadOrigin}
+        .depth += 1
+        if .seen.count == .depth * .first.count
+        {
+            .seen.resize((.depth + 1) * .first.count)
+            .opened.resize((.depth + 1) * .written.count)
+        }
+
+        const LaneQuestions = 0x80000000_u32
+        let question = .question
+        .lately   += 1
+        .question = .lately | LaneQuestions
+        .followShownBy(program, signatures, inst, ref found)
+        .question = question
+        .depth    -= 1
+        for ref item in found
+        {
+            // The parts of an outer splitter are not known any more.
+            item.lanes = lanes
+            item.lane  = at + 1
+            add(result, item)
+        }
+    }
+
+    // Returns the variable that a call of `Swag.Lanes.take` changes, or `NoValue` when nothing tells that its lanes are apart.
+    mtd const lanesOf(program: *const Program, inst: *const IrInst)->u32
+    {
+        const MaxDepth = 2
+        if .depth >= MaxDepth or not isTakeOf(program, program.functions.opIndexPtr(program.owners[inst.a]))
+        {
+            return NoValue
+        }
+
+        let place = .places.placeOf(.places.argumentOf(inst, 1))
+        return place.root == .Slot and place.offset == 0 and .isSplitter(program, place) ? place.index : NoValue
+    }
+
+    // Returns whether `Swag.lanesOf` makes a variable once, and only its own methods can change it after.
+    mtd const isSplitter(program: *const Program, place: ThreadPlace)->bool
+    {
+        let code = unwrap .function
+        var made = NoValue
+        for ref inst, i in code.code
+        {
+            switch inst.op
+            {
+            case .Call where inst.imm != 0 and .places.placeOf(code.arguments[inst.b]).isSame(place):
+                let info = program.functions.opIndexPtr(program.owners[inst.a])
+                if returnsInMemory(program, info.returnType)
+                {
+                    if made != NoValue or not isLanesOf(program, info)
+                    {
+                        return false
+                    }
+
+                    made = cast(u32, i)
+                }
+
+            case .Store, .MemCopy, .MemZero where isInSlot(.places.placeOf(inst.a), place):
+                return false
+
+            default:
+                break
+            }
+        }
+
+        // Another one at the same place would give the same lanes again.
+        return made != NoValue and not .reaches(made, made, NoValue) and not .isOpen(program, place)
+    }
+
+    // Returns whether something that is not followed can change a variable of the stack, because it has its address.
+    mtd const isOpen(program: *const Program, place: ThreadPlace)->bool
+    {
+        let code = unwrap .function
+        for ref inst in code.code
+        {
+            switch inst.op
+            {
+            case .Call:
+                let info  = program.functions.opIndexPtr(program.owners[inst.a])
+                let first = returnsInMemory(program, info.returnType) ? 1_u32 : 0
+                for j in first until cast(u32, inst.imm) where isInSlot(.places.placeOf(code.arguments[inst.b + j]), place)
+                {
+                    let isOwn = j == first and isMethodOf(program, info, "Lanes")
+                    if not isOwn and not readsArgument(program, inst, j)
+                    {
+                        return true
+                    }
+                }
+
+            case .CallIndirect, .CallHost:
+                for j in cast(u32, inst.imm) where isInSlot(.places.placeOf(code.arguments[inst.b + j]), place)
+                {
+                    return true
+                }
+
+            case .Store where isInSlot(.places.placeOf(inst.b), place):
+                return true
+
+            case .Vector, .AtomicStore, .AtomicAdd, .AtomicAnd,
+                 .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare where isInSlot(.places.placeOf(inst.a), place):
+                return true
+
+            case .Copy, .BitCast, .Add, .Sub, .And, .Or, .Xor, .Select:
+
+                // An address that is not followed any more.
+                let isFrom = isInSlot(.places.placeOf(inst.a), place) or
+                             inst.op != .Copy and
+                             inst.op != .BitCast and
+                             isInSlot(.places.placeOf(inst.b), place)
+                if isFrom and not isInSlot(.places.placeOf(inst.dst), place)
+                {
+                    return true
+                }
+
+            default:
+                break
+            }
+        }
+
+        return false
+    }
+
+    // Returns whether the code can go from the end of an instruction to another one without the instruction `without`.
+    internal mtd const reaches(from, goal, without: u32)->bool
+    {
+        let code  = unwrap .function
+        let start = .blockAt(from)
+        let stop  = without == NoValue ? NoValue : .blockAt(without)
+        let range = code.blocks[start]
+        if goal > from and goal < range.first + range.count and (without <= from or without >= goal)
+        {
+            return true
+        }
+
+        if stop == start and without > from
+        {
+            return false
+        }
+
+        // From the start of each block that follows.
+        var isSeen: Array!{bool}
+        var next:   Array!{u32}
+        isSeen.resize(code.blocks.count)
+        next.add(start)
+        while next.count != 0
+        {
+            let block = next.popBack()
+            let last  = code.code.opIndexPtr(code.blocks[block].first + code.blocks[block].count - 1)
+            for target in [last.op == .Jump or last.op == .Branch ? last.a : NoValue, last.op == .Branch ? last.b : NoValue]
+            {
+                if target == NoValue or isSeen[target]
+                {
+                    continue
+                }
+
+                isSeen[target] = true
+                let first = code.blocks[target].first
+                let end   = first + code.blocks[target].count
+                if goal >= first and goal < end and (stop != target or without >= goal)
+                {
+                    return true
+                }
+
+                if stop != target
+                {
+                    next.add(target)
+                }
+            }
+        }
+
+        return false
+    }
+
+    internal mtd const blockAt(at: u32)->u32
+    {
+        for ref range, block in .function!.blocks where at >= range.first and at < range.first + range.count
+        {
+            return cast(u32, block)
+        }
+
+        return 0
+    }
+
+    mtd followShownBy(program: *const Program, signatures: *const StrictSignatures, inst: *const IrInst, result: *Array!{ThreadOrigin})
     {
         let callee = program.owners[inst.a]
         let info   = ref program.functions[callee]
@@ -457,15 +728,22 @@ private impl ThreadOrigins
         {
             let first = result.count
             .follow(program, signatures, .places.argumentOf(inst, argumentOf(program, info, i)), result)
-            let type = program.params[info.firstParam + i].type
-            if isConstView(program, type) and
-               not isConstView(program, info.returnType) and
-               not leadsToWrites(program, signatures, type)
+            let type    = program.params[info.firstParam + i].type
+            let held    = TypeTable.isAddress(program.types.kindOf(type)) ? program.types.get(type).element : type
+            let isBelow = isConstView(program, type) and
+                          not isConstView(program, info.returnType) and
+                          not leadsToWrites(program, signatures, type)
+
+            // The result can also be what the value shows, as the part that a splitter gives. The ways only need it when the callee
+            // takes it from below something that is `const`.
+            if (.info == null or isBelow) and signatures.isView(program, held)
             {
-                for j in first until result.count
-                {
-                    result[j].isBelow = result[j].isBelow or result[j].isConst
-                }
+                .followShown(program, signatures, .places.argumentOf(inst, argumentOf(program, info, i)), result)
+            }
+
+            for j in first until result.count where isBelow
+            {
+                result[j].isBelow = result[j].isBelow or result[j].isConst
             }
         }
 
@@ -552,9 +830,24 @@ func isConstView(program: *const Program, type: TypeId)->bool
     return (record.kind == .Pointer or record.kind == .BlockPointer or record.kind == .Slice) and record.flags & .Const != .Zero
 }
 
+// Returns whether a function is `Swag.Lanes.take`.
+func isTakeOf(program: *const Program, info: *const FunctionInfo)->bool
+{
+    return isMethodOf(program, info, "Lanes") and program.names.get(program.symbols[info.symbol].name) == "take"
+}
+
+private func isLanesOf(program: *const Program, info: *const FunctionInfo)->bool
+{
+    return info.symbol != 0 and
+           info.receiver == Native.Invalid and
+           moduleOf(program, info.unit) == RuntimeModule and
+           program.names.get(program.symbols[info.symbol].name) == "lanesOf"
+}
+
 private func add(result: *Array!{ThreadOrigin}, origin: ThreadOrigin)
 {
     for ref item in result where item.root == origin.root and
+                                 item.lane == origin.lane and
                                  item.index == origin.index and
                                  item.isThread == origin.isThread and
                                  (item.offset == origin.offset or not item.isExact)

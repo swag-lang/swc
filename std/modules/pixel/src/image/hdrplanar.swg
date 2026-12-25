@@ -91,7 +91,7 @@ public impl HdrPlanarView
         deref target = Image.create(.width, .height, .RGBF16)
         let view      = me
         let converter = ref color
-        let output    = target.geometry()
+        let output    = target.layout()
         let stored    = target.storedRows()
         parallel for |view, const output, stored, converter| row in stored.count()
         {

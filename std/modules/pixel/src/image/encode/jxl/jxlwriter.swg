@@ -647,39 +647,41 @@ struct GroupWriteWork
 {
     image:   *const Image
     models:  *const EncodeModels
-    groups:  [..] Array!{u8}
     width, height, columns, channels: u32
     swapped: bool
 }
 
-func writeGroupLane!{T}(work: *const GroupWriteWork, lane, lanes: u32)
+// Encodes the groups of the picture that start with the group `first`.
+func writeGroupLane!{T}(work: *const GroupWriteWork, groups: [..] Array!{u8}, first: u32)
 {
-    var index = lane
-    while index < work.groups.count
+    for at in cast(u32, groups.count)
     {
-        let x = (index % work.columns) * GroupSide
-        let y = (index / work.columns) * GroupSide
+        let index = first + at
+        let x     = (index % work.columns) * GroupSide
+        let y     = (index / work.columns) * GroupSide
         var group: BitOutput
         writeGroup!{T}(ref group, work.models, work.image, x, y, Math.min(work.width - x, GroupSide),
                        Math.min(work.height - y, GroupSide), work.channels, work.swapped, false)
-        work.groups[index] = #move group.bytes
-        index += lanes
+        groups[at] = #move group.bytes
     }
 }
 
-func writeGroups!{T}(work: *const GroupWriteWork)
+func writeGroups!{T}(work: *const GroupWriteWork, groups: [..] Array!{u8})
 {
-    let lanes = groupLanes(cast(u64, work.width) * work.height, work.groups.count)
+    var lanes = Swag.lanesOf(groups, 1, groupLanes(cast(u64, work.width) * work.height, groups.count))
+    let mine  = lanes.take()
     var jobs: Swag.TaskGroup
-    for lane in 1 until lanes
+    for lane in 1 until lanes.count()
     {
-        jobs.spawn(func|work, lane, lanes|()
+        let part  = lanes.take()
+        let first = cast(u32, lanes.firstRow(lane))
+        jobs.spawn(func|work, part, first|()
         {
-            writeGroupLane!{T}(work, lane, lanes)
+            writeGroupLane!{T}(work, part, first)
         })
     }
 
-    writeGroupLane!{T}(work, 0, lanes)
+    writeGroupLane!{T}(work, mine, 0)
 }
 
 func writePayload!{T}(output: *ConcatBuffer, source: *const Image, palette: *const PaletteImage, channels: u32, swapped: bool, width, height, columns: u32, groupCount, dcCount: u64) fail
@@ -735,8 +737,8 @@ func writePayload!{T}(output: *ConcatBuffer, source: *const Image, palette: *con
 
     var groups: Array!{Array!{u8}}
     groups.resize(groupCount)
-    let work = GroupWriteWork{source, ref models, groups.toSlice(), width, height, columns, sampleChannels, swapped}
-    writeGroups!{T}(ref work)
+    let work = GroupWriteWork{source, ref models, width, height, columns, sampleChannels, swapped}
+    writeGroups!{T}(ref work, groups.toSlice())
     for ref group in groups
     {
         try header.tier(cast(u32, group.count), LengthTiers)

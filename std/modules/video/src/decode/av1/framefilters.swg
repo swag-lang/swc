@@ -69,7 +69,7 @@ impl FrameFilters
             .prepareSpare(picture, 1, false)
             for plane in picture.planeCount
             {
-                widenPlane!{T}(state, plane, .spares[1].planes[plane].storage(), picture.planes[plane].storage())
+                widenPlane!{T}(state, plane, .spares[1].planes[plane].toSlice(), picture.planes[plane].storage())
             }
 
             swapPlanes(picture, ref .spares[1])
@@ -77,7 +77,7 @@ impl FrameFilters
             {
                 for plane in picture.planeCount
                 {
-                    widenPlane!{T}(state, plane, .spares[1].planes[plane].storage(), .spares[0].planes[plane].storage())
+                    widenPlane!{T}(state, plane, .spares[1].planes[plane].toSlice(), .spares[0].planes[plane].storage())
                     Core.swap(ref .spares[0].planes[plane], ref .spares[1].planes[plane])
                 }
             }
@@ -353,26 +353,32 @@ private func enhanceRows!{T}(state: *FrameState, target: *FilterPlanes, first: u
     }
 }
 
-private func widenPlane!{T}(state: *FrameState, plane: u32, target: [*] u8, source: [*] const u8)
+private func widenPlane!{T}(state: *FrameState, plane: u32, target: [..] u8, source: [*] const u8)
 {
-    let header  = ref state.header
-    let picture = unwrap state.picture
-    let shiftX  = plane ? picture.shiftX : 0
-    let shiftY  = plane ? picture.shiftY : 0
-    let stride  = picture.strides[plane]
-    let rows    = (header.height + shiftY) >> shiftY
-    parallel for |header, picture, target, source, shiftX, stride, rows| band in bandCount(rows)
+    let header      = ref state.header
+    let picture     = unwrap state.picture
+    let shiftX      = plane ? picture.shiftX : 0
+    let shiftY      = plane ? picture.shiftY : 0
+    let stride      = picture.strides[plane]
+    let rows        = (header.height + shiftY) >> shiftY
+    let width       = (header.upscaledWidth + shiftX) >> shiftX
+    let sourceWidth = (header.width + shiftX) >> shiftX
+    let lastColumn  = ((header.columns * 4) >> shiftX) - 1
+    let depth       = picture.bitDepth
+    let rowBytes    = cast(u64, stride) * #sizeof(T)
+    let bands       = Swag.partsOf(target[until rows * rowBytes], BandRows * rowBytes)
+    parallel for |const bands, source, stride, rows, width, sourceWidth, lastColumn, depth| band in bands.count()
     {
         let first = cast(u32, band) * BandRows
-        upscaleRows!{T}(cast([*] T, target) + cast(u64, first) * stride,
+        upscaleRows!{T}(cast([*] T, bands[band].buffer),
                         stride,
                         cast([*] const T, source) + cast(u64, first) * stride,
                         stride,
-                        (header.upscaledWidth + shiftX) >> shiftX,
-                        (header.width + shiftX) >> shiftX,
-                        ((header.columns * 4) >> shiftX) - 1,
+                        width,
+                        sourceWidth,
+                        lastColumn,
                         min(BandRows, rows - first),
-                        picture.bitDepth)
+                        depth)
     }
 }
 

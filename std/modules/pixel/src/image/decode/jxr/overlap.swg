@@ -102,12 +102,13 @@ private func filterEdge(values: [*]s64, i, j, k: u64)
     values[k] = d
 }
 
-private func filterRegionRows(values: [*]s64, stride, width, first, last: u64)
+// `values` starts with the first row of a strip.
+private func filterRegionRows(values: [*]s64, stride, width, strips: u64)
 {
     let across = width / 4 - 1
-    for y in first until last
+    for y in strips
     {
-        let row = values + (y * 4 + 2) * stride
+        let row = values + y * 4 * stride
         for x in across
         {
             let start = row + x * 4 + 2
@@ -139,18 +140,21 @@ private func filterRegionRows(values: [*]s64, stride, width, first, last: u64)
 
 private func filterRegionParallel(values: [*]s64, stride, width, rows, lanes: u64)
 {
+    // The last strip ends with its last column.
+    var parts = Swag.lanesOf(Swag.makeSlice(values, (rows * 4 - 1) * stride + width), stride * 4, lanes)
+    let mine  = parts.take()
     var jobs: Swag.TaskGroup
-    for lane in 1 until lanes
+    for lane in 1 until parts.count()
     {
-        let first = rows * lane / lanes
-        let last  = rows * (lane + 1) / lanes
-        jobs.spawn(func|values, stride, width, first, last|()
+        let part   = parts.take()
+        let strips = parts.firstRow(lane + 1) - parts.firstRow(lane)
+        jobs.spawn(func|part, stride, width, strips|()
         {
-            filterRegionRows(values, stride, width, first, last)
+            filterRegionRows(part.buffer, stride, width, strips)
         })
     }
 
-    filterRegionRows(values, stride, width, 0, rows / lanes)
+    filterRegionRows(mine.buffer, stride, width, parts.firstRow(1))
 }
 
 private func filterRegion(values: [*]s64, stride, width, height: u64)
@@ -160,11 +164,11 @@ private func filterRegion(values: [*]s64, stride, width, height: u64)
     let lanes = Math.min(rows, Math.min(cast(u64, Swag.workerCount()) + 1, 4_u64))
     if lanes >= 2 and width * height >= 1_000_000
     {
-        filterRegionParallel(values, stride, width, rows, lanes)
+        filterRegionParallel(values + 2 * stride, stride, width, rows, lanes)
     }
     else
     {
-        filterRegionRows(values, stride, width, 0, rows)
+        filterRegionRows(values + 2 * stride, stride, width, rows)
     }
 
     let lastRow = (height - 2) * stride

@@ -21,6 +21,16 @@ struct Entry
     }
 }
 
+// What the filesystem told about the storage of one entry.
+private struct FoundAllocation
+{
+    allocated: u64
+    identity:  u64
+    linkKey:   String
+    isKnown:   bool
+    isRead:    bool
+}
+
 // The parent identifier of a root entry.
 const NoParent = Swag.U32.Max
 
@@ -1450,44 +1460,55 @@ impl Index
 
     private mtd observeAllocations(firstEntry: u64)
     {
-        // The entry and name buffers are stable while allocation metadata is read.
-        // Each worker updates only its own entry.
-        let self       = me
-        let entryCount = .entries.count - firstEntry
-        parallel for |self, firstEntry| offset in entryCount
+        // The names of the parents are read during the whole loop, so what the turns find is stored after it.
+        var found: Array!{FoundAllocation}
+        found.resize(.entries.count - firstEntry)
+        let self: *const Index = me
+        let slots = found.toSlice()
+        parallel for |self, firstEntry, slots| offset in slots.count
         {
             if Swag.isCancelled()
             {
                 continue
             }
 
-            let id         = cast(u32, firstEntry + offset)
-            let attributes = self.entries[id].attributes
-            if not (attributes & UnmeasuredAttributes)
+            let id = cast(u32, firstEntry + offset)
+            if not (self.entries[id].attributes & UnmeasuredAttributes)
             {
-                self.observeAllocation(id, self.path(id))
+                slots[offset] = self.findAllocation(id)
+            }
+        }
+
+        for ref one, offset in found where one.isRead
+        {
+            let item = ref .entries[firstEntry + offset]
+            item.allocated       = one.allocated
+            item.allocationKnown = one.isKnown
+            item.linkKey         = #move one.linkKey
+            if not item.identity
+            {
+                item.identity = one.identity
             }
         }
     }
 
-    private mtd observeAllocation(id: u32, path: string)
+    // Reads what the filesystem allocated for one entry.
+    private mtd const findAllocation(id: u32)->FoundAllocation
     {
-        let version   = catch File.version(path) orelse {}
-        with let item = ref .entries[id]
+        let item    = ref .entries[id]
+        let version = catch File.version(.path(id)) orelse {}
+        var result  = FoundAllocation{isRead: true}
+        if version.size() == item.size
         {
-            item.allocated       = 0
-            item.allocationKnown = false
-            item.linkKey         = {}
-            if version.size() == .size
+            result.isKnown = version.allocatedSize(ref result.allocated)
+            result.linkKey = version.hardLinkKey()
+            if not item.identity
             {
-                .allocationKnown = version.allocatedSize(ref .allocated)
-                .linkKey         = version.hardLinkKey()
-                if not .identity
-                {
-                    .identity = fileReference(version)
-                }
+                result.identity = fileReference(version)
             }
         }
+
+        return result
     }
 
     private mtd appendChild(parent: u32, child: *const File.FileInfo)

@@ -24,7 +24,7 @@ public impl Image
             return
         }
 
-        .visitPixels(generator)
+        .transformPixels(generator)
         {
             let params = cast(*Noise.FastNoise, unwrap userData)
             let v      = params.sample(x, y)

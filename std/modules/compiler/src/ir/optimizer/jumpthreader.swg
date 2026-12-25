@@ -25,6 +25,7 @@ struct JumpThreader
         copied:      Array!{u32}        // Blocks of the path to copy
         code:        Array!{IrInst}     // The new code, after the one of the function
         blocks:      Array!{IrBlock}
+        isShared:    Array!{bool}     // Values that several copies of one comparison compute
         budget:      u32
         join:        u32     // First block of the path
     }
@@ -46,6 +47,13 @@ private const MaxDominators  = 12_u32       // Blocks visited to find a test tha
 
 impl JumpThreader
 {
+    // Forgets the last function. What the next calls of [[run]] do is known by the ones that follow.
+    mtd start()
+        where ends .isShared
+    {
+        .isShared.clear()
+    }
+
     // Threads the jumps of `function`, and tells whether there were some. `graph` must be built.
     // The blocks that nothing reaches any more stay.
     mtd run(function: *IrFunction, graph: *FlowGraph)->bool
@@ -54,6 +62,7 @@ impl JumpThreader
         where ends .code
         where ends .copied
         where ends .isHeader
+        where ends .isShared
         where ends .known
         where ends function.blocks
         where ends function.code
@@ -66,6 +75,11 @@ impl JumpThreader
         .definitions = graph.describeValues(function)
         .code.clear()
         .blocks.clear()
+        while .isShared.count < function.values.count
+        {
+            .isShared.add(false)
+        }
+
         .budget = Swag.min(MaxGrowth, cast(u32, function.code.count))
         reset(ref .isHeader, function.blocks.count, false)
         for block in graph.order
@@ -104,7 +118,7 @@ impl JumpThreader
 private func isJoin(function: *IrFunction, graph: *const FlowGraph, block: u32)->bool
 {
     let count = graph.predecessorsOf(block).count
-    return count > 1 and count <= MaxPredecessor and function.blocks[block].count <= MaxPathSize
+    return count != 0 and count <= MaxPredecessor and function.blocks[block].count <= MaxPathSize
 }
 
 // Tells whether a join of `function` tests something.
@@ -252,6 +266,16 @@ private impl JumpThreader
             {
                 return tested
             }
+
+            // The same comparison, or the opposite one. The path can go around a loop and change what it compares.
+            if .isStable(inst.dst) and .isKept(function, inst.a) and .isKept(function, inst.b)
+            {
+                let decided = .testedBefore(function, graph, before, inst.dst, inst)
+                if decided.isKnown
+                {
+                    return decided
+                }
+            }
         }
 
         let a = .bitsOf(function, graph, before, inst.a)
@@ -357,10 +381,10 @@ private impl JumpThreader
             }
         }
 
-        if not .definitions!.isVariable[value]
+        if .isStable(value)
         {
             let constant = .constantOf(function, value)
-            return constant.isKnown ? constant : .testedBefore(function, graph, before, value)
+            return constant.isKnown ? constant : .testedBefore(function, graph, before, value, .testOf(function, NoValue, value))
         }
 
         // The last blocks of the path, before the join, are the only ones that lead to it.
@@ -376,7 +400,7 @@ private impl JumpThreader
                 let inst = ref function.code[at]
                 if writesValue(inst) and inst.dst == value
                 {
-                    let isMove = inst.op == .Copy and not .definitions.isVariable[inst.a]
+                    let isMove = inst.op == .Copy and not .definitions!.isVariable[inst.a]
                     return isMove ? .constantOf(function, inst.a) : inst.op == .Const ? Folded{true, inst.imm} : {}
                 }
             }
@@ -393,6 +417,14 @@ private impl JumpThreader
         return {}
     }
 
+    // Tells whether all the definitions of `value` give it the same result, for as long as what they read does not change.
+    //
+    // The copies of a path compute again, where they are, what the original computed: no way skips them.
+    mtd const isStable(value: u32)->bool => .isFixed(value) or .isShared[value]
+
+    // Tells whether `value` is written once, or always with one constant.
+    mtd const isFixed(value: u32)->bool => not .definitions!.isVariable[value] or .definitions.isConstant[value]
+
     // Returns the bits of `value`, written once, when its definition is a constant.
     mtd const constantOf(function: *IrFunction, value: u32)->Folded
     {
@@ -400,20 +432,24 @@ private impl JumpThreader
         return at != NoValue and function.code[at].op == .Const ? Folded{true, function.code[at].imm} : {}
     }
 
-    // Finds the result of `value`, written once, in the last test of it before the join.
-    mtd testedBefore(function: *IrFunction, graph: *const FlowGraph, before, value: u32)->Folded
+    // Finds the bits of `value`, written once, in the tests that lead to the join: the last one of it, or one that found it
+    // equal to a constant. `test` is the comparison that computes it, if it is one.
+    mtd testedBefore(function: *IrFunction, graph: *const FlowGraph, before, value: u32, test: maybe *const IrInst)->Folded
     {
-        if function.values[value] != .I8
+        if not isInteger(function.values[value])
         {
             return {}
         }
 
         // The edge itself can be one of the ways of the test.
         let first = function.terminatorOf(before)
-        let join  = .copied.count ? .copied[0] : NoValue
-        if first.op == .Branch and first.dst == value and join != NoValue and first.a != first.b
+        if first.op == .Branch and first.a != first.b
         {
-            return {true, first.a == join ? 1_u64 : 0}
+            let found = .decidedBy(function, before, first.a == .join, value, test)
+            if found.isKnown
+            {
+                return found
+            }
         }
 
         var block = before
@@ -425,22 +461,88 @@ private impl JumpThreader
                 break
             }
 
+            block = above
             let last = function.terminatorOf(above)
-            if last.op == .Branch and last.dst == value and last.a != last.b
+            if last.op != .Branch or last.a == last.b or not .isStable(last.dst)
             {
-                // A way that was threaded already leads to a new block, which dominates none of the old ones.
-                for side, i in [last.a, last.b] where side < function.blocks.count
-                {
-                    if graph.predecessorsOf(side).count == 1 and graph.dominates(side, before)
-                    {
-                        return {true, i ? 0_u64 : 1}
-                    }
-                }
-
-                break
+                continue
             }
 
-            block = above
+            // A way that was threaded already leads to a new block, which dominates none of the old ones.
+            for side, i in [last.a, last.b] where side < function.blocks.count
+            {
+                let found = .decidedBy(function, above, i == 0, value, test)
+                if found.isKnown and
+                   graph.predecessorsOf(side).count == 1 and
+                   graph.dominates(side, before)
+                {
+                    return found
+                }
+            }
+
+            if last.dst == value
+            {
+                break
+            }
+        }
+
+        return {}
+    }
+
+    // Returns the comparison that computes `value`, read at the end of `block`, or `null`.
+    mtd testOf(function: *IrFunction, block, value: u32)->maybe *const IrInst
+    {
+        var found = NoValue
+        if block != NoValue
+        {
+            let it = function.blocks[block]
+            for at in it.first until it.first + it.count where writesValue(ref function.code[at]) and function.code[at].dst == value
+            {
+                found = at
+            }
+        }
+
+        // The other definitions of a shared value can have another form.
+        if found == NoValue and not .definitions!.isVariable[value]
+        {
+            found = .definitions!.at[value]
+        }
+
+        if found == NoValue or function.code[found].op != .Eq and function.code[found].op != .Ne
+        {
+            return null
+        }
+
+        return ref function.code[found]
+    }
+
+    // Returns the bits of `value`, written once, that one way of the branch of `block` tells: `value` is its condition, what
+    // it compares with a constant, or the result of `other`, a comparison of the same numbers.
+    mtd decidedBy(function: *IrFunction, block: u32, isTaken: bool, value: u32, other: maybe *const IrInst)->Folded
+    {
+        let condition = function.terminatorOf(block).dst
+        if condition == value
+        {
+            return {true, isTaken ? 1_u64 : 0}
+        }
+
+        let test = .isStable(condition) ? .testOf(function, block, condition) : null
+        if not test or not .isFixed(test.a) or not .isFixed(test.b)
+        {
+            return {}
+        }
+
+        if test.a == value
+        {
+            return isTaken == (test.op == .Eq) ? .constantOf(function, test.b) : {}
+        }
+
+        if other and
+           other.type == test.type and
+           other.a == test.a and
+           .isEqual(function, other.b, test.b)
+        {
+            return {true, isTaken == (test.op == other.op) ? 1_u64 : 0}
         }
 
         return {}
@@ -467,7 +569,13 @@ private impl JumpThreader
         var next     = .join
         for MaxSteps
         {
-            let last    = function.terminatorOf(block)
+            let last = function.terminatorOf(block)
+            if last.op == .Branch and last.a != next and last.b != next
+            {
+                // This way was threaded already, and leads to a new block.
+                return {}
+            }
+
             let it      = function.blocks[block]
             var at      = it.first + it.count - 1
             var isFound = last.op != .Branch or last.a == last.b
@@ -550,6 +658,12 @@ private impl JumpThreader
         return NoValue
     }
 
+    // Tells whether `value` always holds the same number from the test that found it to the end of the path.
+    mtd isKept(function: *IrFunction, value: u32)->bool
+    {
+        return .isFixed(value) and (not .isWritten(value) or .constantOf(function, value).isKnown)
+    }
+
     mtd const isWritten(value: u32)->bool
     {
         for ref item in .known where item.value == value
@@ -568,7 +682,7 @@ private impl JumpThreader
             return true
         }
 
-        if .definitions!.isVariable[one]
+        if not .isFixed(one) or not .isFixed(other)
         {
             return false
         }
@@ -587,7 +701,15 @@ private impl JumpThreader
             let it = function.blocks[.copied[i]]
             for at in it.first until it.first + it.count - 1 where function.code[at].op != .Nop
             {
-                .code.add(function.code[at])
+                let inst = ref function.code[at]
+                .code.add(deref inst)
+                if (inst.op == .Eq or inst.op == .Ne) and
+                   .isStable(inst.dst) and
+                   .isFixed(inst.a) and
+                   .isFixed(inst.b)
+                {
+                    .isShared[inst.dst] = true
+                }
             }
         }
 

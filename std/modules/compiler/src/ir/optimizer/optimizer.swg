@@ -183,6 +183,7 @@ internal struct Optimizer
     threader:  JumpThreader
     divisions: DivisionMerger
     reducer:   StrengthReducer
+    strides:   StrideReducer
 
     uses:      ParameterFinder
     arguments: Array!{IrValue}
@@ -750,6 +751,14 @@ internal impl Optimizer
         }
 
         if .reducer.run(function, ref .graph)
+        {
+            .numberValues(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
+        if .strides.run(function, ref .graph)
         {
             .numberValues(module, function)
             discard .cfg.run(function)

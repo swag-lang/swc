@@ -1,0 +1,1 @@
+One more line for the device only in src/ir/optimizer/loopunroller.swg: a loop that a turn can leave (a search) is copied up to 256 instructions instead of 1024 when isForDevice. The code for processors does not change (isSearch is only read under isForDevice). It comes to master with Swag.Gpu.coherentBuffer.

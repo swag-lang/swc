@@ -60,6 +60,7 @@ public impl NumberFormatInfo
     }
 
     internal mtd const appendUnsigned(result: *String, value: u64, grouped: bool)
+        where ends result
     {
         var buffer: [20] u8
         let end    = cast([*] u8, ref buffer[0]) + buffer.count

@@ -11,6 +11,7 @@ using Globalization
 
 // Formats `mant * 2^exp`, rounded to `prec` digits with exact multiprecision arithmetic.
 func dtoa(dst: *ConcatBuffer, prec: s64, fmt: u8, neg, forceSign: bool, mant: u64, exp: s64, numberFormat: NumberFormatInfo)
+    where ends dst.firstBucket
 {
     var d: Decimal
     d.assign(mant)
@@ -57,6 +58,7 @@ private func copyDigits(destination: [*] u8, d: DecimalSlice, from, count: s64)
 
 // Shortest binary64 has at most 17 digits, and general notation bounds the padding.
 func formatShortestGeneral(dst: *ConcatBuffer, neg, forceSign: bool, d: DecimalSlice, fmt: u8, numberFormat: NumberFormatInfo)
+    where ends dst.firstBucket
 {
     // A token fits in 32 bytes, and a digit copy starting within it may write 24 bytes.
     var token: [48] u8
@@ -132,6 +134,7 @@ func formatShortestGeneral(dst: *ConcatBuffer, neg, forceSign: bool, d: DecimalS
 }
 
 func formatDigits(dst: *ConcatBuffer, neg, forceSign: bool, digs: DecimalSlice, precision: s64, fmt: u8, numberFormat: NumberFormatInfo)
+    where ends dst.firstBucket
 {
     var prec = precision
     switch fmt
@@ -170,6 +173,7 @@ func formatDigits(dst: *ConcatBuffer, neg, forceSign: bool, digs: DecimalSlice, 
 }
 
 func fmtE(dst: *ConcatBuffer, neg, forceSign: bool, d: DecimalSlice, prec: s64, fmt: u8, numberFormat: NumberFormatInfo)
+    where ends dst.firstBucket
 {
     addSign(dst, neg, forceSign, numberFormat)
 
@@ -209,6 +213,7 @@ func fmtE(dst: *ConcatBuffer, neg, forceSign: bool, d: DecimalSlice, prec: s64, 
 }
 
 func fmtF(dst: *ConcatBuffer, neg, forceSign: bool, d: DecimalSlice, prec: s64, numberFormat: NumberFormatInfo)
+    where ends dst.firstBucket
 {
     addSign(dst, neg, forceSign, numberFormat)
 
@@ -251,17 +256,20 @@ func fmtF(dst: *ConcatBuffer, neg, forceSign: bool, d: DecimalSlice, prec: s64, 
 // A negative `precision` writes only as many digits as `val` needs to be exact. `forceSign` also
 // writes the sign of a positive value. A NaN is written `NaN` and an infinity `+Inf` or `-Inf`.
 public func append(buf: *ConcatBuffer, val: f64, fmt: u8, precision: s64, forceSign: bool)
+    where ends buf.firstBucket
 {
     appendWithFormat(buf, val, fmt, precision, forceSign, g_CultureInfo.numberFormat)
 }
 
 // Appends a float with JSON's culture-independent decimal point and signs.
 public func appendInvariant(buf: *ConcatBuffer, val: f64, fmt: u8, precision: s64, forceSign: bool)
+    where ends buf.firstBucket
 {
     appendWithFormat(buf, val, fmt, precision, forceSign, NumberFormatInfo{})
 }
 
 func appendWithFormat(buf: *ConcatBuffer, val: f64, fmt: u8, precision: s64, forceSign: bool, numberFormat: NumberFormatInfo)
+    where ends buf.firstBucket
 {
     let bits: u64 = cast #bit (u64, val)
 

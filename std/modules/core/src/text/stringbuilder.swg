@@ -26,24 +26,28 @@ impl StringBuilder
 
     // Appends `value`.
     mtd appendString(value: maybe string)
+        where ends .buffer
     {
         .buffer.addBytes(value)
     }
 
     // Appends the platform line ending, [[Core.Env.LineEnding]].
     mtd appendEOL()
+        where ends .buffer
     {
         .buffer.addBytes(Env.LineEnding)
     }
 
     // Appends the UTF-8 encoding of `value`.
     mtd appendRune(value: rune)
+        where ends .buffer
     {
         convertRune(ref .buffer, value)
     }
 
     // Appends the text of `value`, formatted by `strFormat` as [[Core.StrConv.convertAny]] does.
     mtd appendAny(value: maybe const any, strFormat: maybe string = null)
+        where ends .buffer
     {
         let convFmt: StrConv.ConvertFormat
         convertAny(ref .buffer, value, convFmt, strFormat)
@@ -51,13 +55,14 @@ impl StringBuilder
 
     // Appends `fmt` formatted with `values`, following the rules of [[Core.Format.toString]].
     mtd appendFormat(fmt: string, values: ...)
+        where ends .buffer
     {
         Format.append(ref .buffer, fmt, values)
     }
 
     // Writes a zero byte after the content without counting it, making the active bytes contiguous and zero-terminated.
     mtd zeroTerminate()
-        where ends any ConcatBufferBucket
+        where ends .buffer
     {
         let count = .buffer.count()
         .buffer.addNative(0_u8)
@@ -74,5 +79,5 @@ impl StringBuilder
     //
     // See [[Core.ConcatBuffer.moveToString]] for what remains in the builder.
     mtd moveToString()->String
-        where ends any ConcatBufferBucket => .buffer.moveToString()
+        where ends .buffer => .buffer.moveToString()
 }

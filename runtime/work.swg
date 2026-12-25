@@ -47,6 +47,7 @@ impl Work
     // `Background` work runs at a lower thread priority and is admitted against the process
     // budget, as for a [[Swag.Task]]. The unit must not be in flight.
     mtd submit(body: func||(), priority = TaskPriority.Normal, executor: maybe *Executor = null)
+        where .body keeps body
     {
         Swag.assert(not .isPending(), "work is submitted again only once it has finished")
         .body       = body

@@ -66,6 +66,7 @@ func compressCompact(buffer: [..] const u8)->Array!{u8} fail
 }
 
 internal func encode!{Finder}(buffer: [..] const u8)->Array!{u8} fail
+    where drops Finder
 {
     if buffer.count > 0x7E000000
     {

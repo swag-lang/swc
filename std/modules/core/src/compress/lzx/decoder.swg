@@ -186,6 +186,9 @@ public impl Decoder
 {
     // Starts a new stream with a window of 2^`windowBits` bytes.
     mtd reset(windowBits: u32) fail
+        where ends .lengthLengths
+        where ends .mainLengths
+        where ends .alignedLengths
     {
         if windowBits < MinWindowBits or windowBits - MinWindowBits >= WindowSlots.count
         {
@@ -450,6 +453,7 @@ public impl Decoder
         where ends .alignedCode.table
         where ends .lengthCode.table
         where ends .mainCode.table
+        where ends result
     {
         if not .mainSize or frameSize > FrameLimit
         {

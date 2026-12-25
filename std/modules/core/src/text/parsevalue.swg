@@ -152,6 +152,7 @@ private func parseStruct(addr: *void, structType: *const TypeInfoStruct, text: s
 // separated with blanks, up to its end or a '#'. Each array element parser must consume input.
 public func parseValue(addr: *void, type: typeinfo, buf: string)->string fail
     where result from buf
+    where ends addr
 {
     var text = Tokenize.eatSpaces(buf)
 

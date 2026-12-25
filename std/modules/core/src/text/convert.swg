@@ -207,6 +207,7 @@ private func convertElements(buf: *ConcatBuffer, values: maybe [*] const u8, cou
 // slice or an array as a bracketed list, and a struct through [[Core.StrConv.convertStruct]].
 // A type the conversion does not know is written as '?'.
 func convertAny(buf: *ConcatBuffer, value: maybe const any, convFmt: ConvertFormat, strFormat: maybe string)
+    where ends buf.firstBucket
 {
     var valueData = value.buffer
     var type      = Reflection.resolveAliases(Swag.kindOf(value))
@@ -362,6 +363,7 @@ func convertAny(buf: *ConcatBuffer, value: maybe const any, convFmt: ConvertForm
 // A [[Core.String]] is written as is, a struct that implements [[Core.StrConv.IConvert]] writes
 // itself, and any other struct is written as `{field = value, ...}`.
 func convertStruct(buf: *ConcatBuffer, value: maybe const any, convFmt: ConvertFormat, strFormat: maybe string)
+    where ends buf.firstBucket
 {
     let kindof = assume cast(*const Swag.TypeInfoStruct, Swag.kindOf(value))
     Swag.assert(kindof.kind == TypeInfoKind.Struct, "this is not a structure")
@@ -411,18 +413,21 @@ private func floatValue(value: maybe const any)->f64
 
 // Appends the text of the floating-point `value` to `buf`, formatted by `fmt`.
 func convertFloat(buf: *ConcatBuffer, value: maybe const any, fmt: ConvertFormatFloat)
+    where ends buf.firstBucket
 {
     Dtoa.append(buf, floatValue(value), fmt.fmt, cast(s64, fmt.precision), fmt.forceSign)
 }
 
 // Appends a floating-point value using invariant signs and a decimal point.
 public func convertFloatInvariant(buf: *ConcatBuffer, value: maybe const any, fmt: ConvertFormatFloat)
+    where ends buf.firstBucket
 {
     Dtoa.appendInvariant(buf, floatValue(value), fmt.fmt, cast(s64, fmt.precision), fmt.forceSign)
 }
 
 // Appends the text of the integer `value` to `buf`, formatted by `fmt`.
 func convertInt(buf: *ConcatBuffer, value: maybe const any, fmt: ConvertFormatInt)
+    where ends buf.firstBucket
 {
     let kindof = assume cast(*const Swag.TypeInfoNative, Swag.kindOf(value))
     Swag.assert(kindof.flags & TypeInfoFlags.Integer != 0, "value to convert is not an integer")
@@ -509,6 +514,7 @@ func convertInt(buf: *ConcatBuffer, value: maybe const any, fmt: ConvertFormatIn
 
 // Appends the text of the floating-point `value` to `buf`, formatted by `convFmt` and the user format `strFormat`.
 func convertFloatAny(buf: *ConcatBuffer, value: maybe const any, convFmt: ConvertFormat, strFormat: maybe string)
+    where ends buf.firstBucket
 {
     Swag.assert(Swag.kindOf(value).flags & TypeInfoFlags.Float != 0, "value to convert is not a float")
 
@@ -519,6 +525,7 @@ func convertFloatAny(buf: *ConcatBuffer, value: maybe const any, convFmt: Conver
 
 // Appends the text of the integer `value` to `buf`, formatted by `convFmt` and the user format `strFormat`.
 func convertIntAny(buf: *ConcatBuffer, value: maybe const any, convFmt: ConvertFormat, strFormat: maybe string)
+    where ends buf.firstBucket
 {
     Swag.assert(Swag.kindOf(value).flags & TypeInfoFlags.Integer != 0, "value to convert is not an integer")
 
@@ -529,12 +536,14 @@ func convertIntAny(buf: *ConcatBuffer, value: maybe const any, convFmt: ConvertF
 
 // Appends `true` or `false` to `buf`.
 func convertBool(buf: *ConcatBuffer, value: bool)
+    where ends buf.firstBucket
 {
     buf.addBytes(value ? "true" : "false")
 }
 
 // Appends the UTF-8 encoding of `value` to `buf`, or '?' for the zero rune.
 func convertRune(buf: *ConcatBuffer, value: rune)
+    where ends buf.firstBucket
 {
     var arr: [4] u8
     if not value
@@ -553,6 +562,7 @@ func convertRune(buf: *ConcatBuffer, value: rune)
 // An integer or a floating-point number uses its default format overridden by `strFormat`, and
 // ignores `convFmt`. Other types go through [[Core.StrConv.convertAny]].
 func convert!{T}(buf: *ConcatBuffer, value: T, convFmt: ConvertFormat, strFormat: maybe string)
+    where ends buf.firstBucket
 {
     #static if Reflection.isInteger(T)
     {

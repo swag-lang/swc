@@ -641,6 +641,7 @@ func fromUnicode(src: [..] const rune)->String
 }
 
 internal func appendUnicode!{Swapped: bool}(result: *String, src: [..] const rune)
+    where ends result
 {
     // Four bytes per rune in the worst case, and one more for the terminator.
     let capacity = 4 * src.count
@@ -869,6 +870,7 @@ func fromUtf16(src: [..] const u16)->String
 }
 
 internal func appendUtf16!{Swapped: bool}(result: *String, src: [..] const u16)
+    where ends result
 {
     let capacity = 4 * src.count
     result.grow(result.length + capacity + 1)

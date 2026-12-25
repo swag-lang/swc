@@ -114,8 +114,7 @@ impl Dfa
     // actually needs them.
     #[Swag.Inline]
     mtd ensure(program: *const Program)
-        where ends .hashSlots
-        where ends .seen
+        where ends me
     {
         if .stride == 0
         {
@@ -129,8 +128,7 @@ impl Dfa
     // branch alive after a match: the leftmost start is found by the branch that reaches
     // furthest back, not by the one the pattern prefers.
     mtd configure(program: *const Program)
-        where ends .hashSlots
-        where ends .seen
+        where ends me
     {
         // A state identifier is stored already multiplied by the stride, and the stride is a
         // power of two: the transition for the byte being read is then one addition away from
@@ -159,7 +157,7 @@ impl Dfa
 
     // Empties the cache, keeping only the dead state.
     mtd reset()
-        where ends .hashSlots
+        where ends me
     {
         .stateOffset.clear()
         .stateFlags.clear()
@@ -194,6 +192,7 @@ impl Dfa
     // Returns the identifier of the state holding those program counters and flags, creating
     // it when it is new.
     mtd intern(pcs: [..] const u32, flags: u32)->u32
+        where ends me
     {
         var tags = 0_u32
         if (flags & FlagIsMatch) != 0
@@ -294,9 +293,8 @@ impl Dfa
     // the byte behind the position and the byte in front of it are known — and only then does
     // each of them read the byte.
     mtd computeTransition(program: *const Program, stateId: u32, symbol: u64)->u32
-        where ends .closure
-        where ends .stack
-        where ends .stepped
+        where ends me
+        where ends me
     {
         let index  = .indexOf(stateId)
         let offset = .stateOffset[index]
@@ -419,7 +417,7 @@ impl Dfa
     // Every search begins here, so the answer is a table read and the state is built only the
     // first time each look-behind context is seen.
     mtd startState(program: *const Program, hay: [..] const u8, at: u64, anchored: bool)->u32
-        where ends .roots
+        where ends me
     {
         var flags = FlagIsStart
         if at == (.reverse ? hay.count : 0_u64)
@@ -448,7 +446,7 @@ impl Dfa
 
     // Builds one start state, the first time its look-behind context is met.
     mtd createStartState(program: *const Program, flags: u32, index: u64, anchored: bool)->u32
-        where ends .roots
+        where ends me
     {
         .roots.clear()
         .roots.add(anchored ? program.start : program.startUnanchored)
@@ -473,6 +471,7 @@ impl Dfa
     // boundary needs the whole scalar value, or a cache that filled up — and the caller must
     // run the simulation instead. It never means "no match".
     mtd searchForward(program: *const Program, prefilter: *const Prefilter, hay: [..] const u8, start, limit: u64)->{ found: bool, quit: bool, end: u64 }
+        where ends me
     {
         var result: #returntype
         .ensure(program)
@@ -582,7 +581,7 @@ impl Dfa
 
     // Skips to the next offset a match could begin at, and re-enters the automaton there.
     mtd resync(program: *const Program, prefilter: *const Prefilter, hay: [..] const u8, pos, limit: u64)->{ found: bool, quit: bool, at: u64, state: u32 }
-        where ends .roots
+        where ends me
     {
         var result: #returntype
 
@@ -611,6 +610,7 @@ impl Dfa
     // a start state, and one answer — where the match ends, or that there is none, or that the
     // automaton refuses the subject.
     mtd searchAnchoredEnd(program: *const Program, hay: [..] const u8, start, limit: u64)->u64
+        where ends me
     {
         .ensure(program)
         if .exhausted
@@ -690,6 +690,7 @@ impl Dfa
     // below 'start' belongs to a match the caller has already reported, so the walk stops
     // there.
     mtd searchReverse(program: *const Program, hay: [..] const u8, start, end: u64)->{ found: bool, quit: bool, start: u64 }
+        where ends me
     {
         var result: #returntype
         .ensure(program)
@@ -785,9 +786,8 @@ impl Dfa
     // first time it is asked. The search loops inline this; it is here for the steps that are
     // not on the hot path.
     mtd transition(program: *const Program, stateId: u32, symbol: u64)->u32
-        where ends .closure
-        where ends .stack
-        where ends .stepped
+        where ends me
+        where ends me
     {
         let slot   = cast(u64, (stateId & StateIndexMask)) + symbol
         let cached = .trans[slot]

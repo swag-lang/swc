@@ -71,7 +71,7 @@ impl NameTerm
     mtd isMatch(candidate: string)->bool
         where .matcher keeps candidate
         where ends .matcher
-        where ends any Parser.RegExp
+        where ends .matcher.borrowedExpression
     {
         return .wildcard ? .matchesPattern(candidate) : .matcher.isMatch(candidate)
     }
@@ -80,7 +80,7 @@ impl NameTerm
     mtd appendMatches(candidate: string, spans: *Array!{NameSpan})
         where .matcher keeps candidate
         where ends .matcher
-        where ends any Parser.RegExp
+        where ends .matcher.borrowedExpression
         where ends spans
     {
         if not .wildcard
@@ -250,13 +250,16 @@ impl NameFilter
     mtd const isEmpty()->bool => .terms.isEmpty()
 
     // Returns whether `candidate` satisfies every group.
-    mtd isMatch(candidate: string)->bool => .isMatch([candidate])
+    mtd isMatch(candidate: string)->bool
+        where .terms keeps candidate
+        where ends .terms => .isMatch([candidate])
 
     // Returns whether several texts describing one item satisfy every group together.
     //
     // Different texts can answer different terms. An excluded term rejects the item when any text contains it.
     mtd isMatch(candidates: [..] const string)->bool
         where .terms keeps candidates
+        where ends .terms
     {
         var at: u64
         while at < .terms.count
@@ -283,6 +286,7 @@ impl NameFilter
     // The ranges describe each term independently of whether the whole filter accepts `candidate`.
     mtd findAll(candidate: string)->Array!{NameSpan}
         where .terms keeps candidate
+        where ends .terms
     {
         var found: Array!{NameSpan}
         for ref term in .terms where not term.excluded

@@ -208,6 +208,7 @@ internal impl Watcher
     }
 
     mtd closeNative()
+        where ends .native
     {
         if not .native
         {
@@ -480,6 +481,7 @@ internal impl Watcher
     }
 
     mtd nextNative(waitMilliseconds: u32)->WatchBatch fail
+        where ends .native
     {
         return catch .waitForChanges(waitMilliseconds) as error
         {

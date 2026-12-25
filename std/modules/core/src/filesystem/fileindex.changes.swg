@@ -10,12 +10,14 @@ struct VolumeChanges
 impl VolumeChanges
 {
     mtd set(name: #move VolumeName)
+        where ends .updated
     {
         .deleted.remove(name.id)
         discard .updated.add(name.id, #move name)
     }
 
     mtd remove(id: u64)
+        where ends .deleted
     {
         .updated.remove(id)
         .deleted.add(id)
@@ -23,6 +25,7 @@ impl VolumeChanges
 
     mtd apply(records: *Array!{VolumeName}, checkpoint: maybe Checkpoint)->bool
         where ends records
+        where ends .updated
     {
         if not .updated.count and .deleted.isEmpty()
         {

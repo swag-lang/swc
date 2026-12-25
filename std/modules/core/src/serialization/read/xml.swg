@@ -79,6 +79,7 @@ public impl Xml
     }
 
     internal mtd readEndTag() fail
+        where ends .stackTags
     {
         try .closeTag(try .readTag())
     }
@@ -236,6 +237,7 @@ public impl Xml
     // Starts decoding from borrowed XML bytes and resets reusable state.
     mtd startRead(input: [..] const u8) fail
         where .stream.readBuffer keeps input
+        where ends .stackTags
     {
         .stream = ByteStream.openRead(input)
         .stackTags.clear()
@@ -276,6 +278,7 @@ public impl Xml
 
     // Reads and validates the matching tag that closes a section.
     mtd endSection() fail
+        where ends .stackTags
     {
         try .readEndTag()
     }
@@ -302,6 +305,7 @@ public impl Xml
 
     // Reads the matching root close tag and rejects non-whitespace data after it.
     mtd endRoot() fail
+        where ends .stackTags
     {
         try .readEndTag()
         .zapBlanks()
@@ -329,6 +333,7 @@ public impl Xml
 
     // Reads the end tag of the current element.
     mtd endElement(_: TypeValue) fail
+        where ends .stackTags
     {
         try .readEndTag()
     }

@@ -79,6 +79,7 @@ impl HuffmanTable
     }
 
     mtd read(source: [..] const u8)->u64 fail
+        where ends .pairs
     {
         if not source.count
         {
@@ -372,6 +373,7 @@ impl LiteralDecoder
     mtd decode(source: [..] const u8, limit: u64)->{ literals: [..] const u8, consumed: u64 } fail
         where result from me or source
         where ends .table.pairs
+        where ends .buffer
     {
         if not source.count
         {

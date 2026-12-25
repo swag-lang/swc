@@ -238,6 +238,7 @@ impl TaskGraph
     // Runs `node` on `executor` instead of the pool: for a job that must stay on one thread,
     // such as one that submits to a graphics device.
     mtd pin(node: TaskNode, executor: *Swag.Executor)
+        where .blocks keeps executor
     {
         let target = unwrap node.node
         Swag.assert(target.held, "a job is pinned before it starts")
@@ -396,6 +397,7 @@ impl TaskGraph
 
     // Waits for the graph, then forgets its jobs, keeping their storage for the next build.
     mtd reset()
+        where ends .blocks
     {
         .wait()
         .clearNodes()

@@ -95,6 +95,8 @@ impl ArrayPtr
     //
     // The capacity is unchanged.
     mtd clear()
+        where ends any T
+        where drops T
     {
         for item in me
         {
@@ -119,6 +121,8 @@ impl ArrayPtr
     // does nothing. Remove its entry before clearing or dropping the array, or it will be deleted
     // again. Use [[deleteAt]], [[deleteAtUnordered]], or [[deleteBack]] to delete and remove it together.
     mtd destroy(item: maybe *T)
+        where ends item
+        where drops T
     {
         Memory.delete(item, .allocator)
     }
@@ -138,6 +142,7 @@ impl ArrayPtr
 
     // Allocates a default-initialized object, inserts its pointer at `index`, and returns it.
     mtd insertNew(index: u64)->*T
+        where ends .buffer
     {
         Debug.safetyBoundCheck(index <= .count, "index out of range")
         .grow(.count + 1)
@@ -180,6 +185,9 @@ impl ArrayPtr
     //
     // Use [[Core.Array.removeAtOrdered]] to remove the pointers without deleting the objects.
     mtd deleteAt(index: u64, num: u64 = 1)
+        where ends .buffer
+        where ends any T
+        where drops T
     {
         // Check the range before deleting anything: a bad index must not free unrelated objects.
         Debug.safetyBoundCheck(isRangeInBounds(.count, index, num), "index out of range")
@@ -197,6 +205,9 @@ impl ArrayPtr
     // The order of the remaining pointers is not preserved. Use [[Core.Array.removeAt]] to remove
     // the pointer without deleting the object.
     mtd deleteAtUnordered(index: u64)
+        where ends .buffer
+        where ends any T
+        where drops T
     {
         Debug.safetyBoundCheck(index < .count, "index out of range")
         let buffer = .storage()
@@ -209,6 +220,9 @@ impl ArrayPtr
     // Does nothing when the array is empty. Use [[Core.Array.popBack]] or [[Core.Array.removeBack]]
     // to remove the pointer without deleting the object.
     mtd deleteBack()
+        where ends .buffer
+        where ends any T
+        where drops T
     {
         if .isEmpty()
         {

@@ -25,6 +25,7 @@ impl Shared
     //
     // The storage comes from `allocator`, or from the allocator active at the call.
     func create(value: #move T, allocator: maybe Swag.IAllocator = null)->Shared!{T}
+        where drops T
     {
         let owner   = allocator orelse Swag.getContext().allocator
         let storage = Memory.new!{SharedStorage!{T}}(owner)

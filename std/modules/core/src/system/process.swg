@@ -60,6 +60,7 @@ impl ProcessEnvironment
 
     // Binds `name` to `value`, replacing any previous binding.
     mtd set(name, value: string)
+        where ends .variables
     {
         .variables[ProcessEnvironment.storedName(name)] = String.from(value)
     }
@@ -307,12 +308,16 @@ impl Process
     // Bounded reads keep a continuously writing stream from starving its peer or a timeout.
     // EOF or a native pipe-read failure closes that stream; already captured text is retained.
     mtd readAvailable()
+        where ends .error
+        where ends .output
     {
         .drainPipeNative(ref .outputPipe, ref .output, 65536)
         .drainPipeNative(ref .errorPipe, ref .error, 65536)
     }
 
     internal mtd captureExitOutput()
+        where ends .error
+        where ends .output
     {
         // Each native drain snapshots availability; inherited pipes in grandchildren do not
         // make a process wait promise EOF or wait for those grandchildren to terminate.
@@ -325,6 +330,8 @@ impl Process
     // After exit, captures bytes available at that instant without waiting for descendant-held
     // pipes to close. Linux reports normal exit codes 0..255, or 128 plus the terminating signal.
     mtd waitForExit()->s32 fail
+        where ends .error
+        where ends .output
     {
         if .exited
         {
@@ -347,6 +354,8 @@ impl Process
     // Zero performs one poll. Elapsed drain time counts against the deadline. Scheduling and
     // a single bounded drain can delay return beyond it. Timeout retains ownership of the child.
     mtd tryWaitForExit(timeout: Time.Duration)->bool fail
+        where ends .error
+        where ends .output
     {
         if not timeout.isValidTimeout()
         {
@@ -386,6 +395,8 @@ impl Process
     // Linux sends SIGKILL (observed status 137); Windows requests exit code 1. An already exited
     // or closed owner is unchanged. Windows also provides an overload taking a native exit code.
     mtd kill() fail
+        where ends .error
+        where ends .output
     {
         try .killNative()
     }

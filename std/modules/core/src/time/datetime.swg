@@ -366,6 +366,7 @@ impl Serialization.ISerialize for DateTime
 {
     // Reads the value from the text written by `write`; a binary decoder reads the fields instead.
     mtd impl read(decoder: Serialization.IDecoder)->bool fail
+        where ends decoder
     {
         if decoder.isTextual()
         {
@@ -379,6 +380,7 @@ impl Serialization.ISerialize for DateTime
 
     // Writes the value as [[Core.Time.DateTimeFormat.DateTimeIsoMs]] text; a binary encoder writes the fields instead.
     mtd impl write(encoder: Serialization.IEncoder)->bool fail
+        where ends encoder
     {
         if not encoder.isTextual()
         {
@@ -402,6 +404,7 @@ impl StrConv.IConvert for DateTime
     // `DateTimeIsoMs`, `DateTimeIsoHm`, `DateIso`, `TimeIso`, `TimeIsoMs`, `TimeIsoHm`, and
     // `Date`. Any other format uses the default.
     mtd const impl convert(buf: *ConcatBuffer, _: StrConv.ConvertFormat, strFormat: maybe string)
+        where ends buf.firstBucket
     {
         var fmt = DateTimeFormat.DateTime
         if strFormat.count == 1

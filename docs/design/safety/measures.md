@@ -178,6 +178,13 @@ An empty cell was not measured. The limit of `gui` comes from its analyses of to
 **The limit is not met**: the checkers are at 2.6 times the limit in `core`, 5.6 times in the compiler and 4.2 times in `swagvault`.
 Every line gives the same errors as the one before it, on the compiler, `pixel`, `swagvault` and `gui`.
 
+**Measured in milliseconds.** Milliseconds of the three checkers and of what they share, with every source of the module strict, on one thread: least of three runs, before and
+after the change, on a loaded machine. The sources that are measured stay the same.
+
+| Date | Change | `core` | `compiler` | `gui` | `swagvault` |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-25 | Objects of owned lists that end through a closure | 134, 149 | 995, 1,084 | 8,347, 8,339 | 2,071, 1,968 |
+
 **`8f2422a269` was slower, and why.** Before it, a function above a limit of work was refused. All functions are now judged to the
 end. The time went to three things:
 

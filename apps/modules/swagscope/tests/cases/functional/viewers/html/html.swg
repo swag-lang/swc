@@ -27,15 +27,18 @@ func htmlViewerFixturePath()->String => Path.combine(scopeTestFixtureDirectory()
 func finishHtmlViewer(host: *Testing.HeadlessHost, result: *ViewerSession)
 {
     Swag.require(result.isLoading != null)
-    let isLoading = result.isLoading
+    var isLoading = result.isLoading
 
-    var attempts: u32
-    while isLoading() and attempts < 100
+    Threading.waitUntil("the html document to load", func|host, ref isLoading|()->bool
     {
-        Threading.Thread.sleep(5_ms)
+        if not isLoading!()
+        {
+            return true
+        }
+
         host.app.runFrame()
-        attempts += 1
-    }
+        return not isLoading!()
+    })
 
     Swag.require(not result.isLoading())
 }
@@ -267,11 +270,11 @@ func finishHtmlViewer(host: *Testing.HeadlessHost, result: *ViewerSession)
     Swag.require(panel.view.searchMatchRect(ref bounds))
     panel.view.clearSearch()
     host.click(Math.Point{bounds.x + bounds.width / 2, bounds.y + bounds.height / 2})
-    for 100 where panel.view.isLoading()
+    Threading.waitUntil("the chosen link to load", func|host = ref host, panel|()->bool
     {
-        Threading.Thread.sleep(5_ms)
         host.app.runFrame()
-    }
+        return not panel.view.isLoading()
+    })
 
     Swag.require(panel.factsFinal and panel.shownFacts.title == "Second", panel.shownFacts.title)
 }

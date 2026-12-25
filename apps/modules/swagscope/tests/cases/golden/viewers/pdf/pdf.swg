@@ -96,6 +96,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     let view = assume cast(*PdfDocument.Panel, window.currentView)
     view.openPages()
     settlePdfGallery(ref host, view)
+    settlePdfPages(ref host, window, view.pdfView)
     let image = host.renderSettled(ref host.surfaceWnd)
     assertScopeImageGolden(ref image, "viewer.pdf.pages.encre")
 }
@@ -113,6 +114,12 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     window.openFile(path, remember: false)
     completeQueuedViewerFile(ref host, window)
     window.sendCommandEvent(ViewerCommands.Outline)
+    let view = assume cast(*PdfDocument.Panel, window.currentView)
+    settleOutline(ref host, unwrap view.outline)
+    settlePdfPages(ref host, window, view.pdfView)
+
+    // The bar over the page withdraws on a timer, which the waits above may or may not have reached.
+    window.revealViewerBar()
     let image = host.renderSettled(ref host.surfaceWnd)
     assertScopeImageGolden(ref image, "viewer.pdf.bookmarks.paper")
 }
@@ -156,23 +163,14 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     for index in 4_u64
     {
         view.pdfView.showPage(index)
-        for 4000
-        {
-            discard host.render(window)
-            view.pdfView.selectAll()
-            if view.pdfView.hasSelection()
-            {
-                break
-            }
-
-            Threading.Thread.sleep(1_ms)
-        }
-
+        settlePdfPages(ref host, window, view.pdfView)
+        view.pdfView.selectAll()
         Swag.require(view.pdfView.hasSelection())
         view.pdfView.clearSelection()
     }
 
     view.pdfView.showPage(0)
+    settlePdfPages(ref host, window, view.pdfView)
     host.settleAnimations(window, 4)
     var image = host.render(window)
     assertScopeImageGolden(ref image, "viewer.pdf.booklet.encre")

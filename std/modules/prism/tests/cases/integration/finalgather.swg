@@ -13,6 +13,7 @@ using Core.Math
     let gpu: IDevice = device
     if not gpu.features().rayQuery or not GlobalIllumination.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 
@@ -88,6 +89,7 @@ using Core.Math
     let gpu: IDevice = device
     if not gpu.features().rayQuery or not GlobalIllumination.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 

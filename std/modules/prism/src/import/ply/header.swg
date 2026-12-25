@@ -11,15 +11,15 @@ private const MaxExcerptBytes = 64_u64
 
 func invalidError(format: string, values: ...)->Errors.InvalidFormatError
     where result from nothing
-    => Errors.InvalidFormatError{Errors.mkString(Format.toString(format, values))}
+        => Errors.InvalidFormatError{Errors.mkString(Format.toString(format, values))}
 
 func unsupportedError(format: string, values: ...)->Errors.UnsupportedFormatError
     where result from nothing
-    => Errors.UnsupportedFormatError{Errors.mkString(Format.toString(format, values))}
+        => Errors.UnsupportedFormatError{Errors.mkString(Format.toString(format, values))}
 
 func limitError(format: string, values: ...)->Errors.OverflowError
     where result from nothing
-    => Errors.OverflowError{Errors.mkString(Format.toString(format, values))}
+        => Errors.OverflowError{Errors.mkString(Format.toString(format, values))}
 
 // Returns the start of a word of the file, short enough to be quoted in an error.
 func excerpt(word: string)->string => word[until Math.min(word.count, MaxExcerptBytes)]

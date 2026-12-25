@@ -75,7 +75,8 @@ func MultiByteToWideChar(codePage: u32, flags: u32, src: *const u8, srcCount: s3
     Swag.require(CreateProcessW(null, ref commandLine[0], null, null, 0, CreateSuspended | DetachedProcess, null, null, ref startup, ref information) != 0)
 
     Swag.require(TerminateProcess(information.hProcess, 3_u32) != 0)
-    Swag.require(WaitForSingleObject(information.hProcess, 5000_u32) == WaitObject0)
+    // The launcher stops a test that hangs.
+    Swag.require(WaitForSingleObject(information.hProcess, 0xFFFF_FFFF) == WaitObject0)
 
     var exitCode: u32
     Swag.require(GetExitCodeProcess(information.hProcess, ref exitCode) != 0)

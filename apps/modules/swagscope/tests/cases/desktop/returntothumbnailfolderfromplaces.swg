@@ -30,7 +30,9 @@ using Core, Gui
         input.moveTo(crumb, point)
         journey.surface.surfaceToScreen(ref point)
         var accepted: bool
-        let deadline = Time.monotonicMilliseconds() + 5_000
+
+        // The menu runs its own modal loop: this only stops a journey that hangs.
+        let deadline = Time.monotonicMilliseconds() + 600_000
         journey.app.sigFrame += func|input = ref input, crumb, ref accepted, deadline|(_)
         {
             Swag.require(Time.monotonicMilliseconds() < deadline, "the overflow did not complete")

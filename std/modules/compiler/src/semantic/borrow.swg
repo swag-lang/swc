@@ -169,7 +169,10 @@ func openBorrow(body: *Body, value: Operand, param: *const Parameter, index: u32
     let kind   = body.kindOf(value.type)
     let isPair = TypeTable.isPair(kind) and kind != .Variadic
     if value.kind != .Place or
-       kind != .Struct and kind != .Record and kind != .Closure and not isPair or
+       kind != .Struct and
+       kind != .Record and
+       kind != .Closure and
+       not isPair or
        param.isMove or
        body.builder.isDead or
        body.sizeOf(value.type) == 0
@@ -180,10 +183,10 @@ func openBorrow(body: *Body, value: Operand, param: *const Parameter, index: u32
     let program = body.program
     let enter   = borrowFunction(program, "__openBorrow")
     program.holdsValues = true
-    let type    = libraryType(program, "__BorrowRecord")
-    let token   = body.tree().node(node).token
-    let owner   = program.function(index).symbol
-    var name    = String.from("a value argument")
+    let type  = libraryType(program, "__BorrowRecord")
+    let token = body.tree().node(node).token
+    let owner = program.function(index).symbol
+    var name  = String.from("a value argument")
     if param.name != 0
     {
         name = Format.toString("parameter '%' of '%'", program.names.get(param.name), owner == 0 ? "?" : program.fullName(owner).toString())
@@ -281,8 +284,12 @@ impl AddressRoots
                 var found = AnyRoot
                 switch inst.op
                 {
-                case .SlotAddress: found = inst.a
-                case .Copy, .And:  found = .roots[inst.a]
+                case .SlotAddress:
+                    found = inst.a
+
+                case .Copy, .And:
+                    found = .roots[inst.a]
+
                 case .Add, .Sub:
 
                     // The other operand is a distance.
@@ -329,11 +336,11 @@ private func writesMemory(op: IrOp)->bool
 {
     switch op
     {
-    case .Store, .MemCopy, .MemZero, .AtomicStore, .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare, .Vector:
+    case .Store, .MemCopy, .MemZero, .AtomicStore, .AtomicAdd, .AtomicAnd,
+         .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare, .Vector:
         return true
 
-    default:
-        return false
+    default: return false
     }
 }
 
@@ -341,17 +348,21 @@ private func sizeOfWrite(inst: IrInst)->u64
 {
     switch inst.op
     {
-    case .MemCopy, .MemZero: return inst.imm
-    case .Vector:            return 0
+    case .MemCopy, .MemZero:
+        return inst.imm
+
+    case .Vector:
+        return 0
+
     default:
         switch inst.type
         {
-        case .I8:       return 1
-        case .I16:      return 2
+        case .I8:        return 1
+        case .I16:       return 2
         case .I32, .F32: return 4
-        case .V128:     return 16
-        case .V256:     return 32
-        default:        return 8
+        case .V128:      return 16
+        case .V256:      return 32
+        default:         return 8
         }
     }
 }
@@ -407,8 +418,10 @@ func guardWrites(body: *Body)
         let size = isActive and writesMemory(inst.op) ? sizeOfWrite(inst) : 0_u64
         let slot = size != 0 ? origins.slotOf(inst.a) : NoValue
         if size == 0 or
-           slot != NoValue and not lent[slot] or
-           target.hasNewResult and origins.paramOf(inst.a) == 0
+           slot != NoValue and
+           not lent[slot] or
+           target.hasNewResult and
+           origins.paramOf(inst.a) == 0
         {
             written.add(inst)
             continue
@@ -480,10 +493,10 @@ private struct BorrowReview
     program: *Program
     writes:  Array!{bool}     // For each function of the module, whether it can write what its caller sees
     early:   HashTable!{u64, bool}     // What is known of the parameters, by function and by number
-    depth:   u32              // Number of functions being looked at
-    enter:   u32              // The function that tells the runtime that a call holds a value
-    guard:   u32              // The one that asks whether a write is free
-    leave:   u32              // The one that gives a value back
+    depth:   u32     // Number of functions being looked at
+    enter:   u32     // The function that tells the runtime that a call holds a value
+    guard:   u32     // The one that asks whether a write is free
+    leave:   u32     // The one that gives a value back
 }
 
 private impl BorrowReview
@@ -512,7 +525,9 @@ private impl BorrowReview
 
             // Its result can go anywhere.
             let called = ref .program.module.functions[inst.a]
-            return called.hasNewResult and origins.slotOf(code.arguments[inst.b]) == NoValue and origins.paramOf(code.arguments[inst.b]) != 0
+            return called.hasNewResult and
+                   origins.slotOf(code.arguments[inst.b]) == NoValue and
+                   origins.paramOf(code.arguments[inst.b]) != 0
 
         default:
             return false
@@ -588,7 +603,7 @@ private impl BorrowReview
                 var isLate = after[i]
                 for j in block.first until block.first + block.count
                 {
-                    let inst = code.code[j]
+                    let inst      = code.code[j]
                     let isWriting = .writesOutside(code, ref origins, inst)
 
                     // A copy ends with the value read, even onto itself.
@@ -660,10 +675,13 @@ private impl BorrowReview
 
             return inst.op == .CallIndirect and origins.paramOf(inst.a) == param
 
-        case .Nop, .Const, .SlotAddress, .GlobalAddress, .FuncAddress, .HostAddress, .Jump, .Branch, .Trap, .Breakpoint, .LoadThread:
+        case .Nop, .Const, .SlotAddress, .GlobalAddress, .FuncAddress,
+             .HostAddress, .Jump, .Branch, .Trap, .Breakpoint, .LoadThread:
             return false
 
-        case .Store where origins.slotOf(inst.a) != NoValue and code.slots[origins.slotOf(inst.a)].isShown and inst.type == .I64:
+        case .Store where origins.slotOf(inst.a) != NoValue and
+                          code.slots[origins.slotOf(inst.a)].isShown and
+                          inst.type == .I64:
 
             // It tells a debugger where the parameter is.
             return false
@@ -684,7 +702,10 @@ private impl BorrowReview
                 return true
             }
 
-            if inst.op == .Jump or inst.op == .Branch or inst.op == .Return or .writesOutside(code, origins, inst)
+            if inst.op == .Jump or
+               inst.op == .Branch or
+               inst.op == .Return or
+               .writesOutside(code, origins, inst)
             {
                 return false
             }
@@ -716,10 +737,10 @@ private impl BorrowReview
             }
 
             // The words of a string, a slice, an `any` or an interface travel instead of its address.
-            var word    = address
-            var isPair  = false
-            var place   = NoValue
-            var j       = i + 1
+            var word   = address
+            var isPair = false
+            var place  = NoValue
+            var j      = i + 1
             while j < code.code.count
             {
                 let inst = code.code[j]

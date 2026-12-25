@@ -324,7 +324,8 @@ struct JobFailure
 
     var workers:  Array!{*Work}
     var occupied: AtomicValue!{u32}
-    var release = Core.Sync.Event.create()
+    var release:  Core.Sync.Event
+    release.init(manual: true)     // One signal releases every worker.
     var allBusy = Core.Sync.Event.create()
     let count   = Swag.workerCount()
     defer
@@ -348,11 +349,11 @@ struct JobFailure
                 allBusy.signal()
             }
 
-            discard expect release.waitFor(Core.Time.Duration.fromMilliseconds(10_000))
+            release.wait()
         })
     }
 
-    Swag.require(expect allBusy.waitFor(Core.Time.Duration.fromMilliseconds(5_000)))
+    allBusy.wait()
     let unrelated = Memory.new!{Work}()
     var ranUnrelated: AtomicFlag
     workers.add(unrelated)

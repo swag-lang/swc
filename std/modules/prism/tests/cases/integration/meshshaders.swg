@@ -215,6 +215,7 @@ func clusterFrame(device: *VulkanDevice, renderer: *Renderer, world: *const Rend
     let gpu: IDevice = device
     if not gpu.features().meshShaders
     {
+        reportSkippedCase()
         return
     }
 
@@ -300,21 +301,7 @@ func cutRenderer(gpu: IDevice, scene: *const Scene, directory: string, meshShade
 // then four more.
 func settleCut(renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle)
 {
-    var settled = false
-    for 100
-    {
-        drawMeshesUntil(renderer, world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
-        let before = renderer.meshStreamingStats()
-        drawMeshesUntil(renderer, world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
-        let after = renderer.meshStreamingStats()
-        if after.loadedRegions == before.loadedRegions and after.releasedRegions == before.releasedRegions
-        {
-            settled = true
-            break
-        }
-    }
-
-    Swag.require(settled, "the GPU cut did not settle")
+    drawClustersUntil(renderer, world, camera, target, func(renderer: *Renderer)->bool => renderer.viewState.gpuCulling.buckets.count > 0)
     for 4
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
@@ -345,6 +332,7 @@ func meshBuckets(renderer: *const Renderer)->u64
     let gpu: IDevice = device
     if not gpu.features().meshShaders or not gpu.features().indirectCount
     {
+        reportSkippedCase()
         return
     }
 
@@ -626,6 +614,7 @@ func meshCounts(gpu: IDevice, renderer: *Renderer)->MeshClusterCounts
     let gpu: IDevice = device
     if not gpu.features().meshShaders
     {
+        reportSkippedCase()
         return
     }
 
@@ -696,6 +685,7 @@ func meshCounts(gpu: IDevice, renderer: *Renderer)->MeshClusterCounts
     let gpu: IDevice = device
     if not gpu.features().meshShaders
     {
+        reportSkippedCase()
         return
     }
 
@@ -800,6 +790,7 @@ func meshCounts(gpu: IDevice, renderer: *Renderer)->MeshClusterCounts
     let gpu: IDevice = device
     if not gpu.features().meshShaders or not gpu.features().indirectCount
     {
+        reportSkippedCase()
         return
     }
 
@@ -878,6 +869,7 @@ const FacingFragment = """
     let gpu: IDevice = device
     if not gpu.features().meshShaders
     {
+        reportSkippedCase()
         return
     }
 

@@ -36,7 +36,7 @@ using Core, Gui, Pixel
     Swag.require(not explorer.entries[0].attempted and explorer.entries[0].previewFailure == .None)
 
     explorer.filter.setText("")
-    for 8
+    Threading.waitUntil("the previews of the two rows", func|host = ref host, explorer|()->bool
     {
         for preview in explorer.previews where preview.started
         {
@@ -44,11 +44,8 @@ using Core, Gui, Pixel
         }
 
         host.pump()
-        if explorer.entries[0].previewFailure == .Error and explorer.entries[1].texture.isValid()
-        {
-            break
-        }
-    }
+        return explorer.entries[0].previewFailure == .Error and explorer.entries[1].texture.isValid()
+    })
 
     Swag.require(explorer.entries[0].previewFailure == .Error and not explorer.entries[0].texture.isValid())
     Swag.require(explorer.cached.count == 1 and explorer.cached[0] == 1)
@@ -296,12 +293,11 @@ using Core, Gui, Pixel
     window.applyLayout()
     explorer.requestPreview()
 
-    let deadline = Time.monotonicMilliseconds() + 5_000
-    while explorer.cached.isEmpty() and Time.monotonicMilliseconds() < deadline
+    Threading.waitUntil("the cached preview to be published", func|host = ref host, explorer|()->bool
     {
         host.pump()
-        Threading.Thread.sleep(1_ms)
-    }
+        return not explorer.cached.isEmpty()
+    })
 
     Swag.require(explorer.entries.count == 3 and explorer.cached.count == 1)
     Swag.require(Path.equals(explorer.entries[explorer.cached[0]].path, picture))
@@ -456,7 +452,7 @@ using Core, Gui, Pixel
     Swag.require(explorer.status.text() == appStrings().explore_ClearingCaches)
     Swag.require(window.sendComputeCommandStateEvent(ViewerCommands.ClearCaches).disabled)
     preview.task.wait()
-    for 100 where explorer.clearingCaches
+    Threading.waitUntil("the caches to be cleared", func|host = ref host, explorer|()->bool
     {
         host.pump()
         if explorer.cacheClear.started
@@ -464,8 +460,8 @@ using Core, Gui, Pixel
             explorer.cacheClear.task.wait()
         }
 
-        Threading.Thread.sleep(1_ms)
-    }
+        return not explorer.clearingCaches
+    })
 
     Swag.require(not explorer.clearingCaches and not File.exists(cached))
     Swag.require(explorer.status.text().count == 0)
@@ -509,12 +505,12 @@ using Core, Gui, Pixel
         preview.task.wait()
     }
 
-    for 100
+    Threading.waitUntil("the cached music details", func|host = ref host, explorer|()->bool
     {
         host.pump()
         if explorer.entries[0].music().title == "Discovery"
         {
-            break
+            return true
         }
 
         for preview in explorer.previews where preview.started
@@ -522,8 +518,8 @@ using Core, Gui, Pixel
             preview.task.wait()
         }
 
-        Threading.Thread.sleep(1_ms)
-    }
+        return false
+    })
 
     Swag.require(explorer.entries[0].music().title == "Discovery")
     explorer.showInformation()
@@ -587,22 +583,16 @@ using Core, Gui, Pixel
         preview.task.wait()
     }
 
-    for 100
+    Threading.waitUntil("the preview slots to be freed", func|host = ref host, explorer|()->bool
     {
         host.pump()
-        var busy = false
-        for preview in explorer.previews
+        for preview in explorer.previews where preview.started
         {
-            busy = busy or preview.started
+            return false
         }
 
-        if not busy
-        {
-            break
-        }
-
-        Threading.Thread.sleep(1_ms)
-    }
+        return true
+    })
 
     Swag.require(explorer.cached.isEmpty())
 
@@ -613,22 +603,16 @@ using Core, Gui, Pixel
         preview.task.wait()
     }
 
-    for 100
+    Threading.waitUntil("the preview slots to be freed", func|host = ref host, explorer|()->bool
     {
         host.pump()
-        var busy = false
-        for preview in explorer.previews
+        for preview in explorer.previews where preview.started
         {
-            busy = busy or preview.started
+            return false
         }
 
-        if not busy
-        {
-            break
-        }
-
-        Threading.Thread.sleep(1_ms)
-    }
+        return true
+    })
 
     Swag.require(explorer.cached.count == count)
     for ref entry in explorer.entries
@@ -838,7 +822,7 @@ using Core, Gui, Pixel
     explorer.setMode(.Medium)
     completeExplorer(ref host, explorer)
     window.applyLayout()
-    for 12
+    Threading.waitUntil("the three folder previews", func|host = ref host, explorer|()->bool
     {
         explorer.requestPreview()
         for preview in explorer.previews where preview.started
@@ -847,11 +831,8 @@ using Core, Gui, Pixel
         }
 
         host.pump()
-        if explorer.cached.count == 3
-        {
-            break
-        }
-    }
+        return explorer.cached.count == 3
+    })
 
     Swag.require(explorer.shown.count == 3)
     for row in 2

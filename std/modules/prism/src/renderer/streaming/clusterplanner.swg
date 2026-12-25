@@ -67,7 +67,11 @@ impl Renderer
         if planner.running and planner.revision == streaming.clusterRevision
         {
             var clock: Time.Stopwatch
-            clock.start()
+            if not streaming.untimed
+            {
+                clock.start()
+            }
+
             for 32
             {
                 if planner.drop == planner.order.count or clock.elapsedMicroseconds() >= 750

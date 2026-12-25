@@ -171,7 +171,7 @@ private impl VolumeControl
     mtd retranslate()
     {
         .muteButton.setToolTip(appStrings().ui_TipMute, Input.formatKeyShortcut(.None, .M))
-        .slider.toolTip     = appStrings().ui_Volume
+        .slider.toolTip = appStrings().ui_Volume
     }
 
     mtd arrange()

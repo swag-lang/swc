@@ -27,11 +27,11 @@ struct SourceProgram
     imports: Array!{ImportedModule}             // Modules that the sources need, each one after those that it needs itself
     isAlone: bool                               // No other program uses the sources of these modules
 
-    cache:  maybe *ScriptCache = null       // Keeps the code of the script that the command runs
-    held:   HeldImports                     // Keeps what is known of the imports
-    record: maybe *BuildRecord = null       // Remembers the files that `build` writes
-    passed: u32                             // Number of tests that passed
-    facts:  maybe *Semantic.SourceFacts     // Receives what the sources do not say by themselves
+    cache:    maybe *ScriptCache = null          // Keeps the code of the script that the command runs
+    held:     HeldImports                        // Keeps what is known of the imports
+    record:   maybe *BuildRecord = null          // Remembers the files that `build` writes
+    passed:   u32                                // Number of tests that passed
+    facts:    maybe *Semantic.SourceFacts        // Receives what the sources do not say by themselves
     proposal: maybe *Semantic.ClauseProposal     // Receives the clauses that the signatures lack
 
     private
@@ -1319,6 +1319,12 @@ impl SourceProgram
         return false
     }
 
+    // Returns whether an executable has code to run: `#main`, or the hooks of a module that has nothing else.
+    private mtd const hasProgramCode()->bool
+    {
+        return .hasEntry(.Main) or .hasEntry(.Init) or .hasEntry(.Drop)
+    }
+
     private mtd reportNoMain()
     {
         .writer.error("cmd_err_native_main_missing", "native executable needs a '#main' function", "", "add '#main { ... }' to the executable's sources")
@@ -1348,7 +1354,7 @@ impl SourceProgram
             arguments.add(argument.toString())
         }
 
-        let info    = Env.StartInfo{fileName: path, arguments: arguments.toSlice(), standardOutput: .Pipe, standardError: .Pipe}
+        let info    = Env.StartInfo{fileName: path, arguments: arguments.toSlice(), standardOutput: .Pipe, standardError: .Pipe, consoleWindow: false}
         var process = catch Env.startProcess(info)
         {
             .writer.error("cmd_err_native_artifact_start_failed", Format.toString("cannot start '%': the system refuses it", shown))
@@ -1414,7 +1420,7 @@ impl SourceProgram
         let isWindows = .options.os == .Windows
         .making.restart()
         defer .making.stop()
-        if artifact == .Executable and not .hasEntry(.Main)
+        if artifact == .Executable and not .hasProgramCode()
         {
             .reportNoMain()
             return false

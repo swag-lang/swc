@@ -121,11 +121,21 @@ private impl ShownTypes
         let flags  = record.flags & .Const
         switch record.kind
         {
-        case .Bool: shown.kind = .Bool
-        case .Rune, .CharacterLiteral: shown.kind = .Character
-        case .S8, .S16, .S32, .S64, .IntegerLiteral: shown.kind = .Signed
-        case .U8, .U16, .U32, .U64:    shown.kind = .Unsigned
-        case .F32, .F64, .FloatLiteral: shown.kind = .Float
+        case .Bool:
+            shown.kind = .Bool
+
+        case .Rune, .CharacterLiteral:
+            shown.kind = .Character
+
+        case .S8, .S16, .S32, .S64, .IntegerLiteral:
+            shown.kind = .Signed
+
+        case .U8, .U16, .U32, .U64:
+            shown.kind = .Unsigned
+
+        case .F32, .F64, .FloatLiteral:
+            shown.kind = .Float
+
         case .String:
             shown.kind = .Structure
             .member("buffer", .of(types.byteText()), 0)
@@ -149,7 +159,9 @@ private impl ShownTypes
             shown.kind    = .Address
             shown.element = .of(record.element)
 
-        case .Null: shown.kind = .Address
+        case .Null:
+            shown.kind = .Address
+
         case .Slice, .Variadic:
             shown.kind = .Structure
             .member("buffer", .addressOf(record.element, flags), 0)
@@ -170,9 +182,14 @@ private impl ShownTypes
             shown.element = cast(u32, .types.count)
             .add(Native.Invalid, .codeOf(type))
 
-        case .Enum:             .fillEnum(shown, type)
-        case .Struct, .Record:  .fillStruct(shown, type)
-        default:                break
+        case .Enum:
+            .fillEnum(shown, type)
+
+        case .Struct, .Record:
+            .fillStruct(shown, type)
+
+        default:
+            break
         }
     }
 

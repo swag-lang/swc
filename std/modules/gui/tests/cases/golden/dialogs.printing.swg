@@ -46,6 +46,7 @@ using Core, Pixel, Gui.Print
     var document: Document
     document.name  = "Capture"
     document.image = Image.create(120, 80, .RGB8)
+    document.image.clear()
     let printers: [1] Printer = [{name: "Imprimante du bureau", id: "office", isDefault: true}]
     PrintDlg.showDocument(ref host.surface, ref document, "", printers)
     Swag.require(captured)

@@ -67,13 +67,15 @@ private func requireWork(body: func(b: *IrWriter), expected: func(out: [*] f32, 
             let moved = b.op(.AddF, .F32, b.op(.Load, .F32, 0, imm: field * 4), b.op(.MulF, .F32, 2, speed))
             b.store(.F32, 0, moved, field * 4)
         }
-    }, func(out, _, scale)
-    {
-        for i in 4
-        {
-            out[i] += out[i + 4] * scale
-        }
-    }, isPacked: true)
+    },
+                func(out, _, scale)
+                {
+                    for i in 4
+                    {
+                        out[i] += out[i + 4] * scale
+                    }
+                },
+                isPacked: true)
 
     requireWork(func(b)
     {
@@ -88,14 +90,16 @@ private func requireWork(body: func(b: *IrWriter), expected: func(out: [*] f32, 
         {
             b.store(.F32, 0, b.op(.AddF, .F32, b.op(.Load, .F32, 0, imm: i * 4), speed), i * 4)
         }
-    }, func(out, _, scale)
-    {
-        for i in 4
-        {
-            out[i + 4] *= scale
-            out[i]     += out[i + 4]
-        }
-    }, isPacked: true)
+    },
+                func(out, _, scale)
+                {
+                    for i in 4
+                    {
+                        out[i + 4] *= scale
+                        out[i]     += out[i + 4]
+                    }
+                },
+                isPacked: true)
 }
 
 // Lanes that read what the one before wrote, and two addresses that can meet.
@@ -107,13 +111,15 @@ private func requireWork(body: func(b: *IrWriter), expected: func(out: [*] f32, 
         {
             b.store(.F32, 0, b.op(.MulF, .F32, b.op(.Load, .F32, 0, imm: i * 4), 2), 4 + i * 4)
         }
-    }, func(out, _, scale)
-    {
-        for i in 4
-        {
-            out[i + 1] = out[i] * scale
-        }
-    }, isPacked: false)
+    },
+                func(out, _, scale)
+                {
+                    for i in 4
+                    {
+                        out[i + 1] = out[i] * scale
+                    }
+                },
+                isPacked: false)
 
     requireWork(func(b)
     {
@@ -121,13 +127,15 @@ private func requireWork(body: func(b: *IrWriter), expected: func(out: [*] f32, 
         {
             b.store(.F32, 0, b.op(.MulF, .F32, b.op(.Load, .F32, 1, imm: i * 4), 2), i * 4)
         }
-    }, func(out, from, scale)
-    {
-        for i in 4
-        {
-            out[i] = from[i] * scale
-        }
-    }, isPacked: false)
+    },
+                func(out, from, scale)
+                {
+                    for i in 4
+                    {
+                        out[i] = from[i] * scale
+                    }
+                },
+                isPacked: false)
 
     // Reading all the lanes first makes it right again.
     requireWork(func(b)
@@ -142,14 +150,16 @@ private func requireWork(body: func(b: *IrWriter), expected: func(out: [*] f32, 
         {
             b.store(.F32, 0, value, i * 4)
         }
-    }, func(out, from, scale)
-    {
-        let row = [from[0], from[1], from[2], from[3]]
-        for i in 4
-        {
-            out[i] = row[i] * scale
-        }
-    }, isPacked: true)
+    },
+                func(out, from, scale)
+                {
+                    let row = [from[0], from[1], from[2], from[3]]
+                    for i in 4
+                    {
+                        out[i] = row[i] * scale
+                    }
+                },
+                isPacked: true)
 }
 
 // Two groups that need the same vector write one place twice, in an order that a pack
@@ -174,21 +184,23 @@ private func requireWork(body: func(b: *IrWriter), expected: func(out: [*] f32, 
         {
             b.store(.F32, 0, row[i], 2 + i * 4)
         }
-    }, func(out, _, scale)
-    {
-        let row = [out[8] * scale, out[9] * scale, out[10] * scale, out[11] * scale]
-        let inside = cast([*] f32, cast([*] u8, out) + 2)
-        inside[0] = row[0]
-        for i in 4
-        {
-            out[i] = row[i]
-        }
+    },
+                func(out, _, scale)
+                {
+                    let row    = [out[8] * scale, out[9] * scale, out[10] * scale, out[11] * scale]
+                    let inside = cast([*] f32, cast([*] u8, out) + 2)
+                    inside[0] = row[0]
+                    for i in 4
+                    {
+                        out[i] = row[i]
+                    }
 
-        for i in 1 until 4
-        {
-            inside[i] = row[i]
-        }
-    }, isPacked: false)
+                    for i in 1 until 4
+                    {
+                        inside[i] = row[i]
+                    }
+                },
+                isPacked: false)
 }
 
 // A result is apart from the parameters only when the function says so.

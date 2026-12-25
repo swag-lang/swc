@@ -36,16 +36,11 @@ using Core, Ogl
         let submitted = readback.submit(ref target, 3, 5, width, 29)
         Swag.require(submitted and readback.isPending() and not readback.hasFailed())
         var copied: bool
-        var watch:  Time.Stopwatch
-        watch.start()
-        while not copied and watch.elapsedMilliseconds() < 2000
+        Threading.waitUntil("the OpenGL readback to arrive", func|ref readback, ref image, ref copied|()->bool
         {
             copied = readback.tryCopyTo(image.pixels.toSlice())
-            if not copied
-            {
-                Threading.Thread.sleep(1_ms)
-            }
-        }
+            return copied or readback.hasFailed()
+        })
 
         Swag.require(copied and not readback.isPending() and not readback.hasFailed())
         Swag.require(Slice.equals(image.pixels.toSlice(), cropped.pixels.toSlice()))
@@ -60,16 +55,11 @@ using Core, Ogl
     let strided = readback.submit(ref target, 3, 5, 21, 29)
     Swag.require(strided)
     var copiedRows: bool
-    var rowWatch:   Time.Stopwatch
-    rowWatch.start()
-    while not copiedRows and rowWatch.elapsedMilliseconds() < 2000
+    Threading.waitUntil("the padded OpenGL readback to arrive", func|ref readback, ref padded, ref copiedRows|()->bool
     {
         copiedRows = readback.tryCopyTo(padded.toSlice(), rowStride: 128)
-        if not copiedRows
-        {
-            Threading.Thread.sleep(1_ms)
-        }
-    }
+        return copiedRows or readback.hasFailed()
+    })
 
     Swag.require(copiedRows)
     for row in 29_u64
@@ -99,16 +89,11 @@ using Core, Ogl
     let accepted = readback.submit(ref target, 0, 0, 1, 1)
     if accepted
     {
-        var failureWatch: Time.Stopwatch
-        failureWatch.start()
-        while not readback.hasFailed() and failureWatch.elapsedMilliseconds() < 2000
+        Threading.waitUntil("the OpenGL readback of a detached target to fail", func|ref readback, ref actual|()->bool
         {
             discard readback.tryCopyTo(actual.pixels.toSlice())
-            if not readback.hasFailed()
-            {
-                Threading.Thread.sleep(1_ms)
-            }
-        }
+            return readback.hasFailed()
+        })
     }
 
     Swag.require(readback.hasFailed())

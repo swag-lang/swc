@@ -7,11 +7,11 @@ private const TextHeadBytes = 4096_u64
 
 func invalidError(format: string, values: ...)->Errors.InvalidFormatError
     where result from nothing
-    => Errors.InvalidFormatError{Errors.mkString(Format.toString(format, values))}
+        => Errors.InvalidFormatError{Errors.mkString(Format.toString(format, values))}
 
 func limitError(format: string, values: ...)->Errors.OverflowError
     where result from nothing
-    => Errors.OverflowError{Errors.mkString(Format.toString(format, values))}
+        => Errors.OverflowError{Errors.mkString(Format.toString(format, values))}
 
 // Reports whether `head` holds only text: no control byte but white space. Bytes above ASCII are
 // accepted, since solid names come in any encoding. The facet count of a binary file always holds

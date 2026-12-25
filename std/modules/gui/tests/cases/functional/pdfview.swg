@@ -1002,10 +1002,7 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
     // an invalid expression ends it at once.
     var collected: Array!{PdfTextMatch}
     var page = 0_u64
-    while not view.collectTextMatches("second", {}, ref page, ref collected)
-    {
-        Threading.Thread.sleep(1_ms)
-    }
+    Threading.waitUntil("the text of every page", func|view, ref page, ref collected|()->bool => view.collectTextMatches("second", {}, ref page, ref collected))
 
     Swag.require(page == 2 and
                  collected.count == 1 and
@@ -1095,13 +1092,13 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
     {
         entered.signal()
         defer finished.signal()
-        Swag.require(expect release.waitFor(Time.Duration.fromSeconds(5)))
+        release.wait()
         let snapshot = worker.source.snapshot.bytes()
         Swag.require(snapshot.count == expected.count and Memory.compare(snapshot.buffer, expected.buffer, expected.count) == 0)
         worker.loadPage = Page.create(12, 12)
     })
     defer release.signal()
-    Swag.require(expect entered.waitFor(Time.Duration.fromSeconds(5)))
+    entered.wait()
 
     view.close()
     Swag.require(worker.task.isPending() and worker.task.isCancelled())
@@ -1114,7 +1111,7 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
     expect replacement.save(fileName)
     expect view.open(fileName)
     release.signal()
-    Swag.require(expect finished.waitFor(Time.Duration.fromSeconds(5)))
+    finished.wait()
     worker.task.wait()
     settlePdfView(ref host, view)
     let page = unwrap view.cache.resident(0)
@@ -1222,18 +1219,11 @@ func countPageEvidence(image: *const Image)->{ paper: u64, ink: u64 }
     Swag.require(view.preparingScale > fitted)
 
     // The worker publishes through the view's own poll, so firing that timer is what adopts it.
-    for 2000
+    Threading.waitUntil("the preparation of the page", func|ref host, view|()->bool
     {
-        if not view.preparing
-        {
-            break
-        }
-
-        Threading.Thread.sleep(1_ms)
         host.fireTimers()
-    }
-
-    Swag.require(not view.preparing)
+        return not view.preparing
+    })
     Swag.require(view.cache.resident(0)!.preparedScale > fitted)
 
     // Zooming back out asks for less than the page holds, so nothing is prepared again.

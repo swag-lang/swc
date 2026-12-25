@@ -69,6 +69,7 @@ struct Toast
 
     wrapText:       bool     // Keep the text readable when the toast does not fit on one line.
     wrapped:        bool     // The current placement uses stacked text.
+    presented:      u32      // Counts the messages, so an action can replace the one it came from.
     wrappedMessage: RichString
     wrappedDetail:  RichString
 }
@@ -191,8 +192,12 @@ impl IWnd for Toast
         case .Pressed:
             if evt.button == .Left and not .actionRect.isEmpty() and .actionRect.contains(pos)
             {
+                let shown = .presented
                 .sigAction.call(me)
-                .dismiss()
+                if .presented == shown
+                {
+                    .dismiss()
+                }
             }
 
         default:
@@ -411,6 +416,7 @@ impl Toast
 
     private mtd present(message, detail: string, tone: ToastTone, action: string, wrapText: bool)
     {
+        .presented += 1
         .message   = String.from(message)
         .detail    = String.from(detail)
         .action    = String.from(action)

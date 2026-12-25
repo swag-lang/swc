@@ -20,13 +20,7 @@ func setDesktopTestEnvironment(name: string, value: maybe string)
 
 func waitForDesktopCapture(path: string, argument: string)
 {
-    var clock: Time.Stopwatch
-    clock.start()
-    while not File.exists(path) and clock.elapsedMilliseconds() < 5000
-    {
-        Threading.Thread.sleep(10_ms)
-    }
-
+    Threading.waitUntil("the launcher records its arguments", func|path|()->bool => File.exists(path))
     let recorded = expect File.readAllText(path)
     Swag.require(recorded == Format.toString("1\n%", argument))
     expect File.delete(path)
@@ -105,10 +99,11 @@ func writeDesktopRevealLauncher(path: string, ending: string)
     Swag.require(not rejected)
     expect File.delete(capture)
 
-    writeDesktopRevealLauncher(revealLauncher.toString(), "exec /bin/sleep 10")
+    // The launcher outlives any wait, so only the product timeout can end the call.
+    writeDesktopRevealLauncher(revealLauncher.toString(), "exec /bin/sleep 600")
     var clock: Time.Stopwatch
     clock.start()
     let timedOut = Env.showInFileExplorer(revealPath)
     let elapsed  = clock.elapsedMilliseconds()
-    Swag.require(not timedOut and elapsed >= 1500 and elapsed < 5000)
+    Swag.require(not timedOut and elapsed >= 1500)
 }

@@ -40,7 +40,7 @@ using Core, Gui, Pixel
     window.rememberExplored(media, listed: true)
     window.openExplorer(reports)
     let explorer = unwrap window.explorer
-    completeExplorer(ref host, explorer)
+    completeExplorerCapture(ref host, explorer)
     explorer.setMode(.Names)
     explorer.address.breadcrumb.maxVisibleItems = 2
     window.togglePinnedFolder(backup)
@@ -86,7 +86,7 @@ using Core, Gui, Pixel
     setTreeDrives(window, base, [Format.toString("%\tDonnées", root), absent])
     window.openExplorer(library)
     let explorer = unwrap window.explorer
-    completeExplorer(ref host, explorer)
+    completeExplorerCapture(ref host, explorer)
     explorer.setMode(.Names)
     explorer.address.breadcrumb.maxVisibleItems = 1
     window.togglePinnedFolder(library)

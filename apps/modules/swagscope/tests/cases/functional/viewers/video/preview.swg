@@ -30,23 +30,6 @@ using Core, Gui, Pixel, Video, Audio, Viewers
     Swag.require(near.frame == Swag.U64.Max and near.image.isValid())
 }
 
-func waitForPreview(view: *Film.Panel)
-{
-    for 5_000
-    {
-        view.updatePreview()
-        if not view.previewDecoding and view.previewTiles.find(view.previewWanted.load()) != null
-        {
-            view.showPreview()
-            return
-        }
-
-        Threading.Thread.sleep(1_ms)
-    }
-
-    Swag.require(false, "preview did not arrive")
-}
-
 // Hovering shows the picture near the pointer without moving the film, and leaving hides it.
 #test
 {
@@ -96,10 +79,11 @@ func waitForPreview(view: *Film.Panel)
     Swag.require(not tip.isVisible() and view.previewWanted.load() == Swag.U64.Max)
 
     // A paused seek whose picture is late shows its preview over the knob.
-    view.awaitingFrame = true
+    view.awaitingFrame    = true
+    view.previewSeekDelay = Swag.U64.Max
     view.showPreview()
     Swag.require(not tip.isVisible())
-    Threading.Thread.sleep(200_ms)
+    view.previewSeekDelay = 0
     view.showPreview()
     Swag.require(tip.isVisible() and tip.time == "0:00")
     view.awaitingFrame = false

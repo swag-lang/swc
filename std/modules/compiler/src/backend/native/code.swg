@@ -8,6 +8,7 @@ enum RelocationKind: u8
 {
     Constants          // A byte of the constants
     Data               // A byte of the module data
+    FixedData          // The same, as the address itself and not a distance: only in a program that has a fixed address
     Import             // The slot that holds the address of import `target`
     Linked             // Byte `target` of the data of the linked objects
     Image              // The first byte of the file
@@ -85,7 +86,10 @@ impl CodeMap
     }
 
     mtd addFrame(row: FrameRow)
-        where ends .frames { .frames.add(row) }
+        where ends .frames
+    {
+        .frames.add(row)
+    }
 
     // Forgets the rows at `end`, the end of a function: the next one can start there.
     mtd endFunction(end: u32)
@@ -179,16 +183,16 @@ struct Program
     loader:        string             // Path of the dynamic loader
     name:          string             // Name of the library for the programs that use it, or empty
     output:        NativeOutput
-    initialize:    u32                          // Function that runs when the library is loaded, or none
-    finalize:      u32                          // Function that runs when it is unloaded, or none
-    isRelocatable: bool                         // The file can be loaded at any address
-    hasUnwind:     bool                         // Tell how to leave each function
-    sources:       [..] const NativeSource      // Where the lines of the debug information are; none for no information
-    runPath:       string = ""                  // Where the loader looks first for the libraries
-    debugName:     string = ""                  // Name of the file with this information, for Windows
-    debugFile:     maybe *Array!{u8} = null     // Receives this file, or nothing
-    hasSymbols:    bool                         // Name the functions that are not exported too
-    hasWindow:     bool                         // The system gives no console to the process
+    initialize:    u32                            // Function that runs when the library is loaded, or none
+    finalize:      u32                            // Function that runs when it is unloaded, or none
+    isRelocatable: bool                           // The file can be loaded at any address
+    hasUnwind:     bool                           // Tell how to leave each function
+    sources:       [..] const NativeSource        // Where the lines of the debug information are; none for no information
+    runPath:       string              = ""       // Where the loader looks first for the libraries
+    debugName:     string              = ""       // Name of the file with this information, for Windows
+    debugFile:     maybe *Array!{u8}   = null     // Receives this file, or nothing
+    hasSymbols:    bool                           // Name the functions that are not exported too
+    hasWindow:     bool                           // The system gives no console to the process
     resources:     maybe *const NativeResources = null     // What Windows shows about the file
 }
 

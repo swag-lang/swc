@@ -5,6 +5,8 @@ using Core, Core.Errors
 // Decodes every packet of an IVF fixture and compares each shown picture with the reference decoders.
 func checkStream(name: string, workers = 4_u32)
 {
+    let savedWorkers = Swag.workerCount()
+    defer Swag.setWorkerCount(savedWorkers)
     Swag.setWorkerCount(workers)
     let bytes   = expect File.readAllBytes(videoFixturePath(name))
     let digests = av1Digests(name)

@@ -69,7 +69,7 @@ class BatchTests(unittest.TestCase):
     def test_batches_cover_every_file_and_never_repeat_a_base_name(self):
         files = [f'{folder}/{index}.swg' for index in range(20) for folder in ('x', 'y')]
         result = test_batches.batches(files, 1)
-        self.assertEqual([file for batch in result for file in batch], files)
+        self.assertEqual(sorted(file for batch in result for file in batch), sorted(files))
         for batch in result:
             self.assertEqual(len({file.rsplit('/', 1)[-1] for file in batch}), len(batch))
 
@@ -84,7 +84,7 @@ class BatchTests(unittest.TestCase):
     def run_module(self, outputs):
         for name in 'abc':
             self.write(f'std/modules/m/src/{name}.swg')
-        runner = test_batches.Runner(self.root, 'devmode', 1, self.root, 1)
+        runner = test_batches.Runner(self.root, self.root / 'swc', 'devmode', 1, self.root, 1)
         launches = []
 
         def launch(workspace, module, files):
@@ -92,7 +92,7 @@ class BatchTests(unittest.TestCase):
             return outputs[len(launches) - 1]
         runner.launch = launch
         with redirect_stdout(io.StringIO()):
-            runner.passed['std', 'm'], runner.failures['std', 'm'] = 0, 0
+            runner.passed['std', 'm'], runner.failures['std', 'm'], runner.silent['std', 'm'] = 0, 0, []
             runner.run_batch('std', 'm', ['src/a.swg', 'src/b.swg', 'src/c.swg'])
         return launches, runner
 
@@ -106,6 +106,42 @@ class BatchTests(unittest.TestCase):
     def test_a_failure_before_any_test_is_reported_once(self):
         launches, runner = self.run_module([(1, 'message: cannot start\n')])
         self.assertEqual((len(launches), runner.failures['std', 'm']), (1, 1))
+
+    def test_a_batch_that_starts_none_of_its_files_fails(self):
+        for output in ('', event('start', 'other.swg:1') + event('pass', 'other.swg:1') + TALLY):
+            launches, runner = self.run_module([(0, output)])
+            self.assertEqual((len(launches), runner.failures['std', 'm']), (1, 1))
+
+    def test_a_failure_of_another_file_is_not_launched_again(self):
+        output = event('start', 'other.swg:1') + event('fail', 'other.swg:1') + TALLY
+        launches, runner = self.run_module([(1, output)] * 3)
+        self.assertEqual((len(launches), runner.failures['std', 'm']), (1, 1))
+
+    def test_a_resumed_batch_stops_when_nothing_more_starts(self):
+        first = (1, event('start', 'a.swg:1') + event('fail', 'a.swg:1') + TALLY)
+        launches, runner = self.run_module([first, (1, 'message: cannot start\n'), first])
+        self.assertEqual(launches, [['src/a.swg', 'src/b.swg', 'src/c.swg'], ['src/b.swg', 'src/c.swg']])
+        self.assertEqual(runner.failures['std', 'm'], 2)
+
+    def test_files_without_an_active_test_are_reported_but_do_not_fail(self):
+        launches, runner = self.run_module([(0, event('start', 'a.swg:1') + event('pass', 'a.swg:1') + TALLY)])
+        self.assertEqual((len(launches), runner.failures['std', 'm']), (1, 0))
+        self.assertEqual(runner.silent['std', 'm'], ['src/b.swg', 'src/c.swg'])
+
+    def test_a_batch_builds_only_its_own_files_and_tag(self):
+        self.write('std/modules/m/src/a.swg')
+        runner = test_batches.Runner(self.root, self.root / 'swc', 'release', 1, self.root, 1, 'golden')
+        command = runner.command('std', 'm', ['src/a.swg'], ['--out-dir', 'out'])
+        self.assertEqual([command[i + 1] for i, value in enumerate(command) if value == '--test-file'], ['modules/m/src/a.swg'])
+        self.assertEqual(command[command.index('--test-tag') + 1], 'golden')
+        functional = test_batches.Runner(self.root, self.root / 'swc', 'release', 1, self.root, 1)
+        command = functional.command('std', 'm', ['src/a.swg'], [])
+        self.assertEqual(command[command.index('--test-tag') + 1], '!golden')
+
+    def test_sources_that_only_hold_goldens_are_left_out_of_the_functional_pass(self):
+        self.write('tests/a.swg', '#[Swag.TestTag("golden")]\n#test\n{\n}\n')
+        self.write('tests/b.swg', '#[Swag.TestTag("golden")]\n#test\n{\n}\n#test\n{\n}\n')
+        self.assertEqual(test_batches.test_files(self.root, windows=True), ['tests/b.swg'])
 
     def test_native_declarations_of_the_other_host_are_left_out(self):
         self.assertTrue(test_batches.foreign_module('linux', windows=True))

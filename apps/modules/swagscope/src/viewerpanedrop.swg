@@ -87,8 +87,8 @@ impl ViewerWorkspace
         if edges and rect.width >= 360
         {
             let side = Math.round(Math.clamp(rect.width * 0.22, 80, 200))
-            areas[2] = {rect.x, rect.y, side, rect.height}
-            areas[3] = {rect.right() - side, rect.y, side, rect.height}
+            areas[2]     = {rect.x, rect.y, side, rect.height}
+            areas[3]     = {rect.right() - side, rect.y, side, rect.height}
             centre.x     += side
             centre.width -= 2 * side
         }
@@ -96,7 +96,7 @@ impl ViewerWorkspace
         if below and rect.height >= 320
         {
             let low = Math.round(Math.clamp(rect.height * 0.22, 64, 160))
-            areas[4] = {centre.x, rect.bottom() - low, centre.width, low}
+            areas[4]      = {centre.x, rect.bottom() - low, centre.width, low}
             centre.height -= low
         }
 

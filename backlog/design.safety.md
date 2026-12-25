@@ -254,9 +254,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   - a view of the list that leaves by a result, or in a field of a public type, makes the clause needed again, with a message where the
     clause is missing;
   - inside the module, a callback, a method of an interface and a stored closure are calls that can write.
-- Evidence: a list or a field with `Swag.Owns` is judged when `add` puts an object in it. The write of an element or of the field, the copy of
-  the list and the `delete` of a view of a kept object are not, so that two owners can release one object
-  (`tests/strict/open/memory.owned_twice.swg`).
+- Refused on purpose: `Memory.delete(.item)` then `.item = Memory.new!{Item}()`, for a field with `Swag.Owns`. The program can have a handle or
+  a closure that leads to the struct, so that the second call could read the field. Make the new object first, or write null before.
 - Question for the owner, from `gui`: the functions that run the loop of the events, as `Application.runFrame` and a modal box, can end each
   thing that the application releases between two events: windows, themes, timers, images, items. About 87 functions of `gui`, and each
   strict function that calls one, need more than ten clauses for it. Proposal: one name for "what the application releases between two
@@ -278,9 +277,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   addresses of two regions are compared through lists by offset and type (`memoryways.swg`). A function can use 16 million steps, and no
   function of `core`, `compiler`, `pixel`, `gui` and `swagvault` needs more than 10. The checker takes 2.7 s of one thread on
   `swagvault` and 12 s on `gui`, mostly to tie the objects that calls made to the places that they can be.
-- Evidence: a hole is left, and does not depend on the above. A closure that empties a list with `Swag.Owns` does not end its objects for
-  the function that calls it, even by its name: `let kid = root.create()`, `let end = func|ref root|() { root.clear(); }`, `end()`, then
-  `kid.name.length` is accepted, where `root.clear()` in place of `end()` is refused.
+- Evidence: a call ends the objects of a list with `Swag.Owns` that it reaches through a closure, a private function or a view, as
+  `drops` says (`memory.owned_closure.swg`).
+- Evidence: the copies of the variables that a debugger reads (`--debug`) say nothing to the memory checker. `strict` with `--debug` passes, but for
+  `values.writes_new.swg:49` and `values.wrong_callee.swg:10`, where the checker of the values gives another answer.
 - Evidence: right code is refused: `node.name = value` on the result of `Memory.new!{Node}()` asks for `ends any Node.name`.
 - Evidence: right code is refused: a variable that can have one of two closures joins what they captured, so that a call of one of them ends
   what the other captured too (`tests/strict/open/memory.two_closures.swg`).

@@ -494,6 +494,7 @@ func declaring(count: u32, content: [..] const u8)->Array!{u8} fail
 {
     if not Swag.workerCount()
     {
+        reportSkippedCase()
         return
     }
 

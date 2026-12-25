@@ -39,11 +39,11 @@ func paintAddPaneArt(menu: *Wnd, painter: *Painter, rect: Math.Rectangle, left: 
 // The Tree, Folder and File choice that starts the top bar of every pane.
 struct PaneSelector
 {
-    using wnd:    Wnd
-    late window:  *ViewerWindow
-    buttons:      Array!{*IconButton}
-    compact:      bool
-    folded:       bool     // One button for the current form, the others in its menu.
+    using wnd:   Wnd
+    late window: *ViewerWindow
+    buttons:     Array!{*IconButton}
+    compact:     bool
+    folded:      bool     // One button for the current form, the others in its menu.
 }
 
 impl PaneSelector
@@ -53,9 +53,9 @@ impl PaneSelector
     func create(parent: *Wnd, window: *ViewerWindow, id: WndId = "scope.pane.selector")->*PaneSelector
     {
         let selector = Wnd.create!{PaneSelector}(parent, id)
-        selector.window          = window
+        selector.window = window
         selector.backgroundStyle = .Transparent
-        let height               = Explorer.ControlSize
+        let height = Explorer.ControlSize
         for form in PaneSelector.Forms
         {
             with let button = IconButton.createQuiet(selector, menu: false)
@@ -74,6 +74,7 @@ impl PaneSelector
                         selector.choose(form)
                     }
                 }
+
                 selector.buttons.add(button)
             }
         }
@@ -109,11 +110,11 @@ impl PaneSelector
     // the current one. A narrower pane still keeps only the current one.
     mtd refresh(compact = false, folded = false)
     {
-        .compact  = compact
-        .folded   = folded
+        .compact = compact
+        .folded  = folded
         let text  = appStrings()
         let names = [text.scene_FormTree, text.scene_FormFolder, text.scene_FormFile]
-                let size  = themeRowIconSize(.themeMetrics())
+        let size  = themeRowIconSize(.themeMetrics())
         let form  = .window.paneForm()
         var x     = 0.0
         for button, index in .buttons
@@ -171,10 +172,10 @@ impl PaneBar
     func create(parent: *Wnd, window: *ViewerWindow)->*PaneBar
     {
         let bar = Wnd.create!{PaneBar}(parent, Math.Rectangle{0, 0, 0, Explorer.HeaderHeight}, "scope.pane.bar")
-        bar.window           = window
-        bar.dockStyle        = .Top
-        bar.backgroundStyle  = .Transparent
-        bar.form             = PaneSelector.create(bar, window)
+        bar.window          = window
+        bar.dockStyle       = .Top
+        bar.backgroundStyle = .Transparent
+        bar.form            = PaneSelector.create(bar, window)
 
         func glyph(bar: *PaneBar, icon: ThemeIcons, id: WndId)->*IconButton
         {
@@ -193,7 +194,11 @@ impl PaneBar
             .breadcrumb.maxVisibleItems = 3
             .breadcrumb.overflowAlways  = true
             .position.height            = Explorer.ControlSize
-            .sigNavigate                += func|window|(_, path) { window.openExplorer(path) }
+            .sigNavigate                += func|window|(_, path)
+            {
+                window.openExplorer(path)
+            }
+
             .breadcrumb.hookOnEvent = func|window|(_, evt)
             {
                 if evt is MouseEvent as mouse
@@ -411,7 +416,10 @@ impl ViewerWindow
     // Reports whether the pane reads a file under its own top bar.
     mtd hasPaneBar()->bool
     {
-        return not .isExploring() and (.isLocationViewer() or not .cardFolder.isEmpty() or (.currentFile.isEmpty() ? .desiredFile() : .logicalFile()).count != 0)
+        return not .isExploring() and
+               (.isLocationViewer() or
+                not .cardFolder.isEmpty() or
+                (.currentFile.isEmpty() ? .desiredFile() : .logicalFile()).count != 0)
     }
 
     // Reports whether the pane shows its actions: alone, or the one the keys act on, or the one

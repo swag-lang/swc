@@ -82,11 +82,11 @@ struct InPlaceEditWnd
 // The capture holds that monitor's physical pixels, so every measurement expressed in
 // image pixels — the stroke of an annotation, the size of its text — has to follow this
 // scale to keep its intended weight against the content it annotates.
-func captureMonitorScale(capture: *Capture)->f32
+func captureMonitorScale(capture: *Capture, main: *MainWnd)->f32
 {
     let cx = cast(f32, g_DesktopX) - capture.backImagePos.x + cast(f32, capture.width) * 0.5
     let cy = cast(f32, g_DesktopY) - capture.backImagePos.y + cast(f32, capture.height) * 0.5
-    for monitor in Env.getMonitors() where monitor.physicalBounds.contains(cx, cy)
+    for monitor in main.monitors where monitor.physicalBounds.contains(cx, cy)
     {
         return Math.max(monitor.scaleFactor, 1.0)
     }
@@ -101,7 +101,7 @@ impl InPlaceEditWnd
     {
         with let frame = createMainFrame(main, parent, capture)
         {
-            .captureScale = captureMonitorScale(capture)
+            .captureScale = captureMonitorScale(capture, main)
             let center = Math.Point{cast(f32, g_DesktopX) - capture.backImagePos.x + capture.width * 0.5,
                                     cast(f32, g_DesktopY) - capture.backImagePos.y + capture.height * 0.5}
             for monitor in main.monitors where monitor.physicalBounds.contains(center)

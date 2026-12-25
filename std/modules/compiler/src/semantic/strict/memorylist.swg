@@ -96,21 +96,43 @@ impl MemoryChecker
         return false
     }
 
+    // Returns whether a call gives a list that owns its objects the pointers of another list. The `opPostCopy` of the owner itself makes
+    // its own objects.
+    private mtd copiesOwnedList(info: *const FunctionInfo, params: [..] const MemoryPlace)->bool
+    {
+        let program = unwrap .program
+        if params.count == 0 or info.symbol == 0 or program.names.get(program.symbols[info.symbol].name) != "opPostCopy"
+        {
+            return false
+        }
+
+        var words: Array!{AddressWord}
+        .listWords(params[0].type, 0, ref words)
+        for ref word in words where word.isList
+        {
+            return false
+        }
+
+        return .isOwnedList(ref params[0])
+    }
+
     // Gives a region to an object that a call made, so that its end is followed.
     private mtd nameNew(at: u32, inst: *const IrInst, info: *const FunctionInfo)
     {
         let types = ref .program!.types
         let type  = types.plainOf(info.returnType)
         let goal  = types.kindOf(type) == .Pointer ? .types.targetOf(type) : Native.Invalid
-        if inst.dst == NoValue or
-           inst.type != .I64 or
-           types.kindOf(goal) != .Struct or
-           types.get(type).flags & .Const
+        if inst.dst == NoValue or inst.type != .I64 or not TypeTable.isAddress(types.kindOf(type)) or types.get(type).flags & .Const
         {
             return
         }
 
         .gives.add(at)
+        if types.kindOf(goal) != .Struct
+        {
+            return
+        }
+
         .bind(inst.dst, .graph.add(.Zero, 0, goal), 0)
     }
 
@@ -256,6 +278,12 @@ impl MemoryChecker
             }
 
             result = true
+            if .hasListOf(source.type, target)
+            {
+                // The whole owner goes there, with its list.
+                continue
+            }
+
             .items.add({at, isPointer ? source.base : NoValue})
             if isPointer
             {
@@ -330,6 +358,16 @@ impl MemoryChecker
                 }
 
             case .Load:
+                if .ownedWord(cast(u32, i)).region != NoValue
+                {
+                    if not .origins.contains(cast(u32, i))
+                    {
+                        .origins.add(cast(u32, i))
+                    }
+
+                    break
+                }
+
                 if not .isAddress(inst.a) or not .findStored(.graph.find(.regionOf[inst.a]), shifted(.shiftOf[inst.a], inst.imm), depth + 1)
                 {
                     return false
@@ -412,14 +450,13 @@ impl MemoryChecker
     // Returns whether something put the pointer of `origins` in a list before an instruction. `isDelete` tells that this one deletes it.
     private mtd isGiven(at: u32)->bool
     {
-        let mine = .origins.toSlice()
         var own: Array!{u32}
-        own.add(mine)
+        own.add(.origins.toSlice())
         let stop = own.count == 1 ? own[0] : NoValue
         for i in .items.count
         {
             let item = .items[i]
-            if item.value == NoValue
+            if item.value == NoValue or not .isGift(ref item)
             {
                 continue
             }
@@ -450,13 +487,13 @@ impl MemoryChecker
         for i in .items.count
         {
             let item = .items[i]
-            if .isTrusted[item.at]
+            if .isTrusted[item.at] or not .isGift(ref item)
             {
                 continue
             }
 
             .origins.clear()
-            if not .findOrigins(item.value, 0) or .isGiven(item.at)
+            if not .findOrigins(item.value, 0) or not .areFree(item.at) or .isGiven(item.at)
             {
                 .report(.StrictErrEscapingView, item.at)
             }
@@ -476,15 +513,54 @@ impl MemoryChecker
         return false
     }
 
-    // Returns whether one of the calls in `origins` takes an object out of a list.
+    // Returns whether one of the `origins` takes an object out of a list or of a field.
     private mtd hasTaken()->bool
     {
-        for origin in .origins where .givesElement(.callees[origin])
+        for origin in .origins where .code!.code[origin].op == .Load or .givesElement(.callees[origin])
         {
             return true
         }
 
         return false
+    }
+
+    // Returns whether an event changes an object that the function made and that nothing else has yet.
+    private mtd isStillNew(event: *const MemoryEvent)->bool
+    {
+        .origins.clear()
+        if not .signatures!.structs.hasLists or not .findOrigins(event.place.base, 0) or .hasTaken()
+        {
+            return false
+        }
+
+        var mine: Array!{u32}
+        mine.add(.origins.toSlice())
+        let stop   = mine.count == 1 ? mine[0] : NoValue
+        let object = .graph.find(.regionOf[event.place.base])
+        for i in .stores.count
+        {
+            let store = .stores[i]
+            let value = store.base != NoValue ? store.base : store.given
+            if value == NoValue and .graph.find(store.source) != object or not .goesTo(store.at, event.at, stop)
+            {
+                continue
+            }
+
+            .origins.clear()
+            if value != NoValue
+            {
+                discard .findOrigins(value, 0)
+            }
+
+            for origin in mine where value == NoValue or .origins.contains(origin)
+            {
+                return false
+            }
+        }
+
+        .origins.clear()
+        .origins.add(mine.toSlice())
+        return not .isGiven(event.at)
     }
 
     // Judges what an event ends of the lists that own their objects. Returns false when nothing else of it has to be judged.
@@ -514,7 +590,8 @@ impl MemoryChecker
             .origins.clear()
             let isOurs  = .findOrigins(event.place.base, 0)
             let isTaken = .hasTaken()
-            if isKept and not .isTrusted[event.at] and (not isOurs or .isGiven(event.at))
+            let isAsked = event.place.base < .code!.paramCount and not isKept
+            if not .isTrusted[event.at] and not isAsked and (not isOurs or not .areFree(event.at) or .isGiven(event.at))
             {
                 .report(.StrictErrEscapingView, event.at)
                 return false
@@ -527,6 +604,11 @@ impl MemoryChecker
 
             .judgeItemDrop(event, .graph.regions[region].type)
             return true
+        }
+
+        if not event.isDeleted and event.kind == .Ends and .isStillNew(event)
+        {
+            return false
         }
 
         if event.kind == .Ends and event.hasItems and event.drops != Native.Invalid

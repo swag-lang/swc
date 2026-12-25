@@ -248,20 +248,19 @@ using Core, Gui, Pixel, Viewers
 func settleNotebook(host: *Testing.HeadlessHost, panel: *Notebook.Panel)
 {
     panel.load.task.wait()
-    for 4_096
+    Threading.waitUntil("the notebook to settle", func|host, panel|()->bool
     {
         Swag.drainWork()
         host.pump()
         if not panel.load.isPending() and panel.markdown and not panel.markdown.isLoading()
         {
-            return
+            return true
         }
 
         host.fireTimers()
         discard host.render(ref host.surfaceWnd)
-    }
-
-    Swag.require(false, "the notebook did not settle")
+        return false
+    })
 }
 
 func windowCount(wnd: *Wnd)->u64

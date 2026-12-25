@@ -528,7 +528,7 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">1707</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">1709</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
 <li><a href="#Gui_AboutDlg_addSection">AboutDlg.addSection</a></li>
@@ -1933,7 +1933,7 @@
 <li><a href="#Gui_Surface_trayIconBounds">Surface.trayIconBounds</a></li>
 <li><a href="#Gui_Surface_updateFlags">Surface.updateFlags</a></li>
 <li><a href="#Gui_Surface_view">Surface.view</a></li>
-<li><a href="#Gui_Surface_xcbDrawable">Surface.xcbDrawable</a></li>
+<li><a href="#Gui_Surface_win32Handle">Surface.win32Handle</a></li>
 <li><a href="#Gui_SurfaceWnd_captionContentRect">SurfaceWnd.captionContentRect</a></li>
 <li><a href="#Gui_SurfaceWnd_captionRoomRect">SurfaceWnd.captionRoomRect</a></li>
 <li><a href="#Gui_SurfaceWnd_reserveCaptionRoom">SurfaceWnd.reserveCaptionRoom</a></li>
@@ -1963,10 +1963,12 @@
 <li><a href="#Gui_Testing_assertRect">Testing.assertRect</a></li>
 <li><a href="#Gui_Testing_bytesAre">Testing.bytesAre</a></li>
 <li><a href="#Gui_Testing_clearPendingRepaint">Testing.clearPendingRepaint</a></li>
+<li><a href="#Gui_Testing_clickTrayIcon">Testing.clickTrayIcon</a></li>
 <li><a href="#Gui_Testing_commandState">Testing.commandState</a></li>
 <li><a href="#Gui_Testing_countNonZeroBytes">Testing.countNonZeroBytes</a></li>
 <li><a href="#Gui_Testing_htmlImageSources">Testing.htmlImageSources</a></li>
 <li><a href="#Gui_Testing_indexedImage">Testing.indexedImage</a></li>
+<li><a href="#Gui_Testing_isTrayIconInOverflow">Testing.isTrayIconInOverflow</a></li>
 <li><a href="#Gui_Testing_lensResults">Testing.lensResults</a></li>
 <li><a href="#Gui_Testing_pendingRepaint">Testing.pendingRepaint</a></li>
 <li><a href="#Gui_Testing_tempFilePath">Testing.tempFilePath</a></li>
@@ -3875,45 +3877,45 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Circular_value">Circular.value</a></td><td><p>Returns the single value, or the lower value in range mode.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_addImage">Clipboard.addImage</a></td><td><p>Replaces the clipboard with a PNG copy of <span class="code-inline">image</span> and reports whether it was published.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_addImage">Clipboard.addImage</a></td><td><p>Replaces the clipboard content with <span class="code-inline">image</span>, published as a device-independent bitmap and as PNG.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_addString">Clipboard.addString</a></td><td><p>Publishes UTF-8 text without clearing other formats.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_addString">Clipboard.addString</a></td><td><p>Publishes <span class="code-inline">str</span> as clipboard text without removing the other formats.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_addTypedData">Clipboard.addTypedData</a></td><td><p>Publishes a copied typed payload without clearing other formats.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_addTypedData">Clipboard.addTypedData</a></td><td><p>Publishes a copy of <span class="code-inline">data</span> under <span class="code-inline">fmt</span>, tagged with the fingerprint of <span class="code-inline">type</span>, without clearing the other formats.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Clipboard_addTypedValue">Clipboard.addTypedValue</a></td><td><p>Publishes the value <span class="code-inline">value</span> points to, of type <span class="code-inline">type</span>, on the clipboard.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_clear">Clipboard.clear</a></td><td><p>Removes every offered clipboard format and takes ownership of the empty selection.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_clear">Clipboard.clear</a></td><td><p>Removes every format from the clipboard.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_getFiles">Clipboard.getFiles</a></td><td><p>Returns the paths of the local files the clipboard holds, empty when it holds none.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_getFiles">Clipboard.getFiles</a></td><td><p>Returns the paths of the files the clipboard holds, empty when it holds none.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_getImage">Clipboard.getImage</a></td><td><p>Returns a decoded PNG copy, or an invalid image when no bounded transfer can be decoded.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_getImage">Clipboard.getImage</a></td><td><p>Returns a decoded copy of the clipboard image, or an invalid image when there is none.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_getString">Clipboard.getString</a></td><td><p>Returns UTF-8 text, or an empty string when no valid bounded transfer is available.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_getString">Clipboard.getString</a></td><td><p>Returns the clipboard text converted to UTF-8, or an empty string when there is none.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_getTypedData">Clipboard.getTypedData</a></td><td><p>Returns a copied matching typed payload, or an empty array when the transfer fails or does not match.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_getTypedData">Clipboard.getTypedData</a></td><td><p>Returns a copy of the payload stored under <span class="code-inline">fmt</span>, or an empty array when none matches <span class="code-inline">type</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Clipboard_getTypedValue">Clipboard.getTypedValue</a></td><td><p>Reads the clipboard value into the storage <span class="code-inline">value</span> points to, of type <span class="code-inline">type</span>, and reports whether it succeeded.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_hasFormat">Clipboard.hasFormat</a></td><td><p>Reports whether the clipboard offers the named registered format.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_hasFormat">Clipboard.hasFormat</a></td><td><p>Reports whether the clipboard holds data in format <span class="code-inline">fmt</span>.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_hasImage">Clipboard.hasImage</a></td><td><p>Reports whether the clipboard offers a PNG image without decoding it.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_hasImage">Clipboard.hasImage</a></td><td><p>Reports whether the clipboard offers an image, as a device-independent bitmap or as PNG.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_hasString">Clipboard.hasString</a></td><td><p>Reports whether the clipboard offers UTF-8 or Latin-1 text.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_hasString">Clipboard.hasString</a></td><td><p>Reports whether the clipboard contains text.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_hasTypedData">Clipboard.hasTypedData</a></td><td><p>Reports whether a typed payload matches <span class="code-inline">type</span>; a null type checks only format presence.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_hasTypedData">Clipboard.hasTypedData</a></td><td><p>Reports whether the clipboard holds a payload under <span class="code-inline">fmt</span> that matches <span class="code-inline">type</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Clipboard_hasTypedValue">Clipboard.hasTypedValue</a></td><td><p>Reports whether the clipboard holds a value compatible with <span class="code-inline">type</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Clipboard_isFake">Clipboard.isFake</a></td><td><p>Reports whether clipboard calls go to the process-local store rather than to the system.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_registerFormat">Clipboard.registerFormat</a></td><td><p>Returns a process-local token for a named clipboard format, registering it on first use.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_registerFormat">Clipboard.registerFormat</a></td><td><p>Returns the clipboard format registered under <span class="code-inline">name</span>, registering it on first use.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Clipboard_resetFake">Clipboard.resetFake</a></td><td><p>Empties the process-local store.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_setFiles">Clipboard.setFiles</a></td><td><p>Replaces the clipboard with <span class="code-inline">paths</span> as a <span class="code-inline">text/uri-list</span> and reports whether it was published.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_setFiles">Clipboard.setFiles</a></td><td><p>Replaces the clipboard content with the files at <span class="code-inline">paths</span>, as the file explorer copies them.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_setString">Clipboard.setString</a></td><td><p>Replaces every clipboard format with UTF-8 text.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_setString">Clipboard.setString</a></td><td><p>Replaces the whole clipboard content with <span class="code-inline">str</span> as text.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_ColorPicker_color">ColorPicker.color</a></td><td><p>Returns the selected color.</p>
 </td></tr>
@@ -3975,13 +3977,13 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_CommandEvent_opPostMove">CommandEvent.opPostMove</a></td><td><p>Rebinds a moved identifier to its new storage.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Cursor_activate">Cursor.activate</a></td><td><p>Applies a standard cursor to the GUI windows on the owning thread.</p>
+<tr><td class="code-type"><a href="#Gui_Cursor_activate">Cursor.activate</a></td><td><p>Activates the cursor for the current thread.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Cursor_activateWait">Cursor.activateWait</a></td><td><p>Activates the standard wait cursor.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Cursor_clear">Cursor.clear</a></td><td><p>Invalidates this descriptor without releasing the shared X11 cursor.</p>
+<tr><td class="code-type"><a href="#Gui_Cursor_clear">Cursor.clear</a></td><td><p>Restores an invalid cursor descriptor without destroying the shared system cursor.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Cursor_from">Cursor.from</a></td><td><p>Returns a descriptor for a cursor shape, without opening a display.</p>
+<tr><td class="code-type"><a href="#Gui_Cursor_from">Cursor.from</a></td><td><p>Returns a descriptor for a cursor shape.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Cursor_isHidden">Cursor.isHidden</a></td><td><p>Reports whether this descriptor hides the pointer.</p>
 </td></tr>
@@ -6330,7 +6332,7 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Markdown_Style_theme">Style.theme</a></td><td><p>Returns the document style that follows the active GUI theme.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_bringToFront">Surface.bringToFront</a></td><td><p>Raises this surface within its current native stacking group.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_bringToFront">Surface.bringToFront</a></td><td><p>Brings the surface to the front of its current Z-order group.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_captureFrame">Surface.captureFrame</a></td><td><p>Copies a rectangle of the most recently painted frame in physical pixels. The rectangle</p>
 </td></tr>
@@ -6344,13 +6346,13 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_destroy">Surface.destroy</a></td><td><p>Schedules the surface and its complete window tree for destruction.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_disable">Surface.disable</a></td><td><p>Disables input and repaints the surface with its modal tint.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_disable">Surface.disable</a></td><td><p>Disables input for the surface.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_enable">Surface.enable</a></td><td><p>Enables input and repaints the surface without its modal tint.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_enable">Surface.enable</a></td><td><p>Enables input for the surface.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_hasTrayIcon">Surface.hasTrayIcon</a></td><td><p>Reports whether this surface has an icon registered with the current XEmbed manager.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_hasTrayIcon">Surface.hasTrayIcon</a></td><td><p>Reports whether the native notification-area registration succeeded.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_hide">Surface.hide</a></td><td><p>Hides the surface without releasing its native or rendering resources.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_hide">Surface.hide</a></td><td><p>Hides the surface without destroying it.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_invalidate">Surface.invalidate</a></td><td><p>Schedules the complete surface for repainting.</p>
 </td></tr>
@@ -6358,33 +6360,33 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_isTopMost">Surface.isTopMost</a></td><td><p>Reports whether placement above ordinary windows was requested.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_removeTrayIcon">Surface.removeTrayIcon</a></td><td><p>Removes the notification-area icon owned by this surface.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_removeTrayIcon">Surface.removeTrayIcon</a></td><td><p>Removes the notification-area icon owned by this surface, if any.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_renderingContext">Surface.renderingContext</a></td><td><p>Returns the drawable and viewport of this surface.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_requestClose">Surface.requestClose</a></td><td><p>Requests closure through the surface's ordinary deferred close command.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_requestClose">Surface.requestClose</a></td><td><p>Requests a close through the regular system-command event path.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_requestMaximize">Surface.requestMaximize</a></td><td><p>Requests maximization through the surface's ordinary system-command route.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_requestMaximize">Surface.requestMaximize</a></td><td><p>Requests maximization through the regular system-command event path.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_requestMinimize">Surface.requestMinimize</a></td><td><p>Requests minimization through the surface's ordinary system-command route.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_requestMinimize">Surface.requestMinimize</a></td><td><p>Requests minimization through the regular system-command event path.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_requestRestore">Surface.requestRestore</a></td><td><p>Requests restoration through the surface's ordinary system-command route.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_requestRestore">Surface.requestRestore</a></td><td><p>Requests restoration through the regular system-command event path.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_screenToSurface">Surface.screenToSurface</a></td><td><p>Converts physical desktop coordinates to logical client coordinates in place.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_screenToSurface">Surface.screenToSurface</a></td><td><p>Converts <span class="code-inline">pt</span> in place from physical screen pixels to logical surface coordinates.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_sendCustomMessage">Surface.sendCustomMessage</a></td><td><p>Sends an application-defined message to a native surface identified by its creation id.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_sendCustomMessage">Surface.sendCustomMessage</a></td><td><p>Sends a custom message to the surface created with <span class="code-inline">surfaceId</span>, possibly in another process, and returns whether it was found.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_setIcon">Surface.setIcon</a></td><td><p>Changes the icon displayed in the surface title bar.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_setOpacity">Surface.setOpacity</a></td><td><p>Requests the composited opacity from zero through one.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_setOpacity">Surface.setOpacity</a></td><td><p>Changes the opacity used to present the whole surface.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_setPosition">Surface.setPosition</a></td><td><p>Sets physical screen bounds, clamped to the surface size limits.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_setPosition">Surface.setPosition</a></td><td><p>Sets the surface bounds in physical screen pixels, clamped to <a href="#Gui_Surface_minSize">Gui.Surface.minSize</a> and <a href="#Gui_Surface_maxSize">Gui.Surface.maxSize</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_setTitle">Surface.setTitle</a></td><td><p>Sets the surface title, or clears it when <span class="code-inline">name</span> is <span class="code-inline">null</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_setTopMost">Surface.setTopMost</a></td><td><p>Enables or disables placement above ordinary windows.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_setTrayIcon">Surface.setTrayIcon</a></td><td><p>Publishes an XEmbed notification-area icon when this display has a system-tray manager.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_setTrayIcon">Surface.setTrayIcon</a></td><td><p>Shows <span class="code-inline">icon</span> for this surface in the notification area, with an optional tooltip.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_setView">Surface.setView</a></td><td><p>Replaces and destroys the current user view, then attaches <span class="code-inline">view</span> to this surface.</p>
 </td></tr>
@@ -6392,19 +6394,19 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_show">Surface.show</a></td><td><p>Shows the surface and emits its one-time initialization event when needed.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_showMaximized">Surface.showMaximized</a></td><td><p>Shows a maximized surface and remembers its current normal placement.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_showMaximized">Surface.showMaximized</a></td><td><p>Shows the surface maximized and preserves its current bounds for restoration.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_showMinimized">Surface.showMinimized</a></td><td><p>Asks the window manager to iconify the surface.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_showMinimized">Surface.showMinimized</a></td><td><p>Shows the surface minimized.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_showNormal">Surface.showNormal</a></td><td><p>Restores the normal bounds saved before minimization or maximization.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_showNormal">Surface.showNormal</a></td><td><p>Restores a minimized or maximized surface to its normal bounds.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_showNormalAt">Surface.showNormalAt</a></td><td><p>Restores normal state and requests the supplied physical screen bounds.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_showNormalAt">Surface.showNormalAt</a></td><td><p>Leaves a maximized or minimized state and places the surface, in one native transaction.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_showTrayMessage">Surface.showTrayMessage</a></td><td><p>Shows a short notification from the notification-area icon of this surface.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_size">Surface.size</a></td><td><p>Returns the logical client size of the surface.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_surfaceToScreen">Surface.surfaceToScreen</a></td><td><p>Converts logical client coordinates to physical desktop coordinates in place.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_surfaceToScreen">Surface.surfaceToScreen</a></td><td><p>Converts <span class="code-inline">pt</span> in place from logical surface coordinates to physical screen pixels.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_trayIconBounds">Surface.trayIconBounds</a></td><td><p>Writes the notification-area icon bounds in physical screen pixels.</p>
 </td></tr>
@@ -6412,7 +6414,7 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_view">Surface.view</a></td><td><p>Returns the root user view displayed by the surface.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_xcbDrawable">Surface.xcbDrawable</a></td><td><p>Returns the borrowed XCB drawable of a live native surface.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_win32Handle">Surface.win32Handle</a></td><td><p>Returns the Win32 window handle owned by this surface.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_SurfaceWnd_captionContentRect">SurfaceWnd.captionContentRect</a></td><td><p>Returns the logical caption area left between the application mark and visible buttons,</p>
 </td></tr>
@@ -6472,6 +6474,8 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Testing_clearPendingRepaint">Testing.clearPendingRepaint</a></td><td><p>Forgets the repaint <span class="code-inline">surface</span> has pending, so a test sees only what the next events invalidate.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Gui_Testing_clickTrayIcon">Testing.clickTrayIcon</a></td><td><p>Clicks a notification-area icon through Windows input, restoring the pointer after the gesture.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Gui_Testing_commandState">Testing.commandState</a></td><td><p>Returns an empty command state event for the command <span class="code-inline">id</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Testing_countNonZeroBytes">Testing.countNonZeroBytes</a></td><td><p>Returns the number of non-zero bytes in the pixels of <span class="code-inline">img</span>, a cheap probe that something was painted.</p>
@@ -6479,6 +6483,8 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 <tr><td class="code-type"><a href="#Gui_Testing_htmlImageSources">Testing.htmlImageSources</a></td><td><p>Returns an owned snapshot of the image sources successfully decoded by an HTML view.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Testing_indexedImage">Testing.indexedImage</a></td><td><p>Returns a deterministic BGRA test image of <span class="code-inline">w</span> by <span class="code-inline">h</span> pixels.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_Testing_isTrayIconInOverflow">Testing.isTrayIconInOverflow</a></td><td><p>Reports whether the Shell currently shows this icon in its notification overflow flyout.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Testing_lensResults">Testing.lensResults</a></td><td><p>Creates empty lens results for <span class="code-inline">query</span> and <span class="code-inline">prefix</span>.</p>
 </td></tr>
@@ -6488,7 +6494,7 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Testing_textBytes">Testing.textBytes</a></td><td><p>Returns a copy of the bytes of <span class="code-inline">text</span>, with no terminator, which is what a payload carries.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Testing_verifyNativePresentation">Testing.verifyNativePresentation</a></td><td><p>Compares an X11 surface's presented pixels with its completed OpenGL render target.</p>
+<tr><td class="code-type"><a href="#Gui_Testing_verifyNativePresentation">Testing.verifyNativePresentation</a></td><td><p>Checks that the most recent OpenGL frame was presented to Windows.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Pdf_TextPaintBounds_placement">TextPaintBounds.placement</a></td><td></td></tr>
 <tr><td class="code-type"><a href="#Gui_Theme_applySheet">Theme.applySheet</a></td><td><p>Applies a theme sheet to this theme.</p>
@@ -6827,7 +6833,7 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Wnd_enable">Wnd.enable</a></td><td><p>Enables the window, or disables it when <span class="code-inline">state</span> is false.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Wnd_exceedsDragThreshold">Wnd.exceedsDragThreshold</a></td><td><p>Tests an eight-pixel physical movement threshold used by X11 desktop toolkits.</p>
+<tr><td class="code-type"><a href="#Gui_Wnd_exceedsDragThreshold">Wnd.exceedsDragThreshold</a></td><td><p>Reports whether the pointer has travelled far enough from where it was pressed to mean a drag.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Wnd_fitPosInParent">Wnd.fitPosInParent</a></td><td><p>Moves this window back inside its parent's rectangle, keeping <span class="code-inline">marginW</span> and <span class="code-inline">marginH</span> of room.</p>
 </td></tr>
@@ -6987,7 +6993,7 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Wnd_showsFocusRing">Wnd.showsFocusRing</a></td><td><p>Reports whether the paint must draw the keyboard-focus ring on this window.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Wnd_startDrag">Wnd.startDrag</a></td><td><p>Runs an XDND gesture until release, cancellation or application shutdown.</p>
+<tr><td class="code-type"><a href="#Gui_Wnd_startDrag">Wnd.startDrag</a></td><td><p>Carries <span class="code-inline">data</span> to whatever the pointer is released on, and returns what was done with it.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Wnd_stopTimer">Wnd.stopTimer</a></td><td><p>Removes the timer <span class="code-inline">timer</span> holds, if any, and clears it.</p>
 </td></tr>
@@ -7790,45 +7796,45 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td class="code-type"><a href="#Gui_Clipboard_addImage">Clipboard.addImage</a></td><td><p>Replaces the clipboard with a PNG copy of <span class="code-inline">image</span> and reports whether it was published.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_addImage">Clipboard.addImage</a></td><td><p>Replaces the clipboard content with <span class="code-inline">image</span>, published as a device-independent bitmap and as PNG.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_addString">Clipboard.addString</a></td><td><p>Publishes UTF-8 text without clearing other formats.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_addString">Clipboard.addString</a></td><td><p>Publishes <span class="code-inline">str</span> as clipboard text without removing the other formats.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_addTypedData">Clipboard.addTypedData</a></td><td><p>Publishes a copied typed payload without clearing other formats.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_addTypedData">Clipboard.addTypedData</a></td><td><p>Publishes a copy of <span class="code-inline">data</span> under <span class="code-inline">fmt</span>, tagged with the fingerprint of <span class="code-inline">type</span>, without clearing the other formats.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Clipboard_addTypedValue">Clipboard.addTypedValue</a></td><td><p>Publishes the value <span class="code-inline">value</span> points to, of type <span class="code-inline">type</span>, on the clipboard.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_clear">Clipboard.clear</a></td><td><p>Removes every offered clipboard format and takes ownership of the empty selection.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_clear">Clipboard.clear</a></td><td><p>Removes every format from the clipboard.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_getFiles">Clipboard.getFiles</a></td><td><p>Returns the paths of the local files the clipboard holds, empty when it holds none.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_getFiles">Clipboard.getFiles</a></td><td><p>Returns the paths of the files the clipboard holds, empty when it holds none.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_getImage">Clipboard.getImage</a></td><td><p>Returns a decoded PNG copy, or an invalid image when no bounded transfer can be decoded.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_getImage">Clipboard.getImage</a></td><td><p>Returns a decoded copy of the clipboard image, or an invalid image when there is none.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_getString">Clipboard.getString</a></td><td><p>Returns UTF-8 text, or an empty string when no valid bounded transfer is available.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_getString">Clipboard.getString</a></td><td><p>Returns the clipboard text converted to UTF-8, or an empty string when there is none.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_getTypedData">Clipboard.getTypedData</a></td><td><p>Returns a copied matching typed payload, or an empty array when the transfer fails or does not match.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_getTypedData">Clipboard.getTypedData</a></td><td><p>Returns a copy of the payload stored under <span class="code-inline">fmt</span>, or an empty array when none matches <span class="code-inline">type</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Clipboard_getTypedValue">Clipboard.getTypedValue</a></td><td><p>Reads the clipboard value into the storage <span class="code-inline">value</span> points to, of type <span class="code-inline">type</span>, and reports whether it succeeded.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_hasFormat">Clipboard.hasFormat</a></td><td><p>Reports whether the clipboard offers the named registered format.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_hasFormat">Clipboard.hasFormat</a></td><td><p>Reports whether the clipboard holds data in format <span class="code-inline">fmt</span>.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_hasImage">Clipboard.hasImage</a></td><td><p>Reports whether the clipboard offers a PNG image without decoding it.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_hasImage">Clipboard.hasImage</a></td><td><p>Reports whether the clipboard offers an image, as a device-independent bitmap or as PNG.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_hasString">Clipboard.hasString</a></td><td><p>Reports whether the clipboard offers UTF-8 or Latin-1 text.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_hasString">Clipboard.hasString</a></td><td><p>Reports whether the clipboard contains text.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_hasTypedData">Clipboard.hasTypedData</a></td><td><p>Reports whether a typed payload matches <span class="code-inline">type</span>; a null type checks only format presence.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_hasTypedData">Clipboard.hasTypedData</a></td><td><p>Reports whether the clipboard holds a payload under <span class="code-inline">fmt</span> that matches <span class="code-inline">type</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Clipboard_hasTypedValue">Clipboard.hasTypedValue</a></td><td><p>Reports whether the clipboard holds a value compatible with <span class="code-inline">type</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Clipboard_isFake">Clipboard.isFake</a></td><td><p>Reports whether clipboard calls go to the process-local store rather than to the system.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_registerFormat">Clipboard.registerFormat</a></td><td><p>Returns a process-local token for a named clipboard format, registering it on first use.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_registerFormat">Clipboard.registerFormat</a></td><td><p>Returns the clipboard format registered under <span class="code-inline">name</span>, registering it on first use.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Clipboard_resetFake">Clipboard.resetFake</a></td><td><p>Empties the process-local store.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_setFiles">Clipboard.setFiles</a></td><td><p>Replaces the clipboard with <span class="code-inline">paths</span> as a <span class="code-inline">text/uri-list</span> and reports whether it was published.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_setFiles">Clipboard.setFiles</a></td><td><p>Replaces the clipboard content with the files at <span class="code-inline">paths</span>, as the file explorer copies them.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Clipboard_setString">Clipboard.setString</a></td><td><p>Replaces every clipboard format with UTF-8 text.</p>
+<tr><td class="code-type"><a href="#Gui_Clipboard_setString">Clipboard.setString</a></td><td><p>Replaces the whole clipboard content with <span class="code-inline">str</span> as text.</p>
 </td></tr>
 </tbody>
 </table>
@@ -8238,6 +8244,8 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Testing_clearPendingRepaint">Testing.clearPendingRepaint</a></td><td><p>Forgets the repaint <span class="code-inline">surface</span> has pending, so a test sees only what the next events invalidate.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Gui_Testing_clickTrayIcon">Testing.clickTrayIcon</a></td><td><p>Clicks a notification-area icon through Windows input, restoring the pointer after the gesture.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Gui_Testing_commandState">Testing.commandState</a></td><td><p>Returns an empty command state event for the command <span class="code-inline">id</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Testing_countNonZeroBytes">Testing.countNonZeroBytes</a></td><td><p>Returns the number of non-zero bytes in the pixels of <span class="code-inline">img</span>, a cheap probe that something was painted.</p>
@@ -8245,6 +8253,8 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 <tr><td class="code-type"><a href="#Gui_Testing_htmlImageSources">Testing.htmlImageSources</a></td><td><p>Returns an owned snapshot of the image sources successfully decoded by an HTML view.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Testing_indexedImage">Testing.indexedImage</a></td><td><p>Returns a deterministic BGRA test image of <span class="code-inline">w</span> by <span class="code-inline">h</span> pixels.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Gui_Testing_isTrayIconInOverflow">Testing.isTrayIconInOverflow</a></td><td><p>Reports whether the Shell currently shows this icon in its notification overflow flyout.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Testing_lensResults">Testing.lensResults</a></td><td><p>Creates empty lens results for <span class="code-inline">query</span> and <span class="code-inline">prefix</span>.</p>
 </td></tr>
@@ -8254,7 +8264,7 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Testing_textBytes">Testing.textBytes</a></td><td><p>Returns a copy of the bytes of <span class="code-inline">text</span>, with no terminator, which is what a payload carries.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Testing_verifyNativePresentation">Testing.verifyNativePresentation</a></td><td><p>Compares an X11 surface's presented pixels with its completed OpenGL render target.</p>
+<tr><td class="code-type"><a href="#Gui_Testing_verifyNativePresentation">Testing.verifyNativePresentation</a></td><td><p>Checks that the most recent OpenGL frame was presented to Windows.</p>
 </td></tr>
 </tbody>
 </table>
@@ -9721,13 +9731,13 @@ options.motion      = .<span class="SCst"><a href="#Gui_AnimationMotion_Essentia
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td class="code-type"><a href="#Gui_Cursor_activate">activate</a></td><td><p>Applies a standard cursor to the GUI windows on the owning thread.</p>
+<tr><td class="code-type"><a href="#Gui_Cursor_activate">activate</a></td><td><p>Activates the cursor for the current thread.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Cursor_activateWait">activateWait</a></td><td><p>Activates the standard wait cursor.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Cursor_clear">clear</a></td><td><p>Invalidates this descriptor without releasing the shared X11 cursor.</p>
+<tr><td class="code-type"><a href="#Gui_Cursor_clear">clear</a></td><td><p>Restores an invalid cursor descriptor without destroying the shared system cursor.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Cursor_from">from</a></td><td><p>Returns a descriptor for a cursor shape, without opening a display.</p>
+<tr><td class="code-type"><a href="#Gui_Cursor_from">from</a></td><td><p>Returns a descriptor for a cursor shape.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Cursor_isHidden">isHidden</a></td><td><p>Reports whether this descriptor hides the pointer.</p>
 </td></tr>
@@ -15772,7 +15782,7 @@ busy.<span class="SFct">hide</span>()</span></div>
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
-<tr><td class="code-type"><a href="#Gui_Surface_bringToFront">bringToFront</a></td><td><p>Raises this surface within its current native stacking group.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_bringToFront">bringToFront</a></td><td><p>Brings the surface to the front of its current Z-order group.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_captureFrame">captureFrame</a></td><td><p>Copies a rectangle of the most recently painted frame in physical pixels. The rectangle</p>
 </td></tr>
@@ -15786,13 +15796,13 @@ busy.<span class="SFct">hide</span>()</span></div>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_destroy">destroy</a></td><td><p>Schedules the surface and its complete window tree for destruction.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_disable">disable</a></td><td><p>Disables input and repaints the surface with its modal tint.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_disable">disable</a></td><td><p>Disables input for the surface.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_enable">enable</a></td><td><p>Enables input and repaints the surface without its modal tint.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_enable">enable</a></td><td><p>Enables input for the surface.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_hasTrayIcon">hasTrayIcon</a></td><td><p>Reports whether this surface has an icon registered with the current XEmbed manager.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_hasTrayIcon">hasTrayIcon</a></td><td><p>Reports whether the native notification-area registration succeeded.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_hide">hide</a></td><td><p>Hides the surface without releasing its native or rendering resources.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_hide">hide</a></td><td><p>Hides the surface without destroying it.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_invalidate">invalidate</a></td><td><p>Schedules the complete surface for repainting.</p>
 </td></tr>
@@ -15800,33 +15810,33 @@ busy.<span class="SFct">hide</span>()</span></div>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_isTopMost">isTopMost</a></td><td><p>Reports whether placement above ordinary windows was requested.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_removeTrayIcon">removeTrayIcon</a></td><td><p>Removes the notification-area icon owned by this surface.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_removeTrayIcon">removeTrayIcon</a></td><td><p>Removes the notification-area icon owned by this surface, if any.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_renderingContext">renderingContext</a></td><td><p>Returns the drawable and viewport of this surface.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_requestClose">requestClose</a></td><td><p>Requests closure through the surface's ordinary deferred close command.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_requestClose">requestClose</a></td><td><p>Requests a close through the regular system-command event path.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_requestMaximize">requestMaximize</a></td><td><p>Requests maximization through the surface's ordinary system-command route.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_requestMaximize">requestMaximize</a></td><td><p>Requests maximization through the regular system-command event path.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_requestMinimize">requestMinimize</a></td><td><p>Requests minimization through the surface's ordinary system-command route.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_requestMinimize">requestMinimize</a></td><td><p>Requests minimization through the regular system-command event path.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_requestRestore">requestRestore</a></td><td><p>Requests restoration through the surface's ordinary system-command route.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_requestRestore">requestRestore</a></td><td><p>Requests restoration through the regular system-command event path.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_screenToSurface">screenToSurface</a></td><td><p>Converts physical desktop coordinates to logical client coordinates in place.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_screenToSurface">screenToSurface</a></td><td><p>Converts <span class="code-inline">pt</span> in place from physical screen pixels to logical surface coordinates.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_sendCustomMessage">sendCustomMessage</a></td><td><p>Sends an application-defined message to a native surface identified by its creation id.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_sendCustomMessage">sendCustomMessage</a></td><td><p>Sends a custom message to the surface created with <span class="code-inline">surfaceId</span>, possibly in another process, and returns whether it was found.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_setIcon">setIcon</a></td><td><p>Changes the icon displayed in the surface title bar.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_setOpacity">setOpacity</a></td><td><p>Requests the composited opacity from zero through one.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_setOpacity">setOpacity</a></td><td><p>Changes the opacity used to present the whole surface.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_setPosition">setPosition</a></td><td><p>Sets physical screen bounds, clamped to the surface size limits.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_setPosition">setPosition</a></td><td><p>Sets the surface bounds in physical screen pixels, clamped to <a href="#Gui_Surface_minSize">Gui.Surface.minSize</a> and <a href="#Gui_Surface_maxSize">Gui.Surface.maxSize</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_setTitle">setTitle</a></td><td><p>Sets the surface title, or clears it when <span class="code-inline">name</span> is <span class="code-inline">null</span>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_setTopMost">setTopMost</a></td><td><p>Enables or disables placement above ordinary windows.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_setTrayIcon">setTrayIcon</a></td><td><p>Publishes an XEmbed notification-area icon when this display has a system-tray manager.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_setTrayIcon">setTrayIcon</a></td><td><p>Shows <span class="code-inline">icon</span> for this surface in the notification area, with an optional tooltip.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_setView">setView</a></td><td><p>Replaces and destroys the current user view, then attaches <span class="code-inline">view</span> to this surface.</p>
 </td></tr>
@@ -15834,19 +15844,19 @@ busy.<span class="SFct">hide</span>()</span></div>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_show">show</a></td><td><p>Shows the surface and emits its one-time initialization event when needed.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_showMaximized">showMaximized</a></td><td><p>Shows a maximized surface and remembers its current normal placement.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_showMaximized">showMaximized</a></td><td><p>Shows the surface maximized and preserves its current bounds for restoration.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_showMinimized">showMinimized</a></td><td><p>Asks the window manager to iconify the surface.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_showMinimized">showMinimized</a></td><td><p>Shows the surface minimized.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_showNormal">showNormal</a></td><td><p>Restores the normal bounds saved before minimization or maximization.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_showNormal">showNormal</a></td><td><p>Restores a minimized or maximized surface to its normal bounds.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_showNormalAt">showNormalAt</a></td><td><p>Restores normal state and requests the supplied physical screen bounds.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_showNormalAt">showNormalAt</a></td><td><p>Leaves a maximized or minimized state and places the surface, in one native transaction.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_showTrayMessage">showTrayMessage</a></td><td><p>Shows a short notification from the notification-area icon of this surface.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_size">size</a></td><td><p>Returns the logical client size of the surface.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_surfaceToScreen">surfaceToScreen</a></td><td><p>Converts logical client coordinates to physical desktop coordinates in place.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_surfaceToScreen">surfaceToScreen</a></td><td><p>Converts <span class="code-inline">pt</span> in place from logical surface coordinates to physical screen pixels.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_trayIconBounds">trayIconBounds</a></td><td><p>Writes the notification-area icon bounds in physical screen pixels.</p>
 </td></tr>
@@ -15854,7 +15864,7 @@ busy.<span class="SFct">hide</span>()</span></div>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Surface_view">view</a></td><td><p>Returns the root user view displayed by the surface.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Surface_xcbDrawable">xcbDrawable</a></td><td><p>Returns the borrowed XCB drawable of a live native surface.</p>
+<tr><td class="code-type"><a href="#Gui_Surface_win32Handle">win32Handle</a></td><td><p>Returns the Win32 window handle owned by this surface.</p>
 </td></tr>
 </tbody>
 </table>
@@ -18606,7 +18616,7 @@ toast.<span class="SFct">show</span>(<span class="SStr">"Copied to the clipboard
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Wnd_enable">enable</a></td><td><p>Enables the window, or disables it when <span class="code-inline">state</span> is false.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Wnd_exceedsDragThreshold">exceedsDragThreshold</a></td><td><p>Tests an eight-pixel physical movement threshold used by X11 desktop toolkits.</p>
+<tr><td class="code-type"><a href="#Gui_Wnd_exceedsDragThreshold">exceedsDragThreshold</a></td><td><p>Reports whether the pointer has travelled far enough from where it was pressed to mean a drag.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Wnd_fitPosInParent">fitPosInParent</a></td><td><p>Moves this window back inside its parent's rectangle, keeping <span class="code-inline">marginW</span> and <span class="code-inline">marginH</span> of room.</p>
 </td></tr>
@@ -18766,7 +18776,7 @@ toast.<span class="SFct">show</span>(<span class="SStr">"Copied to the clipboard
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Wnd_showsFocusRing">showsFocusRing</a></td><td><p>Reports whether the paint must draw the keyboard-focus ring on this window.</p>
 </td></tr>
-<tr><td class="code-type"><a href="#Gui_Wnd_startDrag">startDrag</a></td><td><p>Runs an XDND gesture until release, cancellation or application shutdown.</p>
+<tr><td class="code-type"><a href="#Gui_Wnd_startDrag">startDrag</a></td><td><p>Carries <span class="code-inline">data</span> to whatever the pointer is released on, and returns what was done with it.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Gui_Wnd_stopTimer">stopTimer</a></td><td><p>Removes the timer <span class="code-inline">timer</span> holds, if any, and clears it.</p>
 </td></tr>
@@ -25067,20 +25077,22 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">value</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Clipboard_addImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.addImage</span> <a class="api-item-permalink" href="#Gui_Clipboard_addImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.linux.swg#L1089">src</a></div>
-<p>Replaces the clipboard with a PNG copy of <span class="code-inline">image</span> and reports whether it was published.</p>
-<p>An invalid or unencodable image leaves the clipboard empty. With <span class="code-inline">remember</span> false, the selection requests exclusion from clipboard history in managers that support the hint.</p>
+<div class="api-item api-item-func"><span id="Gui_Clipboard_addImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.addImage</span> <a class="api-item-permalink" href="#Gui_Clipboard_addImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.win32.swg#L216">src</a></div>
+<p>Replaces the clipboard content with <span class="code-inline">image</span>, published as a device-independent bitmap and as PNG.</p>
+<p>Returns true when at least one image format reaches the clipboard. An invalid image clears it. With <span class="code-inline">remember</span> false, the contents are excluded from Windows clipboard history and synchronization.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Discardable">Discardable</a>]</span>
 <span class="SKwd">func</span> <span class="SFct">addImage</span>(image: <span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span>, remember = <span class="SKwd">true</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Clipboard_addString" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.addString</span> <a class="api-item-permalink" href="#Gui_Clipboard_addString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.linux.swg#L1171">src</a></div>
-<p>Publishes UTF-8 text without clearing other formats.</p>
+<div class="api-item api-item-func"><span id="Gui_Clipboard_addString" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.addString</span> <a class="api-item-permalink" href="#Gui_Clipboard_addString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.win32.swg#L436">src</a></div>
+<p>Publishes <span class="code-inline">str</span> as clipboard text without removing the other formats.</p>
+<p>The UTF-8 text is stored as UTF-16 and as ANSI text in the system code page, replacing any text already there. Use <a href="#Gui_Clipboard_setString">Gui.Clipboard.setString</a> for a standalone copy action.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">addString</span>(str: <span class="STpe">string</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Clipboard_addTypedData" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.addTypedData</span> <a class="api-item-permalink" href="#Gui_Clipboard_addTypedData" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.linux.swg#L1025">src</a></div>
-<p>Publishes a copied typed payload without clearing other formats.</p>
+<div class="api-item api-item-func"><span id="Gui_Clipboard_addTypedData" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.addTypedData</span> <a class="api-item-permalink" href="#Gui_Clipboard_addTypedData" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.win32.swg#L128">src</a></div>
+<p>Publishes a copy of <span class="code-inline">data</span> under <span class="code-inline">fmt</span>, tagged with the fingerprint of <span class="code-inline">type</span>, without clearing the other formats.</p>
+<p>A payload already stored under <span class="code-inline">fmt</span> is replaced. A <span class="code-inline">null</span> <span class="code-inline">type</span> stores no fingerprint, so only a query with a <span class="code-inline">null</span> type finds the payload.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">addTypedData</span>(fmt: <span class="SCst"><a href="#Gui_Clipboard_ValueFormat">ValueFormat</a></span>, type: <span class="SKwd">maybe</span> <span class="STpe">typeinfo</span>, data: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)</span></div>
 </section>
 <section class="api-symbol">
@@ -25090,29 +25102,31 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">addTypedValue</span>(value: *<span class="STpe">void</span>, type: <span class="STpe">typeinfo</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Clipboard_clear" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.clear</span> <a class="api-item-permalink" href="#Gui_Clipboard_clear" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.linux.swg#L1409">src</a></div>
-<p>Removes every offered clipboard format and takes ownership of the empty selection.</p>
+<div class="api-item api-item-func"><span id="Gui_Clipboard_clear" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.clear</span> <a class="api-item-permalink" href="#Gui_Clipboard_clear" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.win32.swg#L534">src</a></div>
+<p>Removes every format from the clipboard.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">clear</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Clipboard_getFiles" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.getFiles</span> <a class="api-item-permalink" href="#Gui_Clipboard_getFiles" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.linux.swg#L1332">src</a></div>
-<p>Returns the paths of the local files the clipboard holds, empty when it holds none.</p>
+<div class="api-item api-item-func"><span id="Gui_Clipboard_getFiles" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.getFiles</span> <a class="api-item-permalink" href="#Gui_Clipboard_getFiles" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.win32.swg#L392">src</a></div>
+<p>Returns the paths of the files the clipboard holds, empty when it holds none.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">getFiles</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="std.core.html#Core_String">String</a></span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Clipboard_getImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.getImage</span> <a class="api-item-permalink" href="#Gui_Clipboard_getImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.linux.swg#L1129">src</a></div>
-<p>Returns a decoded PNG copy, or an invalid image when no bounded transfer can be decoded.</p>
+<div class="api-item api-item-func"><span id="Gui_Clipboard_getImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.getImage</span> <a class="api-item-permalink" href="#Gui_Clipboard_getImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.win32.swg#L268">src</a></div>
+<p>Returns a decoded copy of the clipboard image, or an invalid image when there is none.</p>
+<p>PNG is read in preference to the bitmap when both are offered. An image that fails to decode also answers an invalid image.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">getImage</span>()-&gt;<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Clipboard_getString" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.getString</span> <a class="api-item-permalink" href="#Gui_Clipboard_getString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.linux.swg#L1214">src</a></div>
-<p>Returns UTF-8 text, or an empty string when no valid bounded transfer is available.</p>
-<p>UTF8_STRING is preferred; legacy STRING data is converted from Latin-1. Native transfers are bounded to 64 MiB and three seconds. The process serves its clipboard while it remains alive.</p>
+<div class="api-item api-item-func"><span id="Gui_Clipboard_getString" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.getString</span> <a class="api-item-permalink" href="#Gui_Clipboard_getString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.win32.swg#L490">src</a></div>
+<p>Returns the clipboard text converted to UTF-8, or an empty string when there is none.</p>
+<p>UTF-16 text is read in preference to ANSI text when both are offered.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">getString</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Clipboard_getTypedData" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.getTypedData</span> <a class="api-item-permalink" href="#Gui_Clipboard_getTypedData" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.linux.swg#L1043">src</a></div>
-<p>Returns a copied matching typed payload, or an empty array when the transfer fails or does not match.</p>
+<div class="api-item api-item-func"><span id="Gui_Clipboard_getTypedData" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.getTypedData</span> <a class="api-item-permalink" href="#Gui_Clipboard_getTypedData" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.win32.swg#L150">src</a></div>
+<p>Returns a copy of the payload stored under <span class="code-inline">fmt</span>, or an empty array when none matches <span class="code-inline">type</span>.</p>
+<p>Matching follows <a href="#Gui_Clipboard_hasTypedData">Gui.Clipboard.hasTypedData</a>, except that the payload must also have been published by <a href="#Gui_Clipboard_addTypedData">Gui.Clipboard.addTypedData</a> when <span class="code-inline">type</span> is <span class="code-inline">null</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">getTypedData</span>(fmt: <span class="SCst"><a href="#Gui_Clipboard_ValueFormat">ValueFormat</a></span>, type: <span class="SKwd">maybe</span> <span class="STpe">typeinfo</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>}</span></div>
 </section>
 <section class="api-symbol">
@@ -25122,23 +25136,25 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">getTypedValue</span>(value: *<span class="STpe">void</span>, type: <span class="STpe">typeinfo</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Clipboard_hasFormat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.hasFormat</span> <a class="api-item-permalink" href="#Gui_Clipboard_hasFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.linux.swg#L982">src</a></div>
-<p>Reports whether the clipboard offers the named registered format.</p>
+<div class="api-item api-item-func"><span id="Gui_Clipboard_hasFormat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.hasFormat</span> <a class="api-item-permalink" href="#Gui_Clipboard_hasFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.win32.swg#L56">src</a></div>
+<p>Reports whether the clipboard holds data in format <span class="code-inline">fmt</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">hasFormat</span>(fmt: <span class="SCst"><a href="#Gui_Clipboard_ValueFormat">ValueFormat</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Clipboard_hasImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.hasImage</span> <a class="api-item-permalink" href="#Gui_Clipboard_hasImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.linux.swg#L1071">src</a></div>
-<p>Reports whether the clipboard offers a PNG image without decoding it.</p>
+<div class="api-item api-item-func"><span id="Gui_Clipboard_hasImage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.hasImage</span> <a class="api-item-permalink" href="#Gui_Clipboard_hasImage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.win32.swg#L194">src</a></div>
+<p>Reports whether the clipboard offers an image, as a device-independent bitmap or as PNG.</p>
+<p>Nothing is decoded, so <a href="#Gui_Clipboard_getImage">Gui.Clipboard.getImage</a> can still answer an invalid image.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">hasImage</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Clipboard_hasString" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.hasString</span> <a class="api-item-permalink" href="#Gui_Clipboard_hasString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.linux.swg#L1152">src</a></div>
-<p>Reports whether the clipboard offers UTF-8 or Latin-1 text.</p>
+<div class="api-item api-item-func"><span id="Gui_Clipboard_hasString" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.hasString</span> <a class="api-item-permalink" href="#Gui_Clipboard_hasString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.win32.swg#L329">src</a></div>
+<p>Reports whether the clipboard contains text.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">hasString</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Clipboard_hasTypedData" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.hasTypedData</span> <a class="api-item-permalink" href="#Gui_Clipboard_hasTypedData" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.linux.swg#L996">src</a></div>
-<p>Reports whether a typed payload matches <span class="code-inline">type</span>; a null type checks only format presence.</p>
+<div class="api-item api-item-func"><span id="Gui_Clipboard_hasTypedData" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.hasTypedData</span> <a class="api-item-permalink" href="#Gui_Clipboard_hasTypedData" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.win32.swg#L77">src</a></div>
+<p>Reports whether the clipboard holds a payload under <span class="code-inline">fmt</span> that matches <span class="code-inline">type</span>.</p>
+<p>A <span class="code-inline">null</span> <span class="code-inline">type</span> only asks whether <span class="code-inline">fmt</span> is present. Otherwise the payload must have been published by <a href="#Gui_Clipboard_addTypedData">Gui.Clipboard.addTypedData</a> with the fingerprint of <span class="code-inline">type</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">hasTypedData</span>(fmt: <span class="SCst"><a href="#Gui_Clipboard_ValueFormat">ValueFormat</a></span>, type: <span class="SKwd">maybe</span> <span class="STpe">typeinfo</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
@@ -25153,9 +25169,9 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isFake</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Clipboard_registerFormat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.registerFormat</span> <a class="api-item-permalink" href="#Gui_Clipboard_registerFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.linux.swg#L919">src</a></div>
-<p>Returns a process-local token for a named clipboard format, registering it on first use.</p>
-<p>Other processes exchange the same named X11 target; numeric tokens are local to this process. Registration does not open a display, so sandboxed and headless consumers can register formats.</p>
+<div class="api-item api-item-func"><span id="Gui_Clipboard_registerFormat" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.registerFormat</span> <a class="api-item-permalink" href="#Gui_Clipboard_registerFormat" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.win32.swg#L53">src</a></div>
+<p>Returns the clipboard format registered under <span class="code-inline">name</span>, registering it on first use.</p>
+<p>Every process that registers the same name receives the same format, which is how two applications agree on a private one. Fails when the system refuses the registration.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">registerFormat</span>(name: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Gui_Clipboard_ValueFormat">ValueFormat</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
@@ -25165,14 +25181,16 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">resetFake</span>() <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Clipboard_setFiles" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.setFiles</span> <a class="api-item-permalink" href="#Gui_Clipboard_setFiles" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.linux.swg#L1266">src</a></div>
-<p>Replaces the clipboard with <span class="code-inline">paths</span> as a <span class="code-inline">text/uri-list</span> and reports whether it was published. With <span class="code-inline">remember</span> false, the selection requests exclusion from supporting clipboard managers.</p>
+<div class="api-item api-item-func"><span id="Gui_Clipboard_setFiles" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.setFiles</span> <a class="api-item-permalink" href="#Gui_Clipboard_setFiles" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.win32.swg#L352">src</a></div>
+<p>Replaces the clipboard content with the files at <span class="code-inline">paths</span>, as the file explorer copies them.</p>
+<p>A paste in the file explorer copies the files; an application that accepts dropped files receives them as if they were dropped. Returns whether the paths were published. With <span class="code-inline">remember</span> false, Windows clipboard history and synchronization exclude the paths.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Discardable">Discardable</a>]</span>
 <span class="SKwd">func</span> <span class="SFct">setFiles</span>(paths: [..] <span class="SKwd">const</span> <span class="SCst"><a href="std.core.html#Core_String">String</a></span>, remember = <span class="SKwd">true</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Clipboard_setString" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.setString</span> <a class="api-item-permalink" href="#Gui_Clipboard_setString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.linux.swg#L1174">src</a></div>
-<p>Replaces every clipboard format with UTF-8 text.</p>
+<div class="api-item api-item-func"><span id="Gui_Clipboard_setString" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Clipboard.setString</span> <a class="api-item-permalink" href="#Gui_Clipboard_setString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/clipboard.win32.swg#L445">src</a></div>
+<p>Replaces the whole clipboard content with <span class="code-inline">str</span> as text.</p>
+<p>Use this for a standalone copy action, and <a href="#Gui_Clipboard_addString">Gui.Clipboard.addString</a> to attach text to a value published under other formats. Nothing is written when the clipboard cannot be emptied.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">setString</span>(str: <span class="STpe">string</span>)</span></div>
 </section>
 <section class="api-symbol">
@@ -25341,9 +25359,8 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opPostMove</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Cursor_activate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cursor.activate</span> <a class="api-item-permalink" href="#Gui_Cursor_activate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/paint/cursor.linux.swg#L36">src</a></div>
-<p>Applies a standard cursor to the GUI windows on the owning thread.</p>
-<p>X11 stores cursor selection per window. An invalid descriptor restores the arrow. Shared cursor resources are released when the GUI connection closes.</p>
+<div class="api-item api-item-func"><span id="Gui_Cursor_activate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cursor.activate</span> <a class="api-item-permalink" href="#Gui_Cursor_activate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/paint/cursor.win32.swg#L55">src</a></div>
+<p>Activates the cursor for the current thread.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">activate</span>(cursor: <span class="SCst"><a href="#Gui_Cursor">Cursor</a></span>)</span></div>
 </section>
 <section class="api-symbol">
@@ -25352,13 +25369,13 @@ document.sigLinkActivated += <span class="SKwd">func</span>(view, url)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">activateWait</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Cursor_clear" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cursor.clear</span> <a class="api-item-permalink" href="#Gui_Cursor_clear" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/paint/cursor.linux.swg#L26">src</a></div>
-<p>Invalidates this descriptor without releasing the shared X11 cursor.</p>
+<div class="api-item api-item-func"><span id="Gui_Cursor_clear" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cursor.clear</span> <a class="api-item-permalink" href="#Gui_Cursor_clear" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/paint/cursor.win32.swg#L48">src</a></div>
+<p>Restores an invalid cursor descriptor without destroying the shared system cursor.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">clear</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Cursor_from" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cursor.from</span> <a class="api-item-permalink" href="#Gui_Cursor_from" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/paint/cursor.linux.swg#L23">src</a></div>
-<p>Returns a descriptor for a cursor shape, without opening a display.</p>
+<div class="api-item api-item-func"><span id="Gui_Cursor_from" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cursor.from</span> <a class="api-item-permalink" href="#Gui_Cursor_from" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/paint/cursor.win32.swg#L37">src</a></div>
+<p>Returns a descriptor for a cursor shape.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">from</span>(shape: <span class="SCst"><a href="#Gui_CursorShape">CursorShape</a></span>)-&gt;<span class="SCst"><a href="#Gui_Cursor">Cursor</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -31931,8 +31948,8 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">theme</span>()-&gt;<span class="SCst"><a href="#Gui_Markdown_Style">Style</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_bringToFront" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.bringToFront</span> <a class="api-item-permalink" href="#Gui_Surface_bringToFront" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L477">src</a></div>
-<p>Raises this surface within its current native stacking group.</p>
+<div class="api-item api-item-func"><span id="Gui_Surface_bringToFront" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.bringToFront</span> <a class="api-item-permalink" href="#Gui_Surface_bringToFront" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1581">src</a></div>
+<p>Brings the surface to the front of its current Z-order group.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">bringToFront</span>()</span></div>
 </section>
 <section class="api-symbol">
@@ -31968,24 +31985,24 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">destroy</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_disable" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.disable</span> <a class="api-item-permalink" href="#Gui_Surface_disable" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L504">src</a></div>
-<p>Disables input and repaints the surface with its modal tint.</p>
+<div class="api-item api-item-func"><span id="Gui_Surface_disable" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.disable</span> <a class="api-item-permalink" href="#Gui_Surface_disable" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1611">src</a></div>
+<p>Disables input for the surface.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">disable</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_enable" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.enable</span> <a class="api-item-permalink" href="#Gui_Surface_enable" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L492">src</a></div>
-<p>Enables input and repaints the surface without its modal tint.</p>
+<div class="api-item api-item-func"><span id="Gui_Surface_enable" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.enable</span> <a class="api-item-permalink" href="#Gui_Surface_enable" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1592">src</a></div>
+<p>Enables input for the surface.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">enable</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_hasTrayIcon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.hasTrayIcon</span> <a class="api-item-permalink" href="#Gui_Surface_hasTrayIcon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L938">src</a></div>
-<p>Reports whether this surface has an icon registered with the current XEmbed manager.</p>
-<p>Returns false when the desktop has no tray manager or its previous manager exited.</p>
+<div class="api-item api-item-func"><span id="Gui_Surface_hasTrayIcon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.hasTrayIcon</span> <a class="api-item-permalink" href="#Gui_Surface_hasTrayIcon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1360">src</a></div>
+<p>Reports whether the native notification-area registration succeeded.</p>
+<p>The icon can still be placed in the system's overflow area.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">hasTrayIcon</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_hide" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.hide</span> <a class="api-item-permalink" href="#Gui_Surface_hide" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L536">src</a></div>
-<p>Hides the surface without releasing its native or rendering resources.</p>
+<div class="api-item api-item-func"><span id="Gui_Surface_hide" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.hide</span> <a class="api-item-permalink" href="#Gui_Surface_hide" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1716">src</a></div>
+<p>Hides the surface without destroying it.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">hide</span>()</span></div>
 </section>
 <section class="api-symbol">
@@ -32004,8 +32021,8 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isTopMost</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_removeTrayIcon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.removeTrayIcon</span> <a class="api-item-permalink" href="#Gui_Surface_removeTrayIcon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L1032">src</a></div>
-<p>Removes the notification-area icon owned by this surface.</p>
+<div class="api-item api-item-func"><span id="Gui_Surface_removeTrayIcon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.removeTrayIcon</span> <a class="api-item-permalink" href="#Gui_Surface_removeTrayIcon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1363">src</a></div>
+<p>Removes the notification-area icon owned by this surface, if any.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">removeTrayIcon</span>()</span></div>
 </section>
 <section class="api-symbol">
@@ -32015,34 +32032,34 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">renderingContext</span>()-&gt;<span class="SCst">Pixel</span>.<span class="SCst"><a href="std.pixel.html#Pixel_RenderContext">RenderContext</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_requestClose" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.requestClose</span> <a class="api-item-permalink" href="#Gui_Surface_requestClose" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L555">src</a></div>
-<p>Requests closure through the surface's ordinary deferred close command.</p>
+<div class="api-item api-item-func"><span id="Gui_Surface_requestClose" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.requestClose</span> <a class="api-item-permalink" href="#Gui_Surface_requestClose" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1385">src</a></div>
+<p>Requests a close through the regular system-command event path.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">requestClose</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_requestMaximize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.requestMaximize</span> <a class="api-item-permalink" href="#Gui_Surface_requestMaximize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L561">src</a></div>
-<p>Requests maximization through the surface's ordinary system-command route.</p>
+<div class="api-item api-item-func"><span id="Gui_Surface_requestMaximize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.requestMaximize</span> <a class="api-item-permalink" href="#Gui_Surface_requestMaximize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1409">src</a></div>
+<p>Requests maximization through the regular system-command event path.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">requestMaximize</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_requestMinimize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.requestMinimize</span> <a class="api-item-permalink" href="#Gui_Surface_requestMinimize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L558">src</a></div>
-<p>Requests minimization through the surface's ordinary system-command route.</p>
+<div class="api-item api-item-func"><span id="Gui_Surface_requestMinimize" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.requestMinimize</span> <a class="api-item-permalink" href="#Gui_Surface_requestMinimize" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1397">src</a></div>
+<p>Requests minimization through the regular system-command event path.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">requestMinimize</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_requestRestore" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.requestRestore</span> <a class="api-item-permalink" href="#Gui_Surface_requestRestore" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L564">src</a></div>
-<p>Requests restoration through the surface's ordinary system-command route.</p>
+<div class="api-item api-item-func"><span id="Gui_Surface_requestRestore" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.requestRestore</span> <a class="api-item-permalink" href="#Gui_Surface_requestRestore" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1421">src</a></div>
+<p>Requests restoration through the regular system-command event path.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">requestRestore</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_screenToSurface" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.screenToSurface</span> <a class="api-item-permalink" href="#Gui_Surface_screenToSurface" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L634">src</a></div>
-<p>Converts physical desktop coordinates to logical client coordinates in place.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">screenToSurface</span>(point: *<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Point">Point</a></span>)</span></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_screenToSurface" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.screenToSurface</span> <a class="api-item-permalink" href="#Gui_Surface_screenToSurface" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1862">src</a></div>
+<p>Converts <span class="code-inline">pt</span> in place from physical screen pixels to logical surface coordinates.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">screenToSurface</span>(pt: *<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Point">Point</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_sendCustomMessage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.sendCustomMessage</span> <a class="api-item-permalink" href="#Gui_Surface_sendCustomMessage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L816">src</a></div>
-<p>Sends an application-defined message to a native surface identified by its creation id.</p>
-<p>Searches this X11 display, including windows reparented by a window manager. Returns false when no matching surface exists or the server rejects the request.</p>
+<div class="api-item api-item-func"><span id="Gui_Surface_sendCustomMessage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.sendCustomMessage</span> <a class="api-item-permalink" href="#Gui_Surface_sendCustomMessage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1484">src</a></div>
+<p>Sends a custom message to the surface created with <span class="code-inline">surfaceId</span>, possibly in another process, and returns whether it was found.</p>
+<p>The target surface view receives a <a href="#Gui_SysUserEvent">Gui.SysUserEvent</a> of kind <span class="code-inline">CustomMessage</span> carrying <span class="code-inline">id</span> and <span class="code-inline">param</span>. The call waits until the message has been handled.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">sendCustomMessage</span>(surfaceId: <span class="STpe">string</span>, id: <span class="STpe">u32</span>, param: <span class="STpe">u64</span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
@@ -32051,13 +32068,13 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setIcon</span>(icon: <span class="SCst"><a href="#Gui_Icon">Icon</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_setOpacity" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.setOpacity</span> <a class="api-item-permalink" href="#Gui_Surface_setOpacity" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L516">src</a></div>
-<p>Requests the composited opacity from zero through one.</p>
+<div class="api-item api-item-func"><span id="Gui_Surface_setOpacity" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.setOpacity</span> <a class="api-item-permalink" href="#Gui_Surface_setOpacity" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1629">src</a></div>
+<p>Changes the opacity used to present the whole surface.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setOpacity</span>(opacity: <span class="STpe">f32</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_setPosition" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.setPosition</span> <a class="api-item-permalink" href="#Gui_Surface_setPosition" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L438">src</a></div>
-<p>Sets physical screen bounds, clamped to the surface size limits.</p>
+<div class="api-item api-item-func"><span id="Gui_Surface_setPosition" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.setPosition</span> <a class="api-item-permalink" href="#Gui_Surface_setPosition" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1557">src</a></div>
+<p>Sets the surface bounds in physical screen pixels, clamped to <a href="#Gui_Surface_minSize">Gui.Surface.minSize</a> and <a href="#Gui_Surface_maxSize">Gui.Surface.maxSize</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setPosition</span>(pos: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>)</span></div>
 </section>
 <section class="api-symbol">
@@ -32073,10 +32090,11 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setTopMost</span>(enabled = <span class="SKwd">true</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_setTrayIcon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.setTrayIcon</span> <a class="api-item-permalink" href="#Gui_Surface_setTrayIcon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L864">src</a></div>
-<p>Publishes an XEmbed notification-area icon when this display has a system-tray manager.</p>
-<p>The image is owned until replacement or surface destruction. Without a tray manager, a native surface or a valid image, nothing is published. Activation and context-menu requests arrive through <a href="#Gui_SysUserEvent">Gui.SysUserEvent</a>.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setTrayIcon</span>(icon: <span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span>, tip: <span class="SKwd">maybe</span> <span class="STpe">string</span> = <span class="SKwd">null</span>)</span></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_setTrayIcon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.setTrayIcon</span> <a class="api-item-permalink" href="#Gui_Surface_setTrayIcon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1250">src</a></div>
+<p>Shows <span class="code-inline">icon</span> for this surface in the notification area, with an optional tooltip.</p>
+<p>Interactions reach the surface view as a <a href="#Gui_SysUserEvent">Gui.SysUserEvent</a> whose <a href="#Gui_SysUserEvent_TrayAction">Gui.SysUserEvent.TrayAction</a> reports icon activation and context-menu requests. A second call replaces the icon, and the icon is removed automatically when the surface is destroyed. Nothing is shown without a native window or when <span class="code-inline">icon</span> cannot be converted.</p>
+<p>NIM_SETVERSION selects the Shell's current callback format. If it is unavailable, the window procedure continues to recognize the version 0 mouse notifications.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">setTrayIcon</span>(icon: <span class="SCst">Pixel</span>.<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span>, tip: <span class="SKwd">maybe</span> <span class="STpe">string</span> = <span class="SKwd">null</span>)</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gui_Surface_setView" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.setView</span> <a class="api-item-permalink" href="#Gui_Surface_setView" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.swg#L1547">src</a></div>
@@ -32091,37 +32109,39 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">shadowMargin</span>()-&gt;<span class="STpe">f32</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_show" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.show</span> <a class="api-item-permalink" href="#Gui_Surface_show" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L689">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_show" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.show</span> <a class="api-item-permalink" href="#Gui_Surface_show" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1648">src</a></div>
 <p>Shows the surface and emits its one-time initialization event when needed.</p>
 <p>A <a href="#Gui_SurfaceFlags_Sheet">Gui.SurfaceFlags.Sheet</a> arrives the way a floating surface does inside a window: it fades in over its owner, without travel, unless motion is reduced.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">show</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_showMaximized" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.showMaximized</span> <a class="api-item-permalink" href="#Gui_Surface_showMaximized" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L567">src</a></div>
-<p>Shows a maximized surface and remembers its current normal placement.</p>
+<div class="api-item api-item-func"><span id="Gui_Surface_showMaximized" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.showMaximized</span> <a class="api-item-permalink" href="#Gui_Surface_showMaximized" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1737">src</a></div>
+<p>Shows the surface maximized and preserves its current bounds for restoration.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">showMaximized</span>()</span></div>
-<p>Shows a maximized surface with an explicit placement to restore later.</p>
+<p>Shows the surface maximized, with <span class="code-inline">restoreTo</span> as the bounds a later restore returns to.</p>
+<p>A surface standing somewhere temporary cannot let its current rectangle become that: a window leaving full screen for the maximized state it came from would otherwise remember the whole monitor as the size to restore to.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">showMaximized</span>(restoreTo: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_showMinimized" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.showMinimized</span> <a class="api-item-permalink" href="#Gui_Surface_showMinimized" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L613">src</a></div>
-<p>Asks the window manager to iconify the surface.</p>
+<div class="api-item api-item-func"><span id="Gui_Surface_showMinimized" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.showMinimized</span> <a class="api-item-permalink" href="#Gui_Surface_showMinimized" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1839">src</a></div>
+<p>Shows the surface minimized.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">showMinimized</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_showNormal" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.showNormal</span> <a class="api-item-permalink" href="#Gui_Surface_showNormal" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L604">src</a></div>
-<p>Restores the normal bounds saved before minimization or maximization.</p>
+<div class="api-item api-item-func"><span id="Gui_Surface_showNormal" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.showNormal</span> <a class="api-item-permalink" href="#Gui_Surface_showNormal" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1826">src</a></div>
+<p>Restores a minimized or maximized surface to its normal bounds.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">showNormal</span>()</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_showNormalAt" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.showNormalAt</span> <a class="api-item-permalink" href="#Gui_Surface_showNormalAt" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L585">src</a></div>
-<p>Restores normal state and requests the supplied physical screen bounds.</p>
+<div class="api-item api-item-func"><span id="Gui_Surface_showNormalAt" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.showNormalAt</span> <a class="api-item-permalink" href="#Gui_Surface_showNormalAt" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1799">src</a></div>
+<p>Leaves a maximized or minimized state and places the surface, in one native transaction.</p>
+<p>Restoring first and placing afterwards publishes two geometry transactions, and the compositor shows the window at its restored bounds in between. Entering full screen from a maximized window is the case that exists, and that intermediate picture is what it looked like. <span class="code-inline">pos</span> is in physical screen pixels and becomes the bounds a later restore uses.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">showNormalAt</span>(pos: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Rectangle">Rectangle</a></span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_showTrayMessage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.showTrayMessage</span> <a class="api-item-permalink" href="#Gui_Surface_showTrayMessage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L1026">src</a></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_showTrayMessage" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.showTrayMessage</span> <a class="api-item-permalink" href="#Gui_Surface_showTrayMessage" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1313">src</a></div>
 <p>Shows a short notification from the notification-area icon of this surface.</p>
-<p>The XEmbed tray protocol leaves its balloon messages to the tray manager, and few show them: nothing is shown on this platform yet.</p>
+<p><span class="code-inline">title</span> leads the notification and <span class="code-inline">message</span> says the rest; the system keeps at most 63 UTF-16 units of the first and 255 of the second. The notification is silent, carries the icon set by <a href="#Gui_Surface_setTrayIcon">Gui.Surface.setTrayIcon</a>, and leaves on its own: it asks no answer, and the system may hold it back while the reader asked not to be disturbed. Nothing is shown without a notification-area icon.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">showTrayMessage</span>(title, message: <span class="STpe">string</span>)</span></div>
 </section>
 <section class="api-symbol">
@@ -32131,9 +32151,9 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">size</span>()-&gt;<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Point">Point</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_surfaceToScreen" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.surfaceToScreen</span> <a class="api-item-permalink" href="#Gui_Surface_surfaceToScreen" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L660">src</a></div>
-<p>Converts logical client coordinates to physical desktop coordinates in place.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">surfaceToScreen</span>(point: *<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Point">Point</a></span>)</span></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_surfaceToScreen" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.surfaceToScreen</span> <a class="api-item-permalink" href="#Gui_Surface_surfaceToScreen" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1878">src</a></div>
+<p>Converts <span class="code-inline">pt</span> in place from logical surface coordinates to physical screen pixels.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">surfaceToScreen</span>(pt: *<span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Point">Point</a></span>)</span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gui_Surface_trayIconBounds" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.trayIconBounds</span> <a class="api-item-permalink" href="#Gui_Surface_trayIconBounds" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.swg#L373">src</a></div>
@@ -32153,10 +32173,9 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">view</span>()-&gt;*<span class="SCst"><a href="#Gui_Wnd">Wnd</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Surface_xcbDrawable" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.xcbDrawable</span> <a class="api-item-permalink" href="#Gui_Surface_xcbDrawable" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.linux.swg#L255">src</a></div>
-<p>Returns the borrowed XCB drawable of a live native surface.</p>
-<p>The connection and window remain owned by the GUI thread. Fails for a closed or headless surface. Do not destroy the window, disconnect the connection or consume its event queue.</p>
-<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">xcbDrawable</span>()-&gt;<span class="SCst"><a href="std.core.html#namespace_Core_Env">Env</a></span>.<span class="SCst"><a href="std.core.html#Core_Env_XcbDrawable">XcbDrawable</a></span> <span class="SKwd">fail</span></span></div>
+<div class="api-item api-item-func"><span id="Gui_Surface_win32Handle" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Surface.win32Handle</span> <a class="api-item-permalink" href="#Gui_Surface_win32Handle" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/surface.win32.swg#L1190">src</a></div>
+<p>Returns the Win32 window handle owned by this surface.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">win32Handle</span>()-&gt;<span class="SCst"><a href="std.win32.html#Win32_HWND">HWND</a></span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gui_SurfaceWnd_captionContentRect" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">SurfaceWnd.captionContentRect</span> <a class="api-item-permalink" href="#Gui_SurfaceWnd_captionContentRect" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/wnd/surfacewnd.swg#L425">src</a></div>
@@ -32319,6 +32338,11 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">clearPendingRepaint</span>(surface: *<span class="SCst"><a href="#Gui_Surface">Surface</a></span>)</span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Gui_Testing_clickTrayIcon" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Testing.clickTrayIcon</span> <a class="api-item-permalink" href="#Gui_Testing_clickTrayIcon" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/testing/desktopinput.win32.swg#L48">src</a></div>
+<p>Clicks a notification-area icon through Windows input, restoring the pointer after the gesture. An icon in the closed overflow area first yields the chevron's bounds: click once to open the overflow, let it settle, then call again. Run only on an interactive desktop.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">clickTrayIcon</span>(app: *<span class="SCst"><a href="#Gui_Application">Application</a></span>, surface: *<span class="SCst"><a href="#Gui_Surface">Surface</a></span>, button: <span class="SCst"><a href="std.core.html#namespace_Core_Input">Input</a></span>.<span class="SCst"><a href="std.core.html#Core_Input_MouseButton">MouseButton</a></span>, count = <span class="SNum">1_</span><span class="STpe">u32</span>)</span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gui_Testing_commandState" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Testing.commandState</span> <a class="api-item-permalink" href="#Gui_Testing_commandState" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/testing/helpers.swg#L194">src</a></div>
 <p>Returns an empty command state event for the command <span class="code-inline">id</span>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">commandState</span>(id: <span class="SCst"><a href="#Gui_WndId">WndId</a></span>)-&gt;<span class="SCst"><a href="#Gui_CommandStateEvent">CommandStateEvent</a></span></span></div>
@@ -32339,6 +32363,11 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <p>Returns a deterministic BGRA test image of <span class="code-inline">w</span> by <span class="code-inline">h</span> pixels.</p>
 <p>Every pixel derives from its coordinates, so a save/load round-trip can be verified byte-for-byte.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">indexedImage</span>(w, h: <span class="STpe">s32</span>)-&gt;<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Gui_Testing_isTrayIconInOverflow" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Testing.isTrayIconInOverflow</span> <a class="api-item-permalink" href="#Gui_Testing_isTrayIconInOverflow" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/testing/desktopinput.win32.swg#L29">src</a></div>
+<p>Reports whether the Shell currently shows this icon in its notification overflow flyout. It lets an interactive test open the chevron only when that flyout is closed.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">isTrayIconInOverflow</span>(surface: *<span class="SCst"><a href="#Gui_Surface">Surface</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Gui_Testing_lensResults" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Testing.lensResults</span> <a class="api-item-permalink" href="#Gui_Testing_lensResults" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/testing/helpers.swg#L186">src</a></div>
@@ -32363,9 +32392,9 @@ view.<span class="SFct">showPage</span>(bookmarkPage)
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">textBytes</span>(text: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="STpe">u8</span>}</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Testing_verifyNativePresentation" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Testing.verifyNativePresentation</span> <a class="api-item-permalink" href="#Gui_Testing_verifyNativePresentation" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/testing/presentation.linux.swg#L25">src</a></div>
-<p>Compares an X11 surface's presented pixels with its completed OpenGL render target.</p>
-<p>Call on the window thread between frames. Returns false until the X11 drawable has the render target's size and shows the latest frame. Reads pixels directly from the native window.</p>
+<div class="api-item api-item-func"><span id="Gui_Testing_verifyNativePresentation" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Testing.verifyNativePresentation</span> <a class="api-item-permalink" href="#Gui_Testing_verifyNativePresentation" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/testing/presentation.win32.swg#L12">src</a></div>
+<p>Checks that the most recent OpenGL frame was presented to Windows.</p>
+<p>Call on the window thread between event-loop frames. Returns false until the native drawable or composition swap chain has presented. Fails if rendering failed or the surface has no OpenGL renderer. Inspect the desktop separately to check visible colors.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">verifyNativePresentation</span>(surface: *<span class="SCst"><a href="#Gui_Surface">Surface</a></span>)-&gt;<span class="STpe">bool</span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
@@ -33349,8 +33378,9 @@ btnPush_Hot      $btnPush_Normal</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">enable</span>(state = <span class="SKwd">true</span>)</span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Wnd_exceedsDragThreshold" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Wnd.exceedsDragThreshold</span> <a class="api-item-permalink" href="#Gui_Wnd_exceedsDragThreshold" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/dragdrop.linux.swg#L1207">src</a></div>
-<p>Tests an eight-pixel physical movement threshold used by X11 desktop toolkits.</p>
+<div class="api-item api-item-func"><span id="Gui_Wnd_exceedsDragThreshold" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Wnd.exceedsDragThreshold</span> <a class="api-item-permalink" href="#Gui_Wnd_exceedsDragThreshold" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/dragdrop.win32.swg#L1451">src</a></div>
+<p>Reports whether the pointer has travelled far enough from where it was pressed to mean a drag.</p>
+<p>Both points are in logical coordinates of this window's surface. The distance is the one the desktop is configured with, so a control does not invent a threshold of its own and a shaky hand on a click does not start dragging.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">exceedsDragThreshold</span>(origin, current: <span class="SCst"><a href="std.core.html#namespace_Core_Math">Math</a></span>.<span class="SCst"><a href="std.core.html#Core_Math_Point">Point</a></span>)-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
@@ -33789,9 +33819,12 @@ btnPush_Hot      $btnPush_Normal</span></div>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">showsFocusRing</span>()-&gt;<span class="STpe">bool</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Gui_Wnd_startDrag" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Wnd.startDrag</span> <a class="api-item-permalink" href="#Gui_Wnd_startDrag" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/dragdrop.linux.swg#L847">src</a></div>
-<p>Runs an XDND gesture until release, cancellation or application shutdown.</p>
-<p>Text, local file URIs and PNG images interoperate with other X11 applications. Named content uses XDS for a single file and Swag content targets for collections. Content is produced only when a recipient asks; XDS writes after the user releases the pointer. The payload and optional picture are borrowed for this call. A rejected or cancelled drop returns None; successful drops return the recipient's allowed effect.</p>
+<div class="api-item api-item-func"><span id="Gui_Wnd_startDrag" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Wnd.startDrag</span> <a class="api-item-permalink" href="#Gui_Wnd_startDrag" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/gui/src/dragdrop.win32.swg#L1404">src</a></div>
+<p>Carries <span class="code-inline">data</span> to whatever the pointer is released on, and returns what was done with it.</p>
+<p>This runs the gesture: it does not return until the user drops or gives up, because the desktop owns the pointer for the whole of it. The payload is borrowed and has to outlive the call, which a local of the calling frame does by construction. <span class="code-inline">allowed</span> is what the target may choose from; the answer is the single effect it settled on, or <span class="code-inline">None</span> when the drag was cancelled or refused.</p>
+<p><span class="code-inline">picture</span> is what the desktop draws under the pointer for the length of the gesture, scaled down to a thumbnail, and defaults to the image the payload carries. A drag with nothing under the cursor but an arrow reads as a lesser gesture than the same drag out of a file manager, so a source that carries no image of its own is worth handing one.</p>
+<p>One thing follows from the desktop running the loop: the button that started the drag comes back up inside it, so a control tracking a press has to forget it here rather than waiting for a release event that has already been consumed. The application keeps drawing, from the feedback callback the same loop makes.</p>
+<p>Returns <span class="code-inline">None</span> at once when <span class="code-inline">data</span> offers nothing, or when the window has no native surface, which is what a headless test gets.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">startDrag</span>(data: *<span class="SCst"><a href="#Gui_DragData">DragData</a></span>, allowed = <span class="SCst"><a href="#Gui_DropEffect">DropEffect</a></span>.<span class="SCst"><a href="#Gui_DropEffect_Copy">Copy</a></span>, picture: <span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst">Pixel</span>.<span class="SCst"><a href="std.pixel.html#Pixel_Image">Image</a></span> = <span class="SKwd">null</span>)-&gt;<span class="SCst"><a href="#Gui_DropEffect">DropEffect</a></span></span></div>
 </section>
 <section class="api-symbol">
@@ -38044,26 +38077,26 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "f|Gui.Application.unregisterHotKey|Gui_Application_unregisterHotKey|Unregisters a system-wide keyboard shortcut and returns whether it existed.",
 "f|Gui.Application.usesLightTheme|Gui_Application_usesLightTheme|Reports whether the current appearance resolves to Papier, the light theme.",
 "f|Gui.applyLanguage|Gui_applyLanguage|Applies the language tag to every registered string table.",
-"f|Gui.Clipboard.addImage|Gui_Clipboard_addImage|Replaces the clipboard with a PNG copy of image and reports whether it was published.",
-"f|Gui.Clipboard.addString|Gui_Clipboard_addString|Publishes UTF-8 text without clearing other formats.",
-"f|Gui.Clipboard.addTypedData|Gui_Clipboard_addTypedData|Publishes a copied typed payload without clearing other formats.",
+"f|Gui.Clipboard.addImage|Gui_Clipboard_addImage|Replaces the clipboard content with image, published as a device-independent bitmap and as PNG.",
+"f|Gui.Clipboard.addString|Gui_Clipboard_addString|Publishes str as clipboard text without removing the other formats.",
+"f|Gui.Clipboard.addTypedData|Gui_Clipboard_addTypedData|Publishes a copy of data under fmt, tagged with the fingerprint of type, without clearing the other formats.",
 "f|Gui.Clipboard.addTypedValue|Gui_Clipboard_addTypedValue|Publishes the value value points to, of type type, on the clipboard.",
-"f|Gui.Clipboard.clear|Gui_Clipboard_clear|Removes every offered clipboard format and takes ownership of the empty selection.",
-"f|Gui.Clipboard.getFiles|Gui_Clipboard_getFiles|Returns the paths of the local files the clipboard holds, empty when it holds none.",
-"f|Gui.Clipboard.getImage|Gui_Clipboard_getImage|Returns a decoded PNG copy, or an invalid image when no bounded transfer can be decoded.",
-"f|Gui.Clipboard.getString|Gui_Clipboard_getString|Returns UTF-8 text, or an empty string when no valid bounded transfer is available.",
-"f|Gui.Clipboard.getTypedData|Gui_Clipboard_getTypedData|Returns a copied matching typed payload, or an empty array when the transfer fails or does not match.",
+"f|Gui.Clipboard.clear|Gui_Clipboard_clear|Removes every format from the clipboard.",
+"f|Gui.Clipboard.getFiles|Gui_Clipboard_getFiles|Returns the paths of the files the clipboard holds, empty when it holds none.",
+"f|Gui.Clipboard.getImage|Gui_Clipboard_getImage|Returns a decoded copy of the clipboard image, or an invalid image when there is none.",
+"f|Gui.Clipboard.getString|Gui_Clipboard_getString|Returns the clipboard text converted to UTF-8, or an empty string when there is none.",
+"f|Gui.Clipboard.getTypedData|Gui_Clipboard_getTypedData|Returns a copy of the payload stored under fmt, or an empty array when none matches type.",
 "f|Gui.Clipboard.getTypedValue|Gui_Clipboard_getTypedValue|Reads the clipboard value into the storage value points to, of type type, and reports whether it succeeded.",
-"f|Gui.Clipboard.hasFormat|Gui_Clipboard_hasFormat|Reports whether the clipboard offers the named registered format.",
-"f|Gui.Clipboard.hasImage|Gui_Clipboard_hasImage|Reports whether the clipboard offers a PNG image without decoding it.",
-"f|Gui.Clipboard.hasString|Gui_Clipboard_hasString|Reports whether the clipboard offers UTF-8 or Latin-1 text.",
-"f|Gui.Clipboard.hasTypedData|Gui_Clipboard_hasTypedData|Reports whether a typed payload matches type; a null type checks only format presence.",
+"f|Gui.Clipboard.hasFormat|Gui_Clipboard_hasFormat|Reports whether the clipboard holds data in format fmt.",
+"f|Gui.Clipboard.hasImage|Gui_Clipboard_hasImage|Reports whether the clipboard offers an image, as a device-independent bitmap or as PNG.",
+"f|Gui.Clipboard.hasString|Gui_Clipboard_hasString|Reports whether the clipboard contains text.",
+"f|Gui.Clipboard.hasTypedData|Gui_Clipboard_hasTypedData|Reports whether the clipboard holds a payload under fmt that matches type.",
 "f|Gui.Clipboard.hasTypedValue|Gui_Clipboard_hasTypedValue|Reports whether the clipboard holds a value compatible with type.",
 "f|Gui.Clipboard.isFake|Gui_Clipboard_isFake|Reports whether clipboard calls go to the process-local store rather than to the system.",
-"f|Gui.Clipboard.registerFormat|Gui_Clipboard_registerFormat|Returns a process-local token for a named clipboard format, registering it on first use.",
+"f|Gui.Clipboard.registerFormat|Gui_Clipboard_registerFormat|Returns the clipboard format registered under name, registering it on first use.",
 "f|Gui.Clipboard.resetFake|Gui_Clipboard_resetFake|Empties the process-local store.",
-"f|Gui.Clipboard.setFiles|Gui_Clipboard_setFiles|Replaces the clipboard with paths as a text/uri-list and reports whether it was published.",
-"f|Gui.Clipboard.setString|Gui_Clipboard_setString|Replaces every clipboard format with UTF-8 text.",
+"f|Gui.Clipboard.setFiles|Gui_Clipboard_setFiles|Replaces the clipboard content with the files at paths, as the file explorer copies them.",
+"f|Gui.Clipboard.setString|Gui_Clipboard_setString|Replaces the whole clipboard content with str as text.",
 "f|Gui.CommandEvent.opPostCopy|Gui_CommandEvent_opPostCopy|Rebinds a copied identifier to the copy's owned storage.",
 "f|Gui.CommandEvent.opPostMove|Gui_CommandEvent_opPostMove|Rebinds a moved identifier to its new storage.",
 "f|Gui.describeCommand|Gui_describeCommand|Copies the shared description of a named operation into a GUI command's presentation state.",
@@ -38131,48 +38164,48 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "f|Gui.SigArray.opAssign|Gui_SigArray_opAssign|Registers a callback through the += operator.",
 "f|Gui.signalParameterType|Gui_signalParameterType|",
 "f|Gui.strings|Gui_strings|Returns the visible strings of the GUI module in the active language.",
-"f|Gui.Surface.bringToFront|Gui_Surface_bringToFront|Raises this surface within its current native stacking group.",
+"f|Gui.Surface.bringToFront|Gui_Surface_bringToFront|Brings the surface to the front of its current Z-order group.",
 "f|Gui.Surface.captureFrame|Gui_Surface_captureFrame|Copies a rectangle of the most recently painted frame in physical pixels. The rectangle",
 "f|Gui.Surface.center|Gui_Surface_center|Centers this surface over from without changing its size.",
 "f|Gui.Surface.clearFocus|Gui_Surface_clearFocus|Clears the keyboard focus and its saved return point on this surface.",
 "f|Gui.Surface.constrainPositionToScreen|Gui_Surface_constrainPositionToScreen|Moves the selected surface edges inside the closest monitor's bounds.",
 "f|Gui.Surface.cornerRadius|Gui_Surface_cornerRadius|Returns the themed corner radius, or zero when rounding is disabled by the surface state.",
 "f|Gui.Surface.destroy|Gui_Surface_destroy|Schedules the surface and its complete window tree for destruction.",
-"f|Gui.Surface.disable|Gui_Surface_disable|Disables input and repaints the surface with its modal tint.",
-"f|Gui.Surface.enable|Gui_Surface_enable|Enables input and repaints the surface without its modal tint.",
-"f|Gui.Surface.hasTrayIcon|Gui_Surface_hasTrayIcon|Reports whether this surface has an icon registered with the current XEmbed manager.",
-"f|Gui.Surface.hide|Gui_Surface_hide|Hides the surface without releasing its native or rendering resources.",
+"f|Gui.Surface.disable|Gui_Surface_disable|Disables input for the surface.",
+"f|Gui.Surface.enable|Gui_Surface_enable|Enables input for the surface.",
+"f|Gui.Surface.hasTrayIcon|Gui_Surface_hasTrayIcon|Reports whether the native notification-area registration succeeded.",
+"f|Gui.Surface.hide|Gui_Surface_hide|Hides the surface without destroying it.",
 "f|Gui.Surface.invalidate|Gui_Surface_invalidate|Schedules the complete surface for repainting.",
 "f|Gui.Surface.invalidateRect|Gui_Surface_invalidateRect|Adds a rectangle in surface coordinates to the pending repaint region.",
 "f|Gui.Surface.isTopMost|Gui_Surface_isTopMost|Reports whether placement above ordinary windows was requested.",
-"f|Gui.Surface.removeTrayIcon|Gui_Surface_removeTrayIcon|Removes the notification-area icon owned by this surface.",
+"f|Gui.Surface.removeTrayIcon|Gui_Surface_removeTrayIcon|Removes the notification-area icon owned by this surface, if any.",
 "f|Gui.Surface.renderingContext|Gui_Surface_renderingContext|Returns the drawable and viewport of this surface.",
-"f|Gui.Surface.requestClose|Gui_Surface_requestClose|Requests closure through the surface's ordinary deferred close command.",
-"f|Gui.Surface.requestMaximize|Gui_Surface_requestMaximize|Requests maximization through the surface's ordinary system-command route.",
-"f|Gui.Surface.requestMinimize|Gui_Surface_requestMinimize|Requests minimization through the surface's ordinary system-command route.",
-"f|Gui.Surface.requestRestore|Gui_Surface_requestRestore|Requests restoration through the surface's ordinary system-command route.",
-"f|Gui.Surface.screenToSurface|Gui_Surface_screenToSurface|Converts physical desktop coordinates to logical client coordinates in place.",
-"f|Gui.Surface.sendCustomMessage|Gui_Surface_sendCustomMessage|Sends an application-defined message to a native surface identified by its creation id.",
+"f|Gui.Surface.requestClose|Gui_Surface_requestClose|Requests a close through the regular system-command event path.",
+"f|Gui.Surface.requestMaximize|Gui_Surface_requestMaximize|Requests maximization through the regular system-command event path.",
+"f|Gui.Surface.requestMinimize|Gui_Surface_requestMinimize|Requests minimization through the regular system-command event path.",
+"f|Gui.Surface.requestRestore|Gui_Surface_requestRestore|Requests restoration through the regular system-command event path.",
+"f|Gui.Surface.screenToSurface|Gui_Surface_screenToSurface|Converts pt in place from physical screen pixels to logical surface coordinates.",
+"f|Gui.Surface.sendCustomMessage|Gui_Surface_sendCustomMessage|Sends a custom message to the surface created with surfaceId, possibly in another process, and returns whether...",
 "f|Gui.Surface.setIcon|Gui_Surface_setIcon|Changes the icon displayed in the surface title bar.",
-"f|Gui.Surface.setOpacity|Gui_Surface_setOpacity|Requests the composited opacity from zero through one.",
-"f|Gui.Surface.setPosition|Gui_Surface_setPosition|Sets physical screen bounds, clamped to the surface size limits.",
+"f|Gui.Surface.setOpacity|Gui_Surface_setOpacity|Changes the opacity used to present the whole surface.",
+"f|Gui.Surface.setPosition|Gui_Surface_setPosition|Sets the surface bounds in physical screen pixels, clamped to Gui.Surface.minSize and Gui.Surface.maxSize.",
 "f|Gui.Surface.setTitle|Gui_Surface_setTitle|Sets the surface title, or clears it when name is null.",
 "f|Gui.Surface.setTopMost|Gui_Surface_setTopMost|Enables or disables placement above ordinary windows.",
-"f|Gui.Surface.setTrayIcon|Gui_Surface_setTrayIcon|Publishes an XEmbed notification-area icon when this display has a system-tray manager.",
+"f|Gui.Surface.setTrayIcon|Gui_Surface_setTrayIcon|Shows icon for this surface in the notification area, with an optional tooltip.",
 "f|Gui.Surface.setView|Gui_Surface_setView|Replaces and destroys the current user view, then attaches view to this surface.",
 "f|Gui.Surface.shadowMargin|Gui_Surface_shadowMargin|Returns the transparent margin, in logical units, the surface keeps around its body.",
 "f|Gui.Surface.show|Gui_Surface_show|Shows the surface and emits its one-time initialization event when needed.",
-"f|Gui.Surface.showMaximized|Gui_Surface_showMaximized|Shows a maximized surface and remembers its current normal placement.",
-"f|Gui.Surface.showMinimized|Gui_Surface_showMinimized|Asks the window manager to iconify the surface.",
-"f|Gui.Surface.showNormal|Gui_Surface_showNormal|Restores the normal bounds saved before minimization or maximization.",
-"f|Gui.Surface.showNormalAt|Gui_Surface_showNormalAt|Restores normal state and requests the supplied physical screen bounds.",
+"f|Gui.Surface.showMaximized|Gui_Surface_showMaximized|Shows the surface maximized and preserves its current bounds for restoration.",
+"f|Gui.Surface.showMinimized|Gui_Surface_showMinimized|Shows the surface minimized.",
+"f|Gui.Surface.showNormal|Gui_Surface_showNormal|Restores a minimized or maximized surface to its normal bounds.",
+"f|Gui.Surface.showNormalAt|Gui_Surface_showNormalAt|Leaves a maximized or minimized state and places the surface, in one native transaction.",
 "f|Gui.Surface.showTrayMessage|Gui_Surface_showTrayMessage|Shows a short notification from the notification-area icon of this surface.",
 "f|Gui.Surface.size|Gui_Surface_size|Returns the logical client size of the surface.",
-"f|Gui.Surface.surfaceToScreen|Gui_Surface_surfaceToScreen|Converts logical client coordinates to physical desktop coordinates in place.",
+"f|Gui.Surface.surfaceToScreen|Gui_Surface_surfaceToScreen|Converts pt in place from logical surface coordinates to physical screen pixels.",
 "f|Gui.Surface.trayIconBounds|Gui_Surface_trayIconBounds|Writes the notification-area icon bounds in physical screen pixels.",
 "f|Gui.Surface.updateFlags|Gui_Surface_updateFlags|Adds and removes runtime-changeable surface flags.",
 "f|Gui.Surface.view|Gui_Surface_view|Returns the root user view displayed by the surface.",
-"f|Gui.Surface.xcbDrawable|Gui_Surface_xcbDrawable|Returns the borrowed XCB drawable of a live native surface.",
+"f|Gui.Surface.win32Handle|Gui_Surface_win32Handle|Returns the Win32 window handle owned by this surface.",
 "f|Gui.systemLanguage|Gui_systemLanguage|Returns the registered tag that best matches the language of the user account.",
 "f|Gui.Timer.restart|Gui_Timer_restart|Restarts the period from the current instant.",
 "f|Gui.ToolTip.hide|Gui_ToolTip_hide|Hides owner's tip, if it is the one showing.",
@@ -38194,8 +38227,8 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "f|Gui.UndoManager.redo|Gui_UndoManager_redo|Reapplies the next command group, if any.",
 "f|Gui.UndoManager.undo|Gui_UndoManager_undo|Reverts the previous command group, if any.",
 "f|Gui.validateStrings|Gui_validateStrings|Decodes content against the string table type T without touching any live table.",
-"f|Gui.Wnd.exceedsDragThreshold|Gui_Wnd_exceedsDragThreshold|Tests an eight-pixel physical movement threshold used by X11 desktop toolkits.",
-"f|Gui.Wnd.startDrag|Gui_Wnd_startDrag|Runs an XDND gesture until release, cancellation or application shutdown.",
+"f|Gui.Wnd.exceedsDragThreshold|Gui_Wnd_exceedsDragThreshold|Reports whether the pointer has travelled far enough from where it was pressed to mean a drag.",
+"f|Gui.Wnd.startDrag|Gui_Wnd_startDrag|Carries data to whatever the pointer is released on, and returns what was done with it.",
 "f|Gui.BreadcrumbCtrl.addItem|Gui_BreadcrumbCtrl_addItem|Appends a level and returns its index.",
 "f|Gui.BreadcrumbCtrl.clear|Gui_BreadcrumbCtrl_clear|Removes every level and clears pointer interaction state.",
 "f|Gui.BreadcrumbCtrl.create|Gui_BreadcrumbCtrl_create|Creates an empty breadcrumb control.",
@@ -39301,10 +39334,10 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "f|Gui.BlendColor.apply|Gui_BlendColor_apply|Retargets this blend toward target on the supplied window's animation clock.",
 "f|Gui.BlendColor.cur|Gui_BlendColor_cur|Returns the current interpolated color.",
 "f|Gui.BlendColor.reset|Gui_BlendColor_reset|Stops the running blend where it stands and forgets the theme it was resolved against.",
-"f|Gui.Cursor.activate|Gui_Cursor_activate|Applies a standard cursor to the GUI windows on the owning thread.",
+"f|Gui.Cursor.activate|Gui_Cursor_activate|Activates the cursor for the current thread.",
 "f|Gui.Cursor.activateWait|Gui_Cursor_activateWait|Activates the standard wait cursor.",
-"f|Gui.Cursor.clear|Gui_Cursor_clear|Invalidates this descriptor without releasing the shared X11 cursor.",
-"f|Gui.Cursor.from|Gui_Cursor_from|Returns a descriptor for a cursor shape, without opening a display.",
+"f|Gui.Cursor.clear|Gui_Cursor_clear|Restores an invalid cursor descriptor without destroying the shared system cursor.",
+"f|Gui.Cursor.from|Gui_Cursor_from|Returns a descriptor for a cursor shape.",
 "f|Gui.Cursor.isHidden|Gui_Cursor_isHidden|Reports whether this descriptor hides the pointer.",
 "f|Gui.Cursor.isValid|Gui_Cursor_isValid|Reports whether this descriptor can be activated.",
 "f|Gui.embeddedTypeFace|Gui_embeddedTypeFace|Returns the typeface compiled into the module that is closest to a shape.",
@@ -39394,6 +39427,7 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "f|Gui.Testing.assertRect|Gui_Testing_assertRect|Asserts that rect equals the given coordinates within eps.",
 "f|Gui.Testing.bytesAre|Gui_Testing_bytesAre|Returns whether bytes holds exactly the bytes of text.",
 "f|Gui.Testing.clearPendingRepaint|Gui_Testing_clearPendingRepaint|Forgets the repaint surface has pending, so a test sees only what the next events invalidate.",
+"f|Gui.Testing.clickTrayIcon|Gui_Testing_clickTrayIcon|Clicks a notification-area icon through Windows input, restoring the pointer after the gesture.",
 "f|Gui.Testing.commandState|Gui_Testing_commandState|Returns an empty command state event for the command id.",
 "f|Gui.Testing.countNonZeroBytes|Gui_Testing_countNonZeroBytes|Returns the number of non-zero bytes in the pixels of img, a cheap probe that something was painted.",
 "f|Gui.Testing.DesktopInput.click|Gui_Testing_DesktopInput_click|Clicks the current center of a visible control, following its actual layout.",
@@ -39477,11 +39511,12 @@ btnPush_Hot      $btnPush_Normal</span></div>
 "f|Gui.Testing.HeadlessHost.wndAt|Gui_Testing_HeadlessHost_wndAt|Returns the deepest visible window at a screen position, including surface borders.",
 "f|Gui.Testing.htmlImageSources|Gui_Testing_htmlImageSources|Returns an owned snapshot of the image sources successfully decoded by an HTML view.",
 "f|Gui.Testing.indexedImage|Gui_Testing_indexedImage|Returns a deterministic BGRA test image of w by h pixels.",
+"f|Gui.Testing.isTrayIconInOverflow|Gui_Testing_isTrayIconInOverflow|Reports whether the Shell currently shows this icon in its notification overflow flyout.",
 "f|Gui.Testing.lensResults|Gui_Testing_lensResults|Creates empty lens results for query and prefix.",
 "f|Gui.Testing.pendingRepaint|Gui_Testing_pendingRepaint|Returns whether surface has a repaint pending, and the surface region it covers.",
 "f|Gui.Testing.tempFilePath|Gui_Testing_tempFilePath|Returns a unique file path in the swag-tests folder of the system temp folder.",
 "f|Gui.Testing.textBytes|Gui_Testing_textBytes|Returns a copy of the bytes of text, with no terminator, which is what a payload carries.",
-"f|Gui.Testing.verifyNativePresentation|Gui_Testing_verifyNativePresentation|Compares an X11 surface's presented pixels with its completed OpenGL render target.",
+"f|Gui.Testing.verifyNativePresentation|Gui_Testing_verifyNativePresentation|Checks that the most recent OpenGL frame was presented to Windows.",
 "f|Gui.Accessibility.ISource.perform|Gui_Accessibility_ISource_perform|Performs one supported action on id and returns whether it was accepted.",
 "f|Gui.Accessibility.ISource.snapshot|Gui_Accessibility_ISource_snapshot|Returns a bounded snapshot in parent-before-child order, including the focused node.",
 "f|Gui.Accessibility.source|Gui_Accessibility_source|Borrows a visible window's accessibility source when its concrete control provides one.",

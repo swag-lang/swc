@@ -39,26 +39,26 @@ private enum TypeRecord: u16
 
 private enum NativeRecord: u16
 {
-    Void      = 0x0003
-    Signed8   = 0x0010
-    Signed16  = 0x0011
-    Signed64  = 0x0076
-    Unsigned8 = 0x0020
-    Bool      = 0x0030
-    Float32   = 0x0040
-    Float64   = 0x0041
-    Text      = 0x0070
-    Signed32  = 0x0074
+    Void       = 0x0003
+    Signed8    = 0x0010
+    Signed16   = 0x0011
+    Signed64   = 0x0076
+    Unsigned8  = 0x0020
+    Bool       = 0x0030
+    Float32    = 0x0040
+    Float64    = 0x0041
+    Text       = 0x0070
+    Signed32   = 0x0074
     Unsigned16 = 0x0021
     Unsigned32 = 0x0075
     Unsigned64 = 0x0077
     Character  = 0x007B
 }
 
-const FirstRecord = 0x1000_u32          // Number of the first record of a list of types
-const MaxName     = 4096_u64            // The size of a record is a number of two bytes
-const LinePart    = 0xF2_u32
-const FilePart    = 0xF4_u32
+const FirstRecord   = 0x1000_u32     // Number of the first record of a list of types
+const MaxName       = 4096_u64       // The size of a record is a number of two bytes
+const LinePart      = 0xF2_u32
+const FilePart      = 0xF4_u32
 const FileEntrySize = 8_u32
 
 private const PointerTo   = 0x0600_u32     // Added to the number of a native type for a pointer to it
@@ -78,8 +78,8 @@ struct CodeView
     program:  *const Native.Program
     places:   Native.SourcePlaces
     frames:   Native.ShownFrames
-    isObject: bool                   // The linker knows the addresses, and counts the places of the records
-    section:  u16                    // Number of the section of the code, or zero for an object
+    isObject: bool     // The linker knows the addresses, and counts the places of the records
+    section:  u16      // Number of the section of the code, or zero for an object
 
     types:      Array!{u8}      // Records of the types
     typePlaces: Array!{u32}     // Place of each one
@@ -249,7 +249,9 @@ impl CodeView
             content.clear()
             switch event.step
             {
-            case .Close: .closeScope(bytes, opened.popBack(), .End)
+            case .Close:
+                .closeScope(bytes, opened.popBack(), .End)
+
             case .Open:
 
                 // A block is a single part of the code: the one that holds all of its own.
@@ -534,10 +536,18 @@ impl CodeView
         var content: Array!{u8}
         switch type.kind
         {
-        case .Bool:      return cast(u16, NativeRecord.Bool)
-        case .Character: return cast(u16, NativeRecord.Character)
-        case .Text:      return cast(u16, NativeRecord.Text)
-        case .Float:     return cast(u16, type.size == 4 ? NativeRecord.Float32 : NativeRecord.Float64)
+        case .Bool:
+            return cast(u16, NativeRecord.Bool)
+
+        case .Character:
+            return cast(u16, NativeRecord.Character)
+
+        case .Text:
+            return cast(u16, NativeRecord.Text)
+
+        case .Float:
+            return cast(u16, type.size == 4 ? NativeRecord.Float32 : NativeRecord.Float64)
+
         case .Signed:
             const Signed: [4] NativeRecord = [.Signed8, .Signed16, .Signed32, .Signed64]
             return cast(u16, Signed[Swag.trailingZeros(type.size)])
@@ -546,7 +556,9 @@ impl CodeView
             const Unsigned: [4] NativeRecord = [.Unsigned8, .Unsigned16, .Unsigned32, .Unsigned64]
             return cast(u16, Unsigned[Swag.trailingZeros(type.size)])
 
-        case .Address:   return .pointerTo(.typeOf(type.element))
+        case .Address:
+            return .pointerTo(.typeOf(type.element))
+
         case .Array:
             content.addLittleEndian(.typeOf(type.element))
             content.addLittleEndian(cast(u32, cast(u16, NativeRecord.Unsigned64)))
@@ -646,7 +658,7 @@ impl CodeView
         const MaxSize = 0xF000_u64
 
         var starts: Array!{u64}
-        var size   = MaxSize
+        var size = MaxSize
         for i in parts.count
         {
             let part = ref parts[i]

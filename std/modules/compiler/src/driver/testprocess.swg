@@ -160,7 +160,7 @@ impl TestProcess
         where result from path
     {
         let number = Format.toString("%", first)
-        let info   = Env.StartInfo{fileName: compiler, arguments: [TestProcessArgument, path, number.toString()], standardOutput: .Pipe}
+        let info   = Env.StartInfo{fileName: compiler, arguments: [TestProcessArgument, path, number.toString()], standardOutput: .Pipe, consoleWindow: false}
         return {path, try Env.startProcess(info)}
     }
 

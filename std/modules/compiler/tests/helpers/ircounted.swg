@@ -35,14 +35,16 @@ func checkCounted(seed: u64)->bool
     var module = buildCountedModule(seed)
     let source = module
     optimizeModule(ref module, .Full)
-    return verifyModule(ref source).isValid() and verifyModule(ref module).isValid() and checkModule(ref module, ref source)
+    return verifyModule(ref source).isValid() and
+           verifyModule(ref module).isValid() and
+           checkModule(ref module, ref source)
 }
 
 // Returns whether a jump of the last function of `module` goes back.
 func hasLoop(module: *const IrModule)->bool
 {
     var function = module.functions[module.functions.count - 1]
-    var graph:   FlowGraph
+    var graph: FlowGraph
     graph.build(ref function)
     graph.findLoops()
     return graph.loops.count != 0

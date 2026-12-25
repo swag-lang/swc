@@ -12,6 +12,7 @@ using Core, Core.Math
     let gpu: IDevice = device
     if not GlobalIllumination.isSupported(gpu) or not ScreenSpaceLighting.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -159,6 +160,7 @@ using Core, Core.Math
     let gpu: IDevice = device
     if not gpu.features().rayQuery or not Swag.workerCount()
     {
+        reportSkippedCase()
         return
     }
 

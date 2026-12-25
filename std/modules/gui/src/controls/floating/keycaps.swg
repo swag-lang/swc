@@ -132,7 +132,7 @@ private func keyCapName(first, name: string)->string
     case "Home":      return texts.key_Home
     case "End":       return texts.key_End
     case "Insert":    return texts.key_Insert
-    default: return name
+    default:          return name
     }
 }
 

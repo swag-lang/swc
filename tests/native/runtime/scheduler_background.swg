@@ -92,17 +92,13 @@ func pauseObserver()
     discard condition.waitFor(ref mutex, 1)
 }
 
-func awaitValue(value: *Swag.AtomicValue!{u32}, expected: u32)->bool
+// Returns once the value is the expected one. The launcher stops a test that hangs.
+func awaitValue(value: *Swag.AtomicValue!{u32}, expected: u32)
 {
-    for 3000
+    while value.load() != expected
     {
-        if value.load() == expected
-        {
-            return true
-        }
         pauseObserver()
     }
-    return false
 }
 
 // Reuse nodes across both queues while workers race targeted joins and nested background work.
@@ -187,7 +183,7 @@ func awaitValue(value: *Swag.AtomicValue!{u32}, expected: u32)->bool
             pauseObserver()
         }
     }, priority: .Background)
-    let started = awaitValue(ref running, 1)
+    awaitValue(ref running, 1)
     for index in 8
     {
         queued[index].submit(func|index, ref completed, ref order|()
@@ -198,8 +194,18 @@ func awaitValue(value: *Swag.AtomicValue!{u32}, expected: u32)->bool
         }, priority: .Background)
     }
     normal.submit(func|ref foreground|() { foreground.store(1) })
-    let foregroundRan = awaitValue(ref foreground, 1)
-    Swag.require(started and foregroundRan and completed.load() == 0)
+
+    // With a single worker, held by the first task, only the targeted join can run the normal one.
+    if Swag.workerCount() >= 2
+    {
+        awaitValue(ref foreground, 1)
+    }
+    else
+    {
+        normal.wait()
+    }
+
+    Swag.require(foreground.load() == 1 and completed.load() == 0)
 
     helped.submit(func|ref foreground|() { foreground.store(2) }, priority: .Background)
     helped.wait()
@@ -234,8 +240,7 @@ func awaitValue(value: *Swag.AtomicValue!{u32}, expected: u32)->bool
 
     release.raise()
     // Observe completion without claiming queued nodes, so the worker admission path is tested.
-    let drained = awaitValue(ref completed, 8)
-    Swag.require(drained)
+    awaitValue(ref completed, 8)
     for index in 8
     {
         Swag.require(order[index] == index)

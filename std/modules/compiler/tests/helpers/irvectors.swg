@@ -95,7 +95,7 @@ impl IrVectorWriter
     mtd write(name: string, depth: u32)
     {
         .builder = IrWriter.start(.builder.module, name, .I64, [.I64, .I64, .I64, .I64])
-        let b    = ref .builder
+        let b = ref .builder
         .hash = b.value(.I64)
         b.copy(.hash, 0)
         let count = 4 + .dice.below(20)
@@ -130,8 +130,8 @@ impl IrVectorWriter
     }
 
     private mtd const sizeOfSlot(i: u32)->u32 => i < .shared ? 16_u32 : 32
-    private mtd address(i: u32)->u32          => .builder.op(.SlotAddress, .I64, .slots[i])
-    private mtd anySlot()->u32                => .dice.below(.slots.count)
+    private mtd address(i: u32)->u32 => .builder.op(.SlotAddress, .I64, .slots[i])
+    private mtd anySlot()->u32       => .dice.below(.slots.count)
 
     private mtd constantAddress(offset: u64)->u32
     {
@@ -160,9 +160,9 @@ impl IrVectorWriter
                 .writeLaneWrite()
 
             case 3:
-                let size  = .dice.chance(70) ? 16_u32 : 32
-                let from  = .anySlot()
-                let into  = .anySlot()
+                let size = .dice.chance(70) ? 16_u32 : 32
+                let from = .anySlot()
+                let into = .anySlot()
                 if from == into or size > .sizeOfSlot(from) or size > .sizeOfSlot(into)
                 {
                     continue
@@ -268,10 +268,10 @@ impl IrVectorWriter
         var value  = .hash
         switch type
         {
-        case .F32:           value = .bits(.F32, b.op(.Truncate, .I32, .hash))
-        case .F64:           value = .bits(.F64, .hash)
+        case .F32: value = .bits(.F32, b.op(.Truncate, .I32, .hash))
+        case .F64: value = .bits(.F64, .hash)
         case .I8, .I16, .I32: value = b.op(.Truncate, type, .hash)
-        default:             break
+        default:   break
         }
 
         if .dice.chance(30)
@@ -304,8 +304,7 @@ impl IrVectorWriter
         }
 
         let isRotation = op == .RotateRight
-        if isRotation and not Swag.hasCpuFeature(.PackedRotate) or
-           (op == .MulAdd52Low or op == .MulAdd52High) and not Swag.hasCpuFeature(.MultiplyAdd52)
+        if isRotation and not Swag.hasCpuFeature(.PackedRotate) or (op == .MulAdd52Low or op == .MulAdd52High) and not Swag.hasCpuFeature(.MultiplyAdd52)
         {
             return
         }

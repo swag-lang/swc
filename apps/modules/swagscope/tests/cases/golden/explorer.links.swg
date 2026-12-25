@@ -22,7 +22,7 @@ using Core, Gui, Pixel
     for index in 2
     {
         let explorer = unwrap scene.views[index].document!.explorer
-        completeExplorer(ref host, explorer)
+        completeExplorerCapture(ref host, explorer)
         explorer.listing.path = index == 0 ? "/Projects" : "/Projects/Design"
         explorer.updateBreadcrumb()
         explorer.setMode(.Names)
@@ -54,7 +54,7 @@ using Core, Gui, Pixel
     for cell in 2
     {
         let explorer = unwrap scene.views[scene.viewInCell(cell)].document!.explorer
-        completeExplorer(ref host, explorer)
+        completeExplorerCapture(ref host, explorer)
         explorer.listing.path = "/Projects/Design"
         explorer.updateBreadcrumb()
         explorer.setMode(.Names)
@@ -85,7 +85,7 @@ using Core, Gui, Pixel
     for cell in 2
     {
         let explorer = unwrap scene.views[scene.viewInCell(cell)].document!.explorer
-        completeExplorer(ref host, explorer)
+        completeExplorerCapture(ref host, explorer)
         explorer.listing.path = "/Projects/Design"
         explorer.updateBreadcrumb()
         explorer.setMode(.Names)

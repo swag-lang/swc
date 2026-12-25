@@ -27,10 +27,7 @@ func requireCues(track: *const Subtitle.Track, name: string, expected: [..] cons
 // The scan that finds the captions of a Matroska film runs beside its pictures.
 func waitForCaptions(reader: *Reader)
 {
-    for 10_000 where not reader.subtitleTrackCount()
-    {
-        Threading.Thread.sleep(1_ms)
-    }
+    reader.waitForIndex()
 }
 
 // Captions lie in the pictures, which are stored in another order than they are shown in. A pop-on channel,

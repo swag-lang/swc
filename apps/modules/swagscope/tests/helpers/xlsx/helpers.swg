@@ -47,12 +47,7 @@ func formattedWorkbookVariant(part: string, before, after: string, replacePart =
 // Fires the timer of a workbook search until it completes.
 func completeWorksheetFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
-    for 64 where window.searchTimer
-    {
-        host.fireTimer(window.searchTimer)
-    }
-
-    Swag.require(window.searchTimer == null)
+    drainViewerSearch(host, window)
 }
 
 func worksheetPrintTestPackage(pageLayout = "", otherPageLayout = "")->String

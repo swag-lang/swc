@@ -3,36 +3,24 @@
 
 using Core, Pixel
 
-func waitForNativeTheme(app: *Application, ack, wanted: string, light: bool)->bool
+func waitForNativeTheme(app: *Application, ack, wanted: string, light: bool)
 {
-    let deadline = Time.monotonicMilliseconds() + 4000
-    while Time.monotonicMilliseconds() < deadline
+    Threading.waitUntil("the native theme change", func|app, ack, wanted, light|()->bool
     {
         app.runFrame()
         let response = catch File.readAllText(ack) orelse String.from("")
-        if response == wanted and app.usesLightTheme() == light
-        {
-            return true
-        }
-    }
-
-    return false
+        return response == wanted and app.usesLightTheme() == light
+    })
 }
 
-func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)->bool
+func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)
 {
-    let deadline = Time.monotonicMilliseconds() + 4000
-    while Time.monotonicMilliseconds() < deadline
+    Threading.waitUntil("the native motion preference change", func|app, ack, wanted, reduced|()->bool
     {
         app.runFrame()
         let response = catch File.readAllText(ack) orelse String.from("")
-        if response == wanted and app.isReducedMotion() == reduced
-        {
-            return true
-        }
-    }
-
-    return false
+        return response == wanted and app.isReducedMotion() == reduced
+    })
 }
 
 // An independent XSETTINGS owner changes the actual native GUI while it remains open.
@@ -48,14 +36,13 @@ func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)-
                                                        arguments: [script.toString(), temporary.toString()],
                                                        standardOutput: .Pipe, standardError: .Pipe})
     defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
-    let ready    = Path.combine(temporary, "ready")
-    let deadline = Time.monotonicMilliseconds() + 3000
-    while not File.exists(ready) and Time.monotonicMilliseconds() < deadline
+    let ready = Path.combine(temporary, "ready")
+    Threading.waitUntil("the XSETTINGS peer to be ready", func|ready = ready.toString(), ref peer|()->bool
     {
-        Threading.Thread.sleep(1_ms)
-    }
-
-    Swag.require(File.exists(ready), peer.standardError())
+        discard expect peer.tryWaitForExit(0_ms)
+        Swag.require(peer.isRunning() or File.exists(ready), peer.standardError())
+        return File.exists(ready)
+    })
 
     var app: Application
     app.setMotionPreference(.Reduced)
@@ -86,7 +73,7 @@ func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)-
     let command = Path.combine(temporary, "command")
     let ack     = Path.combine(temporary, "ack")
     discard expect File.writeAllText(command, "dark")
-    Swag.require(waitForNativeTheme(ref app, ack.toString(), "dark", false))
+    waitForNativeTheme(ref app, ack.toString(), "dark", false)
     for 4
     {
         app.runFrame()
@@ -98,7 +85,7 @@ func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)-
     let changesAfterDark = themeChanges
 
     discard expect File.writeAllText(command, "light")
-    Swag.require(waitForNativeTheme(ref app, ack.toString(), "light", true))
+    waitForNativeTheme(ref app, ack.toString(), "light", true)
     for 4
     {
         app.runFrame()
@@ -122,11 +109,11 @@ func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)-
                                         options)
     Swag.require(app.animator.isActive(first))
     discard expect File.writeAllText(command, "reduce")
-    Swag.require(waitForNativeMotion(ref app, ack.toString(), "reduce", true))
+    waitForNativeMotion(ref app, ack.toString(), "reduce", true)
     Swag.require(not app.animator.isActive(first), "running decoration survived reduced motion")
 
     discard expect File.writeAllText(command, "restore")
-    Swag.require(waitForNativeMotion(ref app, ack.toString(), "restore", false))
+    waitForNativeMotion(ref app, ack.toString(), "restore", false)
     let second = app.animator.animateF32(surface.wnd.view,
                                          AnimationChannel.from("linux.native.motion.second"),
                                          0,
@@ -137,19 +124,17 @@ func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)-
     app.animator.cancel(second)
 
     discard expect File.writeAllText(command, "dark")
-    Swag.require(waitForNativeTheme(ref app, ack.toString(), "dark", false))
+    waitForNativeTheme(ref app, ack.toString(), "dark", false)
     discard expect File.writeAllText(command, "reduce")
-    Swag.require(waitForNativeMotion(ref app, ack.toString(), "reduce", true))
+    waitForNativeMotion(ref app, ack.toString(), "reduce", true)
     let changesBeforeExit = themeChanges
     discard expect peer.kill()
     discard expect peer.waitForExit()
-    let fallbackDeadline = Time.monotonicMilliseconds() + 4000
-    while (not app.usesLightTheme() or app.isReducedMotion()) and Time.monotonicMilliseconds() < fallbackDeadline
+    Threading.waitUntil("the loss of the XSettings owner to restore the defaults", func|ref app|()->bool
     {
         app.runFrame()
-    }
-
-    Swag.require(app.usesLightTheme() and not app.isReducedMotion(), "XSettings owner loss did not restore defaults")
+        return app.usesLightTheme() and not app.isReducedMotion()
+    })
     Swag.require(themeChanges > changesBeforeExit, "XSettings owner loss did not notify the theme change")
     for 4
     {
@@ -165,13 +150,11 @@ func waitForNativeMotion(app: *Application, ack, wanted: string, reduced: bool)-
     peer = expect Env.startProcess(Env.StartInfo{fileName: "python3",
                                                  arguments: [script.toString(), temporary.toString(), "dark", "reduce"],
                                                  standardOutput: .Pipe, standardError: .Pipe})
-    let handoffDeadline = Time.monotonicMilliseconds() + 4000
-    while (app.usesLightTheme() or not app.isReducedMotion()) and Time.monotonicMilliseconds() < handoffDeadline
+    Threading.waitUntil("the settings of the next XSettings owner", func|ref app|()->bool
     {
         app.runFrame()
-    }
-
-    Swag.require(not app.usesLightTheme() and app.isReducedMotion(), peer.standardError())
+        return not app.usesLightTheme() and app.isReducedMotion()
+    })
     Swag.require(themeChanges > changesBeforeHandoff, "new XSettings owner did not notify the theme change")
     for 4
     {

@@ -464,7 +464,8 @@ it, so discuss the contract before the code.
   the sign. The combiner of the backend keeps the number in a register of floats.
 - `lanepacker.swg` computes four floats of a block at once when the same tree of operations gives them, such as the corners of
   a cell. What the lanes do not share is put together, and only a tree that saves more than that is changed. A loop of one
-  block whose places in memory follow the counter is left to `vectorizer.swg`.
+  block whose places in memory follow the counter is left to `vectorizer.swg`. Then two floats at once, or two and two that
+  read the same values, such as the near and the far side of two boxes.
 - `loopstores.swg` tells which loads a loop cannot change, from the variables that its stores are in. Such a load leaves the
   loop, and the test at its end does not need to read it again.
 - `rootpairer.swg`, in the backend, computes two square roots or two divisions of `f64` at once when they do not depend on

@@ -305,6 +305,12 @@ struct IrRelocation
     public isFunction: bool          // `target` is a function index rather than a data offset
     public target:     u64           // Function index or byte offset
     public parts:      u8 = 0xFF     // Bytes of the address that are written, the first one in the low bit; the data gives the others
+
+    internal
+    {
+        isKnown:    bool     // The optimizer can read the address: [[markConstants]] tells
+        leadsToFix: bool     // The target is a constant without addresses
+    }
 }
 
 impl IrRelocation

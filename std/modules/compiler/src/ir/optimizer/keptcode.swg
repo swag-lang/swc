@@ -1020,9 +1020,32 @@ private impl KeptCode
 
                 names.add(place | 2_u32 << NameBits)
                 imm -= .places[place].offset
-                if inst.detail == 1
+                if inst.detail
                 {
                     hash = mix(hash, .contentOf(place))
+                }
+
+                if inst.detail == 2
+                {
+                    // The optimizer can follow these addresses.
+                    let from = .places[place]
+                    for ref it in .plan.addresses.within(from.offset, from.size)
+                    {
+                        hash = mix(hash,
+                                   (it.offset - from.offset) |
+                                   cast(u64, it.parts) << 32 |
+                                   cast(u64, it.isFunction ? 1_u32 : 0) << 40)
+                        let target = it.isFunction ? NoValue : .placeOf(it.target)
+                        if target == NoValue
+                        {
+                            // It is not read.
+                            continue
+                        }
+
+                        names.add(target | 2_u32 << NameBits)
+                        hash = mix(hash, it.target - .places[target].offset)
+                        hash = it.leadsToFix ? mix(hash, .contentOf(target)) : hash
+                    }
                 }
 
             default:

@@ -93,6 +93,7 @@ internal struct OptimizationPlan
     isDone:     Array!{bool}          // Functions that stay as they are, or nothing
     code:       maybe *KeptCode       // Code that some of them had the last time
     places:     Array!{KeptPlace}     // Where the values of the data are, by offset
+    addresses:  ConstantAddresses     // Those that the constants hold
 }
 
 internal impl OptimizationPlan
@@ -115,6 +116,7 @@ internal impl OptimizationPlan
         .kept.start(module)
         .signatures.start(module)
         .parameters.start(module)
+        .addresses.read(module)
         .code = code
         for ref it in module.variables
         {
@@ -978,7 +980,7 @@ internal impl Optimizer
         .graph.forgetValues()
         .graph.build(function)
         .webs.run(function, ref .graph)
-        .numbers.run(module, function, ref .graph, ref .webs.definitions, ref .plan!.signatures, .callees)
+        .numbers.run(module, function, ref .graph, ref .webs.definitions, ref .plan!.signatures, .callees, ref .plan.addresses)
         .deadCode.run(module, function)
         .graph.forgetValues()
     }

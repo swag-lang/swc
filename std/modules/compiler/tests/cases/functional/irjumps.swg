@@ -427,3 +427,102 @@ private func addSearch(module: *IrModule, shape: SearchShape)
         }
     }
 }
+
+// Writes tests of the same two values, one after the other, each with a second test that only it leads to.
+//
+// The function returns which one passes, and the total of what the paths computed.
+private func addWords(module: *IrModule, dice: *IrDice, count: u32, isWritten: bool)
+{
+    var b    = IrWriter.start(module, "words", .I64, [.I64, .I64, .I64])
+    let size = b.op(.And, .I64, 0, b.integer(.I64, 7))
+    let sum  = b.value(.I64)
+    var held = b.value(.I64)
+    b.copy(sum, b.integer(.I64, 0))
+    b.copy(held, size)
+    for i in count
+    {
+        let side  = b.addBlock()
+        let found = b.addBlock()
+        let next  = b.addBlock()
+        let isNot = dice.chance(40)
+        let test  = b.op(isNot ? .Ne : .Eq, .I64, isWritten ? held : size, b.integer(.I64, 2 + dice.below(3)))
+        b.branch(test, isNot ? next : side, isNot ? side : next)
+        b.begin(side)
+        b.copy(sum, b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 3)), 2))
+        if isWritten
+        {
+            b.copy(held, b.op(.And, .I64, b.op(.Add, .I64, held, 2), b.integer(.I64, 7)))
+        }
+
+        b.branch(b.op(.Eq, .I64, 1, b.integer(.I64, i)), found, next)
+        b.begin(found)
+        b.ret(b.op(.Add, .I64, b.op(.Mul, .I64, sum, b.integer(.I64, 100)), b.integer(.I64, i)))
+        b.begin(next)
+    }
+
+    b.ret(b.op(.Add, .I64, sum, b.integer(.I64, 7)))
+}
+
+// Returns the largest number of comparisons of the size on a way from `block` to the end of a function without loops.
+private func longestTests(function: *IrFunction, block: u32)->u32
+{
+    var count = 0_u32
+    let it    = function.blocks[block]
+    for at in it.first until it.first + it.count
+    {
+        let inst = ref function.code[at]
+        if (inst.op == .Eq or inst.op == .Ne) and inst.type == .I64 and inst.a != 1 and inst.b != 1
+        {
+            count += 1
+        }
+    }
+
+    let last = function.terminatorOf(block)
+    if last.op == .Return
+    {
+        return count
+    }
+
+    let one = longestTests(function, last.a)
+    return count + (last.op == .Branch ? Swag.max(one, longestTests(function, last.b)) : one)
+}
+
+// A value that a path found equal to a constant is not compared with others on it, and a value that was found different is not
+// compared again: a path then has about one test for each constant.
+#test
+{
+    #[Swag.CallingConvention(.C)]
+    alias Words = func(u64, u64, u64)->u64
+
+    for isWritten in [false, true]
+    {
+        for seed in seedCount(60)
+        {
+            var module: IrModule
+            var dice = IrDice{seed}
+            addWords(ref module, ref dice, 10, isWritten)
+            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            let source = module
+            optimizeModule(ref module)
+            Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+            let expected = expect JitProgram.compile(ref source)
+            let found    = expect JitProgram.compile(ref module)
+            for size in 8_u64
+            {
+                for word in 11_u64
+                {
+                    let x = cast(Words, expected.address(0))(size, word, seed)
+                    let y = cast(Words, found.address(0))(size, word, seed)
+                    Swag.require(x == y, Format.toString("seed % size % word %: % and not %", seed, size, word, y, x).toString())
+                }
+            }
+
+            // Three constants are compared: once each, or nearly when many paths are left.
+            if not isWritten
+            {
+                let tests = longestTests(ref module.functions[0], 0)
+                Swag.require(tests <= 4, Format.toString("seed %: % tests", seed, tests).toString())
+            }
+        }
+    }
+}

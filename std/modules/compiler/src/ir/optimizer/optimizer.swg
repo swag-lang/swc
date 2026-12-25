@@ -688,6 +688,7 @@ internal impl Optimizer
     {
         const MaxRounds = 3
         var changed = false
+        .threader.start()
         for MaxRounds
         {
             .graph.build(function)

@@ -10,6 +10,7 @@ using Swag
 // methods such as [[Core.Array.add]] copy pointer values without checking either condition.
 struct ArrayPtr!{T}
 {
+    #[Swag.Owns]
     public using base: Array!{maybe *T}     // Embedded base state.
 }
 
@@ -95,7 +96,7 @@ impl ArrayPtr
     //
     // The capacity is unchanged.
     mtd clear()
-        where ends any T
+        where ends .buffer
         where drops T
     {
         for item in me
@@ -128,7 +129,8 @@ impl ArrayPtr
     }
 
     // Allocates a default-initialized object from the array's allocator, without adding it to the array.
-    mtd allocate()->*T => Memory.new!{T}(.allocator)
+    mtd allocate()->*T
+        where result from nothing => Memory.new!{T}(.allocator)
 
     // Allocates a default-initialized object, appends its pointer, and returns it.
     mtd addNew()->*T
@@ -186,7 +188,6 @@ impl ArrayPtr
     // Use [[Core.Array.removeAtOrdered]] to remove the pointers without deleting the objects.
     mtd deleteAt(index: u64, num: u64 = 1)
         where ends .buffer
-        where ends any T
         where drops T
     {
         // Check the range before deleting anything: a bad index must not free unrelated objects.
@@ -206,7 +207,6 @@ impl ArrayPtr
     // the pointer without deleting the object.
     mtd deleteAtUnordered(index: u64)
         where ends .buffer
-        where ends any T
         where drops T
     {
         Debug.safetyBoundCheck(index < .count, "index out of range")
@@ -221,7 +221,6 @@ impl ArrayPtr
     // to remove the pointer without deleting the object.
     mtd deleteBack()
         where ends .buffer
-        where ends any T
         where drops T
     {
         if .isEmpty()

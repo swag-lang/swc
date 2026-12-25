@@ -51,6 +51,7 @@ struct RegionWord
     size:   u64     // With the count or the type that follows it
     use:    AddressUse
     next:   u32
+    isItem: bool     // A list that owns its objects has it
 }
 
 struct Region
@@ -68,6 +69,7 @@ struct Region
     isEmpty:    bool     // What a variable of the function shows before anything is known of it
     isMixed:    bool     // It is perhaps not the variable that it stands for, but something without a name
     isLost:     bool     // It is perhaps something that no link tells the place of
+    isOwner:    bool     // It is the storage of a list that owns the objects of its pointers
     isVaried:   bool     // It stands for objects of several types: `type` is `Invalid`, whatever joins it
     firstType:  u32      // These types, as in [[Compiler.Semantic.RegionType]], or `NoValue` when one of them is not known
     isOutline:  bool     // It only has the words of several others, which are each one a place
@@ -241,7 +243,7 @@ impl RegionGraph
     {
         let index = cast(u32, .regions.count)
         .steps += 1
-        .regions.add(Region{index, type, flags, root, NoValue, 0, NoValue, NoValue, false, false, false, false, false, false, NoValue, false, NoValue, NoValue})
+        .regions.add(Region{index, type, flags, root, NoValue, 0, NoValue, NoValue, false, false, false, false, false, false, false, NoValue, false, NoValue, NoValue})
         return index
     }
 
@@ -454,6 +456,7 @@ impl RegionGraph
         if item.firstWord != NoValue or
            item.flags != .Zero or
            item.isShowing or
+           item.isOwner or
            item.isOutline or
            item.type != type
         {
@@ -663,6 +666,12 @@ impl RegionGraph
     {
         var fact = offset == AnyOffset ? types.anyWord(.regions[start].type) : types.wordAt(.regions[start].type, offset)
         fact.use = .regions[start].isShowing and fact.use != .None ? AddressUse.View : fact.use
+        if .regions[start].isOwner and fact.use == .View
+        {
+            fact.use    = .Owned
+            fact.isItem = true
+        }
+
         return fact
     }
 
@@ -716,7 +725,8 @@ impl RegionGraph
     {
         let target = .add(.Zero, 0, fact.target)
         let index  = cast(u32, .words.count)
-        .words.add(RegionWord{offset, target, 0, fact.size != 0 ? fact.size : 8_u64, fact.use, .firstOwn(start)})
+        .words.add(RegionWord{offset, target, 0, fact.size != 0 ? fact.size : 8_u64, fact.use, .firstOwn(start), fact.isItem})
+        .regions[target].isOwner = fact.isList
         if .regions[start].isOutline
         {
             .words[.regions[start].firstWord].next = index
@@ -901,8 +911,29 @@ impl RegionGraph
     {
         let known = ref .words[into]
         known.shift = known.shift == word.shift ? known.shift : AnyOffset
-        known.use   = known.use == word.use ? known.use : .Unknown
+        known.use    = known.isItem or word.isItem ? .Owned : known.use == word.use ? known.use : .Unknown
+        known.isItem = known.isItem or word.isItem
         .pending.add({known.target, word.target})
+    }
+
+    // Tells that the pointers of a region belong to a list that owns their objects.
+    private mtd ownItems(start: u32)
+        where ends .links
+    {
+        .open(start)
+        var at = .regions[start].firstWord
+        while at != NoValue
+        {
+            let word = ref .words[at]
+            if word.use == .View
+            {
+                word.use    = .Owned
+                word.isItem = true
+                .link(.find(word.target), {kind: .Inside, region: start, first: word.offset, size: word.size})
+            }
+
+            at = word.next
+        }
     }
 
     // Makes one region of two, and of what they lead to.
@@ -986,6 +1017,8 @@ impl RegionGraph
             kept.isMixed   = false
             kept.isLoose   = kept.isLoose or item.isLoose
             kept.isShowing = kept.isShowing and item.isShowing
+            let isOwner = kept.isOwner != item.isOwner
+            kept.isOwner = kept.isOwner or item.isOwner
             if item.flags != .Zero
             {
                 if kept.flags == .Zero
@@ -1054,6 +1087,11 @@ impl RegionGraph
             {
                 isLoose = isLoose or .words[at].offset == AnyOffset
                 at      = .words[at].next
+            }
+
+            if isOwner
+            {
+                .ownItems(into)
             }
 
             if isMixed

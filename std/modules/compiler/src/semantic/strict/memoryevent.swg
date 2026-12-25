@@ -115,7 +115,7 @@ impl MemoryChecker
 
         .graph.steps += .graph.words.count + .graph.links.count
         .wordTargets.clear()
-        for ref word in .graph.words where word.use != .Owned and word.use != .None
+        for ref word in .graph.words where (word.use != .Owned or word.isItem) and word.use != .None
         {
             .wordTargets.set(mixed(.graph.find(word.target), word.offset), 1)
         }
@@ -129,12 +129,12 @@ impl MemoryChecker
             {
                 let link = ref .graph.links[at]
                 at = link.next
-                if link.kind != .Shown
+                let holder = ref .graph.regions[.graph.find(link.region)]
+                if link.kind != .Shown and not (holder.isOwner and link.kind == .Inside)
                 {
                     continue
                 }
 
-                let holder = ref .graph.regions[.graph.find(link.region)]
                 if holder.flags & .Local or
                    not .looseTypes.contains(holder.type) or
                    not .wordTargets.contains(mixed(i, link.first))
@@ -277,7 +277,8 @@ impl MemoryChecker
                     next.hops  = step.shown != NoValue ? step.hops + 1 : 0_u32
                 }
 
-                if part.kind == .Shown and next.shown == NoValue
+                let isBehind = part.kind == .Shown or .isJudging and part.kind == .Inside and .isKeptItem(next.region, step.region)
+                if isBehind and next.shown == NoValue
                 {
                     next.shown  = step.region
                     next.from   = step.first
@@ -452,7 +453,12 @@ impl MemoryChecker
     {
         .stamp += 1
         .queue.clear()
+        .releasedItems.clear()
         let place = event.place
+        event.isWholeList = event.kind != .Ends and
+                            event.kind != .Class and
+                            .signatures!.structs.hasLists and
+                            not .isListAlone(ref place)
         .firstFound     = cast(u32, .foundParts.count)
         event.firstPart = .firstFound
         defer event.partCount = cast(u32, .foundParts.count) - event.firstPart
@@ -493,7 +499,7 @@ impl MemoryChecker
                 .push(region)
             }
 
-            .pushWords(region, place.first, place.size)
+            .pushWords(region, place.first, place.size, event)
             .pushParts(region, place.first, place.size, place.type)
             .pushOthers(region, place.type)
         }
@@ -504,10 +510,14 @@ impl MemoryChecker
             let region = .queue[at]
             at += 1
             .graph.steps += 1
-            .pushWords(region, 0, WholeSize)
+            .pushWords(region, 0, WholeSize, event)
             for i in .backStart[region] until .backStart[region + 1]
             {
-                .push(.backLinks[i].region)
+                let part = .backLinks[i].region
+                if .endsItems(event) or not .isItemOf(region, part)
+                {
+                    .push(part)
+                }
             }
         }
 
@@ -520,6 +530,7 @@ impl MemoryChecker
         event.firstRegion = cast(u32, .ended.count)
         .ended.add(.queue.toSlice())
         event.regionCount = cast(u32, .queue.count)
+        event.hasItems    = event.isList or not .releasedItems.isEmpty()
     }
 
     // Returns whether a region can be an object that ends with the content of a type, or with an object of this type itself.
@@ -553,7 +564,7 @@ impl MemoryChecker
         for region in .queue.toSlice()
         {
             let type = .graph.regions[region].type
-            if type == Native.Invalid or .types.ownsInside(event.drops, type)
+            if type == Native.Invalid or .types.ownsInside(event.drops, type) or .releasedItems.contains(region) or event.isList and .types.endsWith(event.drops, type)
             {
                 .queue[count] = region
                 count         += 1
@@ -647,13 +658,19 @@ impl MemoryChecker
         return false
     }
 
-    private mtd pushWords(region: u32, first, size: u64)
+    private mtd pushWords(region: u32, first, size: u64, event: *const MemoryEvent)
     {
         var at = .graph.regions[region].firstWord
         while at != NoValue
         {
             let word = .graph.words[at]
-            if (word.use == .Owned or word.use == .Unknown) and meets(word.offset, 8, first, size)
+            if word.isItem and .endsItems(event) and meets(word.offset, 8, first, size)
+            {
+                .pushItem(event, region, .graph.find(word.target))
+            }
+            else if not word.isItem and
+                    (word.use == .Owned or word.use == .Unknown) and
+                    meets(word.offset, 8, first, size)
             {
                 .push(word.target)
             }
@@ -847,7 +864,14 @@ impl MemoryChecker
                 continue
             }
 
-            if event.kind == .Drops and event.place.base != NoValue and .slotOf[event.place.base] != NoValue
+            if not .judgeItemEnd(ref event)
+            {
+                continue
+            }
+
+            if event.kind == .Drops and
+               event.place.base != NoValue and
+               .slotOf[event.place.base] != NoValue
             {
                 // A variable of the function ends with what it owns, whatever can show it.
                 continue
@@ -1307,6 +1331,12 @@ impl MemoryChecker
 
     private mtd judgeResult(store: *const MemoryStore)
     {
+        if .givesElement(.index)
+        {
+            // Its callers know that the element shows what the list had.
+            return
+        }
+
         let signature = .signatures!.of(.index)
         let info      = unwrap .info
         if signature.isInferred

@@ -45,6 +45,7 @@ try graph.run()
 #[Swag.NoCopy]
 struct TaskGraph
 {
+    #[Swag.Owns]
     blocks:      Array!{*TaskGraphBlock}     // Node storage, kept from one build to the next.
     used:        u32                         // Nodes taken from the blocks.
     roots:       u32                         // Nodes added to the graph rather than spawned by a job.
@@ -398,7 +399,7 @@ impl TaskGraph
 
     // Waits for the graph, then forgets its jobs, keeping their storage for the next build.
     mtd reset()
-        where ends .blocks
+        where ends any TaskGraphBlock
     {
         .wait()
         .clearNodes()

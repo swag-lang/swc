@@ -243,7 +243,7 @@ impl MemoryChecker
         }
 
         let base = .baseOf[holder]
-        return not .flow.isPlace[base] and (base != event.place.base or event.place.base == NoValue)
+        return not .flow.isPlace[base] and (event.isDeleted or base != event.place.base or event.place.base == NoValue)
     }
 
     // Returns whether a branch never goes to its first block: an assignment compares two places that are not the same.

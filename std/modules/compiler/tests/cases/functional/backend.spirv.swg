@@ -1,7 +1,7 @@
 // Shaders written in Swag, compiled to SPIR-V. `spirv-val` checks each module where it is installed.
 
-
 using Core
+
 // The arguments of a shader, a buffer to read and one to write.
 private const Header =
     """

@@ -108,6 +108,7 @@ impl MemoryChecker
             state = now
             .forgetLists()
             .tieCover()
+            .tieCasts()
             .tieWritten()
         }
     }

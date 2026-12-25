@@ -5,6 +5,13 @@ using Core
 
 // What a cast finds in an `any`, or in the interface of an object.
 
+// Holds what a cast found in a place whose type is not known yet.
+struct CastPlace
+{
+    region: u32     // What it found
+    place:  u32     // What the dynamic value shows
+}
+
 impl MemoryChecker
 {
     // Reads the call of a function that the compiler writes to find a value of a type: its result is an address in what the
@@ -29,6 +36,11 @@ impl MemoryChecker
         {
             let region = .graph.add(.Zero, 0, goal)
             discard .show(region, goal, [place], true)
+            if type == Native.Invalid
+            {
+                .casts.add({region, place.region})
+            }
+
             .bind(inst.dst, region, 0)
         }
 
@@ -36,6 +48,49 @@ impl MemoryChecker
         {
             // The cast to an interface writes its two words.
             .bindWord(.placeAt(args[2], 0, 8), .regionOf[inst.dst])
+        }
+    }
+
+    // Ties what a cast found to what the pointer that is there shows, once the places that a dynamic value of a call can be are known.
+    private mtd tieCasts()
+    {
+        let places = ref .queue
+        for i in .casts.count
+        {
+            places.clear()
+            places.add(.graph.find(.casts[i].place))
+            var next = 0_u64
+            while next < places.count and not .graph.isOver()
+            {
+                let place = places[next]
+                next += 1
+                var at = .graph.regions[place].firstLink
+                while at != NoValue
+                {
+                    let link  = .graph.links[at]
+                    let other = .graph.find(link.region)
+                    let type  = .graph.regions[other].type
+                    at            = link.next
+                    .graph.steps += 1
+                    if link.kind != .Inside
+                    {
+                        continue
+                    }
+
+                    if type == Native.Invalid
+                    {
+                        .graph.steps += places.count
+                        if not Slice.contains(places.toSlice(), other)
+                        {
+                            places.add(other)
+                        }
+                    }
+                    else if TypeTable.isAddress(.program!.types.kindOf(type))
+                    {
+                        .tieTargets(.casts[i].region, .graph.words[.graph.wordAt(other, 0, ref .types)].target)
+                    }
+                }
+            }
         }
     }
 

@@ -11,7 +11,7 @@ using Core
 // - `c ? x + 1 : x` adds a truth value, or a carry, and `x + c` does too when `c` is one;
 // - `x & 0xFFFFFFFF` needs no constant;
 // - `x & ((1 << n) - 1)` keeps the low bits of `x` at once;
-// - `(x >> 24) & 0xFF` reads one byte of `x` when it is in memory;
+// - `(x >> 8) & 0xFF` reads one byte of `x` when it is in memory, and so do `x & 0xFF` and `x >> 24`;
 // - `x << n | x >> (width - n)` is a rotation, whether `n` is known or not;
 // - bytes next to each other in memory, each one at its place in an integer, are one load, which exchanges
 //   the bytes when the first one is the highest;
@@ -95,6 +95,22 @@ impl Combiner
                 {
                     .at = i
                     .takeField(inst)
+                    continue
+                }
+
+                if inst.op == .ShrU and
+                   inst.form == .None and
+                   inst.flags == .ImmB and
+                   (inst.type == .I32 or inst.type == .I64) and
+                   body.values[inst.dst].uses
+                {
+                    .at = i
+                    let width = (8_u64 << sizeLog2(inst.type)) - inst.imm
+                    if width == 8 or width == 16
+                    {
+                        discard .loadField(inst, inst.imm, width)
+                    }
+
                     continue
                 }
 
@@ -686,6 +702,11 @@ private impl Combiner
     {
         let width = inst.imm == 0xFF ? 8_u64 : inst.imm == 0xFFFF ? 16 : 0
         let shift = .innerDef(inst.a)
+        if width and .loadField(inst, 0, width)
+        {
+            return
+        }
+
         if not width or
            not shift or
            shift.op != .ShrU or
@@ -700,10 +721,57 @@ private impl Combiner
             return
         }
 
+        let place = shift.imm
         inst.a    = shift.a
-        inst.imm  |= shift.imm << 16
+        inst.imm  |= place << 16
         inst.form = .Field
         .erase(shift)
+        discard .loadField(inst, place, width)
+    }
+
+    // Loads the `width` bits from bit `shift` on of the integer that `inst` reads, when nothing else needs the other ones.
+    mtd loadField(inst: *Inst, shift, width: u64)->bool
+    {
+        let body = .body()
+        let load = .innerDef(inst.a)
+        if not load or
+           load.op != .Load or
+           load.form != .None or
+           load.flags != .Zero or
+           (load.type != .I32 and load.type != .I64) or
+           shift + width > 8_u64 << sizeLog2(load.type)
+        {
+            return false
+        }
+
+        let since   = .indexOf(load)
+        var address = body.addresses[load.c]
+        for i in since + 1 until .at
+        {
+            let other = ref body.insts[i]
+            if traits(other.op) & .Writes or other.flags & .Vector
+            {
+                return false
+            }
+        }
+
+        if not .isSame(address.index, since) or (address.kind == .Value and not .isSame(address.base, since))
+        {
+            return false
+        }
+
+        address.disp += cast(s64, shift / 8)
+        inst.op      = .Load
+        inst.type    = width == 8 ? .I8 : .I16
+        inst.form    = .None
+        inst.flags   = .Zero
+        inst.imm     = 0
+        inst.a       = NoValue
+        inst.b       = NoValue
+        inst.c       = cast(u32, body.addresses.count)
+        body.addresses.add(address)
+        .erase(load)
+        return true
     }
 
     // `-x * y + z` subtracts the product, two opposites cancel out, and `x * y + -z` subtracts `z`.

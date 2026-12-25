@@ -281,6 +281,95 @@ func countBlocks(turns: u32)->u64
     Swag.require(countBlocks(turns: 17) > 1)
 }
 
+// What a loop of any number of turns does with the counter of the loop of four turns around it.
+enum CounterUse
+{
+    Shift       // `x >> (counter * 8)`
+    Test        // `counter == 2 ? x : total`
+    Address     // The element it reads
+    Sum         // `x + counter`
+}
+
+func addPasses(b: *IrBuilder, use: CounterUse)
+{
+    discard b.begin("passes", .I64, [.I64, .I64, .I64, .I64])
+    let memory = b.emit(.SlotAddress, .I64, .I64, b.slot(32), NoValue)
+    for i in 4_u32
+    {
+        b.store(.I64, memory, i, i * 8)
+    }
+
+    let count = b.binary(.And, .I64, 0, b.constant(.I64, 63))
+    let pass  = b.value(.I64)
+    let index = b.value(.I64)
+    let total = b.value(.I64)
+    b.copy(pass, b.constant(.I64, 0))
+    b.copy(total, 1)
+    let outer = b.newBlock()
+    let inner = b.newBlock()
+    let last  = b.newBlock()
+    let done  = b.newBlock()
+    b.jump(outer)
+    b.enter(outer)
+    b.copy(index, b.constant(.I64, 0))
+    b.jump(inner)
+
+    b.enter(inner)
+    let scaled = b.binary(.Mul, .I64, pass, b.constant(.I64, 8))
+    let place  = b.binary(.Add, .I64, memory, use == .Address ? scaled : b.binary(.Mul, .I64, b.binary(.And, .I64, index, b.constant(.I64, 3)), b.constant(.I64, 8)))
+    var item   = b.load(.I64, place)
+    switch use
+    {
+    case .Shift:
+        item = b.binary(.And, .I64, b.binary(.ShrU, .I64, item, scaled), b.constant(.I64, 255))
+
+    case .Test:
+        let truth = b.compare(.Eq, .I64, pass, b.constant(.I64, 2))
+        let value = b.value(.I64)
+        b.raw(.Select, .I64, value, item, total, cast(u64, truth))
+        item = value
+
+    case .Address:
+        break
+
+    case .Sum:
+        item = b.binary(.Add, .I64, item, pass)
+    }
+
+    b.copy(total, b.binary(.Add, .I64, b.binary(.Mul, .I64, total, b.constant(.I64, 31)), item))
+    b.copy(index, b.binary(.Add, .I64, index, b.constant(.I64, 1)))
+    b.branch(b.compare(.LtU, .I64, index, count), inner, last)
+
+    b.enter(last)
+    b.copy(pass, b.binary(.Add, .I64, pass, b.constant(.I64, 1)))
+    b.branch(b.compare(.LtU, .I64, pass, b.constant(.I64, 4)), outer, done)
+    b.enter(done)
+    b.ret(.I64, total)
+}
+
+// The copies of a loop keep the ones inside, when these compute something that is a constant in each copy.
+#test
+{
+    for use in CounterUse
+    {
+        var b: IrBuilder
+        addPasses(ref b, use)
+        let place = Format.toString("%", use)
+        let check = verifyModule(ref b.module)
+        Swag.require(check.isValid(), check.message.toString())
+        var module   = b.module
+        let function = ref module.functions[0]
+        var graph: FlowGraph
+        graph.build(function)
+        graph.findLoops()
+        var unroller: LoopUnroller
+        Swag.require(unroller.run(function, ref graph) == (use == .Shift or use == .Test), place.toString())
+        Swag.require(checkModule(ref module, ref b.module), place.toString())
+        optimizeModule(ref module, .Full)
+        Swag.require(checkModule(ref module, ref b.module), place.toString())
+    }
+}
+
 // Runs the loops as they are written, and once optimized.
 #test
 {

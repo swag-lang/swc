@@ -40,7 +40,7 @@ impl TreeWriter
         {
             let type:   IrType = .dice.chance(50) ? .I32 : .I64
             var result: u32
-            switch .dice.below(11)
+            switch .dice.below(12)
             {
             case 0:  result = .turn(type)
             case 1:  result = .turnBy(type)
@@ -52,6 +52,7 @@ impl TreeWriter
             case 7:  result = .lowBits(type)
             case 8:  result = .field(type)
             case 9:  result = .lowestBit(type)
+            case 10: result = .loadedField(type)
             default: result = .masks(type)
             }
 
@@ -352,6 +353,19 @@ impl TreeWriter
         return .b.binary(.And, type, moved, .b.constant(type, .dice.pick([0xFF_u64, 0xFF, 0xFFFF, 0x7F])))
     }
 
+    // Takes a part of an integer that comes from the memory, which can change in between.
+    mtd loadedField(type: IrType)->u32
+    {
+        let loaded = .b.load(type, .memory, .dice.below(TreeBytes - widthOf(type) + 1))
+        .reuse(type, loaded)
+        .disturb(10)
+        let shift = .b.constant(type, .dice.chance(85) ? .dice.below(widthOf(type)) * 8 : .dice.below(widthOf(type) * 8))
+        let moved = .dice.chance(15) ? loaded : .b.binary(.dice.chance(90) ? .ShrU : .ShrS, type, loaded, shift)
+        .reuse(type, moved)
+        .disturb(5)
+        return .dice.chance(25) ? moved : .b.binary(.And, type, moved, .b.constant(type, .dice.pick([0xFF_u64, 0xFF, 0xFFFF, 0x7F])))
+    }
+
     mtd masks(type: IrType)->u32
     {
         let x     = .operand(type)
@@ -414,6 +428,67 @@ func countForm(module: *const IrModule, form: X64.InstForm)->u32
                  inverted > seeds / 7 and
                  counts > seeds / 20,
                  Format.toString("% % % % %", turns, swaps, inverted, counts, scaled).toString())
+}
+
+// Returns the type and the offset of the load that `(load >> shift) & mask` runs, or nothing when it has other operations.
+// `change` is what makes it impossible.
+enum FieldChange
+{
+    Nothing
+    Reuse     // Something else reads the loaded value
+    Store     // Something writes between the load and the mask
+}
+
+func fieldOf(type: IrType, shift, mask: u64, change: FieldChange = .Nothing)->String
+{
+    var b: IrBuilder
+    discard b.begin("field", .I64, [.I64, .I64, .I64, .I64])
+    let loaded = b.load(type, 0, 16)
+    let moved  = shift ? b.binary(.ShrU, type, loaded, b.constant(type, shift)) : loaded
+    if change == .Store
+    {
+        b.store(.I64, 1, 2)
+    }
+
+    var result = mask ? b.binary(.And, type, moved, b.constant(type, mask)) : moved
+    if change == .Reuse
+    {
+        result = b.binary(.Mul, type, result, loaded)
+    }
+
+    b.ret(.I64, type == .I64 ? result : b.emit(.ExtendU, .I64, .I64, result))
+    var body: X64.Body
+    body.build(ref b.module, 0)
+    var text: String
+    for ref inst in body.insts where inst.dst != NoValue and body.values[inst.dst].uses
+    {
+        if inst.op == .Load
+        {
+            text = Format.toString("% %", inst.type, body.addresses[inst.c].disp)
+        }
+        else if inst.op == .ShrU or inst.op == .And
+        {
+            return "more"
+        }
+    }
+
+    return text
+}
+
+// Only the bytes that are needed come from the memory.
+#test
+{
+    Swag.require(fieldOf(.I32, 0, 0xFF) == "IrType.I8 16")
+    Swag.require(fieldOf(.I32, 8, 0xFF) == "IrType.I8 17")
+    Swag.require(fieldOf(.I32, 24, 0) == "IrType.I8 19")
+    Swag.require(fieldOf(.I32, 8, 0xFFFF) == "IrType.I16 17")
+    Swag.require(fieldOf(.I64, 40, 0xFF) == "IrType.I8 21")
+    Swag.require(fieldOf(.I64, 48, 0) == "IrType.I16 22")
+    Swag.require(fieldOf(.I32, 4, 0xFF) == "more")
+    Swag.require(fieldOf(.I32, 24, 0xFFFF) == "more")
+    Swag.require(fieldOf(.I32, 8, 0x7F) == "more")
+    Swag.require(fieldOf(.I32, 8, 0xFF, .Store) == "more")
+    Swag.require(fieldOf(.I32, 8, 0xFF, .Reuse) == "more")
 }
 
 // Returns whether four bytes read at `offsets`, each one shifted by eight more than the one before, become one

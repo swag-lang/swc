@@ -89,6 +89,8 @@ internal const AcceptedEncodings = "gzip, deflate, br, zstd"
 // [[Core.Errors.InvalidFormatError]]; output beyond the limit fails with one of the two. The
 // response is unchanged after a failure.
 func decodeBody(response: *Response, maxBytes: u64) fail
+    where ends response.headers
+    where ends response.body
 {
     var codings: Array!{String}
     for ref header in response.headers where isSameName(header.name.toString(), "content-encoding")

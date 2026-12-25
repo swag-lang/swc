@@ -214,3 +214,55 @@ func givesItsPart(pixels: [..] u32, width: u64)
         row[0] = 3
     }
 }
+
+#[Swag.Trusted("The pointer goes further than the part.")]
+func movesFromTheStorage(pixels: [..] u8, step: u64)
+{
+    let rows = Swag.partsOf(pixels, 4 * step)
+    parallel for |rows, pixels, step| row in rows.count()
+    {
+        var pixel = rows[row].buffer
+        if step > 2
+        {
+            pixel = pixels.buffer
+        }
+
+        for 4
+        {
+            pixel[0] = 1     // swc-expected-error {{strict_err_shared_write}}
+            pixel    += step
+        }
+    }
+}
+
+#[Swag.Trusted("The pointer goes from a part to another one.")]
+func movesToAnotherPart(pixels: [..] u8, step: u64)
+{
+    let rows = Swag.partsOf(pixels, 4 * step)
+    parallel for |rows| row in rows.count()
+    {
+        var pixel = rows[row].buffer
+        for index in 4
+        {
+            pixel[0] = 1     // swc-expected-error {{strict_err_shared_write}}
+            pixel    = rows[index].buffer
+        }
+    }
+}
+
+// Right.
+#[Swag.Trusted("The pointer stays in the row.")]
+func movesInItsPart(pixels: [..] u8, step: u64)
+{
+    let rows = Swag.partsOf(pixels, 4 * step)
+    parallel for |rows, step| row in rows.count()
+    {
+        var pixel = rows[row].buffer
+        for 4
+        {
+            pixel[0] = 1
+            pixel[1] = pixel[0]
+            pixel    += step
+        }
+    }
+}

@@ -161,6 +161,13 @@ impl ThreadOrigins
         return isOne ? .first[value] - 1 : NoValue
     }
 
+    // Returns the instruction that gives a value after `at`, or the first one for `NoValue`; `NoValue` when there is none left.
+    mtd const nextDefinition(value: IrValue, at: u32)->u32
+    {
+        let item = at == NoValue ? .first[value] : .next[at]
+        return item == 0 ? NoValue : item - 1
+    }
+
     // Returns whether several instructions give a value, or one and the caller.
     mtd const isAssigned(value: IrValue)->bool
     {

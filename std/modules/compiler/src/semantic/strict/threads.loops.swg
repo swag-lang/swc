@@ -661,10 +661,16 @@ private impl TurnChecker
             return {}
         }
 
-        let from = place.root == .Value ? .origins.definitionOf(place.index) : NoValue
+        let from = place.root == .Value ? .origins.definitionOf(place.index) : .origins.definitionOf(address)
         if from == NoValue or depth > MaxDepth
         {
-            return place.root == .Value and place.index < function.code.paramCount ? TurnForm{} : .guess(address)
+            let isParam = place.root == .Value and place.index < function.code.paramCount
+            if place.root == .Unknown and depth <= MaxDepth and .origins.isAssigned(address)
+            {
+                return .advancingOf(address, depth)
+            }
+
+            return isParam ? TurnForm{} : .guess(address)
         }
 
         let inst = function.code.code.opIndexPtr(from)
@@ -905,6 +911,72 @@ private impl TurnChecker
         }
 
         return result
+    }
+
+    // Finds what a pointer that the turn moves leads to. It stays in what belongs to the element of the turn.
+    mtd advancingOf(value: IrValue, depth: u32)->TurnForm
+    {
+        let function = unwrap .function
+        var result: TurnForm
+        for var at = .origins.nextDefinition(value, NoValue); at != NoValue; at = .origins.nextDefinition(value, at)
+        {
+            let inst = function.code.code.opIndexPtr(at)
+            if .isMoveOf(value, inst)
+            {
+                continue
+            }
+
+            let form   = inst.op == .Copy ? .formOf(inst.a, depth + 1) : {}
+            let isSame = not result.isStorage or
+                         (form.capture == result.capture and
+                          form.isKnown == result.isKnown and
+                          form.step == result.step and
+                          form.order == result.order and
+                          form.first == result.first and
+                          form.last == result.last)
+            if not form.isStorage or not form.isInside or not isSame
+            {
+                return .guess(value)
+            }
+
+            result = form
+        }
+
+        return result.isStorage ? result : .guess(value)
+    }
+
+    // Returns whether an instruction gives a pointer its own value, at another place.
+    mtd const isMoveOf(value: IrValue, inst: *const IrInst)->bool
+    {
+        if inst.op == .Add or inst.op == .Sub
+        {
+            return .isCopyOf(value, inst.a)
+        }
+
+        if inst.op != .Copy
+        {
+            return false
+        }
+
+        let from = .origins.definitionOf(inst.a)
+        if from == NoValue
+        {
+            return .isCopyOf(value, inst.a)
+        }
+
+        let moved = .function!.code.code.opIndexPtr(from)
+        return .isCopyOf(value, inst.a) or
+               ((moved.op == .Add or moved.op == .Sub) and .isCopyOf(value, moved.a))
+    }
+
+    // Returns whether a value is another one, or its copy.
+    mtd const isCopyOf(value, copy: IrValue)->bool
+    {
+        let from = copy == value ? NoValue : .origins.definitionOf(copy)
+        return copy == value or
+               (from != NoValue and
+                .function!.code.code[from].op == .Copy and
+                .function!.code.code[from].a == value)
     }
 
     // Returns an unknown place of the captured storage that a value can lead to.

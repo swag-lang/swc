@@ -83,7 +83,7 @@ private impl WritesProposal
         {
             // A caller through an interface only sees what the interface says.
             let container = .program.functions[i].container
-            let isMethod  = .program.symbols[container].kind == .Implementation and interfaceMethod(.program, i) != NoValue
+            let isMethod  = .program.symbols[container].kind == .Implementation and knownInterfaceMethod(.program, i) != NoValue
             let key       = declarationKey(ref .program.functions[i])
             if isMethod
             {

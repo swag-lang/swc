@@ -323,12 +323,13 @@ private impl RafStrip
     }
 
     // Scatters the dense lines to the mosaic, then keeps the last two lines of each color.
-    #[Swag.Trusted("'decodeStrip' gives a group of rows of the sensor, whose height is a multiple of 'RafGroupRows', and the 'columns' that are left in it")]
-    mtd storeGroup(output: [*] u16, columns, stride: u32)
+    #[Swag.Trusted("Each row of the tile has 'width' samples, and 'column' stays below it")]
+    mtd storeGroup(output: Swag.Tile!{u16}, top: u64)
     {
+        let columns = cast(u32, output.width())
         for row in RafGroupRows
         {
-            let target = output + cast(u64, row) * stride
+            let target = output[top + row].buffer
             var offsets: [6] u32
             for column in 6
             {
@@ -356,17 +357,14 @@ private impl RafStrip
 
 private struct RafDecodeWork
 {
-    #[Swag.View]
-    samples:       [*] u16
-    bytes:         [..] const u8
-    width, height: u32
-    bits:          u32
-    levels:        Array!{s8}
+    bytes:  [..] const u8
+    bits:   u32
+    levels: Array!{s8}
 }
 
 private impl RafDecodeWork
 {
-    mtd const decodeStrip(range: ByteRange, index: u32) fail
+    mtd const decodeStrip(range: ByteRange, output: Swag.Tile!{u16}) fail
     {
         let maximum = cast(s32, (1_u32 << .bits) - 1)
         var strip   = RafStrip{bytes: .bytes[range.offset until range.offset + range.length], bits: .bits, maximum: maximum,
@@ -377,9 +375,7 @@ private impl RafDecodeWork
             deref context = {total, 1}
         }
 
-        let left    = index * RafStripWidth
-        let columns = Math.min(RafStripWidth, .width - left)
-        for group in .height / RafGroupRows
+        for group in output.count() / RafGroupRows
         {
             if Swag.isCancelled()
             {
@@ -387,15 +383,16 @@ private impl RafDecodeWork
             }
 
             try strip.readGroup()
-            strip.storeGroup(.samples + cast(u64, group) * RafGroupRows * .width + left, columns, .width)
+            strip.storeGroup(output, group * RafGroupRows)
         }
     }
 }
 
 // Reconstructs every strip into `samples`, which holds `width` × `height` values.
-internal func decodeRafCompression(samples: [*] u16, bytes: [..] const u8, compression: *const RafCompression, width, height, bits: u32) fail
+internal func decodeRafCompression(samples: [..] u16, bytes: [..] const u8, compression: *const RafCompression, width, height, bits: u32) fail
+    where lends samples
 {
-    var work    = RafDecodeWork{samples: samples, bytes: bytes, width: width, height: height, bits: bits}
+    var work    = RafDecodeWork{bytes: bytes, bits: bits}
     let maximum = cast(s32, (1_u32 << bits) - 1)
     work.levels.reserve(cast(u64, maximum) * 2 + 1)
     for difference in -maximum to maximum
@@ -405,13 +402,14 @@ internal func decodeRafCompression(samples: [*] u16, bytes: [..] const u8, compr
         work.levels.add(difference < 0 ? -level : level)
     }
 
+    let strips = Swag.tilesOf(samples, width, RafStripWidth, height)
     if compression.count > 1 and cast(u64, width) * height >= 1_000_000 and Swag.workerCount() > 1
     {
-        // Every strip owns separate columns of the mosaic.
+        // Every strip has the columns of a tile.
         var errors: [RafMaxStrips] Swag.Error
-        parallel for |ref work, compression, ref errors| index in compression.count
+        parallel for |const work, strips, compression, ref errors| index in compression.count
         {
-            catch work.decodeStrip(compression.strips[index], cast(u32, index)) as e { errors[index].capture(e) }
+            catch work.decodeStrip(compression.strips[index], strips[index]) as e { errors[index].capture(e) }
         }
 
         for index in compression.count
@@ -423,7 +421,7 @@ internal func decodeRafCompression(samples: [*] u16, bytes: [..] const u8, compr
     {
         for index in compression.count
         {
-            try work.decodeStrip(compression.strips[index], index)
+            try work.decodeStrip(compression.strips[index], strips[index])
         }
     }
 }

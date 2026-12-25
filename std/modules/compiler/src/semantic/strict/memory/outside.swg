@@ -26,7 +26,7 @@ impl MemoryChecker
         const Levels = [OfOthers, OfParam]
         for level in Levels
         {
-            for i in count where .graph.regions[i].up == i
+            for i in count where .graph.ups[i] == i
             {
                 let region = cast(u32, i)
                 if .outsideOf(region, false) == level
@@ -124,7 +124,7 @@ impl MemoryChecker
         .hasLeading = true
         let count = .graph.regions.count
         reset(ref .leadingStart, count + 1, 0_u32)
-        for ref region, i in .graph.regions where region.up == i
+        for ref region, i in .graph.regions where .graph.ups[i] == i
         {
             var at = region.firstLink
             while at != NoValue
@@ -142,7 +142,7 @@ impl MemoryChecker
         let next = ref .nextOf
         next.opSet(.leadingStart.toSlice())
         .leading.resize(.leadingStart[count])
-        for ref region, i in .graph.regions where region.up == i
+        for ref region, i in .graph.regions where .graph.ups[i] == i
         {
             var at = region.firstLink
             while at != NoValue

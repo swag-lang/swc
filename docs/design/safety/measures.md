@@ -173,11 +173,23 @@ touches a checker adds a line. The sources that are measured stay the same from 
 | Ended views are followed from the first event on, what a type has inside is found once | | 12,698 | 12,105 | |
 | The questions on a field are answered once, a store is followed when it ties something new | 1,354 | 10,046 | 11,001 | |
 | The addresses of a type are read in place | 1,348 | 9,781 | 10,997 | 63,340 |
+| `8d764955c7`, on the sources of that day | 1,391 | 22,506 | 11,908 | 77,492 |
+| What a call found is tied as sets, and each search is done once | 1,382 | 11,537 | 6,641 | 75,783 |
 
 An empty cell was not measured. The limit of `gui` comes from its analyses of today: 6,519 for the views and 1,629 for the releases.
 
-**The limit is not met**: the checkers are at 2.5 times the limit in `core`, 5.4 times in the compiler, 4.2 times in `swagvault` and 15.5 times in `gui`.
-Every line gives the same errors as the one before it, on the compiler, `pixel`, `swagvault` and `gui`.
+The sources that are measured changed once, since the language did and old ones no longer compile: a line compares with the one before it, and the two
+last ones have the same sources. The compiler has five more functions that give all the state of the checkers to a closure, which took close to half of
+its 22,506.
+
+**The limit is not met**: the checkers are at 2.6 times the limit in `core`, 6.4 times in the compiler, 2.5 times in `swagvault` and 18.6 times in `gui`.
+Every line but the last gives the same errors as the one before it, on the compiler, `pixel`, `swagvault` and `gui`. The last one closes three
+holes, and its other changes keep the errors:
+
+- What is stored through the result of a call is in the variable that this result is a part of (`memory.found_variable.swg`), and what one
+  name of an object received is read by a call that has another name (`memory.stored_in_owned.swg`).
+- A view under five owners or more is followed (`memory.deep_ways.swg`).
+- What a call wrote in a region that it found reaches each place that this region can be (`memory.chained_ways.swg`).
 
 **One change was measured in milliseconds**, before and after it: least of three runs, on one thread and a loaded machine.
 
@@ -185,6 +197,15 @@ Every line gives the same errors as the one before it, on the compiler, `pixel`,
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-25 | Objects of owned lists that end through a closure | 134, 149 | 995, 1,084 | 8,347, 8,339 | 2,071, 1,968 |
 | 2026-12-25 | Groups of clauses, and the clauses that the checkers read stay in place | 139, 138 | 1,415, 1,413 | 6,873, 6,992 | 1,018, 1,004 |
+
+**One change was measured on the whole `sema`**, before and after it, in millions of instructions, with every source strict:
+
+| Date | Change | `core` | `compiler` | `swagvault` | `gui` |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-25 | Threads: writes behind a `const` view, tiles, pointers that move in a part, and no signature read for nothing | 3,495, 3,511 | 10,187, 10,244 | 13,020, 12,998 | 40,534, 40,561 |
+
+This is 1.2% of `checkStrict` in `core`, and less elsewhere. The signatures that are no longer read save 25 M of 7,159 M of `sema` on
+`clock.swgs`, and leave 2,160 functions out of its program.
 
 **`8f2422a269` was slower, and why.** Before it, a function above a limit of work was refused. All functions are now judged to the
 end. The time went to three things:
@@ -200,13 +221,14 @@ show their object as if they did changes hundreds of errors in the compiler, so 
 
 **Where it goes now**, in the memory checker, with what each part calls:
 
-| Part | `compiler` | `swagvault` |
-| --- | --- | --- |
-| `tieWays` | 1,846 | 6,639 |
-| `readAll` | 2,357 | 1,877 |
-| `followViews` | 1,675 | 741 |
-| `findSelfStores` | 1,407 | 149 |
-| `spread` | 594 | 564 |
+| Part | `compiler` | `swagvault` | `gui` |
+| --- | --- | --- | --- |
+| `tieWays` | 1,009 | 2,167 | 20,120 |
+| `readAll` | 2,857 | 1,647 | 18,537 |
+| `followViews` | 1,771 | 881 | 9,442 |
+| `findSelfStores` | 1,836 | 171 | 4,844 |
+| `judgeStores` | 1,117 | 309 | 4,901 |
+| `spread` | 727 | 536 | 8,916 |
 
 What stays is in [design.safety.004](../../../backlog/design.safety.md).
 

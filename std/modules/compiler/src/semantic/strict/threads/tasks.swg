@@ -299,8 +299,13 @@ private impl TaskChecker
 
             // The type of what a loop captures says too much: its body tells the truth.
             sent.position = effects.writeOf(body, capture.offset, capture.isAddress ? #sizeof(u64) : program.types.sizeOf(capture.type))
-            sent.isWrite  = sent.isWrite and (not isLoop or sent.position != NoValue)
-            sent.isKnown  = true
+
+            // The body writes behind a view that is `const` too.
+            let isBehind = not capture.isAddress and
+                           isConstView(program, capture.type) and
+                           sent.position != NoValue
+            sent.isWrite = isBehind or sent.isWrite and (not isLoop or sent.position != NoValue)
+            sent.isKnown = true
             let offset = place.offset + #sizeof(u64) + capture.offset
             let write  = place.root != .Slot ? NoValue : .origins.writeBefore(at, place.index, offset)
             .found.clear()
@@ -409,6 +414,9 @@ private impl TaskChecker
         }
     }
 
+    // Returns whether what a task received is a constant of the program, which nothing can write.
+    mtd const isConstant(loan: *const Loan)->bool => loan.root == .Global and .function!.effects.globalAt(loan.offset) == null
+
     // Checks that a task can have something, whatever the code does after. One that it cannot is reported once, and not followed.
     mtd requireLoan(loan: *Loan)
     {
@@ -426,9 +434,11 @@ private impl TaskChecker
         {
         case .Global:
 
-            // What is not a variable is a constant.
+            // What is not a variable is a constant. A turn that writes behind what a `Once` made is refused where it writes.
             let known = function.effects.globalAt(loan.offset)
-            if known != null and not loan.isShared and (not loan.isMade or loan.isWrite)
+            if known != null and
+               not loan.isShared and
+               (not loan.isMade or loan.isWrite and not loan.isJoined)
             {
                 loan.isRefused = true
                 .report(.StrictErrNotSendable, loan.at, {"sym", String.from(name)})
@@ -803,7 +813,9 @@ private impl TaskChecker
         {
             for ref other, j in .loans where not (loan.isShared and other.isShared) and (loan.isWrite or other.isWrite) and .live[j]
             {
-                if meets(other, loan, 0, loan.isExact ? loan.size : Swag.U64.Max)
+                if not .isConstant(other) and
+                   not .isConstant(loan) and
+                   meets(other, loan, 0, loan.isExact ? loan.size : Swag.U64.Max)
                 {
                     .reportOnce(.StrictErrSharedWrite, at, loan)
                     break
@@ -820,6 +832,7 @@ private impl TaskChecker
             for ref other in .loans where loan.isJoined and loan.isWrite and other.at == at and other.item != loan.item
             {
                 if not (loan.isShared and other.isShared) and
+                   not .isConstant(other) and
                    meets(other, loan, 0, loan.size) and
                    .isLast
                 {
@@ -872,7 +885,7 @@ private impl TaskChecker
             }
 
             let size = TypeTable.isAddress(program.types.kindOf(type)) ? program.types.sizeOf(program.types.get(type).element) : Swag.U64.Max
-            .access(at, value, 0, size, canWrite(program, type))
+            .access(at, value, 0, size, canWrite(program, type) or writesBehind(program, function.signatures, info, type))
             if showsViews(program, function.signatures, type, false)
             {
                 .accessShown(at, value, writesBelow(program, type, 1))
@@ -888,7 +901,7 @@ private impl TaskChecker
         for i in info.paramCount where i != loan.item and not loan.isShared
         {
             let type = program.params[info.firstParam + i].type
-            if not function.signatures.isView(program, type) or not loan.isWrite and not canWrite(program, type)
+            if not function.signatures.isView(program, type) or not loan.isWrite and not canWrite(program, type) and not writesBehind(program, function.signatures, info, type)
             {
                 continue
             }

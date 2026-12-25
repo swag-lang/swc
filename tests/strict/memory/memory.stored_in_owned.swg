@@ -2,8 +2,8 @@
 #global private
 using Core
 
-// Wrong code that is accepted: `other` and `run` are the same object, and the address goes to memory that the object owns, where only one of
-// the two names has it. A store to a field of the object itself is seen (`memory.found_variable.swg`).
+// `other` and `run` are the same object, and an address goes to memory that the object owns, where only one of the two names has it. A call
+// that receives the other name reads it too. A store to a field of the object itself is in `memory.found_variable.swg`.
 
 struct Leaf
 {
@@ -86,6 +86,44 @@ func readByCall()->u64
     return firstCount(ref run)     // swc-expected-error {{strict_err_ended_view}}
 }
 
+func addedToVariable()->u64
+{
+    var run: Run
+    let other = same(ref run)
+    if true
+    {
+        var leaf: Leaf
+        run.rows.add({ref leaf})
+    }
+
+    return firstCount(other)     // swc-expected-error {{strict_err_ended_view}}
+}
+
+struct Out
+{
+    count: u64
+    run:   Run
+}
+
+func inside(out: *Out)->*Run
+    where result from out
+{
+    return ref out.run
+}
+
+func addedToPart()->u64
+{
+    var out: Out
+    let other = inside(ref out)
+    if true
+    {
+        var leaf: Leaf
+        out.run.rows.add({ref leaf})
+    }
+
+    return firstCount(other)     // swc-expected-error {{strict_err_ended_view}}
+}
+
 // Right: the object is still there.
 func stillThere()->u64
 {
@@ -94,4 +132,14 @@ func stillThere()->u64
     let other = same(ref run)
     other.leaves.add(ref leaf)
     return run.leaves.count != 0 ? run.leaves[0].count : 0
+}
+
+func stillInRows()->u64
+{
+    var run:  Run
+    var leaf: Leaf
+    let other = same(ref run)
+    other.rows.add({ref leaf})
+    run.leaves.add(ref leaf)
+    return firstCount(ref run) + firstCount(other)
 }

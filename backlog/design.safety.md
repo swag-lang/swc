@@ -440,14 +440,29 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   sources before `partsOf`, the 419 cases of `pixel` have 1.7% fewer instructions in all, and `video` and `core` stay the same.
   The worst are `HdrPlanarView.convertToImage` (1.4%), `convertToLinear` (1.0%), the scalar filters (0.6%) and `aesCtrCrypt` (0.3%). A turn of
   `aesgcm`, `poly1305` or `aesctr` gets its own part of the output, in place as before.
-- Limit: the threads checker follows what is moved without the order. A storage that a function moves to another object after the loop
-  counts as this object during the loop: `outputs` in `jp2writer.swg`, `rows` in `hdrcolor.swg`, `parts` in `encode/exr/channels.swg`.
-- Limit: `never writes` is for the whole function. A function that writes its output cannot say that it only reads a `const` object that
-  has pointers inside: the planes and the segments of `jpg`.
+- Evidence: the task checker takes what a variable shows where a task starts, and not what the code only writes there after the task or the
+  loop: `threads.shown_later.swg`, for `outputs` of `jp2writer.swg` and `rows` of `hdrcolor.swg`. In a loop, the end of the loop counts.
+- Evidence: a value that comes from a `const` parameter and that has storage of its own can write it, when the type of the parameter cannot
+  lead to what is written (`threads.source_type.swg`, for the planes and the blocks of `encode/exr/channels.swg`). The same case showed a
+  wrong program that was accepted, and is refused: a function that receives a `const` source, and gives a value whose field lets write
+  what this source owns.
+- Evidence: the body of a private function of the same source tells that it only reads behind its `const` parameters, although it writes its
+  output, so that `never writes` does not fit (`threads.private_callee.swg`, for the planes of `jpg`). The bodies of the private functions
+  that it calls are read too, each one once. A function that is not private has to say it.
+- Evidence: a captured value that lets write one thing, as an allocator, does not count as a write of what it only shows with a `const`
+  view (`threads.const_beside.swg`, for the plans of `jp2writer.swg`).
+- Evidence: a turn can have an empty view instead of a part, for a plane that is not there (`threads.optional_part.swg`).
+- Evidence: a container whose elements show nothing keeps a copy, which is not what it was copied from (`threads.kept_copies.swg`, for
+  `rewriteReferenceStore` of `core`). The same case showed another wrong program that was accepted: a view that a function reads again from a container.
+- Evidence: a turn can put its part of several slices in a structure and give it to a function (`threads.parts_in_struct.swg`).
+- Question: the segments of `jpg` (`sequentialsegments`) copy an encoder to give it another output, and need to say that a function writes
+  nothing behind one of its parameters. Proposal: `where never writes encoder`, with the name of a parameter. Refused until it is decided.
 - Limit: 14 loops of `rendercpu.swg` give the renderer to all the bands, and each band keeps its rows with numbers. The renderer has to be
   cut in what a band reads and a target for each band, which is a change of the whole file.
 - Limit: these loops get their places from the bytes of the file, so that only a test of the program knows that they are apart: the
   chunks of `exr` (3), and the restart rows of `jpg/parallel.swg`.
+- Decided: what is left in `av1/decoder`, `vp9/decoder`, `jpg/scans` and `hevc/stream` (the lanes of pictures) becomes trusted when these
+  sources become strict, in step 5: one function for each, with its reason.
 - Limit: these tasks write rectangles in many ranges, and need decoders that write a `Swag.Tile` row by row: `fits/tiles`, `tiff`,
   `dnglinear`, `dnglosslessblocks`, `sonysensor`, `panasonicc8` and `jxr/low` (2).
 - Limit: these tasks take their work from an atomic counter, or wait for the row above: `jpg/scans`, `lossless.rows` of `webp`,

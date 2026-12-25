@@ -331,26 +331,35 @@ struct Parts!{T}
 {
     private
     {
-        total:  u64     // Number of parts
+        total:  u64     // Number of parts, or zero when the first part has its own size
         values: [..] T
-        size:   u64
+        size:   u64     // Elements of a part. When `total` is zero, the 32 high bits have those of the first part
     }
 }
 
 impl Parts
 {
     // Returns the number of parts.
-    mtd const count()->u64 => .total
+    mtd const count()->u64
+    {
+        if .total != 0 or .values.count == 0
+        {
+            return .total
+        }
+
+        let size = .size & Swag.U32.Max
+        return 1 + (.values.count - (.size >> 32) + size - 1) / size
+    }
 
     // Returns the number of parts, for `#countof` and a loop.
-    mtd const opCount()->u64 => .total
+    mtd const opCount()->u64 => .count()
 
     // Returns the part `index`, which panics when there is none.
     mtd const opIndex(index: u64)->[..] T
     {
         if index >= .total
         {
-            Swag.panic("there is no part with this index", #curlocation)
+            return .shiftedPart(index)
         }
 
         let first = index * .size
@@ -363,21 +372,61 @@ impl Parts
     // `parts.fromEnd(index)` is refused in a source with [[Swag.StrictSafety]]: two turns can have the same part.
     mtd const fromEnd(index: u64)->[..] T
     {
-        if index >= .total
+        let count = .count()
+        if index >= count
         {
             Swag.panic("there is no part with this index", #curlocation)
         }
 
-        return me[.total - 1 - index]
+        return me[count - 1 - index]
+    }
+
+    // Returns a part of a splitter whose first one is shorter. Panics when there is none.
+    #[Swag.NoInline]
+    private mtd const shiftedPart(index: u64)->[..] T
+    {
+        if .total != 0 or index >= .count()
+        {
+            Swag.panic("there is no part with this index", #curlocation)
+        }
+
+        if index == 0
+        {
+            return Swag.makeSlice(.values.buffer, .size >> 32)
+        }
+
+        let size  = .size & Swag.U32.Max
+        let start = (.size >> 32) + (index - 1) * size
+        return Swag.makeSlice(.values.buffer + start, Swag.min(size, .values.count - start))
     }
 }
 
 // Returns the parts of `size` elements of `values`, in their order. A `size` of zero panics.
-func partsOf!{T}(values: [..] T, size: u64)->Parts!{T}
+//
+// The first part has `first` elements instead, when it is not zero. Rows that are stored from the last one to the first one, and that are
+// split from the first one, have their short part there. A `first` above `size` panics, and so does a part of more than 4,294,967,295
+// elements after a shorter one.
+func partsOf!{T}(values: [..] T, size: u64, first = 0_u64)->Parts!{T}
 {
     if size == 0
     {
         Swag.panic("a part needs at least one element", #curlocation)
+    }
+
+    if first > size
+    {
+        Swag.panic("the first part cannot have more elements than the others", #curlocation)
+    }
+
+    // Without a shorter part, a part costs one test and nothing else for its bounds.
+    if first != 0 and first != size and values.count != 0
+    {
+        if size > Swag.U32.Max
+        {
+            Swag.panic("the parts are too large to have a shorter one first", #curlocation)
+        }
+
+        return {total: 0, values: values, size: size | (Swag.min(first, values.count) << 32)}
     }
 
     let count = values.count / size + (values.count % size == 0 ? 0_u64 : 1_u64)

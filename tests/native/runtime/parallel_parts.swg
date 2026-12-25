@@ -120,6 +120,66 @@
     Swag.require(values == [2_u32, 2, 2, 1, 1, 1, 0])
 }
 
+// The first part can be the shorter one.
+#test
+{
+    var values: [11] u32
+    let parts = Swag.partsOf(values, 4, 2)
+    Swag.require(parts.count() == 4)
+    Swag.require(parts[0].count == 2 and parts[1].count == 4 and parts[2].count == 4 and parts[3].count == 1)
+    Swag.require(parts.fromEnd(0).buffer == parts[3].buffer and parts.fromEnd(3).count == 2)
+    parallel for |parts| index in parts.count()
+    {
+        for ref value in parts[index]
+        {
+            deref value += cast(u32, index + 1)
+        }
+    }
+
+    Swag.require(values == [1_u32, 1, 2, 2, 2, 2, 3, 3, 3, 3, 4])
+}
+
+// The parts cover every element once, whatever the sizes.
+#test
+{
+    var values: [9] u32
+    for count in 10
+    {
+        for size in 1 to 10
+        {
+            for first in 0 to size
+            {
+                let taken = values[0 until count]
+                let parts = Swag.partsOf(taken, size, first)
+                var next  = 0_u64
+                for index in parts.count()
+                {
+                    let part = parts[index]
+                    let own  = cast(u64, index == 0 and first != 0 ? first : size)
+                    Swag.require(part.buffer == taken.buffer + next and part.count != 0)
+                    Swag.require(part.count == Swag.min(own, taken.count - next))
+                    Swag.require(parts.fromEnd(parts.count() - 1 - index).buffer == part.buffer)
+                    next += part.count
+                }
+
+                Swag.require(next == count)
+            }
+        }
+    }
+}
+
+#test
+{
+    let isLarge = Swag.catchPanic(func() { var values: [9] u32; discard Swag.partsOf(values, 3, 4); })
+    Swag.require(isLarge.message() == "the first part cannot have more elements than the others")
+    let isOutside = Swag.catchPanic(func() { var values: [9] u32; let parts = Swag.partsOf(values, 4, 1); discard parts[3]; })
+    Swag.require(isOutside.raised)
+    let isBefore = Swag.catchPanic(func() { var values: [9] u32; let parts = Swag.partsOf(values, 4, 1); discard parts.fromEnd(3); })
+    Swag.require(isBefore.raised)
+    let isNone = Swag.catchPanic(func() { var values: [9] u32; let parts = Swag.partsOf(values[0 until 0], 4, 1); discard parts[0]; })
+    Swag.require(isNone.raised)
+}
+
 // Lanes of whole rows, whose numbers of rows differ by one at most. The last row has 2 elements.
 #test
 {

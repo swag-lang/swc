@@ -57,6 +57,7 @@ private struct SentValue
     position: u32     = NoValue
     isWhole:  bool     // `name` is only the one of the parameter that receives the closure
     isKnown:  bool     // `position` is the only one, or there is no write
+    isShown:  bool     // The captured value shows it, among other things
 }
 
 // Walks a function until the turns of its loops leave nothing new, and once more to report.
@@ -68,6 +69,7 @@ struct TaskChecker
         findings:  maybe *Array!{StrictFinding}
         origins:   ThreadOrigins
         turns:     TurnChecker
+        behind:    BehindReader
         loans:     Array!{Loan}     // In the order of the calls
         order:     Array!{u32}      // Blocks in the order of their code
         entered:   Array!{bool}     // For each block, the loans that are open where it starts
@@ -249,7 +251,7 @@ private impl TaskChecker
                 let name  = program.params[info.firstParam + lend.param].name
                 let place = lend.group == NoValue ? ThreadPlace{} : .origins.places.placeOf(.origins.places.argumentOf(inst, argumentOf(program, info, lend.group)))
                 .found.clear()
-                .origins.find(program, signatures, .origins.places.argumentOf(inst, argumentOf(program, info, lend.param)), ref .found)
+                .origins.find(program, signatures, .origins.places.argumentOf(inst, argumentOf(program, info, lend.param)), ref .found, .endOf(at, place, lend.group == NoValue))
                 let sent = SentValue{
                     type: type,
                     name: name,
@@ -273,11 +275,12 @@ private impl TaskChecker
         let group    = isLoop ? ThreadPlace{} : .origins.places.placeOf(.origins.places.argumentOf(inst, 0))
         let closure  = .closureOf(inst, info)
         let body     = effects.bodyOf(program, function.index, ref .origins.places, inst)
+        let end      = .endOf(at, group, isLoop)
         if body == NoValue
         {
             // Nothing tells what the closure holds: it is lent as a whole.
             .found.clear()
-            .origins.find(program, function.signatures, closure, ref .found)
+            .origins.find(program, function.signatures, closure, ref .found, end)
             let sent = SentValue{name: nameOfBody(program, info), isWhole: true, isWrite: true, size: Swag.U64.Max}
             .addLoans(at, 0, group, isLoop, ref sent)
             return
@@ -321,11 +324,11 @@ private impl TaskChecker
                 if from.op == .Store
                 {
                     .readSize(at, place.index, offset, capture.type, ref sent)
-                    .origins.find(program, function.signatures, from.b, ref .found)
+                    .origins.find(program, function.signatures, from.b, ref .found, end)
                 }
                 else
                 {
-                    .origins.findContent(program, function.signatures, from.b, 0, from.imm, ref .found)
+                    .origins.findContent(program, function.signatures, from.b, 0, from.imm, ref .found, end)
                 }
             }
 
@@ -346,7 +349,7 @@ private impl TaskChecker
                 }
                 else
                 {
-                    .origins.findContent(program, function.signatures, sent.value, 0, program.types.sizeOf(capture.type), ref .found)
+                    .origins.findContent(program, function.signatures, sent.value, 0, program.types.sizeOf(capture.type), ref .found, end)
                 }
 
                 sent.isWrite  = canWrite(program, capture.type) and (not isLoop or sent.position != NoValue)
@@ -359,9 +362,10 @@ private impl TaskChecker
             if showsViews(program, function.signatures, capture.type, capture.isAddress)
             {
                 let known = .found.count
-                .origins.findShown(program, function.signatures, ref .found)
+                .origins.findShown(program, function.signatures, ref .found, end)
                 .found.removeAtOrdered(0, known)
                 sent.isWrite  = writesBelow(program, capture.type, capture.isAddress ? 1 : 0) and (not isLoop or sent.position != NoValue)
+                sent.isShown  = true
                 sent.isShared = false
                 sent.size     = Swag.U64.Max
                 sent.value    = NoValue
@@ -370,15 +374,38 @@ private impl TaskChecker
         }
     }
 
+    // Returns the last instruction whose writes a task can see, when a call at `at` starts it: those before the call, and those before the
+    // code waits for the task.
+    mtd endOf(at: u32, group: *const ThreadPlace, isJoined: bool)->u32
+    {
+        let last = .origins.endAt(at)
+        if isJoined
+        {
+            return last
+        }
+
+        let function = unwrap .function
+        var ends: Array!{u32}
+        for ref inst, i in function.code.code where inst.op == .Call and
+                                                    function.effects.callOf(function.program.owners[inst.a]) == .Join and
+                                                    .origins.places.placeOf(.origins.places.argumentOf(inst, 0)).isSame(group)
+        {
+            ends.add(cast(u32, i))
+        }
+
+        return Math.max(last, .origins.endBefore(at, ends.toSlice()))
+    }
+
     // Returns whether a start of a task never sends twice what a call of `take` gave, when it is captured by the instruction `write`.
     mtd const isRenewed(at, write: u32, offset: u64, take: u32)->bool
     {
         // The task has what `write` stores, which comes from a read of the variable that the call gives. Each step uses the last run of the
         // one before, so the steps do not run again without it.
-        let code = .function!.code
-        let from = code.code.opIndexPtr(write)
-        var read = from.op == .Store ? .origins.definitionOf(from.b) : write
-        var step = write
+        let code   = .function!.code
+        let result = .origins.places.placeOf(.origins.places.argumentOf(code.code.opIndexPtr(take), 0))
+        let from   = code.code.opIndexPtr(write)
+        var read   = from.op == .Store ? .origins.definitionOf(from.b) : write
+        var step   = write
         if .origins.reaches(at, at, write)
         {
             return false
@@ -391,13 +418,29 @@ private impl TaskChecker
                 return false
             }
 
-            if code.code[read].op != .Copy
+            let inst  = code.code.opIndexPtr(read)
+            let place = inst.op == .Load ? .origins.places.placeOf(inst.a).at(inst.imm) : result
+            if inst.op == .Copy
+            {
+                step = read
+                read = .origins.definitionOf(inst.a)
+            }
+            else if place.isSame(result)
             {
                 break
             }
+            else
+            {
+                // A variable that is written once, from what the call gave.
+                step = .origins.onlyWriteOf(.function.program, place)
+                if step == NoValue or step >= read or .origins.reaches(read, read, step)
+                {
+                    return false
+                }
 
-            step = read
-            read = .origins.definitionOf(code.code[read].a)
+                read = .origins.definitionOf(code.code[step].b)
+            }
+
             if read != NoValue and read >= step
             {
                 return false
@@ -413,7 +456,7 @@ private impl TaskChecker
         let place = inst.op == .Load
                     ? .origins.places.placeOf(inst.a).at(inst.imm)
                     : .origins.places.placeOf(inst.b).at(offset - .origins.places.placeOf(inst.a).offset)
-        return .origins.places.placeOf(.origins.places.argumentOf(code.code.opIndexPtr(take), 0)).isSame(place) and not .origins.reaches(read, read, take)
+        return result.isSame(place) and not .origins.reaches(read, read, take)
     }
 
     // Finds the size of what a captured slice shows, when the code tells it.
@@ -450,6 +493,8 @@ private impl TaskChecker
         let function = unwrap .function
         for ref origin in .found where origin.root != .Value or not isNumberArgument(function, origin.index)
         {
+            // A value that lets write one thing can have a `const` view of another one.
+            let isWrite = sent.isWrite and not (sent.isShown and isConstArgument(function, origin))
             .loans.add({
                 origin: origin,
                 size: sent.size,
@@ -457,8 +502,8 @@ private impl TaskChecker
                 item: item,
                 group: group,
                 isJoined: isJoined,
-                isWrite: sent.isWrite,
-                isPlain: sent.isWrite and not (sent.isKnown and sent.position == NoValue),
+                isWrite: isWrite,
+                isPlain: isWrite and not (sent.isKnown and sent.position == NoValue),
                 isShared: sent.isShared,
                 hasOwner: sent.hasOwner,
                 name: sent.isWhole ? nameOfOrigin(function, origin, sent.name) : sent.name,
@@ -702,7 +747,7 @@ private impl TaskChecker
 
         let function = unwrap .function
         .others.clear()
-        .origins.find(function.program, function.signatures, address, ref .others)
+        .origins.find(function.program, function.signatures, address, ref .others, .origins.endAt(at))
         .requireFree(at, 0, offset, size, isWrite)
         .requireNew(at, address, offset)
     }
@@ -755,7 +800,7 @@ private impl TaskChecker
     {
         let function = unwrap .function
         .others.clear()
-        .origins.find(function.program, function.signatures, address, ref .others)
+        .origins.find(function.program, function.signatures, address, ref .others, .origins.endAt(at))
         for ref loan, i in .loans where .live[i] and not loan.isShared and loan.isPlain
         {
             for ref origin in .others where meets(loan, origin, 0, size)
@@ -771,9 +816,9 @@ private impl TaskChecker
     {
         let function = unwrap .function
         .others.clear()
-        .origins.find(function.program, function.signatures, address, ref .others)
+        .origins.find(function.program, function.signatures, address, ref .others, .origins.endAt(at))
         let known = .others.count
-        .origins.findShown(function.program, function.signatures, ref .others)
+        .origins.findShown(function.program, function.signatures, ref .others, .origins.endAt(at))
         .requireFree(at, known, 0, Swag.U64.Max, isWrite)
     }
 
@@ -783,8 +828,8 @@ private impl TaskChecker
         let function = unwrap .function
         let place    = .origins.places.placeOf(address)
         .others.clear()
-        .origins.find(function.program, function.signatures, address, ref .others)
-        .origins.findShown(function.program, function.signatures, ref .others)
+        .origins.find(function.program, function.signatures, address, ref .others, .origins.endAt(at))
+        .origins.findShown(function.program, function.signatures, ref .others, .origins.endAt(at))
         for ref origin in .others where place.root == .Slot
         {
             origin.lanes = place.index
@@ -968,7 +1013,7 @@ private impl TaskChecker
             }
 
             let size = TypeTable.isAddress(program.types.kindOf(type)) ? program.types.sizeOf(program.types.get(type).element) : Swag.U64.Max
-            .access(at, value, 0, size, canWrite(program, type) or writesBehind(program, function.signatures, info, type))
+            .access(at, value, 0, size, canWrite(program, type) or .behind.writes(function, program.owners[inst.a], i))
             if showsViews(program, function.signatures, type, false)
             {
                 .accessShown(at, value, writesBelow(program, type, 1))
@@ -984,13 +1029,13 @@ private impl TaskChecker
         for i in info.paramCount where i != loan.item and not loan.isShared
         {
             let type = program.params[info.firstParam + i].type
-            if not function.signatures.isView(program, type) or not loan.isWrite and not canWrite(program, type) and not writesBehind(program, function.signatures, info, type)
+            if not function.signatures.isView(program, type) or not loan.isWrite and not canWrite(program, type) and not .behind.writes(function, program.owners[inst.a], i)
             {
                 continue
             }
 
             .others.clear()
-            .origins.find(program, function.signatures, .origins.places.argumentOf(inst, argumentOf(program, info, i)), ref .others)
+            .origins.find(program, function.signatures, .origins.places.argumentOf(inst, argumentOf(program, info, i)), ref .others, .origins.endAt(at))
             for ref origin in .others where meets(loan, origin, 0, Swag.U64.Max)
             {
                 .reportOnce(.StrictErrSharedArgument, at, loan)
@@ -1154,6 +1199,20 @@ func canWrite(program: *const Program, type: TypeId, depth = 0_u32)->bool
     default:
         return false
     }
+}
+
+// Returns whether something is what the value of a parameter shows, which nothing lets write.
+private func isConstArgument(function: *const StrictFunction, origin: *const ThreadOrigin)->bool
+{
+    let program = function.program
+    let param   = origin.root == .Value and origin.isExact ? paramAt(program, function.info, origin.index) : NoValue
+    if param == NoValue
+    {
+        return false
+    }
+
+    let type = program.params[function.info.firstParam + param].type
+    return isConstView(program, type) and not leadsToWrites(program, function.signatures, type)
 }
 
 // Returns the parameter that an argument of the code belongs to, or `NoValue`.

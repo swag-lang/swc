@@ -13,6 +13,7 @@ struct ThreadOrigin
     isMade:      bool            // A `Swag.Once` made it: nothing changes it after
     isConst:     bool            // Its storage can only be read through this way
     isBelow:     bool            // Something that can only be read owns it
+    isGiven:     bool            // A call that only received ways to read gave the value, and a field of it can show what is below them
     lanes:       u32             // Variable of the `Swag.Lanes` that gave it with `take`, when `lane` is not zero
     lane:        u32             // This call plus one, or zero
 }
@@ -27,7 +28,14 @@ private struct SlotWrite
     isFar:  bool     // It is at an unknown distance from the start, so that it can be anywhere in the variable
 }
 
-// Finds what the values of a function lead to, whatever the order of the code.
+// Holds a part of the code that runs again: a jump at its end goes back to its start.
+private struct LoopRange
+{
+    first, last: u32
+}
+
+// Finds what the values of a function lead to. What a variable shows is all that the code writes there, whatever the order, unless the
+// question says where it is asked: what the code only writes after does not count then.
 //
 // A pointer that comes out of the storage of a variable leads to this variable, which owns what it shows or shows it too.
 struct ThreadOrigins
@@ -49,6 +57,10 @@ struct ThreadOrigins
         captures: u32     // Parameter that shows what a closure captured, or `NoValue`
         lately:   u32     // Questions about a call of `take`
         depth:    u32     // Calls of `take` that are followed now, which have their own part of `seen` and `opened`
+        end:      u32     // Last instruction whose writes the question counts
+        loops:    Array!{LoopRange}     // Apart from each other, in the order of the code, once `hasLoops`
+        hasLoops: bool
+        insides:  TypeInsides     // Used by `canHave` alone
     }
 }
 
@@ -69,6 +81,7 @@ impl ThreadOrigins
         .question = 0
         .depth    = 0
         .lately   = 0
+        .hasLoops = false
         .opened.clear()
         .opened.resize(code.slots.count)
         .writes.clear()
@@ -108,10 +121,13 @@ impl ThreadOrigins
     }
 
     // Reads the types of what the function has too, so that each origin says whether it can be written.
-    mtd readWays(info: *const FunctionInfo, fields: [..] const FieldMark)
+    mtd readWays(program: *const Program, facts: *const StructFacts, info: *const FunctionInfo, fields: [..] const FieldMark)
+        where .insides keeps program
+        where .insides keeps facts
         where .info keeps info
         where .fields keeps fields
     {
+        .insides.start(program, facts)
         .info   = info
         .fields = fields
     }
@@ -123,28 +139,31 @@ impl ThreadOrigins
         .fields = []
     }
 
-    // Adds to `result` what a value leads to, each thing once.
-    mtd find(program: *const Program, signatures: *const StrictSignatures, value: IrValue, result: *Array!{ThreadOrigin})
+    // Adds to `result` what a value leads to, each thing once. The writes after the instruction `end` do not count: see `endAt`.
+    mtd find(program: *const Program, signatures: *const StrictSignatures, value: IrValue, result: *Array!{ThreadOrigin}, end = NoValue)
         where ends result
     {
+        .end      = end
         .question += 1
         .follow(program, signatures, value, result)
     }
 
     // Adds to `result` what the values at a place in the memory lead to.
-    mtd findContent(program: *const Program, signatures: *const StrictSignatures, address: IrValue, offset, size: u64, result: *Array!{ThreadOrigin})
+    mtd findContent(program: *const Program, signatures: *const StrictSignatures, address: IrValue, offset, size: u64, result: *Array!{ThreadOrigin}, end = NoValue)
         where ends result
     {
+        .end      = end
         .question += 1
         .followContent(program, signatures, address, offset, size, result)
     }
 
     // Adds to `result` what the variables of the stack in it show, and what this shows in turn.
-    mtd findShown(program: *const Program, signatures: *const StrictSignatures, result: *Array!{ThreadOrigin})
+    mtd findShown(program: *const Program, signatures: *const StrictSignatures, result: *Array!{ThreadOrigin}, end = NoValue)
         where ends result
     {
         // A variable is never larger than that.
         const Whole = cast(u64, Swag.U32.Max)
+        .end      = end
         .question += 1
         var next = 0_u64
         while next < result.count
@@ -159,6 +178,86 @@ impl ThreadOrigins
                 discard .followSlot(program, signatures, place, Whole, result)
             }
         }
+    }
+
+    // Returns whether a value of type `owner` can be behind the parameter that something comes from. A variable that shows a parameter can
+    // also have values of its own, which are not behind it.
+    mtd canHave(program: *const Program, origin: *const ThreadOrigin, owner: TypeId)->bool
+    {
+        let info  = .info
+        let param = info and origin.root == .Value ? paramAt(program, info, origin.index) : NoValue
+        if not info or param == NoValue
+        {
+            return true
+        }
+
+        let type = program.params[info.firstParam + param].type
+        return .insides.has(type, owner)
+    }
+
+    // Returns the last instruction that can run before `at`: the end of the loops around it, or `at` itself.
+    mtd endAt(at: u32)->u32
+        where ends .loops
+    {
+        if not .hasLoops
+        {
+            .readLoops()
+        }
+
+        for ref item in .loops where at >= item.first and at <= item.last
+        {
+            return item.last
+        }
+
+        return at
+    }
+
+    // Returns the last instruction that can run after `at` before the task that it starts ends. An instruction of `ends` waits for the task.
+    mtd const endBefore(at: u32, ends: [..] const u32)->u32
+    {
+        let code = unwrap .function
+        var isSeen: Array!{bool}
+        var next:   Array!{u32}
+        isSeen.resize(code.blocks.count)
+        var result = at
+        var from   = at + 1
+        var block  = .blockAt(at)
+        for
+        {
+            // The walk stops at the first instruction that waits.
+            let range = code.blocks[block]
+            var last  = range.first + range.count - 1
+            var isEnd = false
+            for item in ends where item >= from and item <= last
+            {
+                last  = item
+                isEnd = true
+            }
+
+            result = Math.max(result, last)
+            let inst = code.code.opIndexPtr(last)
+            for target in [inst.op == .Jump or inst.op == .Branch ? inst.a : NoValue, inst.op == .Branch ? inst.b : NoValue]
+            {
+                if not isEnd and
+                   target != NoValue and
+                   code.blocks[target].count != 0 and
+                   not isSeen[target]
+                {
+                    isSeen[target] = true
+                    next.add(target)
+                }
+            }
+
+            if next.count == 0
+            {
+                return result
+            }
+
+            block = next.popBack()
+            from  = code.blocks[block].first
+        }
+
+        return result
     }
 
     // Returns the only instruction that gives a value, or `NoValue`.
@@ -184,6 +283,33 @@ impl ThreadOrigins
         return value < .first.count and
                .first[value] != 0 and
                (value < .function!.paramCount or .next[.first[value] - 1] != 0)
+    }
+
+    // Returns the only instruction that writes a word of the stack, which has to be a `Store`, or `NoValue`.
+    mtd const onlyWriteOf(program: *const Program, place: ThreadPlace)->u32
+    {
+        var result = NoValue
+        var item   = place.root == .Slot and not .isOpen(program, place) ? .written[place.index] : 0_u32
+        while item != 0
+        {
+            let write = .writes.opIndexPtr(item - 1)
+            item = write.next
+            if write.offset >= place.offset + #sizeof(u64) or write.offset < place.offset and place.offset - write.offset >= write.size
+            {
+                continue
+            }
+
+            if result != NoValue or
+               .function!.code[write.at].op != .Store or
+               write.offset != place.offset
+            {
+                return NoValue
+            }
+
+            result = write.at
+        }
+
+        return result
     }
 
     // Returns the last instruction before `at` that writes a place of the stack, or `NoValue`.
@@ -214,6 +340,61 @@ impl ThreadOrigins
 
 private impl ThreadOrigins
 {
+    // Returns whether an address of type `type` lets write a value that can be behind the parameter that something comes from.
+    mtd canShow(program: *const Program, origin: *const ThreadOrigin, type: TypeId)->bool
+    {
+        let record = program.types.get(program.types.plainOf(type))
+        switch record.kind
+        {
+        case .Pointer, .BlockPointer, .Slice: return not isConstView(program, type) and .canHave(program, origin, record.element)
+        case .Interface, .Any: return not isConstView(program, type)
+        default: return false
+        }
+    }
+
+    // Finds the parts of the code that run again. Those that touch each other are one.
+    mtd readLoops()
+        where ends .loops
+    {
+        let code = unwrap .function
+        .hasLoops = true
+        .loops.clear()
+        for ref range in code.blocks where range.count != 0
+        {
+            let last = range.first + range.count - 1
+            let inst = code.code.opIndexPtr(last)
+            for target in [inst.op == .Jump or inst.op == .Branch ? inst.a : NoValue, inst.op == .Branch ? inst.b : NoValue]
+            {
+                if target != NoValue and code.blocks[target].first <= last
+                {
+                    .loops.add({code.blocks[target].first, last})
+                }
+            }
+        }
+
+        if .loops.count < 2
+        {
+            return
+        }
+
+        .loops.sort(func(a, b) => a.first <=> b.first)
+        var count = 1_u64
+        for i in 1 until .loops.count
+        {
+            let item = .loops[i]
+            if item.first <= .loops[count - 1].last
+            {
+                .loops[count - 1].last = Math.max(.loops[count - 1].last, item.last)
+                continue
+            }
+
+            .loops[count] = item
+            count         += 1
+        }
+
+        .loops.resize(count)
+    }
+
     mtd noteWrite(at: u32, address: IrValue, offset, size: u64)
     {
         let place = .places.placeOf(address).at(offset)
@@ -304,7 +485,11 @@ private impl ThreadOrigins
         var item = .first[value]
         while item != 0
         {
-            .followInst(program, signatures, item - 1, code.code.opIndexPtr(item - 1), result)
+            if item - 1 <= .end
+            {
+                .followInst(program, signatures, item - 1, code.code.opIndexPtr(item - 1), result)
+            }
+
             item = .next[item - 1]
         }
     }
@@ -340,7 +525,12 @@ private impl ThreadOrigins
                 let isOwned = signatures.structs.useAt(program, field) == .Owned and not (field.uses != 0 and isOfLock(program, field.uses))
                 for i in from until result.count
                 {
-                    result[i].isBelow = isOwned and (result[i].isConst or result[i].isBelow)
+                    result[i].isBelow = isOwned and
+                                        (result[i].isConst or result[i].isBelow) and
+                                        .canHave(program, result[i], field.owner) or
+                                        not isOwned and
+                                        result[i].isGiven and
+                                        .canShow(program, result[i], field.type)
                     result[i].isConst = isConstView(program, field.type)
                 }
             }
@@ -388,7 +578,7 @@ private impl ThreadOrigins
 
             if holder.root != .Slot or not holder.isExact
             {
-                add(result, {place: holder.place, isThread: holder.isThread, isHandle: holder.isHandle, isMade: holder.isMade, isConst: holder.isConst, isBelow: holder.isBelow})
+                add(result, {place: holder.place, isThread: holder.isThread, isHandle: holder.isHandle, isMade: holder.isMade, isConst: holder.isConst, isBelow: holder.isBelow, isGiven: holder.isGiven})
                 continue
             }
 
@@ -410,6 +600,13 @@ private impl ThreadOrigins
         {
             let write = .writes[item - 1]
             item = write.next
+            if write.at > .end
+            {
+                // Nothing is there yet.
+                isWritten = true
+                continue
+            }
+
             if write.offset >= place.offset + size or write.offset < place.offset and place.offset - write.offset >= write.size
             {
                 continue
@@ -468,6 +665,12 @@ private impl ThreadOrigins
         {
             let holder = .places.placeOf(.places.argumentOf(inst, argumentOf(program, info, clause.subject.index)))
             if holder.root != .Slot or holder.index != place.index
+            {
+                continue
+            }
+
+            // A container of numbers keeps a copy.
+            if .info != null and not .canKeep(info.firstParam + clause.subject.index)
             {
                 continue
             }
@@ -710,6 +913,9 @@ private impl ThreadOrigins
         return 0
     }
 
+    // Returns whether the ways are asked, and what a parameter is the address of can keep a view.
+    mtd canKeep(param: u32)->bool => .info != null and .insides.canKeep(param)
+
     mtd followShownBy(program: *const Program, signatures: *const StrictSignatures, inst: *const IrInst, result: *Array!{ThreadOrigin})
     {
         let callee = program.owners[inst.a]
@@ -734,9 +940,10 @@ private impl ThreadOrigins
                           not isConstView(program, info.returnType) and
                           not leadsToWrites(program, signatures, type)
 
-            // The result can also be what the value shows, as the part that a splitter gives. The ways only need it when the callee
-            // takes it from below something that is `const`.
-            if (.info == null or isBelow) and signatures.isView(program, held)
+            // The result can also be what the value shows, as the part that a splitter gives. The ways need what a variable shows too, as the
+            // elements of a container, and not what it owns: a copy has its own.
+            let isHolder = .canKeep(info.firstParam + i)
+            if isHolder or (.info == null or isBelow) and signatures.isView(program, held)
             {
                 .followShown(program, signatures, .places.argumentOf(inst, argumentOf(program, info, i)), result)
             }
@@ -744,6 +951,7 @@ private impl ThreadOrigins
             for j in first until result.count where isBelow
             {
                 result[j].isBelow = result[j].isBelow or result[j].isConst
+                result[j].isGiven = result[j].isGiven or result[j].isBelow
             }
         }
 
@@ -858,6 +1066,7 @@ private func add(result: *Array!{ThreadOrigin}, origin: ThreadOrigin)
         item.isMade   = item.isMade and origin.isMade
         item.isConst  = item.isConst or origin.isConst
         item.isBelow  = item.isBelow or origin.isBelow
+        item.isGiven  = item.isGiven or origin.isGiven
         return
     }
 

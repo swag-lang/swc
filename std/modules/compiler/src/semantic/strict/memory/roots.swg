@@ -37,14 +37,7 @@ impl MemoryChecker
         reset(ref .rootsOf, 2 * count, 0_u64)
         for ref region, i in .graph.regions where .graph.ups[i] == i
         {
-            .rootsOf[2 * i] = rootBitOf(region.flags, region.root) | (region.isMade ? MadeBit : 0_u64)
-            var other = region.firstAlias
-            while other != NoValue
-            {
-                let named = ref .graph.aliases[other]
-                .rootsOf[2 * i] |= rootBitOf(named.flags, named.root)
-                other = named.next
-            }
+            .rootsOf[2 * i] = .bitsAt(cast(u32, i)) | (region.isMade ? MadeBit : 0_u64)
         }
 
         .queue.clear()
@@ -77,6 +70,16 @@ impl MemoryChecker
                     .isQueued[back] = true
                     .queue.add(back)
                 }
+            }
+        }
+
+        // What a callee put in a variable, and that the caller has no way to, is an object that the function got as if it had made it.
+        for ref region, i in .graph.regions where .graph.ups[i] == i and region.flags == .Zero
+        {
+            if .rootsOf[2 * i] == 0 and .rootsOf[2 * i + 1] & ~OwnBit == 0
+            {
+                .rootsOf[2 * i] = MadeBit
+                .hasMade        = true
             }
         }
     }
@@ -177,8 +180,11 @@ impl MemoryChecker
 
         if .isHandedOver(index)
         {
-            // The callers know that the value goes in a place, and not that it goes behind an object.
-            if store.behind == .Nothing
+            // The callers know that the value goes in the result and in the parameters that can have it, and nothing of a global or of what
+            // is behind an object.
+            let params = ref .program!.params
+            if store.behind == .Nothing and
+               (goal.flags == .Result or goal.flags & .Param and .types.leadsTo(params[info.firstParam + goal.index].type, params[info.firstParam + index].type))
             {
                 return .Right
             }
@@ -206,7 +212,7 @@ impl MemoryChecker
             for ref written in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount) where written.root == .Param and written.index == index
             {
                 let known = placeOf(.program, info, written)
-                if store.behind == .Nothing or place.count == 1 and .isTied(store, place.type, [.typedPlace(ref known)])
+                if .isKnownAt(store, goal, ref place, [.typedPlace(ref known)])
                 {
                     return .Right
                 }
@@ -216,6 +222,167 @@ impl MemoryChecker
         }
 
         return isHidden and store.behind == .Several ? .Escapes : .Missing
+    }
+
+    // Returns whether the callers know, from the place that a clause names, that a store puts something there.
+    //
+    // They look in the place, in what it owns, and in the objects that its views show. Nothing says more, so a store further than these
+    // objects is not said, nor one through another way to them.
+    private mtd isKnownAt(store: *const MemoryStore, goal: *const MemoryRoot, place: *const StrictPlace, sources: [..] const MemoryPlace)->bool
+    {
+        if goal.shown == NoValue
+        {
+            return store.behind == .Nothing or place.count == 1 and .isTied(store, .typeInPlace(place, .graph.find(goal.region)), sources)
+        }
+
+        if store.behind != .Nothing or place.count == 0
+        {
+            return false
+        }
+
+        // The way to the place has one object at each step.
+        let bit    = place.root == .Global ? GlobalBit : 1_u64 << Math.min(place.index, LastParam)
+        var region = .graph.find(place.root == .Global ? .globalRegion(place.index) : .paramPlace[place.index].region)
+        var first  = place.root == .Global ? 0_u64 : .paramPlace[place.index].first
+        var ways: Array!{MemoryPlace}
+        for k in place.count - 1
+        {
+            let word = .graph.wordOf(region, shifted(first, place.steps[k].first))
+            if word == NoValue
+            {
+                return false
+            }
+
+            ways.clear()
+            ways.add({region: region, first: shifted(first, place.steps[k].first), size: 8})
+            region = .graph.find(.graph.words[word].target)
+            first  = .graph.words[word].shift
+            if not .isOnlyBehind(region, ref ways, bit)
+            {
+                return false
+            }
+        }
+
+        let last   = place.steps[place.count - 1]
+        let target = .graph.find(store.target.region)
+        first = shifted(first, last.first)
+        if target == region
+        {
+            return place.count > 1 and first != AnyOffset and store.target.first >= first and store.target.first < first + last.size
+        }
+
+        ways.clear()
+        ways.add({region: region, first: first, size: last.size})
+        .addOwnedWays(region, first, last.size, ref ways)
+        if not .isOnlyBehind(target, ref ways, bit)
+        {
+            return false
+        }
+
+        var one = deref store
+        one.behind = .One
+        one.maker  = .graph.regions[target].type
+        return .isTied(ref one, .typeInPlace(place, region), sources)
+    }
+
+    // Returns the type of what the callers look in, for a place of a region. The storage that a place owns is a part of it: a fact can name the
+    // address of this storage alone, where a clause names the list.
+    private mtd typeInPlace(place: *const StrictPlace, region: u32)->TypeId
+    {
+        if not TypeTable.isAddress(.program!.types.storageKind(place.type))
+        {
+            return place.type
+        }
+
+        let word = .graph.wordOf(region, place.steps[place.count - 1].first)
+        return word != NoValue and .graph.words[word].use == .Owned ? .types.targetOf(place.type) : place.type
+    }
+
+    // Adds what a part of a region owns, with all that this owns.
+    private mtd addOwnedWays(region: u32, first, size: u64, ways: *Array!{MemoryPlace})
+    {
+        var word = .graph.regions[region].firstWord
+        while word != NoValue
+        {
+            let item = .graph.words[word]
+            let next = .graph.find(item.target)
+            word         = item.next
+            .graph.steps += 1
+            if item.use != .Owned or not meets(item.offset, item.size, first, size)
+            {
+                continue
+            }
+
+            var isKnown: bool
+            for ref way in ways
+            {
+                isKnown = isKnown or way.region == next
+            }
+
+            if not isKnown
+            {
+                ways.add({region: next, first: 0, size: WholeSize})
+                .addOwnedWays(next, 0, WholeSize, ways)
+            }
+        }
+    }
+
+    // Returns whether a region is an object that the views of some places show, and that `bit` leads to by no other way.
+    private mtd isOnlyBehind(region: u32, ways: *const Array!{MemoryPlace}, bit: u64)->bool
+    {
+        if not .hasRoots
+        {
+            .readRoots()
+        }
+
+        if .bitsAt(region) & bit != 0
+        {
+            return false
+        }
+
+        var at = .graph.regions[region].firstLink
+        while at != NoValue
+        {
+            let link = .graph.links[at]
+            let next = .graph.find(link.region)
+            at           = link.next
+            .graph.steps += 1
+            if (.rootsOf[2 * next] | .rootsOf[2 * next + 1]) & bit == 0
+            {
+                continue
+            }
+
+            var isWay: bool
+            for ref way in ways
+            {
+                isWay = isWay or
+                        way.region == next and
+                        (way.size == WholeSize or link.first != AnyOffset and link.first >= way.first and link.first < way.first + way.size)
+            }
+
+            if not isWay
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // Returns the bits of the parameters and globals that a region is.
+    private mtd const bitsAt(region: u32)->u64
+    {
+        let item   = ref .graph.regions[region]
+        var result = rootBitOf(item.flags, item.root)
+        var other  = item.firstAlias
+        while other != NoValue
+        {
+            let named = ref .graph.aliases[other]
+            result |= rootBitOf(named.flags, named.root)
+            other  = named.next
+        }
+
+        return result
     }
 
     // Returns whether the callers know what a place of a type keeps, when a store puts it behind an object that the function made.
@@ -326,7 +493,7 @@ func keyOfAnswer(store: *const MemoryStore, goal: *const MemoryRoot, index: u32,
     return mixed(mixed(cast(u64, store.at) << 32 | goal.index, cast(u64, index) << 32 | cast(u8, goal.flags)), cast(u8, answer))
 }
 
-private func rootBitOf(flags: RegionFlags, root: u32)->u64
+func rootBitOf(flags: RegionFlags, root: u32)->u64
 {
     var result = flags & .Local or flags & .Given ? OwnBit : 0_u64
     if flags == .Global and root != 0

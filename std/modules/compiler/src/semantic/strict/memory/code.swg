@@ -226,7 +226,7 @@ impl MemoryChecker
             case .Return where inst.type == .I64 and inst.a != NoValue and .isAddress(inst.a):
                 if .canReturn(program)
                 {
-                    .stores.add(MemoryStore{at: at, target: {region: .resultRegion()}, source: .regionOf[inst.a], first: .shiftOf[inst.a], size: .shownSize(.info!.returnType), base: .baseOf[inst.a]})
+                    .stores.add(MemoryStore{at: at, target: {region: .resultRegion()}, source: .regionOf[inst.a], first: .shiftOf[inst.a], size: .shownSize(.info!.returnType), base: .baseOf[inst.a], type: .types.targetOf(.info.returnType)})
                 }
 
             default:
@@ -549,7 +549,7 @@ impl MemoryChecker
 
         if .graph.words[word].use != .Owned
         {
-            .stores.add(MemoryStore{at: at, target: target, source: source, first: shift, size: WholeSize, base: .baseOf[value]})
+            .stores.add(MemoryStore{at: at, target: target, source: source, first: shift, size: WholeSize, base: .baseOf[value], type: .types.wordAt(.graph.regions[.graph.find(target.region)].type, target.first).target})
         }
 
         .joinWord(word, target.region, source, shift)
@@ -632,12 +632,12 @@ impl MemoryChecker
             if isAny or word.offset + word.size > rest and (target.size == WholeSize or word.offset < rest + target.size)
             {
                 let offset = isAny ? AnyOffset : word.offset - #wrap rest
-                .copyWord(at, target, source, offset, offset, word.use, callee)
+                .copyWord(at, target, source, offset, offset, word.use, callee, false, word.target)
             }
         }
     }
 
-    private mtd copyWord(at: u32, target, source: MemoryPlace, targetOffset, sourceOffset: u64, use: AddressUse, callee: u32, isExact = false)
+    private mtd copyWord(at: u32, target, source: MemoryPlace, targetOffset, sourceOffset: u64, use: AddressUse, callee: u32, isExact = false, type = Native.Invalid)
     {
         let into = .graph.wordAt(target.region, shifted(target.first, targetOffset), ref .types)
         let from = .graph.wordAt(source.region, shifted(source.first, sourceOffset), ref .types)
@@ -673,7 +673,7 @@ impl MemoryChecker
             return
         }
 
-        .stores.add(MemoryStore{at: at, target: target, source: shown, first: .graph.words[from].shift, size: WholeSize, callee: callee})
+        .stores.add(MemoryStore{at: at, target: target, source: shown, first: .graph.words[from].shift, size: WholeSize, callee: callee, type: type})
         .joinWord(into, target.region, shown, .graph.words[from].shift, isExact and .graph.words[from].shift == 0)
     }
 
@@ -719,7 +719,7 @@ impl MemoryChecker
                 // The object of a list goes with it.
                 if not .graph.words[into].isItem or not .graph.words[from].isItem
                 {
-                    .stores.add(MemoryStore{at: at, target: place, source: shown, first: .graph.words[from].shift, size: WholeSize, callee: callee})
+                    .stores.add(MemoryStore{at: at, target: place, source: shown, first: .graph.words[from].shift, size: WholeSize, callee: callee, type: word.target})
                 }
 
                 .joinWord(into, place.region, shown, .graph.words[from].shift)

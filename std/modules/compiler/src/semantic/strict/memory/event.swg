@@ -1492,6 +1492,143 @@ impl MemoryChecker
         .judgeOwnedResult()
     }
 
+    // Finds the types of what a store gives as bytes, where a caller that looks for bytes finds none. `Invalid` is there too when it can also
+    // give true bytes.
+    private mtd readLost(store: *const MemoryStore)
+    {
+        .lost.clear()
+        if not isByte(store.type)
+        {
+            return
+        }
+
+        // A region that receives several addresses has the type of each one.
+        let item    = ref .graph.regions[.graph.find(store.source)]
+        var hasRest = not .hidesBytes(item.type, store.type)
+        if not item.isVaried and not hasRest
+        {
+            .lost.add(item.type)
+        }
+
+        var at = item.isVaried ? item.firstType : NoValue
+        while at != NoValue
+        {
+            let known = .graph.regionTypes[at]
+            if .hidesBytes(known.type, store.type)
+            {
+                .lost.add(known.type)
+            }
+            else
+            {
+                hasRest = true
+            }
+
+            at = known.next
+        }
+
+        if hasRest and not .lost.isEmpty()
+        {
+            .lost.add(Native.Invalid)
+        }
+    }
+
+    // Returns the type of the numbers whose bytes leave a function that has clauses, or `Invalid`. Its callers only tie these bytes to the
+    // numbers when the signature names the view of the numbers itself.
+    private mtd lostBytes(store: *const MemoryStore)->TypeId
+    {
+        .readLost(store)
+        if .lost.isEmpty()
+        {
+            return Native.Invalid
+        }
+
+        for type in .lost where type != Native.Invalid and not .areNumbers(type)
+        {
+            // The number is a field: a caller finds an object there.
+            return type
+        }
+
+        let region    = .graph.find(store.source)
+        let signature = .signatures!.of(.index)
+        for ref clause in signature.clauses where clause.kind == .Result or clause.kind == .Keeps
+        {
+            for ref written in rangeOf(ref .program!.clausePlaces, clause.firstPlace, clause.placeCount)
+            {
+                let known = placeOf(.program, unwrap .info, written)
+                let place = .resolveKnown(ref known)
+                if .isViewOf(ref place, known.count != 0 ? known.type : Native.Invalid, region)
+                {
+                    return Native.Invalid
+                }
+            }
+        }
+
+        for ref place, i in .paramPlace where not signature.hasResult and i < 63 and signature.result & 1_u64 << i
+        {
+            if .isViewOf(place, Native.Invalid, region)
+            {
+                return Native.Invalid
+            }
+        }
+
+        return .lost[0]
+    }
+
+    // Adds what a function without clause gives or keeps, once for each type that the caller has to look for.
+    private mtd addShown(fact: StrictFact)
+    {
+        if .lost.isEmpty()
+        {
+            .addFound(fact)
+            return
+        }
+
+        for type in .lost
+        {
+            var item = fact
+            if fact.kind == .Keeps
+            {
+                item.source.bytes = type
+            }
+            else
+            {
+                item.place.bytes = type
+            }
+
+            .addFound(item)
+        }
+    }
+
+    // Returns whether one that looks for bytes in a value of a type does not find them, though each value has some.
+    private mtd hidesBytes(type: TypeId, bytes: TypeId)->bool => type != Native.Invalid and not .types.holds(type, bytes)
+
+    // Returns whether a place is an address that shows a region of numbers, and not an object that leads to it. `type` is that of a
+    // field, or `Invalid` for a parameter, whose place is already what it shows.
+    private mtd isViewOf(place: *const MemoryPlace, type: TypeId, region: u32)->bool
+    {
+        if place.region == NoValue
+        {
+            return false
+        }
+
+        let found = .graph.find(place.region)
+        if found == region
+        {
+            return true
+        }
+
+        let kind = .program!.types.storageKind(type)
+        if type == Native.Invalid or
+           place.first == AnyOffset or
+           not (TypeTable.isAddress(kind) or TypeTable.isPair(kind))
+        {
+            return false
+        }
+
+        let word = .graph.wordOf(found, place.first)
+        return word != NoValue and .graph.find(.graph.words[word].target) == region
+    }
+
     private mtd judgeStore(store: *const MemoryStore)
     {
         let signature = .signatures!.of(.index)
@@ -1523,6 +1660,14 @@ impl MemoryChecker
             }
         }
 
+        let numbers = goal.index != 1 and not signature.isInferred ? .lostBytes(store) : Native.Invalid
+        if numbers != Native.Invalid
+        {
+            .reportAt(.StrictErrUntrustedOperation, .placeOfRead(store.at, 0), {"type", String.from(.program!.typeName(numbers))})
+            .resultShows.add(.graph.find(store.source))
+            return
+        }
+
         if not signature.isInferred and (goal.flags != .Result or goal.index == 1) and not .canBeWrong(store, ref goal)
         {
             if goal.flags == .Result
@@ -1531,6 +1676,11 @@ impl MemoryChecker
             }
 
             return
+        }
+
+        if signature.isInferred
+        {
+            .readLost(store)
         }
 
         if goal.flags != .Result or goal.index == 1 or signature.isInferred
@@ -1709,7 +1859,7 @@ impl MemoryChecker
         {
             for ref root in .climbed where root.flags & .Param or root.flags == .Global and root.index != 0
             {
-                .addFound(StrictFact{kind: .Result, place: .factOf(root, false), isView: root.shown != NoValue})
+                .addShown(StrictFact{kind: .Result, place: .factOf(root, false), isView: root.shown != NoValue})
             }
 
             return
@@ -1804,7 +1954,7 @@ impl MemoryChecker
                 let isSame = goal.flags & .Param and goal.index == root.index
                 if not isSame or goal.first != root.first or goal.first == AnyOffset
                 {
-                    .addFound(StrictFact{kind: .Keeps, place: .behindOf(goal), source: .behindOf(root)})
+                    .addShown(StrictFact{kind: .Keeps, place: .behindOf(goal), source: .behindOf(root)})
                 }
 
                 continue
@@ -1834,7 +1984,7 @@ impl MemoryChecker
                     source.type  = .paramPlace[root.index].type
                 }
 
-                .addFound(StrictFact{kind: .Keeps, place: .factOf(goal, false), source: source})
+                .addShown(StrictFact{kind: .Keeps, place: .factOf(goal, false), source: source})
                 continue
             }
 
@@ -2429,7 +2579,8 @@ private func samePlace(left, right: *const StrictPlace)->bool
        left.index != right.index or
        left.type != right.type or
        left.count != right.count or
-       left.isDeep != right.isDeep
+       left.isDeep != right.isDeep or
+       left.bytes != right.bytes
     {
         return false
     }
@@ -2441,3 +2592,6 @@ private func samePlace(left, right: *const StrictPlace)->bool
 
     return true
 }
+
+// Returns whether a type is a number of one byte, as which any number can be read.
+func isByte(type: TypeId)->bool => type == Native.U8 or type == Native.S8

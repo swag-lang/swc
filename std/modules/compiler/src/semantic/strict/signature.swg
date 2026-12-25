@@ -25,6 +25,7 @@ struct StrictPlace
     count:  u32        // Number of steps, or none for the whole
     steps:  [4] StrictStep
     isDeep: bool     // All that the place leads to, when no type tells which part
+    bytes:  TypeId   // Type of what the function gives as bytes, or `Invalid`: the caller looks for it in the place
 }
 
 // Holds something that a function does to its callers.

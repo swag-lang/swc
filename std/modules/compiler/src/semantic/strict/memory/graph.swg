@@ -191,13 +191,18 @@ impl RegionVisits
     // Remembers a region, which can be newer than the search. Returns false when it was there.
     mtd add(region: u32)->bool
     {
-        .grow(region + 1)
-        if .stamps[region] == .stamp
+        if region >= .stamps.count
+        {
+            .grow(region + 1)
+        }
+
+        let slot = ref .stamps[region]
+        if deref slot == .stamp
         {
             return false
         }
 
-        .stamps[region] = .stamp
+        deref slot = .stamp
         return true
     }
 }
@@ -215,6 +220,7 @@ const FewWords = 12_u32
 const HeadOffset = AnyOffset - 1
 
 // Adds a number to a key. The key is spread before, so that a small number does not undo a small key.
+#[Swag.Inline]
 func mixed(key, part: u64)->u64
 {
     let result = ((key * #wrap 0xFF51AFD7ED558CCD) ^ part) * #wrap 0x9E3779B97F4A7C15

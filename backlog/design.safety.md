@@ -134,6 +134,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   type, from a parameter or a local, each wrong function beside a right one. Of 174 wrong reads of locals tried before, 60 were accepted.
 - Refusal of a right program (`tests/strict/open/memory.moved_parameter.swg`): what a function writes in an object that came by `#move`
   counts as something that its caller shows, and asks for a clause `ends any`.
+- Refusal of a right program (`tests/strict/open/memory.moved_from_element.swg`): an `Own` moved out of an element of an array into a local
+  is refused when the local is read, as if the local had been moved. `swap` with an empty owner is accepted.
 - Hole: in a body, `ends pair`, `ends me` or `ends .items` also covers what a pointer in this place only shows, and the caller, who knows
   that `pair` does not own it, keeps its views of it (`tests/strict/open/memory.behind_a_view.swg`). Proposal: such a clause covers what the
   place owns, and the body needs `ends pair.item` or `ends any Item` for the rest, as it does when it has no clause at all.

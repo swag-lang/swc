@@ -176,7 +176,7 @@ internal func fillPictureList(window: *MainWindow)
     window.vaults.add(KnownVault{PictureMountedPath, "D:", false})
     window.vaults.add(KnownVault{PictureLockedPath, "D:", false})
     window.vaults.add(KnownVault{PictureArchivePath, "D:", false})
-    window.mountedDrives.drives.add(MountedDrive{null, PictureMountedPath, "P:", "P:", true, false, false, 2 * 1024 * 1024 * 1024, 780 * 1024 * 1024})
+    window.mountedDrives.drives.add(MountedDrive{{}, PictureMountedPath, "P:", "P:", true, false, false, 2 * 1024 * 1024 * 1024, 780 * 1024 * 1024})
     window.refreshVaults()
 }
 
@@ -652,8 +652,8 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     var host: Testing.HeadlessHost
     let window = testSetupMainWindow(ref host)
 
-    window.mountedDrives.drives.add(MountedDrive{null, "C:\\protected", "mount-x", "X:", true, false, true, 0, 0})
-    window.mountedDrives.drives.add(MountedDrive{null, "C:\\open", "mount-y", "Y:", false, false, false, 0, 0})
+    window.mountedDrives.drives.add(MountedDrive{{}, "C:\\protected", "mount-x", "X:", true, false, true, 0, 0})
+    window.mountedDrives.drives.add(MountedDrive{{}, "C:\\open", "mount-y", "Y:", false, false, false, 0, 0})
     window.addVault("C:\\protected")
     window.addVault("C:\\open")
     window.refreshVaults()
@@ -667,7 +667,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     Swag.require(not window.isMounted("C:\\protected") and window.list.rowOf("C:\\protected")!.isLocallyVisible())
 
     window.autoUnmount.onSessionLock = false
-    window.mountedDrives.drives.add(MountedDrive{null, "C:\\second", "mount-z", "Z:", true, false, false, 0, 0})
+    window.mountedDrives.drives.add(MountedDrive{{}, "C:\\second", "mount-z", "Z:", true, false, false, 0, 0})
     window.handleAutoUnmount(.SessionLock)
     Swag.require(window.mountedDrives.drives.count == 2)
 }
@@ -926,7 +926,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     window.lens.close()
 
     // A mounted vault offers what applies to a drive instead.
-    window.mountedDrives.drives.add(MountedDrive{null, lockedPath, "D:", "X:", true, false, false, 0, 0})
+    window.mountedDrives.drives.add(MountedDrive{{}, lockedPath, "D:", "X:", true, false, false, 0, 0})
     window.refreshVaults()
     window.lens.open(">")
     Swag.require(lensHasEntry(window, texts.ui_Unmount))
@@ -1363,7 +1363,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     window.privacyMode = false
     window.applyPrivacyControl()
 
-    window.mountedDrives.drives.add(MountedDrive{null, "C:\\one", "mount-x", "X:", true, false, false, 0, 0})
+    window.mountedDrives.drives.add(MountedDrive{{}, "C:\\one", "mount-x", "X:", true, false, false, 0, 0})
     window.addVault("C:\\one")
     window.chooseVault("C:\\one")
 
@@ -1378,7 +1378,7 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     Swag.require(window.startupVaults.count == 1)
     Swag.require(Utf8.endsWith(window.vaultIdentity("C:\\one"), appStrings().ui_StateAtStartup))
 
-    window.mountedDrives.drives.add(MountedDrive{null, "C:\\one", "mount-x", "X:", true, false, true, 0, 0})
+    window.mountedDrives.drives.add(MountedDrive{{}, "C:\\one", "mount-x", "X:", true, false, true, 0, 0})
     discard window.runCommand(VaultCommands.AtStartup)
     Swag.require(window.startupVaults.isEmpty())
 

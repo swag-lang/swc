@@ -5,7 +5,7 @@ using Core, Gui
 // One drive Swag Vault currently exposes, and the container behind it.
 struct MountedDrive
 {
-    volume:         maybe *MountedVault     // Live mount, owned by this entry until it is unmounted.
+    volume:         Own!{MountedVault}     // Live mount, or nothing for a drive that has none.
     path:           String     // Container file the drive reads and writes.
     drive:          String     // Stable backend destination identifier persisted by Swag Vault.
     mountLabel:     String     // Host-facing destination name shown on the vault's row.
@@ -54,9 +54,9 @@ impl MountedDrives
     // Reads again what each live mount holds and has free.
     mtd refreshSpace()
     {
-        for ref one in .drives where one.volume
+        for ref one in .drives where not one.volume.isEmpty()
         {
-            let space = one.volume.space()
+            let space = one.volume.getMutable().space()
             one.totalBytes     = space.total
             one.availableBytes = space.available
         }
@@ -64,13 +64,15 @@ impl MountedDrives
 
     // Hands over the mount at `index` and drops its entry.
     //
-    // The caller becomes responsible for closing and releasing what it gets back: this model
-    // holds a mount only while it shows it.
-    mtd detach(index: u64)->maybe *MountedVault
+    // The caller owns what it gets back, whose end closes the mount: this model holds a mount only
+    // while it shows it.
+    mtd detach(index: u64)->Own!{MountedVault}
         where ends .drives
+        where waits
     {
         Swag.assert(index < .drives.count)
-        let result = .drives[index].volume
+        var result: Own!{MountedVault}
+        swap(ref result, ref .drives[index].volume)
         .drives.removeAtOrdered(index)
         return result
     }

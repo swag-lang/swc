@@ -165,7 +165,8 @@ struct VaultOperation
     access:         VaultAccess             // Current password and key files, owned and cleared by the operation.
     replacement:    VaultAccess             // Access installed by a password or key-file change.
     resultKeyFiles: Array!{String}          // Key-file selection published after a verified change.
-    volume:         maybe *MountedVault     // Mount a mount operation produced, or the one an unmount closes.
+    mounted:        Own!{MountedVault}      // Mount a mount operation produced, until its row takes it.
+    closing:        maybe *MountedVault     // Mount of a row, which an unmount closes.
     forceUnmount:   bool                    // Explicitly confirmed invalidation of outstanding handles.
 
     // What the result has to report but the wiped inputs no longer say.
@@ -192,7 +193,7 @@ impl VaultOperation
     {
         .kind = .None
         .error.reset()
-        .volume            = null
+        .closing           = null
         .forceUnmount      = false
         .usedProtection    = false
         .leavesUnprotected = false
@@ -1136,7 +1137,6 @@ impl MainWindow
         .stopTimer(ref .securityTimer)
         .securityMonitor.stop()
 
-        let borrowedUnmount = .operation.kind == .Unmount
         if .operation.kind != .None
         {
             // Randomizing a hundred-gigabyte container takes minutes. Asking it to stop before
@@ -1148,26 +1148,9 @@ impl MainWindow
         }
 
         // The mount an operation was still holding is closed too: a mount that never reached
-        // the list is exactly as real to Windows as one that did.
-        if .operation.volume
-        {
-            // An unmount worker borrows the row's mount; that row releases it below.
-            if not borrowedUnmount
-            {
-                discard catch .operation.volume.close(force: true)
-                Memory.delete(.operation.volume)
-            }
-
-            .operation.volume = null
-        }
-
-        for ref one in .mountedDrives.drives where one.volume
-        {
-            discard catch one.volume.close(force: true)
-            Memory.delete(one.volume)
-            one.volume = null
-        }
-
+        // the list is exactly as real to Windows as one that did. The end of a mount closes it by force.
+        .operation.mounted = {}
+        .operation.closing = null
         .mountedDrives.drives.clear()
         .operation.access.clear()
         .operation.replacement.clear()

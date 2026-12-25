@@ -124,6 +124,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`memory.swapped_records.swg`). Two records with a text and an array of bytes cannot.
 - Evidence: a call through an interface reads the method that the compiler wrote down for this call (`memory.interface_view.swg`). The checker
   looked for it in the code before, and did not find it for an interface that a variable holds in two registers.
+- Hole: when two fields of an object lead to the same type, a view that goes through a field of the result of a call is no longer tied
+  to the local that it shows (`tests/strict/open/memory.two_ways.swg`). With the real `Array`, the program reads storage that was
+  released in `release`, `devmode` and `release-safe`. With one such field, the error comes. A parameter is judged by its type, and is not
+  concerned.
 - Evidence: a closure is one value for the checker, with its code and its captures, whatever holds it (`memoryclosure.swg`). The cases are
   `memory.closure_value.swg`, `memory.closure_values.swg`, `memory.closure_capture.swg`, `memory.closure_argument.swg`,
   `memory.taken_again.swg` and `memory.move_capture.swg`. `strictwatch.swg` with 40 seeds and every form accepts none of 342 with an

@@ -485,6 +485,8 @@ it, so discuss the contract before the code.
 - `carryCopies` keeps in a register a stack variable of 4, 8 or 16 bytes that only goes from one place in memory to another, as
   the exchange of two structures does. It comes after all the functions are optimized: in a caller, the fields of such a
   variable can still be written one by one.
+- `copyLatches` writes the end of a turn a second time before a loop with a filter: a turn that stops early takes one jump and
+  not two. The passes that copy the turns of a loop want a single test, so this waits for all of them.
 - `shareSlots` comes last: it gives one place in the frame to the stack variables that never hold something at the same
   time. `ParameterUses` tells it which functions keep the address that they receive, for the whole module at once. A
   variable whose address goes elsewhere is taken as in use from there on, wherever the code leads.
@@ -712,7 +714,7 @@ it, so discuss the contract before the code.
   queue only has the others.
 - `PackedCode` writes an instruction in 7 bytes instead of 32. The file takes 40 to 70 MB, and is written while the machine
   code is made, only when more than 3% of the functions changed.
-- What follows works on the whole module again: `mergeTails`, `mergeFunctions`, `splitEntries`, `carryCopies`, `shareSlots`, and
+- What follows works on the whole module again: `mergeTails`, `mergeFunctions`, `splitEntries`, `carryCopies`, `copyLatches`, `shareSlots`, and
   the machine code.
 
 ### Scripts

@@ -85,6 +85,7 @@ func buildLargeModule()->IrModule
         mergeTails(module, workers)
         splitEntries(module, isWindows: false, workers: workers)
         carryCopies(module, workers)
+        copyLatches(module, workers)
         shareSlots(module, workers)
         let check = verifyModule(module)
         Swag.require(check.isValid(), check.message.toString())

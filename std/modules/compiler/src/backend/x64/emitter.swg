@@ -1368,11 +1368,12 @@ private impl Emitter
         .receiveParameters()
     }
 
-    // Leaves the function. A second return goes back to what the first one wrote when a jump is shorter: the
-    // instructions and their unwind rows are there once. With `next`, it goes to this function instead.
+    // Leaves the function. A second return goes back to what the first one wrote when this is long: the instructions
+    // and their unwind rows are there once. A short one is written again, which saves a jump at each call. With `next`, it
+    // goes to this function instead.
     mtd emitEpilogue(next = NoValue)
     {
-        const MinSharedSteps = 3_u32     // Registers and frame to give back
+        const MinSharedSteps = 6_u32     // Registers and frame to give back
 
         let steps = Math.countOnes(.saved) + (.moved ? 1_u32 : 0)
         if next == NoValue and .epilogue != NoLabel and steps >= MinSharedSteps
@@ -2831,6 +2832,7 @@ private impl Emitter
         }
     }
 
+    // Only the low byte of the count matters, and it must be less than the width: a shift takes it modulo the width.
     mtd emitShift(inst: *const Inst, what: Shift)
     {
         let wide = inst.type == .I64
@@ -2904,7 +2906,6 @@ private impl Emitter
         .storePlace(inst.dst, target)
     }
 
-    // Only the low byte of the count matters, and it must be less than the width: a shift takes it modulo the width.
     // Keeps the lowest bit that is set, or removes it.
     mtd emitLowestBit(inst: *const Inst)
     {

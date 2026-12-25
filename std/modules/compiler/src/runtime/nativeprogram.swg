@@ -351,6 +351,7 @@ func finishProgram(program: *LoweredProgram, sources: [..] const LoweringSource,
         {
             splitEntries(module, isWindows, options.workers)
             carryCopies(module, options.workers)
+            copyLatches(module, options.workers)
             shareSlots(module, options.workers)
         }
     }

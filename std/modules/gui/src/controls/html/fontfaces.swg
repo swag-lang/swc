@@ -6,7 +6,8 @@ using Core, Pixel
 struct HtmlFontFace
 {
     family:      String
-    sources:     Array!{String}     // Local paths and `data:` references, in the author's order.
+    sources:     Array!{String}     // Local paths, URLs and `data:` references, in the author's order.
+    remote:      maybe *HtmlResourceStore     // Set when the sources are URLs for a host to supply.
     weightFirst: u32 = 400
     weightLast:  u32 = 400
     italic:      bool
@@ -152,7 +153,29 @@ impl HtmlFontFaces
             face.loadAttempted = true
             for source in face.sources
             {
-                face.typeFace = .load(source.toString())
+                if face.remote and not Utf8.startsWith(source.toString(), "data:", .Latin1NoCase)
+                {
+                    let entry = face.remote.want(source.toString(), source.toString(), .Font)
+                    if not entry
+                    {
+                        continue
+                    }
+
+                    let state = face.remote.stateOf(entry)
+                    if state == .Requested
+                    {
+                        // The rules are read again once it arrives.
+                        face.loadAttempted = false
+                        return null
+                    }
+
+                    face.typeFace = state == .Ready ? .create(entry.bytes.toSlice()) : null
+                }
+                else
+                {
+                    face.typeFace = .load(source.toString())
+                }
+
                 if face.typeFace != null
                 {
                     break
@@ -205,17 +228,22 @@ impl HtmlFontFaces
             }
         }
 
+        return .create(bytes.toSlice())
+    }
+
+    private mtd create(bytes: [..] const u8)->maybe *TypeFace
+    {
         .bytes += bytes.count
 
         // The identity is the content: two documents can both ship a different `body.ttf`.
-        let digest = Hash.Sha256.compute(bytes.toSlice())
+        let digest = Hash.Sha256.compute(bytes)
         var key    = String.from("html-font:")
         for value in digest
         {
             key += Format.toString("%-", value)
         }
 
-        return catch TypeFace.create(key.toString(), bytes.toSlice()) { return null }
+        return catch TypeFace.create(key.toString(), bytes) { return null }
     }
 }
 
@@ -280,6 +308,18 @@ impl HtmlFontFace
 
             if not url.count or not origin.directory.count
             {
+                continue
+            }
+
+            if origin.remote
+            {
+                let target = origin.remote.resolve(origin.directory, url)
+                if not target.isEmpty()
+                {
+                    .sources.add(target)
+                    .remote = origin.remote
+                }
+
                 continue
             }
 

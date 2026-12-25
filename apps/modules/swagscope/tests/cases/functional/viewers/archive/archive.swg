@@ -453,7 +453,7 @@ private func captureArchiveFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewe
 #test
 {
     const EncodedName: [8] u8 = ['c', 'a', 'f', 0x82, '.', 't', 'x', 't']
-    Swag.require(Archive.Zip.text(EncodedName, false) == "café.txt")
+    Swag.require(Compress.Zip.decodeText(EncodedName, false) == "café.txt")
 }
 
 // ZIP discovery reads the real hierarchy and both stored and Deflate entries round-trip through

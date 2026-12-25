@@ -514,10 +514,17 @@ private impl Inliner
             {
                 let target = function.code[at].a
 
-                // Another thread can be changing a function that calls this one back.
-                let isShared = calls.isRecursive[target] and links.cycleOf[target] == links.cycleOf[index]
-                let copy     = isShared and not .isCopied ? copies.copyOf(target) : null
-                if isShared and not copy
+                // Another thread can be changing a function that calls this one back, one that is kept, which nothing waits
+                // for, or one that the code of a copy calls. This must be known before anything reads their code.
+                let isSameCycle = links.cycleOf[target] == links.cycleOf[index]
+                let isClosed    = target == index or
+                                  calls.callsItself[target] or
+                                  module.functions[target].isKept or
+                                  .isCopied and
+                                  isSameCycle
+                let isShared = calls.isRecursive[target] and isSameCycle
+                let copy     = isShared and not isClosed ? copies.copyOf(target) : null
+                if isClosed or isShared and not copy
                 {
                     .chosen.add(copy)
                     continue
@@ -526,16 +533,11 @@ private impl Inliner
                 let callee = copy orelse ref module.functions[target]
                 let size   = callee.code.count
 
-                // Nothing tells how many times a call that comes from a copy is in the program. Such a call can
-                // name a function of the same cycle that another thread is changing.
+                // Nothing tells how many times a call that comes from a copy is in the program.
                 let callers = .isCopied ? NoValue : calls.callers[target]
                 let isPair  = callee.isLocal and callers == 2
                 let isFit   = size <= sizeLimitOf(callee, callers, depth > 0, calls.isRecursive[index])
-                var chosen  = target != index and
-                              not calls.callsItself[target] and
-                              not callee.isKept and
-                              (not .isCopied or links.cycleOf[target] != links.cycleOf[index]) and
-                              sizeOfSlots(callee) <= slotLimitOf(callee, callers, calls.isRecursive[index]) and
+                var chosen  = sizeOfSlots(callee) <= slotLimitOf(callee, callers, calls.isRecursive[index]) and
                               (isFit or
                                (depth > 0 and size <= (isPair ? MaxPairFolded : MaxFoldedSize)) or
                                (isPair and calls.isRecursive[index] and size <= MaxPairSize))

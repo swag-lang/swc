@@ -127,6 +127,19 @@ func withAllocator(allocator: maybe Swag.IAllocator, stmt: #code)
     #inject(stmt)
 }
 
+// Installs the default allocator of the thread as the context allocator until the end of the calling scope.
+//
+// A table that the whole process shares fills with this: what its first caller puts there must live longer than the
+// allocator that this caller happens to have.
+#[Swag.Mixin]
+func useProcessAllocator()
+{
+    let processContext    = Swag.getContext()
+    let previousAllocator = processContext.allocator
+    defer processContext.allocator = previousAllocator
+    processContext.allocator = processContext.defaultAllocator
+}
+
 // Runs `stmt` with the temporary allocator installed as the context allocator, then restores the previous one.
 #[Swag.Macro]
 func withTemporaryAllocator(stmt: #code)

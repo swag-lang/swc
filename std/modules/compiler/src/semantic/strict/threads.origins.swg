@@ -81,6 +81,11 @@ impl ThreadOrigins
                     .noteWrite(cast(u32, i), code.arguments[inst.b + j], 0, Swag.U64.Max)
                 }
 
+            case .CallIndirect where inst.type == .Void and inst.imm != 0:
+
+                // The first argument can be the place of the result.
+                .noteWrite(cast(u32, i), code.arguments[inst.b], 0, Swag.U64.Max)
+
             default:
                 break
             }
@@ -153,6 +158,7 @@ impl ThreadOrigins
                write.offset <= offset and
                offset - write.offset < write.size and
                .function!.code[write.at].op != .Call and
+               .function!.code[write.at].op != .CallIndirect and
                (result == NoValue or write.at > result)
             {
                 result = write.at
@@ -253,7 +259,15 @@ private impl ThreadOrigins
         case .Call:
             .followResult(program, signatures, inst, result)
 
-        case .CallIndirect, .CallHost:
+        case .CallIndirect:
+            let from = result.count
+            .followUnknownResult(program, signatures, inst, 0, result)
+            if result.count == from
+            {
+                add(result, {})
+            }
+
+        case .CallHost:
             add(result, {})
 
         default:
@@ -314,6 +328,9 @@ private impl ThreadOrigins
                 isWritten = true
                 .followContent(program, signatures, inst.b, place.offset > write.offset ? place.offset - write.offset : 0, size, result)
 
+            case .CallIndirect:
+                .followUnknownResult(program, signatures, inst, 1, result)
+
             default:
                 isWritten = .followKept(program, signatures, inst, place, result) or isWritten
             }
@@ -354,6 +371,31 @@ private impl ThreadOrigins
         }
 
         return isResult
+    }
+
+    // Adds what the result of a call through a value can show, from the argument `first`: everything that the function receives, with
+    // what a closure captured.
+    mtd followUnknownResult(program: *const Program, signatures: *const StrictSignatures, inst: *const IrInst, first: u32, result: *Array!{ThreadOrigin})
+    {
+        const Whole = cast(u64, Swag.U32.Max)
+        let code = unwrap .function
+        for i in first until cast(u32, inst.imm)
+        {
+            let value = code.arguments[inst.b + i]
+            let from  = result.count
+            .follow(program, signatures, value, result)
+            for j in from until result.count
+            {
+                result[j].isExact = false
+            }
+
+            var place = .places.placeOf(value)
+            if place.root == .Slot
+            {
+                place.offset = 0
+                discard .followSlot(program, signatures, place, Whole, result)
+            }
+        }
     }
 
     // Adds what the result of a call shows, as its signature says.

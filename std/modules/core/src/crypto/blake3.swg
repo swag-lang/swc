@@ -1,5 +1,6 @@
 #global namespace Hash
 #global #[Swag.Safety(.Overflow, false)]
+#global #[Swag.StrictSafety]
 
 // BLAKE3's block size in bytes.
 public const Blake3BlockSize = 64

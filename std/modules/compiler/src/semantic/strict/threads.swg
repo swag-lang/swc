@@ -14,11 +14,14 @@ struct ThreadChecker
         function: maybe *const StrictFunction
         findings: maybe *Array!{StrictFinding}
         places:   ThreadPlaces
+        origins:  ThreadOrigins     // Read when a field is shared
+        found:    Array!{ThreadOrigin}
         tasks:    TaskChecker
         stale:    StaleChecker
         promises: PromiseChecker
         uses:     Array!{GuardedUse}     // Guarded storage that the code reaches
         waits:    Array!{GuardedWait}
+        atomics:  Array!{LockedAtomic}
         held:     Array!{HeldLock}          // Those of the current instruction, in the order they were taken
         kept:     Array!{HeldLock}          // Those at the start of the blocks that something jumps to
         states:   Array!{HeldState}         // Where they are in `kept`, by block
@@ -105,7 +108,7 @@ impl ThreadChecker
             .walk()
         }
 
-        .stale.check(function, ref .uses, ref .waits, findings)
+        .stale.check(function, ref .uses, ref .waits, ref .atomics, findings)
 
         // The function belongs to who calls.
         .function = null
@@ -124,6 +127,7 @@ private impl ThreadChecker
         .promises.check(function, .findings)
         .uses.clear()
         .waits.clear()
+        .atomics.clear()
         .readSignature()
         .executor = function.effects.executorOf(function.index)
         .waited   = function.effects.waitedLock(function.index) != null
@@ -758,9 +762,19 @@ private impl ThreadChecker
             break
         }
 
+        for ref lock in .held where not lock.isShared and lock.place.root != .Unknown
+        {
+            if nameOfAtomicCall(program, callee).count != 0
+            {
+                .atomics.add({at, lock.at})
+            }
+
+            break
+        }
+
         for i in cast(u32, inst.imm) where not .shared.isEmpty()
         {
-            if writesArgument(program, callee, i)
+            if changesArgument(program, callee, i)
             {
                 .requireWrite(function.code.arguments[inst.b + i], 0, inst.position)
             }
@@ -1146,7 +1160,7 @@ private impl ThreadChecker
                .holds(place.at(lock.offset), false) and
                not .holds(place.at(lock.offset), true)
             {
-                .share(place.at(mark.place), program.types.sizeOf(mark.type), mark.name)
+                .share(place.at(mark.place), program.types.sizeOf(mark.type), .scopeOf(place.at(lock.offset)), mark.name)
             }
         }
     }
@@ -1184,7 +1198,7 @@ private impl ThreadChecker
 
         if .holds(place, false) and not .holds(place, true)
         {
-            .share({.Global, 0, known.offset}, known.size, symbol.name)
+            .share({.Global, 0, known.offset}, known.size, .scopeOf(place), symbol.name)
         }
     }
 
@@ -1260,9 +1274,26 @@ private impl ThreadChecker
     }
 
     // Notes that the code can only read a place, until its lock is given back.
-    mtd share(place: ThreadPlace, size: u64, name: NameId)
+    mtd share(place: ThreadPlace, size: u64, lock: u32, name: NameId)
     {
-        .shared.add({place, size, .held.back().at, name})
+        if .shared.isEmpty()
+        {
+            let function = unwrap .function
+            .origins.read(function.code, function.info, function.effects.testCalls())
+        }
+
+        .shared.add({place, size, lock, name})
+    }
+
+    // Returns whether the lock that lets others read a field too is still held.
+    mtd const isShared(field: *const SharedField)->bool
+    {
+        for ref lock in .held where lock.at == field.lock and lock.isShared
+        {
+            return true
+        }
+
+        return false
     }
 
     // Checks that a write does not go to storage that others can read.
@@ -1275,12 +1306,33 @@ private impl ThreadChecker
 
         var isExact = true
         let place   = .places.originOf(address, ref isExact).at(offset)
-        for ref item in .shared where item.place.root == place.root and item.place.index == place.index
+        for ref item in .shared where .isShared(item) and item.place.root == place.root and item.place.index == place.index
         {
             if not isExact or place.offset >= item.place.offset and place.offset - item.place.offset < item.size
             {
                 .report(.StrictErrUnguardedStorage, position, {"tok", String.from(.function!.program.names.get(item.name))})
                 return
+            }
+        }
+
+        if isExact and place.root != .Unknown and place.root != .Value
+        {
+            return
+        }
+
+        // A call can give a pointer to what is there.
+        let function = unwrap .function
+        .found.clear()
+        .origins.find(function.program, function.signatures, address, ref .found)
+        for ref origin in .found where not origin.isExact and origin.root != .Unknown
+        {
+            for ref item in .shared where .isShared(item) and item.place.root == origin.root and item.place.index == origin.index
+            {
+                if origin.offset >= item.place.offset and origin.offset - item.place.offset < item.size
+                {
+                    .report(.StrictErrUnguardedStorage, position, {"tok", String.from(function.program.names.get(item.name))})
+                    return
+                }
             }
         }
     }
@@ -1340,6 +1392,15 @@ func writesArgument(program: *const Program, function, index: u32)->bool
     }
 
     return true
+}
+
+// Returns whether a call changes what its argument `index` shows, and does not only give a pointer that can change it later.
+func changesArgument(program: *const Program, function, index: u32)->bool
+{
+    let info = ref program.functions[function]
+    return writesArgument(program, function, index) and
+           info.never & .Writes == .Zero and
+           not isElementOf(program, info)
 }
 
 // Returns whether a function receives an address as its argument `index`, and not only a number.

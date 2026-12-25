@@ -173,6 +173,10 @@ written is checked, and is then what the callers see.
 
 These rules make a call safe without its body:
 
+- `ends <place>` ends what the place owns. What a field there only shows belongs to somebody else, and its end is
+  another place (`ends pair.item`), or `ends any <type>`.
+- A function that ends a part of an object of its caller leaves no view that ended in the fields of this object, at each
+  way out and before a call that can reach the object. The caller reads the object after the call.
 - What a call ends must not be reached by another of its arguments. Two locals are apart. Two pointers that can lead
   to the same type, by what their types hold, are not. The body can then use its parameters without asking whether
   they are the same.
@@ -328,7 +332,8 @@ struct Cache
 
 `items` can be reached only where the compiler sees that the `lock` of the same object is held, through variables that
 nothing assigns meanwhile: in the scope of `scopedLock`, or in a method with `where holds .lock`. A view of `items`
-ends with the scope. `lock` and `unlock` by hand stay for trusted code. The workspaces call `lock` 413 times, and 283
+ends with the scope. A shared lock lets read: a write asks for the lock alone, and so does a call that receives the storage by a
+pointer it can write through, unless its function `never writes`. `lock` and `unlock` by hand stay for trusted code. The workspaces call `lock` 413 times, and 283
 of these calls have their `unlock` in a `defer` just after: they become a scope.
 
 ### Atomic operations
@@ -447,7 +452,8 @@ cannot know what the program means, but the common forms can be seen in one func
   storage in a later scope of this lock, which depends on a marked value, is an error. The program tests again under
   the second lock, or writes `Swag.stale(value)` to say that an old value is right here.
 - **Split update.** A `load` of an atomic whose value goes to a `store` of the same one is an error: `add` and
-  `compareExchange` exist for this.
+  `compareExchange` exist for this. A constant that says that something was done is right when the same lock covers the `load` and the
+  `store`: the flag tested again under the lock.
 - **Result that changes from run to run.** `never varies` promises that the result does not depend on the order of the
   tasks. It accepts partitions, reductions that give the same result in any order, and joins in a fixed order. It
   refuses locks, atomic reads, clocks and the address of an object as a value. The golden images and the compiler

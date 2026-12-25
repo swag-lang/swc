@@ -24,3 +24,20 @@ using Swag, Core
     Swag.init(ref typeface, 1)
     Swag.require(allocator.stats().countAlloc == baseline)
 }
+
+// The cache of the process keeps nothing in the allocator that its first caller happens to have.
+#test
+{
+    let bytes = expect makeFallbackTestBytes(false)
+    var allocator: Swag.Allocator
+    allocator.setup()
+    defer allocator.releaseAll()
+
+    let baseline = allocator.stats().countAlloc
+    Memory.withAllocator(ref allocator)
+    {
+        discard expect TypeFace.create("a cached typeface whose name is longer than inline String storage", bytes.toSlice())
+    }
+
+    Swag.require(allocator.stats().countAlloc == baseline)
+}

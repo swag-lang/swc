@@ -21,8 +21,10 @@ interface ILogWriter
     // Writes one fully formatted log message to the destination.
     //
     // The call is synchronous and runs while the invoking Log's lock is held; do not call any
-    // method on that same Log from here.
+    // method on that same Log from here. A writer takes no lock either: a thread that holds this lock can log at
+    // the same time, and both would wait for each other.
     mtd print(text: string)
+        where never locks
 }
 
 // A thread-safe logger that supports multiple output writers and customizable formatting.
@@ -30,7 +32,10 @@ struct Log
 {
     internal
     {
-        lock:        Swag.Mutex                // Protects configuration, writers, and output.
+        // Protects configuration, writers, and output.
+        #[Swag.Level("Log")]
+        lock: Swag.Mutex
+
         buf:         StrConv.StringBuilder     // Reused message buffer.
         dt:          Time.DateTime             // Timestamp captured for the current message.
         writers:     Array!{ILogWriter}        // Registered borrowed writer interfaces.

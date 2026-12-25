@@ -179,6 +179,7 @@ struct Program
     asksSystem:      bool                                // What ran at compile time asked the system for what can change, such as a file
     facts:           maybe *SourceFacts                  // Receives what the sources do not say, or null when nobody asks
     proposal:        maybe *ClauseProposal               // Receives the clauses that the signatures lack, or null when nobody asks
+    checksClauses:   bool                                // Compare the public functions with their clauses, and check no other rule of the strict sources
     needs:           Array!{SymbolId}                    // Declarations that are being checked, each one needed by the one before
     evaluated:       Array!{bool}                        // Functions of the module that ran at compile time
     runs:            Array!{u32}                         // Functions that [[runAtBuild]] runs, while it does

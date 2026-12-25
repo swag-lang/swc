@@ -21,8 +21,10 @@ enum Color
     DarkMagenta
 }
 
-internal var g_SilentMode: s32
-private var g_Lock:        Swag.Mutex
+internal var g_SilentMode: Swag.AtomicValue!{s32}
+
+#[Swag.Level("Console")]
+private var g_Lock: Swag.Mutex
 
 // Acquires the console lock, which serializes console output across threads.
 //
@@ -39,14 +41,14 @@ func unlock() => g_Lock.unlock()
 // undone. Like the other console functions, this does not take the console lock.
 func silent(value: bool)
 {
-    Swag.assert(value or g_SilentMode > 0)
-    g_SilentMode += value ? 1 : -1
+    Swag.assert(value or g_SilentMode.load() > 0)
+    discard g_SilentMode.add(value ? 1 : -1)
 }
 
 // Writes a formatted message unless console output is silent.
 func printf(message: maybe string, params: ...)
 {
-    if g_SilentMode or message == null
+    if g_SilentMode.load() != 0 or message == null
     {
         return
     }

@@ -3,14 +3,15 @@
 using Core
 
 // Whether the fonts installed on the machine answer lookups in this process.
-private enum SystemFontAccess
+// Names what `g_SystemFontAccess` holds.
+private namespace SystemFontAccess
 {
-    Undecided     // Decided at the first lookup from how the process was started.
-    Allowed
-    Refused
+    const Undecided = 0_u32     // Decided at the first lookup from how the process was started.
+    const Allowed   = 1_u32
+    const Refused   = 2_u32
 }
 
-private var g_SystemFontAccess: SystemFontAccess = .Undecided
+private var g_SystemFontAccess: Swag.AtomicValue!{u32}
 
 // Describes one installed font face with owned names and file metadata.
 public struct SystemFontFaceInfo
@@ -49,12 +50,14 @@ public impl FontFamily
     // [[Pixel.FontCache]]. Typefaces loaded from files or memory are never affected.
     func hasSystemFontAccess()->bool
     {
-        if g_SystemFontAccess == .Undecided
+        if g_SystemFontAccess.load() == SystemFontAccess.Undecided
         {
-            g_SystemFontAccess = Env.hasArgument("swag.test") ? .Refused : .Allowed
+            // A choice that another thread makes meanwhile stays.
+            let access = Env.hasArgument("swag.test") ? SystemFontAccess.Refused : SystemFontAccess.Allowed
+            discard g_SystemFontAccess.compareExchange(SystemFontAccess.Undecided, access)
         }
 
-        return g_SystemFontAccess == .Allowed
+        return g_SystemFontAccess.load() == SystemFontAccess.Allowed
     }
 
     // Chooses whether the fonts installed on the machine answer lookups in this process.
@@ -70,7 +73,7 @@ public impl FontFamily
     // ```
     func setSystemFontAccess(allowed: bool)
     {
-        g_SystemFontAccess = allowed ? .Allowed : .Refused
+        g_SystemFontAccess.store(allowed ? SystemFontAccess.Allowed : SystemFontAccess.Refused)
     }
 
     // Loads the closest installed face for a family name and style, or returns `null` if absent.
@@ -138,6 +141,7 @@ impl FontFamily
     {
         if not g_InstalledFontsReady
         {
+            Memory.useProcessAllocator()
             g_InstalledFonts.setFiles(installedFontFiles(), InstalledFallbackFamilies)
             g_InstalledFontsReady = true
         }

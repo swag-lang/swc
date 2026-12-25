@@ -314,6 +314,7 @@ impl Index
     // When supplied, `visitDirectory` can exclude a directory's contents from the scan.
     mtd advance(visitDirectory: maybe func||(string)->bool = null)->bool
         where ends me
+        where lends me
     {
         .failure.clear()
         if not .active
@@ -387,6 +388,7 @@ impl Index
     mtd advanceBatch(visitDirectory: maybe func||(string)->bool = null,
                      onFailure: maybe func||(u32, string) = null)->bool
         where ends me
+        where lends me
     {
         const DirectoryLimit = 32
         .failure.clear()
@@ -1080,6 +1082,7 @@ impl Index
     // Returns false if cancelled. Calling it again after cancellation retries the observations.
     mtd readAllocations()->bool
         where ends .entries
+        where lends me
     {
         if .namesOnly
         {

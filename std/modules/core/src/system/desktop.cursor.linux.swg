@@ -59,8 +59,7 @@ private func prepareCursor(state: *Context) fail
 internal func setCursorVisibility(show: bool) fail
 {
     let state = try ensure()
-    g_CursorMutex.lock()
-    defer g_CursorMutex.unlock()
+    Sync.scopedLock(ref g_CursorMutex)
     try prepareCursor(state)
     if (show and state.cursorBalance == Swag.S64.Max) or
        (not show and state.cursorBalance == Swag.S64.Min)

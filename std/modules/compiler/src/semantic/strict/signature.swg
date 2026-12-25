@@ -33,6 +33,7 @@ struct StrictFact
     kind:   ClauseKind
     place:  StrictPlace
     source: StrictPlace     // What `Keeps` keeps
+    isView: bool            // The result only shows what the place does, and not the place
 }
 
 // Tells where a variable of the module is in its data.
@@ -57,6 +58,7 @@ struct StrictSignature
     hasResult:   bool        // A clause says what its result shows
     isInferred:  bool        // Only its source calls it, and it has no clause: `found` is what its body does
     isFound:     bool        // Its body was read, and `found` holds what it does
+    leaves:      u64         // The same for the parameters whose objects can keep a view of a part that ended, one bit for each
     found:       Array!{StrictFact}
 }
 

@@ -101,7 +101,7 @@ impl CaptureJourney
                                 " items=",
                                 .main.libWnd.view.allItems.count,
                                 " updating=",
-                                g_UpdatingLib)
+                                g_UpdatingLib.load() != 0)
                 for item in .main.libWnd.view.allItems
                 {
                     Console.println("item=", item!.fi.fullName, " loaded=", item.loaded)
@@ -119,7 +119,7 @@ impl CaptureJourney
         let ready = func|main, count|()->bool
         {
             let view = main.libWnd.view
-            if not main.libraryMode or view.allItems.count != count or g_UpdatingLib
+            if not main.libraryMode or view.allItems.count != count or g_UpdatingLib.load() != 0
             {
                 return false
             }

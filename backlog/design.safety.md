@@ -115,9 +115,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   that leads there, `way.plain keeps name`, and the caller then follows the object that this field shows (`memory.keeps_behind.swg`).
 - Decided: a plain value that leaves an element of a block, as in a `swap` or a sort, says nothing of the other elements, and may stay out of its
   place at the end of the function. The elements of a block are not told apart, so a read of the element itself is accepted.
-- Refusals of right programs (`memory.stream_through.swg`): a value that writes through the list that it shows cannot write twice. So the
-  functions of `Core.ByteStream` that write have no clause `ends .writeBuffer.buffer`, and a strict caller can read a view of the list
-  that they released.
 - Evidence: an event can end some addresses of a region and not the others (`memorycase.swg`): those of the case of a union, and those
   that a call found inside an object that the same variable can show (`memory.found_part.swg`). The end of a value with an `opDrop` reads
   what this value shows (`memorydrop.swg`). The result is read again at the end of the function (`memory.deferred_end.swg`).
@@ -142,9 +139,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   counts as something that its caller shows, and asks for a clause `ends any`.
 - Refusal of a right program (`tests/strict/open/memory.moved_from_element.swg`): an `Own` moved out of an element of an array into a local
   is refused when the local is read, as if the local had been moved. `swap` with an empty owner is accepted.
-- Hole: in a body, `ends pair`, `ends me` or `ends .items` also covers what a pointer in this place only shows, and the caller, who knows
-  that `pair` does not own it, keeps its views of it (`tests/strict/open/memory.behind_a_view.swg`). Proposal: such a clause covers what the
-  place owns, and the body needs `ends pair.item` or `ends any Item` for the rest, as it does when it has no clause at all.
+- Decided: `ends pair` covers in the body what `pair` owns, and nothing that a field of it only shows. The body needs `ends pair.item` or
+  `ends any Item` for this, as the caller knows that `pair` does not own it (`memory.behind_a_view.swg`).
 - Evidence: a closure is one value for the checker, with its code and its captures, whatever holds it (`memoryclosure.swg`). The cases are
   `memory.closure_value.swg`, `memory.closure_values.swg`, `memory.closure_capture.swg`, `memory.closure_argument.swg`,
   `memory.taken_again.swg` and `memory.move_capture.swg`. `strictwatch.swg` with 40 seeds and every form accepts none of 342 with an
@@ -202,13 +198,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Decided: a `*void` will show nothing in a strict source, once only a trusted block can make a typed address from it. A closure or an
   interface that an object keeps still counts as a part of everything. To leave them out was tried and is not chosen, since it accepts
   storage that ended (`tests/strict/memory/memory.kept_unknown.swg`, and "Not chosen" of the design).
-- Question, from `core`: an object with a view of a part of itself, as `ConcatBuffer` with the address of its cursor. After a call that ends this
-  part, the caller cannot read the view, although the method gave it a new value: 37 of the 149 places where the checker reports an ended view
-  in `core` name `me`, not all for this reason. Proposal, without a new notation: a method that ends a part of an object leaves no view that
-  ended in the fields of this object. The method is judged for it at its end, and its callers rely on it
-  (`tests/strict/open/memory.own_view.later.swg`).
+- Decided: a function that ends a part of an object of its caller leaves no view that ended in the fields of this object, at each way out and
+  before a call that can reach the object. Its callers rely on it, and read the object after the call (`memoryown.swg`,
+  `memory.own_view.swg`, `memory.stream_through.swg`). A private function without a clause is not held to it: its callers know which objects
+  it leaves so. Only the fields of the object itself count, and not what is in the storage that it owns.
+- Refusals of right programs: a field that shows bytes from elsewhere, in an object that owns a list of bytes. Nothing says that the field never
+  shows this list, so the method that adds to the list must give the field a value again. `.input` of `tagbin/reader.swg`, `.origin` of
+  `ByteSink` and `.escapedKeys` of the reader of JSON are so.
 - Refused on purpose: `swap` and the sorts of `core`, for a type that owns an object. The two addresses can be the same one, and the elements of a
-  block are not told apart, so that nothing proves that the value read was not moved. These functions are trusted blocks of `core`.
+  block are not told apart, so that nothing proves that the value read was not moved. They need trusted blocks in `core`.
 - Question, from `core` and `pixel`: a list of raw pointers that owns its objects, as `ArrayPtr`, `LinePathList.paths` and
   `FontCache.glyphCaches`. `ends .items` says nothing of the objects, and `ends any T` ends the list itself, so a strict caller cannot add to an
   `ArrayPtr` that it cleared. Proposal: `Swag.Owns` is accepted on a list of pointers, and `ends .items` then covers its objects, in the body as at
@@ -325,7 +323,37 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the other. Capture them apart: the loop then knows that they are two.
 - Limit: `Swag.Barrier.arrive` is refused (`threads.barrier.swg`), since nothing counts the tasks that still have to arrive. The design has a
   barrier with parts that move and that arrive when they are dropped. No module uses a barrier.
-- Next: `threads.guarded_views.swg` and `threads.tls.swg` of `open`, which wait for the events of design.safety.004.
+- Evidence: the pilot made each source that uses tasks or locks strict alone, and counted the errors of `threads*.swg` only, on 2026-12-25.
+  `core` had 206 and has about 95. `pixel` has 365 in 61 sources, `video` 158, and `swagcapture` 89. They are sorted by the kind of the
+  error, and the code was read for a part of them only. What was read is nearly always right code, to write in the forms of the design.
+- Evidence: of the 612 errors of the three modules, 222 are clauses to write (`waits`, `lends`), and 126 are turns that reach their part
+  by the arithmetic of raw pointers, which `Swag.partsOf` replaces. 82 are locks by hand, nearly all with their `unlock` in a `defer`.
+  71 are calls under a lock to functions that do not say what they lock. 31 leave to a task what another argument shows, and 37
+  use what is lent or give what others can reach: some of these were a gap about the result, corrected since. 35 are globals: 20 of them
+  are the functions of one C library, written once under a lock. 6 are waits without a limit, and 2 are views that leave.
+- Evidence: the pilot found real defects, corrected with their tests where a test can show them. The tables that the process shares (plans of
+  the serialization, presets of the curves, reflection, typefaces, installed fonts) took the allocator of their first caller, and
+  dangled when it ended. The plan of `TagBin` ran the `opDrop` of the program under its lock, which never came back when
+  this `opDrop` used `TagBin`. `g_SilentMode` of the console, the access to the fonts of the system, and the two flags of
+  the library of `swagcapture` were plain globals that several threads write.
+- Evidence: 6 sources of `core` and 3 of `pixel` are strict now. `reflection.swg` has its guards, clauses and levels, and is not strict: see the
+  question below.
+- Evidence: the result that a function makes is lent to its tasks as a local is, when it joins them (`threads.lent_result.swg`).
+- Evidence: a lock taken shared lets no one write, and a pointer that a call gives from the storage is followed (`threads.shared_lock.swg`).
+- Evidence: the result of a call through a function value can show what its closure captured and what the call received
+  (`threads.closure_result.swg`).
+- Limit: the table that `Image.registerDecoder` fills has no lock, and `Image.getDecoder` returns a pointer into it. A program that
+  registers a decoder while another thread decodes has a race. The table needs elements that never move, and a lock.
+- Limit: an error that a source which is not strict gives to `fail` is not judged, even when its `opPostCopy` or its `opDrop` takes a lock.
+- Limit: a table built once and published by an atomic flag is refused, as in `curve.swg`, since no type says it. Proposal: a type
+  `Swag.Once!{T}` of the runtime, in step 3, whose `get(build)` gives a `const` view.
+- Limit: `Condition.wait` without a limit in `thread.linux.swg`, `process.reaper` and `taskgraph.swg` is trusted code of step 3.
+- Next: `wait`, `waitFor`, `join` and `run` of `Core.TaskGraph` get `where waits` in step 3. The compiler that `swc-base.json` starts from
+  refuses this clause alone, and `core` has to be read by it. Their bodies tell it to a strict caller meanwhile.
+- Limit: a call through a function of a C library can take any lock. The aliases of `std/modules/linux` need `never locks`, about 233 of them.
+- Question: in a strict source, each exported function that locks nothing has to say `where never locks` before a lock can be held around it.
+  This asks for 27 clauses in `reflection.swg` alone, on predicates of one line. Proposal: `#global #[Swag.NeverLocks]`, which gives the clause to each
+  function of the source that has no other one about locks. It is checked in the same way. Meanwhile each function writes it.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, design.safety.007, language.parallelism.002
 

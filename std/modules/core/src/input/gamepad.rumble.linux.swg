@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace Input
+#global #[Swag.StrictSafety]
 
 // Kernel effects belong to an open descriptor. Native storage avoids borrowing a caller allocator.
 private struct EvdevRumble
@@ -13,19 +14,23 @@ private struct EvdevRumble
     specialDevice: u64
 }
 
-private var g_RumbleMutex:    Swag.Mutex
-private var g_RumbleEffects:  maybe *EvdevRumble
+private var g_RumbleMutex: Swag.Mutex
+
+#[Swag.GuardedBy("g_RumbleMutex")]
+private var g_RumbleEffects: maybe *EvdevRumble
+
+#[Swag.GuardedBy("g_RumbleMutex")]
 private var g_RumbleStopping: bool
 
 #init
 {
-    g_RumbleMutex.lock()
+    Sync.scopedLock(ref g_RumbleMutex)
     g_RumbleStopping = false
-    g_RumbleMutex.unlock()
 }
 
 // Caller holds the mutex. Closing the evdev file removes all effects created through that file.
 private func removeEvdevRumble(index: u32)
+    where holds g_RumbleMutex
 {
     var link = ref g_RumbleEffects
     for
@@ -50,8 +55,7 @@ private func removeEvdevRumble(index: u32)
 
 #drop
 {
-    g_RumbleMutex.lock()
-    defer g_RumbleMutex.unlock()
+    Sync.scopedLock(ref g_RumbleMutex)
     g_RumbleStopping = true
     for
     {
@@ -77,8 +81,7 @@ public impl Gamepad
     func setVibration(padIndex: u32, left, right: f32) fail
     {
         try validateGamepadVibrationSpeeds(left, right)
-        g_RumbleMutex.lock()
-        defer g_RumbleMutex.unlock()
+        Sync.scopedLock(ref g_RumbleMutex)
         if g_RumbleStopping
         {
             fail Errors.BadParameterError{"gamepad services have shut down"}

@@ -6,7 +6,10 @@ namespace StrConv
     interface IConvert
     {
         // Appends the text of the value to `buf`, honoring `convFmt` and the user format `strFormat`.
+        //
+        // It takes no lock, since a value can be formatted under any lock.
         mtd const convert(buf: *ConcatBuffer, convFmt: ConvertFormat, strFormat: maybe string)
             where ends buf.firstBucket
+            where never locks
     }
 }

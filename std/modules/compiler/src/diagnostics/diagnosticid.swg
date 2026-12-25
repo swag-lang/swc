@@ -563,6 +563,7 @@ enum DiagnosticId: u16
     StrictErrMovedValue
     StrictErrEscapingView
     StrictErrMissingClause
+    StrictErrUnsaidEffect
     StrictErrWrongResult
     StrictErrSharedArgument
     StrictErrUnmarkedPointer
@@ -1258,6 +1259,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaHelpDereferencePointerOperand,           "sema_help_dereference_pointer_operand",             .Help,    "the operand points to a '{type}': write 'deref' before it to use the value it points to"},
     {.SemaNoteUnsignedSigned,                      "sema_note_unsigned_signed",                         .Note,    "value exceeds the maximum of the signed target type"},
     {.SemaNoteCyclicDependencyLink,                "sema_note_cyclic_dependency_link",                  .Note,    "depends on '{tok}' here"},
+    {.StrictErrEndedView,                          "strict_err_ended_view",                            .Error,   "'{field}' still shows storage that '{what}' ended when the function ends or calls another one; [help] give '{field}' another value before"},
     {.StrictErrEndedView,                          "strict_err_ended_view",                            .Error,   "'{sym}' shows storage that '{what}' ended; [help] take the view again after '{what}'"},
     {.StrictErrEndedView,                          "strict_err_ended_view",                            .Error,   "this view shows storage that '{what}' ended; [help] take the view again after '{what}'"},
     {.StrictErrMovedValue,                         "strict_err_moved_value",                           .Error,   "'{sym}' has no value here because it was moved; [help] give '{sym}' another value first"},
@@ -1275,6 +1277,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "the closure of '{param}' can run after the call, and the signature does not say it; [help] add 'where <place> keeps {param}' to the function, or give the closure only to a parameter that runs it during the call"},
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "another task can run on this thread during this, and the signature does not say it; [help] add 'where ends {type}' to the function"},
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "this waits, and the signature does not say it; [help] add 'where {tok}' to the function"},
+    {.StrictErrUnsaidEffect,                       "strict_err_unsaid_effect",                          .Error,   "'{value}' does not say {what}, which '{sym}' does; [help] add {values} to the method of the interface"},
+    {.StrictErrUnsaidEffect,                       "strict_err_unsaid_effect",                          .Error,   "the signature of '{sym}' does not say {what}, which its body does; [help] add {values} to it"},
     {.StrictErrWrongResult,                        "strict_err_wrong_result",                          .Error,   "the result cannot show '{value}', which the signature does not say; [help] add 'where result from {value}'"},
     {.StrictErrWrongResult,                        "strict_err_wrong_result",                          .Error,   "'{sym}' needs a clause that says which parameter its result shows; [help] add 'where result from <parameter>'"},
     {.StrictErrSharedArgument,                     "strict_err_shared_argument",                       .Error,   "this argument cannot show what '{value}' ends; [help] copy the argument before the call"},

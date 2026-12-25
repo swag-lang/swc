@@ -478,6 +478,11 @@ impl MemoryChecker
             effect: .effect,
             capture: capture.first,
             captureSize: capture.size})
+        if place.root == .Param and place.index < info.paramCount and .effect == NoValue and not (isWhole and not isOwner)
+        {
+            .setObject(.events.backPtr(), callee, place.index, ref params[place.index])
+        }
+
         if isDropping
         {
             .endValue(at, found)
@@ -567,9 +572,14 @@ impl MemoryChecker
     // The end of a value can end what it shows, when the code that runs then says so.
     private mtd endValue(at: u32, place: MemoryPlace)
     {
+        let first = .events.count
         .effect = place.region
         .addEndEffects(at, place, 0)
         .effect = NoValue
+        for i in first until .events.count
+        {
+            .events[i].effectType = place.type
+        }
     }
 
     private mtd addEndEffects(at: u32, place: MemoryPlace, depth: u32)

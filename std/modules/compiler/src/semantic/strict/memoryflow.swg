@@ -858,6 +858,11 @@ impl MemoryChecker
         {
             .reportAt(.StrictErrMovedValue, .placeOfRead(.moveAts[move], 0), {"capture", String.from(.program!.names.get(name))})
         }
+        else if .code!.code[at].op == .Return and .moveAts[move] != at
+        {
+            // Nothing reads it: its place belongs to the caller, who finds nothing there. The move is what to correct.
+            .reportAt(.StrictErrMovedValue, .placeOfRead(.moveAts[move], 0), {"value", String.from(name != 0 ? .program!.names.get(name) : "this place")})
+        }
         else if name != 0
         {
             .reportAt(.StrictErrMovedValue, place, {"sym", String.from(.program!.names.get(name))})

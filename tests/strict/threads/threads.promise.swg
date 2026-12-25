@@ -136,10 +136,10 @@ func fromAPointer(job: *Job, other: *Job)
 func taken(job: *Job)->u32
 {
     let (_, receiver) = Swag.promise!{u32}()
-    let mine          = #move job.giver
+    let mine          = #move job.giver     // swc-expected-error {{strict_err_moved_value}}
     let value         = catch receiver.wait() orelse 0     // swc-expected-error {{strict_err_lock_order}}
     mine.give(1)
-    return value     // swc-expected-error {{strict_err_moved_value}}
+    return value
 }
 
 func keepsAPointer(holder: *const Holder)

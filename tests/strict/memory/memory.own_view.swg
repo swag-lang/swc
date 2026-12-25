@@ -25,6 +25,12 @@ func run(callback: func||()) { callback(); }
 
 impl Cursor
 {
+    // Right: this source alone can do it.
+    mtd start()
+    {
+        .place = ref .bytes[0]
+    }
+
     // Right: the view gets a new value before the end.
     mtd grow()
         where ends .bytes

@@ -90,6 +90,7 @@ struct MemoryStore
     size:   u64
     callee: u32 = NoValue
     base:   u32 = NoValue     // Value that led to what it shows
+    given:  u32 = NoValue     // Value of the only argument that the callee keeps, when a call does it
 }
 
 // Holds a closure that a place has.
@@ -186,6 +187,13 @@ struct MemoryChecker
     moveAts:    Array!{u32}              // Instruction that moves each one
     movedPlain:   Array!{bool}            // Beside each one: nothing that it owned is lost with it
     ownViews:     Array!{OwnView}
+    chain:        Array!{u32}             // Regions that have the one under judgment as a part, itself first
+    selfStores:   Array!{SelfStore}       // Of all the functions of the source
+    shownBy:      Array!{u64}             // Fields of an object that show the region under judgment
+    selfKnown:    MarkTable               // Stores that were looked at for them
+    selfAccepted: MarkTable               // Those that give an object a view of itself, in the source of its type
+    relied:       Array!{SelfPlace}       // Fields that the functions of the source take as showing nothing of their object
+    reliedKnown:  MarkTable               // These
     leaves:       u64                     // Parameters whose objects can keep a view that ended, one bit for each
     indexed:      Array!{IrValue}         // Addresses that a number moved, which no longer tell which element they show
     ended:      Array!{u32}
@@ -311,6 +319,7 @@ impl MemoryChecker
         .finish()
         if not .graph.isOver()
         {
+            .findSelfStores()
             .judgeStores()
             .judgeEvents()
             .judgeArguments()

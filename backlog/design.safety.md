@@ -132,10 +132,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   behind addresses follows types for 4 addresses, and after them what the code wrote. `strictways.swg`, a test of the compiler module,
   writes 3,456 functions: a chain of 1 to 6 objects, by a view, an `Own`, an `Array` or a field, with one or two fields of the same
   type, from a parameter or a local, each wrong function beside a right one. Of 174 wrong reads of locals tried before, 60 were accepted.
-- Refusal of a right program (`tests/strict/open/memory.moved_parameter.swg`): what a function writes in an object that came by `#move`
-  counts as something that its caller shows, and asks for a clause `ends any`.
-- Refusal of a right program (`tests/strict/open/memory.moved_from_element.swg`): an `Own` moved out of an element of an array into a local
-  is refused when the local is read, as if the local had been moved. `swap` with an empty owner is accepted.
+- Evidence: a variable of a function ends with what it owns, whatever can show it, so what a function writes in an object
+  that came by `#move` needs no clause. What this object showed before still does (`memory.moved_object_field.swg`).
+- Decided: a value moved out of an element of the caller leaves a place without a value, so the function must put another one
+  there. The error is on the move, and no longer on the `return` (`memory.moved_from_element.swg`).
 - Decided: `ends pair` covers in the body what `pair` owns, and nothing that a field of it only shows. The body needs `ends pair.item` or
   `ends any Item` for this, as the caller knows that `pair` does not own it (`memory.behind_a_view.swg`).
 - Evidence: a closure is one value for the checker, with its code and its captures, whatever holds it (`memoryclosure.swg`). The cases are
@@ -199,9 +199,21 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   before a call that can reach the object. Its callers rely on it, and read the object after the call (`memoryown.swg`,
   `memory.own_view.swg`, `memory.stream_through.swg`). A private function without a clause is not held to it: its callers know which objects
   it leaves so. Only the fields of the object itself count, and not what is in the storage that it owns.
-- Refusals of right programs: a field that shows bytes from elsewhere, in an object that owns a list of bytes. Nothing says that the field never
-  shows this list, so the method that adds to the list must give the field a value again. `.input` of `tagbin/reader.swg`, `.origin` of
-  `ByteSink` and `.escapedKeys` of the reader of JSON are so.
+- Evidence: whether a field can show a part of its own object is a fact of the type (`memoryself.swg`). Each source is judged
+  as if no field does, and tells what its functions store. The sources that relied on a field that does are then judged
+  again, once. A store in another source than the one of the type is refused (`memory.self_view.swg`,
+  `memory.self_view_ways.swg`, `support/reader.swg`). A field `string` or slice without a mark is a view, also in a struct
+  with an `opDrop` (`memory.owner_slice.swg`).
+- Evidence, with all of `core` strict at once: the refusals of ended views went from 275 to 238. In a copy where the pointer
+  fields that only show have their mark, 17 fields still count as showing storage of their object that ended. Two are
+  interfaces, three are the context of a thread, and most of the others really show their object.
+- Refusal of right programs: `where .serializer keeps input` of `Decoder` says that every view of the serializer can show the
+  input, the cursors of the `ConcatBuffer` of its keys too. So the users of `Decoder!{Json}` in `mcp` and in
+  `commandarguments.swg` are refused. `Json` itself names its two fields, and a generic type cannot.
+- Hole, found by the attack: a function returns the address of a value of a case of a union, `where result from shape`. This
+  address does not end when the union gets another case (`tests/strict/open/memory.union_result.swg`).
+- Refusal of a right program, found by the attack: the address of a value of a case taken after the assignment that chose
+  this case, when the union is an element of an array (`tests/strict/open/memory.union_element.swg`).
 - Refused on purpose: `swap` and the sorts of `core`, for a type that owns an object. The two addresses can be the same one, and the elements of a
   block are not told apart, so that nothing proves that the value read was not moved. They need trusted blocks in `core`.
 - Question, from `core` and `pixel`: a list of raw pointers that owns its objects, as `ArrayPtr`, `LinePathList.paths` and

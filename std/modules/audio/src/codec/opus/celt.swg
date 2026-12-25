@@ -1813,10 +1813,10 @@ internal impl CeltDecoder
                 let half    = qn >> 1
                 let ft      = cast(u32, ((half + 1) * (half + 1)))
                 let fm      = cast(s32, dec.decode(ft))
-                let forward = fm < (half * (half + 1) >> 1)
+                let forward = fm < ((half * (half + 1)) >> 1)
                 let rank    = forward ? fm : cast(s32, ft) - fm - 1
                 let row     = cast(s32, TriangularThetaRows[cast(u32, rank)])
-                let low     = row * (row + 1) >> 1
+                let low     = (row * (row + 1)) >> 1
                 let high    = low + row + 1
                 itheta = forward ? row : qn - row
                 let from         = forward ? cast(u32, low) : ft - cast(u32, high)
@@ -2792,7 +2792,7 @@ internal impl CeltDecoder
         var tellFrac = cast(s32, dec.tellFrac())
         for i in .startBand until .endBand
         {
-            let width    = cast(s32, C) * cast(s32, (CeltBands[i + 1] - CeltBands[i])) << lm
+            let width    = (cast(s32, C) * cast(s32, (CeltBands[i + 1] - CeltBands[i]))) << lm
             let quanta   = Math.min(width << BitRes, Math.max(6_s32 << BitRes, width))
             var loopLogp = dynallocLogp
             var boost    = 0_s32

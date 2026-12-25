@@ -55,17 +55,17 @@ func makeShort(value: s32)->Point => {value, 2}
     Swag.require(empty.x == 9)
 }
 
-// A bare identifier naming a field lands in it, whatever its position, with or
-// without the type prefix. Any other bare identifier is a positional value.
+// A bare identifier naming a field lands in it, at the place of the field or after
+// a named value, with or without the type prefix. Any other one is a positional value.
 #test
 {
     let y = runtimeValue(1)
     let x = runtimeValue(2)
-    let braces: Point = {y, x}
+    let braces: Point = {x, y}
     Swag.require(braces.x == 2 and braces.y == 1)
-    let typed = Point{y, x}
+    let typed = Point{y: y, x}
     Swag.require(typed.x == 2 and typed.y == 1)
-    Swag.require(encode({y, x}) == 201)
+    Swag.require(encode({y: y, x}) == 201)
 
     let width        = runtimeValue(3)
     let height       = runtimeValue(4)

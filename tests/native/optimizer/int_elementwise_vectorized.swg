@@ -29,14 +29,14 @@ func mix(c, a, b: [*] u32, k: u32, n: u64)
 {
     for i in n
     {
-        c[i] = ((a[i] * 3 + k) ^ (b[i] >> 2)) - (a[i] << 3) | 0x101
+        c[i] = (((a[i] * 3 + k) ^ (b[i] >> 2)) - (a[i] << 3)) | 0x101
     }
 }
 
 #[Swag.NoInline]
 func mixOne(c, a, b: [*] u32, k: u32, i: u64)
 {
-    c[i] = ((a[i] * 3 + k) ^ (b[i] >> 2)) - (a[i] << 3) | 0x101
+    c[i] = (((a[i] * 3 + k) ^ (b[i] >> 2)) - (a[i] << 3)) | 0x101
 }
 
 #[Swag.NoInline]

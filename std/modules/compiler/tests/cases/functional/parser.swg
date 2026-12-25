@@ -202,7 +202,7 @@ private func repeat(unit: string, count: u64)->String
 #test
 {
     // The tree of a chain is as deep as the chain is long, so its length is bounded too.
-    let links: [?] string = ["a + ", "a and ", "a == ", "a.", "a[0].", "a().", "a is s32 and "]
+    let links: [?] string = ["a + ", "a and ", "a.", "a[0].", "a().", "a is s32 and "]
     for link in links
     {
         Swag.require(errors(Format.toString("var x = %a", repeat(link, 3000))).isEmpty())

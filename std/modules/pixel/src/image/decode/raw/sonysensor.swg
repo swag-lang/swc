@@ -168,7 +168,7 @@ internal func inspectSonySensor(reader: *Reader, root: *const Directory)->SonySe
         fail UnsupportedFormatError{"Sony ARW needs supported unsigned Bayer samples"}
     }
 
-    var result = SonySensorLayout{width, height, bits, directory, cfa: try readTiffBayerPattern(ref fields)}
+    var result = SonySensorLayout{width: width, height: height, bits: bits, directory: directory, cfa: try readTiffBayerPattern(ref fields)}
     result.orientation = try reader.orientationOf(deref root)
     if not result.orientation
     {

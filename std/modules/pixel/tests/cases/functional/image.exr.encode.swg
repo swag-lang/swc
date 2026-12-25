@@ -19,7 +19,7 @@ func exrTestImage(width, height: s32, format: PixelFormat, pattern: u64)->Image
         switch pattern
         {
         case 0:  words[index] = cast(u16, 0x3800 + x * 3 + y * 5 + index % channels * 16 + (state >> 30))
-        case 1:  words[index] = index / 40 & 1 ? 0x3C00 : 0
+        case 1:  words[index] = (index / 40) & 1 ? 0x3C00 : 0
         default: words[index] = cast(u16, (state >> 16) & 0xBBFF)
         }
     }

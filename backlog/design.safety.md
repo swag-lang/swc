@@ -216,11 +216,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `compiler`, for 284 M and 537 M before. A function whose calls neither lock, wait, start a task nor receive a closure is read once.
 - A reduction takes no floating-point number, since the order of the parts would change a sum. A minimum and a maximum wait for a need
   (language.parallelism.013).
-- For the Threads agent, from `swagvault`: the message asks for `where waits`, and the parser takes `waits` alone as an expression
-  (`tests/strict/open/threads.waits_alone.swg`). The clause of a call that waits for a dialog or for a request has no level to name.
-- For the Threads agent, from `Volume.readPhysicalRun` of `swagvault`: a number that a structure copies counts as lent when the structure
-  goes to a task (`tests/strict/open/threads.lent_number.swg`), and the parts of a block are refused when the array is a field of what
-  the loop captures by `ref`, while they pass on the array itself (`tests/strict/open/threads.block_slices.swg`).
+- Limit: two slices in fields of one variable that a loop captures count as the same storage, so that a turn cannot read one and write
+  the other. Capture them apart: the loop then knows that they are two.
 - Next: what the language and the runtime need for the [table of the storages](../docs/design/safety/README.md#what-a-task-can-reach),
   then the waits of the runtime.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.

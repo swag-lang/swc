@@ -18,7 +18,7 @@ enum ClauseKind: u8
     Lends      // `lends <place> to <group>`, or `lends <place>` until the end of the call
     Holds      // `holds <lock>`: the caller has it
     Locks      // `locks <level>`: the lowest level that it takes
-    Waits      // `waits <level>`
+    Waits      // `waits <level>`, or `waits` alone, without a name
     On         // `on <executor>`: where it runs
 }
 
@@ -96,7 +96,7 @@ func nameOfEffect(effects: Effects)->string
     {
     case cast(u32, Effects.Disk):    return "touches disk"
     case cast(u32, Effects.Network): return "touches network"
-    default:                         return "touches process"
+    default: return "touches process"
     }
 }
 
@@ -172,6 +172,9 @@ func readClauses(body: *Body, index: u32)
         let nodes  = tree.childList(child, Slot.ClauseDecl.Places)
         switch clause.kind
         {
+        case .Waits where nodes.count == 0:
+            break
+
         case .Locks, .Waits, .On:
             clause.name = tree.kindOf(nodes[0]) == .Identifier ? body.nameOf(nodes[0]) : 0_u32
             if clause.name == 0

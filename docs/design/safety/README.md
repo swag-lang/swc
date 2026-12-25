@@ -159,7 +159,7 @@ mtd const at(index: u64)->*const T
 | `holds <lock>`, `ends tls` | The call needs no lock, and does not run another task here |
 | `<condition>` on values | No condition |
 | `locks <level>`, `never locks` | The call may take any lock, so nobody can make it with a lock held |
-| `waits <level>` | The call waits for nothing, except for a lock |
+| `waits <level>`, or `waits` for what has no level | The call waits for nothing, except for a lock |
 | `on <executor>` | The function runs anywhere |
 | `never <effect>` | No promise, see [effects](#effects) |
 
@@ -368,8 +368,9 @@ The proof needs that a task that has started owes each thing that is waited for:
 - `never locks` leaves out the locks of the runtime, such as the one of the memory: the runtime calls nothing of the program
   while it holds them, so that they are above all the others. When the program brings its own allocator, what this one
   locks counts at each request. `never waits` leaves out nothing.
-- The name after `waits` is a level or an executor: the lowest one that the function waits for. A name that is neither says that it
-  can wait for anything, as for a task whose executor nothing tells.
+- The name after `waits` is a level or an executor: the lowest one that the function waits for. `where waits` alone says that it can
+  wait for something without a level: a task, a promise, a group. Its caller has no lock, and says it too. A name that is neither a
+  level nor an executor says the same.
 - A lock in a local that no task ever has needs no clause: nobody else can wait for it. Taking it twice is still an error.
 - `where locks Beta`, the name of a module, stands for all the locks of this module.
 - Two locks of the same level are taken together by `Swag.lockAll`, which orders them by address, and takes the same

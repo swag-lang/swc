@@ -636,10 +636,10 @@ impl ThreadEffects
             }
             else if clause.kind == .Waits
             {
-                // The name is the one of an executor, or a level.
+                // The name is the one of an executor, or a level. Without one, nothing has to be above what the function waits for.
                 let module   = moduleOf(program, info.unit)
-                let executor = .executors.find(program, ref .levels, module, clause.name)
-                let level    = executor != 0 ? .executors.levelOf(executor) : .levels.find(program, module, clause.name)
+                let executor = clause.name == 0 ? 0_u32 : .executors.find(program, ref .levels, module, clause.name)
+                let level    = executor != 0 ? .executors.levelOf(executor) : clause.name == 0 ? NoLevel : .levels.find(program, module, clause.name)
                 effect.waits = true
                 effect.floor = level == NoLevel ? AnyLevel : level
             }

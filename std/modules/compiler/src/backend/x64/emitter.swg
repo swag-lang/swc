@@ -3,6 +3,9 @@
 
 using Core
 
+// Opcodes that put an element of 1, 2, 4 or 8 bytes in every lane.
+private const SpreadCodes: [4] u8 = [0x78, 0x79, 0x58, 0x59]
+
 // Lays out the state that compiled code shares with the host, just before the module data.
 struct Context
 {
@@ -5399,8 +5402,6 @@ private impl Emitter
     // Puts scalar `value` in every lane of `dst`.
     mtd broadcast(dst: Reg, value: u32, type: IrType)
     {
-        const Opcodes: [4] u8 = [0x78, 0x79, 0x58, 0x59]
-
         let size = sizeLog2(type)
         var from = .source(value, R10)
         if from.reg != NoReg and not isXmm(from.reg)
@@ -5409,7 +5410,7 @@ private impl Emitter
             from = regOperand(dst)
         }
 
-        .asm.vex(true, .P66, .Op0F38, Opcodes[size], dst, NoReg, from)
+        .asm.vex(true, .P66, .Op0F38, SpreadCodes[size], dst, NoReg, from)
     }
 
     // Returns part `c` of the result of operation `index`, or the memory that holds what is the same through the loop.
@@ -5430,6 +5431,7 @@ private impl Emitter
         let ops = .body.vectorOps.storage()
         var mem: Mem
         if op.shape == .Load or
+           op.shape == .Spread or
            op.shape == .Fetch or
            op.shape == .Store or
            (op.shape == .Pick and op.a == NoValue)
@@ -5493,6 +5495,9 @@ private impl Emitter
                 }
 
                 mem.disp += cast(s32, VectorBytes >> (sizeLog2(op.type) - sizeLog2(op.from)))
+
+            case .Spread:
+                asm.vex(true, .P66, .Op0F38, SpreadCodes[sizeLog2(op.type)], dst, NoReg, memOperand(mem))
 
             case .Pick:
                 if op.a == NoValue

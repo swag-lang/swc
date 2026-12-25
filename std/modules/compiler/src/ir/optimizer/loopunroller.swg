@@ -38,7 +38,9 @@ private const MaxBranchedSize = 96_u32       // The same, when the loop has test
 private const MaxNestSize     = 768_u32      // The same, for a loop that contains other ones
 private const MaxGrowth       = 4096_u32     // Instructions added to a function
 private const MinVectorTurns  = 9_u32        // From here on, vectors can do better for a simple loop
+private const TotalTurns      = 8_u32        // As many turns as lanes of 32 bits
 private const TooLarge        = Swag.U32.Max
+private const UnknownStep     = Swag.U64.Max
 
 // Describes the instructions that count the turns of a loop.
 private struct Counter
@@ -93,7 +95,7 @@ impl LoopUnroller
             var turns: u32
             let size  = .measure(function, graph, loop, ref turns)
             let limit = .firstInner[loop] != NoValue ? MaxNestSize : .isBranched[loop] ? MaxBranchedSize : MaxSize
-            if size > limit or growth + size > MaxGrowth or .suitsVectors(graph, loop, turns)
+            if size > limit or growth + size > MaxGrowth or .suitsVectors(function, graph, loop, turns)
             {
                 continue
             }
@@ -443,9 +445,129 @@ private impl LoopUnroller
     }
 
     // Returns whether the backend may run several turns of `loop` at once, which copies would prevent.
-    mtd suitsVectors(graph: *const FlowGraph, loop, turns: u32)->bool
+    mtd suitsVectors(function: *IrFunction, graph: *const FlowGraph, loop, turns: u32)->bool
     {
-        return turns >= MinVectorTurns and .counters[loop].latch == graph.loops[loop].header
+        if .counters[loop].latch != graph.loops[loop].header
+        {
+            return false
+        }
+
+        return turns >= MinVectorTurns or turns == TotalTurns and .addsProducts(function, graph, loop)
+    }
+
+    // Returns whether `loop` only adds up products of neighbor numbers, which are the lanes of one vector.
+    mtd addsProducts(function: *IrFunction, graph: *const FlowGraph, loop: u32)->bool
+    {
+        let block = function.blocks[graph.loops[loop].header]
+        var hasTotal:   bool
+        var hasProduct: bool
+        for at in block.first until block.first + block.count
+        {
+            let inst = ref function.code[at]
+            if traitsOf(inst.op) & .Effect and not (traitsOf(inst.op) & .Ends)
+            {
+                return false
+            }
+
+            if inst.op == .Load
+            {
+                let step = .stepOf(function, graph, inst.a, loop, 0)
+                if step != 0 and step != sizeOf(inst.type)
+                {
+                    return false
+                }
+            }
+
+            hasProduct = hasProduct or inst.op == .Mul and inst.type == .I32 and .stepOf(function, graph, inst.dst, loop, 0) == UnknownStep
+            if writesValue(inst) and
+               .definitions!.isVariable[inst.dst] and
+               inst.dst != .counters[loop].value
+            {
+                if hasTotal or inst.type != .I32
+                {
+                    return false
+                }
+
+                hasTotal = true
+            }
+        }
+
+        return hasTotal and hasProduct
+    }
+
+    // Returns how much `value` grows at each turn of `loop`, or `UnknownStep`.
+    mtd stepOf(function: *IrFunction, graph: *const FlowGraph, value, loop, depth: u32)->u64
+    {
+        const MaxDepth = 8
+
+        if value == .counters[loop].value
+        {
+            return function.code[.definitions!.at[function.code[.counters[loop].sum].b]].imm
+        }
+
+        let at = .definitions!.at[value]
+        if .definitions.isVariable[value]
+        {
+            // The counters of the loops around stay the same.
+            for ref block, i in function.blocks where graph.isInLoop(cast(u32, i), loop)
+            {
+                for ref inst in function.code.toSlice()[block.first until block.first + block.count] where writesValue(inst) and inst.dst == value
+                {
+                    return UnknownStep
+                }
+            }
+
+            return 0
+        }
+
+        if at == NoValue or not graph.isInLoop(.definitions.block[value], loop)
+        {
+            return 0
+        }
+
+        let inst = function.code[at]
+        if depth == MaxDepth
+        {
+            return UnknownStep
+        }
+
+        switch inst.op
+        {
+        case .Const, .GlobalAddress, .SlotAddress:
+            return 0
+
+        case .Copy, .ExtendS, .ExtendU:
+            return .stepOf(function, graph, inst.a, loop, depth + 1)
+
+        case .Add, .Mul, .Shl:
+            let left  = .stepOf(function, graph, inst.a, loop, depth + 1)
+            let right = .stepOf(function, graph, inst.b, loop, depth + 1)
+            if left == UnknownStep or right == UnknownStep
+            {
+                return UnknownStep
+            }
+
+            if inst.op == .Add
+            {
+                return left + #wrap right
+            }
+
+            if left == 0 and right == 0
+            {
+                return 0
+            }
+
+            let factor = .isConstant(function, inst.b) ? function.code[.definitions.at[inst.b]].imm : UnknownStep
+            if right != 0 or factor == UnknownStep
+            {
+                return UnknownStep
+            }
+
+            return inst.op == .Mul ? left * #wrap factor : left << cast(u32, factor & 63)
+
+        default:
+            return UnknownStep
+        }
     }
 }
 

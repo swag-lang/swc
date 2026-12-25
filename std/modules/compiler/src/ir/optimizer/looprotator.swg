@@ -20,6 +20,7 @@ struct LoopRotator
         writes:    Array!{u32}      // Number of definitions of each value
         homes:     Array!{u32}      // Block of the last one
         isFixed:   Array!{bool}     // Instructions of the headers that give the same result at each turn
+        stores:    LoopStores
         code:      Array!{IrInst}
         blocks:    Array!{IrBlock}
     }
@@ -30,7 +31,8 @@ private const MaxHeaderSize = 10_u32
 impl LoopRotator
 {
     // Rotates the loops of `function`, and tells whether there was one. `graph` must know the loops.
-    mtd run(function: *IrFunction, graph: *const FlowGraph)->bool
+    // `places` tells where the variables of the module are.
+    mtd run(function: *IrFunction, places: [..] const KeptPlace, graph: *const FlowGraph)->bool
     {
         reset(ref .guards, function.blocks.count, NoValue)
         reset(ref .followers, function.blocks.count, NoValue)
@@ -60,7 +62,7 @@ impl LoopRotator
 
         if found
         {
-            .rebuild(function, graph)
+            .rebuild(function, places, graph)
         }
 
         return found
@@ -94,10 +96,10 @@ private impl LoopRotator
         return true
     }
 
-    mtd rebuild(function: *IrFunction, graph: *const FlowGraph)
+    mtd rebuild(function: *IrFunction, places: [..] const KeptPlace, graph: *const FlowGraph)
     {
         .placeBlocks(function)
-        .findFixed(function, graph)
+        .findFixed(function, places, graph)
         .code.clear()
         for ref it in .blocks
         {
@@ -136,11 +138,12 @@ private impl LoopRotator
     }
 
     // Finds what the headers of the rotated loops compute from values that their loop never changes.
-    mtd findFixed(function: *IrFunction, graph: *const FlowGraph)
+    mtd findFixed(function: *IrFunction, places: [..] const KeptPlace, graph: *const FlowGraph)
     {
         reset(ref .writes, function.values.count, 0)
         reset(ref .homes, function.values.count, NoValue)
         reset(ref .isFixed, function.code.count, false)
+        .stores.prepare(function, places, graph)
         for ref block, i in function.blocks
         {
             for ref inst in function.code.toSlice()[block.first until block.first + block.count] where writesValue(inst)
@@ -162,7 +165,7 @@ private impl LoopRotator
                 }
 
                 var isFixed = not (traitsOf(inst.op) & .LoadsMemory) or
-                              (inst.op == .Load and not hasEffect(function, graph, cast(u32, i)))
+                              (inst.op == .Load and not .stores.canChange(cast(u32, i), at))
                 visitReads(function, inst)
                 {
                     isFixed = isFixed and not .changesIn(function, graph, cast(u32, i), deref operand)
@@ -256,18 +259,4 @@ private impl LoopRotator
         let isBack = graph.dominates(target, from) and not (isGuard and from == target)
         return isBack ? .newIndex[target] : .guards[target]
     }
-}
-
-// Tells whether something in `loop` can write the memory.
-private func hasEffect(function: *IrFunction, graph: *const FlowGraph, loop: u32)->bool
-{
-    for ref block, i in function.blocks where graph.isInLoop(cast(u32, i), loop)
-    {
-        for ref inst in function.code.toSlice()[block.first until block.first + block.count - 1] where traitsOf(inst.op) & .Effect
-        {
-            return true
-        }
-    }
-
-    return false
 }

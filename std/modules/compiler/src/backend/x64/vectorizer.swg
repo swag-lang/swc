@@ -30,6 +30,7 @@ enum VectorShape: u8
     Index           // The number of the iteration, that constant `b` makes grow
     Accumulator     // Partial results that `Accumulate` and `Keep` change; starts with `scalar`
     Load            // Reads `from` lanes at address `address`, extended to `type`
+    Spread          // Reads one lane at address `address`, which stays the same, into every lane
     Fetch           // Reads at address `address` the bytes that several `Pick` share, up to `offset` bytes further
     Pick            // Reads one of `imm` elements of type `from`, extended to `type` without a sign, or takes it from `Fetch` `a`, `offset` bytes further
     Store           // Writes `a` at address `address`, the low `from` of each lane; `b` is the mask of these bits; with `imm`, only the three low bytes
@@ -440,6 +441,21 @@ private struct Overlap
     store: u32
 }
 
+// Tells what is known of two accesses, one of which writes.
+private enum AccessRelation: u8
+{
+    Apart       // Their order can change
+    Mixed       // It cannot
+    Unknown     // Only the addresses tell
+}
+
+// Holds the first address that some accesses touch, and the one that follows the last.
+private struct Span
+{
+    first: Known
+    end:   Known
+}
+
 // Steps that take as long as the end of a search, below which the scalar loop is faster.
 private const SearchSteps = 3_u32
 
@@ -481,6 +497,9 @@ private enum PoolLevel: u8
     Invariants     // The constants, and what is computed before the loop
 }
 
+// Stands for the step of an address that does not move steadily.
+private const UnknownStep = Swag.S64.Min
+
 // Marks the target of a jump as an index of the new blocks.
 private const IsNew = 0x8000_0000_u32
 
@@ -503,6 +522,9 @@ private const IsNew = 0x8000_0000_u32
 //
 // It never changes a result: an operation on floats keeps its order, so that a sum of floats stays
 // scalar.
+//
+// A loop can also go down an array. Its vectors then hold the elements in the order of the memory, so that the first
+// lane is the last iteration of a step. No instruction has to turn them over, but all the addresses must go down.
 struct Vectorizer
 {
     private
@@ -546,6 +568,7 @@ struct Vectorizer
         fields:    u32     // Fields of an element
         field:     u32     // Field that the current instruction works on, or `NoValue`
         stride:    u32     // Fields that the addresses suggest, or zero
+        way:       s8      // 1 when the addresses grow, -1 when they go down, zero before the first access
         hasStore:  bool
         isPatient: bool     // A condition can apply to what a total merged
         laneSize:  u8       // Size of the lanes that fill one register
@@ -563,6 +586,7 @@ struct Vectorizer
         isSigned:       bool
         isInclusive:    bool
         isRanged:       bool     // The counter must start below the limit
+        isDown:         bool     // The counter goes down, to a limit below it
         needsScalar:    bool     // The scalar loop must run last
         isScalarUsed:   bool
         depth:          u32
@@ -1055,6 +1079,7 @@ private impl Vectorizer
         .firstOp     = cast(u32, .body().vectorOps.count)
         .fields      = fields
         .stride      = 0
+        .way         = 0
         .hasStore    = false
         .needsScalar = false
         .isPatient   = false
@@ -1246,8 +1271,9 @@ private impl Vectorizer
             return false
         }
 
-        // Read the condition as what holds when the loop goes on.
-        let isFirst    = isSecond == isSwapped
+        // Read the condition as what holds when the loop goes on. A counter that goes down is the greater one.
+        .isDown = .facts[.counter].step < 0
+        let isFirst    = (isSecond == isSwapped) != .isDown
         let isPositive = (last.a == .block) != ((last.flags & .Invert) == .Invert)
         .isRanged = true
         switch compare.op
@@ -1281,8 +1307,9 @@ private impl Vectorizer
             return false
         }
 
-        // Past the greatest integer, the counter would start again.
-        if .isInclusive
+        // Past the greatest integer, or the least one, the counter would start again. The vector loop tests a limit that
+        // goes down, which is seldom a constant.
+        if .isInclusive and not .isDown
         {
             let greatest = zeroExtend(.type, Swag.U64.Max) >> (.isSigned ? 1_u32 : 0)
             return .limit == NoValue and zeroExtend(.type, .limitImm) != greatest
@@ -1314,17 +1341,17 @@ private impl Vectorizer
             return NoValue
         }
 
-        // Before the counter grows, it is one less than what the test should read.
+        // Before the counter grows, it is one step behind what the test should read.
         .shifted = value
-        .shift   = isNext or .facts[base].grows <= index ? sum.imm : sum.imm - #wrap 1
+        .shift   = isNext or .facts[base].grows <= index ? sum.imm : sum.imm - #wrap cast #bit(u64, .facts[base].step)
         return base
     }
 
-    // Returns whether `value` grows by one before position `at`.
+    // Returns whether `value` grows by one, or goes down by one, before position `at`.
     mtd isCounter(value, at: u32)->bool
     {
         let fact = ref .facts[value]
-        return fact.grows and fact.step == 1 and fact.grows <= at
+        return fact.grows and (fact.step == 1 or fact.step == -1) and fact.grows <= at
     }
 
     // Returns what is known of `value` where instruction `at` reads it.
@@ -1790,7 +1817,7 @@ private impl Vectorizer
         case .ExtendS, .ExtendU:
             let step     = .factOf(inst.a, at).step
             let isSigned = inst.op == .ExtendS
-            if .body().values[inst.a].type != .I32 or inst.type != .I64 or step < 0
+            if .body().values[inst.a].type != .I32 or inst.type != .I64
             {
                 return false
             }
@@ -1817,7 +1844,7 @@ private impl Vectorizer
         return true
     }
 
-    // Returns the bytes address `index` moves by at each iteration, or a negative number when unknown.
+    // Returns the bytes address `index` moves by at each iteration, or `UnknownStep`.
     mtd addressStep(index, at: u32)->s64
     {
         let address = .body().addresses[index]
@@ -1829,7 +1856,7 @@ private impl Vectorizer
             {
             case .Invariant: break
             case .Linear:    step = fact.step
-            default:         return -1
+            default:         return UnknownStep
             }
         }
 
@@ -1840,7 +1867,7 @@ private impl Vectorizer
             {
             case .Invariant: break
             case .Linear:    step += fact.step << address.scale
-            default:         return -1
+            default:         return UnknownStep
             }
         }
 
@@ -1893,11 +1920,24 @@ private impl Vectorizer
     // Returns the operation that reads or writes address `index`, or `NoValue`.
     mtd accessOp(op: VectorOp, index, at: u32)->u32
     {
-        // The address must move by one element at each iteration.
+        // The address must move by one element at each iteration, in the same direction as the others.
         let isStore = op.shape == .Store
         let size    = op.shape == .Store and op.imm ? cast(u32, op.imm) : 1_u32 << sizeLog2(op.from)
-        let step    = .addressStep(index, at)
+        let move    = .addressStep(index, at)
+        let isDown  = move == -cast(s64, size) and .fields == 1
+        let step    = isDown ? cast(s64, size) : move
         var added   = op
+        if step == 0 and op.shape == .Load and op.type == op.from and .fields == 1 and .mask == NoValue
+        {
+            // The loop writes too, and only the addresses tell that it is somewhere else.
+            let address = .body().addresses[index]
+            let group   = .groupOf(address, 0)
+            let result  = .addOp(VectorOp{shape: .Spread, type: op.type, from: op.from})
+            .accesses.add(Access{result, group, address.disp - .groups[group].address.disp, false})
+            .accesses.backPtr().at[0] = at
+            return result
+        }
+
         if step != size * .fields
         {
             if .fields > 1 or step <= size or step > size * MaxFields or (step & (size - 1))
@@ -1913,6 +1953,13 @@ private impl Vectorizer
             }
         }
 
+        let way = isDown ? -1_s8 : 1
+        if .way and .way != way
+        {
+            return NoValue
+        }
+
+        .way = way
         if .mask != NoValue and not .addMask(ref added, at)
         {
             return NoValue
@@ -4471,9 +4518,18 @@ private impl Vectorizer
             }
         }
 
-        for search in .searches where not search.isFound
+        for search in .searches where not search.isFound or .way < 0
         {
             return false
+        }
+
+        // The numbers of the iterations would be in the other order.
+        for i in .firstOp until cast(u32, .body().vectorOps.count) where .way < 0
+        {
+            if .body().vectorOps[i].shape == .Index
+            {
+                return false
+            }
         }
 
         for value in .touched
@@ -5347,16 +5403,28 @@ private impl Vectorizer
         }
 
         let limit = .limit == NoValue ? constant(.type, .limitImm) : .startOf(.limit)
+        let low   = .isDown ? limit : start
+        let high  = .isDown ? start : limit
         if .isRanged
         {
             let isBelow = .isInclusive ? (.isSigned ? IrOp.LeS : .LeU) : (.isSigned ? IrOp.LtS : .LtU)
-            if not .require(isBelow, .type, start, limit)
+            if not .require(isBelow, .type, low, high)
             {
                 return false
             }
         }
 
-        var count = .binary(.Sub, .type, limit, start)
+        if .isInclusive and .isDown
+        {
+            // Below the least integer, the counter would start again from the greatest.
+            let least = constant(.type, .isSigned ? 1_u64 << (sizeLog2(.type) == 3 ? 63_u32 : 31) : 0)
+            if not .require(.isSigned ? .LtS : .LtU, .type, least, limit)
+            {
+                return false
+            }
+        }
+
+        var count = .binary(.Sub, .type, high, low)
         if .type == .I32
         {
             count = .extend(count, false)
@@ -5365,6 +5433,14 @@ private impl Vectorizer
         if .isInclusive
         {
             count = .binary(.Add, .I64, count, constant(.I64, 1))
+        }
+
+        if count.kind == .Value and .growing.contains(count.value)
+        {
+            // A counter that goes down to zero holds the count, but not after the vectors.
+            let kept = .body().addTemporary(.I64)
+            .emit(Inst{op: .Copy, type: .I64, dst: kept, a: count.value, b: NoValue, c: NoValue})
+            count = Known{value: kept}
         }
 
         // A last step works on one copy, or on half of the only one.
@@ -5387,9 +5463,15 @@ private impl Vectorizer
 
         for guard in .guards
         {
-            let last = .binary(.Add, .I64, .extend(.startOf(guard.source), guard.isSigned), .binary(.Mul, .I64, count, constant(.I64, cast #bit(u64, guard.step))))
-            let top  = constant(.I64, guard.isSigned ? 1_u64 << 31 : 1_u64 << 32)
-            if not .require(guard.isSigned ? .LeS : .LeU, .I64, last, top)
+            let from  = .extend(.startOf(guard.source), guard.isSigned)
+            let step  = constant(.I64, cast #bit(u64, guard.step))
+            let moves = guard.step < 0 ? .binary(.Sub, .I64, count, constant(.I64, 1)) : count
+            let last  = .binary(.Add, .I64, from, .binary(.Mul, .I64, moves, step))
+            let edge  = guard.step < 0 ? (guard.isSigned ? -0x8000_0000_s64 : 0) : guard.isSigned ? 0x8000_0000_s64 : 0x1_0000_0000
+            let bound = constant(.I64, cast #bit(u64, edge))
+            let isIn  = guard.step < 0 ? .require(.LeS, .I64, bound, last)
+                        : .require(guard.isSigned ? .LeS : .LeU, .I64, last, bound)
+            if not isIn
             {
                 return false
             }
@@ -5438,84 +5520,42 @@ private impl Vectorizer
         {
             for i in k
             {
+                switch .relationOf(ref .accesses[i], ref .accesses[k], width, rounds)
+                {
+                case .Apart:   break
+                case .Mixed:   return false
+                case .Unknown: checks += 1
+                }
+            }
+        }
+
+        if checks > MaxChecks
+        {
+            return .checkGroups(width, rounds, MaxChecks)
+        }
+
+        for k in .accesses.count
+        {
+            for i in k
+            {
                 let a = .accesses[i]
                 let b = .accesses[k]
-                if not a.isStore and not b.isStore
+                if .relationOf(ref a, ref b, width, rounds) != .Unknown
                 {
                     continue
                 }
 
-                // Operation `a` runs before `b`, over all the lanes: `b` must not be where an earlier
-                // lane was to write or read before `a`.
-                let from  = .groups[a.group].start
-                let into  = .groups[b.group].start
-                let same  = .groups[a.group].step == .groups[b.group].step
-                let bytes = cast(s64, width * .groups[a.group].step)
-                if from.kind != .Value and
-                   into.kind != .Value and
-                   (from.kind != into.kind or (from.kind == .Slot and from.base != into.base))
+                if .groups[a.group].step == .groups[b.group].step and .isOrdered(ref a, ref b)
                 {
-                    continue
-                }
-
-                let isKnown   = from.kind == into.kind and (from.kind == .Data or from.base == into.base)
-                let isOrdered = .isOrdered(ref a, ref b)
-                if not isOrdered
-                {
-                    // Only elements that no iteration has in common can change order. Two other arrays must then not
-                    // touch at all.
-                    let distance = Math.abs(into.disp + b.disp - from.disp - a.disp)
-                    if .fields > 1 or (same and isKnown)
-                    {
-                        if not same or not isKnown or distance < .groups[a.group].step
-                        {
-                            return false
-                        }
-                    }
-                }
-
-                if same and isKnown
-                {
-                    let distance = into.disp + b.disp - from.disp - a.disp
-                    if distance > 0 and distance < bytes
-                    {
-                        return false
-                    }
-
-                    continue
-                }
-
-                if isKnown and rounds.kind == .Constant
-                {
-                    let distance = into.disp + b.disp - from.disp - a.disp
-                    let before   = cast #bit(s64, rounds.bits) * .groups[a.group].step
-                    let after    = cast #bit(s64, rounds.bits) * .groups[b.group].step
-                    if distance < before and distance > -after
-                    {
-                        return false
-                    }
-
-                    continue
-                }
-
-                checks += 1
-                if checks > MaxChecks
-                {
-                    return false
-                }
-
-                let first  = .addressValue(a)
-                let second = .addressValue(b)
-                if same and isOrdered
-                {
-                    let distance = .binary(.Sub, .I64, second, first)
+                    let bytes    = cast(u64, width * .groups[a.group].step)
+                    let distance = .distanceTo(b, a)
                     let shifted  = .binary(.Add, .I64, distance, constant(.I64, Swag.U64.Max))
-                    if not .require(.LeU, .I64, constant(.I64, cast(u64, bytes - 1)), shifted)
+                    if not .require(.LeU, .I64, constant(.I64, bytes - 1), shifted)
                     {
                         return false
                     }
                 }
-                else if not .requireApart(first, second, .groups[a.group].step, .groups[b.group].step, rounds)
+                else if not .requireApart(.spanOf(a, a, rounds), .spanOf(b, b, rounds))
                 {
                     return false
                 }
@@ -5523,6 +5563,122 @@ private impl Vectorizer
         }
 
         return true
+    }
+
+    // Does the same with fewer tests: each one compares all that two groups can touch.
+    mtd checkGroups(width: u32, rounds: Known, most: u32)->bool
+    {
+        var checks = 0_u32
+        for into in cast(u32, .groups.count)
+        {
+            for from in cast(u32, .groups.count)
+            {
+                var isNeeded: bool
+                for ref a in .accesses where a.group == from
+                {
+                    for ref b in .accesses where b.group == into and b.isStore and (not a.isStore or from < into)
+                    {
+                        isNeeded = isNeeded or
+                                   .relationOf(a, b, width, rounds) == .Unknown or
+                                   .relationOf(b, a, width, rounds) == .Unknown
+                    }
+                }
+
+                if not isNeeded
+                {
+                    continue
+                }
+
+                checks += 1
+                if checks > most or
+                   from == into or
+                   not .requireApart(.groupSpan(from, rounds), .groupSpan(into, rounds))
+                {
+                    return false
+                }
+            }
+        }
+
+        return true
+    }
+
+    // Tells whether two accesses of `rounds` iterations can keep the order that vectors of `width` lanes give them, where
+    // `a` comes before `b`.
+    mtd relationOf(a, b: *const Access, width: u32, rounds: Known)->AccessRelation
+    {
+        if not a.isStore and not b.isStore or .areApart(a.group, b.group)
+        {
+            return .Apart
+        }
+
+        // Operation `a` runs before `b`, over all the lanes: `b` must not be where an earlier lane was to write or read
+        // before `a`.
+        let from    = .groups[a.group].start
+        let into    = .groups[b.group].start
+        let same    = .groups[a.group].step == .groups[b.group].step
+        let bytes   = cast(s64, width * .groups[a.group].step)
+        let isKnown = from.kind == into.kind and (from.kind == .Data or from.base == into.base)
+        let first   = from.disp + a.disp
+        let second  = into.disp + b.disp
+        if not .isOrdered(a, b)
+        {
+            // Only elements that no iteration has in common can change order. Two other arrays must then not touch at
+            // all.
+            let distance = Math.abs(second - first)
+            if (.fields > 1 or (same and isKnown)) and
+               (not same or not isKnown or distance < .groups[a.group].step)
+            {
+                return .Mixed
+            }
+        }
+
+        if same and isKnown
+        {
+            let distance = (second - first) * .way
+            return distance > 0 and distance < bytes ? .Mixed : .Apart
+        }
+
+        if isKnown and rounds.kind == .Constant
+        {
+            let sizeA  = .sizeOf(a)
+            let sizeB  = .sizeOf(b)
+            let spanA  = (cast #bit(s64, rounds.bits) - 1) * .groups[a.group].step
+            let spanB  = (cast #bit(s64, rounds.bits) - 1) * .groups[b.group].step
+            let startA = .way < 0 ? first - spanA : first
+            let startB = .way < 0 ? second - spanB : second
+            return startB < startA + spanA + sizeA and startA < startB + spanB + sizeB ? .Mixed : .Apart
+        }
+
+        return .Unknown
+    }
+
+    // Returns whether two groups are in different variables. A caller cannot know the address of one of this function.
+    mtd areApart(a, b: u32)->bool
+    {
+        let from = .groups[a].start
+        let into = .groups[b].start
+        if from.kind != .Value and into.kind != .Value
+        {
+            return from.kind != into.kind or (from.kind == .Slot and from.base != into.base)
+        }
+
+        return (from.kind == .Slot and .isArgument(b)) or (into.kind == .Slot and .isArgument(a))
+    }
+
+    // Returns whether the addresses of `group` come from the caller.
+    mtd isArgument(group: u32)->bool
+    {
+        let address = ref .groups[group].address
+        return address.kind == .Value and
+               .body().values[address.base].isParam and
+               .body().values[address.base].defs == 1
+    }
+
+    // Returns the bytes between two elements of an access, or those of its only one.
+    mtd sizeOf(access: *const Access)->s64
+    {
+        let step = .groups[access.group].step
+        return step ? cast(s64, step) : 1_s64 << sizeLog2(.body().vectorOps[access.op].from)
     }
 
     // Returns whether, in one iteration, `a` handles each field before `b` does it and the next ones.
@@ -5547,6 +5703,51 @@ private impl Vectorizer
         return true
     }
 
+    // Returns how far `access` is after `other`, in the direction of the loop, when their elements have one size.
+    mtd distanceTo(access, other: Access)->Known
+    {
+        let place = .addressValue(access)
+        let from  = .addressValue(other)
+        return .way < 0 ? .binary(.Sub, .I64, from, place) : .binary(.Sub, .I64, place, from)
+    }
+
+    // Returns what `rounds` iterations touch from access `low` to access `high`, of the same group.
+    mtd spanOf(low, high: Access, rounds: Known)->Span
+    {
+        let step = .groups[low.group].step
+        let size = constant(.I64, cast(u64, .sizeOf(ref high)))
+        let from = .addressValue(low)
+        if step == 0
+        {
+            return Span{from, .binary(.Add, .I64, .addressValue(high), size)}
+        }
+
+        let moves = .binary(.Mul, .I64, rounds, constant(.I64, step))
+        let last  = .addressValue(high)
+        return .way > 0 ? Span{from, .binary(.Add, .I64, last, moves)}
+               : Span{.binary(.Sub, .I64, .binary(.Add, .I64, from, size), moves), .binary(.Add, .I64, last, size)}
+    }
+
+    // Returns what all the accesses of `group` touch.
+    mtd groupSpan(group: u32, rounds: Known)->Span
+    {
+        var low, high = NoValue
+        for ref access, i in .accesses where access.group == group
+        {
+            if low == NoValue or access.disp < .accesses[low].disp
+            {
+                low = cast(u32, i)
+            }
+
+            if high == NoValue or access.disp + .sizeOf(access) > .accesses[high].disp + .sizeOf(ref .accesses[high])
+            {
+                high = cast(u32, i)
+            }
+        }
+
+        return .spanOf(.accesses[low], .accesses[high], rounds)
+    }
+
     mtd addressValue(access: Access)->Known
     {
         let group = ref .groups[access.group]
@@ -5560,13 +5761,11 @@ private impl Vectorizer
         return .binary(.Add, .I64, base, disp)
     }
 
-    // Goes on only when two arrays do not touch at all.
-    mtd requireApart(first, second: Known, firstStep, secondStep: u32, rounds: Known)->bool
+    // Goes on only when `a` and `b` do not touch at all.
+    mtd requireApart(a, b: Span)->bool
     {
-        let firstEnd  = .binary(.Add, .I64, first, .binary(.Mul, .I64, rounds, constant(.I64, firstStep)))
-        let secondEnd = .binary(.Add, .I64, second, .binary(.Mul, .I64, rounds, constant(.I64, secondStep)))
         var isTrue: bool
-        if .compare(.LeU, .I64, firstEnd, second, ref isTrue)
+        if .compare(.LeU, .I64, a.end, b.first, ref isTrue)
         {
             // Two blocks follow: the second test, and what comes next.
             let next = cast(u32, .blocks.count)
@@ -5575,7 +5774,7 @@ private impl Vectorizer
         }
 
         let count = .blocks.count
-        if not .require(.LeU, .I64, secondEnd, first)
+        if not .require(.LeU, .I64, b.end, a.first)
         {
             return false
         }
@@ -5648,7 +5847,7 @@ private impl Vectorizer
 
                 if from.kind == into.kind and (from.kind == .Data or from.base == into.base)
                 {
-                    let distance = into.disp + store.disp - from.disp - load.disp
+                    let distance = (into.disp + store.disp - from.disp - load.disp) * .way
                     if distance <= 0 and distance > -cast(s64, rest * step)
                     {
                         return false
@@ -5669,6 +5868,10 @@ private impl Vectorizer
     // When `count` is another number, writes the end too, with one more step for the last iterations.
     mtd writeSteps(copies, clobbers, width: u32, rounds, all, count: Known, rest: u32)
     {
+        // A single step needs no counter.
+        let isOnce  = rounds.kind == .Constant and rounds.bits == width
+        let isAlone = isOnce and count.kind == .Constant and count.bits == width
+
         // Fill the vectors that live through the loop.
         let setup = .body().arguments.count
         for i in .firstOp until cast(u32, .body().vectorOps.count)
@@ -5681,6 +5884,12 @@ private impl Vectorizer
                 .body().arguments.add(op.address)
 
             case .Accumulator:
+                if op.scalar != NoValue and op.isSplit and not isFloat(op.type)
+                {
+                    let start = .firstValue(op.scalar)
+                    op.scalar = start.kind == .Constant and not start.bits ? NoValue : op.scalar
+                }
+
                 op.address = op.scalar
                 if op.address != NoValue
                 {
@@ -5695,20 +5904,24 @@ private impl Vectorizer
         // Put each address in one register, and index them all by the same counter.
         for ref group in .groups
         {
-            if group.start.kind == .Data
+            if group.start.kind == .Data and group.step and not isAlone
             {
                 group.start = Address{base: .pointerTo(group.start)}
             }
         }
 
-        let elements = .binary(.Mul, .I64, rounds, constant(.I64, .fields))
+        let isBack   = .way < 0
+        let elements = .binary(.Mul, .I64, rounds, constant(.I64, isBack ? Swag.U64.Max : .fields))
         let bound    = .valueOrConstant(elements)
         let index    = .body().addTemporary(.I64)
-        .emit(Inst{op: .Const, type: .I64, dst: index, a: NoValue, b: NoValue, c: NoValue})
+        if not isAlone
+        {
+            .emit(Inst{op: .Const, type: .I64, dst: index, a: NoValue, b: NoValue, c: NoValue})
+        }
 
         // An address cannot multiply its index by three.
         var triple = NoValue
-        for access in .accesses where triple == NoValue and .groups[access.group].step / .fields == 3
+        for access in .accesses where not isAlone and triple == NoValue and .groups[access.group].step / .fields == 3
         {
             triple = .body().addTemporary(.I64)
             .emit(Inst{op: .Const, type: .I64, dst: triple, a: NoValue, b: NoValue, c: NoValue})
@@ -5717,7 +5930,11 @@ private impl Vectorizer
         .addPart(.Setup, NoValue, setup)
 
         let step = .body().arguments.count
-        .body().arguments.add(index)
+        if not isAlone
+        {
+            .body().arguments.add(index)
+        }
+
         if triple != NoValue
         {
             .body().arguments.add(triple)
@@ -5728,9 +5945,13 @@ private impl Vectorizer
             let group    = ref .groups[access.group]
             var place    = group.start
             let isTriple = group.step / .fields == 3
-            place.index = isTriple ? triple : index
-            place.scale = isTriple ? 0_u8 : cast(u8, Math.trailingZeros(group.step / .fields))
-            place.disp  += access.disp
+            place.disp += access.disp - (.way < 0 ? cast(s64, (width - 1) * group.step) : 0)
+            if group.step and not isAlone
+            {
+                place.index = isTriple ? triple : index
+                place.scale = isTriple ? 0_u8 : cast(u8, Math.trailingZeros(group.step / .fields))
+            }
+
             let op = ref .body().vectorOps[access.op]
             op.address = .body().addAddress(place)
             if op.shape == .Pick and op.a != NoValue and not op.offset
@@ -5761,16 +5982,28 @@ private impl Vectorizer
             .emit(Inst{op: .Jump, dst: NoValue, a: loop})
         }
 
-        .beginBlock(.depth)
+        .beginBlock(isOnce ? .depth - 1 : .depth)
         .addPart(.Step, NoValue, step, copies)
-        if triple != NoValue
+        if triple != NoValue and (not isOnce or hasRest)
         {
             .emit(Inst{op: .Add, type: .I64, flags: .ImmB, dst: triple, a: triple, b: NoValue, c: NoValue, imm: width * 3})
         }
 
-        .emit(Inst{op: .Add, type: .I64, flags: .ImmB, dst: index, a: index, b: NoValue, c: NoValue, imm: width * .fields})
-        discard .compare(.LtU, .I64, Known{value: index}, bound, ref isTrue)
-        .branch(loop, cast(u32, .blocks.count) | IsNew)
+        if not isOnce or hasRest
+        {
+            .emit(Inst{op: .Add, type: .I64, flags: .ImmB, dst: index, a: index, b: NoValue, c: NoValue, imm: isBack ? 0 - #wrap width : width * .fields})
+        }
+
+        if isOnce
+        {
+            .emit(Inst{op: .Jump, dst: NoValue, a: cast(u32, .blocks.count) | IsNew})
+        }
+        else
+        {
+            discard .compare(isBack ? .Ne : .LtU, .I64, Known{value: index}, bound, ref isTrue)
+            .branch(loop, cast(u32, .blocks.count) | IsNew)
+        }
+
         .body().vectorLoops.add(VectorLoop{.firstOp, cast(u32, .body().vectorOps.count), copies, clobbers, .spares, .homes})
         if hasRest
         {
@@ -5782,6 +6015,12 @@ private impl Vectorizer
             }
 
             .beginBlock(.depth - 1)
+            if isBack
+            {
+                // The addresses are those of a whole step.
+                .emit(Inst{op: .Add, type: .I64, flags: .ImmB, dst: index, a: index, b: NoValue, c: NoValue, imm: width - rest})
+            }
+
             .addPart(.Step, NoValue, step, copies / 2)
             with let part = .lastInst()
             {
@@ -5817,14 +6056,14 @@ private impl Vectorizer
             let bytes = cast(u64, rest * .groups[load.group].step)
             let next  = cast(u32, .blocks.count + 1) | IsNew
             .beginBlock(.depth - 1)
-            let distance = .binary(.Sub, .I64, .addressValue(.accesses[overlap.store]), .addressValue(load))
+            let distance = .distanceTo(.accesses[overlap.store], load)
             let shifted  = .binary(.Add, .I64, distance, constant(.I64, bytes - 1))
             discard .compare(.LtU, .I64, shifted, .valueOrConstant(constant(.I64, bytes)), ref isTrue)
             .branch(end + 1, next)
         }
 
         .beginBlock(.depth - 1)
-        let first = .binary(.Sub, .I64, count, constant(.I64, rest))
+        let first = isBack ? .binary(.Sub, .I64, constant(.I64, width), count) : .binary(.Sub, .I64, count, constant(.I64, rest))
         .emit(Inst{op: .Copy, type: .I64, dst: index, a: .valueOf(first, .I64), b: NoValue, c: NoValue})
         if triple != NoValue
         {

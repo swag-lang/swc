@@ -689,17 +689,38 @@ impl MemoryChecker
 
         for ref scoped in marks.strict where scoped.kind == .Scope
         {
+            // The blocks follow each other in the code.
+            var firstBlock = 0_u64
+            var end        = code.blocks.count
+            while firstBlock < end
+            {
+                let middle = (firstBlock + end) / 2
+                let block  = ref code.blocks[middle]
+                if block.first + block.count <= scoped.first
+                {
+                    firstBlock = middle + 1
+                }
+                else
+                {
+                    end = middle
+                }
+            }
+
             for ref place in marks.places where place.extent == scoped.what and
                                                 slotOf[place.value] != NoValue and
                                                 place.kind != .Temporary
             {
                 let region = .slotRegion[slotOf[place.value]]
                 var event  = MemoryEvent{at: scoped.last, kind: .Leaves, place: {region: region, type: .graph.regions[.graph.find(region)].type}, isStorage: true, isEntry: true, isGiven: true, name: place.name}
-                for ref block in code.blocks
+                for ref block in code.blocks[firstBlock until code.blocks.count]
                 {
+                    if block.first >= scoped.last
+                    {
+                        break
+                    }
+
                     let last = block.first + block.count - 1
-                    if block.first < scoped.last and
-                       scoped.last <= last and
+                    if scoped.last <= last and
                        block.first + block.count > scoped.first
                     {
                         // The code goes on after the block.

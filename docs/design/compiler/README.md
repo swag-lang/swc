@@ -369,6 +369,8 @@ it, so discuss the contract before the code.
   The same proofs make unsigned the division of what is never negative by a constant. `DivU` and `RemU` then keep the number
   of low bits that the dividend can have, which is only true where the program reads the result: merging two divisions
   keeps the bits when both agree and forgets them otherwise.
+  They also extend an index of 32 bits before a constant is added to it, when the sum cannot wrap: the constant then goes
+  in the address, and one extension serves all the accesses around an index.
 - `productnarrower.swg` then computes with 32 bits the products that used 64 bits for the test that is gone.
 - `loopguardmover.swg` tests once, before a small loop without a call, what the tests in it need for all its turns: that
   `n` is at most `cells.count` for a loop over `n` that reads `cells[i]`. When it holds, a copy of the loop without any test

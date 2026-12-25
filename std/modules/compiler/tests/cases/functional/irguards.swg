@@ -533,3 +533,70 @@ private func dividedAs(b: *IrWriter, op: IrOp, value, width: u32)->u32
         }
     }
 }
+
+// Writes `table[index + added]` and `table[index]` for an index of 32 bits, below `limit` when the test is there, and at
+// least zero when `isPositive`. Without them, the index wraps for some inputs.
+private func addIndices(module: *IrModule, added: s64, isTested, isPositive: bool)
+{
+    var b      = start(module)
+    let index  = b.op(.Truncate, .I32, 0)
+    let inside = b.addBlock()
+    let out    = b.addBlock()
+    let test   = b.op(.LtS, .I32, index, b.op(.Truncate, .I32, 1))
+    b.branch(isTested ? test : b.op(.Ne, .I32, index, b.integer(.I32, 77)), inside, out)
+    b.begin(out)
+    b.ret(b.integer(.I64, 3))
+    b.begin(inside)
+    if isPositive
+    {
+        let next = b.addBlock()
+        b.branch(b.op(.LeS, .I32, b.integer(.I32, 0), index), next, out)
+        b.begin(next)
+    }
+
+    let sum    = b.op(.Add, .I32, index, b.integer(.I32, added))
+    let first  = b.op(.ExtendS, .I64, sum)
+    let second = b.op(.ExtendS, .I64, index)
+    b.ret(b.op(.Xor, .I64, b.op(.Mul, .I64, first, b.integer(.I64, 31)), second))
+}
+
+// A constant is added after the extension only when the sum of 32 bits cannot wrap.
+#test
+{
+    for added in [1_s64, 2, -1]
+    {
+        for isTested in [false, true]
+        {
+            for isPositive in [false, true]
+            {
+                var module: IrModule
+                addIndices(ref module, added, isTested, isPositive)
+                Swag.require(verifyModule(ref module).isValid())
+                var source = module
+                optimizeModule(ref module, .Full)
+                for x in [0_u64, 1, 5, 0x7FFF_FFFE, 0x7FFF_FFFF, 0x8000_0000, 0x8000_0001, 0xFFFF_FFFF]
+                {
+                    for y in [0_u64, 6, 0x7FFF_FFFF, 0x8000_0000]
+                    {
+                        var interpreter: Interpreter
+                        requireLoaded(ref interpreter, ref source)
+                        let wanted = interpreter.call(0, [x, y, 0, 0]).value
+                        requireLoaded(ref interpreter, ref module)
+                        Swag.require(interpreter.call(0, [x, y, 0, 0]).value == wanted)
+                    }
+                }
+
+                // `index < limit` leaves room for one, and `index >= 0` for a decrease.
+                var narrow: u32
+                for ref inst in module.functions[0].code where inst.op == .Add and inst.type == .I32
+                {
+                    narrow += 1
+                }
+
+                let isExact = added == 1 ? isTested : added < 0 and isPositive
+                Swag.require((narrow == 0) == isExact and checkModule(ref module, ref source), Format.toString("% % %", added, isTested, isPositive).toString())
+                Swag.require(countOf(ref module, 0, .ExtendS) == 0 or not isPositive or not isExact)
+            }
+        }
+    }
+}

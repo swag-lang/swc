@@ -210,8 +210,8 @@ struct AppStrings
     explore_FolderTree:            string = "Left Pane"
     explore_CollapseAll:           string = "Collapse All"                 // Command closing every open folder of the tree.
     explore_TreeFiles:             string = "Files in Tree"                // Command listing or hiding the files of the tree.
-    explore_ShowFiles:             string = "Show Files"                   // Foot of a tree that lists folders only.
-    explore_HideFiles:             string = "Hide Files"                   // Foot of a tree that lists its files.
+    explore_OneFolder:             string = "1 folder"                     // Foot of a tree that lists one folder.
+    explore_FolderCount:           string = "% folders"                    // Foot of a tree: how many folders it lists.
     explore_ToggleSection:         string = "Fold or Unfold a Section"     // Command hiding or showing the rows of one section of the tree.
     explore_MovePinUp:             string = "Move Up"                      // Moves a pinned folder before the one above it.
     explore_MovePinDown:           string = "Move Down"                    // Moves a pinned folder after the one below it.

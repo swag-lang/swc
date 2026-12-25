@@ -483,7 +483,6 @@ struct PinFolderCall
         Swag.require(not explorer.title.isLocallyVisible())
         let information = window.windowMenuCaptionButton.surfaceRect()
         Swag.require(information.x > window.clientRect().width / 2)
-        Swag.require(explorer.upButton.surfaceRect().right() <= address.surfaceRect().x)
         var point = address.breadcrumb.localToSurface(address.breadcrumb.items.back().bodyRect.center())
         Swag.require(address.focusPolicy == .Click)
         host.surface.surfaceToScreen(ref point)

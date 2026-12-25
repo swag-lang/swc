@@ -126,16 +126,17 @@ private func exportProvider(work: *DriverWorkspace, kind, configuration: string)
 // A clause of the interface can name a group: a strict program believes each clause of it.
 #test
 {
-    const Strict = """#global #[Swag.StrictSafety]
-                      func held(node: *Provider.Node)->u32
-                      {
-                          let value = ref node.value
-                          Provider.pump()
-                          return deref value
-                      }
+    const Strict = """
+        #global #[Swag.StrictSafety]
+        func held(node: *Provider.Node)->u32
+        {
+            let value = ref node.value
+            Provider.pump()
+            return deref value
+        }
 
-                      #main { Provider.pump() }
-                      """
+        #main { Provider.pump() }
+        """
 
     var work: DriverWorkspace
     work.add("source/provider/module.swg", ProviderSetup)

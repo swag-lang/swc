@@ -262,10 +262,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - `Voice.codec` of `audio` can take `Swag.Owns` once `ICodec` has a method that says `drops ICodec`. Each codec has to write it.
 - Refused on purpose: `Memory.delete(.item)` then `.item = Memory.new!{Item}()`, for a field with `Swag.Owns`. The program can have a handle or
   a closure that leads to the struct, so that the second call could read the field. Make the new object first, or write null before.
-- Question for the owner, from `gui`: the functions that run the loop of the events, as `Application.runFrame` and a modal box, can end each
-  thing that the application releases between two events: windows, themes, timers, images, items. About 87 functions of `gui`, and each
-  strict function that calls one, need more than ten clauses for it. Proposal: one name for "what the application releases between two
-  events", which `gui` declares once and a clause can name, as `ends released` with a list of types on the declaration.
+- Next: declare `released` in `gui` with `Swag.EndsGroup`, once the clauses for storage that no signature shows are gone, and use it in the
+  functions that run the loop of the events.
+- The help of `strict_err_missing_clause` can propose `where any Run.f keeps l`, for a store through an address that a parameter shows. The
+  parser refuses this clause. `t.r.f keeps l` says it when a field leads there. No clause does for an element of a list, so that the store
+  has to be in the function that owns the list. The help has to name the path, or say that there is no clause.
 - Evidence: the address in a `Swag.RWLock` and in a `Swag.Condition` shows nothing, as the one in a `Swag.Mutex`.
 - Evidence: the writes of a variable that keeps an address are told apart (`memory.turns.swg`). A variable whose address is taken, or
   that is a field, still joins its views.

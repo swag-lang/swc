@@ -59,7 +59,7 @@ impl GroupTexts
     mtd find(program: *Program, function: u32, list: [..] const String)->{index: u64, name: String}
         where ends me
     {
-        var best:  {index: u64, name: String}
+        var best: {index: u64, name: String}
         var count = LeastLacking - 1
         var size  = 0_u64
         if list.count < LeastLacking

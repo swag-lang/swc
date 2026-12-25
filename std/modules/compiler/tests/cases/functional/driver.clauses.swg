@@ -141,45 +141,46 @@ const Expected = [
 // A group takes the place of its clauses when a function lacks at least three of them, and a function that names it lacks none.
 #test
 {
-    const Release = """using Core
+    const Release = """
+        using Core
 
-                       struct Window { name: String }
-                       struct Theme  { name: String }
-                       struct Timer  { name: String }
-                       struct App
-                       {
-                           #[Swag.View]
-                           window: maybe *Window
-                           #[Swag.View]
-                           theme: maybe *Theme
-                           #[Swag.View]
-                           timer: maybe *Timer
-                       }
+        struct Window { name: String }
+        struct Theme  { name: String }
+        struct Timer  { name: String }
+        struct App
+        {
+            #[Swag.View]
+            window: maybe *Window
+            #[Swag.View]
+            theme: maybe *Theme
+            #[Swag.View]
+            timer: maybe *Timer
+        }
 
-                       #[Swag.EndsGroup]
-                       func released()
-                           where ends any Window
-                           where ends any Theme
-                           where ends any Timer
-                       {}
+        #[Swag.EndsGroup]
+        func released()
+            where ends any Window
+            where ends any Theme
+            where ends any Timer
+        {}
 
-                       func three(app: *App) { Memory.delete(app.window); Memory.delete(app.theme); Memory.delete(app.timer) }
-                       func two(app: *App) { Memory.delete(app.window); Memory.delete(app.theme) }
-                       func hasOne(app: *App)
-                           where ends any Window
-                       {
-                           three(app)
-                       }
+        func three(app: *App) { Memory.delete(app.window); Memory.delete(app.theme); Memory.delete(app.timer) }
+        func two(app: *App) { Memory.delete(app.window); Memory.delete(app.theme) }
+        func hasOne(app: *App)
+            where ends any Window
+        {
+            three(app)
+        }
 
-                       func hasAll(app: *App)
-                           where ends released
-                       {
-                           three(app)
-                       }
+        func hasAll(app: *App)
+            where ends released
+        {
+            three(app)
+        }
 
-                       // The parameter hides the short name of the group.
-                       func hides(released: *App) { three(released) }
-                       """
+        // The parameter hides the short name of the group.
+        func hides(released: *App) { three(released) }
+        """
 
     var work = DriverWorkspace{root: rootOfSources()}
     work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")

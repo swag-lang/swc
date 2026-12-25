@@ -27,6 +27,7 @@ struct MemoryPlace
     type:   TypeId = Native.Invalid     // Of what is there, or `Invalid`
     base:   u32    = NoValue            // Value that led to it
     isHeld: bool                        // Only what it shows matters: the place itself is a copy
+    isValue: bool                       // A clause names it for what its addresses show too, as [[Compiler.Semantic.isGenericValue]]
     flags:  RegionFlags                 // Of the parameter or the variable of the module that a clause names, or `Zero`
     root:   u32                         // Its number
     holder: u32    = NoValue            // Region of the address that leads to it, when it is behind a field
@@ -103,6 +104,7 @@ struct MemoryStore
     type:   TypeId            // What the address there says that it shows, when this is known
     behind: BehindMade = .Nothing     // Whether the function made an object between the place and what it shows
     maker:  TypeId            // Type of this object
+    named:  u64 = Swag.U64.Max     // Origin of the object that a callee keeps, when a clause names one and not something behind it
 }
 
 // Tells how an object that the function made is between a place and a view.
@@ -306,6 +308,7 @@ struct MemoryChecker
     visits:       RegionVisits
     climbs:       RegionVisits
     followed:     RegionVisits     // By region, twice, with one more behind a view: those whose links the search followed
+    isNarrow:     bool     // Only what a clause names is looked for, and not what it leads to
     climbGoal:    ClimbGoal
     nearest:      Array!{MemoryRoot}
     nearestSeen:  MarkTable

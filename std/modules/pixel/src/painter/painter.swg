@@ -614,6 +614,7 @@ impl Painter
     //
     // The returned interface borrows the concrete renderer.
     mtd renderer()->IRenderer
+        where result from .rendererItf
     {
         Swag.assert(.rendererItf != null, "painter has no renderer")
         return .rendererItf

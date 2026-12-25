@@ -853,9 +853,10 @@ On 2026-12-25, by the owner:
     items of lists, menus and tabs, with the application, the painter and the fonts. `gui` declares it once as a
     [group](#clauses). About 60 functions run the loop or open a modal window, and had more than five clauses that said the same.
     By the lead of the work: the group is a declaration that any module can make, and not a word of the language.
-15. **`x keeps y` names `y` and what `y` holds in itself**, and no longer what it owns behind an address or a list. A place that shows an
-    item says so: `desk keeps note.items`. A clause that names the wrong object no longer passes. The trial took 45% off the
-    instructions of the checkers in `gui`, and 15 clauses of the modules change. Accepted, not on `master` yet.
+15. **`x keeps y` names `y` and what `y` owns**, and no longer what a view of `y` leads to. To keep what a view shows, the clause names this
+    view: `path keeps step.next`. When `y` has nothing of the type that is kept, by itself or in what it owns, the clause is about what
+    its views show, and the body can keep nothing else. In a generic function, `keeps value` for a `value: *T` means the object and what its views
+    show, since the signature cannot name the fields of `T`. A clause that names the wrong object no longer passes.
 16. **`where result keeps y` says that the result is a new object that shows `y`**, as a page that its function makes for a window.
     `result from y` still says that the result is `y` or something that `y` leads to: a wider meaning of it would refuse 259 functions.
     Accepted. It comes to `master` once the functions of this kind, about 50, have a correct clause and its cost is measured.

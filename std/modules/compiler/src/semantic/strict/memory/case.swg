@@ -12,7 +12,7 @@ using Core
 private const NoSource = Swag.U64.Max
 
 // Returns the source of the values read from an address in memory, which is no register.
-private func wordSource(word: u32)->u64 => cast(u64, word + 1) << 32
+func wordSource(word: u32)->u64 => cast(u64, word + 1) << 32
 
 impl MemoryChecker
 {

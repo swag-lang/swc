@@ -120,6 +120,7 @@ private struct SyntaxParser
     list:        OpenList
 
     lastStatement:   NodeId                // Previous statement of the list being read
+    lastStatementAt: TokenId               // Its first token
     lastError:       TokenId = NoToken     // A token reports one error, however many rules reject it
     silenced:        bool                  // The last error was not reported, so its notes are not either
     parenTypeInner:  TokenId = NoToken     // First token of the parenthesized type being read
@@ -993,6 +994,7 @@ private impl SyntaxParser
         defer .endChain(outer)
 
         // Most expressions have no operator.
+        let start = .index
         let first = .parsePrefix()
         if not isOperator(.kind)
         {
@@ -1000,11 +1002,11 @@ private impl SyntaxParser
         }
 
         // The conditional forms read their right side recursively, so they bind to the right.
-        let left = .parseLogicalAfter(.parseComparisonAfter(.parseBinaryAfter(first, 0), 0), 0)
+        let left = .parseLogicalAfter(.parseComparisonAfter(.parseBinaryAfter(first, start, 0), start, 0), 0)
         if .kind == .KwdOrElse
         {
             let token = .consume()
-            return .add(.NullCoalescingExpr, token, left, .parseExpression())
+            return .add(.NullCoalescingExpr, token, left, .parseFallback(token))
         }
 
         if .kind == .SymQuestion
@@ -1017,6 +1019,20 @@ private impl SyntaxParser
         }
 
         return left
+    }
+
+    // Reads what follows `orelse`, where an operator that binds looser than a reader expects is refused.
+    mtd parseFallback(token: TokenId)->NodeId
+    {
+        let start    = .index
+        let fallback = .parseExpression()
+        switch .tree.kindOf(fallback)
+        {
+        case .RelationalExpr, .IsTypeExpr, .LogicalExpr, .ConditionalExpr: .errorOperand(.ParserErrOrElseBeforeOperator, start, .index - 1, token)
+        default: break
+        }
+
+        return fallback
     }
 
     // Reads `and` and `or`.
@@ -1056,10 +1072,16 @@ private impl SyntaxParser
     }
 
     // Reads the comparisons and the type test `is`.
-    mtd parseComparison(minimum: s32)->NodeId => .parseComparisonAfter(.parseBinary(0), minimum)
+    mtd parseComparison(minimum: s32)->NodeId
+    {
+        let start = .index
+        return .parseComparisonAfter(.parseBinary(0), start, minimum)
+    }
 
-    // Reads what follows the first operand of a comparison.
-    mtd parseComparisonAfter(first: NodeId, minimum: s32)->NodeId
+    // Reads what follows the first operand of a comparison, which starts at `start`.
+    //
+    // A comparison never compares another one without parentheses.
+    mtd parseComparisonAfter(first: NodeId, start: TokenId, minimum: s32)->NodeId
     {
         var left = first
         while left != 0
@@ -1072,6 +1094,12 @@ private impl SyntaxParser
 
             let isTest = .kind == .KwdIs
             let token  = .consume()
+            .checkNotOperand(left, start, token)
+            if .isComparisonNode(left)
+            {
+                .errorOperand(.ParserErrChainedComparison, start, token - 1, token)
+            }
+
             if isTest
             {
                 .addLink()
@@ -1095,13 +1123,19 @@ private impl SyntaxParser
                 continue
             }
 
-            let links = .startChain()
-            let right = .parseComparison(precedence + 1)
+            let rightStart = .index
+            let links      = .startChain()
+            let right      = .parseComparison(precedence + 1)
             .endChain(links)
             .addLink()
             if right == 0
             {
                 return 0
+            }
+
+            if .isComparisonNode(right)
+            {
+                .errorOperand(.ParserErrChainedComparison, rightStart, .index - 1, token)
             }
 
             left = .add(.RelationalExpr, token, left, right)
@@ -1111,10 +1145,16 @@ private impl SyntaxParser
     }
 
     // Reads the arithmetic and bitwise operators by precedence climbing.
-    mtd parseBinary(minimum: s32)->NodeId => .parseBinaryAfter(.parsePrefix(), minimum)
+    mtd parseBinary(minimum: s32)->NodeId
+    {
+        let start = .index
+        return .parseBinaryAfter(.parsePrefix(), start, minimum)
+    }
 
-    // Reads what follows the first operand of an operator.
-    mtd parseBinaryAfter(first: NodeId, minimum: s32)->NodeId
+    // Reads what follows the first operand of an operator, which starts at `start`.
+    //
+    // A shift or a bit operator never takes an arithmetic operand without parentheses.
+    mtd parseBinaryAfter(first: NodeId, start: TokenId, minimum: s32)->NodeId
     {
         var left = first
         while left != 0
@@ -1125,10 +1165,17 @@ private impl SyntaxParser
                 break
             }
 
-            let token     = .consume()
-            let modifiers = .parseModifiers()
-            let links     = .startChain()
-            let right     = .parseBinary(precedence + 1)
+            if .startsLine()
+            {
+                .checkLineStartOperator()
+            }
+
+            let token = .consume()
+            .checkNotOperand(left, start, token)
+            let modifiers  = .parseModifiers()
+            let rightStart = .index
+            let links      = .startChain()
+            let right      = .parseBinary(precedence + 1)
             .endChain(links)
             .addLink()
             if right == 0
@@ -1136,10 +1183,62 @@ private impl SyntaxParser
                 return 0
             }
 
+            // Shifts and bit operators bind looser than arithmetic.
+            if precedence < ArithmeticPrecedence
+            {
+                if .isArithmeticNode(left)
+                {
+                    .errorOperand(.ParserErrMixedBitArithmetic, start, token - 1, token)
+                }
+
+                if .isArithmeticNode(right)
+                {
+                    .errorOperand(.ParserErrMixedBitArithmetic, rightStart, .index - 1, token)
+                }
+            }
+
             left = .add(.BinaryExpr, token, left, right, 0, modifiers)
         }
 
         return left
+    }
+
+    mtd const isComparisonNode(node: NodeId)->bool
+    {
+        let kind = .tree.kindOf(node)
+        return kind == .RelationalExpr or kind == .IsTypeExpr
+    }
+
+    mtd const isArithmeticNode(node: NodeId)->bool => .tree.kindOf(node) == .BinaryExpr and binaryPrecedence(.kindAt(.tree.nodes[node].token)) >= ArithmeticPrecedence
+
+    // Refuses `not` as the left operand of `operator`: `not a == b` compares `not a`.
+    mtd checkNotOperand(operand: NodeId, start, operator: TokenId)
+    {
+        if .tree.kindOf(operand) == .UnaryExpr and .kindAt(.tree.nodes[operand].token) == .KwdNot
+        {
+            .errorOperand(.ParserErrNotBeforeOperator, start, operator - 1, operator)
+        }
+    }
+
+    // Refuses the tokens from `first` to `last`, which `operator` takes or leaves as one operand
+    // where a reader can expect another reading. The message gives the parentheses that keep it.
+    mtd errorOperand(id: DiagnosticId, first, last, operator: TokenId)
+    {
+        let start  = .items[first].start
+        let length = .items[last].start + .tokens.lengthOf(last) - start
+        let value  = shorten(.source.slice(start, length))
+        .errorAt(id, first, start, length, {symbol: operator, value: value})
+    }
+
+    // `-x` or `&x` at the start of a line reads as a prefix, but it goes on with the line above.
+    mtd checkLineStartOperator()
+    {
+        let kind = .kind
+        if (kind == .SymPlus or kind == .SymMinus or kind == .SymAmpersand) and
+           (.items[.index + 1].flags & (.BlankBefore | .EolBefore)) == .Zero
+        {
+            .error(.ParserErrLineStartOperator, .index)
+        }
     }
 
     mtd parsePrefix()->NodeId
@@ -1814,9 +1913,9 @@ private impl SyntaxParser
                 discard .consume()
                 handler = .kind == .SymLeftCurly ? .parseCodeBlock() : .parseExpression()
             }
-            else if .accept(.KwdOrElse)
+            else if .kind == .KwdOrElse
             {
-                handler = .parseExpression()
+                handler = .parseFallback(.consume())
             }
             else if .kind == .SymLeftCurly and not .sameDepth(ref .headerDepth)
             {
@@ -4094,6 +4193,12 @@ private impl SyntaxParser
     // given to the call before it, which the analysis checks.
     mtd parseStatement()->NodeId
     {
+        let start = .index
+        if .kind == .SymDot
+        {
+            .checkIndentedMember()
+        }
+
         var node: NodeId
         if .kind == .SymLeftCurly and not .atDestructuring()
         {
@@ -4114,8 +4219,18 @@ private impl SyntaxParser
             node = .parseSimpleStatement()
         }
 
-        .lastStatement = node
+        .lastStatement   = node
+        .lastStatementAt = start
         return node
+    }
+
+    // A `.name` indented under the statement above reads as a chain, but it starts a statement of its own.
+    mtd checkIndentedMember()
+    {
+        if .lastStatement != 0 and .startsLine() and .columnOf(.index) > .columnOf(.lastStatementAt)
+        {
+            .error(.ParserErrIndentedMember, .index, {value: .textOf(.index + 1)})
+        }
     }
 
     mtd const isCallStatement(statement: NodeId)->bool
@@ -5234,6 +5349,9 @@ enum GlobalMode: u8
     If             // `#global if condition`
     Using          // `#global using A`
 }
+
+// The lowest [[binaryPrecedence]] of the arithmetic operators.
+private const ArithmeticPrecedence = 30_s32
 
 private func binaryPrecedence(kind: TokenKind)->s32
 {

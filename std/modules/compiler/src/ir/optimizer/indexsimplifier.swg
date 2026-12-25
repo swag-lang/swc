@@ -320,7 +320,14 @@ private impl IndexSimplifier
         {
             sumAt = .definitions!.at[sum.a]
             let def = .definitionOf(function, sum.a)
-            if not def or .definitions.block[sum.a] != step.block or sumAt > step.at
+            if not def
+            {
+                return Unbounded
+            }
+
+            // The sum of this turn can be in another block, as the variable only changes here.
+            let block = .definitions.block[sum.a]
+            if block == step.block ? sumAt > step.at : graph.loopOf[block] != graph.loopOf[step.block]
             {
                 return Unbounded
             }

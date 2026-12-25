@@ -1432,7 +1432,7 @@ internal impl Renderer
                 let copy = .addPass("streaming depth readback", .Copy)
                 .use(copy, output, .CopySource)
                 .use(copy, readbackTarget, .CopyDest)
-                deref depthReadback = {output, target: readbackTarget, slot: d.depthSlot, copy: true}
+                deref depthReadback = {output: output, target: readbackTarget, slot: d.depthSlot, copy: true}
                 recorders.add(depthReadback)
             }
         }

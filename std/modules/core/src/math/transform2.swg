@@ -241,6 +241,6 @@ impl Transform2
         let m22 = .m21 * other.m12 + .m22 * other.m22
         let tx  = .tx * other.m11 + .ty * other.m21 + other.tx
         let ty  = .tx * other.m12 + .ty * other.m22 + other.ty
-        deref me = {m11, m12, m21, m22, tx, ty}
+        deref me = {m11, m12, m21, m22, tx: tx, ty: ty}
     }
 }

@@ -241,7 +241,9 @@ struct MemoryChecker
     foundBy:      RegionVisits          // Regions that the call under judgment can find
     isAllFound:   bool                  // It can find any region
     isOwnFound:   bool                  // It only finds what belongs to the function
-    partsNoted:   MarkTable             // By type and part: its fields were noted
+    partsNoted:   MarkTable             // Parts whose hidden fields were noted
+    partsKnown:   MarkTable             // By type and part: the fields that can hide what it owns, in the next list. Both stay
+    partHiders:   Array!{SelfPlace}
     tolds:        Array!{MemoryPlace}   // Places given to the functions of the module that say what they do
     toldAt:       MarkTable             // Their numbers
     isTelling:    bool                  // The call that is read is to such a function

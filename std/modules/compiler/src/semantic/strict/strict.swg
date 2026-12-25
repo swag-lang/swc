@@ -387,7 +387,7 @@ private func checkUnits(program: *const Program, states: *Array!{StrictWorker}, 
                 judged.heldCount    = cast(u32, state.memory.hiddenHeld.count) - judged.firstHeld
                 judged.isHeldFar    = state.memory.isHeldFar
                 unit.judged.add(judged)
-                if judged.reliedCount == 0
+                if judged.reliedCount == 0 and judged.hiddenCount == 0 and judged.heldCount == 0 and not judged.isHeldFar
                 {
                     state.memory.tied.forget(index)
                 }

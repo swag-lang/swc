@@ -84,7 +84,10 @@ impl HiddenViews
                 .plain.set(type, 1)
             }
 
-            if info.symbol != 0 and (.outer.contains(program.symbols[info.symbol].name) or isHook(program.names.get(program.symbols[info.symbol].name)))
+            // A generic of another module can only name what is public.
+            let symbol  = ref program.symbols[info.symbol]
+            let isNamed = symbol.isPublic and .outer.contains(symbol.name)
+            if info.symbol != 0 and (isNamed or isHook(program.names.get(symbol.name)))
             {
                 .hooks.findOrAdd(type).value.add(cast(u32, i))
             }

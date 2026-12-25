@@ -301,6 +301,7 @@ impl MemoryChecker
         }
 
         .partsNoted.clear()
+        .ownersFound.clear()
         for i in .graph.regions.count where .graph.regions[i].up == i
         {
             var at = .graph.regions[i].firstLink
@@ -338,21 +339,69 @@ impl MemoryChecker
 
     private mtd noteHidersIn(type: TypeId, first, size: u64)
     {
-        if .partsNoted.add(mixed(mixed(cast(u64, type), first), size), 1)
+        let part = .hidersOfPart(type, first, size)
+        if part & Swag.U32.Max != 0 and .partsNoted.add(part, 1)
         {
-            .hiders.clear()
-            .addHiders(type, first, size)
-            .noteHiders()
+            for ref hider in rangeOf(ref .partHiders, cast(u32, part >> 32), cast(u32, part & Swag.U32.Max))
+            {
+                .noteHider(hider)
+            }
         }
     }
 
     private mtd noteHiders()
     {
-        let types = ref .program!.types
         for ref hider in .hiders
         {
-            addHidden(types, ref .hiddenHeld, ref .heldKnown, hider)
+            .noteHider(hider)
         }
+    }
+
+    // Notes a field, when a call of the function can find an object that has it.
+    private mtd noteHider(hider: *const SelfPlace)
+    {
+        if .canCallsFind(hider.type)
+        {
+            addHidden(ref .program!.types, ref .hiddenHeld, ref .heldKnown, hider)
+        }
+    }
+
+    private mtd canCallsFind(owner: TypeId)->bool
+    {
+        let known = .ownersFound.find(cast(u64, owner))
+        if known != Swag.U64.Max
+        {
+            return known == 1
+        }
+
+        var result: bool
+        for at in .moduleCalls where not result and not .isTrusted[at]
+        {
+            let callee = .callees[at]
+            result = callee == NoValue or .isEnd[at] or .canFindOwner(callee, owner)
+        }
+
+        .ownersFound.set(cast(u64, owner), result ? 1_u64 : 0)
+        return result
+    }
+
+    // Finds the fields that can hide what a part of a type owns, among those of [[MemoryChecker.partHiders]]. They are the same for all the
+    // functions.
+    private mtd hidersOfPart(type: TypeId, first, size: u64)->u64
+    {
+        let key    = mixed(mixed(cast(u64, type), first), size)
+        var result = .partsKnown.find(key)
+        if result == Swag.U64.Max
+        {
+            let start = .partHiders.count
+            .hiders.clear()
+            .addHiders(type, first, size)
+            .partHiders.add(.hiders.toSlice())
+            result = (start << 32) | (.partHiders.count - start)
+            .partsKnown.set(key, result)
+        }
+
+        return result
     }
 
     // ------------------------------------------------------------------------------------------------
@@ -390,7 +439,7 @@ impl MemoryChecker
                     {
                         .hiders.clear()
                         near.unknown[at] = not .addHidersOf(holder, link.first, link.size)
-                        near.ofLinks[at] = .numberHiders()
+                        near.ofLinks[at] = .numberHiders(.hiders.toSlice())
                     }
                     else
                     {
@@ -432,19 +481,18 @@ impl MemoryChecker
             return known
         }
 
-        .hiders.clear()
-        .addHiders(type, first, size)
-        let result = .numberHiders()
+        let part   = .hidersOfPart(type, first, size)
+        let result = .numberHiders(rangeOf(ref .partHiders, cast(u32, part >> 32), cast(u32, part & Swag.U32.Max)))
         .near.parts.set(key, result)
         return result
     }
 
-    private mtd numberHiders()->u64
+    private mtd numberHiders(hiders: [..] const SelfPlace)->u64
     {
         let near  = ref .near
         let types = ref .program!.types
         let first = near.ofParts.count
-        for ref hider in .hiders where .signatures!.hidden.isSilent(types, hider)
+        for ref hider in hiders where .signatures!.hidden.isSilent(types, hider)
         {
             let key    = keyOf(types, hider)
             var number = near.numbers.find(key)

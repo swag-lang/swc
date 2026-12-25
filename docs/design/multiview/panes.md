@@ -22,19 +22,26 @@ The top bar says where the reader is. The bottom line says what is being read.
 | --- | --- |
 | Top, every pane | Form selector (with icons), path, pane menu, close |
 | Top, File also | The viewer chip: View As |
-| Top, Folder also | Back, forward, up, search, filter, sort and view, pin |
+| Top, Folder also | Back, forward, up, search, filter, pin |
+| Top, File opened from a listing | Back to the listing, before the path |
 | Bottom, state | The link of the pane, then count and selection, or the facts of the file: dimensions, encoding, position |
-| Bottom, own actions | Tree: show files. Folder: sort, View, Extract All. Viewers: their current controls, such as zoom, page, outline and rotate |
+| Bottom, own actions | Tree: show files. Folder: Sort and View at the right end, and the contents of the chosen document. Viewers: their current controls, such as zoom, page, outline, contents and rotate |
 
 - The file name and close cross leave the bottom line.
 - Information, View As, History, Full Screen, Appearance and the linked-Explorer button leave the
-  window caption. The caption keeps tabs, layouts and the window menu.
+  window caption. The caption keeps the mark, the command menu, the tabs, layouts, the window menu
+  and the window buttons. Play and the links between media are in the layouts sheet.
+- A private or File Store mark stands on the bottom line of each pane it applies to, which keeps
+  that line in view.
+- Every choice of View As says on a second line what reading the file that way gives.
 - The pane menu holds Information, Find, Contents when the file has some, View As when the chip
-  does not show, and Add Pane.
+  does not show, Outline when the file has one, and Add Pane, whose two columns hold the three
+  forms, each glyph in its hue: tree in Arc, folder in the folder tint, file in Soft ink.
 - In a tab of several panes only the focused or hovered pane shows the chip, the pane menu and the
   cross. The focused pane carries a 2 px Arc line on its top edge.
 - Floating arrows that only step between files disappear. Media transports stay on the content.
-- A narrow pane shows the selector as one icon with a menu, drops back and forward, shortens the
+- A pane narrower than 440 pixels, such as a cell of a grid of three, shows the selector as one
+  icon with a menu, at rest too. A narrow pane drops back and forward, shortens the
   path to `... > name`, and folds the chip into the pane menu.
 - The top bar stays with a single pane. Over a film, and in full screen, it hides and returns
   with the viewer's own commands: both bars behave the same way.

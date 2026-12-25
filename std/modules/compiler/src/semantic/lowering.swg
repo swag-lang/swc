@@ -787,6 +787,23 @@ internal impl Lowering
             }
         }
 
+        // The strict checkers ask for the end of types that the program does not end, whose code comes with the second part.
+        var unwritten: Array!{u32}
+        for ref info in program.functions where info.bodyState == .Waiting and
+                                                 info.target < count and
+                                                 info.kind != .Host and
+                                                 info.kind != .Foreign and
+                                                 program.module.functions[info.target].blocks.isEmpty()
+        {
+            unwritten.add(info.target)
+            if .isSplit() and split.slots[info.target] == 0
+            {
+                split.count                += 1
+                split.slots[info.target]    = split.count
+                split.isAbsent[info.target] = true
+            }
+        }
+
         // What ends the variables is not whole before all the functions that can use some.
         for ref end in program.ends where end.waiting != 0
         {
@@ -814,12 +831,24 @@ internal impl Lowering
         split.slotData    = program.addData(cast(u64, split.count) * 8, 8, isVariable: true)
         split.calls       = program.addData(count, 1, isVariable: true)
         result.module     = program.module
+        for target in unwritten
+        {
+            let function = ref result.module.functions[target]
+            function.isKept = .isSplit()
+            function.code.clear()
+            function.code.add(IrInst{op: .Trap, dst: NoValue, a: NoValue, b: NoValue, imm: Semantic.trapNumber(.Unreachable)})
+            function.blocks.add(IrBlock{first: 0, count: 1})
+        }
+
         result.included   = program.included
         result.asksSystem = program.asksSystem
         result.linked     = program.linked
         result.printed    = #move program.printed
         return result
     }
+
+    // Returns whether a source of the program or of its modules has `Swag.StrictSafety`.
+    mtd const isStrict()->bool => .program.isStrict
 
     // Returns whether [[start]] left functions for later.
     mtd const isSplit()->bool => not .program.later.items.isEmpty()

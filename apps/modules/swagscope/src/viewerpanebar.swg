@@ -48,7 +48,8 @@ struct PaneSelector
 
 impl PaneSelector
 {
-    const Forms = [PaneForm.Tree, .Folder, .File]
+    const Forms     = [PaneForm.Tree, .Folder, .File]
+    const FoldWidth = 440.0     // A narrower pane, such as a cell of a grid, keeps one button.
 
     func create(parent: *Wnd, window: *ViewerWindow, id: WndId = "scope.pane.selector")->*PaneSelector
     {
@@ -160,11 +161,12 @@ struct PaneBar
     using wnd:    Wnd
     late window:  *ViewerWindow
     late form:    *PaneSelector
-    late address:  *PathBar
-    late choices:  *IconButton     // The chip naming the viewer that reads the file.
-    late more:     *IconButton     // The other actions of the pane.
-    late close:    *IconButton
-    shown:         String     // The path the breadcrumb names.
+    late address: *PathBar
+    late choices: *IconButton     // The chip naming the viewer that reads the file.
+    late more:    *IconButton     // The other actions of the pane.
+    late back:    *IconButton     // Goes back to the listing this file was opened from.
+    late close:   *IconButton
+    shown:        String     // The path the breadcrumb names.
 }
 
 impl PaneBar
@@ -188,6 +190,9 @@ impl PaneBar
             }
         }
 
+        bar.back = glyph(bar, .ChevronLeft, "scope.pane.back")
+        bar.back.sigPressed += func|bar|(_) { discard bar.window.runCommand(ViewerCommands.ReturnToExplorer) }
+
         with bar.address = PathBar.create(bar, "scope.pane.address")
         {
             .focusPolicy                = .Click
@@ -208,7 +213,6 @@ impl PaneBar
 
                 return false
             }
-
         }
 
         with bar.choices = IconButton.createQuiet(bar, id: "scope.pane.viewAs")
@@ -218,9 +222,9 @@ impl PaneBar
             .sigPressed += func|window|(_) { window.showViewerChoicesMenu() }
         }
 
-        bar.more = glyph(bar, .More, "scope.pane.more")
-        bar.more.sigPressed += func|bar|(_) { bar.window.showPaneMenu(bar.more) }
-        bar.close = glyph(bar, .WndClose, "scope.pane.close")
+        bar.more             = glyph(bar, .More, "scope.pane.more")
+        bar.more.sigPressed  += func|bar|(_) { bar.window.showPaneMenu(bar.more) }
+        bar.close            = glyph(bar, .WndClose, "scope.pane.close")
         bar.close.sigPressed += func|bar|(_)
         {
             let window = bar.window
@@ -287,18 +291,23 @@ impl PaneBar
             .bringToFront()
         }
 
-        let width   = .clientRect().width
-        .form.refresh(width < 600, width < 420)
+        let width = .clientRect().width
+        .form.refresh(width < 600, width < PaneSelector.FoldWidth)
         let workspace = window.workspace
 
         // Among several panes, only the one the keys act on, or the one under the pointer, offers
         // its actions. A narrow pane folds the chip into the menu.
         let acting = window.paneActsShown()
-        let chip   = acting and width >= PaneChipMinWidth and not card and
+        let chip   = acting and
+                     width >= PaneChipMinWidth and
+                     not card and
                      window.activeChoiceIndex < window.choices.count
         .choices.show(chip)
         .more.show(acting)
         .close.show(acting)
+        .back.toolTip = appStrings().cmd_ReturnToExplorer
+        .back.show(window.canReturnToExplorer())
+        .back.enable(window.acceptsViewCommands())
         .choices.enable(not (workspace?.focusOnGrid orelse false))
         if chip
         {
@@ -327,7 +336,7 @@ impl PaneBar
         let size   = themeRowIconSize(.themeMetrics())
         var icon   = window.pluginIcon(plugin)
         icon.sizeX, icon.sizeY = size
-        icon.color             = .theme().fileGlyph(path, false, size).color
+        icon.color = .theme().fileGlyph(path, false, size).color
         .choices.setIcon(icon)
         .choices.setIconColor(window.activeChoiceIndex != 0 ? .themeColors().signature : Color{})
         .choices.setQuietText(plugin.displayName())
@@ -372,6 +381,12 @@ impl PaneBar
         var x     = inset
         .form.setPosition({x, top, .form.width(), Explorer.ControlSize})
         x += .form.width() + Explorer.HeaderGap
+        if .back.isLocallyVisible()
+        {
+            .back.setPosition({x, top, Explorer.ControlSize, Explorer.ControlSize})
+            x += Explorer.ControlSize + Explorer.ControlGap
+        }
+
         var right = area.width - inset
         for button in [.close, .more, .choices] where button.isLocallyVisible()
         {
@@ -433,8 +448,10 @@ impl ViewerWindow
         }
 
         let scene = workspace.scene()
-        return not scene or scene.cellCount() <= 1 or
-               workspace.activeDocument() == me or workspace.isHoveredDocument(me)
+        return not scene or
+               scene.cellCount() <= 1 or
+               workspace.activeDocument() == me or
+               workspace.isHoveredDocument(me)
     }
 
     // Draws the line that marks the pane the keys act on, along the top of its bar, when the tab
@@ -448,7 +465,10 @@ impl ViewerWindow
         }
 
         let scene = workspace.scene()
-        if not scene or scene.cellCount() <= 1 or workspace.activeDocument() != me or workspace.focusOnGrid
+        if not scene or
+           scene.cellCount() <= 1 or
+           workspace.activeDocument() != me or
+           workspace.focusOnGrid
         {
             return
         }
@@ -475,10 +495,10 @@ impl ViewerWindow
     // Offers what else applies to the pane.
     mtd showPaneMenu(anchor: *Wnd)
     {
-        let menu = MenuCtrl.createPopup(me, owner: me)
-        let card = not .cardFolder.isEmpty()
+        let menu      = MenuCtrl.createPopup(me, owner: me)
+        let card      = not .cardFolder.isEmpty()
         let exploring = .isExploring()
-        let archive = exploring and .explorer and .explorer.listing.isArchive
+        let archive   = exploring and .explorer and .explorer.listing.isArchive
         if archive or not exploring and not card and not (.paneBar.choices.isLocallyVisible())
         {
             menu.addItem(ViewerCommands.ViewAs)
@@ -490,9 +510,14 @@ impl ViewerWindow
         }
 
         menu.addItem(ViewerCommands.Find)
-        if not exploring and not card and .holdsContents()
+        if not card and (not exploring and .holdsContents() or .exploredDocument().count != 0)
         {
             menu.addItem(ViewerCommands.ExploreContents)
+        }
+
+        if not exploring and .currentSidePanelButton and .currentSidePanelButton.id == OutlineToggleId
+        {
+            menu.addItem(ViewerCommands.Outline)
         }
 
         if .workspace?.canAddPane() orelse false
@@ -521,7 +546,7 @@ impl ViewerWindow
         return String.from(Path.fileName(.currentFile) orelse .currentFile.toString())
     }
 
-    // Three glyphs of one ink: the folder form is not a folder, so it takes its own.
+    // One glyph per form: the folder form is not a folder, so it takes its own.
     mtd paneFormIcon(form: PaneForm, size: f32)->Icon
     {
         switch form
@@ -553,7 +578,16 @@ impl ViewerWindow
             menu.addColumnHeader(side == .Left ? text.scene_AddLeft : text.scene_AddRight, PaneArtSize, art)
             for form, index in PaneSelector.Forms
             {
-                let item = menu.addItem(names[index], PaneCommands.Add, .paneFormIcon(form, size))
+                // Each form takes its hue here, where the glyphs are what tells the rows apart.
+                var icon = .paneFormIcon(form, size)
+                switch form
+                {
+                case .Tree:   icon.color = .themeColors().arc
+                case .Folder: icon.color = .themeColors().fileKind_Folder
+                case .File:   icon.color = .themeColors().softText
+                }
+
+                let item = menu.addItem(names[index], PaneCommands.Add, icon)
                 setMenuArguments!{PaneAddOptions}(item, {side: side, kind: form})
             }
         }

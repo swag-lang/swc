@@ -172,10 +172,11 @@ touches a checker adds a line. The sources that are measured stay the same from 
 | Only what relied on a field is judged again, only the ways whose regions changed are followed again | 1,818 | | 13,255 | |
 | Ended views are followed from the first event on, what a type has inside is found once | | 12,698 | 12,105 | |
 | The questions on a field are answered once, a store is followed when it ties something new | 1,354 | 10,046 | 11,001 | |
+| The addresses of a type are read in place | 1,348 | 9,781 | 10,997 | 63,340 |
 
 An empty cell was not measured. The limit of `gui` comes from its analyses of today: 6,519 for the views and 1,629 for the releases.
 
-**The limit is not met**: the checkers are at 2.6 times the limit in `core`, 5.6 times in the compiler and 4.2 times in `swagvault`.
+**The limit is not met**: the checkers are at 2.5 times the limit in `core`, 5.4 times in the compiler, 4.2 times in `swagvault` and 15.5 times in `gui`.
 Every line gives the same errors as the one before it, on the compiler, `pixel`, `swagvault` and `gui`.
 
 **One change was measured in milliseconds**, before and after it: least of three runs, on one thread and a loaded machine.
@@ -281,9 +282,9 @@ address read or called, an argument that the runtime refuses, and a value read o
 
 Each function of `memory*.swg` that returns nothing or a `bool` is broken on purpose, one at a time: it returns at once, or always
 true, or always false. The strict cases then run, and the programs that `strictwatch` and `strictways` write. This gives 516 breaks, of
-which 75 were tried on 2026-12-25, in the order of the sources. 140 functions return something else and are not covered.
+which 125 were tried on 2026-12-25, in the order of the sources. 140 functions return something else and are not covered.
 
-63 of the 75 were seen at once. Six more are seen since by a case that was written for them:
+105 of the 125 were seen at once. Six more are seen since by a case that was written for them:
 
 | Part | Case |
 | --- | --- |
@@ -291,13 +292,20 @@ which 75 were tried on 2026-12-25, in the order of the sources. 140 functions re
 | `addCaptured` | `memory.closure_copied.swg` |
 | `readCases` | `memory.union_replaced.swg` |
 
-Nothing sees these six:
+No test sees these fourteen:
 
 | Part | Broken to | What it does |
 | --- | --- | --- |
-| `isIn`, `isInside`, `isWritten`, `isCapture` | true | Each leaves something out: without it, more would be refused, or more work done |
+| `isIn`, `isInside`, `isWritten`, `isCapture`, `canReturn` | true | Each leaves something out: without it, more would be refused, or more work done |
+| `isInClosure`, `areClosures` | true | Errors change in the compiler and `pixel`, and a case is to write |
+| `hasLoop` | false | One more error in `pixel`, and a case is to write |
+| `keepsQuiet` | false | Spares the reading of the closures of a callee that runs none. No error changes |
+| `hasClimbGoal` | false | Stops a search sooner. No error changes |
 | `joinFar` | nothing | Bounds the work. Without it, errors change in the compiler, `swagvault` and `pixel` |
-| `bindWord` | nothing | Tells what the words of an interface show. No error changes in `core`, the compiler, `swagvault` and `pixel` |
+| `isIndex` | false | Finds that a number leads to another element of a long array. No error changes |
+| `findNamed` | nothing | Lists the regions that keep the words of a shared list. No error changes |
+| `bindWord` | nothing | Tells what the words of an interface show. No error changes |
 
-`bindWord` goes, or gets a case, with the next change of this source. `pushItem`, further in the list, is seen by no error of `core`,
+"No error changes" is for `core`, the compiler, `swagvault` and `pixel`. `isIndex`, `findNamed` and `bindWord` go, or get a case, with the
+next change of their sources. `pushItem`, further in the list, is seen by no error of `core`,
 the compiler, `gui`, `pixel`, `swagvault` and `swagscope`, and by no case that was tried.

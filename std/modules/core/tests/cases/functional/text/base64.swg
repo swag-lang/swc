@@ -195,10 +195,11 @@ func base64Reference(bytes: [..] const u8)->String
         0xB3, 0xD3, 0x5D, 0xB7, 0xE3, 0x9E, 0xBB, 0xF3, 0xDF, 0xBF, 0xAA, 0xF5]
     const Alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
-    let culture  = Globalization.currentCulture()
-    let previous = culture.numberFormat
-    defer culture.numberFormat = previous
+    let previous = Globalization.currentCulture()
+    defer Globalization.setCurrentCulture(deref previous)
+    var culture = deref previous
     culture.numberFormat = Globalization.CultureInfo.fromName("fr-FR").numberFormat
+    Globalization.setCurrentCulture(culture)
 
     let full = Base64.encode(Spectrum[1 until 49])
     Swag.require(full == Alphabet)

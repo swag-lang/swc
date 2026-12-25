@@ -34,8 +34,10 @@ NaN or infinity, the writer emits `null` for non-finite floating-point values.
 
 [[Core.Globalization.CultureInfo]] groups number, currency, date/time, collation, plural, and case
 rules for one BCP 47 locale name. Pass a culture explicitly through application code when output
-must be deterministic. [[Core.Globalization.currentCulture]] remains available for process-wide
-defaults used by the existing numeric conversion routines.
+must be deterministic. [[Core.Globalization.currentCulture]] gives the culture that the whole process
+shares, which the numeric conversion routines use by default. Nothing changes it in place:
+[[Core.Globalization.setCurrentCulture]] replaces it by a copy of another one, and each conversion
+reads it once.
 
 ```swag
 using Core

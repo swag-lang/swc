@@ -448,17 +448,98 @@ public impl CultureInfo
     }
 }
 
-var g_CultureInfo: CultureInfo
-var g_CultureInfoInitialized: bool
+// Number format of `en-US`, which is the culture before anything sets one.
+private const DefaultNumberFormat = NumberFormatInfo{}
 
-// Returns the mutable process-wide culture settings, initialized to `en-US` on first use.
-public func currentCulture()->*CultureInfo
+// Address of the culture that the process shares, or zero before the first one. What is there never changes nor ends.
+private var g_CurrentCulture: Swag.AtomicValue!{u64}
+
+// Returns the culture that the whole process shares, which is `en-US` until [[Core.Globalization.setCurrentCulture]] replaces it.
+//
+// Nothing changes this value: what is returned stays valid until the end of the program, and keeps its
+// content when another culture replaces it. To change a setting, copy the culture, change the copy and set it.
+//
+// ```swag
+// var culture = deref Globalization.currentCulture()
+// culture.numberFormat.decimalSeparator = ','
+// Globalization.setCurrentCulture(culture)
+// ```
+public func currentCulture()->*const CultureInfo
 {
-    if not g_CultureInfoInitialized
+    if g_CurrentCulture.load() == 0
     {
-        g_CultureInfo = #nodrop CultureInfo.fromName("en-US")
-        g_CultureInfoInitialized = true
+        // Another thread can set one first, which stays.
+        discard g_CurrentCulture.compareExchange(0, immortalCopy(CultureInfo.fromName("en-US")))
     }
 
-    return ref g_CultureInfo
+    return unwrap cultureAt(g_CurrentCulture.load())
+}
+
+// Replaces the culture that the whole process shares by a copy of `culture`.
+//
+// Any thread can call it, and the other threads see either the former culture or the whole new one. The names and
+// the patterns that `culture` borrows are copied too, so that they can end after the call.
+//
+// Each culture that is set stays in memory until the end of the program, since a thread can still read it. For
+// another culture in one place, use a [[Core.Globalization.CultureInfo]] of its own.
+public func setCurrentCulture(culture: CultureInfo) => g_CurrentCulture.store(immortalCopy(culture))
+
+// Returns the number format of the current culture.
+//
+// An operation reads it once, so that a culture set meanwhile does not mix with the former one in a number.
+#[Swag.Inline]
+internal func currentNumberFormat()->*const NumberFormatInfo
+{
+    let culture = cultureAt(g_CurrentCulture.load())
+    return culture ? ref culture.numberFormat : ref DefaultNumberFormat
+}
+
+// Returns the culture at an address of `g_CurrentCulture`, or null for zero.
+#[Swag.Inline]
+private func cultureAt(address: u64)->maybe *const CultureInfo
+{
+    #[Swag.Trusted("These addresses come from 'immortalCopy' alone, and nothing changes nor releases what it makes")]
+    {
+        return cast(maybe *const CultureInfo, address)
+    }
+}
+
+// Returns the address of a copy of `culture`, with the texts that it borrows, which stays until the end of the program.
+private func immortalCopy(culture: CultureInfo)->u64
+{
+    // The allocator of the caller can end before the program.
+    Memory.withAllocator(Swag.getContext().defaultAllocator)
+    {
+        let copy = Memory.new!{CultureInfo}()
+        deref copy = culture
+        copy.currencyFormat.symbol = immortalText(copy.currencyFormat.symbol)
+        with copy.dateTimeFormat
+        {
+            for ref name in .monthNames
+            {
+                deref name = immortalText(deref name)
+            }
+
+            for ref name in .dayNames
+            {
+                deref name = immortalText(deref name)
+            }
+
+            .shortDatePattern = immortalText(.shortDatePattern)
+            .longDatePattern  = immortalText(.longDatePattern)
+            .shortTimePattern = immortalText(.shortTimePattern)
+            .longTimePattern  = immortalText(.longTimePattern)
+            .amDesignator     = immortalText(.amDesignator)
+            .pmDesignator     = immortalText(.pmDesignator)
+        }
+
+        return cast(u64, copy)
+    }
+}
+
+private func immortalText(text: string)->string
+{
+    let copy = cast([*] u8, Memory.alloc(text.count + 1))
+    Memory.copy(copy, text.buffer, text.count)
+    return Swag.makeString(copy, text.count)
 }

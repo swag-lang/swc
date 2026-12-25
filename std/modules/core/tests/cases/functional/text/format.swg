@@ -63,12 +63,13 @@ struct ShortestFloatCase
 // Exact integers, signed zero, and near integers keep the shortest form and signs.
 #test
 {
-    let culture  = Globalization.currentCulture()
-    let previous = culture.numberFormat
-    defer culture.numberFormat = previous
+    let previous = Globalization.currentCulture()
+    defer Globalization.setCurrentCulture(deref previous)
+    var culture = deref previous
     culture.numberFormat.decimalSeparator = ','
     culture.numberFormat.negativeSign     = '~'
     culture.numberFormat.positiveSign     = '!'
+    Globalization.setCurrentCulture(culture)
 
     let cases = [
         ShortestFloatCase{0.0, "!0"},

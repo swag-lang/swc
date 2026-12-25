@@ -285,10 +285,11 @@ func assertJsonPayload(value: JsonPayload)->bool
 
 #test
 {
-    let culture = Globalization.currentCulture()
-    let previousNumberFmt = culture.numberFormat
-    defer culture.numberFormat = previousNumberFmt
+    let previous = Globalization.currentCulture()
+    defer Globalization.setCurrentCulture(deref previous)
+    var culture = deref previous
     culture.numberFormat = Globalization.CultureInfo.fromName("fr-FR").numberFormat
+    Globalization.setCurrentCulture(culture)
 
     let payload = JsonInvariantFloatPayload{value32: 1.25, value64: 1.25}
     var encoder: Serialization.Encoder!{Serialization.Write.Json}
@@ -302,7 +303,7 @@ func assertJsonPayload(value: JsonPayload)->bool
     defer Memory.delete(decoded)
     Swag.require(decoded.value32 == 1.25_f32)
     Swag.require(decoded.value64 == 1.25_f64)
-    Swag.require(culture.numberFormat.decimalSeparator == ',')
+    Swag.require(Globalization.currentCulture().numberFormat.decimalSeparator == ',')
 }
 
 func expectJsonInteger!{T}(input: string, expected: T, encoded: string = "")
@@ -419,17 +420,19 @@ func rejectJsonIntegers!{T}(initial: T, inputs: [..] const string)
 // JSON signed numbers always use an ASCII hyphen, even with a different locale sign.
 #test
 {
-    let culture = Globalization.currentCulture()
-    let previousNumberFmt = culture.numberFormat
-    defer culture.numberFormat = previousNumberFmt
+    let previous = Globalization.currentCulture()
+    defer Globalization.setCurrentCulture(deref previous)
+    var culture = deref previous
     culture.numberFormat.negativeSign = '~'
     culture.numberFormat.positiveSign = '^'
+    Globalization.setCurrentCulture(culture)
 
     expectJsonInteger("-128", Swag.S8.Min)
     expectJsonInteger("-9223372036854775808", Swag.S64.Min)
     expectJsonInteger("-0", 0_s64, "0")
     rejectJsonIntegers(7_s64, ["~1", "^1", "+1"])
-    Swag.require(culture.numberFormat.negativeSign == '~' and culture.numberFormat.positiveSign == '^')
+    let format = ref Globalization.currentCulture().numberFormat
+    Swag.require(format.negativeSign == '~' and format.positiveSign == '^')
 }
 
 // These numeric fixtures have no whitespace inside strings.

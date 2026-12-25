@@ -929,6 +929,11 @@ On 2026-12-25, by the owner:
 16. **`where result keeps y` says that the result is a new object that shows `y`**, as a page that its function makes for a window.
     `result from y` still says that the result is `y` or something that `y` leads to: a wider meaning of it would refuse 259 functions.
     Accepted. It comes to `master` once the functions of this kind, about 50, have a correct clause and its cost is measured.
+17. **The current culture is one shared value, read only and replaced whole.** `currentCulture()` gives a `*const CultureInfo` that never
+    changes nor ends, and `setCurrentCulture(culture)` puts a copy of another one in its place, with one atomic store. The other choice was one
+    culture for each thread: a program that sets its culture in `main` would have found `en-US` again in its tasks, without an error. An
+    operation reads the culture once, so that a number never mixes two of them. A culture that is replaced stays in memory until the end of the
+    program, since a thread can still read it: they are few, and a program that needs many of them gives a `CultureInfo` to what formats.
 
 On the same day, by the lead of the work, from the questions of the agents:
 

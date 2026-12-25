@@ -282,9 +282,9 @@ address read or called, an argument that the runtime refuses, and a value read o
 
 Each function of `memory*.swg` that returns nothing or a `bool` is broken on purpose, one at a time: it returns at once, or always
 true, or always false. The strict cases then run, and the programs that `strictwatch` and `strictways` write. This gives 516 breaks, of
-which 75 were tried on 2026-12-25, in the order of the sources. 140 functions return something else and are not covered.
+which 125 were tried on 2026-12-25, in the order of the sources. 140 functions return something else and are not covered.
 
-63 of the 75 were seen at once. Six more are seen since by a case that was written for them:
+105 of the 125 were seen at once. Six more are seen since by a case that was written for them:
 
 | Part | Case |
 | --- | --- |
@@ -292,13 +292,20 @@ which 75 were tried on 2026-12-25, in the order of the sources. 140 functions re
 | `addCaptured` | `memory.closure_copied.swg` |
 | `readCases` | `memory.union_replaced.swg` |
 
-Nothing sees these six:
+No test sees these fourteen:
 
 | Part | Broken to | What it does |
 | --- | --- | --- |
-| `isIn`, `isInside`, `isWritten`, `isCapture` | true | Each leaves something out: without it, more would be refused, or more work done |
+| `isIn`, `isInside`, `isWritten`, `isCapture`, `canReturn` | true | Each leaves something out: without it, more would be refused, or more work done |
+| `isInClosure`, `areClosures` | true | Errors change in the compiler and `pixel`, and a case is to write |
+| `hasLoop` | false | One more error in `pixel`, and a case is to write |
+| `keepsQuiet` | false | Spares the reading of the closures of a callee that runs none. No error changes |
+| `hasClimbGoal` | false | Stops a search sooner. No error changes |
 | `joinFar` | nothing | Bounds the work. Without it, errors change in the compiler, `swagvault` and `pixel` |
-| `bindWord` | nothing | Tells what the words of an interface show. No error changes in `core`, the compiler, `swagvault` and `pixel` |
+| `isIndex` | false | Finds that a number leads to another element of a long array. No error changes |
+| `findNamed` | nothing | Lists the regions that keep the words of a shared list. No error changes |
+| `bindWord` | nothing | Tells what the words of an interface show. No error changes |
 
-`bindWord` goes, or gets a case, with the next change of this source. `pushItem`, further in the list, is seen by no error of `core`,
+"No error changes" is for `core`, the compiler, `swagvault` and `pixel`. `isIndex`, `findNamed` and `bindWord` go, or get a case, with the
+next change of their sources. `pushItem`, further in the list, is seen by no error of `core`,
 the compiler, `gui`, `pixel`, `swagvault` and `swagscope`, and by no case that was tried.

@@ -4,6 +4,7 @@ This backlog covers structural reading of JSON, JSON Lines and related input dia
 
 ### app.scope.json.001 — Navigate JSON by path and read large files and JSON Lines
 
+- Tags: #feature #memory #ui
 - Evidence: the Code viewer can fold strict UTF-8 JSON, jump from a row to its source and copy
   literal values and JSON Pointers for inputs up to 1 MiB and 8,192 values. Existing text search
   does not address the tree. Repeated keys remain separate rows with the same pointer. Invalid
@@ -20,6 +21,7 @@ This backlog covers structural reading of JSON, JSON Lines and related input dia
 
 ### app.scope.json.002 — Distinguish JSONC, JSON5 and JSON text sequences
 
+- Tags: #feature #conformance
 - Evidence: the Code lexer groups `.json`, `.jsonc` and `.json5` as `.Json`; it provides no semantic
   distinction, and there is no record-separator route for JSON text sequences. [jq](https://jqlang.org/manual/v1.8/)
   distinguishes JSON text sequences from its normal whitespace-delimited input.
@@ -31,6 +33,7 @@ This backlog covers structural reading of JSON, JSON Lines and related input dia
 
 ### app.scope.json.003 — Validate against an explicitly chosen local JSON Schema
 
+- Tags: #feature #conformance #security #ui
 - Evidence: the current Code route has no schema association or diagnostics. A syntax-valid value
   can still violate types, required properties or reference constraints from a published schema.
   [JSON Schema 2020-12](https://json-schema.org/draft/2020-12) defines validation vocabularies and reference
@@ -43,6 +46,7 @@ This backlog covers structural reading of JSON, JSON Lines and related input dia
 
 ### app.scope.json.004 — Project matching paths and compare JSON structurally
 
+- Tags: #feature #ui
 - Evidence: local comparison treats JSON as text. It cannot navigate path-aligned changes or
   ignore object key ordering. [jq](https://jqlang.org/manual/v1.8/) can enumerate matching paths
   and project selected values independently of source layout.

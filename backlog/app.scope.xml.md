@@ -4,6 +4,7 @@ This backlog covers namespace-aware XML inspection, validation and comparison in
 
 ### app.scope.xml.001 — Navigate XML beyond the bounded element and attribute tree
 
+- Tags: #feature #ui
 - Evidence: Code offers an element and attribute tree for recognized UTF-8 XML source files. It resolves
   inherited and rebound namespaces, distinguishes repeated expanded names by sibling position,
   reveals the original element name in Code and copies the original element text or an XPath
@@ -25,6 +26,7 @@ This backlog covers namespace-aware XML inspection, validation and comparison in
 
 ### app.scope.xml.002 — Validate tagged documents against an explicit local schema
 
+- Tags: #feature #conformance #security
 - Evidence: the Code route has no XML conformance report, and the package scanner confines its
   checks to consumer parsing. [XMLStarlet](https://github.com/fishjam/xmlstarlet/blob/master/doc/xmlstarlet.txt)
   distinguishes well-formedness from XSD and Relax NG conformance.
@@ -37,6 +39,7 @@ This backlog covers namespace-aware XML inspection, validation and comparison in
 
 ### app.scope.xml.003 — Compare XML by expanded name and document structure
 
+- Tags: #feature #ui
 - Evidence: the existing text comparison treats namespace prefix substitutions and attribute
   reordering as text changes. [XMLUnit](https://github.com/xmlunit/xmlunit#xmlunit-for-java)
   uses XML-aware diffing with control over which differences count.

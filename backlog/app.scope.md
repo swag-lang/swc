@@ -47,6 +47,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.004 — Cold folder previews need latency profiling
 
+- Tags: #optim #test #investigate #startup #video #image #markdown
 - Evidence: visible previews run on the shared admission pool and the video path can seek
   several keyframes. Online movie artwork adds a poster lookup before fallback decoding.
   Warm direct decodes do not establish cold latency on local or mounted storage.
@@ -59,6 +60,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.005 — Film matching needs correction and broader coverage
 
+- Tags: #feature #ui #video #net
 - Evidence: film lookup tries TMDB first, then Apple, then Wikipedia/Wikidata; automatic
   provider fallback does not provide an in-application candidate correction workflow.
 - Next: offer a searchable list of candidates and cover TV series separately from films,
@@ -69,6 +71,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.006 — Music matching needs correction and broader tag coverage
 
+- Tags: #feature #ui #audio #net
 - Evidence: Explorer previews use MP3/FLAC album and artist tags to query MusicBrainz
   and retrieve artwork from Cover Art Archive. Results are cached, requests are spaced within
   the process, and missing or ambiguous results fall back to local previews. The
@@ -86,6 +89,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.010 — Qualify Explorer preview recovery on a graphics device
 
+- Tags: #test #validate #robustness #gpu
 - Evidence: the headless Explorer worker test retires a texture generation and verifies that the
   graphics recovery notification schedules a replacement preview for the same selection.
 - Next: exercise the native path through `Pixel.Testing.submitDeviceHang` in an opt-in
@@ -95,6 +99,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.011 — Reduce repeated rendering in Scope's visual tests
 
+- Tags: #optim #test #rendering #markdown
 - Evidence: the Markdown and Explorer lens cases and `viewer.pictures.swg` return-caption
   case repeatedly paint full windows before cropping. `settleAnimations` paints once more
   whenever an animation ran or the surface is still dirty.
@@ -108,6 +113,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.012 — Explorer fixture-folder tests can stop without completing
 
+- Tags: #bug #crash #test #flaky #investigate #concurrency #linux
 - Evidence: native Linux GPU/X11 runs have stopped after the menu or Explorer fixture emits
   its start event, while isolated runs finish. Capture differences have their own entry.
 - Next: trace listing waits, popup completion and shutdown at the active test boundary;
@@ -118,6 +124,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.013 — Use localized page units in framed Scope goldens
 
+- Tags: #bug #test #i18n
 - Evidence: `createFramedViewerWindow` builds the viewer without registering application strings.
   French snapshots therefore render English page units.
 - Next: register Scope strings in the framed test host and verify paged readings in French.
@@ -126,6 +133,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.024 — Extend the search below a folder to the listings it cannot walk
 
+- Tags: #feature #validate #ui #windows #archive
 - Evidence: Search Below walks a folder of the file system off the GUI thread, streams its
   matches with their relative locations, records the links, mounts, hidden and unreadable places
   it leaves out, and stops at 10,000 matches or 2,000,000 items. It is withheld inside an archive,
@@ -140,6 +148,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.025 — Explain unresolved files when restoring a saved scene
 
+- Tags: #feature #robustness #ui
 - Evidence: `ViewerWorkspace.restoreScenes` runs a path scan, filters through `mayRemember` and
   drops rejected views. Files on a removable device can disappear from the restored scene with
   no way to retry or relink them there.
@@ -151,6 +160,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.027 — Report Linux desktop actions that fail after launch
 
+- Tags: #bug #robustness #ui #linux
 - Evidence: `ViewerWindow.runFileAction` shows a localized failure when `Env` refuses Open, Open
   With or Reveal. On Linux, `Env.openFile` returns success as soon as `xdg-open` starts, so a
   missing handler reported by its exit code stays silent.
@@ -163,6 +173,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.029 — Fill the remaining Explorer specimens from cheap reads
 
+- Tags: #feature #ui #video #3d
 - Evidence: a tile without a picture now draws `FileTile.Specimen`, filled by `probeEntry` in
   `explorerlisting.swg`. Four parts of the agreed design still have nothing to read: a film's
   length and proportions before its thumbnail (MP4 `mvhd`/`tkhd`, Matroska `Info`), a glTF
@@ -174,6 +185,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.031 — Measure folder sizes on demand
 
+- Tags: #feature #concurrency #ui
 - Evidence: the Explorer shows and sorts by folder sizes, marked `≥` when incomplete, only where a
   file index with metadata covers the folder: a saved Disk Usage analysis, the folder scan a Lens
   search falls back to on Windows, or an explicit `scope.files.index`. Elsewhere, including an NTFS
@@ -188,6 +200,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.033 — Let the linked Explorer fill several content cells
 
+- Tags: #feature #ui
 - Evidence: the Linked Pane (Alt P), the linked mark, the pane's "follows" link and next/previous
   in the Explorer's order now tie one Explorer to one content cell. Several chosen files still open
   in a new tab (foot Open/Compare), and a chained Explorer in the three-column setup does not say
@@ -200,6 +213,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.035 — Show photo folders as photos
 
+- Tags: #feature #ui #image
 - Evidence: a folder of camera pictures shows each picture with its file name and facts line,
   which for photos is noise (`IMG_2041.JPG`).
 - Next: detect a folder made mostly of photos, hide the captions by default, sort by the EXIF date
@@ -209,6 +223,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.039 — Finish file stepping across reader scenes
 
+- Tags: #test #validate #ui #windows
 - Evidence: a reader cell uses one sequence and a separate requested cursor. Linux journeys
   exercise the mixed readers, linked Explorer filtering and keyboard focus, and superseded
   requests across cells. A filtered archive journey opens its members in order and returns to
@@ -228,6 +243,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.040 — Install, inspect and remove local models
 
+- Tags: #feature #security #ui #net
 - Evidence: transcription, text recognition and picture search need model files from a few
   megabytes to 1.5 GB with their own licenses, which cannot ship inside the executable.
 - Next: add a settings page that lists each model family from std.neural.014 with size, license,
@@ -240,6 +256,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.042 — Let the ten-second playlist journey pass with software OpenGL
 
+- Tags: #design #test #flaky #rendering #linux #video
 - Evidence: `closelongfolderplaylist` waits up to 30 s for each film. A film took about 310 to 340 drawn frames, and
   llvmpipe on four loaded cores gave 10 to 24 frames per second, so one film took 14 to 29 s. The test failed in release
   and in devmode. With a limit of 90 s in a scratch copy, it passed in both.
@@ -249,6 +266,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.043 — Make the reported video test stable
 
+- Tags: #bug #crash #test #flaky #investigate #video
 - Owner: the session "Release officielle GitHub", which changes the tests whose result depends on the load.
 - Evidence: `tests/cases/functional/viewers/video/video.swg:2225` panics at line 2252, `subtitle cue index exceeds the cue
   count`, in 1 run of 24 under load. The track that it decodes holds fewer than its 4 cues. `matroska.swg` publishes the
@@ -273,6 +291,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.044 — Click in a pane again in the test of the replaced video
 
+- Tags: #bug #test #investigate #ui #video
 - Evidence: `tests/cases/desktop/replacegridvideowithkeyboard.swg:7` fails every time since the panes have a top bar, with
   the compiler of `master` too: `desktopinput.swg:105`, `desktop click target did not become stable and actionable`. It clicks
   in the middle of `documentPanel` of the left of two panes. Only the integrations run it (`integration.desktop.input`).
@@ -281,6 +300,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.045 — Filter accented text the same way everywhere
 
+- Tags: #bug #dedup #ui #i18n
 - Next: use `Text.NameMatcher` in the command list, file index query, trace tracks, XLSX filter
   picker and recent files.
 - Done when: a test finds an accented capital from its lowercase form in each filter.
@@ -289,6 +309,7 @@ Reusable engine work remains in the backlog of the standard module that owns it.
 
 ### app.scope.046 — Reuse shared file identity, caches and naming
 
+- Tags: #refactor #dedup #office #archive
 - Next: compare revisions with `File.version` (Capture too), share the unique-name numbering and
   decide whether the LRU caches need one byte-bounded type; let document properties read parts
   through `PartReader`.

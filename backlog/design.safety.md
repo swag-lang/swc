@@ -7,6 +7,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.001 — Measure what strict safety would cost
 
+- Tags: #optim #design #safety #language #compiler
 - Evidence: the design rests on goals and not on measures. The analysis of the views adds 14 to 18% to the
   instructions of the semantic pass, 8 to 9% without the summaries of the calls (std.compiler.029). The workspaces
   have 54,905 functions, 2,505 pointer fields, 684 uses of locks and 383 mutable globals.
@@ -27,6 +28,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.002 — Take the decisions that are left in the strict safety design
 
+- Tags: #design #safety #language
 - Evidence: ten [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. One is left: whether code
   that is not strict stays in the language at the end.
 - Next: the owner chooses before step 6.
@@ -35,6 +37,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.003 — Build the foundation of strict safety
 
+- Tags: #feature #safety #language #compiler
 - Evidence: every checker of the [migration](../docs/design/safety/migration.md#step-1-foundation) reads the same table of
   signatures, which does not exist. `where` already takes a condition on the type of a generic parameter.
 - Evidence: a function can have clauses since 2026-12-24. `src/semantic/clause.swg` reads them with the signature into
@@ -78,6 +81,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.004 — Check owners and views in strict sources
 
+- Tags: #feature #design #safety #language #compiler
 - Evidence: `src/semantic/strict/memory*.swg` checks each strict function in two walks, with no body of a callee except those of private
   functions of the same file, in the order of their calls. It judges ended and moved views, views that leave, the clauses `ends`,
   `ends any`, `keeps`, `result from` and `drops` against the body, the arguments that reach what a call ends, the ends of types,
@@ -280,6 +284,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.005 — Check tasks, locks and waits in strict sources
 
+- Tags: #feature #design #safety #concurrency #language #compiler
 - Evidence: `src/semantic/strict/threads*.swg` checks the locks: the storage of `Swag.GuardedBy`, the levels in each function and across
   modules, the clauses `holds`, `locks`, `waits` and `never locks`, the locks by hand, and the waits without a limit. The cases are in
   `tests/strict/threads`. It also checks what a task receives, what is used before its `join`, the forms of the index of a parallel
@@ -400,6 +405,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.006 — Check values and effects in strict sources
 
+- Tags: #feature #safety #language #compiler
 - Evidence: `valueseffect.swg` checks `never`, and `valuescircle.swg` finds the functions that call each other. A call does all that its
   callee does not deny, and only the body of a function that its source alone can call is read.
 - Evidence: a condition after `where` can depend on the arguments. Each call tests it, and a strict source proves it there, as
@@ -442,6 +448,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.007 — Attack the checkers of strict safety
 
+- Tags: #test #safety #language #compiler
 - Evidence: the cases are in `tests/strict/open`, wrong functions and the nearest right ones, with the errors that they should have.
   `tests/strict/support` stands for `core`, which a suite cannot import.
 - Question: the design refuses "a pointer field without a mark", and `swc audit` counts `*T` and `[*] T` only. The cases do the

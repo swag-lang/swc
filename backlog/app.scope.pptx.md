@@ -6,6 +6,7 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 
 ### app.scope.pptx.002 — Finish approximated slide geometry and line ends
 
+- Tags: #feature #conformance #rendering #office
 - Evidence: every DrawingML preset with an outline draws from its formula and authored adjustments, custom
   outlines draw curves, arcs, guides, holes and several paths, and SmartArt draws the `dsp:drawing` saved with
   it (`drawing/presets.pptx`, `drawing/shapes.pptx`, compared with Impress 24.2). Fourteen presets keep a named
@@ -27,6 +28,7 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 
 ### app.scope.pptx.004 — Finish inherited PPTX typography and text effects
 
+- Tags: #feature #conformance #rendering #font #office
 - Evidence: master text styles now supply title and body color, weight, first-level alignment and
   per-level color, and DrawingML tint and shade interpolate in linear RGB. The Apache POI subtitle
   is `#898989` in Scope against `#8B8B8B` in Impress, which applies a plain 2.2 power curve rather
@@ -54,6 +56,7 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 
 ### app.scope.pptx.006 — Add a full-screen reading mode
 
+- Tags: #feature #ui #office
 - Evidence: the shared shell has full screen. The presentation panel has title/gallery navigation,
   page jumps and a notes mode, but no dedicated slide-show mode with author-defined slide order
   and hidden-slide behavior.
@@ -62,6 +65,7 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 
 ### app.scope.pptx.008 — Draw the remaining metafile records of slides
 
+- Tags: #feature #conformance #rendering #image #office
 - Evidence: `Metafile.convert` of Pixel draws the WMF, EMF and EMF+ pictures and object previews of
   slides. A picture that needs one of the records of
   [std.pixel.image.098](std.pixel.image.md) shows the notice of a simplified slide. `image38.emf` of
@@ -72,6 +76,7 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 
 ### app.scope.pptx.009 — Handle legacy PPTX table merges and additional style families
 
+- Tags: #feature #conformance #rendering #office
 - Evidence: merges, cell lines, insets, anchors, row heights and style regions follow Impress 24.2
   on `table-layout.pptx`. `gridSpan`, `rowSpan`, `hMerge` and `vMerge` are read from `a:tc`;
   `lnL`, `lnR`, `lnT` and `lnB` (width, color, dash, no line) win over a style, the thicker of two
@@ -107,6 +112,7 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 
 ### app.scope.pptx.010 — Extend combination charts and workbook-backed data
 
+- Tags: #feature #conformance #rendering #office
 - Evidence: cached clustered columns and a line with a secondary value axis share category slots and use
   their own authored ranges, units and number formats (`chart-secondary-axis.pptx`). The test holds out-of-range
   values in the reading view while clipping the drawn marks. Other mixed families, stacked columns with a line,
@@ -123,6 +129,7 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 
 ### app.scope.pptx.011 — Preserve authored slide identities, sections and hidden slides
 
+- Tags: #feature #conformance #ui #office
 - Evidence: `Presentation` separates hidden slides, and the panel navigates only the visible array.
   The order parser deliberately skips extension section lists. [Apache POI's slide model](https://github.com/apache/poi/blob/trunk/poi-ooxml/src/main/java/org/apache/poi/xslf/usermodel/XSLFSlide.java)
   exposes a slide's hidden state independently of its identity.
@@ -134,6 +141,7 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 
 ### app.scope.pptx.012 — Search picture descriptions and drawn ODP chart labels
 
+- Tags: #feature #ui #office
 - Evidence: shared search reads the text a slide shows, or its speaker notes in the notes mode. The
   alternative descriptions stored with pictures are not shown, so they are not found. An ODP chart
   is one picture on the fitted slide; its series and values are found only in the text mode.
@@ -143,6 +151,7 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 
 ### app.scope.pptx.013 — Render remaining background fills and master decorations
 
+- Tags: #feature #conformance #rendering #office
 - Evidence: the lecture's title layout renders its own blue and gray freeforms and suppresses
   the master ornament group as authored. The blue silhouette overlaps Impress by 99.2% by
   intersection over union. Theme and direct backgrounds draw gradients, patterns, crops, tiles and
@@ -156,6 +165,7 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 
 ### app.scope.pptx.014 — Match Impress tile phase and outlines of picture-filled shapes
 
+- Tags: #bug #conformance #rendering #image #office
 - Evidence: `pptx/pictures-layout.pptx` matches Impress for crops, negative crops, rotation, flips,
   `alphaModFix`, ellipse, rounded and diamond masks, lines and SVG pictures, which are baked to a
   bitmap with the Pixel SVG rasterizer. Shape picture fills paint the whole picture over the frame,
@@ -172,6 +182,7 @@ Reference product: [PowerPoint Reading View](https://support.microsoft.com/en-us
 
 ### app.scope.pptx.015 — Finish paragraph spacing and line spacing of slide text
 
+- Tags: #bug #feature #conformance #rendering #office
 - Evidence: `a:spcBef`, `a:spcAft` and `a:lnSpc` (percent or points) now come from the paragraph, the shape's
   `lstStyle`, the layout and the master `txStyles`, at every list level, and reach the canvas as padding and line
   height, as Impress applies them (`paragraph-spacing.pptx`): no space above the first paragraph or below the last,

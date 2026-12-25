@@ -10,6 +10,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.015 — `#[Swag.EnumFlags]` changes implicitly assigned member values
 
+- Tags: #design #language
 - Evidence: adding the attribute changes `A` from 0 to 1, `B` from 1 to 2, `C` from 2 to 4
   ([004_004_enum.swg](../reference/modules/language/src/004_004_enum.swg)).
   The attribute reads as a statement about how the values are *used*; it is in fact a statement
@@ -34,6 +35,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.022 — The cost of value-dependent float inference is unmeasured
 
+- Tags: #optim #design #investigate #language
 - Evidence: an unconstrained literal takes `f32` when the parsed value fits
   without further rounding, otherwise `f64`. The number-literals reference now states that rule
   and tests `1.5`, `0.1`, `16777216.0`, `16777217.0` and an explicitly rounded `f32`.
@@ -49,6 +51,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.027 — Loop index types follow different count, range, and collection rules
 
+- Tags: #design #language
 - Evidence: a literal count is unsigned, while a count held by a variable and a range keep the type of
   their expression: `for i in 3` gives `u32`, `for i in 0 to 2` gives `s32`, and `for i in n` with
   an `s64` gives `s64`. The index of a collection is ordinarily `u64`, but an enum-indexed array supplies
@@ -69,6 +72,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.029 — Make payload buffer nullability match the runtime contract
 
+- Tags: #design #safety #language #compiler
 - Evidence: `.buffer` carries the `maybe` of its value, whether that is a text, an `any` or an interface
   ([expression.swg](../std/modules/compiler/src/semantic/expression.swg), `bufferOf`).
   `Swag.makeAny` of a `maybe` pointer gives a `maybe const any`, so its buffer is `maybe` too. An interface
@@ -85,6 +89,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.045 — A scalar `is/as` binding reads like a value but binds a pointer
 
+- Tags: #design #language
 - Evidence: the language reference writes `if value is s32 as number where deref number > 0 do`
   ([005_001_if.swg](../reference/modules/language/src/005_001_if.swg)). The name `number`
   suggests an `s32`, yet the binding has pointer type and needs `[]` even for a comparison.
@@ -98,6 +103,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.048 — Flag side effects inside a disabled-by-configuration assertion
 
+- Tags: #feature #design #safety #language #compiler #tooling
 - Evidence: release disables `.Assert` outside `swc test`, so an assertion's argument is not
   evaluated there. `Swag.assert(re.match(deref l))` in `examples/modules/aoc2017` silently
   skipped its regex in release (fixed in f995a79ae), and nothing diagnosed the dependence on
@@ -112,6 +118,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.049 — Start new projects with guards and test the shipped configuration
 
+- Tags: #design #test #safety #language #build #tooling
 - Evidence: `release-safe` already enables runtime guards with release optimization. A
   `release` test enables `.Assert` by default even though a `release` program normally
   disables it. The assertions change with the command
@@ -126,6 +133,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.050 — Require a qualifier when a leading dot can rebind
 
+- Tags: #design #language #compiler
 - Evidence: the [leading-dot rules](../reference/modules/language/src/011_005_leading_dot.swg)
   combine the contextually expected type, the innermost `with` target and the receiver. Two
   different members can share the spelling and the type, so an edit can change the binding
@@ -139,6 +147,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.052 — Choose a consistent half-open convention for collection APIs
 
+- Tags: #design #api #language
 - Evidence: `opSlice` of `Array` and `String` receives an included upper endpoint, so `items[until 0]` and
   `items[items.count to]` have no valid form. Release returns an empty slice and devmode panics. Seen
   in the selected text of an edit box, in the worksheet reader of Swag Scope and twice in its sound markers
@@ -152,6 +161,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.053 — Make units checkable at standard-library boundaries
 
+- Tags: #design #safety #api #language
 - Evidence: [string count and indexing](../reference/modules/language/src/003_003_string.swg)
   use bytes, while [UTF-8 operations](../std/modules/core/src/text/utf8.swg) also use rune
   indices. Equal integer types allow those units to be swapped. Similar pairs appear in time
@@ -166,6 +176,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.054 — Produce values directly from a switch
 
+- Tags: #feature #design #language
 - Evidence: the [switch reference](../reference/modules/language/src/005_005_switch.swg)
   and the [parser](../std/modules/compiler/src/syntax/parser.swg) expose a statement, and no
   switch expression. Ternaries and expression-bodied functions already produce values, so
@@ -193,6 +204,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.055 — Describe a tagged union's tag in reflection
 
+- Tags: #feature #design #language
 - Evidence: tagged unions ship ([004_006_union.swg](../reference/modules/language/src/004_006_union.swg)):
   `union(Kind)` and `union Name(Kind)` with case-labelled members, `.Case`/`.Case{...}`
   construction, `switch`, `is`, `Swag.kindOf`, flow proofs and the postfix `!`, and lifecycle and
@@ -217,6 +229,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.057 — Move a non-defaultable owner without resetting its consumed source
 
+- Tags: #feature #design #safety #language
 - Evidence: safe definite initialization and non-defaultable fields already exist. The remaining
   obstacle is [sema_err_nonull_move_source_no_default.swg](../tests/errors/sema/sema_err_nonull_move_source_no_default.swg):
   an owner with opDrop and a required non-null field rejects assignment, initialization and call
@@ -253,6 +266,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.058 — Make nontrivial copies explicit at owning call boundaries
 
+- Tags: #design #language
 - Evidence: an unmarked copyable argument to a consuming `#move` parameter silently invokes
   `opPostCopy` on a temporary. The Vector3 reference case distinguishes the extra copy by value.
 - Next: decide where `#copy` must be explicit or transfer is the default across consuming
@@ -263,6 +277,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.059 — Declare recoverable error categories in public APIs
 
+- Tags: #feature #design #robustness #api #language
 - Evidence: `fail` exposes fallibility and the `as e` binding of [`catch`](../reference/modules/language/src/013_001_error_management.swg)
   exposes a borrowed `any`. A caller handling only a missing file must otherwise learn which
   payloads can occur outside the signature.
@@ -276,6 +291,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.060 — Mixins resolve their body in the caller's scope
 
+- Tags: #design #language
 - Evidence: a mixin body names variables that do not exist where it is written and are expected
   to exist wherever it is called
   ([015_001_mixins.swg](../reference/modules/language/src/015_001_mixins.swg)).
@@ -305,6 +321,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.061 — A macro can redefine `break` and `continue` inside the block the caller wrote
 
+- Tags: #design #language
 - Evidence: `#inject(what, break = break to Outer, continue = break)` rewrites the meaning of
   two keywords in code the caller wrote and can see
   ([015_002_macros.swg](../reference/modules/language/src/015_002_macros.swg)).
@@ -328,6 +345,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.062 — Make custom iteration independent of manual control-flow injection
 
+- Tags: #feature #design #language
 - Evidence: [Array.opVisit](../std/modules/core/src/collections/array.swg) is a macro with
   #code bindings and pointer stepping specifically arranged to preserve continue. The
   [list visitor](../std/modules/core/src/collections/list.swg) supplies #scope labels and
@@ -357,6 +375,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.067 — A function cannot state what its arguments must satisfy
 
+- Tags: #feature #design #safety #language
 - Evidence: [`where`](../reference/modules/language/src/009_003_where_constraints.swg)
   constrains generic parameters at compile time. A requirement on a runtime value — an index below
   a count, a nonzero divisor, a non-negative `Swag.sqrt` argument, a finite float — is an
@@ -381,6 +400,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.068 — A type cannot state the order its operations must be called in
 
+- Tags: #feature #design #safety #language
 - Evidence: definite initialization already tracks two states of one variable through branches,
   loops and calls, with no annotation. Protocols with more states — open before read, begin
   before draw, end exactly once, no use after close — are documentation and runtime assertions.
@@ -399,6 +419,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.069 — A value that must be finished can be silently dropped
 
+- Tags: #feature #design #safety #language
 - Evidence: `opDrop` gives a default ending to every owner, and the leak proof covers
   allocations. Nothing expresses that a default ending is wrong: a transaction that must be
   committed or rolled back, a task whose result must be joined, a lock guard, a native handle
@@ -418,6 +439,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.070 — Extend owning-pointer analysis to remaining release and chain cases
 
+- Tags: #feature #safety #language #compiler
 - Evidence: `#[Swag.Owns]` protects field-derived views, with release and read-after-release
   checked for frame-owned values. The summary still loses release/write order and misses
   `List.insertAfter`, where a new node joins through an unmarked link. A leak check based only
@@ -437,6 +459,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.071 — What a function does besides returning is visible only to the analysis
 
+- Tags: #feature #design #safety #api #language #compiler
 - Evidence: summaries of what a function stores, frees and invalidates are inferred and drive the
   borrow rules; `#[Swag.BorrowSummary]` writes one by hand for a foreign declaration
   (std.compiler.044). They are not part of a public signature, so a new version of a module
@@ -459,6 +482,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.072 — Integer arithmetic takes its operand type and guards the result
 
+- Tags: #optim #design #safety #language #compiler
 - Evidence: [Overflow Safety](../reference/modules/language/src/013_002_safety.swg) checks
   `.Overflow` at run time, with `#wrap` and promotion as the written alternatives. The sanity
   pass already carries value ranges.
@@ -479,6 +503,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.073 — Untrusted and secret data are typed like any other data
 
+- Tags: #feature #design #security #safety #language
 - Evidence: a length read from a file and a length computed by the program are both `u64`, and
   both reach `Swag.makeSlice`, an allocation size or an index the same way; the raw-operation
   inventory in std.compiler.046 shows how many such sinks exist. A key or passphrase in Swag
@@ -499,6 +524,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.074 — An allocation's lifetime is unrelated to the scope that owns its allocator
 
+- Tags: #feature #design #safety #memory #language
 - Evidence: the allocator is carried by the context, and each allocation is released
   individually; use-after-free is proven per pointer and per path. Storage released all at once —
   a frame arena, a parse tree, a per-request pool — still gets the per-pointer treatment or
@@ -515,6 +541,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.075 — Preserve exhaustive matching when a public enum can grow
 
+- Tags: #feature #design #api #language
 - Evidence: a closed enum allows an exhaustive switch; `#[Swag.Incomplete]` permits unmatched
   values in both the defining module and its consumers. The semantic check has no declaration
   option that preserves exhaustive switches at the definition and requires a fallback only for
@@ -531,6 +558,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.076 — Give digit separators and literal suffixes distinct marks
 
+- Tags: #design #language #compiler
 - Evidence: `_` separates digits in `1_000` and starts a suffix in `10_u32`, so a lexer must look past
   it to know which one it reads. `skipDigits` in
   `std/modules/compiler/src/syntax/lexer.swg` compares the next characters with `f32` and `f64`,
@@ -561,6 +589,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.077 — Give the dot of a number and the dot of a member distinct readings
 
+- Tags: #design #language #compiler
 - Evidence: the lexer takes a `.` after digits as the start of a fraction, whatever follows. `1.max(2)`
   reports that `max` is attached to a number, while `5.0.max` parses as a member access. A tool
   that receives incomplete text, such as `1..`, also loses the first dot to the number.
@@ -575,6 +604,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.078 — Read an array type without scanning to its closing bracket
 
+- Tags: #bug #design #language #compiler
 - Evidence: `[N] s32` is a type and `[a, b]` is a value, so in an expression the parser searches for the
   closing `]`, then guesses from the next token of the same line (`isArrayType` in
   `std/modules/compiler/src/syntax/parser.swg`). The guess can be wrong: `[n] (4)` and `[n] * 3`
@@ -591,6 +621,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.079 — Give captures a delimiter that is not an operator
 
+- Tags: #design #language #compiler
 - Evidence: in `func|a, c = x | y|(z: s32)`, `|` opens the list, computes a value and closes the list.
   The parser decides that a `|` closes it by skipping the parentheses that follow and looking for
   `->`, `fail`, `=>` or `{` (`isCaptureEnd`). Captures with an initial value are common:
@@ -605,6 +636,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.080 — Let a line break mean the same thing before every operator
 
+- Tags: #bug #design #language #compiler
 - Evidence: a line that starts with a binary operator continues the previous one: `let x = 1`, then
   `- 2`, gives -1. A line that starts with `.` does not, because `.name` is also a member of the
   receiver. In a method, `let r = .f()` followed by a line `.f()` is then a second call on the
@@ -621,6 +653,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.081 — Accept a blank before the colon of a named argument
 
+- Tags: #design #language #compiler #tooling
 - Evidence: `f(a: 1)` and `f(a:1)` name an argument, but `f(a :1)` and `f(a : 1)` report a missing comma,
   because the parser checks that the name touches the colon. Declarations have no such rule. The
   conditional operator does not need it: at the start of an argument, a name followed by `:` cannot be
@@ -631,6 +664,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.085 — Decide whether a declaration and a lent name of one scope clash
 
+- Tags: #design #language #compiler
 - Evidence: a scope keeps what it declares over what a `using` lends it, without a report. A module
   declares `Barrier` while its files write `using Swag`, which lends another one, and `Barrier` is the
   declared one. About 240 pairs of a source and a name of the workspaces do this, mostly types that a
@@ -644,6 +678,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.086 — Keep a `using` to the file that writes it
 
+- Tags: #design #language #compiler
 - Evidence: with `using N` in `a.swg`, `b.swg` of the same module reads the members of `N` without any
   qualifier (`isLentTo` in [using.swg](../std/modules/compiler/src/semantic/using.swg)). The names of one
   file then depend on the headers of all the others, which also prevents checking a file alone.
@@ -654,6 +689,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.088 — A `#run` value that writes a global depends on the file names
 
+- Tags: #bug #design #language #compiler
 - Evidence: with `const A = #run bump()` in `a.swg` and `const B = #run bump2()` in `b.swg`, both writing the
   global `G`, the values of `A`, `B` and `G` follow the names of the files. The check of the `#run` blocks
   (`checkSharedRuns` in [buildrun.swg](../std/modules/compiler/src/semantic/buildrun.swg)) does not see them:
@@ -664,6 +700,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.089 — Check the code that nothing instantiates or selects
 
+- Tags: #bug #feature #design #language #compiler
 - Evidence: `func never!{T}(x: T) { x.doesNotExist(); totallyUnknown = 3 }` passes `swc test`, as do an
   unused macro or mixin with an unknown name, and `#static if false` around one. A wrong generic is only
   reported when a user of it compiles.
@@ -674,6 +711,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.090 — The value of a `"""` string depends on the column of its quotes
 
+- Tags: #design #language
 - Evidence: the same two lines give two values after `const a = """x` and after `const abcdefgh = """x`,
   because the indentation removed is that of the opening quotes. Renaming a constant changes its data. A
   literal whose quotes end their line also keeps a first and a last newline.
@@ -684,6 +722,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.091 — A bare name in braces fills a field by its name, not by its place
 
+- Tags: #design #language
 - Evidence: with `Vec2 { x, y: s32 }` and locals `x` and `y`, `Vec2{y, x}` is not a swap: `y` goes to the
   field `y`. `Vec2{y + 0, x + 0}` swaps. `{5, a}` for `P { a, b }` reports that `a` is set twice. The
   reference documents the rule
@@ -695,6 +734,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.092 — Let `{` after a condition or a return type always open the body
 
+- Tags: #design #language
 - Evidence: `func f()->P{ return {1} }` and `if x{` read `{` as an initializer because it touches the name,
   then report `keyword 'return' does not belong here` or a missing block. With a blank, both are valid.
   `atGluedInitializer` is in [parser.swg](../std/modules/compiler/src/syntax/parser.swg).
@@ -705,6 +745,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.093 — A `?` that touches a name is read as the retired nullable suffix
 
+- Tags: #bug #design #language
 - Evidence: `let x = c? 1 : 2` reports that a nullable type is written with `maybe`, while `f()? 1 : 2` and
   `n > 2? 1 : 2` compile. `c ?.A : .B` is read as an optional access, because `?.` is one token.
 - Proposed contract: an expression never looks for the old `T?` form, which stays reported in a type.
@@ -713,6 +754,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.094 — Spell the negated type test `is not`
 
+- Tags: #design #language
 - Evidence: `a is not s32` does not exist, so the negation is `not (a is s32)`.
 - Evidence: the parser rejects the forms of `not`, `orelse`, comparisons and arithmetic beside shifts
   or bit operators that read as something else, instead of giving them a new meaning
@@ -724,6 +766,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.095 — Separate the items of every list by the same rule
 
+- Tags: #design #language
 - Evidence: a struct takes `,`, `;` or a line break, an enum refuses `;`, an interface refuses `,`, and
   arguments need `,`. A trailing comma is accepted in calls and literals but not in the parameters of a
   declaration nor in `[2,] s32`.
@@ -736,6 +779,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.096 — Keep one spelling per declaration and per loop
 
+- Tags: #refactor #design #language
 - Evidence: `public global var` and `global public var` compile, as do `#[A, B]` and `#[A] #[B]`,
   `func g(const me)` and `mtd const g()`, `{x: s32}` and `struct {x: s32}`, `for 3`, `for i in 3` and the C
   form of `for`, `for {}` and `while true`.
@@ -747,6 +791,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.097 — A blank decides between a condition and a signature clause
 
+- Tags: #design #language #compiler
 - Evidence: with a constant `on`, `where on.x` is a condition and `where on .x` is the clause `on`.
   `startsClause` in [parser.swg](../std/modules/compiler/src/syntax/parser.swg) decides from words that are
   names elsewhere, the next token, the blank and the line break.
@@ -756,6 +801,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.098 — `fail` after a function type binds to the inner type
 
+- Tags: #design #language
 - Evidence: in `func f()->func() fail => ref g`, `fail` belongs to the returned function, and a call of `f`
   needs no `try`. Making `f` fallible takes `(func()) fail`.
 - Proposed contract: a function type written as a return type takes parentheses.
@@ -764,6 +810,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.099 — Decide each construct without scanning ahead
 
+- Tags: #refactor #design #language #compiler
 - Evidence: every `cast(` searches its parentheses for a comma (`hasTopLevelComma`), and a statement that
   starts with `{` or `(` searches for a later `=` to know whether it destructures (`atDestructuring`), both
   in [parser.swg](../std/modules/compiler/src/syntax/parser.swg).
@@ -775,6 +822,7 @@ propose language declarations where they can express facts that the compiler can
 
 ### language.design.100 — Reconsider `%` as the placeholder of formatted text
 
+- Tags: #design #api #language
 - Evidence: in [format.swg](../std/modules/core/src/text/format.swg) a single `%` takes the next argument
   and `%%` writes one `%`. `%` is ordinary text in addresses, percentages and CSS, and `"%%"` reads
   as two placeholders: `Format.toString("http://127.0.0.1:%%", port, path)` writes a `%` after the

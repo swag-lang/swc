@@ -353,6 +353,150 @@ func renderGlossyFloor(gpu: Prism.IDevice, scene: *Prism.Scene, traced: bool, fr
     Swag.require(advanceLight > 40 and advance < 0.68, "a broad reflection stays stable as the eye advances")
 }
 
+// The reflection moves across the floor as the eye moves sideways. A
+// depth test alone accepts the old light on this same plane.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    if not TracedReflections.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene = glossyFloorScene()
+    scene.materials[0].roughness = 0.3
+    var high: Prism.RenderSettings
+    high.setQuality(.High)
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.screenSpace.enabled  = true
+    renderer.settings.screenSpace.temporal = high.screenSpace.temporal
+    renderer.settings.tracedReflections    = high.tracedReflections
+    renderer.settings.environmentIntensity = 0
+    expect renderer.upload(ref scene)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    const Width  = 256
+    const Height = 160
+    let target = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(target)
+    var camera = glossyFloorCamera()
+    camera.target.x = -1
+    for 64
+    {
+        expect renderer.render(ref world, camera, target, {})
+    }
+
+    for 32
+    {
+        camera.target.x += 0.0625
+        expect renderer.render(ref world, camera, target, {})
+    }
+
+    let moving = expect gpu.readTarget(target)
+    for 80
+    {
+        expect renderer.render(ref world, camera, target, {})
+    }
+
+    let settled = expect gpu.readTarget(target)
+    // The centroid measures lag without penalizing individual noisy rays.
+    var movingLight, settledLight, movingMoment, settledMoment: f32
+    for y in Height
+    {
+        for x in Width
+        {
+            let px = cast(s32, x)
+            let py = cast(s32, y)
+            let a = cast(f32, moving.pixelColor(px, py).r)
+            let b = cast(f32, settled.pixelColor(px, py).r)
+            movingLight   += a
+            settledLight  += b
+            movingMoment  += a * cast(f32, x)
+            settledMoment += b * cast(f32, x)
+        }
+    }
+
+    Swag.require(settledLight > Width * Height * 5 and movingLight > 0.8 * settledLight)
+    let lag = Math.abs(movingMoment / movingLight - settledMoment / settledLight)
+    Console.printf("glossy floor lateral motion: lag % pixels, light ratio %\n", lag, movingLight / settledLight)
+    Swag.require(lag < 3, "the reflected slab trails behind during lateral motion")
+}
+
+// A small emitter lights a patch of the floor. A moving gather must
+// not dilute that patch with distant samples from the same plane.
+#[Swag.TestTag("integration.renderer.vulkan.long")]
+#test
+{
+    let device = openTestDevice({shaderFallbacks: false})
+    defer VulkanDevice.close(device)
+    let gpu: Prism.IDevice = device
+    if not gpu.features().rayQuery or not GlobalIllumination.isSupported(gpu) or not Upscaler.supports(gpu.features())
+    {
+        return
+    }
+
+    var scene: Prism.Scene
+    scene.materials.add(Prism.Material{baseColor: {0.7, 0.7, 0.7, 1}, metallic: 0, roughness: 1})
+    scene.materials.add(Prism.Material{baseColor: {0, 0, 0, 1}, emissive: {1, 1, 1}, emissiveStrength: 4})
+    addTracedBox(ref scene, {-4, -0.2, -4}, {4, 0, 4}, 0)
+    addTracedBox(ref scene, {-0.16, 0.08, 0.34}, {0.16, 0.4, 0.66}, 1)
+
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .High})
+    renderer.settings.resolution.dynamic  = false
+    renderer.settings.resolution.maxScale = 0.5
+    renderer.settings.autoExposure.enabled = false
+    renderer.settings.environmentIntensity = 0
+    renderer.settings.exposure = {0.05}
+    renderer.setRenderScale(0.5)
+    expect renderer.upload(ref scene)
+    var world: Prism.RenderWorld
+    world.extract(ref scene)
+    const Width  = 640
+    const Height = 360
+    let target = expect gpu.createTarget({width: Width, height: Height})
+    defer gpu.destroyTarget(target)
+    var camera = glossyFloorCamera()
+    camera.target.x = -0.4
+    for 76
+    {
+        expect renderer.render(ref world, camera, target, {})
+    }
+
+    for 32
+    {
+        camera.target.x += 0.025
+        expect renderer.render(ref world, camera, target, {})
+    }
+
+    let moving = expect gpu.readTarget(target)
+    for 80
+    {
+        expect renderer.render(ref world, camera, target, {})
+    }
+
+    let settled = expect gpu.readTarget(target)
+    let at = tracedPixelOf(camera, {0, 0, 0.86}, Width, Height)
+    var movingLight, settledLight: f32
+    for y in 16
+    {
+        for x in 32
+        {
+            let px = at.x + cast(s32, x) - 16
+            let py = at.y + cast(s32, y) - 8
+            movingLight  += cast(f32, moving.pixelColor(px, py).r)
+            settledLight += cast(f32, settled.pixelColor(px, py).r)
+        }
+    }
+
+    movingLight  /= 32 * 16
+    settledLight /= 32 * 16
+    Console.printf("gather near emitter: moving %, settled %\n", movingLight, settledLight)
+    Swag.require(settledLight > 40 and Math.abs(movingLight - settledLight) < 1.5, "the pool of light changes during travel")
+}
+
 // A glossy floor reflects a red emissive slab that the screen does not show: the screen-space
 // reflections cannot find it and the environment lights the floor, while the traced reflections
 // bring its red light where its reflection is seen, and little of it on the floor away from it.

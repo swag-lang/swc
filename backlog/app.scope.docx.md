@@ -9,6 +9,7 @@ lives in `app.scope.viewers.003`.
 
 ### app.scope.docx.001 — Complete DOCX section transitions and nested-table pagination
 
+- Tags: #feature #validate #conformance #rendering #office
 - Evidence: Scope preserves changing section page boxes and linked first, even and default
   headers and footers. The ESIC Working Group 1 landscape appendix retains its unnumbered funding
   footer, matching Writer. Scope reopens a top-level table with its introductory header rows
@@ -34,6 +35,7 @@ lives in `app.scope.viewers.003`.
 
 ### app.scope.docx.002 — Match DOCX footnote placement across section changes
 
+- Tags: #feature #validate #conformance #rendering #office
 - Evidence: measured note fragments carry across authored run and paragraph page breaks in
   the same layout. Following body and a continued note share a page when both fit. Later
   notes remain behind the continuation, and the original note and return anchors survive.
@@ -50,6 +52,7 @@ lives in `app.scope.viewers.003`.
 
 ### app.scope.docx.003 — Compare comment threads saved by Word
 
+- Tags: #validate #conformance #rendering #office
 - Evidence: comment ranges are tinted, across paragraphs, in cells and where they overlap, and replies
   stand under their comment with its date and resolved state (`docx/layout/comments.docx`). The threads
   were written by a script, and formatting beyond bold, italic, underline, strike and script is
@@ -60,6 +63,7 @@ lives in `app.scope.viewers.003`.
 
 ### app.scope.docx.004 — Complex DOCX tables and drawings lose structure
 
+- Tags: #bug #conformance #rendering #office
 - Evidence: Scope preserves nested tables, horizontal and vertical spans, authored widths, vertical
   alignment, plain and pattern-blended cell fills, authored `w:trHeight` minimums and solid borders
   from direct properties or unconditional table styles. Rows without a `w:cnfStyle` qualifier take
@@ -142,6 +146,7 @@ lives in `app.scope.viewers.003`.
 
 ### app.scope.docx.005 — Finish tracked DOCX changes beside the reading projection
 
+- Tags: #feature #conformance #ui #rendering #office
 - Evidence: `Docx.Document` lists the body's `w:ins`, `w:del`, `w:moveFrom`, `w:moveTo`, paragraph-mark,
   row and property (`w:rPrChange`, `w:pPrChange`, `w:tblPrChange` and the like) revisions with author, date
   and covered text, and reads the document twice: the markup projection (the default, because LibreOffice
@@ -161,6 +166,7 @@ lives in `app.scope.viewers.003`.
 
 ### app.scope.docx.006 — Preserve cached DOCX field results and content-control boundaries
 
+- Tags: #feature #validate #conformance #rendering #office
 - Evidence: header/footer rendering recognizes page-number field instructions. The body reader
   keeps the saved result of simple and complex fields, hides their instructions and the results of
   nested fields inside an instruction, turns the result of a `REF`, `PAGEREF` or `NOTEREF` field with
@@ -180,6 +186,7 @@ lives in `app.scope.viewers.003`.
 
 ### app.scope.docx.008 — Finish right-to-left Word tables and paragraphs
 
+- Tags: #bug #conformance #rendering #i18n #office
 - Evidence: the published Hebrew index of Knesset document templates marks its first table with
   `w:bidiVisual="1"`. Writer puts the first stored column, the template codes, at the right
   edge. The code `01-01` makes the column position visible.
@@ -203,6 +210,7 @@ lives in `app.scope.viewers.003`.
 
 ### app.scope.docx.009 — Preserve complex-script runs in mixed DOCX paragraphs
 
+- Tags: #bug #conformance #rendering #i18n #font #office
 - Evidence: rule 3 of the published Russian spelling guide contains three Arabic words in
   `w:rtl` runs with the complex-script font hint. Its minor theme identifies Arial for the
   Arabic script. Writer displays the Arabic words with joined letters and their diacritics,
@@ -230,6 +238,7 @@ lives in `app.scope.viewers.003`.
 
 ### app.scope.docx.010 — Honor explicit tab stops beyond the first left stop in Word body paragraphs
 
+- Tags: #bug #conformance #rendering #office
 - Evidence: page 1 of the published TGM-HET supervision protocol uses `w:tabs` and inline
   `w:tab` runs to align five form values at the same 3,119-twip left stop. Writer places all
   five values 208 px from their labels at 96 DPI.
@@ -263,6 +272,7 @@ lives in `app.scope.viewers.003`.
 
 ### app.scope.docx.011 — Present the first page of every large DOCX before projecting the full body
 
+- Tags: #optim #memory #startup #office
 - Evidence: a long document opens on its first screens, projected from the beginning of
   `word/document.xml`, while the whole body is read and laid out. Some long documents still show
   nothing until then: one with footnotes and no page break after its first screens, because notes
@@ -279,6 +289,7 @@ lives in `app.scope.viewers.003`.
 
 ### app.scope.docx.014 — Match the finer layout of Word equations
 
+- Tags: #validate #conformance #rendering #office
 - Evidence: every Office Math object keeps its structure, and the structures of a 12-formula LibreOffice
   export match its PDF. No formula has been compared with Word itself. Equation arrays align left
   rather than on each `&` mark, wide accents do not stretch, horizontal braces are drawn as square

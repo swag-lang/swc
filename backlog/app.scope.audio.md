@@ -9,6 +9,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.audio.001 — Audio playback has no rate above 2x or pitch-preserving mode
 
+- Tags: #feature #design #ui #audio
 - Evidence: a recording plays at the film rates, 0.25x to 2x, stepped with Shift and the arrows
   or from the lens, the pitch following the rate through `Voice.setFrequencyRatio`; positions stay
   in source seconds and the summary declares a rate other than 1x. There is no fine rate
@@ -21,6 +22,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.audio.002 — Choose and audition an exact audio selection
 
+- Tags: #feature #ui #audio
 - Evidence: `[` and `]`, or the lens, mark where a looped passage starts and ends while listening
   (an end alone loops from the beginning); playback past its end goes back to its start, the
   wave shows the passage as a band and the summary names it, and Stop Looping in the lens clears
@@ -33,6 +35,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.audio.003 — Refine waveform inspection to sample resolution and add panning
 
+- Tags: #feature #memory #ui #rendering #audio
 - Evidence: **Inspect Waveform Range** accepts start and end source times, reports the visible
   bounds and span, and applies the same window to the combined or separate stereo envelopes.
   The window stays fixed during playback. Narrow mono or stereo little-endian PCM16 and PCM24
@@ -69,6 +72,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.audio.004 — Export the session markers of a recording
 
+- Tags: #feature #ui #audio
 - Evidence: an adjacent `.cue` sidecar is read without changing the media; matching `FILE` records
   contribute validated `INDEX 01` landmarks, and malformed, out-of-order, or out-of-duration times
   are omitted with a warning. The lens lists and filters labeled landmarks, previous/next marker
@@ -86,6 +90,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.audio.005 — Audio channels cannot be auditioned or mixed independently
 
+- Tags: #feature #ui #audio
 - Evidence: two-channel recordings can switch between combined and separate peak envelopes on
   the same timeline. The native comparison on the published
   [Vibe Ace](https://raw.githubusercontent.com/librosa/data/6bdf74f2f0e5b1d3de450e52fe2a0b53e3d34a77/audio/Kevin_MacLeod_-_Vibe_Ace.hq.ogg)
@@ -107,6 +112,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.audio.006 — Audio has no spectrogram or frequency probe
 
+- Tags: #feature #ui #rendering #audio
 - Evidence: Scope shows time-domain envelopes and signed samples on supported narrow ranges.
   The first four seconds of Versilian Studios' published sustained flute recording show a steady
   envelope in Scope. Audacity's spectrogram on the same range separates persistent bands near
@@ -122,6 +128,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.audio.007 — Locate signal-level findings and measure true peak and loudness
 
+- Tags: #feature #conformance #ui #audio
 - Evidence: the worker that builds the waveform measures every decoded sample as it goes, and once
   the whole recording has been read the information sheet states its sample peak and RMS level in
   dBFS and how many samples sit at full scale, the top of an 8-bit source counted where widening
@@ -141,6 +148,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.audio.008 — Show original audio tags and technical stream facts
 
+- Tags: #feature #conformance #security #ui #audio
 - Evidence: the information sheet gives duration, encoding, approximate payload bitrate, sample
   rate, channels and storage bits. It shows normalized tags from ID3v2, FLAC, Ogg Vorbis and Ogg
   Opus, and uses declared front artwork ahead of a folder image. Explorer album tiles favor
@@ -188,6 +196,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.audio.009 — Explain audible trim and play compatible tracks gaplessly
 
+- Tags: #feature #conformance #ui #audio
 - Evidence: `SoundFile` uses audible frame zero. The MP3 reader applies its decoder delay and
   recognized encoder padding. The Ogg Opus reader passes through `OpusHead` pre-skip and caps
   the final indexed run at the Ogg granule position. On Jitsi's published French recording-start
@@ -205,6 +214,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.audio.010 — Output device, format conversion, and device loss are invisible
 
+- Tags: #feature #robustness #ui #audio
 - Evidence: the viewer acquires the default engine or disables playback. It cannot select a device,
   show negotiated sample format/latency, follow default-device changes, or recover from removal;
   the engine gaps are already std.audio.004, std.audio.005, and std.audio.006.
@@ -216,6 +226,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.audio.011 — Audio selections cannot be copied or exported with exact provenance
 
+- Tags: #feature #ui #audio
 - Evidence: there is no Copy Samples, Save Selection, raw-packet extraction, or waveform/spectrogram
   image export. A viewer user cannot carry a suspicious interval into another tool.
 - Next: stream the selected decoded frames to a lossless WAV export and copy a bounded sample table,
@@ -226,6 +237,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.audio.012 — Audition track and album gain with clipping control
 
+- Tags: #feature #ui #audio
 - Evidence: the Sound transport applies volume and mute to its voice. File loudness is measured
   for display, and `SoundTags` does not supply track/album gain. [mpv](https://github.com/mpv-player/mpv/blob/master/DOCS/man/options.rst)
   supports track and album ReplayGain, preamp, clipping control and missing-tag fallback.
@@ -238,6 +250,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.audio.013 — Probe aligned recordings and move annotations between time axes
 
+- Tags: #feature #ui #audio
 - Evidence: a shared media scene already has relative alignment, a common waveform axis and solo
   monitoring. It has no numeric recording offset editor, paired value probe, or shared annotation
   interchange.
@@ -252,6 +265,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.audio.014 — Transcribe a recording into a timed transcript
 
+- Tags: #feature #ui #i18n #audio
 - Evidence: the sound viewer shows the waveform, tags and markers, but no text of what is said.
 - Next: transcribe the decoded sound with std.neural.010 on request, show the segments beside the
   waveform, and let a segment select its interval and seek playback. Register

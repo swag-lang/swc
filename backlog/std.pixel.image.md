@@ -16,6 +16,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.019 — Embedded ICC profiles have limited color management
 
+- Tags: #bug #feature #conformance #rendering #image
 - Evidence: the conversion to sRGB reads matrix, sampled, parametric and lookup-table profiles of RGB and
   gray pictures, and CMYK profiles of PSD, JPEG and TIFF, within one step of Little CMS. Still open:
   black point compensation, output spaces beyond sRGB, the profiles of CMYK JPEG XR and JPEG 2000 files,
@@ -34,6 +35,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.027 — Encode VarDCT JPEG XL still images
 
+- Tags: #feature #conformance #image
 - Evidence: the JXL decoder reads VarDCT pictures and matches libjxl within one 8-bit step.
   The encoder only writes lossless modular pictures and animations.
   [libjxl](https://github.com/libjxl/libjxl/blob/main/README.md)
@@ -45,6 +47,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.036 — Include decoder indexes and scratch in the image memory budget
 
+- Tags: #bug #security #memory #api #image
 - Evidence: `DecodeOptions.maxRetainedBytes` already caps encoded input, the public frame
   index, the decoder value, and active animation storage. Decoder-private indexes and scratch
   buffers remain uncharged, so individually legal allocations can exceed the aggregate budget.
@@ -56,6 +59,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.038 — Codecs require one complete contiguous input buffer
 
+- Tags: #feature #design #memory #api #image
 - Evidence: `IImageDecoder.decode` takes `const [..] u8`; `Image.load` maps the whole file and
   hands one contiguous slice to the decoder (`image/decode/decode.swg`); the incremental logic inside individual codecs is not exposed through the format-neutral API.
   Skia distinguishes incremental and scanline decode, while libvips loaders accept abstract
@@ -69,6 +73,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.039 — Extend native preview and region decoding
 
+- Tags: #feature #optim #memory #image
 - Evidence: sequential JPEG, still lossy WebP, eligible TIFF/BMP, and a bounded PNG subset have
   reduced paths. PNG still inflates the whole stream; APNG, Adam7, palette, transparency keys,
   and other sample depths use fallback. VP8L needs incremental reverse transforms before a
@@ -82,6 +87,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.042 — Upload compressed mip chains and select Basis targets
 
+- Tags: #feature #conformance #gpu #api #image
 - Evidence: `readCompressedTexture` exposes one owned DDS or KTX2 subresource and OpenGL can
   upload supported BC blocks. The reader and upload contract still need a mip-chain path.
 - Next: add mip-chain read and upload, then choose a Basis Universal transcoder against the target
@@ -93,6 +99,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.044 — Normalize remaining image metadata across codecs
 
+- Tags: #feature #conformance #api #image
 - Evidence: `Metadata.densityOf`, `textOf`, `xmpOf` and `thumbnailOf` read the records of JPEG, PNG,
   WebP, TIFF, JPEG XL, BMP and PSD, and the encoders of the first five exchange density, EXIF, XMP and
   comments. Pillow reads back the same values from the files that Pixel converts. Three parts are missing:
@@ -107,6 +114,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.047 — Improve lossy WebP mode choice and alpha file size
 
+- Tags: #optim #conformance #image
 - Evidence: at matched PSNR the odd 400 × 301 alpha photo remains 6.5%/15.1% larger than libwebp
   at Q80/Q90, and the 75 × 100 alpha UI control remains about 55% larger. Preserve exact alpha.
 - Next: compare residual-SSE mode choice with a top-two rate-distortion estimate in `encodeVp8Plane`.
@@ -119,6 +127,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.048 — Isolate progressive JPEG scan scheduling from entropy size
 
+- Tags: #optim #investigate #image
 - Evidence: `testA.jpg` at Q90/Q95 is 1.79%/0.51% larger than Pillow/libjpeg-turbo with matching
   tables and near-identical PSNR, and encodes about 5.2×/5.1× faster. Swag used four scans and
   Pillow ten; their separate contributions to output size remain unknown.
@@ -129,6 +138,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.051 — Animated GIF palette quality and sharing need visual validation
 
+- Tags: #optim #test #validate #rendering #image
 - Evidence: screen recordings have no representative comparison of weighted median-cut output
   against the former fixed palette. Dithering and local color tables may trade file size for detail.
 - Next: encode the same captures with both algorithms, covering anti-aliased text and gradients.
@@ -138,6 +148,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.053 — Profile remaining PNG 16-bit and transparency-key paths
 
+- Tags: #optim #simd #image
 - Next: profile current decoding by filter and bit depth, then compare the remaining packed
   16-bit sample and transparency-key paths against scalar forms in one process. Measure Inflate
   independently of image conversion.
@@ -147,6 +158,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.054 — Measure remaining JPEG coefficient and temporary-buffer costs
 
+- Tags: #optim #memory #simd #video #image
 - Evidence: the 10.5 MP photo and 12.6 MP mosaic take 36.68/51.39 ms in Swag versus 29.94/41.35
   ms in one-core libjpeg-turbo at matched RGB PSNR. Packed transform and quantization accounted
   for 42 of 130 sampled CPU locations. This path also serves Motion JPEG.
@@ -157,6 +169,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.055 — Profile residual WebP decoding and decide chroma-upsample policy
 
+- Tags: #optim #design #simd #image
 - Evidence: with caller-owned output and no fancy upsampling, Swag/libwebp 1.5.0 take
   61.55/64.97 ms on FileSamples and 103.90/101.61 ms on noisy VP8. This mode is pixel-exact;
   ordinary libwebp defaults to a different chroma reconstruction.
@@ -168,6 +181,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.056 — Remaining palette lookups need a profitable packed strategy
 
+- Tags: #optim #simd #image
 - Evidence: BMP/TGA 16-bit expansion, TGA row reversal and RLE spans, RGB/BGR channel shuffles,
   GIF palette expansion and fixed quantization, and PNG packed-word palette tables already have
   bulk implementations.
@@ -183,6 +197,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.057 — Reduce remaining SVG CPU rasterization cost against resvg
 
+- Tags: #optim #rendering #image
 - Evidence: on Windows, the four FileSamples SVGs showed the largest gaps in CPU rasterization.
   They contain no text, image, or filter elements. At 2048 × 1365, independent concurrent tiles
   took 84 ms versus 135 ms coalesced, but 170 ms with drawing copies and 438 changed pixels.
@@ -196,6 +211,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.058 — EXR and GIF need a Windows FileSamples rerun
 
+- Tags: #optim #test #validate #windows #image
 - Evidence: the original Windows Release decode lagged ImageMagick on both fixtures, while
   the revised paths beat the local reference in the Linux follow-up.
 - Next: rerun the interleaved comparison on Windows with the original EXR and GIF files and
@@ -205,6 +221,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.059 — Measure high-quality JPEG 2000 Tier-1 coding at matched fidelity
 
+- Tags: #optim #test #memory #image
 - Evidence: the one-core synthetic 2048 × 1536 comparison gives 1,521.5 ms for Swag versus
   1,621.9 ms for OpenJPEG at roughly 52.4 dB PSNR. Photographic and lossless cases need separate
   matched measurements. The flags-reuse candidate has no measurement after a build
@@ -216,6 +233,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.060 — Measure animated WebP encoding across frame changes
 
+- Tags: #optim #test #image
 - Evidence: animated VP8 and VP8L output supports frame delays and loops.
   Encoding only changed rectangles lowers the VP8 desktop test from 10.34
   to 2.23 ms CPU and its file from 97,440 to 17,720 bytes. The paired
@@ -229,6 +247,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.068 — Remove the white matte of translucent CMYK Photoshop composites
 
+- Tags: #bug #validate #conformance #rendering #image
 - Evidence: gray and RGB composites lose the white that Photoshop mixes into translucent pixels, at every
   depth. A CMYK composite keeps it: the only reference with merged transparency,
   `cmyk-blend-modes.psd` of [psd-tools](https://github.com/psd-tools/psd-tools), stores bare paper
@@ -239,6 +258,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.073 — Upload signed BC4/BC5 and wide ASTC payloads without decoding
 
+- Tags: #feature #conformance #gpu #api #image
 - Evidence: DDS and KTX2 decode every BC, ETC2, EAC and two-dimensional ASTC format on the CPU.
   [[Pixel.CompressedTextureSource]] carries BC1 through BC7, ETC2 RGB8/RGBA8 and ASTC 4x4, so
   signed BC4/BC5, EAC, punch-through ETC2 and the other ASTC footprints reach the renderer
@@ -255,6 +275,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.077 — Resolve portable fonts for SVG text
 
+- Tags: #bug #crash #robustness #rendering #i18n #linux #image #font
 - Evidence: the original Rust Book `trpl04-01.svg` diagram uses `Times,serif`. Chromium
   renders it with installed Liberation Serif. Scope Linux opens the SVG, then aborts while
   looking for `times.ttf` and `segoeui.ttf`. Giving the same binary an isolated working
@@ -269,6 +290,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.078 — Render passive XHTML labels inside SVG
 
+- Tags: #feature #conformance #security #rendering #image #html
 - Evidence: the published Tauri architecture diagram carries eleven visible labels in
   SVG `foreignObject` elements with XHTML children. Chromium renders all eleven. Scope
   omits every label. A diagnostic copy that gives the vector shapes explicit presentation
@@ -284,6 +306,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.080 — Use WOFF2 font faces embedded in SVG
 
+- Tags: #feature #conformance #rendering #image #font
 - Evidence: SVG text uses the TrueType, OpenType and WOFF faces of `@font-face` data URLs, and passes a
   WOFF2 one over. OpenTelemetry's published context propagation diagram embeds Nunito in WOFF2, so it
   keeps the fallback face.
@@ -294,6 +317,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.082 — Stop decoder scratch from faulting fresh pages on every image
 
+- Tags: #optim #memory #concurrency #image
 - Evidence: decoding the images of three glTF scenes one after another (Release Linux, one
   thread, one run): Sponza, 69 images mostly 1024x1024 baseline JPEG, 498 ms;
   ABeautifulGame, 33 JPEG of 2048x2048 of which 21 progressive, 1 040 ms; FlightHelmet, 15 RGB
@@ -323,6 +347,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.083 — Share code between RAW decoder specializations
 
+- Tags: #optim #refactor #dedup #memory #build #image
 - Evidence: Scope's Linux Release runtime symbols attribute 1,175,780 code bytes
   to RAW decoders. DNG row rendering accounts for 389,972 bytes across 96 bodies,
   and lossless JPEG accounts for 350,452 bytes across its source file.
@@ -335,6 +360,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.098 — Draw the metafile records that `Metafile.convert` simplifies
 
+- Tags: #feature #conformance #rendering #image
 - Evidence: `src/metafile/` reads WMF, EMF and EMF+ and names what it leaves out in
   `Metafile.Omission`. These records have no exact drawing: raster operations that invert what is
   below them, which use white paper; flood fills; patterned and parallel-line pens, custom line caps
@@ -349,6 +375,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.099 — Match the remaining SVG style conditions
 
+- Tags: #feature #conformance #rendering #image
 - Evidence: on random stylesheets, `StyleSheet` agrees with Chromium on tags, classes, combinators, `:not`,
   `:is`, `:where`, the `:nth-` and `-of-type` pseudo-classes, namespace prefixes of elements, escapes,
   `@media`, `@supports` and `@layer`. A selector with `:has`, `:empty`, `:lang`, `:link`, `:nth-child(n of S)`,
@@ -359,6 +386,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.100 — Composite the opacity of an SVG element once
 
+- Tags: #bug #conformance #rendering #image
 - Evidence: `opacity` multiplies the alpha of each fill, stroke, and child. Where they overlap, the
   picture is darker than in Chromium, which paints the element or the group whole and then fades it:
   a rectangle with `opacity='.4'`, a fill and a stroke shows its fill through half of the stroke.
@@ -372,6 +400,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.101 — One CSS value and color parser for SVG and HTML
 
+- Tags: #refactor #dedup #conformance #image #html
 - Next: move color, number, length and escape reading into Pixel and use it from both engines; then
   compare their selector matchers.
 - Done when: the same CSS color gives the same pixels in SVG and HTML, with one named color table.
@@ -381,6 +410,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.102 — Share the block texture decoders with SoftGpu
 
+- Tags: #dedup #test #conformance #image
 - Next: expose per-block BCn, BC6H, BC7, ETC2 and ASTC decoding, or add a cross test comparing it
   with the Prism SoftGpu decoders.
 - Done when: one implementation remains, or a test pins the two bit for bit where their rules agree.
@@ -388,6 +418,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.image.103 — Let PDF use the TIFF LZW and run-length decoders
 
+- Tags: #optim #refactor #dedup #image #pdf #archive
 - Next: support unknown output size and `EarlyChange` in the TIFF decoder, then review PackBits and
   the 16-bit horizontal predictor.
 - Done when: PDF streams decode through Pixel.

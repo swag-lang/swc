@@ -13,6 +13,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 ### app.scope.model.001 — Validate the glTF model viewer on Windows
 
+- Tags: #validate #rendering #windows #3d
 - Evidence: the `model` viewer plugin (`swagscope/src/viewers/model/viewer.swg`) imports `.gltf`
   and `.glb` files in the background, renders them with `Prism.View` on a worker thread at the
   display density, frames the scene with an orbit camera that turns on a left drag and dollies on
@@ -30,6 +31,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 ### app.scope.model.002 — Navigate the camera with pointer, keyboard, and standard views
 
+- Tags: #feature #ui #3d
 - Evidence: the axis, isometric and orthographic views exist only as commands with arguments
   (`prism.view.camera.preset` and `prism.view.camera.projection.set`), and nothing fits a selection.
 - Progress: left drag orbits, right drag looks in place, middle drag pans and the wheel zooms
@@ -45,6 +47,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 ### app.scope.model.003 — Inspect the scene structure and statistics
 
+- Tags: #feature #ui #3d
 - Evidence: a model viewer is used to check a file, not only to look at it. The reading line counts
   triangles, meshes, nodes, points and lines, and `prism.scene.stats` and `prism.scene.node.list`
   answer automation, but the viewer shows no node tree, selection or material facts.
@@ -57,6 +60,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 ### app.scope.model.004 — Show inspection display modes
 
+- Tags: #feature #ui #rendering #3d
 - Evidence: shading alone hides broken normals, UV seams, and stray geometry.
 - Progress: the bounds of each placed mesh and of the scene, the vertex normals as lines (one
   vertex out of every so many past 65536), the wireframe (outline and creases of each primitive)
@@ -86,6 +90,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 ### app.scope.model.005 — Open STL and PLY models
 
+- Tags: #feature #validate #conformance #3d
 - Evidence: STL and PLY are common for scans, 3D printing, and exchange. Prism imports their
   geometry, normals, colors and textures. Colored clouds, and Gaussian splats as the cloud of their
   centres, are drawn as points of a screen-space size. A cloud without colors is a tetrahedron per
@@ -97,6 +102,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 ### app.scope.model.006 — Qualify Explorer thumbnails for STL and PLY
 
+- Tags: #test #validate #security #3d
 - Evidence: model thumbnails use the Prism importers, which now include STL and PLY. A scene
   without triangles gets no thumbnail (`viewers/model/thumbnail.swg`), so a colored point cloud has
   none.
@@ -107,6 +113,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 ### app.scope.model.007 — Play glTF animations
 
+- Tags: #feature #ui #3d
 - Evidence: glTF carries node, skin, and morph target animations that a static view does not
   show.
 - Progress: the viewer plays the first clip of a scene in a loop as soon as it shows, through
@@ -121,6 +128,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 ### app.scope.model.008 — Show a reference grid under the model
 
+- Tags: #feature #ui #rendering #3d
 - Evidence: a model floating on the background gives no sense of its scale or orientation.
 - Progress: the grid of std.prism.027 starts hidden. The reading line, the first page of the
   options sheet, the lens and the G shortcut show and hide it. Its minor cell is the power of ten
@@ -130,6 +138,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 ### app.scope.model.009 — Light the model with a chosen environment
 
+- Tags: #feature #ui #rendering #image #3d
 - Progress: The viewer opens with a photographic HDR environment and the scene's authored
   lights. Light options list scene lighting with HDR, procedural daylight with adjustable
   solar time, and neutral inspection. A Radiance HDR, RGBE or OpenEXR panorama can be loaded
@@ -146,6 +155,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 ### app.scope.model.010 — Check temporal lighting in the live model viewer
 
+- Tags: #validate #investigate #gpu #rendering #3d
 - Reproduction: use the [Prism comparison archive](../bench/render-benchmark/reports/quality-replay.md)
   for the exact Bistro inputs, sky, camera and two continuous probe paths. Match the
   archived lighting explicitly before comparing a viewer default with a bench capture.
@@ -162,6 +172,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 ### app.scope.model.011 — Identify the reported Khronos gallery crash
 
+- Tags: #bug #crash #investigate #windows #3d
 - Evidence: browsing a Khronos model folder on Windows was reported to crash while generating
   thumbnails. The repository's 18 GLB samples settle with the bounded thumbnail worker. That
   run does not identify the fault in the earlier process.
@@ -171,6 +182,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 ### app.scope.model.012 — Stop rendering a still model view
 
+- Tags: #bug #optim #gpu #3d
 - Evidence: the model viewer asks for a frame as soon as the last one returns, with no condition
   (`viewers/model/viewer.swg`, `tickFrame` then `requestFrame`). A paused clip under a still camera
   burns its whole GPU frame forever, 85 to 95 ms on the Arc for the Bistro exterior, on a GPU that
@@ -184,6 +196,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 ### app.scope.model.013 — Measure the packed HDR panorama on Windows
 
+- Tags: #optim #validate #startup #windows #build #image #3d
 - Evidence: Scope's 16-row LZ4 blocks save 241,656 bytes in the Linux Release
   executable. The decoded pixels and metadata match the Radiance asset. Linux
   decoder pairs show no slowdown on first use and a lower median on repeats.
@@ -195,6 +208,7 @@ app.scope.model.001 tracks its validation on Windows, and later entries build on
 
 ### app.scope.model.014 — Find why a wheel step sometimes shows no second frame on Linux
 
+- Tags: #test #flaky #investigate #rendering #linux #3d
 - Evidence: the wheel test of `tests/cases/functional/viewers/model/navigation.swg` failed twice
   in about a hundred runs under lavapipe, in `awaitRequestedFrame`: ten seconds after a zoom the
   view had not shown two more frames, or was stale or loading. Alone or three at a time, 93 runs in

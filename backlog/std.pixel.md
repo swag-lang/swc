@@ -17,6 +17,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.001 — Images and rendering have no complete color-space contract
 
+- Tags: #feature #design #conformance #gpu #rendering #api #image
 - Evidence: `Image.colorEncoding` tells linear light from sRGB values, and linear images are encoded
   when they become integer samples or textures. Primaries are still unstated: every decoder converts
   to sRGB or leaves its samples as they are. Float TIFF, PFM, FITS, RLA and most integer files stay
@@ -32,6 +33,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.002 — No wide-gamut surface contract
 
+- Tags: #feature #design #gpu #rendering #api #image
 - Evidence: float and 16-bit images can store values precisely, but painter targets remain RGBA8
   and no image, texture, or display surface can declare Display P3 or Rec.2020 primaries.
 - Next: make wide-gamut image/texture/render-target formats and output conversion part of the
@@ -42,6 +44,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.003 — No HDR presentation and tone-mapping path
 
+- Tags: #feature #design #gpu #rendering #api #image
 - Evidence: half/full-float CPU images retain extended values, and linear light has its reference
   white at one, but render targets are RGBA8 and renderers clip light at one, without tone mapping.
   No API carries mastering/content-light metadata, display capability, or tone-map policy.
@@ -54,6 +57,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.004 — Painter texture sampling stops at nearest and bilinear
 
+- Tags: #feature #gpu #rendering #api #image
 - Evidence: `InterpolationMode` has only `Pixel` and `Linear`; generic textures have no mip chain,
   cubic reconstruction, anisotropic policy, or explicit edge mode. Minified or oblique content
   therefore aliases, while large magnification cannot select a higher-quality reconstruction.
@@ -75,6 +79,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.005 — No painter-native PDF output
 
+- Tags: #feature #dedup #design #api #pdf
 - Evidence: the PDF writer lives above Pixel in `std/gui` and cannot consume an arbitrary painter
   recording while preserving paths and text. PDF output from the print dialog rasterizes each
   sheet at 300 DPI, so printed text cannot be searched or selected and vector detail is lost.
@@ -87,6 +92,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.006 — No arbitrary painter-to-SVG output
 
+- Tags: #feature #design #rendering #api #image
 - Evidence: `Svg.Document` serializes its own narrow shape model, not a completed painter command
   stream containing text, clips, layers, textures, and blend modes.
 - Next: define a painter recording visitor and explicit vector/raster fallback policy shared with
@@ -97,6 +103,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.007 — No PostScript output
 
+- Tags: #feature #design #validate
 - Evidence: printing targets may still require PostScript, but neither the PDF writer nor Pixel has
   such a surface.
 - Next: validate an actual consumer and target before committing an implementation; if justified,
@@ -107,6 +114,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.008 — No path trimming effect
 
+- Tags: #feature #rendering #api
 - Evidence: dashing exists, but a caller cannot retain only a normalized or absolute arc-length
   interval of a path for reveal animation, progress strokes, or motion graphics.
 - Next: implement trimming over the public measurement contract from std.pixel.009, including
@@ -117,6 +125,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.009 — No public path measurement
 
+- Tags: #feature #api
 - Evidence: flattening computes private segment geometry, but callers cannot obtain total length or
   sample a point and tangent at distance.
 - Next: expose an immutable measurement object or operation with declared flattening tolerance and
@@ -127,6 +136,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.010 — No corner path effect
 
+- Tags: #feature #rendering #api
 - Evidence: rounded rectangles are primitives, but arbitrary polyline/path corners cannot be
   replaced by tangent arcs before stroking or filling.
 - Next: define radius clamping, open/closed contour behavior, and curve-corner policy, then produce
@@ -137,6 +147,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.011 — Painter paths cannot use polygon boolean operations
 
+- Tags: #feature #dedup #api
 - Evidence: `poly/` has boolean operations, but `LinePathList` callers have no supported conversion
   with a shared tolerance, fill rule, scale, and failure contract. `LinePathList.clean` (a
   self-union and normalization) and `LinePathList.intersect` (for the PDF decoder's nested clips,
@@ -150,6 +161,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.012 — No public image-filter graph
 
+- Tags: #feature #design #gpu #rendering #api #image
 - Evidence: blur and shadow are layer operations, and SVG evaluates a private linear subset. There
   is no public DAG that applies effects to rendered content, shares an intermediate, or feeds one
   result to several consumers. Skia's filter contract maps crop bounds through node inputs.
@@ -164,6 +176,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.013 — No composable blur effect node
 
+- Tags: #feature #gpu #rendering #api #image
 - Evidence: `Layer.applyBlur` and `Painter.setBlurShader` cannot consume another graph node or
   publish their result to multiple consumers.
 - Next: implement a separable blur node over std.pixel.012 with declared edge and crop behavior.
@@ -173,6 +186,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.014 — No composable transform effect node
 
+- Tags: #feature #rendering #api #image
 - Evidence: painter transforms affect drawing state and eager image transforms materialize pixels;
   neither provides an affine node that consumes another effect result with explicit sampling,
   cropping, and tiling.
@@ -184,6 +198,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.015 — No composable color-matrix effect node
 
+- Tags: #feature #rendering #api #image
 - Evidence: eager image filters change individual channels, but no rendered input can receive a
   4x5 RGBA matrix inside an effect graph.
 - Next: add the node with explicit straight/premultiplied and working-space behavior.
@@ -193,6 +208,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.016 — No composable blend effect node
 
+- Tags: #feature #rendering #api #image
 - Evidence: painter blend modes combine a new draw with the active target; they cannot combine two
   named effect results without caller-managed render targets.
 - Next: expose two graph inputs, the painter's complete artistic blend family, and a clear input
@@ -203,6 +219,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.017 — No composable merge effect node
 
+- Tags: #feature #rendering #api #image
 - Evidence: callers must currently build an ordered source-over merge as a chain of manual layers
   or pairwise blends.
 - Next: add an ordered variadic graph node with empty and single-input semantics.
@@ -212,6 +229,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.018 — The effect baseline stops before masks and spatial filters
 
+- Tags: #feature #design #conformance #rendering #api #image
 - Evidence: Direct2D's standard effect set includes alpha mask, convolution, morphology,
   displacement, transfer curves, and lighting. Pixel has eager `applyKernel`. The SVG reader
   evaluates a private graph on the CPU, in the axes of the filtered element and in bounded tiles, with
@@ -230,6 +248,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.019 — Image pipelines always materialize full intermediates
 
+- Tags: #feature #optim #design #memory #api #image
 - Evidence: `ImageReader` can produce tiles for addressable BMP and TIFF data (std.pixel.image.039).
   The eager crop/resize/filter implementations still use complete buffers and have no streaming
   sink, so a sequence of local operations requires whole-image storage.
@@ -243,6 +262,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.020 — Measured strokes are not yet what an ordinary stroke does
 
+- Tags: #feature #optim #gpu #rendering
 - Evidence: under `PaintParams.DistanceStrokes` a stroke segment is one quad (`drawpath.swg`)
   carrying the signed distance to its centre line around `StrokeCoverageBias` (`painter.swg`),
   and both backends resolve it the same way. Joins, caps and dash caps still emit a quad plus an
@@ -266,6 +286,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.022 — Measure whether the clipper should join contours during the sweep
 
+- Tags: #optim #investigate #rendering
 - Evidence: `poly/clipper.swg` follows Clipper 6.4.2 and defers contour stitching to
   `joinCommonEdges`, `joinPoints` and `joinHorz`, where past correctness defects were found.
   The file keeps reference-compatible internals so comparisons remain possible.
@@ -278,6 +299,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.024 — No workload establishes the clipper intersection sort's worst-case cost
 
+- Tags: #optim #test #rendering
 - Evidence: `Transform.buildIntersectList` discovers crossings with a bubble sort of the active
   edge list. Historical exact counters recorded 1.16 passes per scanbeam for glyph offsets and
   2.65 for forty overlapping 40-gons. These nearly sorted workloads do not establish whether a
@@ -291,6 +313,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.026 — Stroking a page costs four times filling the same geometry
 
+- Tags: #optim #gpu #rendering #pdf
 - Evidence: a fill keeps its tessellation, so a page drawn again only appends vertices. A
   stroke rebuilds every frame a quad per segment and a join between each pair, two triangles
   plus a band along each outer edge, which is eighteen vertices against six for the segment on
@@ -309,6 +332,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.027 — Dynamically registered typefaces cannot be released before module shutdown
 
+- Tags: #feature #design #memory #api #font #pdf
 - Evidence: `TypeFace.create` and `load` return process-cache-owned pointers valid until module
   shutdown, with no unregister operation. PDF pages borrow those pointers; their embedded font
   program keys are already cached. Opening unrelated documents can grow the table for the
@@ -327,6 +351,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.028 — Fallback selection does not yet preserve shaping clusters
 
+- Tags: #bug #feature #rendering #i18n #font
 - Evidence: `Font.resolveRune` and `Painter.shapeRunInto` now resolve missing Unicode scalars,
   including supplementary-plane values, and preserve each glyph's face through measurement and
   drawing. The current shaper still emits one glyph per scalar: a base plus combining mark,
@@ -341,6 +366,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.029 — OpenGL glyph atlases retain a complete CPU pixel copy
 
+- Tags: #optim #investigate #memory #gpu #image #font
 - Evidence: `GlyphAtlas.data` retains every bitmap/MSDF page after upload. `RenderCpu` samples
   those bytes directly. OpenGL uploads the bounding rectangle of appended glyphs. In a cold
   32 px MSDF run, two pages retained 512 KiB; adding five glyphs copied 22.7 KiB and uploaded a
@@ -355,6 +381,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.030 — Choose cheaper shaders for remaining triangle-routed rectangles
 
+- Tags: #optim #gpu #rendering
 - Evidence: remaining textured and complex-shading rectangles can still reach coverage work in
   `aa.frag`. `simple.frag` differs on transparent texels in some blend modes; explicit blur,
   resolve, font and custom programs need their existing behavior.
@@ -367,6 +394,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.031 — Nothing reaches the unordered-intersection path
 
+- Tags: #test #investigate
 - Evidence: `Transform.processIntersections` in `poly/clipper.swg` releases the nodes of a
   scanbeam whose intersections cannot be ordered, abandons the sweep, and returns an empty
   solution, which is what the reference library reports as a failed operation. No fixture reaches
@@ -380,6 +408,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.034 — Complete renderer initialization and readback failure recovery
 
+- Tags: #bug #robustness #gpu
 - Evidence: `RenderOgl.initImpl` and built-in texture creation still panic when initial GPU
   resources fail. `RenderOglReadback` marks mapping and fence failures, but some early exits
   leave the corresponding OpenGL error pending. Runtime drawing now reports recoverable
@@ -394,6 +423,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.035 — Diagnose intermittent incomplete OpenGL frames in offscreen tests
 
+- Tags: #bug #test #flaky #investigate #gpu #rendering
 - Evidence: an intermittent Scope Markdown capture has empty outline alpha and torn text.
   Re-reading the target returns the same pixels and no device reset was reported. A Windows
   hairline capture also returned an empty image, but in that case the renderer confirmed
@@ -404,6 +434,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.036 — Scaled comic reference differs across offscreen backends
 
+- Tags: #bug #test #investigate #rendering #linux #image
 - Evidence: Scope's unchanged `viewer.comic.page` reference differs on Linux by 41 pixels beyond
   the OpenGL tolerance and 11,719 pixels in exact CPU comparison. The CPU result is byte-identical
   with and without the RTF image-loader refactor, isolating this from that reader change.
@@ -415,6 +446,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.037 — Linux offscreen UI references differ consistently on the baseline
 
+- Tags: #bug #test #investigate #ui #rendering #linux
 - Evidence: Linux Mesa goldens diverged from the stored GUI, Capture and Vault references
   on menus and floating surfaces. The same 34 mismatches reproduce independently of HTML
   viewport changes. A full Scope run can stall enumerating the fixture folder, so reduce
@@ -426,6 +458,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.038 — A hatch has a different period on the two renderers at a fractional content scale
 
+- Tags: #bug #conformance #gpu #rendering
 - Evidence: at 1.25 content scale, the CPU lays out an eight-unit hatch as a ten-device-pixel
   period. OpenGL draws an eight-pixel period despite describing the pattern in the same path
   units. Applying the fractional scale to the dedicated hatch scene gave 424 differing pixels.
@@ -437,6 +470,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.039 — GPU glyph output can vary by one antialiasing level
 
+- Tags: #test #investigate #gpu #rendering #linux #font
 - Evidence: the Linux offscreen OpenGL `text.drawingorder.swg` fixture can differ by one
   RGB level after warming the glyph atlas with a different run. CPU RGB, all alpha and
   glyph geometry remain exact. The GPU fixture permits that one level until isolated.
@@ -447,6 +481,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.040 — Half-size and gradient paths still have unoptimized scalar work
 
+- Tags: #optim #simd #image
 - Evidence: formats outside packed RGB/BGR, RGBA/BGRA and RGBAF32 half-size paths use generic
   reads and writes. Four-corner and logical-pixel gradients operate one pixel at a time.
 - Next: measure packed byte-color half-size rows against their scalar paths, accelerate the
@@ -457,6 +492,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.041 — Vectorize the remaining convolution, resize, smart-crop and Haar kernels
 
+- Tags: #optim #simd #image
 - Evidence: formats beyond RGBAF32 and straight RGBA8/BGRA8 resize still use generic pixel access.
   Convolution interiors, smart-crop maps and the contiguous Haar passes remain candidates.
 - Next: accelerate convolution interiors, remaining horizontal/vertical resampling, integral-image
@@ -468,6 +504,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.042 — Add profitable packed paths to the remaining image filters
 
+- Tags: #optim #simd #image
 - Evidence: straight-byte `colorize` at strength 1 has a direct byte HSL table. Intermediate
   strength showed no consistent gain from that change.
 - Next: evaluate gathered tables and vector math for gamma, contrast, fade, intermediate-strength
@@ -478,6 +515,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.043 — Extend packed CPU spans to remaining blend and shading cases
 
+- Tags: #optim #simd #rendering
 - Evidence: full-coverage fills, select copy formats and axis-aligned gradients already have
   span paths. General texture, MSDF and more complex gradients retain per-pixel work, and
   translucent blending must preserve its rounding. Packed expansion for scaled RGB8/BGR8/Gray8
@@ -490,6 +528,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.044 — Tessellation can fault on a nested textured clip
 
+- Tags: #bug #crash #robustness #rendering #pdf
 - Evidence: the tessellation fallback for a PDF image clipped by two overlapping curved
   paths can fault inside `Tessellate.addEdgeEvent` after mapping the intersection into
   the image's nonuniform local coordinates. This reproduces on the Linux Release
@@ -503,6 +542,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.046 — Record reusable renderer-independent paint commands
 
+- Tags: #feature #design #rendering #api
 - Evidence: a `Painter` records work for its associated renderer and can emit backend-specific
   scan commands. Cached document geometry is reused, but callers cannot freeze and replay the
   drawing on another renderer or iterate the original paths and text. Skia records an
@@ -517,6 +557,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.047 — Return stroked outlines and test geometry against the actual paint shape
 
+- Tags: #feature #api
 - Evidence: `LinePathList.offset` expands polygonal contours, while `Painter.drawPath` builds
   cap, join, dash and outline geometry for submission. No public method returns that styled
   silhouette, and contour containment alone cannot identify painted stroke coverage. Qt
@@ -530,6 +571,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.048 — Borrow packed pixels with stride, orientation and explicit allocation bounds
 
+- Tags: #feature #safety #memory #api #image
 - Evidence: `Image` owns tightly packed bottom-up rows. The renderer accepts borrowed strided
   YUV planes, while packed upload requires an owned `Image` or tightly packed bytes.
   Skia's pixmap borrows pixels with independent row stride and exposes subviews.
@@ -543,6 +585,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.049 — Scope antialiased path clips with nested intersection and difference
 
+- Tags: #feature #gpu #rendering #api
 - Evidence: `Painter` has a rectangular clip stack and a coverage region assembled from
   additive or subtractive draws. There is no push/pop operation for antialiased path clips;
   PDF currently computes path intersections before drawing. Skia combines path clips under
@@ -556,6 +599,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.050 — Update changed texture regions without reuploading the full image
 
+- Tags: #feature #optim #gpu #api #image
 - Evidence: `IRenderer.updateTexture` replaces a texture's complete storage. The OpenGL
   glyph cache already uploads a region through its private atlas path. Skia supports source
   subset operations and explicit input row stride.
@@ -569,6 +613,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.051 — Draw bounded indexed meshes with vertex color and texture coordinates
 
+- Tags: #feature #gpu #rendering #api
 - Evidence: painter paths tessellate into internal triangle batches, but portable callers
   cannot submit an indexed 2D mesh. Skia accepts explicit indexed vertices, optional texture
   coordinates and per-vertex color through its canvas.
@@ -581,6 +626,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.054 — Publish the color transfer and Lab conversions
 
+- Tags: #refactor #dedup #conformance #api #image
 - Next: make sRGB to linear (both directions) and Lab D50 to sRGB public, then migrate the Gui,
   Prism and XCF copies; offer a gamma-correct mip reduction with them.
 - Done when: CPU code outside shaders and SIMD kernels has no private transfer curve or Lab matrix.
@@ -589,6 +635,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.055 — One planar YUV conversion in both directions
 
+- Tags: #feature #refactor #dedup #api #video #image
 - Next: give Pixel matrix and range parameters for YUV to RGB and RGB to YUV, and use it for Y4M,
   NV12 and the bitmap subtitle colors.
 - Done when: codec-mandated kernels are the only other matrices.
@@ -597,6 +644,7 @@ ships; history lives in Git, not here.
 
 ### std.pixel.056 — One rule for luminance and contrasting ink
 
+- Tags: #dedup #design #rendering #api #image
 - Next: choose the weights of `grayscaleValue`, `Image.grayscale` and black or white ink, and
   migrate the Gui, Capture and Scope copies to `Color`.
 - Done when: the same color gives the same gray and ink everywhere.
@@ -604,12 +652,14 @@ ships; history lives in Git, not here.
 
 ### std.pixel.057 — Round the gray case of HSL
 
+- Tags: #bug #dedup #rendering #image
 - Next: round in `Color.setHsl` when saturation is zero and remove the two Scope workarounds.
 - Done when: a test gets the same rounding for gray and colored inputs.
 - Evidence: the gray branch truncates; the PPTX theme and XLSX cell colors special-case it.
 
 ### std.pixel.058 — Reuse Pixel for curves, compositing and reductions
 
+- Tags: #refactor #dedup #rendering #image
 - Next: replace the private arc-to-Bezier, cubic evaluation, premultiply, source-over and nearest or
   bilinear reductions of Scope, Capture, Gui, HEIF overlays and the Haar statistics where their
   results allow it.

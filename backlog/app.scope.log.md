@@ -5,6 +5,7 @@ structured fields, and timelines across local logs.
 
 ### app.scope.log.002 — Live logs cannot follow append, truncation, or rotation
 
+- Tags: #feature #robustness #ui
 - Evidence: Follow Log in the Lens seeks to the tail of a local UTF-8 log up to 1 MiB. It advances
   after a verified append when the reader is still at the tail. Prefix verification compares every
   prior byte from the same file identity. In-place rewrites, replacement and permission loss keep
@@ -20,6 +21,7 @@ structured fields, and timelines across local logs.
 
 ### app.scope.log.003 — Logs have no reusable queries, highlighters, or context filters
 
+- Tags: #feature #ui
 - Evidence: the shared query can highlight one expression, but an investigation commonly needs
   several named patterns, include/exclude logic, per-pattern colors, and context around each match.
 - Next: layer an immutable event projection over the streamed log index with named query clauses,
@@ -32,6 +34,7 @@ structured fields, and timelines across local logs.
 
 ### app.scope.log.004 — Structured logs collapse into undifferentiated lines
 
+- Tags: #feature #ui
 - Evidence: JSON Lines, logfmt, key-value prefixes, and common application envelopes carry level,
   timestamp, logger, thread, request, trace, and message fields, but the reader cannot expose,
   select, filter, or correlate them. For JSON Lines, app.scope.json.001 owns the general data tree;
@@ -45,6 +48,7 @@ structured fields, and timelines across local logs.
 
 ### app.scope.log.005 — Events from several logs cannot share one timeline
 
+- Tags: #feature #ui #i18n
 - Evidence: failures distributed across client, server, build, and worker logs must be correlated
   manually. File timestamps and embedded timestamps may use different zones, precisions, clock
   skews, or no date at all, so a simple lexical merge would present a false chronology.

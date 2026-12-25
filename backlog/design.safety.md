@@ -142,9 +142,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: four wrong programs were accepted on 2026-12-25 and are refused now. What a call wrote in an object that nothing else read was not
   followed to the variables behind it (`memory.chained_ways.swg`, `memory.untyped_way.swg`). A variable kept its first value after a
   store through the result of a call (`memory.found_variable.swg`). A view behind five owned levels was forgotten (`memory.deep_ways.swg`).
-- Evidence: for `memory.stored_in_owned.swg`, the variable can have no address there yet to tie to the one that is written. Giving the variable the
-  addresses that lead to something written closes 39 of 45 forms, and adds 38% to the steps of `gui` and 40 refusals there, still to be read.
-  The six forms left write in the variable and read through the result.
+- Evidence: a call that receives an object also reads each region that a call found in it, and a call that receives such a region reads the part of
+  the object that it is (`readReachable` of `memory/flow.swg`, `memory.stored_in_owned.swg`). Nothing is tied for it, and it costs nothing in `gui`. With
+  every source strict, five more functions are refused in the compiler, `pixel` and `gui`, and none is accepted that was not.
 - Evidence: for `memory.result_bytes.swg`, the search looks for bytes in the arguments. Counted with every source strict: when bytes and texts can show each
   block of numbers, 316 more lines are refused in the compiler, 607 in `pixel`, 225 in `gui` and 5 in `swagvault`. Each `string` that
   a call gives is then a part of each list of numbers of its arguments, whether it is right or not.
@@ -251,8 +251,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `ends .target.buffer` says nothing of the other fields of the object, and its body cannot know whether they show the
   same bytes. Who puts the two views in the object answers for it: the caller of the method when it has the object, and else the
   function that gives the object to somebody (`memory/share.swg`, `memory.shared_fields.swg`).
-- Hole: a store through the result of a call, into memory that the object owns, is not seen by the variable
-  (`tests/strict/open/memory.stored_in_owned.swg`).
 - Hole: a call that gives the bytes of storage of another type ties its result to nothing (`tests/strict/open/memory.result_bytes.swg`).
 - Refused though right: an address taken before an event, and replaced after it in one branch
   (`tests/strict/open/memory.address_replaced.swg`), and a union that owns something and gets another case

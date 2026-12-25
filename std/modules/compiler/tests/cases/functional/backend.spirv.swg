@@ -1054,6 +1054,45 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     }
 }
 
+// A `tls` variable is one of each invocation, which is only in memory when an index known at run time reaches it.
+#test
+{
+    let report = shaders("""
+            struct State { seed: u32 = 7; total: f32 }
+            tls var G_State: State
+            tls var G_Table: [4] u32 = [3, 5, 7, 9]
+
+            func next()->u32
+            {
+                G_State.seed  ^= G_State.seed << 3
+                G_State.total += 1
+                return G_State.seed
+            }
+
+            #[Swag.Shader(.Compute)]
+            func values(push: Push)
+            {
+                G_State.seed ^= Gpu.globalInvocationId().x
+                let sum = next() ^ next()
+                Gpu.buffer!{u32}(0, 2, push.target)[sum & 1] = cast(u32, G_State.total) + G_Table[2]
+            }
+
+            #[Swag.Shader(.Compute)]
+            func table(push: Push)
+            {
+                let index = Gpu.globalInvocationId().x
+                G_Table[index & 3] += next()
+                Gpu.buffer!{u32}(0, 2, push.target)[index] = G_Table[push.count & 3]
+            }
+        """)
+    let values = ShaderReport{shaders: [report.shaders[0]]}
+    let table  = ShaderReport{shaders: [report.shaders[1]]}
+
+    // The variables of the module are the invocation, the push constants and the buffer.
+    Swag.require(values.count(.Variable) == 3 and values.count(.FAdd) == 0)
+    Swag.require(table.count(.Variable) == 4)
+}
+
 // What a device cannot do is told, with its name.
 #test
 {
@@ -1089,9 +1128,9 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
         ("var rays: [2] Gpu.RayQuery; Gpu.startRay(ref rays[push.count], 0, .None, 1, [0, 0, 0], 0, [0, 0, 1], push.scale)", "a ray that is not in a variable of its own"),
         ("discard push; Gpu.discardFragment()", "a function of 'Swag.Gpu' that its stage does not have"),
         ("Gpu.buffer!{f32}(0, 2, 0)[0] = Gpu.dFdx(push.scale)", "a function of 'Swag.Gpu' that its stage does not have"),
-        ("Local += 1", "a shader cannot have a 'tls' variable")]
+        ("Local = \"a\"", "a shader cannot have a 'tls' variable with something else than numbers, vectors, arrays and structures")]
     {
-        let text   = Format.toString("%\ntls var Local: u32\n#[Swag.Shader(.Compute)] func f(push: Push) { %; }", Header, it.item0)
+        let text   = Format.toString("%\ntls var Local: string = \"b\"\n#[Swag.Shader(.Compute)] func f(push: Push) { %; }", Header, it.item0)
         let report = lowerShaderText(text.toString())
         let told   = report.shaders.isEmpty() ? report.message.toString() : report.shaders[0].failure.toString()
         Swag.require(told == it.item1, told)

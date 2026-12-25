@@ -481,6 +481,7 @@ internal impl Optimizer
         .cfg.isForDevice     = true
         .numbers.isForDevice = true
         discard .inliner.runAll(module, index, ref plan.links, ref .reads)
+        placePrivate(module, function, index)
         discard .cfg.run(function)
         .slots.isForDevice = true
         discard .splitter.run(function, ref module.device)

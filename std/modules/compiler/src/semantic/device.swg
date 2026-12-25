@@ -274,13 +274,76 @@ func reserveWorkgroup(program: *Program, symbol: SymbolId, type: TypeId)->u64
 // Returns the place of a variable that has several copies in a program.
 func deviceVariable(body: *Body, symbol: Symbol, node: NodeId)->Operand
 {
-    if body.program.treeOf(symbol.unit).node(symbol.node).modifiers & NodeModifier.StoreGroup == 0
+    let isGroup = body.program.treeOf(symbol.unit).node(symbol.node).modifiers & NodeModifier.StoreGroup != 0
+    let table   = isGroup ? cast(u32, symbol.value.count - 1) : privateTable(body, symbol)
+    if table == NoValue
     {
-        return refuse(body, node, "a 'tls' variable")
+        return refuse(body, node, "a 'tls' variable with something else than numbers, vectors, arrays and structures")
     }
 
-    let table = cast(u32, symbol.value.count - 1)
     return Operand.place(symbol.value.type, tableAddress(body, table, body.builder.constant(.I32, 0)), flags: symbol.value.flags)
+}
+
+// Returns the table of a `tls` variable, which each invocation has a copy of, or [[Compiler.NoValue]] when it holds
+// something that a device does not have.
+//
+// Its binding is the place of its initial value in the module data, which [[startPrivate]] copies.
+private func privateTable(body: *Body, symbol: Symbol)->u32
+{
+    let program = body.program
+    let place   = cast(u32, symbol.value.bits)
+    for table, i in program.tables where table.kind == .Private and table.binding == place
+    {
+        return cast(u32, i)
+    }
+
+    // Only the data of the program can hold the address of something.
+    let size = program.types.sizeOf(symbol.value.type)
+    for at in program.module.relocations where at.offset >= place and at.offset < place + size
+    {
+        return NoValue
+    }
+
+    if layoutOf(program, symbol.value.type) == NoValue
+    {
+        return NoValue
+    }
+
+    program.tables.add(DeviceTable{.Private, 0, place, symbol.value.type})
+    return cast(u32, program.tables.count - 1)
+}
+
+// Makes an entry point start by giving their initial value to the `tls` variables of the program.
+//
+// Any function that it calls can use them. The optimizer drops those that nothing reads.
+func startPrivate(program: *Program, function: *IrFunction)
+{
+    var added: Array!{IrInst}
+    for table, i in program.tables where table.kind == .Private
+    {
+        let index  = function.addValue(.I32)
+        let target = function.addValue(.I64)
+        let source = function.addValue(.I64)
+        added.add(IrInst{op: .Const, type: .I32, dst: index, a: NoValue, b: NoValue})
+        added.add(IrInst{op: .ResourceAddress, type: .I64, dst: target, a: index, b: NoValue, detail: cast(u32, i)})
+        added.add(IrInst{op: .GlobalAddress, type: .I64, dst: source, a: NoValue, b: NoValue, imm: table.binding, detail: 1})
+        added.add(IrInst{op: .MemCopy, type: .Void, dst: NoValue, a: target, b: source, imm: program.types.sizeOf(table.element)})
+    }
+
+    if added.isEmpty()
+    {
+        return
+    }
+
+    let count = cast(u32, added.count)
+    let first = function.blocks[0].first
+    for ref block, i in function.blocks where i != 0 and block.first >= first
+    {
+        block.first += count
+    }
+
+    function.blocks[0].count += count
+    function.code.insertAt(first, added.toSlice())
 }
 
 // Gives the address of what a table holds at `index`.

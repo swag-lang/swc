@@ -498,7 +498,8 @@ private enum PoolLevel: u8
 }
 
 // Stands for the step of an address that does not move steadily.
-private const UnknownStep = Swag.S64.Min
+private const LessPredicate = 0x11_u64     // `vcmpps` for numbers that are ordered, without an exception
+private const UnknownStep   = Swag.S64.Min
 
 // Marks the target of a jump as an index of the new blocks.
 private const IsNew = 0x8000_0000_u32
@@ -4088,9 +4089,25 @@ private impl Vectorizer
     // Returns the extremum that `mask ? a : b` computes, or `NoValue`.
     mtd extremumOf(mask, a, b: u32)->u32
     {
-        let test = .body().vectorOps[mask]
-        let type = test.type
-        let less = vectorCodeOf(.LtS, type)
+        let test  = .body().vectorOps[mask]
+        let type  = test.type
+        let less  = vectorCodeOf(.LtS, type)
+        let other = .unsignedExtremumOf(test, a, b)
+        if other != NoValue
+        {
+            return other
+        }
+
+        if test.shape == .Compare and
+           isFloat(.body().vectorOps[a].type) and
+           test.imm == LessPredicate and
+           ((a == test.a and b == test.b) or (a == test.b and b == test.a))
+        {
+            // The machine gives the second operand when they are equal or not ordered, and so does the comparison.
+            let lanes = .body().vectorOps[a].type
+            return .addOp(VectorOp{shape: .Binary, type: lanes, code: extremumCodeOf(lanes, false, a == test.b), a: a, b: b})
+        }
+
         if sizeLog2(type) > 2 or
            test.shape != .Binary or
            test.code.opcode != less.opcode or
@@ -4102,6 +4119,36 @@ private impl Vectorizer
         }
 
         return .addOp(VectorOp{shape: .Binary, type: type, code: extremumCodeOf(type, true, a == test.a), a: a, b: b})
+    }
+
+    // Returns the extremum that `test ? a : b` computes when the test of numbers without a sign has an extremum of them too:
+    // `x <= y` is `x == min(x, y)`. Returns `NoValue` for another test.
+    mtd unsignedExtremumOf(test: VectorOp, a, b: u32)->u32
+    {
+        let type  = test.type
+        let equal = vectorCodeOf(.Eq, type)
+        if test.shape != .Binary or
+           not test.isMask or
+           test.code.opcode != equal.opcode or
+           test.code.map != equal.map or
+           isFloat(.body().vectorOps[a].type)
+        {
+            return NoValue
+        }
+
+        let least = .body().vectorOps[test.b]
+        let code  = extremumCodeOf(type, false, false)
+        if not code.opcode or
+           least.shape != .Binary or
+           least.code.opcode != code.opcode or
+           least.code.map != code.map or
+           not ((a == least.a and b == least.b) or (a == least.b and b == least.a)) or
+           (test.a != a and test.a != b)
+        {
+            return NoValue
+        }
+
+        return .addOp(VectorOp{shape: .Binary, type: type, code: extremumCodeOf(type, false, test.a != a), a: a, b: b})
     }
 
     // Returns the extremum that `mask ? a : b` computes when `b` is already the other one, or `NoValue`:
@@ -4207,7 +4254,7 @@ private impl Vectorizer
         switch op
         {
         case .EqF, .NeF, .LtF, .LeF:
-            let predicate = op == .EqF ? 0_u64 : op == .NeF ? 4 : op == .LtF ? 0x11 : 0x12
+            let predicate = op == .EqF ? 0_u64 : op == .NeF ? 4 : op == .LtF ? LessPredicate : 0x12
             let packed    = VectorCode{type == .F64 ? .P66 : .None, .Op0F, 0xC2}
             return .addOp(VectorOp{shape: .Compare, type: lanes, isMask: true, code: packed, a: x, b: y, imm: predicate})
 

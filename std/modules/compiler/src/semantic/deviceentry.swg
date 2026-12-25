@@ -8,17 +8,23 @@ using Core
 
 // Writes the functions that a device starts, with what they need, and describes them in the module.
 //
-// These are the ones that `places` names, or all of them when it names none.
+// These are the ones that `places` names, or all those that are not generic when it names none.
 func lowerShaders(program: *Program, places: [..] const ShaderPlace)
 {
-    if places.count != 0
+    let marked = #move program.shaders
+    for index in marked where places.count == 0 and program.function(index).generic == 0
     {
-        let marked = #move program.shaders
-        for place in places
+        program.shaders.add(index)
+    }
+
+    for ref place in places
+    {
+        for index in marked where program.function(index).unit == program.placed[place.source] and program.function(index).node == place.node
         {
-            for index in marked where program.function(index).unit == program.placed[place.source] and program.function(index).node == place.node
+            let made = place.arguments.isEmpty() ? index : specializeWith(program, index, place.arguments.toSlice())
+            if made != NoValue
             {
-                program.shaders.add(index)
+                program.shaders.add(made)
             }
         }
     }
@@ -36,7 +42,11 @@ func lowerShaders(program: *Program, places: [..] const ShaderPlace)
     lowerNeeded(program)
     for index, i in program.shaders where program.function(index).target != NoValue and program.errors == 0
     {
-        described[i].function = program.function(index).target
+        let target   = program.function(index).target
+        let function = ref program.module.functions[target]
+        nameShader(program, index, function)
+        startPrivate(program, function)
+        described[i].function = target
         program.module.device.shaders.add(#move described[i])
     }
 
@@ -44,6 +54,18 @@ func lowerShaders(program: *Program, places: [..] const ShaderPlace)
     {
         program.module.device.resources.add(IrResource{table.kind, table.set, table.binding, table.element == Native.Invalid ? NoValue : layoutOf(program, table.element), table.format, table.shape, table.isInteger})
     }
+}
+
+// Tells the shaders that one generic function makes from each other: `trace!{true}`.
+private func nameShader(program: *Program, index: u32, function: *IrFunction)
+{
+    for argument, i in argumentsOf(program, index)
+    {
+        function.name.append(i == 0 ? "!{" : ", ")
+        function.name.append(argumentText(program, argument))
+    }
+
+    function.name.append(program.function(index).bindings != 0 ? "}" : "")
 }
 
 // Leaves out the functions that no shader reaches.
@@ -91,11 +113,6 @@ private func describeShader(program: *Program, index: u32, result: *IrShader)->b
 private func readShader(program: *Program, index: u32, result: *IrShader)->string
 {
     let info = deref program.function(index)
-    if info.generic != 0
-    {
-        return "a generic entry point"
-    }
-
     if info.isFallible
     {
         return "an entry point that can fail"

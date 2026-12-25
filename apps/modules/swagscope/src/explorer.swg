@@ -197,8 +197,8 @@ struct Explorer
         status:        *Label
         failure:       *ViewerErrorView
         extractAll:    *IconButton
-        modeMenu:      *IconButton     // Opens the Explorer's view options.
-        sortButton:    *IconButton     // Opens the sort choices for the tiles.
+        modeMenu:      *IconButton       // Opens the Explorer's view options.
+        sortButton:    *IconButton       // Opens the sort choices for the tiles.
         paneForm:      *PaneSelector     // Tree, Folder or File.
         linkButton:    *IconButton       // The link of the pane, which starts its foot.
         moreButton:    *IconButton       // The other actions of the pane, among them adding one.

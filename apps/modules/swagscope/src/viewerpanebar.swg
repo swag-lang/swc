@@ -195,10 +195,10 @@ impl PaneBar
 
         with bar.address = PathBar.create(bar, "scope.pane.address")
         {
-            .focusPolicy                = .Click
+            .focusPolicy     = .Click
             .breadcrumb.maxVisibleItems = 3
-            .position.height            = Explorer.ControlSize
-            .sigNavigate                += func|window|(_, path)
+            .position.height = Explorer.ControlSize
+            .sigNavigate     += func|window|(_, path)
             {
                 window.openExplorer(path)
             }

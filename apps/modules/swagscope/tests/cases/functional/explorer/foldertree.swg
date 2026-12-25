@@ -208,7 +208,8 @@ func treeRowPoint(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: 
     Swag.require(scene.views[scene.viewInCell(0)].document == treeWindow)
     Swag.require(scene.views[scene.viewInCell(1)].document == window)
     Swag.require(treeExplorer.treeMode and not treeExplorer.closeButton.isLocallyVisible())
-    Swag.require(explorer.paneForm.isLocallyVisible() and explorer.paneForm.position.x == 0 and
+    Swag.require(explorer.paneForm.isLocallyVisible() and
+                 explorer.paneForm.position.x == 0 and
                  explorer.paneForm.position.right() <= explorer.address.position.x)
     completeTreeSelection(ref host, tree, "Reports")
     let reading = expect window.lens.runMcpCommand(#raw """{"name":"scope.explore.folderTree.get","target":"scope.explorer"}""")

@@ -58,6 +58,7 @@ func clickAddressOverflow(host: *Testing.HeadlessHost, explorer: *Explorer)
         }
 
         Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.Places).hidden)
+
         // The menu of the pane stands in this header: the path keeps its overflow for hidden levels.
         Swag.require(not breadcrumb.overflowAlways)
 

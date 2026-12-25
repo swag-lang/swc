@@ -68,7 +68,8 @@ impl SceneTabs
         let value = unwrap .workspace.scenes[scene]
         return value.explorerPaneIndex() != Swag.U64.Max or
                value.layout != .Single or
-               value.views.count == 1 and (not value.views[0].path.isEmpty() or value.views[0].showsPlaces())
+               value.views.count == 1 and
+               (not value.views[0].path.isEmpty() or value.views[0].showsPlaces())
     }
 
     mtd isExplorerTab(scene: u64)->bool

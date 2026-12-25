@@ -759,9 +759,55 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | `hzb` | 941 for 1279 | 64 for 90 | Yes |
 | `hzb`, for the culling | 3771 for 6955 | 236 for 435 | Yes |
 | `taa` | 2457 for 3912 | 396 for 435 | Yes |
+| `trace`, for reflections | 3698 for 3713 | 508 for 512 | Yes |
+| `trace`, for diffuse light | 7437 for 8071 | 1289 for 1299 | Yes |
+| `resolve`, for reflections | 5245 for 5281 | 634 for 642 | Yes, with 72 registers for 60 |
+| `resolve`, for diffuse light | 5880 for 5762 | 588 for 566 | No, by 2% and 4%: to time on a GPU first |
+| `tracedreflections.clear` | 358 for 358 | 1432 for 1432 | Yes |
+| `tracedreflections.compose` | 1714 for 1985 | 147 for 147 | Yes |
+| `tracedreflections.screen` | 3574 for 4950 | 512 for 632 | Yes |
+| `tracedreflections.resolve` | 4448 for 4903 | 606 for 629 | Yes |
+| `glassreflections.temporal` | 2435 for 6356 | 152 for 472 | Yes, with loops written out: to time on a GPU first |
+| `glassreflections.spatial` | 1478 for 5090 | 134 for 517 | The same |
+| `temporal`, for an occlusion | 7874 for 9382 | 1566 for 2318 | Yes |
+| `temporal`, for reflections | 11089 for 13107 | 2019 for 2963 | Yes, with 72 registers for 64 on `navi21` |
+| `temporal`, for diffuse light | 8338 for 10269 | 1799 for 2656 | Yes |
+| `temporal`, for the final gather | 26432 for 28704 | 7029 for 8037 | Yes, with 72 registers for 60: to time on a GPU first |
+| `gatherfilter` | 6861 for 7545 | 1056 for 1508 | Yes, with 17% more computations in the loops written out |
+| `lightclusters`, count | 6985 for 7093 | 442 for 474 | Yes |
+| `lightclusters`, offsets | 6261 for 6261 | 391 for 391 | Yes |
+| `lightclusters`, list | 7982 for 8117 | 499 for 507 | Yes |
+| `alphaclear` | 378 for 378 | 27 for 27 | Yes |
+| `texturecook.bc7` | 9689 for 9681 | 6328 for 6319 | Yes |
+| `probecache` | 7666 for 8322 | 737 for 762 | Yes |
+| `probeschedule` | 59741 for 89652 | 15533 for 15863 | Yes |
+| `proberelocate` | 4856 for 5696 | 607 for 712 | Yes |
+| `probeupdate`, for the irradiance | 4120 for 5109 | 1373 for 1703 | Yes, with 72 registers for 60 |
+| `probeupdate`, for the distances | 4031 for 4098 | 504 for 512 | Yes |
 
 These are estimates of the driver, which counts a loop that it keeps for a fixed number of turns, whatever the real one. `bloom` has fewer such loops, so its
 real gain is smaller.
+
+The estimate also gives a smaller part of its cost to a choice inside another one, so two shaders only compare well when
+their choices are nested alike. `taa`, `temporal`, `downsample` and `hzb` do the same reads and the same computations as their GLSL
+versions: **their lower numbers are no proof of a gain**. `resolve` for diffuse light shows the reverse, with as many reads
+and computations as its reference and a higher number. What the driver counts without weights is safer, and there the
+Swag versions read the memory less often:
+
+| Shader, on `navi31` | Vector reads of the memory | Vector computations |
+| --- | --- | --- |
+| `tracedreflections.screen` | 17 for 41 | |
+| `tracedreflections.resolve` | 9 for 22 | 427 for 428 |
+| `trace`, for diffuse light | 15 for 40 | 794 for 794 |
+| `proberelocate` | 15 for 23 | 290 for 337 |
+| `probeupdate`, for the irradiance | 37 for 63 | 1078 for 1121 |
+| `probeschedule` | 37 for 63 | 986 for 1027 |
+
+These reads are places in the code, and an invocation does not always reach each of them.
+
+**The images of both versions differ by one level at most, except where a ray grazes an edge.** Such a ray hits or misses for
+a difference in the last digit of its origin. With `trace` in Swag, 13 and 24 pixels of two images of 96 by 96 change, by
+16 levels at most. A change of the last digit of the origin in the GLSL version moves 27 and 28 pixels of the same images.
 
 ## Risks
 

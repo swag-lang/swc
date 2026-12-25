@@ -591,7 +591,9 @@ Each shader has two references, compiled from its GLSL version: the compiler of 
 
 | What | How | Limit |
 | --- | --- | --- |
-| Instructions, inverse throughput, latency, registers | RADV without a card, for `navi21` and `navi31` | No value more than 1% higher, and no spilled register that the reference does not have |
+| Latency and inverse throughput | RADV without a card, for `navi21` and `navi31` | No value more than 1% higher |
+| Registers | The same | No spilled register that the reference does not have. No more vector registers, once there are too many for the most waves that the chip runs at once: 32 on `navi21` and 48 on `navi31` |
+| Instructions | The same | Less than 10% more. Their number is a size: a loop that the driver unrolls adds to it and takes less time |
 | Time on a GPU | `bench/render-benchmark`, on the Arc and the RTX that Prism already uses | Within the spread of repeated runs of the reference |
 | Time to cook a shader | In the program, once warm | None: see [the cost](#the-cost-of-a-cook), which a cook pays once |
 | Time of the driver to build the pipeline | With an empty driver cache | Within the same spread |
@@ -731,6 +733,22 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
   before or after, never in the same commit.
 - **The lighting pass comes early**, with its variants: this is where the time of a cook and the rule are the hardest to
   meet.
+
+**What is written so far**, on RADV against the better of the two references:
+
+| Shader | Latency, `navi31` | Inverse throughput, `navi31` | Passes |
+| --- | --- | --- | --- |
+| `cull` | 1448 for 1448 | 198 for 198 | Yes |
+| `bloom` | 4141 for 18536 | 890 for 4372 | Yes |
+| `exposure.histogram` | 1984 for 2163 | 208 for 264 | Yes |
+| `exposure.resolve` | 1520 for 1522 | 95 for 95 | Yes |
+| `exposure.local` | 10068 for 11124 | 1646 for 1670 | 72 registers for 48: to time on a GPU |
+| `transmissionrefresh` | 634 for 634 | 40 for 40 | Yes |
+| `jointpalette` | 5235 for 5716 | 327 for 357 | Yes |
+| `streamingdepth` | 6678 for 6692 | 417 for 418 | Yes |
+
+These are estimates of the driver, which counts a loop that it keeps for a fixed number of turns, whatever the real one. `bloom` has fewer such loops, so its
+real gain is smaller.
 
 ## Risks
 

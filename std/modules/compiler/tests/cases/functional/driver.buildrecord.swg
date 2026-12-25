@@ -16,8 +16,7 @@ func workspaceOf()->DriverWorkspace
 // Requires that a build succeeds, and that it compiles or keeps what the last one wrote.
 func requireBuild(work: *DriverWorkspace, command: string, isKept: bool, loc = #callerlocation)
 {
-    // A date holds milliseconds.
-    Threading.Thread.sleep(5_ms)
+    passClock()
     let actual = work.run(command)
     let isDone = Utf8.contains(cast([..] const u8, actual), "exit 0\n")
     Swag.require(isDone and Utf8.contains(cast([..] const u8, actual), "up to date") == isKept, actual.toString(), loc)
@@ -121,7 +120,6 @@ func requireBuild(work: *DriverWorkspace, command: string, isKept: bool, loc = #
     requireBuild(ref work, "build -w w", false)
     let modules = Format.toString("build ok: up to date, b%\nmodule ok: b, up to date\nsema ok: up to date\nmodule ok: c, up to date\nbuild ok: up to date, a%\nmodule ok: a, up to date\n", Suffix, Suffix)
     work.require("build -w w", String.join(modules, "workspace ok: w, 3 modules\ncommand ok: build w, devmode\nexit 0\n"))
-    Threading.Thread.sleep(5_ms)
     work.add("w/modules/c/src/c.swg", "#global public\nfunc one()->s32 => 2\n")
     let actual = work.run("build -w w")
     Swag.require(Utf8.contains(cast([..] const u8, actual), "module ok: b, up to date\n") and

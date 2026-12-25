@@ -95,7 +95,8 @@ func signalEventAfterDelay(thread: *const Threading.Thread)
         worker.wait()
     }
 
-    let signaled = expect event.waitFor(Time.Duration.fromSeconds(1))
+    // The deadline only reports a hang: the signal is what ends the wait.
+    let signaled = expect event.waitFor(Time.Duration.fromSeconds(600))
     worker.wait()
     Swag.require(signaled)
     Swag.require(not (expect event.waitFor(Time.Duration.fromMilliseconds(0))))

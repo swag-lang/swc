@@ -8,6 +8,7 @@ Reference product: [VS Code editor](https://code.visualstudio.com/docs/editing/c
 
 ### app.scope.code.001 — Symbol outlines cover one group of languages
 
+- Tags: #feature #ui #language
 - Evidence: `scanSourceSymbols` lists the declarations of Swag, C, C++, C#, Java, JavaScript,
   TypeScript, Go, Rust and Python. The other languages of the generic lexer, such as Kotlin, Swift,
   PHP, Ruby, shell, SQL and CSS, still open without an outline. The reading line names the enclosing
@@ -19,6 +20,7 @@ Reference product: [VS Code editor](https://code.visualstudio.com/docs/editing/c
 
 ### app.scope.code.002 — Source code cannot fold regions
 
+- Tags: #feature #ui
 - Evidence: the streamed rich edit has no fold ranges or gutter affordance. Its lines carry a hidden
   depth that the layout height honors, but nothing sets it;
   comments, regions, declarations, and indentation blocks always occupy their full height.
@@ -34,6 +36,7 @@ Reference product: [VS Code editor](https://code.visualstudio.com/docs/editing/c
 
 ### app.scope.code.003 — Source code has no minimap, overview ruler, or durable location markers
 
+- Tags: #feature #memory #ui
 - Evidence: the search results pane charts matches across the whole file, but the editor highlights
   only resident matches and its scrollbar carries no whole-file density, match, diagnostic, or symbol marks. [VS Code](https://github.com/microsoft/vscode-docs/blob/main/docs/editing/codebasics.md#find-and-replace)
   keeps search matches visible in both its minimap and overview ruler.
@@ -44,6 +47,7 @@ Reference product: [VS Code editor](https://code.visualstudio.com/docs/editing/c
 
 ### app.scope.code.005 — Highlighting cannot reconstruct context after a distant seek
 
+- Tags: #bug #test #rendering
 - Evidence: an appended chunk inherits the preceding resident line's lexical state. A distant
   seek starts a fresh window without that state, so a comment or literal whose opening delimiter
   precedes the window can be mistaken for code. Interpolation expressions and conditional
@@ -56,6 +60,7 @@ Reference product: [VS Code editor](https://code.visualstudio.com/docs/editing/c
 
 ### app.scope.code.006 — Source code has no indentation guides or sticky scope
 
+- Tags: #feature #ui
 - Evidence: the editor frames the delimiter at the caret and its partner, and the reading line
   names the enclosing symbols, but nothing shows indentation levels and the header of a scope
   leaves the view with its first line.
@@ -67,6 +72,7 @@ Reference product: [VS Code editor](https://code.visualstudio.com/docs/editing/c
 
 ### app.scope.code.007 — Paths, URLs, includes, and source references are inert text
 
+- Tags: #feature #security #ui
 - Evidence: the code viewer cannot identify a local include/import, file-and-line diagnostic,
   relative path, URL, issue number, or symbol reference as an inspectable target. Copying and
   manually reopening a target loses provenance, while activating arbitrary text without a policy
@@ -81,6 +87,7 @@ Reference product: [VS Code editor](https://code.visualstudio.com/docs/editing/c
 
 ### app.scope.code.008 — Mark lines changed from an explicitly chosen Git baseline
 
+- Tags: #feature #ui
 - Evidence: the Code gutter only numbers resident source lines, while the comparison surface needs
   two opened file documents. [bat](https://github.com/sharkdp/bat#git-integration) marks changes
   from the Git index in the source gutter.

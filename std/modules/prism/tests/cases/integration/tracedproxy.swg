@@ -80,6 +80,7 @@ func probeFrames(gpu: Prism.IDevice, renderer: *Prism.Renderer, world: *const Pr
     let gpu: Prism.IDevice = device
     if not Prism.GlobalIllumination.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 
@@ -185,6 +186,7 @@ func meanGreen(image: Pixel.Image, size: u32)->f32
     let gpu: Prism.IDevice = device
     if not Prism.GlobalIllumination.isSupported(gpu) or not TracedReflections.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 

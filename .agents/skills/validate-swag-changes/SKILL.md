@@ -40,9 +40,9 @@ Inspect the final diff and decide, in order:
 
 `dm` chooses the devmode `swc`. `-bc release` chooses the configuration of the
 Swag program the compiler builds. Routine validation in the Swag workspaces uses the release `swc`
-and explicitly selects the Release program configuration. The repository health campaign also
+and explicitly selects the Release program configuration. The release campaign also
 uses the Release compiler. It validates the Windows `release` and `devmode` program configurations
-before testing Linux in Release. See [Prompt 1](../../../backlog/repo.prompts.md#1-repository-health-reset).
+before testing Linux in Release. See [Prompt 9](../../../backlog/repo.prompts.md#9-official-release-release).
 
 Cloud and sandbox Linux sessions use the same commands (see "Cloud and sandbox sessions" in
 `tools/README.md`): build with `g++-14`, install `libegl1`, run `python3 tools/tool.py linux-tests`. The runner
@@ -146,7 +146,7 @@ and shared callees, including changes with equal instruction totals. Compare mem
 branches, spills and dependency chains per iteration or call. Resolve hot-path losses or explain
 the trade with its execution counts.
 
-Follow [Prompt 2](../../../backlog/repo.prompts.md#2-generated-code-performance) for comparisons
+Follow [Prompt 2](../../../backlog/repo.prompts.md#2-generated-code-performance-performance) for comparisons
 with production compilers on matching contracts. Static evidence can justify keeping a change.
 A runtime gain needs a controlled before/after measurement on the affected workload.
 
@@ -203,6 +203,10 @@ See the [Prism profiling guide](../../../tools/std/prism/profile.md#read-the-tim
 - Test the owning `std` module. Test an importer only when changing public behavior, ABI,
   exported representation, shared runtime state, or a path the owning module cannot activate.
   Do not walk every importer mechanically.
+- After changing a public function of `core`, `net`, `truetype`, `audio`, `video`, `screen` or `pixel`, or what it
+  calls, run `python tools/tool.py clauses <module>` before a push: it takes a few seconds, and finds an effect that
+  the signature does not say. A strict source believes these clauses. Correct the signature, and do not add an
+  exception for a finding that is true.
 - In an application, run the test file that owns the behavior. Add `build` for module setup,
   packaging, resources, or link changes. Add `smoke` for startup, main-loop, or
   packaged-runtime changes. A local model or widget edit does not require all three.

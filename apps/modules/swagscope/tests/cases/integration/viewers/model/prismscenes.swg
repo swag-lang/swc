@@ -54,14 +54,16 @@ func checkPrismScene(name: string, triangles = 0_u64, clips = 0_u64, eye: maybe 
     }
 
     discard host.render(window)
-    let deadline = Time.monotonicMilliseconds() + 30_000
-    while window.currentView == cast(*Wnd, view) and
-          not view.texture.isValid() and
-          Time.monotonicMilliseconds() < deadline
+    Threading.waitUntil("the scene to present a frame", func|host = ref host, window, view|()->bool
     {
-        Threading.Thread.sleep(10_ms)
+        if window.currentView != cast(*Wnd, view) or view.texture.isValid()
+        {
+            return true
+        }
+
         host.runFrames(1)
-    }
+        return false
+    })
 
     if not session.failureReason.isEmpty()
     {
@@ -80,14 +82,17 @@ func checkPrismScene(name: string, triangles = 0_u64, clips = 0_u64, eye: maybe 
     let rect    = view.surfaceRect()
     let ground  = view.themeColors().view_Bk
     var covered = modelCoverage(host.renderSettled(window), rect, ground)
-    while covered < 8 and
-          window.currentView == cast(*Wnd, view) and
-          Time.monotonicMilliseconds() < deadline
+    Threading.waitUntil("the model to cover the picture", func|host = ref host, window, view, ref covered, rect, ground|()->bool
     {
-        Threading.Thread.sleep(10_ms)
+        if covered >= 8 or window.currentView != cast(*Wnd, view)
+        {
+            return true
+        }
+
         host.runFrames(1)
         covered = modelCoverage(host.render(window), rect, ground)
-    }
+        return false
+    })
 
     Swag.check(covered >= 8, Format.toString("%: only % sampled pixels differed from the background", name, covered))
 }

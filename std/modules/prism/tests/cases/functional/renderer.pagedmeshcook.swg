@@ -205,13 +205,12 @@ func requireCompleteCuts(data: [..] const u8, reference: CookedMesh)
         streaming.loader.waitFor(mesh.request)
         let pack = cache.localPath(MeshCook.cooker(), mesh.cook.key)
 
-        burst.saturate(cache, ref gate)
+        burst.saturate(cache)
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         let stats = renderer.meshStreamingStats()
         Swag.require(stats.drawnTriangles == reference.infos.back().indexCount / 3 and stats.pendingPacks == 1)
         Swag.require(not mesh.reopen and not mesh.head.isValid() and not File.exists(pack.toString()))
         Swag.require(renderer.streamingNeedsService())
-        Swag.require(not gate.timeout.isRaised())
         if failWrite
         {
             expect Directory.create(pack.toString(), true)

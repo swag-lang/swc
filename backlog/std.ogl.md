@@ -7,6 +7,7 @@ backend). Renderer behavior belongs in
 
 ### std.ogl.001 — Bind extension dispatch to the current context
 
+- Tags: #bug #refactor #design #concurrency #gpu #api
 - Evidence: `tools/std/ogl/generate-extensions.py` generates one module variable and one wrapper
   per extension function (it replaced a compile-time `meta.swg`, whose wrappers a caller in the
   same module could not link). `glInitExtensions` overwrites those variables for the calling
@@ -21,6 +22,7 @@ backend). Renderer behavior belongs in
 
 ### std.ogl.002 — Verify advertised bindings against the Khronos registry
 
+- Tags: #feature #test #conformance #gpu
 - Evidence: a command-name comparison against the OpenGL 4.6 registry found declarations for
   655 of 657 core commands. `glMapNamedBuffer` and `glMapNamedBufferRange` are missing. The
   compatibility profile has additional gaps, including packed texture coordinates and bounded

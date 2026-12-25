@@ -1093,14 +1093,8 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
     // The device thread is busy with the previous frame until the next one has begun.
     previous.submit(func|ref prepared, ref overlapped|()
     {
-        var waiting: Time.Stopwatch
-        waiting.restart()
-        while not prepared.isRaised() and waiting.elapsedMilliseconds() < 60_000
-        {
-            Threading.Thread.sleep(1_ms)
-        }
-
-        overlapped = prepared.isRaised()
+        Threading.waitUntil("the next frame is prepared", func|prepared = ref prepared|()->bool => prepared.isRaised())
+        overlapped = true
     },
                     executor: ref executor)
 
@@ -1150,14 +1144,8 @@ func renderFrames(scene: *const Scene, deviceThread: maybe *Swag.Executor, devic
     // brought its world up to date.
     blocking.submit(func|ref prepared, ref held|()
     {
-        var waiting: Time.Stopwatch
-        waiting.restart()
-        while not prepared.isRaised() and waiting.elapsedMilliseconds() < 60_000
-        {
-            Threading.Thread.sleep(1_ms)
-        }
-
-        held = prepared.isRaised()
+        Threading.waitUntil("the next frame is prepared", func|prepared = ref prepared|()->bool => prepared.isRaised())
+        held = true
     },
                     executor: ref executor)
 
@@ -1239,14 +1227,9 @@ impl IOverlayRecorder for HoldingOverlay
 {
     mtd impl record(_: *CommandList)
     {
-        var waiting: Time.Stopwatch
-        waiting.restart()
-        while (.renderer.lodEye - .eye).length() > 1e-4 and waiting.elapsedMilliseconds() < 60_000
-        {
-            Threading.Thread.sleep(1_ms)
-        }
-
-        .overlapped = (.renderer.lodEye - .eye).length() <= 1e-4
+        let source = me
+        Threading.waitUntil("the next frame moves the eye", func|source|()->bool => (source.renderer.lodEye - source.eye).length() <= 1e-4)
+        .overlapped = true
     }
 }
 

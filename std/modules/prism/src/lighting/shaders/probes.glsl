@@ -261,6 +261,15 @@ ivec3 probeGridKey(uint cascade, ivec3 grid)
 // Reports whether probe `index` was updated at its current grid coordinate `grid`.
 bool probeIsCurrent(uint index, ivec3 grid)
 {
+    // After a stream settles, retry old placements from their grid
+    // centers. A zero stamp belongs to a probe still finding its way out.
+    uint restart = probeVolumeTexel(8u).w;
+    if (restart != 0u)
+    {
+        uint stamp = probeDataTexel(index * ProbeDataTexels + 2u).x;
+        if (stamp != 0u && stamp < restart && any(notEqual(probeOffset(index), vec3(0.0))))
+            return false;
+    }
     return all(equal(probeStoredGrid(index), probeGridKey(index / probesPerCascade(), grid))) && probeState(index) != ProbeStateFresh;
 }
 

@@ -238,12 +238,18 @@ func scopedAlignmentWave(path: string, delay: u32)
     workspace.selectScene(0)
     openViews(ref host, workspace)
     let document = workspace.activeDocument()
-    for 8 where document.readingState.restoring
+    Threading.waitUntil("the sound reading state to settle", func|host = ref host, document|()->bool
     {
+        if not document.readingState.restoring
+        {
+            return true
+        }
+
         Swag.drainWork()
         host.pump()
         host.fireTimers()
-    }
+        return not document.readingState.restoring
+    })
 
     let restored = unwrap ScenePlayer.from(document).sound
     Swag.require(not document.readingState.restoring, "sound reading state did not settle")
@@ -809,7 +815,7 @@ func scopedAlignmentWave(path: string, delay: u32)
 
     let closed = workspace.primary.sendComputeCommandStateEvent(SceneCommands.ExplorerPane)
     Swag.require(not closed.hidden and not closed.checked)
-    Swag.require(explorer.addButton.isLocallyVisible())
+    Swag.require(explorer.moreButton.isLocallyVisible())
 
     Swag.require(workspace.primary.runCommand(SceneCommands.ExplorerPane))
     let scene = unwrap workspace.scene()
@@ -894,7 +900,7 @@ func scopedAlignmentWave(path: string, delay: u32)
     let scene    = unwrap workspace.scene()
     let viewer   = workspace.activeDocument()
     let instance = viewer.currentView
-    Swag.require(viewer.paneBar.add.isLocallyVisible() and not viewer.explorerPaneCaptionButton.isLocallyVisible())
+    Swag.require(viewer.paneBar.more.isLocallyVisible())
 
     Swag.require(viewer.runCommand(SceneCommands.ExplorerPane))
     host.pump()
@@ -966,7 +972,9 @@ func scopedAlignmentWave(path: string, delay: u32)
         return source == Swag.U64.Max ? null : scene.views[source].document
     }
 
-    Swag.require(followed(scene, left) == null and followed(scene, middle) == left and followed(scene, reader) == middle)
+    Swag.require(followed(scene, left) == null and
+                 followed(scene, middle) == left and
+                 followed(scene, reader) == middle)
 
     // Swapping the cells of the two Explorers changes no link.
     workspace.selectView(scene.viewIndex(left))

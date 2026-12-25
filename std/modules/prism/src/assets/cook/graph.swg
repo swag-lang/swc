@@ -237,7 +237,8 @@ impl Graph
 {
     // Creates a graph on `cache` and `provider`, which must outlive it.
     func create(cache: *Cache, provider: IAssetProvider, options: GraphOptions = {})->Graph
-        where result from cache or provider => {cache: cache, provider: provider, options: options}
+        where result from cache or provider =>
+    {cache: cache, provider: provider, options: options}
 
     // Waits for the cooks in flight.
     mtd opDrop()

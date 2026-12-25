@@ -401,7 +401,10 @@ impl Index
 
     // Takes `element`, a piece of the one that holds the track `known` whole.
     mtd takeClip(known: *const EssenceTrack, element: Element)
-        where ends .tracks { .addTrackLike(known).elements.add(element); }
+        where ends .tracks
+    {
+        .addTrackLike(known).elements.add(element)
+    }
 
     private mtd addTrackLike(known: *const EssenceTrack)->*EssenceTrack
     {

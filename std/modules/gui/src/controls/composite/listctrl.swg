@@ -97,7 +97,7 @@ struct ListItem
         horzAlign = StringHorzAlignment.Left     // Cell content alignment.
         mono:       bool       // Whether the cell is a measure — a date, a size — set in the fixed-width face.
 
-        keys:       bool       // Whether the cell is a keyboard shortcut, drawn as key caps.
+        keys: bool     // Whether the cell is a keyboard shortcut, drawn as key caps.
 
         matchStart: u32     // Byte offset of the first highlighted label byte.
         matchCount: u32     // Number of label bytes to highlight; zero means none.
@@ -238,6 +238,10 @@ struct ListView
 
     typed:   String     // Prefix typed so far under [[Gui.ListFlags.TypeAhead]].
     typedAt: u64        // Monotonic milliseconds of its last character.
+
+    // How long the prefix waits for its next letter. A test widens it, so that a stalled
+    // machine does not split the word it types.
+    typeAheadDelay: u64 = TypeAheadDelay
 }
 
 impl ListLine
@@ -1029,7 +1033,7 @@ private impl ListView
     // Reports whether a character typed now continues the current prefix.
     mtd const isTyping()->bool
     {
-        return not .typed.isEmpty() and Time.monotonicMilliseconds() - .typedAt < TypeAheadDelay
+        return not .typed.isEmpty() and Time.monotonicMilliseconds() - .typedAt < .typeAheadDelay
     }
 
     // Returns whether `key` leaves the row the typed prefix found, which ends that prefix.

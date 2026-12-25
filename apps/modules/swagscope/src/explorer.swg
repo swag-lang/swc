@@ -202,7 +202,7 @@ struct Explorer
         pinFolder:      *IconButton
         paneForm:       *PaneSelector     // Tree, Folder or File.
         linkButton:     *IconButton       // The link of the pane, which starts its foot.
-        addButton:      *IconButton       // Opens a pane beside this one.
+        moreButton:     *IconButton       // The other actions of the pane, among them adding one.
         closeButton:    *IconButton       // Closes the pane.
         backButton:     *IconButton
         forwardButton:  *IconButton
@@ -270,6 +270,7 @@ struct Explorer
     watchTimer:            maybe *Timer
     folderSizeRevision:    u64                   = Swag.U64.Max
     watchRefreshAt:        u64
+    watchDebounce:         u64                   = 400_000     // Microseconds a change waits for its writer to finish.
     watchReload:           bool
     refreshPending:        bool
     dragSource:            maybe *Wnd
@@ -821,14 +822,13 @@ impl Explorer
             .sigPressed += func|view = me|(_) { view.toggleFilter() }
         }
 
-        with .addButton = IconButton.createQuiet(.tools, menu: false, id: "scope.pane.addButton")
+        with .moreButton = IconButton.createQuiet(.tools, menu: false, id: "scope.pane.more")
         {
             .layoutSpec.alignY = .Center
-            .setIcon(theme.icon(.Plus, iconSize))
+            .setIcon(theme.icon(.More, iconSize))
             .resize(ControlSize, ControlSize)
             .updateFlags(add: .IconOnly)
-            .toolTip    = appStrings().scene_PaneAdd
-            .sigPressed += func|view = me|(_) { view.window.showAddPaneMenu(view.addButton) }
+            .sigPressed += func|view = me|(_) { view.window.showPaneMenu(view.moreButton) }
         }
 
         with .closeButton = IconButton.createQuiet(.tools, menu: false, id: "scope.pane.close")
@@ -881,7 +881,7 @@ impl Explorer
         where ends any IconButton
         where ends any SurfaceWnd
         where ends me =>
-        OptionSheet.View.create(.modeMenu, func|view = me|(page) { view.describeViewOptions(page) }, owner: me)
+            OptionSheet.View.create(.modeMenu, func|view = me|(page) { view.describeViewOptions(page) }, owner: me)
 
     // Chooses the entry at `row` alone and brings it into view, whatever the listing shows.
     mtd revealRow(row: u64)
@@ -1244,7 +1244,6 @@ impl Explorer
         let text = appStrings()
         .modeMenu.toolTip       = text.explore_View
         .searchButton.toolTip   = text.ui_FilterFiles
-        .addButton.toolTip = text.scene_PaneAdd
         .paneForm.refresh()
         .extractAll.setQuietText(text.cmd_ExtractAll)
         .window.refreshExplorerCaption()
@@ -1768,7 +1767,7 @@ impl Explorer
             return
         }
 
-        let tree   = unwrap .folderTree
+        let tree = unwrap .folderTree
         tree.setShowsFiles(.treeShowsFiles())
         let target = .window.workspace?.linkedFollowingExplorer(.window) orelse me
         if target.showingPlaces()
@@ -1779,9 +1778,13 @@ impl Explorer
         {
             let path = target.listingMatchesRequest and target.listing.isArchive ?
                        (Path.directoryName(target.nativeArchivePath()) orelse "") : target.requested.toString()
+
             // A file chosen in this folder keeps the mark while the tree lists files.
             let file = .treeFile.toString()
-            if target == me and tree.isShowingFiles() and file.count and Path.equals(Path.directoryName(file) orelse "", path)
+            if target == me and
+               tree.isShowingFiles() and
+               file.count and
+               Path.equals(Path.directoryName(file) orelse "", path)
             {
                 tree.follow(file, confirmed: true)
             }
@@ -3319,7 +3322,7 @@ impl Explorer
         }
 
         // A metadata refresh with the same rows keeps the keyboard range anchor.
-        if preserveRows and Slice.equals(previousRows.toSlice(), .shown.toSlice())
+        if preserveRows and .list.isVirtual and Slice.equals(previousRows.toSlice(), .shown.toSlice())
         {
             .list.setVirtualSections(.groups.toSlice())
             .list.invalidate()
@@ -3536,7 +3539,7 @@ impl Explorer
     // Names the folder of a search result.
     mtd locationOf(entry: *const ExplorerEntry)->string
         where result from entry =>
-        entry.location.isEmpty() ? appStrings().explore_ThisFolder : entry.location.toString()
+            entry.location.isEmpty() ? appStrings().explore_ThisFolder : entry.location.toString()
 
     private mtd fitNameColumn()
     {
@@ -4087,7 +4090,10 @@ impl Explorer
     // A file can be dragged out to a reader, and a folder of the disk to any pane to be listed there.
     mtd const isDraggableEntry(index: u64)->bool
         => .isReaderEntry(index) or
-           (index < .entries.count and .entries[index].directory and not .listing.isArchive and not .listing.isFileStore)
+           (index < .entries.count and
+            .entries[index].directory and
+            not .listing.isArchive and
+            not .listing.isFileStore)
 
     mtd const isReaderEntry(index: u64)->bool
     {
@@ -4601,6 +4607,12 @@ impl Explorer
 
 impl IWnd for Explorer
 {
+    mtd impl onPaint(evt: *PaintEvent)
+    {
+        .wnd.IWnd.onPaint(evt)
+        .window.paintPaneFocusLine(evt.paintContext.painter, me)
+    }
+
     mtd impl onResizeEvent(_: *ResizeEvent)
     {
         .layoutTools()
@@ -4652,7 +4664,7 @@ impl IWnd for Explorer
         let now = Time.monotonicMicroseconds()
         if .load.pollChanges() and not .watchRefreshAt
         {
-            .watchRefreshAt = now + 400_000
+            .watchRefreshAt = now + .watchDebounce
         }
 
         if .watchRefreshAt and now >= .watchRefreshAt
@@ -4748,7 +4760,7 @@ impl IWnd for Explorer
             {
                 if .load.pollChanges() and not .watchRefreshAt
                 {
-                    .watchRefreshAt = Time.monotonicMicroseconds() + 400_000
+                    .watchRefreshAt = Time.monotonicMicroseconds() + .watchDebounce
                 }
 
                 .retainOpenWrites(ref listing)
@@ -5988,7 +6000,7 @@ impl ExplorerGrid
         let packedWidth = header.itemWidthAt(1)
         let showMethod  = header.itemWidthAt(4) > 0
         let showMode    = header.itemWidthAt(5) > 0
-        let now         = Time.DateTime.now()
+        let now         = explorerNow()
         painter.setAntialiased(true)
         for row in first until end
         {
@@ -6594,7 +6606,7 @@ impl IWnd for ExplorerGrid
 
         if entry.when.year
         {
-            result += Format.toString("\n%: %", text.explore_Modified, explorerFileTime(entry.when, Time.DateTime.now(), .explorer.window.language))
+            result += Format.toString("\n%: %", text.explore_Modified, explorerFileTime(entry.when, explorerNow(), .explorer.window.language))
         }
 
         if entry.duration

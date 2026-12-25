@@ -22,7 +22,7 @@ using Core, Gui, Pixel
     window.pinnedFolders.add(scopeTestFixturePath("txt"))
     window.openExplorer(scopeTestFixturePath("cpp"))
     let explorer = unwrap window.explorer
-    completeExplorer(ref host, explorer)
+    completeExplorerCapture(ref host, explorer)
     Swag.require(window.runCommand(ViewerCommands.Places))
     let places = unwrap explorer.placesPage
     completeHomeFolders(ref host, places)
@@ -57,6 +57,7 @@ using Core, Gui, Pixel
     Swag.require(window.runCommand(SceneCommands.ExplorerPane))
     let content = unwrap workspace.scene()!.views[1].document
     Swag.require(content.home.isVacant() and content.home.openButton.isVisible())
+    settleExplorer(ref host, explorer.window, explorer)
 
     let image = host.renderSettled(ref host.surfaceWnd)
     assertScopeImageGolden(ref image, "explorer.linked.empty.encre.fr")

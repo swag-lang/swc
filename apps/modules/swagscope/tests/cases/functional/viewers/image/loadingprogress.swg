@@ -34,11 +34,6 @@ func postPicturePreview(host: *Testing.HeadlessHost, view: *Picture.Panel, width
 // and prevents its late preview from displacing the one already presented.
 #test
 {
-    if Swag.workerCount() < 2
-    {
-        return
-    }
-
     var host: Testing.HeadlessHost
     host.setup(720, 520)
     registerAppStrings(ref host.app.resources)
@@ -59,7 +54,7 @@ func postPicturePreview(host: *Testing.HeadlessHost, view: *Picture.Panel, width
     {
         Atomic.set(ref view.loadPhase, cast(u32, Viewer.LoadingPhase.ReadingImagePreview))
         entered.signal()
-        discard try release.waitFor(5_s)
+        release.wait()
         if Swag.isCancelled()
         {
             Atomic.set(ref cancelled, 1)
@@ -69,7 +64,7 @@ func postPicturePreview(host: *Testing.HeadlessHost, view: *Picture.Panel, width
     },
                     view)
     defer release.signal()
-    Swag.require(expect entered.waitFor(5_s))
+    entered.wait()
 
     window.updateLoadingIndicator()
     expireViewerLoadingDelay(window)

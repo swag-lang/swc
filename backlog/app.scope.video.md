@@ -9,6 +9,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.001 — Playback rate stops at 2x and has no pitch-preserving mode
 
+- Tags: #feature #ui #audio #video
 - Evidence: the transport's playback-speed menu and Shift+Left/Right offer 0.25x–2x pitch-following
   rates through `Voice.setFrequencyRatio`; the silent clock scales with the rate, time labels stay source-time
   based, and the footer declares a non-1x rate, as it does under a recording. 2x is the XAudio2 default frequency-ratio
@@ -24,6 +25,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.002 — Expose frame decode timing, picture type and preroll
 
+- Tags: #feature #ui #video
 - Evidence: the clickable clock accepts source time, Ctrl+Left/Right step through pictures in
   presentation order, and Go to Frame accepts a one-based picture number when the reader knows
   the frame count. Inspect Displayed Frame gives the current picture's one-based rank. For MP4
@@ -41,6 +43,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.003 — Video A/B ranges lack pointer selection and play-once preview
 
+- Tags: #feature #ui #video
 - Evidence: the host's shared playback mode can loop the whole file. `[` and `]`, or the lens, mark
   a passage at the playhead. Edit Loop Range accepts decimal seconds, timecode or relative offsets,
   calculates the range length and applies both positions without moving the playhead. The timeline
@@ -62,6 +65,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.004 — Temporary markers and sidecar chapter files are absent
 
+- Tags: #feature #ui #video
 - Evidence: container chapters and Matroska editions mark the timeline and drive the chapter
   commands, and deliberate seeks have a back and forward history. A reader cannot mark a time of
   their own, and a chapter list stored beside the video is ignored. Editions are numbered because
@@ -73,6 +77,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.005 — Timeline previews do not show their decode cost
 
+- Tags: #feature #ui #video
 - Evidence: hovering, dragging and a slow paused seek preview the picture near the time. A picture
   is labelled exact only where the frame decodes alone, and pictures above 4096 × 2304 are not
   previewed. The timeline draws neither the clean points nor the places already previewed, and a
@@ -83,6 +88,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.006 — Video geometry has no explicit transform controls
 
+- Tags: #feature #ui #rendering #video
 - Evidence: `ImageView.setDisplaySize` uses the decoder's integer display dimensions. For MP4 with
   declared pixel spacing, the technical sheet and thumbnail information preserve that ratio and
   compute the exact display aspect ratio separately. On the published *Tears of Steel* clip, the
@@ -107,6 +113,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.007 — Extend source color and deinterlace diagnostics
 
+- Tags: #feature #conformance #ui #rendering #video #image
 - Evidence: for ISO-BMFF AVC, the Technical sheet reports the initial SPS range and H.273 color
   codes when declared. The original Sony A7M3 clip identifies limited range, BT.709 primaries
   and matrix, and IEC 61966-2-4 transfer, matching the FFmpeg header trace.
@@ -129,6 +136,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.008 — Attached subtitles have no full track-management workflow
 
+- Tags: #feature #ui #video
 - Evidence: same-stem sidecars are discovered; arbitrary supported files attach from the track
   menu or a drop on the picture. One manual attachment replaces the previous one after successful
   decoding. Timing belongs to the film's reading state. There is no explicit reload after edit,
@@ -144,6 +152,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.009 — Audio synchronization and channel output cannot be inspected or corrected
 
+- Tags: #feature #ui #audio #video
 - Evidence: audio delay is unavailable. Track descriptions omit channel layout, downmix matrix,
   default and forced flags, loudness and A/V drift.
 - Next: expose the missing track metadata and measured clock drift. Add fine and coarse audio
@@ -154,6 +163,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.010 — Track and stream metadata have no complete media-information panel
 
+- Tags: #feature #ui #video
 - Evidence: the media panel shows format, codec, dimensions, aspect ratio, frame rate as a
   decimal and as a fraction, frame count, estimated overall bitrate and playable sound/subtitle summaries.
   For ISO-BMFF, it shows the major brand, minor version and ordered compatible brands declared in
@@ -182,6 +192,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.011 — Video cannot sample a contact sheet or compare frames
 
+- Tags: #feature #ui #video #image
 - Evidence: the paused picture's context menu copies the frame, saves it as PNG, or copies the
   position on the playback clock. Copy and save also appear in the lens. They decode the chosen
   picture again on a worker at its display dimensions, with bilinear scaling when they differ
@@ -203,6 +214,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.012 — Media identity and track choices are not resumed safely
 
+- Tags: #bug #feature #robustness #video
 - Evidence: saved transport settings apply only to the file version the video reader opened.
   Audio voices reopen their packet payloads by path. Saved state omits selected audio and subtitle
   tracks and manual attachments.
@@ -215,6 +227,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.013 — Video decode and presentation have no selectable performance path
 
+- Tags: #feature #optim #gpu #video
 - Evidence: the renderer presents planar CPU-decoded frames and can scale planes for linked panes.
   The viewer lacks hardware selection, copy cost, dropped and late frame counts, queue diagnostics,
   power policy and a decoder-path fallback. [mpv](https://github.com/mpv-player/mpv/blob/master/DOCS/man/options.rst)
@@ -227,6 +240,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.016 — Verify video clock correction against an audible output device
 
+- Tags: #test #validate #audio #video
 - Evidence: the viewer presents pictures at the time the sound reports, correcting its own
   clock with `followAudioClock`. A diagnostic run saw XAudio2's played-sample counter stay at
   zero with buffers queued, so `Voice.playbackPositionSeconds` never moved and the correction
@@ -240,6 +254,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.017 — Verify bounded first-frame publication in a mixed native viewer session
 
+- Tags: #flaky #validate #investigate #concurrency #video
 - Evidence: a full headless run previously stalled in the H.264 replacement scenario. The
   `viewers/video/video.swg` replacement and decoder-queue tests now skip JIT, where work may run
   inline. Native mixed-viewer reproduction and the first-frame timeout policy remain unverified.
@@ -250,6 +265,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.018 — Navigate captions in a transcript synchronized with video
 
+- Tags: #feature #dedup #ui #video
 - Evidence: the Film viewer paints cues for the selected subtitle track. Only the standalone
   subtitle viewer offers cue search, overlap bands and cue-aware copy. [Subtitle Edit](https://github.com/SubtitleEdit/subtitleedit/blob/main/docs/features/audio-visualizer.md)
   synchronizes subtitle-list selection with video and the waveform timeline.
@@ -261,6 +277,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.019 — Choose an alternate playable picture track
 
+- Tags: #feature #ui #video
 - Evidence: Matroska chooses one enabled default/playable picture track. The viewer offers audio
   and subtitle selectors, but no alternate video angle or representation even when its codec is
   supported. [mpv](https://github.com/mpv-player/mpv/blob/master/DOCS/man/options.rst) exposes video
@@ -274,6 +291,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.021 — Generate a transcript for a film without subtitles
 
+- Tags: #feature #audio #video
 - Evidence: the Film viewer paints cues only from embedded or sidecar subtitle tracks; a film
   without one has no text to read, search or copy.
 - Next: decode the selected sound track to 16 kHz mono PCM, transcribe it with std.neural.010
@@ -286,6 +304,7 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.022 — Choose a program of a transport stream
 
+- Tags: #feature #ui #video
 - Evidence: a transport stream can carry several programs. `Reader.program` lists them and
   `Reader.open` takes the one to play, but the viewer always opens the first one with decodable
   pictures and does not say that others exist.
@@ -297,8 +316,11 @@ Reference product: [VLC](https://docs.videolan.me/vlc-user/desktop/3.0/en/basic/
 
 ### app.scope.video.023 — Take the picture of the subtitle menu once the sound is ready
 
+- Tags: #test #flaky #audio #video
 - Evidence: on a machine that runs four other jobs, the golden `menus.video.subtitles.fr.paper`
   (`tests/interactions.swg:56`) failed once with 462 different pixels: the volume was still grayed out, as it is before
   the audio track opens. The same program passes this test when it runs alone.
+- Evidence: every capture of a film now goes through `pinVideoFrame`, which waits for the index and the sound tracks.
+  It passes on an idle machine; it was not repeated under load.
 - Next: make the test wait for the audio track before it takes the picture.
 - Done when: the test passes while other jobs use every processor.

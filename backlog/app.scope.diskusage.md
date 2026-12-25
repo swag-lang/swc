@@ -2,6 +2,7 @@
 
 ### app.scope.diskusage.001 — Complete the disk inspection and cleanup workflow
 
+- Tags: #feature #design #ui #windows
 - Evidence: the location viewer produces interactive filesystem scans and CSV and JSON reports.
   A report can be exported but cannot be re-opened as a scan. An open analysis follows
   changes only on local NTFS volumes, through their journal. The file actions open or reveal a

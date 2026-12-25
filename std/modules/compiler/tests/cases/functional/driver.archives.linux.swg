@@ -75,8 +75,8 @@ const Consumer = """
     work.add("text.a", "not an archive")
     work.require("build -f provider.swg -ak static-library -od . -s", "exit 0\n")
     const Cases: [..] const {link, name, message: string} = [
-        {link: "none.a", name: "addTo", message: "the archive 'none.a' cannot be read"},
-        {link: "text.a", name: "addTo", message: "'text.a' is not an object for Linux on x86-64"},
+        {link: "none.a",     name: "addTo", message: "the archive 'none.a' cannot be read"},
+        {link: "text.a",     name: "addTo", message: "'text.a' is not an object for Linux on x86-64"},
         {link: "provider.a", name: "other", message: "the archive 'provider.a' does not define 'other'"},
         {link: "provider.a", name: "addTo", message: "'provider.o' needs 'missing', which no archive and no library defines"}]
     for ref it in Cases

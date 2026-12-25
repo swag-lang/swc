@@ -29,10 +29,8 @@ private
     const RowWidthCount = 5_u32
     const NavigationHistoryLimit = 64_u64
 
-    // The page: the air before the grid's offsets on a wide window, the height of the tabs over
-    // the grid, and the floating inspector — its width, its distance from the window's edges, and
+    // The page: the height of the tabs over the grid, and the floating inspector — its width, its distance from the window's edges, and
     // the narrowest window that leaves the grid sixteen bytes beside it.
-    const PageInset      = 84.0
     const TabsHeight     = 48.0
     const InspectorWidth = 380.0
     const InspectorGap   = 24.0
@@ -959,16 +957,15 @@ impl Panel
         }
     }
 
-    // Places the page: the grid on the reading edge with the tabs over it, and the inspector
+    // Places the page: the grid on the left edge with the tabs over it, and the inspector
     // floating at the right when the window leaves the grid its sixteen bytes beside it.
     mtd layoutPage()
     {
         let width = .position.width
         let wide  = width >= WideWidth
-        let inset = wide ? PageInset : 0
 
-        .tabs.left = inset + ViewInset
-        .grid.scroll.margin = {inset, 0, wide ? InspectorWidth + 2 * InspectorGap : 0, 0}
+        .tabs.left = ViewInset
+        .grid.scroll.margin = {0, 0, wide ? InspectorWidth + 2 * InspectorGap : 0, 0}
         .inspector.show(wide and .grid.doc.fileSize != 0)
         if wide
         {
@@ -982,7 +979,7 @@ impl Panel
     // Selects the bytes of the structure behind tab `index`, the caret on its first byte.
     mtd selectStructure(index: u64)
     {
-        let tab    = ref .structure.tabs[index]
+        let tab = ref .structure.tabs[index]
         .grid.sendCommand!{OffsetCommandOptions}(Action.GoTo, {offset: tab.offset, length: tab.length, select: true})
     }
 

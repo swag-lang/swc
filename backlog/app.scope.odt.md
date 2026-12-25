@@ -6,6 +6,7 @@ Reference product: [LibreOffice Writer Guide](https://books.libreoffice.org/en/W
 
 ### app.scope.odt.001 — Render authored ODT page styles and section transitions
 
+- Tags: #feature #conformance #rendering #office
 - Evidence: the reader uses the first declared page width and margins for a continuous reading
   surface. Master-page columns, column and soft page breaks, per-paragraph master pages and text
   sections with balanced columns are laid out. Page heights, landscape section changes and
@@ -20,6 +21,7 @@ Reference product: [LibreOffice Writer Guide](https://books.libreoffice.org/en/W
 
 ### app.scope.odt.003 — Preserve drawing anchors and the last Writer table details
 
+- Tags: #feature #conformance #rendering #office
 - Evidence: Scope preserves repeated cells and rows, basic cell styles, declared table widths,
   column widths and relative column shares (`style:column-width`, `style:rel-column-width`, which
   Writer prefers when both exist), minimum and fixed row heights, repeated table-header rows as a
@@ -71,6 +73,7 @@ Reference product: [LibreOffice Writer Guide](https://books.libreoffice.org/en/W
 
 ### app.scope.odt.004 — Preserve master-page columns and authored column breaks
 
+- Tags: #feature #conformance #rendering #office
 - Evidence: the reader lays the columns of the first master-page layout out side by side with
   their relative widths and indents, starts the next column at an authored column break and
   the next page at a page break or a saved soft page break, and places a page-anchored frame
@@ -107,6 +110,7 @@ Reference product: [LibreOffice Writer Guide](https://books.libreoffice.org/en/W
 
 ### app.scope.odt.006 — Present the first page of an ODT that begins with a very long block
 
+- Tags: #optim #startup #office
 - Evidence: a long text shows its first pages from the start of `content.xml` while the rest is read.
   Only finished blocks are shown, so a text whose first table or section does not end in the first
   4 MB of that part still waits for the whole projection. So does one whose first paragraph holds a

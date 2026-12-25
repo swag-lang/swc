@@ -98,29 +98,27 @@ private func largeRestartJpeg(corrupt: bool)->Array!{u8}
     let workers = Swag.workerCount()
     Swag.setWorkerCount(4)
     defer Swag.setWorkerCount(workers)
-    if Swag.workerCount() < 2
-    {
-        return
-    }
-
     let baseline    = largeRestartJpeg(false)
     let progressive = expect File.readAllBytes(getTestFixturePath("restart-progressive.jpg"))
     for bytes in [baseline.toSlice(), progressive.toSlice()]
     {
-        var start: Swag.AtomicFlag
-        var task:  Swag.Task!{Image}
+        var start: Sync.Event
+        start.init()
+
+        // A thread of its own, so that no worker count can make the submission run here and wait for itself. The
+        // task comes first, to outlive the thread that runs it.
+        var task:   Swag.Task!{Image}
+        var worker: Swag.Executor
+        worker.start()
         task.submit(func|bytes, ref start|()->Image fail
         {
-            while not start.isRaised()
-            {
-                Threading.Thread.sleep(1_ms)
-            }
-
+            start.wait()
             return try Image.decode("restart.jpg", bytes)
-        })
+        },
+                    executor: ref worker)
 
         task.cancel()
-        discard start.raise()
+        start.signal()
         requireError(try task.take(), Jpg.DecodeCancelledError)
     }
 }

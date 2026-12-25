@@ -135,7 +135,7 @@ internal impl Renderer
         try .shadows.virtual.prepareFilters(.device, .thinShadows)
         .shadows.virtual.filterSampler = .clampEntry.index
         .shadows.virtual.poll(.device, .profileCapture)
-        .streamedGeometryChanges(world)
+        .streamedCasterChanges(world)
         .movedShadowFilters(world)
 
         // The volumetric fog reads and marks the pages, and so do the transparent surfaces where
@@ -151,22 +151,69 @@ internal impl Renderer
                 filtering: .shadows.virtual.filtering.toSlice()}
     }
 
-    // Lists in `shadows.virtual.streamed` the instances of `world` whose streamed geometry changed
-    // since the last frame of the virtual shadow maps. A finer level or new cluster
-    // can improve their depth. Eviction alone leaves that depth usable without its source.
-    mtd streamedGeometryChanges(world: *const RenderWorld)
+    // A replacement mask or filter changes every shadow level of the
+    // primitive, even when its geometry was resident from the start.
+    mtd streamedCasterChanges(world: *const RenderWorld)
     {
         let virtual = ref .shadows.virtual
         virtual.streamed.clear()
         virtual.streamedParts.clear()
-        if not .meshStreaming
+        let changed = ref virtual.fallbackCasters
+        defer changed.clear()
+        if .meshStreaming
+        {
+            .streamedGeometryChanges()
+        }
+
+        if not changed.count and not virtual.retextured.count
         {
             return
         }
 
-        let streaming = .meshStreaming
+        defer virtual.retextured.clear()
+        for mesh, slot in world.meshes where mesh != NoMesh and mesh + 1 < world.meshFirst.count
+        {
+            let first = virtual.streamedParts.count
+            for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1] where primitive < .primitives.count
+            {
+                var levels = Swag.U32.Max
+                if not virtual.retextured.contains(.primitives[primitive].material)
+                {
+                    if not .meshStreaming or not changed.contains(primitive)
+                    {
+                        continue
+                    }
+
+                    let index = .meshStreaming.byPrimitive[primitive]
+                    if index < virtual.geometry.count
+                    {
+                        levels = virtual.geometry[index].dirty
+                    }
+                }
+
+                let box = world.primitiveBoxes[primitive]
+                virtual.streamedParts.add({box.isEmpty() ? world.localBoxes[slot] : box, world.transforms[slot], levels})
+            }
+
+            if virtual.streamedParts.count != first
+            {
+                virtual.streamed.add(cast(u32, slot))
+            }
+        }
+
+        for ref entry in virtual.geometry
+        {
+            entry.dirty = 0
+        }
+    }
+
+    // A finer level or new cluster can improve the depth. Eviction alone
+    // leaves that depth usable without its source.
+    private mtd streamedGeometryChanges()
+    {
+        let virtual   = ref .shadows.virtual
         let changed   = ref virtual.fallbackCasters
-        defer changed.clear()
+        let streaming = unwrap .meshStreaming
         virtual.geometry.resize(streaming.meshes.count)
         for mesh, index in streaming.meshes where mesh.primitive < .primitives.count
         {
@@ -201,33 +248,6 @@ internal impl Renderer
             last.resident   = held.resident
             last.indexCount = held.indexCount
             last.tracked    = tracked
-        }
-
-        if not changed.count
-        {
-            return
-        }
-
-        for mesh, slot in world.meshes where mesh != NoMesh and mesh + 1 < world.meshFirst.count
-        {
-            let first = virtual.streamedParts.count
-            for primitive in world.meshFirst[mesh] until world.meshFirst[mesh + 1] where changed.contains(primitive)
-            {
-                let box    = world.primitiveBoxes[primitive]
-                let index  = streaming.byPrimitive[primitive]
-                let levels = index < virtual.geometry.count ? virtual.geometry[index].dirty : Swag.U32.Max
-                virtual.streamedParts.add({box.isEmpty() ? world.localBoxes[slot] : box, world.transforms[slot], levels})
-            }
-
-            if virtual.streamedParts.count != first
-            {
-                virtual.streamed.add(cast(u32, slot))
-            }
-        }
-
-        for ref entry in virtual.geometry
-        {
-            entry.dirty = 0
         }
     }
 
@@ -751,8 +771,14 @@ private impl Renderer
                 {
                     // A driver with its copy kernels cached can restore before the first frame.
                     // A cold compiler must not hold that frame.
+                    // Fixed pacing joins the restore, so that every machine draws with the same structures.
                     let restore = unwrap cook.pending
-                    let ready   = catch restore.ready.waitFor(Time.Duration.fromMilliseconds(20)) orelse false
+                    var ready   = .fixedFrameSeconds > 0
+                    if not ready
+                    {
+                        ready = catch restore.ready.waitFor(Time.Duration.fromMilliseconds(20)) orelse false
+                    }
+
                     if ready
                     {
                         restore.work.wait()

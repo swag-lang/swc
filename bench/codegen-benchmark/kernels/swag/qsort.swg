@@ -28,8 +28,8 @@ func quick(lo0, hi0: s64)
                 let t = g_A[i]
                 g_A[i] = g_A[j]
                 g_A[j] = t
-                i += 1
-                j -= 1
+                i      += 1
+                j      -= 1
             }
         }
 
@@ -51,7 +51,7 @@ func quick(lo0, hi0: s64)
     var s = 12345_u32
     for i in N
     {
-        s = s * 1664525 + 1013904223
+        s      = s * 1664525 + 1013904223
         g_A[i] = s
     }
 

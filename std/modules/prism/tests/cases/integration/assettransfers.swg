@@ -18,15 +18,11 @@ using Core, Core.Math
     Swag.require(sequence > 0 and not device.streamDone(sequence))
     device.sealStreamBatch()
 
-    var clock: Time.Stopwatch
-    clock.start()
-    while not device.streamDone(sequence) and clock.elapsedMilliseconds() < 60_000
+    Threading.waitUntil("an asset transfer completes without a draw submission", func|device, sequence|()->bool
     {
         device.collectStreamTransfers()
-        Threading.Thread.sleep(1_ms)
-    }
-
-    Swag.require(device.streamDone(sequence), "an asset transfer waited for a draw submission")
+        return device.streamDone(sequence)
+    })
 }
 
 // A full Vulkan transfer queue must not discard a prepared texture for a finer or coarser chain.

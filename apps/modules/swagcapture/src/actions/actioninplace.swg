@@ -43,20 +43,20 @@ impl IActionUI for ActionInPlace
         {
         case .Color:
             evt.argumentType = #typeof(InPlaceColorOptions)
-            evt.name   = texts.act_SetColor
-            icon       = .Edit
-            evt.hidden = recording
+            evt.name         = texts.act_SetColor
+            icon             = .Edit
+            evt.hidden       = recording
 
         case .Tool:
             evt.argumentType = #typeof(InPlaceToolOptions)
-            evt.name   = texts.lens_Tools
-            icon       = .Edit
-            evt.hidden = recording
+            evt.name         = texts.lens_Tools
+            icon             = .Edit
+            evt.hidden       = recording
 
         case .Kind:
             evt.argumentType = #typeof(InPlaceKindOptions)
-            evt.name = kindName(g_CaptureMedia)
-            icon     = .Options
+            evt.name         = kindName(g_CaptureMedia)
+            icon             = .Options
 
         case .Pin:
             evt.name   = texts.act_Pin
@@ -90,10 +90,10 @@ impl IActionUI for ActionInPlace
 
         case .FollowTarget:
             evt.argumentType = #typeof(InPlaceTargetOptions)
-            evt.name    = captureTargetLabel()
-            icon        = .Link
-            evt.hidden  = not recording or g_CaptureWindow.nativeWindow == 0
-            evt.checked = g_CaptureAnchored
+            evt.name         = captureTargetLabel()
+            icon             = .Link
+            evt.hidden       = not recording or g_CaptureWindow.nativeWindow == 0
+            evt.checked      = g_CaptureAnchored
             evt.updatedFields.add(.Checked)
 
         case .Cancel:

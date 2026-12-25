@@ -279,9 +279,16 @@ impl Body
 
         // Appends an instruction without a result.
         mtd emitVoid(op: SpvOp)
-            where ends any FunctionIr.code.words { .code.code.add(op); }
+            where ends any FunctionIr.code.words
+        {
+            .code.code.add(op)
+        }
+
         mtd emitVoid(op: SpvOp, operands: [..] const u32)
-            where ends any FunctionIr.code.words { .code.code.addList(op, operands, []); }
+            where ends any FunctionIr.code.words
+        {
+            .code.code.addList(op, operands, [])
+        }
 
         mtd decorate(target: Ref, kind: SpvDecoration)
             where ends any FunctionIr.decorations
@@ -320,7 +327,10 @@ impl Body
     }
 
     mtd branch(label: Ref)
-        where ends any FunctionIr.code.words { .terminate(.Branch, [label]); }
+        where ends any FunctionIr.code.words
+    {
+        .terminate(.Branch, [label])
+    }
 
     // Opens the block `label`. The previous one has ended. A block that no path reaches holds
     // `OpUnreachable`: it exists because a merge instruction names it.

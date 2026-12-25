@@ -264,3 +264,15 @@ using Swag
     Swag.require(not Path.equals("C:/\u0100/bin", "C:/\u0120/bin"))
     Swag.require(not Path.equals("C:/\U0001F600/bin", "C:/\U0001F620/bin"))
 }
+
+// Only a relative path of plain file names stays below its directory.
+#test
+{
+    Swag.require(Path.isContainedPath("a"))
+    Swag.require(Path.isContainedPath("a/b/c.txt"))
+    Swag.require(Path.isContainedPath("a..b/...c"))
+    for path in ["", ".", "..", "../a", "a/../b", "a/..", "/a", "a/", "a//b", "a\\b"]
+    {
+        Swag.require(not Path.isContainedPath(path))
+    }
+}

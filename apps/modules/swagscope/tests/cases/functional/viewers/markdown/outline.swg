@@ -105,10 +105,7 @@ func openOutlined(host: *HeadlessHost, fileName: string, open = true)->OutlinedD
 
 func settle(host: *HeadlessHost, view: *Markdown.View)
 {
-    for 256 where view.isLoading()
-    {
-        host.fireTimers()
-    }
+    completeLoading(host, "the markdown document to load", func|view|()->bool => view.isLoading())
 
     discard host.render()
 }

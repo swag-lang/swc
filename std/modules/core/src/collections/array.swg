@@ -126,6 +126,7 @@ impl Array
     // Returns the address of the element at `index`.
     #[Inline]
     mtd const opIndexPtr(index: u64)->*const T
+        where result from .buffer
         where never writes
     {
         Debug.safetyBoundCheck(cast(u64, index) < .count, "index out of range")
@@ -135,6 +136,7 @@ impl Array
     // Returns the mutable address of the element at `index`.
     #[Inline]
     mtd opIndexPtr(index: u64)->*T
+        where result from .buffer
         where never writes
     {
         Debug.safetyBoundCheck(index < .count, "index out of range")
@@ -145,6 +147,7 @@ impl Array
     #[Inline]
     mtd opIndexSet(index: u64, value: T)
         where Reflection.canCopy(T)
+        where .buffer keeps value
         where drops T
     {
         Debug.safetyBoundCheck(cast(u64, index) < .count, "index out of range")
@@ -156,6 +159,8 @@ impl Array
     // `arr` can borrow from this array.
     mtd opSet(arr: [..] const T)
         where Reflection.canCopy(T)
+        where .buffer keeps arr
+        where ends .buffer
     {
         // Preserve an aliased source before clearing the destination.
         if .holds(arr)
@@ -469,6 +474,7 @@ impl Array
 
     // Assigns a copy of `value` to every element.
     mtd fill(value: T)
+        where .buffer keeps value
         where drops T
     {
         if not .count
@@ -502,6 +508,8 @@ impl Array
     // Borrows an element for the containment check and copies it only when absent.
     mtd addOnceBorrowed(value: *const T)
         where Reflection.canCopy(T)
+        where .buffer keeps value
+        where ends .buffer
     {
         if .contains(deref value)
         {
@@ -540,6 +548,8 @@ impl Array
     // The source is saved before any growth invalidates it. The pointer is not retained.
     mtd addBorrowed(value: *const T)
         where Reflection.canCopy(T)
+        where .buffer keeps value
+        where ends .buffer
     {
         if .count == .capacity
         {
@@ -600,7 +610,9 @@ impl Array
     // The value is copied; pass it with `#move` to move it instead. Use [[Core.Array.insertBorrowedAt]]
     // to borrow an element of this array.
     mtd insertAt(index: u64, value: #fwd T)
+        where .buffer keeps value
         where ends .buffer
+        where drops T
     {
         Debug.safetyBoundCheck(index <= .count, "index out of range")
         if index == .count
@@ -618,6 +630,8 @@ impl Array
     // The source is saved before growth or shifting invalidates it. The pointer is not retained.
     mtd insertBorrowedAt(index: u64, value: *const T)
         where Reflection.canCopy(T)
+        where .buffer keeps value
+        where ends .buffer
     {
         Debug.safetyBoundCheck(index <= .count, "index out of range")
         if index == .count
@@ -669,6 +683,8 @@ impl Array
     // `values` can borrow from this array.
     mtd insertAt(index: u64, values: [..] const T)
         where Reflection.canCopy(T)
+        where .buffer keeps values
+        where ends .buffer
     {
         let sourceCount = values.count
         if not sourceCount
@@ -702,6 +718,9 @@ impl Array
     // Moves the elements of `values` to `index`, shifting the following elements to the right.
     mtd emplaceAt(index: u64, values: [..] T)
         where Reflection.canCopy(T)
+        where .buffer keeps values
+        where ends .buffer
+        where ends values
     {
         let sourceCount = values.count
         if not sourceCount
@@ -744,6 +763,7 @@ impl Array
     // `values` can be null or borrow from this array.
     mtd add(values: maybe [..] const T)
         where Reflection.canCopy(T)
+        where .buffer keeps values
         where ends .buffer
         where drops T
     {
@@ -818,6 +838,7 @@ impl Array
     // The order of the remaining elements is preserved.
     #[Inline]
     mtd remove(index, num: u64)
+        where ends .buffer
     {
         .removeAtOrdered(index, num)
     }
@@ -826,6 +847,7 @@ impl Array
     //
     // The order of the remaining elements is not preserved. Does nothing when `value` is absent.
     mtd remove!{V}(value: V)
+        where ends .buffer
     {
         let idx = Slice.findLinear(.toSlice(), value)
         if idx == Swag.U64.Max
@@ -902,6 +924,7 @@ impl Array
     //
     // Does nothing when `value` is absent.
     mtd removeOrdered!{V}(value: V)
+        where ends .buffer
     {
         let idx = Slice.findLinear(.toSlice(), value)
         if idx == Swag.U64.Max

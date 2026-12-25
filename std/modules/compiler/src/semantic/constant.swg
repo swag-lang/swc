@@ -196,7 +196,10 @@ impl WideInteger
         }
 
         var back = deref me
-        if count >= 128 or not back.shiftLeft(count) or back.magnitude != before.magnitude or back.high != before.high
+        if count >= 128 or
+           not back.shiftLeft(count) or
+           back.magnitude != before.magnitude or
+           back.high != before.high
         {
             discard .add({1, true})
         }
@@ -222,7 +225,7 @@ impl WideInteger
         if bits != 0
         {
             .magnitude = (.magnitude >> bits) | (.high << #wrap (64 - bits))
-            .high    >>= bits
+            .high      >>= bits
         }
     }
 
@@ -250,8 +253,8 @@ impl WideInteger
             if not rest.isNearer(other)
             {
                 let borrow = rest.magnitude < other.magnitude ? 1_u64 : 0_u64
-                rest.magnitude      = rest.magnitude - #wrap other.magnitude
-                rest.high           = rest.high - other.high - borrow
+                rest.magnitude     = rest.magnitude - #wrap other.magnitude
+                rest.high          = rest.high - other.high - borrow
                 quotient.magnitude |= 1
             }
         }
@@ -362,7 +365,7 @@ func foldInteger(kind: TypeKind, operator: TokenKind, left, right: WideInteger, 
         // The minimum value modulo -1 overflows the division it comes with.
         let rest = value.divide(right)
         value.isNegative = left.isNegative != right.isNegative
-        isExact          = kind == .IntegerLiteral or value.isZero() or value.fits(kind)
+        isExact = kind == .IntegerLiteral or value.isZero() or value.fits(kind)
         if operator == .SymPercent
         {
             value = rest
@@ -371,6 +374,7 @@ func foldInteger(kind: TypeKind, operator: TokenKind, left, right: WideInteger, 
         value.isNegative = value.isNegative and not value.isZero()
 
     default:
+
         func combine(operator: TokenKind, a, b: u64)->u64
         {
             return operator == .SymAmpersand ? a & b : operator == .SymPipe ? a | b : a ^ b

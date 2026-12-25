@@ -178,7 +178,7 @@ private func webCaptureQuality()->VideoQuality
     var stalled = false
     app.sigFrame += func|ref journey, x, y, width, height, browser, stallMs, maxMissed, stage = ref stage, stalled = ref stalled|(_)
     {
-        Swag.require(journey.watch.elapsedMilliseconds() < 38_000, "web recording timed out")
+        journey.requireProgress("the web recording")
         if deref stage == 0
         {
             for surface in journey.app.surfaces
@@ -346,7 +346,7 @@ private func webCaptureQuality()->VideoQuality
     while Time.monotonicMicroseconds() - lastLoudAt < 400_000
     {
         app.runFrame()
-        Swag.require(Time.monotonicMicroseconds() - quietStart < 4_000_000,
+        Swag.require(Time.monotonicMicroseconds() - quietStart < CaptureHangGuardMs * 1_000,
                      "browser audio did not drain after pause and mute")
         expect loopback.check()
         while queue.pop(ref pcm, ref block)
@@ -393,7 +393,7 @@ private func webCaptureQuality()->VideoQuality
     while not wrapped
     {
         app.runFrame()
-        Swag.require(journey.watch.elapsedMilliseconds() < 38_000, "web playback timed out")
+        journey.requireProgress("the web playback")
         Swag.require(timeline.isPlaying(), "editor playback stopped before completing the clip")
         expect loopback.check()
         while queue.pop(ref pcm, ref block)
@@ -488,7 +488,7 @@ private func webCaptureQuality()->VideoQuality
     var stage: u32
     app.sigFrame += func|ref journey, desktop, expected, videoWidth, videoHeight, maxMissed, durationSeconds, stage = ref stage|(_)
     {
-        Swag.require(journey.watch.elapsedMilliseconds() < cast(u64, durationSeconds + 25) * 1_000,
+        Swag.require(journey.watch.elapsedMilliseconds() < cast(u64, durationSeconds) * 1_000 + CaptureHangGuardMs,
                      "full-screen recording timed out")
         if not g_Recorder
         {

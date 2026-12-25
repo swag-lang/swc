@@ -56,6 +56,7 @@ struct MemoryEvent
     drops:       TypeId = Native.Invalid     // Only what the values of this type own ends, and not where they are
     hasItems:    bool                        // The objects of a list that owns them end too
     isDeleted:   bool                        // It is one object, that the call releases
+    released:    TypeId = Native.Invalid     // The interface of this object, when one of its methods releases it
     isList:      bool                        // The call says that it ends the objects of such a list
     isWholeList: bool                        // The value that ends is more than such a list
     effect:      u32    = NoValue            // Region of the value whose end does it, beside what this value owns
@@ -100,11 +101,12 @@ struct MemoryStore
     given:  u32 = NoValue     // Value of the only argument that the callee keeps, when a call does it
 }
 
-// Holds a pointer that goes in a list that owns its objects.
+// Holds a pointer that goes in a list or in a field that owns its objects.
 struct MemoryItem
 {
-    at:    u32
-    value: IrValue     // The pointer, or `NoValue` for several ones
+    at:     u32
+    value:  IrValue           // The pointer, or `NoValue` for several ones
+    region: u32 = NoValue     // Place of the pointer, when only this one tells whether it is in such a list
 }
 
 // Holds a closure that a place has.
@@ -200,7 +202,7 @@ struct MemoryChecker
     stores:       Array!{MemoryStore}
     items:         Array!{MemoryItem}
     gives:         Array!{u32}     // Calls that give an object to their caller
-    origins:       Array!{u32}     // Those that a pointer comes from
+    origins:       Array!{u32}     // Those that a pointer comes from, and the reads of a field that owns its object
     releasedItems: Array!{u32}     // Regions of the objects of a list that the event under study ends
     judged:       MarkTable               // Stores already judged, by what they do
     moved:        Array!{MemoryPlace}     // Places whose value went elsewhere
@@ -226,6 +228,7 @@ struct MemoryChecker
 
     // What the signature of the function lets it do.
     allowed:      Array!{MemoryPlace}
+    allowedPlace: Array!{StrictPlace}     // As the clause says each one
     classes:      Array!{StrictPlace}
     isJudging:    bool                     // A place that the clauses name is no way out
     facts:        Array!{StrictFact}       // What a function without clause does
@@ -455,6 +458,7 @@ impl MemoryChecker
         .isSettled = false
         .ended.clear()
         .allowed.clear()
+        .allowedPlace.clear()
         .classes.clear()
         .paramPlace.clear()
         .result = NoValue
@@ -587,6 +591,7 @@ impl MemoryChecker
                     if found.region != NoValue
                     {
                         .allowed.add(found)
+                        .allowedPlace.add(place)
                     }
                 }
             }

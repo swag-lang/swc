@@ -116,6 +116,7 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
     let gpu: IDevice = device
     if not GlobalIllumination.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 
@@ -160,6 +161,7 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
     let gpu: IDevice = device
     if not GlobalIllumination.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 
@@ -206,6 +208,7 @@ func giRenderer(gpu: IDevice, counts: [3] u32, spacing: f32)->Renderer fail
     let gpu: IDevice = device
     if not GlobalIllumination.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 
@@ -387,6 +390,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     let gpu: IDevice = device
     if not GlobalIllumination.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 
@@ -574,6 +578,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     let gpu: IDevice = device
     if not GlobalIllumination.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 
@@ -746,6 +751,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     let gpu: IDevice = device
     if not GlobalIllumination.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 
@@ -805,6 +811,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     let gpu: IDevice = device
     if not GlobalIllumination.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 
@@ -862,6 +869,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     let gpu: IDevice = device
     if not GlobalIllumination.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 
@@ -924,6 +932,7 @@ func fillProbes(gpu: IDevice, renderer: *Renderer, state: ProbeState, updates: u
     let gpu: IDevice = device
     if not GlobalIllumination.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 
@@ -1255,6 +1264,7 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     let gpu: IDevice = device
     if not GlobalIllumination.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 
@@ -1325,6 +1335,7 @@ func scheduledFrame(gpu: IDevice, renderer: *Renderer, world: *RenderWorld, came
     let gpu: IDevice = device
     if not GlobalIllumination.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 
@@ -1462,6 +1473,7 @@ struct GiTimedLayout
     let gpu: IDevice = device
     if not GlobalIllumination.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 

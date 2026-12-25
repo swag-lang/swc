@@ -3,26 +3,18 @@
 using Core, Swag
 
 // Waits for the closer while an outstanding read or decode still owns the loader.
-func waitForClosing(loader: *Streaming.Loader)->bool
+func waitForClosing(loader: *Streaming.Loader)
 {
-    var timer: Time.Stopwatch
-    timer.start()
-    while timer.elapsedMilliseconds() < 5000
+    Threading.waitUntil("the closer starts closing the loader", func|loader|()->bool
     {
-        if loader.mutex.tryLock()
+        if not loader.mutex.tryLock()
         {
-            let closing = loader.closing
-            loader.mutex.unlock()
-            if closing
-            {
-                return true
-            }
+            return false
         }
 
-        Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
-    }
-
-    return false
+        defer loader.mutex.unlock()
+        return loader.closing
+    })
 }
 
 // The last decode still owns a borrowed dependency during publication. Closing the loader,
@@ -79,7 +71,8 @@ func waitForClosing(loader: *Streaming.Loader)->bool
 
         let publishingNow = ref publishing
         let finishPublish = ref resumePublish
-        let dependency    = loader.requestInto(desc, input, func|loader, publishingNow, finishPublish, publishDone, freedEarly|()
+        let finished      = ref closed
+        let dependency    = loader.requestInto(desc, input, func|loader, publishingNow, finishPublish, publishDone, freedEarly, finished|()
         {
             if loader.isDrained()
             {
@@ -87,10 +80,15 @@ func waitForClosing(loader: *Streaming.Loader)->bool
             }
 
             publishingNow.signal()
-            if expect finishPublish.waitFor(Time.Duration.fromMilliseconds(5000))
+            finishPublish.wait()
+
+            // The closer cannot have finished while this publication runs.
+            if expect finished.waitFor(0_ms)
             {
-                publishDone.raise()
+                freedEarly.raise()
             }
+
+            publishDone.raise()
         })
 
         let decodingNow  = ref decoding
@@ -98,14 +96,12 @@ func waitForClosing(loader: *Streaming.Loader)->bool
         discard loader.request({after: [dependency], decode: func|decodingNow, finishDecode|(context: *Streaming.DecodeContext)
         {
             decodingNow.signal()
-            let resumed = expect finishDecode.waitFor(Time.Duration.fromMilliseconds(5000))
-            Swag.require(resumed and cast(string, context.dependency(0)) == "data")
+            finishDecode.wait()
+            Swag.require(cast(string, context.dependency(0)) == "data")
         }})
         loader.release(dependency)
-        let entered = expect decoding.waitFor(Time.Duration.fromMilliseconds(5000))
-        Swag.require(entered)
+        decoding.wait()
 
-        let finished = ref closed
         expect closer.init(func|loader, finished, abandon|(_: *const Threading.Thread)
         {
             if abandon
@@ -118,14 +114,12 @@ func waitForClosing(loader: *Streaming.Loader)->bool
         })
         expect closer.start()
         started = true
-        let closing = waitForClosing(loader)
+        waitForClosing(loader)
         resumeDecode.signal()
-        let inPublication = expect publishing.waitFor(Time.Duration.fromMilliseconds(5000))
-        let stoppedEarly  = expect closed.waitFor(Time.Duration.fromMilliseconds(50))
+        publishing.wait()
         resumePublish.signal()
         closer.wait()
 
-        Swag.require(closing and inPublication and not stoppedEarly)
         Swag.require(published.isRaised() and not earlyCleanup.isRaised())
     }
 }
@@ -168,8 +162,8 @@ func waitForClosing(loader: *Streaming.Loader)->bool
     expect closer.init(func|loader|(_: *const Threading.Thread) { Memory.delete(loader) })
     expect closer.start()
     started = true
-    let closing = waitForClosing(loader)
+    waitForClosing(loader)
     source.advance()
     closer.wait()
-    Swag.require(closing and releases.load() == 1 and cast(string, output[0 until output.count]) == "data")
+    Swag.require(releases.load() == 1 and cast(string, output[0 until output.count]) == "data")
 }

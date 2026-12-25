@@ -212,7 +212,7 @@ func buildNative(module: *const IrModule, options: NativeOptions, workers = 0_u3
     try checkOptions(module, options)
 
     let isRelocatable = options.isPositionIndependent or options.output == .SharedLibrary
-    let start         = X64.ProcessStart{options.entry, options.exit, options.initialize, options.finalize, isRelocatable}
+    let start         = X64.ProcessStart{options.entry, options.exit, options.initialize, options.finalize, isRelocatable, not isRelocatable and options.output == .Executable and options.format != .Pe}
     var program       = Native.Program{
         module: module,
         loader: options.loader,

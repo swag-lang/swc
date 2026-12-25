@@ -210,12 +210,9 @@ internal func markdownWhiteyFixturePath()->String => scopeTestFixturePath("md/wh
     Swag.require(not optionsButton.hasFocus())
 
     // The application spinner follows scheduled work, not lazy source left on disk.
-    for 64 where result.isLoading()
-    {
-        host.fireTimers()
-    }
+    completeLoading(ref host, "the markdown document to load", func|result = ref result|()->bool => result.isLoading!())
 
-    Swag.require(not result.isLoading())
+    Swag.require(not result.isLoading!())
     Swag.require(assume cast(*Markdown.View, wnd).hasUnloadedSource())
 }
 
@@ -259,11 +256,12 @@ internal func markdownWhiteyFixturePath()->String => scopeTestFixturePath("md/wh
 
     var found:  bool
     var bounds: Math.Rectangle
-    for 4_000 where view.hasUnloadedSource() and not found
+    Threading.waitUntil("the revealed match to be laid out", func|host = ref host, view, ref found, ref bounds|()->bool
     {
         host.fireTimers()
         found = view.searchMatchRect(ref bounds)
-    }
+        return found or not view.hasUnloadedSource()
+    })
 
     Swag.require(found and not bounds.isEmpty())
     Swag.require(view.hasUnloadedSource())

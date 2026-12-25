@@ -470,7 +470,7 @@ impl SceneTabs
             return
         }
 
-        var data: DragData
+        var data:  DragData
         var count: u64
         for ref view in workspace.scenes[index]!.views where count < ViewerWorkspace.MaxViews
         {
@@ -544,6 +544,7 @@ impl IWnd for SceneTabs
             else if evt.button == .Left and item.scene == .workspace.active
             {
                 .pressTab(item.scene, evt.surfacePos)
+
                 // The active tab stands for its whole scene, as the strip around it does.
                 .workspace.releaseCellFocus()
             }
@@ -638,7 +639,7 @@ impl ViewerWorkspace
 
         let primary = .primary
         for button in [primary.returnExplorerCaptionButton, primary.outlineCaptionButton,
-                       primary.informationCaptionButton, primary.viewerCaptionButton, primary.contentsCaptionButton, primary.explorerPaneCaptionButton,
+                       primary.windowMenuCaptionButton, primary.contentsCaptionButton,
                        .mediaPlayPause, .mediaLinks]
         {
             button.hookOnEvent = holdInput
@@ -1061,6 +1062,11 @@ impl ViewerWorkspace
         if previous and .usesCellCaptions() and previous.usesTimedViewerBar()
         {
             previous.concealViewerBar()
+        }
+
+        for changed in [previous, document] where changed
+        {
+            changed.refreshPaneChrome()
         }
     }
 

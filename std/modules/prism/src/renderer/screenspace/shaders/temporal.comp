@@ -196,7 +196,11 @@ vec4 gatherNeighborhood(ScreenView view, ivec2 cell, SignalGuide center, vec4 va
         ivec2 phase = cell % 3;
         ivec2 quadrant = phase * 12 + 6;
         float radius2 = dot(vec2(quadrant), vec2(quadrant));
-        spatial = mix(spatial, 4.0 * exp2(-radius2 / 896.0), moving);
+        // Translation can carry distant taps past an occluder. Keep the
+        // wider footprint on turns and where the viewport cuts off taps.
+        vec2 room = min(p, view.viewport.xy - p);
+        float radius = isEyeStill(view) ? 896.0 : mix(896.0, 160.0, smoothstep(16.0, 32.0, min(room.x, room.y)));
+        spatial = mix(spatial, 4.0 * exp2(-radius2 / radius), moving);
         // Keep taps on the signal grid as the camera starts or stops.
         vec2 tap = mix(abs(vec2(offset)), vec2(quadrant), moving);
         offset = ivec2(round(tap / float(pc.scale))) * int(pc.scale);
@@ -215,7 +219,6 @@ vec4 gatherNeighborhood(ScreenView view, ivec2 cell, SignalGuide center, vec4 va
             // radius even a single tangent can support a narrow receiver.
             const int first = 8;
             const int stride = 6;
-            vec2 room = min(p, view.viewport.xy - p);
             if (abs(speed) > 6.0 || (verticalEdge ? room.y : room.x) >= float(first + 8 * stride))
             {
                 int along = first + stride * (phase.x + 3 * phase.y);
@@ -672,6 +675,16 @@ void main()
 #endif
             historyLength = min(previousLength * persistence + 1.0, MaxHistoryLength);
 #ifdef REFLECTIONS
+            // The broad lobe hides small changes from a single-frame clip.
+            // Track the signed discrepancy instead. Consistent changes move
+            // the average, while bright and dark ray noise cancel out.
+            float delta = current.x * history.a - history.x * current.a;
+            float spread = max(deviation.x, 0.1 * abs(mean.x));
+            float signal = clamp(delta / max(spread * history.a * current.a, 1e-5), -1.0, 1.0);
+            float rate = mix(0.16, 0.25, smoothstep(0.5, 2.0, parallax));
+            temporalNoise = mix(previousState.y, signal, rate);
+            float change = smoothstep(0.35, 0.75, abs(previousState.y)) * broadLobe;
+            historyLength = mix(historyLength, min(historyLength, 4.0), change);
             // A stationary receiver can reflect a display that changes
             // every frame. Shorten only the history supported by those hits.
             float reactive = smoothstep(0.0, 0.5, reactiveWeight / max(momentTotal, 1e-6));

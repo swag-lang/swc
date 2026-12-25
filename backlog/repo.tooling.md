@@ -7,6 +7,7 @@ being compiled by it.
 
 ### repo.tooling.003 — Matroska timing and display-size cases lack reproducible fixtures
 
+- Tags: #test #video
 - Evidence: `matroska.swg` covers the absent-display-size fallback and non-square geometry
   in an in-memory track. The file-backed reader still lacks small authored fixtures whose
   timestamps disagree with `DefaultDuration` or whose display size differs from storage.
@@ -18,6 +19,7 @@ being compiled by it.
 
 ### repo.tooling.008 — Record module timings with load observed during each sample
 
+- Tags: #optim #test #build #compiler #tooling
 - Evidence: GUI rebuild samples varied more than fivefold when the measurement mixed different
   system load and compiler paths. A peak-memory increase and a documentation slowdown remain
   unconfirmed under a controlled load.
@@ -30,6 +32,7 @@ being compiled by it.
 
 ### repo.tooling.010 — Separate cross-language build scenarios from compiler throughput
 
+- Tags: #optim #test #build #compiler #tooling
 - Evidence: warm toolchain caches, dependency verification and linking can dominate a small
   build. C++ processes included headers and Swag collects runtime sources. Native executables
   and managed bytecode exercise distinct output paths.
@@ -48,6 +51,7 @@ being compiled by it.
 
 ### repo.tooling.012 — Exercise the Vault create, close and reopen journey
 
+- Tags: #test #ui #tooling
 - Evidence: Capture and Scope have native document journeys. Vault's tagged Windows resident
   journey checks the hub, while its container and privileged mount tests use separate boundaries.
   [Application scenarios](../docs/testing/application-scenarios.md)
@@ -59,6 +63,7 @@ being compiled by it.
 
 ### repo.tooling.013 — Measure reliable agent changes on repository tasks
 
+- Tags: #test #language #compiler #tooling
 - Next: freeze tasks with independent behavioral tests for adding an enum case, changing an
   overload, repairing an invalidated borrow, preserving a destination on file failure and
   reproducing a native test failure. Include code that compiles but violates the requirement.
@@ -71,6 +76,7 @@ being compiled by it.
 
 ### repo.tooling.014 — Report equivalent test campaign outcomes on both hosts
 
+- Tags: #test #build #tooling
 - Evidence: `tools/linux-tests.py` records a JSON stage plan and report. The shared `tools/tool.py`
   builds stage commands for both hosts, but its normal Windows launch prints stage outcomes only
   to the terminal. [CTest JUnit reports](https://cmake.org/cmake/help/latest/manual/ctest.1.html#cmdoption-ctest-output-junit)
@@ -83,6 +89,7 @@ being compiled by it.
 
 ### repo.tooling.016 — Make `batches` run every test that it counts
 
+- Tags: #bug #test #build #tooling
 - Evidence: `python3 tools/tool.py batches --module std/truetype` prints `32 passed, 0 failed`, and the module has 252
   tests. The tool builds the test program with one file as filter, then chooses the others when it runs. A program
   that `swc` builds holds only the tests chosen at build time, and ignores `swag.test-file=` and `swag.test-tag=`. The
@@ -97,9 +104,29 @@ being compiled by it.
 
 ### repo.tooling.017 — Check on Windows the programs that end their global variables
 
+- Tags: #test #validate #windows
 - Evidence: the `opDrop` of the global variables runs at the end of the program. On Linux this showed that `audio`
   left its engine running, which blocked the program. Nothing ran on Windows with this change.
+- Evidence: the `opDrop` of the global variables runs at the end of the program. On Windows, in release and devmode, a
+  DLL with such a variable loads and closes twice and drops it each time, and the test programs of `swagcapture`,
+  `swagvault` and `swagscope` end without an error.
 - Next: with the compiler of `master`, close `swagcapture`, `swagvault` and `swagscope`, and run their tests. Load and
   close a DLL that has a global variable with `opDrop`.
 - Done when: each of them ends by itself, without an error.
 - Related: std.compiler.099
+
+### repo.tooling.018 — Finish removing what makes a test depend on the load or the machine
+
+- Tags: #test #flaky #tooling
+- Evidence: `events.swg` of `gui` (near line 395) overlaps work for 20 ms, the tray tests pace at 500 ms and the idle
+  session test at 60 ms; the busy wait of the `memory_model` reference, the unseeded random of the example smokes, the
+  opt-in time budgets of `webcapture`, and the FAudio underrun timing remain.
+- Evidence: `filebrowserctrl.swg` and `library.swg` of Swag Capture read `DateTime.now()`; `encoder.slices.swg` needs more
+  than one processor; XAudio2 and installed-font tests are opt-in; `requireNoKeptBlock` of `prism` loops.
+- Evidence: tests use the real desktop (screen integration), a just closed port as a refused connection, IPv6 and
+  multicast, and on Linux `http_proxy`. Some bounded loops remain where each turn is synchronous.
+- Evidence: only part of the golden coverage gaps of the document viewers, `prism` and its importers is closed.
+- Evidence: the changes of Linux-only test files were not run, and a Linux semantic check reported `Sync.Event` not found
+  in `core/tests/cases/integration/thread/event.linux.swg`.
+- Next: take the cases that decide a result first (timed overlaps, clock reads), then the coverage gaps.
+- Done when: no test result depends on elapsed time, the date or what is installed, unless the test says that it skips.

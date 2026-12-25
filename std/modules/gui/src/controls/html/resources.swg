@@ -24,6 +24,97 @@ internal const HtmlResourceTotalLimit = 64 * 1024 * 1024_u64
 
 private const HtmlResourceUrlLimit = 8 * 1024_u64
 
+// Returns the encoding a charset label names, among those `Core.Text` reads. The Latin-1 family
+// is code page 1252, as the HTML standard has it.
+internal func htmlEncodingOfLabel(label: string)->{ encoding: Text.Encoding, matched: bool }
+{
+    var result: #returntype
+    result.matched = true
+    let name = String.from(Latin1.trim(label)).toLower()
+    switch name.toString()
+    {
+    case "utf-8", "utf8":      result.encoding = .Utf8
+    case "utf-16", "utf-16le": result.encoding = .Utf16Le
+    case "utf-16be":           result.encoding = .Utf16Be
+
+    case "windows-1252", "iso-8859-1", "iso8859-1",
+         "latin1", "l1", "cp1252", "ascii", "us-ascii":
+        result.encoding = .Windows1252
+
+    default: result.matched = false
+    }
+
+    return result
+}
+
+// Returns the label of the `@charset` rule that a style sheet starts with, or nothing.
+internal func htmlSheetCharset(bytes: [..] const u8)->string
+    where result from bytes
+{
+    const Opening = "@charset \""
+    let probe = cast(string, bytes[until Math.min(bytes.count, 64)])
+    if not Utf8.startsWith(probe, Opening)
+    {
+        return ""
+    }
+
+    let rest  = probe[Opening.count to]
+    let quote = Utf8.indexOf(rest, '"'_rune)
+    return quote == Swag.U64.Max ? "" : rest[until quote]
+}
+
+// Decides how received bytes spell their characters: a byte-order mark, then the label of the
+// transport, then the one the content declares, and otherwise the content itself.
+internal func htmlResourceEncoding(bytes: [..] const u8, transport, declared: string)->{ encoding: Text.Encoding, source: HtmlEncodingSource }
+{
+    var result: #returntype
+    result.source   = .ByteOrderMark
+    result.encoding = .Utf8
+    if Text.hasBom(bytes, .Utf8)
+    {
+        return result
+    }
+
+    result.encoding = .Utf16Le
+    if Text.hasBom(bytes, .Utf16Le)
+    {
+        return result
+    }
+
+    result.encoding = .Utf16Be
+    if Text.hasBom(bytes, .Utf16Be)
+    {
+        return result
+    }
+
+    result.source = .Declaration
+    let named = htmlEncodingOfLabel(transport)
+    if named.matched
+    {
+        result.encoding = named.encoding
+        return result
+    }
+
+    // A declaration was read as ASCII, so it cannot name a wider encoding.
+    let written = htmlEncodingOfLabel(declared)
+    if written.matched
+    {
+        result.encoding = written.encoding == .Windows1252 ? .Windows1252 : .Utf8
+        return result
+    }
+
+    result.source   = .Content
+    result.encoding = Utf8.isValid(bytes) ? .Utf8 : .Windows1252
+    return result
+}
+
+// Converts received bytes to UTF-8, without their byte-order mark.
+internal func htmlDecodeBytes(bytes: [..] const u8, encoding: Text.Encoding)->String
+{
+    let skip = Text.hasBom(bytes, encoding) ? Text.bomLength(encoding) : 0_u64
+    return Text.decode(bytes[skip to], encoding)
+}
+
 internal enum HtmlResourceState
 {
     Requested     // Wanted, and neither supplied nor refused yet.
@@ -36,6 +127,7 @@ internal struct HtmlResource
 {
     url:       String
     location:  String     // Where it was found; differs from `url` after a redirect.
+    charset:   String     // What the transport said its text is written in.
     kind:      HtmlResourceKind
     state:     HtmlResourceState
     bytes:     Array!{u8}
@@ -137,7 +229,7 @@ internal impl HtmlResourceStore
     }
 
     // Takes the bytes of a requested resource. One past the budgets is refused.
-    mtd supply(url: string, bytes: [..] const u8, location: string)
+    mtd supply(url: string, bytes: [..] const u8, location, charset: string)
     {
         .mutex.lock()
         defer .mutex.unlock()
@@ -163,6 +255,7 @@ internal impl HtmlResourceStore
 
         entry.bytes.add(bytes)
         entry.location = Utf8.contains(location, "://") and location.count <= HtmlResourceUrlLimit ? location : url
+        entry.charset  = charset
         entry.state    = .Ready
         .bytes         += bytes.count
         .arrived       = true

@@ -7,6 +7,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.001 — Measure what strict safety would cost
 
+- Tags: #optim #design #safety #language #compiler
 - Evidence: the design rests on goals and not on measures. The analysis of the views adds 14 to 18% to the
   instructions of the semantic pass, 8 to 9% without the summaries of the calls (std.compiler.029). The workspaces
   have 54,905 functions, 2,505 pointer fields, 684 uses of locks and 383 mutable globals.
@@ -27,6 +28,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.002 — Take the decisions that are left in the strict safety design
 
+- Tags: #design #safety #language
 - Evidence: ten [decisions](../docs/design/safety/README.md#taken) were taken on 2026-12-24. One is left: whether code
   that is not strict stays in the language at the end.
 - Next: the owner chooses before step 6.
@@ -35,6 +37,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.003 — Build the foundation of strict safety
 
+- Tags: #feature #safety #language #compiler
 - Evidence: every checker of the [migration](../docs/design/safety/migration.md#step-1-foundation) reads the same table of
   signatures, which does not exist. `where` already takes a condition on the type of a generic parameter.
 - Evidence: a function can have clauses since 2026-12-24. `src/semantic/clause.swg` reads them with the signature into
@@ -78,6 +81,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.004 — Check owners and views in strict sources
 
+- Tags: #feature #design #safety #language #compiler
 - Evidence: `src/semantic/strict/memory*.swg` checks each strict function in two walks, with no body of a callee except those of private
   functions of the same file, in the order of their calls. It judges ended and moved views, views that leave, the clauses `ends`,
   `ends any`, `keeps`, `result from` and `drops` against the body, the arguments that reach what a call ends, the ends of types,
@@ -228,7 +232,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Refused on purpose: `swap` and the sorts of `core`, for a type that owns an object. The two addresses can be the same one, and the elements of a
   block are not told apart, so that nothing proves that the value read was not moved. They need trusted blocks in `core`.
 - Decided: `Swag.Owns` is accepted on a list of pointers, which then owns their objects (`memorylist.swg`, `memory.owned_list.swg`).
-  `ends .items` says nothing of the objects: with `drops Item` they end too, and `ends any Item.text` says what ends inside them. A pointer
+  `ends .items` says nothing of the objects: with `drops Item` they end too. `ends .items.text` says what ends inside the objects of this
+  list, and `ends any Item.text` inside any object of this type. A pointer
   goes in the list once, from a call that makes the object or takes it out of such a list, and only such a pointer can be deleted.
   A loop that deletes the elements in place is refused: `while not .items.isEmpty()` with `popBack` is the way, or `ArrayPtr`.
 - Decided: `ends item` with `drops T`, for a parameter `*T`, says that the call releases the object itself, as `Memory.delete`
@@ -246,18 +251,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   - a view of the list that leaves by a result, or in a field of a public type, makes the clause needed again, with a message where the
     clause is missing;
   - inside the module, a callback, a method of an interface and a stored closure are calls that can write.
-- Evidence: a list or a field with `Swag.Owns` is judged when `add` puts an object in it. The write of an element or of the field, the copy of
-  the list and the `delete` of a view of a kept object are not, so that two owners can release one object
-  (`tests/strict/open/memory.owned_twice.swg`).
+- Evidence: four functions of `pixel`, `Svg.parseImageSize` and the three `Drawing.parse`, say `ends any LinePath.elements` for the paths of
+  a local list that is then moved into the drawing. No caller has a view of them. 266 functions of `gui` would have to say it too. Such a
+  list is only told apart from the drawing once it is moved: `isStillNew` does it for an object, and not for the objects of a list.
+- `Voice.codec` of `audio` can take `Swag.Owns` once `ICodec` has a method that says `drops ICodec`. Each codec has to write it.
+- Refused on purpose: `Memory.delete(.item)` then `.item = Memory.new!{Item}()`, for a field with `Swag.Owns`. The program can have a handle or
+  a closure that leads to the struct, so that the second call could read the field. Make the new object first, or write null before.
 - Question for the owner, from `gui`: the functions that run the loop of the events, as `Application.runFrame` and a modal box, can end each
   thing that the application releases between two events: windows, themes, timers, images, items. About 87 functions of `gui`, and each
   strict function that calls one, need more than ten clauses for it. Proposal: one name for "what the application releases between two
   events", which `gui` declares once and a clause can name, as `ends released` with a list of types on the declaration.
-- Question for the owner, from `pixel`: a clause cannot name what the items of an owned list own, as `ends .paths.polygon.points`, so that a
-  function that fills one new path must say `ends any LinePath.elements`. Four functions are trusted for it today. Proposal: accept a field
-  of the element type after an owned list, about each element. The caller then loses only its views of this list.
-- Question for the owner, from `audio`: `Swag.Owns` needs a pointer, and `Voice.codec` is a `maybe ICodec` that the voice releases. Proposal:
-  accept it on an interface, whose object ends with the `drops` of the interface.
 - Evidence: the address in a `Swag.RWLock` and in a `Swag.Condition` shows nothing, as the one in a `Swag.Mutex`.
 - Evidence: the writes of a variable that keeps an address are told apart (`memory.turns.swg`). A variable whose address is taken, or
   that is a field, still joins its views.
@@ -270,9 +273,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   addresses of two regions are compared through lists by offset and type (`memoryways.swg`). A function can use 16 million steps, and no
   function of `core`, `compiler`, `pixel`, `gui` and `swagvault` needs more than 10. The checker takes 2.7 s of one thread on
   `swagvault` and 12 s on `gui`, mostly to tie the objects that calls made to the places that they can be.
-- Evidence: a hole is left, and does not depend on the above. A closure that empties a list with `Swag.Owns` does not end its objects for
-  the function that calls it, even by its name: `let kid = root.create()`, `let end = func|ref root|() { root.clear(); }`, `end()`, then
-  `kid.name.length` is accepted, where `root.clear()` in place of `end()` is refused.
+- Evidence: a call ends the objects of a list with `Swag.Owns` that it reaches through a closure, a private function or a view, as
+  `drops` says (`memory.owned_closure.swg`).
+- Evidence: the copies of the variables that a debugger reads (`--debug`) say nothing to the memory checker. `strict` with `--debug` passes, but for
+  `values.writes_new.swg:49` and `values.wrong_callee.swg:10`, where the checker of the values gives another answer.
 - Evidence: right code is refused: `node.name = value` on the result of `Memory.new!{Node}()` asks for `ends any Node.name`.
 - Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
@@ -280,6 +284,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.005 — Check tasks, locks and waits in strict sources
 
+- Tags: #feature #design #safety #concurrency #language #compiler
 - Evidence: `src/semantic/strict/threads*.swg` checks the locks: the storage of `Swag.GuardedBy`, the levels in each function and across
   modules, the clauses `holds`, `locks`, `waits` and `never locks`, the locks by hand, and the waits without a limit. The cases are in
   `tests/strict/threads`. It also checks what a task receives, what is used before its `join`, the forms of the index of a parallel
@@ -400,6 +405,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.006 — Check values and effects in strict sources
 
+- Tags: #feature #safety #language #compiler
 - Evidence: `valueseffect.swg` checks `never`, and `valuescircle.swg` finds the functions that call each other. A call does all that its
   callee does not deny, and only the body of a function that its source alone can call is read.
 - Evidence: a condition after `where` can depend on the arguments. Each call tests it, and a strict source proves it there, as
@@ -442,6 +448,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 
 ### design.safety.007 — Attack the checkers of strict safety
 
+- Tags: #test #safety #language #compiler
 - Evidence: the cases are in `tests/strict/open`, wrong functions and the nearest right ones, with the errors that they should have.
   `tests/strict/support` stands for `core`, which a suite cannot import.
 - Question: the design refuses "a pointer field without a mark", and `swc audit` counts `*T` and `[*] T` only. The cases do the

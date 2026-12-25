@@ -82,6 +82,7 @@ internal impl MountPrivacyPublisher
     }
 
     mtd closeNative()
+        where never locks
     {
         discard catch UnmapViewOfFile(.data)
         CloseHandle(.handle)

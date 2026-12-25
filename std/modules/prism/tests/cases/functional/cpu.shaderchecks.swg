@@ -44,9 +44,9 @@ func everyEffect()->Prism.RenderSettings
 #test
 {
     var settings = everyEffect()
-    settings.tracedReflections.enabled     = true
-    settings.shadows.traced                = {enabled: true, rays: 2}
-    settings.screenSpace.occlusion.traced  = true
+    settings.tracedReflections.enabled    = true
+    settings.shadows.traced = {enabled: true, rays: 2}
+    settings.screenSpace.occlusion.traced = true
     renderChecked("relay-silver.glb", settings)
     renderChecked("relay-silver.glb", settings, rayQuery: true)
 }
@@ -105,12 +105,12 @@ func everyEffect()->Prism.RenderSettings
     batchFrame.reset({})
     var batchWriter = batchFrame.writer()
     batchWriter.box(Bounds{min: {-0.3, -0.3, -0.3}, max: {0.3, 0.3, 0.3}}, {1, 0.4, 0.1, 1}, .Solid)
+
     // Enough blocks for the overlay to cull them on the device.
     for 16
     {
         discard overlay.addBatch(ref batchFrame)
     }
-
 
     var settings: DebugDraw.GridSettings
     settings.visible = true
@@ -142,7 +142,7 @@ func everyEffect()->Prism.RenderSettings
 
     let texture: [1] Prism.ViewTexture = [{material: 0, slot: .BaseColor, target: feed}]
     var views:   [2] Prism.RenderView  = [
-        {view: rig.renderer.createView(), camera: orbit(ref scene, 90, 60), target: feed, settings: cpuRenderSettings()},
+        {view: rig.renderer.createView(), camera: orbit(ref scene, 90, 60), target: feed,  settings: cpuRenderSettings()},
         {view: rig.renderer.createView(), camera: orbit(ref scene, 30, 20), target: panel, settings: cpuRenderSettings()}]
     views[1].textures = texture
     let layout: [1] Prism.ViewComposition = [{source: panel, region: {2, 2, CheckedSize - 4, CheckedSize - 4}}]

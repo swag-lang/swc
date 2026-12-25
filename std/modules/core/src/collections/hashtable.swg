@@ -232,6 +232,11 @@ impl HashTable
     // in, so this only exists when both halves can be copied.
     mtd opSet(slice: [..] const { k: K, v: V })
         where Reflection.canCopy(#typeof(K)) and Reflection.canCopy(#typeof(V))
+        where me keeps slice
+        where .table keeps slice
+        where ends .table
+        where drops K
+        where drops V
     {
         if not slice.count
         {
@@ -305,20 +310,25 @@ impl HashTable
     }
 
     // Returns the address of the value mapped to `key` and asserts if the key is absent.
-    mtd const opIndexPtr(key: K)->*const V => ref .find(key).value
+    mtd const opIndexPtr(key: K)->*const V
+        where result from .table => ref .find(key).value
 
     // Returns the mutable address of the value mapped to `key` and asserts if the key is absent.
     //
     // See [[Core.HashTable.opIndexSet]] for insertion or update.
-    mtd opIndexPtr(key: K)->*V => ref .find(key).value
+    mtd opIndexPtr(key: K)->*V
+        where result from .table => ref .find(key).value
 
     // Maps `key` to a copy of `val`, replacing the value of an existing key.
     //
     // The key and value are copied, so this only exists when both can be copied.
     mtd opIndexSet(key: K, val: V)
         where Reflection.canCopy(#typeof(K)) and Reflection.canCopy(#typeof(V))
+        where .table keeps key
+        where me keeps val
         where ends .table
         where drops K
+        where drops V
     {
         .add(key, val)
     }
@@ -621,6 +631,7 @@ impl HashTable
     #[Discardable]
     mtd add(key: K, value: #fwd V, updateValue = true)->*HashTableEntry
         where Reflection.canCopy(#typeof(K))
+        where result from .table
         where .table.key keeps key
         where .table.value keeps value
         where ends .table
@@ -706,6 +717,12 @@ impl HashTable
     #[Discardable]
     mtd addBorrowed(key: *const K, value: *const V, updateValue = true)->*HashTableEntry
         where Reflection.canCopy(K) and Reflection.canCopy(V)
+        where result from .table
+        where .table keeps key
+        where me keeps value
+        where ends .table
+        where drops K
+        where drops V
     {
         if .table
         {
@@ -842,18 +859,21 @@ impl HashTable
 
     // Returns the entry for `key`, or null when the key is absent.
     mtd tryFind(key: K)->maybe *HashTableEntry
+        where result from .table
         where never writes
     {
         return .findSlot(key)
     }
 
     // Returns the entry for `key`, or null when the key is absent.
-    mtd const tryFind(key: K)->maybe *const HashTableEntry => .findSlot(key)
+    mtd const tryFind(key: K)->maybe *const HashTableEntry
+        where result from .table => .findSlot(key)
 
     // Returns the entry for `key` and asserts if the key is absent.
     //
     // Use [[Core.HashTable.tryFind]] when the key can be absent.
     mtd find(key: K)->*HashTableEntry
+        where result from .table
     {
         let result = .tryFind(key)
         Swag.assert(result != null, "key not found")
@@ -864,6 +884,7 @@ impl HashTable
     //
     // Use [[Core.HashTable.tryFind]] when the key can be absent.
     mtd const find(key: K)->*const HashTableEntry
+        where result from .table
     {
         let result = .tryFind(key)
         Swag.assert(result != null, "key not found")
@@ -872,6 +893,7 @@ impl HashTable
 
     // Returns a copy of the value mapped to `key`, or `defaultValue` when the key is absent.
     mtd const getOrDefault(key: K, defaultValue: V)->V
+        where result from .table or defaultValue
     {
         let it = .tryFind(key)
         if not it
@@ -889,6 +911,7 @@ impl HashTable
     // when the key is borrowed from this table.
     mtd findOrAdd(key: K)->*HashTableEntry
         where Reflection.canCopy(#typeof(K))
+        where result from .table
         where .table.key keeps key
         where ends .table
         where drops K
@@ -952,6 +975,11 @@ impl HashTable
     // The key is saved before growth invalidates it. The pointer is not retained.
     mtd findOrAddBorrowed(key: *const K)->*HashTableEntry
         where Reflection.canCopy(K)
+        where result from .table
+        where .table.key keeps key
+        where ends .table
+        where drops K
+        where drops V
     {
         return .findOrAdd(deref key)
     }

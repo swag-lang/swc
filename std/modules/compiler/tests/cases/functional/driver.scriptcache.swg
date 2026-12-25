@@ -35,8 +35,7 @@ func cached(work: *const DriverWorkspace)->Array!{Time.DateTime}
 // Requires what a script writes, and that it was compiled again or not.
 func requireRun(work: *DriverWorkspace, command, expected: string, isKept: bool, loc = #callerlocation)
 {
-    // A date holds milliseconds.
-    Threading.Thread.sleep(5_ms)
+    passClock()
     let before = cached(work)
     work.require(command, expected, loc)
     let after = cached(work)
@@ -145,7 +144,7 @@ func requireRun(work: *DriverWorkspace, command, expected: string, isKept: bool,
     work.require("a.swgs", "4\nexit 0\n")
     let first = expect Directory.enumerateFiles(kept)
     Swag.require(first.count == 1)
-    Threading.Thread.sleep(5_ms)
+    passClock()
     work.require("b.swgs", "3\nexit 0\n")
     let second = expect Directory.enumerateFiles(kept)
     Swag.require(second.count == 1 and second[0].lastWriteTime == first[0].lastWriteTime)

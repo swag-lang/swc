@@ -135,7 +135,7 @@ func replaced(text, from, by: string)->String
             }
         }
         """
-    const Main = """
+    const Main  = """
         #[Swag.NoInline]
         func ask(holder: *const Holder, n: u32)->u64
         {

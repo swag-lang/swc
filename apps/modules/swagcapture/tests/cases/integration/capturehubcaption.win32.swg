@@ -10,7 +10,6 @@ using Core, Gui, Win32
     var journey: CaptureJourney
     journey.setup()
     let main = journey.main
-    let app  = journey.app
     main.showHub()
     let hub     = unwrap main.residentPanel
     let surface = unwrap hub.surface
@@ -30,8 +29,6 @@ using Core, Gui, Win32
     var close = SysCommandEvent{kind: .Close}
     hub.sendEvent(ref close)
     Swag.require(close.accepted)
-    let frameLimit = cast(u32, app.timing.frameCount) + 15
-    app.maxRunFrame = frameLimit
-    Swag.require(app.run() == 0 and app.timing.frameCount < frameLimit)
+    journey.runUntilQuit()
     Swag.require(not journey.surface.hasTrayIcon() and main.residentPanel == null)
 }

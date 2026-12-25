@@ -217,6 +217,7 @@ internal struct ImageStreaming
     raises:            Array!{PlannedRaise}        // Raises of the current frame.
     parts:             Array!{ImageUploadPart}     // Data of the levels `raises` gain, largest first per raise.
     uploads:           ImageUploadPool
+    untimed:           bool     // Count and byte limits alone bound a frame (FramePacing.Fixed).
     updateMicros:      u64
     headerMicros:      u64
     requestMicros:     u64
@@ -742,7 +743,10 @@ internal impl ImageStreaming
         if capped
         {
             .requestsMade += 1
-            timer.start()
+            if not .untimed
+            {
+                timer.start()
+            }
         }
 
         defer .requestMicros += timer.elapsedMicroseconds()
@@ -1189,8 +1193,9 @@ internal impl Renderer
                     device = vulkan
                 }
 
-                .imageStreaming = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, .cooking.vulkanBc7, device, .streamingScheduler())
+                .imageStreaming          = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, .cooking.vulkanBc7, device, .streamingScheduler())
                 .imageStreaming.activity = .activity
+                .imageStreaming.untimed  = .fixedFrameSeconds > 0
             }
 
             .imageStreaming.add(imageFirst + cast(u32, index), file, uses[index], .streamOnUpload, backing, ref stamps)
@@ -1354,7 +1359,11 @@ internal impl Renderer
         }
 
         var watch: Time.Stopwatch
-        watch.start()
+        if not streaming.untimed
+        {
+            watch.start()
+        }
+
         defer streaming.updateMicros += watch.elapsedMicroseconds()
         let skip   = first - raise.first
         let parts  = Swag.makeSlice(streaming.parts.buffer + raise.partFirst + skip, raise.partCount - skip)
@@ -1601,6 +1610,22 @@ internal impl Renderer
         return true
     }
 
+    // Each view consumes its own changes. Retaining the conventional atlas
+    // can clear the renderer's list before another view draws its pages.
+    mtd retextureCaster(material: u32)
+    {
+        discard .retexturedCasters.add(material)
+        if .shadows.virtual.serial
+        {
+            discard .shadows.virtual.retextured.add(material)
+        }
+
+        for slot in .views where slot.state and slot.state.shadows.virtual.serial
+        {
+            discard slot.state.shadows.virtual.retextured.add(material)
+        }
+    }
+
     // Publishes both copies of an image once every replacement texture and descriptor is ready.
     mtd swapImageTextures(index: u32, replacements: [..] const ImageReplacement)
     {
@@ -1619,7 +1644,7 @@ internal impl Renderer
             .markMaterial(material)
             if .materials[material].filtersLight or ShaderKey{.materials[material].key}.alphaMode() != .Opaque
             {
-                discard .retexturedCasters.add(material)
+                .retextureCaster(material)
             }
 
             if .rayScene.uploaded

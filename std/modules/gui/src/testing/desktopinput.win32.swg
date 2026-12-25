@@ -147,17 +147,17 @@ impl DesktopInput
         }
     }
 
+    internal mtd hasNativeFocus()->bool => GetForegroundWindow() == .surface.win32Handle()
+
     internal mtd requireNativeFocus()
     {
-        Swag.require(GetForegroundWindow() == .surface.win32Handle(),
-                     "the test window lost desktop keyboard focus")
+        Swag.require(.hasNativeFocus(), "the test window lost desktop keyboard focus")
     }
 
-    internal mtd requireNativePointerAt(screen: Math.Point)
+    internal mtd hasNativePointerAt(screen: Math.Point)->bool
     {
         let underPointer = WindowFromPoint(POINT{cast(s32, screen.x), cast(s32, screen.y)})
-        Swag.require(underPointer != null and GetAncestor(underPointer, GA_ROOT) == .surface.win32Handle(),
-                     "another desktop window covers the pointer target")
+        return underPointer != null and GetAncestor(underPointer, GA_ROOT) == .surface.win32Handle()
     }
 
     internal mtd sendNativeMotion(screen: Math.Point)

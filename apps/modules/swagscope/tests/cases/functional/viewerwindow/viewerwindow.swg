@@ -284,19 +284,7 @@ internal func completeViewerStatistics(host: *Testing.HeadlessHost, window: *Vie
 // document in the background.
 internal func completeViewerSearch(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
-    var steps = 0_u32
-    while window.searchTimer and steps < 4_096
-    {
-        host.fireTimer(window.searchTimer)
-        if window.searchTimer and not window.searchStream.isOpen()
-        {
-            Threading.Thread.sleep(1_ms)
-        }
-
-        steps += 1
-    }
-
-    Swag.require(window.searchTimer == null)
+    drainViewerSearch(host, window)
     if window.currentView and
        window.activeChoiceIndex < window.choices.count and
        window.choices[window.activeChoiceIndex].key == PlainText.ViewerKey
@@ -943,13 +931,13 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
 
     host.activateOptionRowWhenShown(Gui.strings().appearance_Theme)
     host.thenActivateOptionRow(Gui.strings().appearance_Light)
-    host.clickWnd(window.appearanceButton)
+    window.appearanceButton.showOptions(window.windowMenuCaptionButton.button)
     Swag.require(host.autoHandled and window.appearanceButton.appearanceTheme == .Light)
     Swag.require(host.theme.colors.ground == ThemeColors.papierPalette().ground)
 
     host.activateOptionRowWhenShown(Gui.strings().appearance_Theme)
     host.thenActivateOptionRow(Gui.strings().appearance_Document)
-    host.clickWnd(window.appearanceButton)
+    window.appearanceButton.showOptions(window.windowMenuCaptionButton.button)
     Swag.require(host.autoHandled and window.appearanceButton.appearanceTheme == .Document)
     Swag.require(host.theme.colors.ground == ThemeColors.encrePalette().ground)
 
@@ -1193,40 +1181,28 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
                                  window.currentFile,
                                  window.desiredFile()))
 
-    for 2_048 where not window.searchOverlay.isLocallyVisible()
-    {
-        host.fireTimers()
-    }
+    completeLoading(ref host, "the search mark to show", func|window|()->bool => not window.searchOverlay.isLocallyVisible())
 
     Swag.require(window.searchOverlay.isLocallyVisible())
 
     window.findNext()
     Swag.require(window.searchIndex == 1 and window.searchMatch == offsets[1])
     window.searchOverlay.hide()
-    for 2_048 where not window.searchOverlay.isLocallyVisible()
-    {
-        host.fireTimers()
-    }
+    completeLoading(ref host, "the search mark to show", func|window|()->bool => not window.searchOverlay.isLocallyVisible())
 
     Swag.require(window.searchOverlay.isLocallyVisible())
 
     window.findNext()
     Swag.require(window.searchIndex == 2 and window.searchMatch == offsets[2])
     window.searchOverlay.hide()
-    for 2_048 where not window.searchOverlay.isLocallyVisible()
-    {
-        host.fireTimers()
-    }
+    completeLoading(ref host, "the search mark to show", func|window|()->bool => not window.searchOverlay.isLocallyVisible())
 
     Swag.require(window.searchOverlay.isLocallyVisible())
 
     window.findPrevious()
     Swag.require(window.searchIndex == 1 and window.searchMatch == offsets[1])
     window.searchOverlay.hide()
-    for 2_048 where not window.searchOverlay.isLocallyVisible()
-    {
-        host.fireTimers()
-    }
+    completeLoading(ref host, "the search mark to show", func|window|()->bool => not window.searchOverlay.isLocallyVisible())
 
     Swag.require(window.searchOverlay.isLocallyVisible())
 
@@ -1236,11 +1212,12 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
 
     let beforeSearchPage = bounds.y
     host.keyPress(.PageDown)
-    for 2_048 where bounds.y >= beforeSearchPage
+    Threading.waitUntil("the page to scroll", func|host = ref host, markdown, ref bounds, beforeSearchPage|()->bool
     {
         host.fireTimers()
         discard markdown.searchMatchRect(ref bounds)
-    }
+        return bounds.y < beforeSearchPage
+    })
 
     Swag.require(markdown.searchMatchRect(ref bounds))
     let afterSearchPage = bounds.y
@@ -1333,7 +1310,8 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
     Swag.require(window.mainSplitter.dockStyle == .Center)
     Swag.require(window.mainSplitter.items.count == 3 and window.mainSplitter.items[ViewerWindow.DocumentPanelIndex]!.view == window.documentHost)
     Swag.require(window.documentHost.position.x >= 0)
-    Swag.require(window.appearanceButton.parent == ref host.surfaceWnd and window.appearanceButton.isLocallyVisible())
+    Swag.require(window.appearanceButton.parent == ref host.surfaceWnd and not window.appearanceButton.isLocallyVisible())
+    Swag.require(window.windowMenuCaptionButton.isLocallyVisible())
     Swag.require(window.searchBar.parent == window and
                  window.searchBar.dockStyle == .None and
                  not window.searchBar.isLocallyVisible())
@@ -1363,7 +1341,6 @@ internal func writeTempFile(suffix: string, bytes: [..] const u8)->String
 
     // Even the home keeps the Commands glyph: the lens has no named door in the strip.
     Swag.require(window.commandsCaptionButton.isLocallyVisible())
-    Swag.require(not window.informationCaptionButton.isLocallyVisible())
     Swag.require(window.currentView == null and window.currentCommands == null)
     Swag.require(window.currentActions == null and window.currentInfo == null)
     Swag.require(not window.loadingOverlay.isLocallyVisible())
@@ -1987,16 +1964,16 @@ var selectionRetireCalls: u32
     window.searchBox.setText("verification marker")
     let recentCount = window.recent.count
     window.sendCommandEvent(ViewerCommands.Close)
-    for 4_096
+    Threading.waitUntil("the window to empty", func|host = ref host, window|()->bool
     {
         if window.pendingEmpty.isEmpty()
         {
-            break
+            return true
         }
 
-        Threading.Thread.sleep(1_ms)
         host.fireTimers()
-    }
+        return window.pendingEmpty.isEmpty()
+    })
 
     Swag.require(window.pendingEmpty.isEmpty() and window.currentFile.isEmpty())
     Swag.require(window.instances.isEmpty() and window.currentView == null)

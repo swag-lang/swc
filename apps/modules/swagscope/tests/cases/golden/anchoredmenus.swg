@@ -54,7 +54,7 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
     defer host.shutdown()
     workspace.openDocument(folder, newTab: true)
     openViews(ref host, workspace)
-    completeExplorer(ref host, unwrap workspace.activeDocument().explorer)
+    completeExplorerCapture(ref host, unwrap workspace.activeDocument().explorer)
     workspace.openDocument(scopeTestFixturePath("txt/sample.txt"), newTab: true)
     openViews(ref host, workspace)
     isolateScopeFileSequence(workspace.activeDocument())
@@ -231,7 +231,7 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
         sheet.close()
     }
 
-    host.clickWnd(window.appearanceButton)
+    window.appearanceButton.showOptions(window.windowMenuCaptionButton.button)
     host.app.sigFrame.clear()
     Swag.require(captured)
 }
@@ -342,8 +342,12 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
         break
     }
 
-    completeExplorer(ref host, unwrap window.explorer)
-    assertScopeAnchoredMenu(ref host, window, ref window.viewerCaptionButton.button, "menus.viewer.choices.archive")
+    let explorer = unwrap window.explorer
+    completeExplorer(ref host, explorer)
+    assertScopeAnchoredMenuWith(ref host, window, "menus.viewer.choices.archive", func|window|()
+    {
+        Swag.require(window.runCommand(ViewerCommands.ViewAs))
+    })
 }
 
 #[Swag.TestTag("golden")]

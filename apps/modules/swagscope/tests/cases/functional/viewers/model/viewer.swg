@@ -41,7 +41,7 @@ private func captureModelFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
     Swag.require(view.modeButton.position.x - grid.position.right() == gap)
     Swag.require(view.optionsButton.position.x - view.modeButton.position.right() == gap)
     let middle  = window.readingLine.surfaceRect().vertCenter()
-    let caption = window.fullScreenCaptionButton
+    let caption = window.windowMenuCaptionButton
     for button in view.info.children
     {
         Swag.require(Math.abs(button.surfaceRect().vertCenter() - middle) <= 0.5)
@@ -302,10 +302,9 @@ private func captureModelFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
     }
 
     // The first presented image can precede the material pipelines and the streamed texture.
-    let deadline    = Time.monotonicMilliseconds() + 10_000
     var testedFrame = Swag.U64.Max
     var counts: {green, brown: u32}
-    while Time.monotonicMilliseconds() < deadline
+    Threading.waitUntil("the avocado to show its textured materials", func|host = ref host, window, view, ref testedFrame, ref counts|()->bool
     {
         if view.framesShown != testedFrame
         {
@@ -314,13 +313,13 @@ private func captureModelFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
             counts = countColors(ref image, view.surfaceRect())
             if counts.green > 20 and counts.brown > 20
             {
-                break
+                return true
             }
         }
 
-        Threading.Thread.sleep(10_ms)
         host.runFrames(1)
-    }
+        return false
+    })
 
     Swag.require(counts.green > 20 and counts.brown > 20, Format.toString("avocado has % green and % brown samples", counts.green, counts.brown))
 }

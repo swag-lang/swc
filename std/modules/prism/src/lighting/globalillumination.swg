@@ -36,16 +36,16 @@ struct GlobalIllumination
     constantEntry:   Descriptor
     rays:            BufferHandle     // Two texels per ray a frame traces: its result, then its geometric offset and emitted radiance.
     raysEntry:       Descriptor
-    cache:           RadianceCache          // Persistent world-space radiance gathered by probe rays.
-    irradianceStore: Descriptor             // The irradiance atlas as a storage image.
-    visibilityStore: Descriptor             // The distance atlas as a storage image.
-    trace:           TraceConstants         // Tables of the traced scene of the frame, for the trace.
-    hits:            BufferHandle           // Hits of the hardware trace whose light waits for the lighting pass, after its dispatch.
+    cache:           RadianceCache      // Persistent world-space radiance gathered by probe rays.
+    irradianceStore: Descriptor         // The irradiance atlas as a storage image.
+    visibilityStore: Descriptor         // The distance atlas as a storage image.
+    trace:           TraceConstants     // Tables of the traced scene of the frame, for the trace.
+    hits:            BufferHandle       // Hits of the hardware trace whose light waits for the lighting pass, after its dispatch.
     hitsEntry:       Descriptor
     pipelines:       [7] PipelineHandle     // By ProbeStage.
     tracePipelines:  [4] PipelineHandle     // Each ProbeTraceVariant is built on its first use.
     lightPipelines:  [2] PipelineHandle     // Lighting of the deferred hits, for the general then the diffuse hardware trace.
-    defersLight:     bool                   // Whether the trace of the frame leaves the light of its hits to a pass of its own.
+    defersLight:     bool     // Whether the trace of the frame leaves the light of its hits to a pass of its own.
     traceVariant:    ProbeTraceVariant
     traceRayQuery:   bool
     passes:          [7] ProbePass
@@ -60,6 +60,8 @@ struct GlobalIllumination
     scrollFrame:     u32            // Last frame whose grid was not the one of the frame before.
     lightingFrame:   u32            // Frame of the last edit of the lighting, zero before any.
     lightingMoving:  bool           // Whether that edit followed another one by a few frames.
+    geometryRevision: u64           // Streamed geometry seen by the fixed rays.
+    geometryFrame:    u32           // Last batch, pending a sweep without another arrival.
     placementHash:   u64            // Rigid geometry, instance transforms and material coverage used by the fixed rays.
     placementFrame:  u32            // First frame that can supply a current placement for that geometry.
 }
@@ -288,6 +290,9 @@ impl GlobalIllumination
         .lightingFrame   = 0
         .lightingMoving  = false
         .placementFrame  = 0
+        .geometryRevision = 0
+        .geometryFrame    = 0
+        .constants.cascades[3] = 0
     }
 
     // Reports whether `device` can trace the scene's BVH and update the irradiance maps on the GPU.
@@ -542,6 +547,12 @@ impl GlobalIllumination
         .active = true
     }
 
+    private mtd const sweepFrames()->u32
+    {
+        let perFrame = .volume.rayBudget / .volume.raysPerProbe
+        return (.volume.probeCount() + perFrame - 1) / perFrame
+    }
+
     // Frames after a step of the grid during which the camera counts as moving.
     const ScrollFrames = 32
 
@@ -553,13 +564,32 @@ impl GlobalIllumination
     // Count every slot as active so inactive probes cannot shorten the ramp.
     mtd limitSettledUpdates()
     {
-        let last     = Math.max(.gridFrame, Math.max(.lightingFrame, .placementFrame))
-        let perFrame = .volume.rayBudget / .volume.raysPerProbe
-        let sweep    = (.volume.probeCount() + perFrame - 1) / perFrame
+        let last  = Math.max(.gridFrame, Math.max(.lightingFrame, .placementFrame))
+        let sweep = .sweepFrames()
         if .volume.frame > last and .volume.frame - last >= 7 * sweep
         {
             let scrolls = .volume.frame - .scrollFrame < ScrollFrames
             .constants.rays[2] = Math.max(.volume.raysPerProbe, .volume.rayBudget / (scrolls ? 4 : 2))
+        }
+    }
+
+    // A probe that moved out of a partial wall can stay on the wrong side
+    // of the finished wall. Once arrivals pause for one sweep, retry displaced
+    // probes from the grid centers. Readers keep the old light until
+    // each probe gets its turn. A continuous stream must not starve later probes.
+    mtd settleGeometry(revision: u64)
+    {
+        if revision != .geometryRevision
+        {
+            .geometryRevision = revision
+            .geometryFrame    = .volume.frame
+        }
+        else if .geometryFrame and .volume.frame - .geometryFrame >= .sweepFrames()
+        {
+            // The fourth word after the first grid origin is free.
+            .constants.cascades[3] = .volume.frame
+            .placementFrame        = .volume.frame
+            .geometryFrame         = 0
         }
     }
 
@@ -681,6 +711,7 @@ impl GlobalIllumination
             .placementFrame = .volume.frame
         }
 
+        .settleGeometry(scene.revision)
         .constants.schedule[1] = .placementFrame
         .constants.schedule[2] = cast(u32, directMesh or scene.frame.counts[0] == 0)
         .constants.schedule[3] = cast(u32, scene.hasDiffuseSheets and scene.frame.counts[0] != 0)

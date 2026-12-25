@@ -156,8 +156,12 @@ func formatSources(options: *const Options, paths: [..] const String, writer: *R
     {
         switch result.outcome
         {
-        case .Unchanged:   break
-        case .Rewritten:   rewritten += 1
+        case .Unchanged:
+            break
+
+        case .Rewritten:
+            rewritten += 1
+
         case .SyntaxError:
             invalid += 1
             if not layouts.options(places[i]).keepsSource()
@@ -166,8 +170,11 @@ func formatSources(options: *const Options, paths: [..] const String, writer: *R
                 writer.error("cmd_err_format_failed", Format.toString("cannot format '%': the source does not parse", place))
             }
 
-        case .ReadError:   writer.error("cmd_err_format_failed", Format.toString("cannot format '%': the file cannot be read", displayPath(root, selected[i])))
-        case .WriteError:  writer.error("cmd_err_format_failed", Format.toString("cannot format '%': the file cannot be written", displayPath(root, selected[i])))
+        case .ReadError:
+            writer.error("cmd_err_format_failed", Format.toString("cannot format '%': the file cannot be read", displayPath(root, selected[i])))
+
+        case .WriteError:
+            writer.error("cmd_err_format_failed", Format.toString("cannot format '%': the file cannot be written", displayPath(root, selected[i])))
         }
     }
 

@@ -692,7 +692,7 @@ private func runFile(options: *const Options, sources: [..] const LoweringSource
     }
 
     defer discard catch File.delete(path)
-    let info = Env.StartInfo{fileName: path, standardOutput: .Pipe, standardError: .Pipe}
+    let info = Env.StartInfo{fileName: path, standardOutput: .Pipe, standardError: .Pipe, consoleWindow: false}
     starting.lock()
     var process = catch Env.startProcess(info)
     {

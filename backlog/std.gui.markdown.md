@@ -16,6 +16,7 @@ The engine lives beside its widget inside `gui`. Application-level zoom and prin
 
 ### std.gui.markdown.002 — Preserve nested Markdown block containers
 
+- Tags: #bug #feature #conformance #rendering #markdown
 - Evidence: `parseBlocks` builds flat `.List` and `.Quote` blocks and hoists fences from list
   items. Their inline indentation handles nested list lines, while a list in a quote, a nested
   quote and a second block in a list item lose their structure. [CommonMark container blocks](https://spec.commonmark.org/0.31.2/#container-blocks).
@@ -25,6 +26,7 @@ The engine lives beside its widget inside `gui`. Application-level zoom and prin
 
 ### std.gui.markdown.003 — Complete fenced-code highlighting and wrap cues
 
+- Tags: #feature #optim #ui #rendering #markdown
 - Evidence: Scope sends the first fence info word to its existing Code lexer for `js`,
   `javascript`, `css`, and `html`. At the same 640 px reading width, the original markdown-it
   README now distinguishes JavaScript keywords and strings. In the original MDN Grid guide,
@@ -43,6 +45,7 @@ The engine lives beside its widget inside `gui`. Application-level zoom and prin
 
 ### std.gui.markdown.004 — Resolve streamed reference definitions document-wide
 
+- Tags: #bug #feature #rendering #markdown
 - Evidence: `parseBlocks` pre-scans its current text and `View` calls it separately for each
   streamed or revealed window. File-end link and image definitions are absent from earlier
   windows. Footnote definitions currently produce a single rendered block from one source line.
@@ -54,6 +57,7 @@ The engine lives beside its widget inside `gui`. Application-level zoom and prin
 
 ### std.gui.markdown.005 — Navigate Markdown TOC, fragment and footnote targets
 
+- Tags: #feature #ui #markdown
 - Evidence: `parseBlocks` turns `[TOC]` into a chunk-local list of ATX heading labels without
   activation targets. `revealHeading` already reaches unloaded headings by source offset. Footnote
   markers are styled superscripts and `sigLinkActivated` remains the route for explicit links.
@@ -65,6 +69,7 @@ The engine lives beside its widget inside `gui`. Application-level zoom and prin
 
 ### std.gui.markdown.007 — Measure CommonMark and GFM conformance
 
+- Tags: #test #conformance #markdown
 - Evidence: the functional suite exercises repository fixtures and specific extensions. The parser
   has no automated comparison with the CommonMark and GFM examples. Indented code blocks and
   delimiter flanking are concrete baseline gaps. [CommonMark examples](https://github.com/commonmark/commonmark-spec/blob/master/spec.txt) ·
@@ -76,6 +81,7 @@ The engine lives beside its widget inside `gui`. Application-level zoom and prin
 
 ### std.gui.markdown.008 — Search rendered Markdown across resident windows
 
+- Tags: #feature #ui #api #markdown
 - Evidence: `findText` already advances through every occurrence in resident blocks and wraps
   forward. It has no backward operation or document-wide rendered count. Scope can reveal a
   known source offset, which is a separate operation from finding rendered content.
@@ -86,6 +92,7 @@ The engine lives beside its widget inside `gui`. Application-level zoom and prin
 
 ### std.gui.markdown.010 — No opt-in smart punctuation
 
+- Tags: #feature #rendering #markdown
 - Evidence: the inline renderer preserves straight quotes, `--` and `...` as authored text.
 - Next: add a default-off style option for contextual quotes, dashes and ellipses, with an
   explicit rule for existing punctuation and escaped input.
@@ -95,6 +102,7 @@ The engine lives beside its widget inside `gui`. Application-level zoom and prin
 
 ### std.gui.markdown.011 — Emoji shortcodes remain source text
 
+- Tags: #feature #rendering #i18n #markdown
 - Evidence: the inline renderer has no shortcode lookup; `:smile:` is rendered literally.
 - Next: define a versioned shortcode table and a default-off style option, preserving unknown
   names and keeping code, math and escaped input outside the transform.
@@ -104,6 +112,7 @@ The engine lives beside its widget inside `gui`. Application-level zoom and prin
 
 ### std.gui.markdown.012 — Diagram fences have no safe visual preview
 
+- Tags: #feature #security #rendering #markdown
 - Evidence: a diagram fence remains a code block. [Typora](https://support.typora.io/Draw-Diagrams-With-Markdown/)
   renders supported diagram extensions, while also noting they are outside CommonMark and GFM.
   Swag Scope cannot execute a JavaScript diagram engine or require a separately installed renderer.
@@ -115,6 +124,8 @@ The engine lives beside its widget inside `gui`. Application-level zoom and prin
 - Related: app.scope.viewers.014
 
 ### std.gui.markdown.013 — Inline runs travel as a private tag string
+
+- Tags: #refactor #markdown
 
 `controls/markdown/syntax.swg` lowers inline syntax to a string of private elements (`<b>`, `<s>`,
 `<c>`, `<h>`, `<lm>`, `<sup>`, `<img>`..., with `<<` standing for a literal `<`), and
@@ -131,6 +142,7 @@ needs the intermediate text.
 
 ### std.gui.markdown.014 — Recognize CommonMark and GFM autolink boundaries
 
+- Tags: #feature #conformance #markdown
 - Evidence: `renderInline` recognizes angle-bracketed `http`, `https` and `mailto` targets and
   bare HTTP(S) URLs. CommonMark also recognizes angle-bracketed email addresses, and GFM includes
   eligible bare `www.` and email links. [CommonMark autolinks](https://spec.commonmark.org/0.31.2/#autolinks) ·
@@ -142,6 +154,7 @@ needs the intermediate text.
 
 ### std.gui.markdown.015 — Distinguish front matter from a leading thematic break
 
+- Tags: #bug #conformance #markdown
 - Evidence: whenever the first line is `---`, `parseBlocks` consumes everything until another
   `---` or the end of the current text as metadata. An ordinary CommonMark document beginning
   with a thematic break loses its body block structure, and a streamed metadata block can end
@@ -154,6 +167,7 @@ needs the intermediate text.
 
 ### std.gui.markdown.016 — Recover document structure after unclosed display math
 
+- Tags: #bug #robustness #rendering #markdown
 - Evidence: the gravity equation in the published *Physical Modeling in MATLAB* chapter now
   ends at its paired `$$` marker. Scope and nbconvert with MathJax preserve the following prose,
   exercise and next heading. For an unclosed delimiter, Scope keeps the remaining source in a
@@ -163,3 +177,11 @@ needs the intermediate text.
   TeX and ensuring a valid multiline expression can still cross a file-read boundary.
 - Done when: an unclosed expression remains readable and following headings and prose retain
   their ordinary layout, source addresses and navigation.
+
+### std.gui.markdown.017 — Decode every HTML5 entity
+
+- Tags: #bug #dedup #conformance #html #markdown
+- Next: replace the short table of `controls/markdown/text.swg` with the full decoder.
+- Done when: named and numeric references follow CommonMark, `&#0;` included.
+- Evidence: about fifteen names are known.
+- Related: std.core.084

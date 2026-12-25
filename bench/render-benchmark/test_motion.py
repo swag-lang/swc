@@ -1,0 +1,68 @@
+"""Run with python bench/render-benchmark/test_motion.py. No renderer required."""
+import csv
+import json
+import tempfile
+import unittest
+from pathlib import Path
+from unittest.mock import patch
+
+from PIL import Image
+
+import motion
+
+
+class MotionTest(unittest.TestCase):
+    def test_inventory(self):
+        def count(views):
+            return sum(len(view.motions()) for view in views)
+
+        self.assertEqual(count(motion.views()), 52)
+        self.assertEqual(count(motion.views(motion.SAMPLES)), 70)
+        views = list(motion.views(motion.SAMPLES, motion.SAMPLES))
+        self.assertEqual(count(views), 76)
+        self.assertEqual(len({v.file for v in views}), 36)
+        with Path(motion.__file__).with_name("reports").joinpath("gi-motion.csv").open() as file:
+            rows = list(csv.DictReader(file))
+        self.assertEqual(len(rows), 76)
+        self.assertEqual({(r["scene"], r["motion"]) for r in rows},
+                         {(v.name, m) for v in views for m in v.motions()})
+        for row in rows:
+            self.assertTrue(row["mean"])
+            self.assertEqual(len(row["sha256"]), 64)
+
+    def test_comparison(self):
+        base = dict(scene="x", sha256="abc", error=1., gpu=10., bias=-1., mean=50.)
+        self.assertEqual(list(motion.regressions(base, base)), [])
+        worse = dict(base, error=1.2, gpu=12., bias=-2., mean=0.)
+        self.assertEqual({s.split()[0] for s in motion.regressions(base, worse)},
+                         {"error", "gpu", "bias", "mean"})
+        with self.assertRaises(ValueError):
+            list(motion.regressions(base, dict(base, sha256="other")))
+
+    def test_moving_edge_and_signed_variation(self):
+        def image(path):
+            _, part, index, _ = path.name.split(".")
+            result = Image.new("L", (960, 540), 100)
+            if part == "move":
+                result.paste(112 if int(index) % 2 else 88, (800, 0, 960, 540))
+            return result
+
+        moving = dict(gpu=dict(median=2, p95=3), cpu=dict(median=1),
+                      passes={k: dict(median=.1) for k in (*motion.GATHER, "temporal upscale")})
+        with tempfile.TemporaryDirectory() as folder, patch.object(Image, "open", image):
+            directory = Path(folder)
+            log = "motion " + json.dumps(dict(moving=moving))
+            (directory / "log.txt").write_text(log)
+            view = motion.View("scene", directory)
+            result = motion.measure(directory, view, "Travel")
+            self.assertEqual(result["error"], 2)
+            self.assertEqual(result["variation"], 4)
+            self.assertEqual(result["edge"], 12)
+            self.assertEqual(result["edgevar"], 24)
+            self.assertEqual(result["bias"], 0)
+            self.assertEqual(result["stop8"], 0)
+            self.assertEqual(motion.measure(directory, view, "Turn")["edge"], 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

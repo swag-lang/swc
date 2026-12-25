@@ -119,10 +119,7 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     Swag.require(pane.state.cancelled and pane.state.rows.count > 0)
 
     window.restartSearch()
-    for 64 where window.searchTimer
-    {
-        host.fireTimer(window.searchTimer)
-    }
+    drainViewerSearch(ref host, window)
 
     Swag.require(pane.state.complete and pane.state.capped and not pane.state.cancelled)
     Swag.require(pane.state.rows.count == ViewerWindow.SearchMatchLimit and pane.list.lineCount() == ViewerWindow.SearchMatchLimit)

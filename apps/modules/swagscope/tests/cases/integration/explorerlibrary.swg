@@ -17,13 +17,11 @@ using Core, Gui, Pixel
     surface.show()
     window.openExplorer(folder)
     let explorer = unwrap window.explorer
-    var watch: Time.Stopwatch
-    watch.start()
     for stage in 8
     {
         if stage > 0
         {
-            explorer.setArtworkSource(stage % 2 ? .Local : .Online)
+            explorer.setArtworkSource(stage % 2 ? ExplorerArtworkSource.Local : ExplorerArtworkSource.Online)
         }
 
         if stage % 4 == 3
@@ -35,7 +33,9 @@ using Core, Gui, Pixel
         elapsed.start()
         var checked       = false
         let duration: u64 = stage == 7 ? 17_000 : 10_000
-        while elapsed.elapsedMilliseconds() < duration and watch.elapsedMilliseconds() < 100_000
+
+        // Each stage lasts its soak time, and longer until the machine has completed a frame.
+        while elapsed.elapsedMilliseconds() < duration or (not checked and elapsed.elapsedMilliseconds() < 600_000)
         {
             app.runFrame()
             if not explorer.load.started and explorer.shown.count

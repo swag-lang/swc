@@ -358,6 +358,12 @@ impl MemoryChecker
     // Returns whether a call can read an object of the caller that it does not receive.
     private mtd canReach(at: u32, inst: *const IrInst, view: *const OwnView)->bool
     {
+        return .canReadObject(at, inst, view.type, .graph.find(.paramPlace[view.param].region))
+    }
+
+    // Returns whether a call can read an object of a type, in a region, without receiving its address as such.
+    private mtd canReadObject(at: u32, inst: *const IrInst, type: TypeId, object: u32)->bool
+    {
         let callee = .callees[at]
         if .isEnd[at] or inst.op == .CallHost
         {
@@ -374,7 +380,7 @@ impl MemoryChecker
             return false
         }
 
-        for type in .signatures.structs.globals where .types.reaches(type, view.type)
+        for other in .signatures.structs.globals where .types.reaches(other, type)
         {
             return true
         }
@@ -396,11 +402,10 @@ impl MemoryChecker
             next += TypeTable.isPair(.program.types.storageKind(param.type)) ? 2_u64 : 1
         }
 
-        let object = .graph.find(.paramPlace[view.param].region)
         for value in args where .isAddress(value) and not .isError(value)
         {
             let region = .graph.find(.regionOf[value])
-            if region != object and .isOther(region, view.type)
+            if region != object and .isOther(region, type)
             {
                 return true
             }

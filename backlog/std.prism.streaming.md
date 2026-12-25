@@ -6,6 +6,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.001 — Stream resources by priority, with mipmaps and levels of detail
 
+- Tags: #feature #optim #design #memory #gpu #startup #image #archive #3d #streaming
 - Evidence: import decodes every buffer and image before the first frame, the whole scene is
   uploaded at once, and textures are decoded to RGBA8; FlightHelmet and Sponza wait for every
   texture before showing anything. The decoders exist as components that glTF import uses
@@ -806,6 +807,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.002 — Sample textures through virtual texturing
 
+- Tags: #feature #optim #memory #gpu #image #3d #streaming
 - Evidence: streaming loads whole mip levels by priority (std.prism.streaming.001); scenes with many large
   textures still hold texels the view never samples.
 - Next: sparse textures or an indirection page table of 128 by 128 texel pages, filled from the
@@ -817,6 +819,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.003 — Take the rest of the streaming integration off the frame thread
 
+- Tags: #optim #concurrency #gpu #3d #streaming
 - Evidence: opening the Bistro exterior streams 337 MB of mesh levels and 1.35 million proxy
   triangles into the traced scene. Vulkan reads prepared texture packs into mapped upload buffers.
   Geometry uploads count payload bytes and advance large meshes in pieces. Proxy workers convert
@@ -920,6 +923,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.006 — Measure image demand in the authored texture coordinate set
 
+- Tags: #bug #memory #rendering #image #3d #streaming
 - Evidence: `imageresidency.swg` records the set each texture slot uses, then
   clamps it to UV1 when estimating demand. The cooked geometry headers also
   carry only UV0 and UV1 scales. A square covering 512 pixels with UV1
@@ -935,6 +939,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.010 — Account for committed memory in the cluster page pool
 
+- Tags: #bug #memory #gpu #3d #streaming
 - Evidence: each `ClusterPagePool` chunk allocates an 8 MiB GPU buffer.
   The mesh residency budget and statistics count page payloads instead.
   A single surviving 4 KiB page can thus keep an 8 MiB chunk allocated
@@ -953,6 +958,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.011 — Service pending residency plans without another draw
 
+- Tags: #bug #memory #3d #streaming
 - Evidence: neither `setMeshMemoryBudget` nor
   `setImageMemoryBudget` marks its planner pending. A lowered
   cap on settled geometry or images can leave service idle with
@@ -970,6 +976,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.013 — Retire paged geometry when its last cell deactivates
 
+- Tags: #bug #memory #gpu #3d #streaming
 - Evidence: `setMeshStreamingActive(false)` cancels reads and releases
   classic levels but leaves resident cluster pages and pending page
   uploads. Both cluster planners can still admit stale demand because
@@ -983,6 +990,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.014 — Admit usable cluster roots under a tight page budget
 
+- Tags: #bug #memory #rendering #3d #streaming
 - Evidence: the cluster planners stop at the first page that will not
   fit the remaining budget. GPU seeding requires every page of the root.
   With 6 KiB free, a higher-priority root of two 4 KiB pages admits one
@@ -998,6 +1006,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.015 — Retire superseded asynchronous image replacements
 
+- Tags: #bug #memory #gpu #image #3d #streaming
 - Evidence: a Vulkan mip upgrade stores the new textures in
   `image.transfer` until a later admission publishes them. Cancelling
   the finer requests or pausing the image leaves this transfer intact.
@@ -1013,6 +1022,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.016 — Use one planned and decoded format for streamed KTX2 mips
 
+- Tags: #bug #conformance #memory #rendering #image #3d #streaming
 - Evidence: `appendLevel` selects native blocks or RGBA8 separately
   for each mip. A bottom-up BC1 tail can mix block-compatible and
   decoded levels and reject the combined result. Before publication,
@@ -1028,6 +1038,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.017 — Read back only measured instance demand
 
+- Tags: #optim #gpu #3d #streaming
 - Evidence: GPU instance culling allocates, clears and copies three
   demand words per scene primitive for each measured view.
   `GpuCulling.readDemand` then scans every record, including ones left
@@ -1042,6 +1053,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.018 — Cook color and data mip chains with their own transfer functions
 
+- Tags: #bug #conformance #rendering #image #3d #streaming
 - Evidence: when one streamed image is used as both color and data,
   `ImageStreaming` cooks one chain without linear-light filtering and
   copies it into both GPU textures. Averaging equal black and white
@@ -1056,6 +1068,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.019 — Preserve cutout coverage in cooked mask mips
 
+- Tags: #bug #rendering #image #3d #streaming
 - Evidence: `TextureCook` averages alpha without knowing the mask
   cutoff. At a cutoff of 0.5, a footprint with one opaque and three
   transparent texels becomes alpha 0.25 and loses all covered area.
@@ -1071,6 +1084,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.020 — Keep image planning waits off cell transitions
 
+- Tags: #optim #concurrency #3d #streaming
 - Evidence: `setImagePriority` and `setImageStreamingActive` join the
   in-flight image plan before applying an edit, even before activation
   checks for a no-op. World streaming invokes those edits as cells
@@ -1085,6 +1099,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.021 — Surface asynchronous Vulkan failures in service-only streaming
 
+- Tags: #bug #robustness #gpu #3d #streaming
 - Evidence: an asynchronous batch that fails before submission
   records a device streaming error without signalling its timeline.
   The normal graphics submit checks that error, but
@@ -1099,6 +1114,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.022 — Budget classic cuts by their decoded GPU footprint
 
+- Tags: #bug #memory #gpu #3d #streaming
 - Evidence: a warm paged pack sets the classic LOD's planned size to
   the sum of its packed page bytes. The Vulkan admission check uses
   the actual decoded vertex and index bytes. With a 2 MiB packed cut,
@@ -1114,6 +1130,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.024 — Keep mixed manual and automatic budgets within the device share
 
+- Tags: #bug #memory #gpu #3d #streaming
 - Evidence: `applyDeviceMemory` computes the usual one-third geometry
   and two-thirds image split, then leaves any manually set budget
   untouched. An available streaming share of 1,152 MiB and a manual
@@ -1129,6 +1146,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.026 — Reuse physical chunks across nearby world-pack reads
 
+- Tags: #optim #archive #3d #streaming
 - Evidence: a pack source submits one physical read per logical
   range, even when distinct ranges cover the same compressed
   chunk. Each result then copies, verifies and decompresses that
@@ -1143,6 +1161,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.027 — Bound idle staging memory across mounted packs
 
+- Tags: #optim #memory #archive #3d #streaming
 - Evidence: `Pack.Source.giveStaging` trims free blocks against each
   source's historical peak. Mounted sources survive until the
   renderer's catalog is released, so sequential visits can keep
@@ -1158,6 +1177,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.028 — Reclaim retired Vulkan resources during uncapped service-only streaming
 
+- Tags: #bug #memory #gpu #3d #streaming
 - Evidence: with the default uncapped allocator,
   `beginStreamingUploads` collects transfer tickets and proxy
   recordings without running the general garbage collector.
@@ -1174,6 +1194,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.030 — Keep urgent memory trim active across busy planner passes
 
+- Tags: #bug #memory #concurrency #3d #streaming
 - Evidence: a denied visible base upload sets `streamTrim` so the
   next image plan trims optional detail. If the image planner is
   still busy, the next boundary can pump only meshes and clear
@@ -1191,6 +1212,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.032 — Recover fine classic levels after an in-memory cook loses residency
 
+- Tags: #bug #robustness #memory #rendering #3d #streaming
 - Evidence: when a cooked pack cannot be reopened,
   `keepCookedLevels` marks the mesh packless and leaves its existing
   GPU levels drawable. The budget planner can still evict its fine
@@ -1206,6 +1228,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.033 — Honor a zero-priority pause for partially resident meshes
 
+- Tags: #bug #3d #streaming
 - Evidence: `MeshStreaming.setPriority` pauses header, whole and
   level requests but leaves the `Resident` stage unchanged. A
   nonpaged cook can enter that stage after publishing only coarse
@@ -1226,6 +1249,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.035 — Retain intermediate classic levels within the recent-demand window
 
+- Tags: #bug #optim #memory #3d #streaming
 - Evidence: the classic planner keeps one finest level and its
   age. If level 0 was needed on plan 0, level 1 on plan 110 and
   level 2 when level 0 expires, it replaces the retained level
@@ -1241,6 +1265,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.037 — Restore mapped uploads when evicted texture levels return
 
+- Tags: #bug #optim #gpu #image #3d #streaming
 - Evidence: reaching mip zero clears both level requests and
   mapped upload slots. Dropping residency reopens requests
   without restoring the mapped slots. `requestCookedRange` sends
@@ -1255,6 +1280,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.039 — Retire packs independently of unrelated loader traffic
 
+- Tags: #bug #memory #concurrency #3d #streaming
 - Evidence: the image and mesh pack collectors require the whole
   loader to be idle. Requests from other packs can indefinitely
   retain a retired pack whose reads and callbacks are complete.
@@ -1269,6 +1295,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.040 — Reserve the staging cost of compressed reads before allocation
 
+- Tags: #bug #memory #3d #streaming
 - Evidence: for CPU decompression, `decodeEntry` acquires an
   inflation block before accounting
   for it. World-pack reads can also allocate an extra stored span
@@ -1282,6 +1309,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.041 — Let cluster admissions skip pages with nothing to retire
 
+- Tags: #optim #startup #3d #streaming
 - Evidence: `ClusterPlanner.select` leaves every out-of-budget
   candidate in its drop list. `pumpClusterPlan` visits at most
   32 entries per pass and waits for that list to finish before
@@ -1297,6 +1325,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.042 — Refresh queued cluster reads when demand changes
 
+- Tags: #bug #optim #concurrency #3d #streaming
 - Evidence: `pumpMeshCluster` passes the projected priority when
   creating a request. It polls an existing request without
   updating that priority, even when the next cut raises it.
@@ -1311,6 +1340,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.044 — Honor disabled on-demand cooking after a fine mesh level fails
 
+- Tags: #bug #robustness #3d #streaming
 - Evidence: a texture or mesh pack that is missing, or refused at its header,
   falls back to its source without cooking when `onDemand` is off. A mesh
   pack that fails later, while a fine level is read, still cooks and publishes
@@ -1325,6 +1355,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.045 — Apply cluster residency plans against the current trim budget
 
+- Tags: #bug #memory #concurrency #3d #streaming
 - Evidence: the asynchronous cluster plan snapshots the space
   left for pages, but validates only the hierarchy revision before
   applying retirements. A zero-room trim plan can drop usable
@@ -1341,6 +1372,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.047 — Read replaced source files through current file handles
 
+- Tags: #bug #dataloss #robustness #archive #3d #streaming
 - Evidence: a scene reload clears streamed entries and retains
   the file source, whose ring and worker lanes reuse open files
   by path. After an atomic file replacement, that handle can
@@ -1357,6 +1389,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.049 — Respect base-level-only samplers in texture residency demand
 
+- Tags: #bug #memory #rendering #image #3d #streaming
 - Evidence: the Vulkan and CPU samplers with mipmapping disabled
   sample the first mip of the bound texture. Image streaming ranks
   finer levels by screen footprint without the sampler mode.
@@ -1372,6 +1405,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.050 — Admit urgent mesh deliveries before draining an older batch
 
+- Tags: #optim #concurrency #3d #streaming
 - Evidence: the loader sorts all ready tickets under its lock
   before the mesh planner's clock can bound delivery processing.
   A shared load can finish thousands of tickets together. The
@@ -1386,6 +1420,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.051 — Include directional UV stretch in streamed mip demand
 
+- Tags: #bug #optim #memory #rendering #image #3d #streaming
 - Evidence: image demand collapses a slot's texture transform
   to the square root of its area scale. A transform of (16, 1/16)
   therefore leaves demand unchanged. On a head-on quad under
@@ -1402,6 +1437,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.052 — Give visible base meshes a turn during long detail uploads
 
+- Tags: #bug #optim #3d #streaming
 - Evidence: a classic mesh larger than one frame's upload
   budget occupies the single incremental transfer slot. A
   newly ready base mesh that also needs multiple slices cannot
@@ -1417,6 +1453,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.055 — Service unsampled texture demand and priority edits
 
+- Tags: #bug #3d #streaming
 - Evidence: a frame can publish new demand after streaming
   finishes the previous sample. Raising the priority of a
   partially resident image only changes priorities of existing
@@ -1431,6 +1468,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.057 — Report idle for settled streaming without a Vulkan planner
 
+- Tags: #bug #3d #streaming
 - Evidence: without a streaming scheduler, `streamingNeedsService`
   reports whether any image or mesh is active. Residency keeps
   these entries active after their work finishes, so a CPU
@@ -1444,6 +1482,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.058 — Skip Vulkan submissions for copyless streaming drafts
 
+- Tags: #bug #optim #gpu #3d #streaming
 - Evidence: a streamed mesh can retain its source ticket and
   open a transfer draft before allocating the first GPU buffer.
   When that allocation is denied, sealing the draft still
@@ -1460,6 +1499,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.059 — Preserve the mesh upload budget after a failed allocation
 
+- Tags: #bug #optim #memory #3d #streaming
 - Evidence: an unchunked delivery debits the frame's upload
   budget before allocating geometry. If the first allocation
   fails, admission retains the debit even though no data was
@@ -1474,6 +1514,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.060 — Keep BC7 recipe keys separate across texture reactivation
 
+- Tags: #bug #gpu #image #3d #streaming
 - Evidence: a completed Vulkan BC7 cook keeps its CPU fallback
   key after deactivation. When reactivated without a level
   index, the image repeats the CPU lookup but can skip the
@@ -1488,6 +1529,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.061 — Reuse verified source reads on cold cook misses
 
+- Tags: #optim #3d #streaming
 - Evidence: when the source index has no digest, the lookup
   reads the range to compute the key. A subsequent miss reads
   that range again for cooking and verifies it before publishing.
@@ -1500,6 +1542,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.062 — Keep small-instance coverage in GPU streaming feedback
 
+- Tags: #bug #gpu #rendering #image #3d #streaming
 - Evidence: the instance culler rounds every primitive placement's
   coverage to a multiple of 1/65536 before summing it. At 3840 ×
   2160, a 32-pixel contribution becomes zero. Thirty thousand
@@ -1514,6 +1557,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.063 — Retry cache lookup when a raw fallback is reactivated
 
+- Tags: #bug #3d #streaming
 - Evidence: a cache miss with on-demand cooking disabled clears
   the same flag that enables future lookups. Deactivating and
   reactivating the texture or mesh releases the raw residency
@@ -1528,6 +1572,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.064 — Share source verification across texture cook variant lookups
 
+- Tags: #optim #image #3d #streaming
 - Evidence: a CPU recipe miss can trigger a separate Vulkan BC7
   lookup after the first lookup has released its source dependencies.
   A recently written texture cannot reuse an indexed digest and
@@ -1542,6 +1587,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.066 — Admit smaller image uploads when the first delivery is blocked
 
+- Tags: #bug #optim #image #3d #streaming
 - Evidence: the image residency planner spends the frame's upload
   allowance on its first ready whole image even if the transfer
   exceeds the allowance. If its allocation is refused or its
@@ -1558,6 +1604,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.068 — Apply classic mesh eviction under the current budget
 
+- Tags: #bug #memory #concurrency #3d #streaming
 - Evidence: the background classic mesh planner captures the
   memory budget and the mesh and shadow error tolerances.
   Publishing checks membership, level revision, stage and
@@ -1575,6 +1622,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.070 — Admit texture tails before fine mips during prefetch
 
+- Tags: #optim #startup #image #3d #streaming
 - Evidence: the texture planner ranks each image by its next
   missing mip, but read admission can use the remaining quota
   on finer mips from that same image before visiting the next
@@ -1592,6 +1640,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.072 — Publish image raises that fit during an unrelated drop
 
+- Tags: #bug #optim #memory #image #3d #streaming
 - Evidence: the renderer suppresses every planned image raise
   while any image drop is incomplete. An independent 1 MiB
   texture tail may already be prepared with 2 MiB of current
@@ -1607,6 +1656,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.073 — Keep absent pages out of deferred cluster retirement
 
+- Tags: #bug #memory #3d #streaming
 - Evidence: retiring the previous camera cut is time- and
   count-limited. Beyond the limit, even pages with no resident
   allocation, request or upload are marked wanted again.
@@ -1622,6 +1672,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.074 — Reserve geometry residency while uploads are in flight
 
+- Tags: #bug #memory #gpu #3d #streaming
 - Evidence: the admission check counts published geometry bytes.
   Cluster uploads hold space in the page pool before their fence
   completes. Classic LOD uploads can use the same reported
@@ -1637,6 +1688,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.078 — Keep existing placement deltas valid when mounting catalog entries
 
+- Tags: #optim #3d #streaming
 - Evidence: every batch of regional HLOD descriptors calls
   `appendMeshCatalog` and restarts the world change log. Existing
   instance slots can remain identical, yet the next handoff copies
@@ -1653,6 +1705,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.079 — Trim completed Vulkan transfer staging after a burst
 
+- Tags: #optim #memory #gpu #3d #streaming
 - Evidence: Vulkan keeps the upload blocks added by each
   streaming burst. Fence completion makes them reusable but
   schedules no trim. With an explicit memory cap a later
@@ -1670,6 +1723,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.080 — Keep texture residency decodes moving during Vulkan BC7 cooks
 
+- Tags: #bug #optim #concurrency #gpu #image #3d #streaming
 - Evidence: cold texture cooks and ready mip decodes share the
   texture loader's decode slots. The optional Vulkan BC7 encoder
   serializes its calls through a mutex held through GPU completion
@@ -1685,6 +1739,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.081 — Keep the traced proxy drawable during classic mesh recooking
 
+- Tags: #bug #rendering #3d #streaming
 - Evidence: a completed replacement raster base can publish before
   its traced proxy is ready. Releasing the old levels schedules a
   proxy withdrawal, and staging a replacement can also schedule
@@ -1699,6 +1754,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.082 — Admit fitting mapped tails after larger reservations fail
 
+- Tags: #bug #memory #3d #streaming
 - Evidence: mapped texture admission counts a request before
   it acquires a staging lease. An acquisition that returns no
   lease still uses a request slot. With 48 oversized tails
@@ -1714,6 +1770,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.083 — Avoid ordering uploads to disjoint cluster page ranges
 
+- Tags: #optim #gpu #3d #streaming
 - Evidence: a second copy into the same Vulkan buffer in one
   stream batch is ordered with a global memory barrier even
   if its range is disjoint. The cluster page pool packs many
@@ -1729,6 +1786,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.084 — Move cook source metadata reads off cell activation
 
+- Tags: #optim #concurrency #3d #streaming
 - Evidence: activating a deferred asset can start a cache lookup
   that obtains a file stamp for each recipe range on the caller's
   thread. One burst of lookups reads a path once, but each cell
@@ -1745,6 +1803,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.086 — Consume final GPU demand while servicing without draws
 
+- Tags: #bug #gpu #3d #streaming
 - Evidence: a completed instance-demand or cluster-cut readback
   is consumed when a later draw reuses the frame slot. Streaming
   service alone uses earlier CPU and cached GPU samples. Assets
@@ -1761,6 +1820,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.087 — Reject stale GPU demand after a view discontinuity
 
+- Tags: #bug #gpu #3d #streaming
 - Evidence: instance demand readbacks check the primitive count
   and culling revision. Cluster readbacks check the table
   generation. Neither separates the previous camera from the
@@ -1777,6 +1837,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.088 — Finish retiring idle pack sources during deferred service
 
+- Tags: #bug #memory #archive #3d #streaming
 - Evidence: a mesh plan can retire one pack per service pass
   while the loader is idle. The service predicate omits the
   retirement queue and worker, so further idle packs can remain
@@ -1793,6 +1854,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.090 — Charge the residency delta of a recooked texture
 
+- Tags: #bug #memory #image #3d #streaming
 - Evidence: when a cooked mip read fails, the texture can retain
   its resident tail until a whole-image replacement is published.
   The planner adds the full replacement size to the logical
@@ -1809,6 +1871,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.091 — Restore mip residency planning after repairing a texture pack
 
+- Tags: #bug #robustness #memory #image #3d #streaming
 - Evidence: repairing a pack after a fine mip read fails
   clears the mip index. The whole cooked replacement then
   becomes Complete without an index and is treated as fixed
@@ -1825,6 +1888,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.092 — Recover a KTX2 fine mip after a transient read failure
 
+- Tags: #bug #robustness #image #3d #streaming
 - Evidence: a failed fine read of an ordinary KTX2 asset
   marks the image Failed while leaving its tail bound.
   The planner no longer requests ranges for that state,
@@ -1841,6 +1905,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.097 — Keep streamed proxies traceable during hardware builds
 
+- Tags: #bug #concurrency #gpu #rendering #3d #streaming
 - Evidence: the renderer publishes the software proxy tables
   before the matching bottom-level hardware builds complete.
   A scene with an existing valid bottom level can keep a
@@ -1858,6 +1923,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.098 — Retry recoverable asynchronous hardware proxy build failures
 
+- Tags: #bug #robustness #gpu #3d #streaming
 - Evidence: a proxy leaves the waiting queue when recording
   starts. If the worker then fails to allocate its command
   buffer, completion cleanup destroys that proxy's bottom
@@ -1875,6 +1941,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.099 — Preserve staging room for an incremental base mesh upload
 
+- Tags: #bug #robustness #memory #gpu #3d #streaming
 - Evidence: a cold mesh upload can reserve all destination
   buffers before asking for its first staging slice. Under a
   hard Vulkan cap, a 24 MiB destination can leave only 1 MiB
@@ -1893,6 +1960,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.103 — Prepare streamed draw bounds before device publication
 
+- Tags: #optim #gpu #3d #streaming
 - Evidence: when a mesh delivery becomes drawable, Vulkan
   publication scans every vertex to compute draw bounds on
   the device thread. This also happens after an asynchronous
@@ -1910,6 +1978,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.104 — Retire completed transfer batches before service goes idle
 
+- Tags: #bug #memory #gpu #3d #streaming
 - Evidence: timeline completion removes the last Vulkan
   transfer from the active list and queues lease and command
   pool cleanup. Only a later collection deletes the batch
@@ -1927,6 +1996,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.105 — Invalidate streaming depth when an animated occluder moves
 
+- Tags: #bug #rendering #3d #streaming
 - Evidence: historical streaming depth is accepted when
   the world and depth revision still match. Updating joint
   matrices or morph weights without moving the placement
@@ -1945,6 +2015,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.109 — Avoid queue-wide waits for independent asset uploads
 
+- Tags: #optim #concurrency #gpu #image #3d #streaming
 - Evidence: every Vulkan streaming batch on the graphics
   queue waits for all prior submissions on the other queues.
   Every later submission on those queues also waits for the
@@ -1962,6 +2033,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.114 — Batch sparse traced material updates from a streamed texture
 
+- Tags: #optim #gpu #image #3d #streaming
 - Evidence: `swapImageTextures` dirties each matching traced
   material. `publishStreaming` flushes those rows after the
   timed admission and transfer capture end. The dirty writer
@@ -1980,6 +2052,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.115 — Refresh cached virtual shadows when caster textures stream in
 
+- Tags: #bug #gpu #rendering #image #3d #streaming
 - Evidence: `swapImageTextures` replaces bindings for masked
   and light-filtering materials without notifying the virtual
   shadow maps. Their cache tracks world changes and streamed
@@ -1998,6 +2071,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.116 — Bound cluster demand capture on the frame thread
 
+- Tags: #optim #concurrency #3d #streaming
 - Evidence: the Vulkan cluster planner sorts on a worker.
   Before scheduling it, `pumpClusterPlan` still walks every
   demanded page and builds two arrays on the frame thread.
@@ -2016,6 +2090,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.118 — Give another visible base a turn after an unsuccessful reserved attempt
 
+- Tags: #bug #3d #streaming
 - Evidence: the expired-window reserve counts a base attempt
   before checking if it wrote anything. A permanently refused
   high-coverage mesh stays first in a small ready set and uses
@@ -2031,6 +2106,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.119 — Admit hidden prefetched bases before an HLOD switch
 
+- Tags: #bug #rendering #3d #streaming
 - Evidence: prefetched cells have no draw instances until the
   HLOD transition confirms their residency. The expired-window
   reserve requires a visible base, so it cannot make a hidden
@@ -2047,6 +2123,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.120 — Keep new mesh reads moving behind a destination that cannot fit
 
+- Tags: #bug #memory #3d #streaming
 - Evidence: decoded geometry stays charged to the mesh loader
   until GPU publication. An oversized decoded mesh can fill
   the staging budget by itself. If its base destination is
@@ -2065,6 +2142,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.125 — Scope mesh and texture cook progress to its source scene
 
+- Tags: #bug #concurrency #3d #streaming
 - Evidence: the view resets cook counters for a replacement
   scene before the old streaming loaders are joined. Old
   mesh and image jobs still report through the shared view
@@ -2080,6 +2158,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.126 — Count a resident cluster root only when the view can draw it
 
+- Tags: #bug #gpu #3d #streaming
 - Evidence: the missing-base counter accepts a root from the
   shared GPU cut tables without checking the view's active draw
   route. With GPU culling off, those tables can remain in use
@@ -2095,6 +2174,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.127 — Drain automatic decode batches iteratively when the pool runs inline
 
+- Tags: #bug #crash #robustness #concurrency #3d #streaming
 - Evidence: a decode completion reserves and submits the
   next automatic decode before returning. With no scheduler
   workers, `Work.submit` immediately runs it on the same
@@ -2111,6 +2191,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.129 — Bound classic cut request construction during mesh demand updates
 
+- Tags: #optim #3d #streaming
 - Evidence: the Vulkan demand loop checks elapsed time between
   meshes. One call to `updateLevels` can still enumerate several
   fine cuts and create a loader dependency for every page before
@@ -2126,6 +2207,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.131 — Preserve frame preparation overlap for inactive HLOD reserves
 
+- Tags: #optim #concurrency #3d #streaming
 - Evidence: reserving HLOD table capacity creates a mesh
   streaming controller before a cell is mounted. Early frame
   preparation treats controller existence as active streaming,
@@ -2139,6 +2221,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.132 — Prepare streamed geometry buffers off the frame thread
 
+- Tags: #optim #concurrency #gpu #3d #streaming
 - Evidence: Vulkan captures mesh copies for a worker, but the
   frame-boundary upload still calls `createGeometry` before
   it can record those copies. Vertex, index and extra streams
@@ -2155,6 +2238,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.134 — Reclaim retired streamed image memory before service goes idle
 
+- Tags: #bug #memory #gpu #image #3d #streaming
 - Evidence: Vulkan sends retired streamed images to an image worker
   for native destruction. Their memory and descriptors are reclaimed
   only during a subsequent collection. The service predicate omits
@@ -2169,6 +2253,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.139 — Reuse the single-image path during HLOD prefetch
 
+- Tags: #optim #memory #3d #streaming
 - Evidence: tracking required texture roles now allocates a
   temporary image hash table for the first image in each cell.
   Cells using one already-active atlas therefore allocate and
@@ -2183,6 +2268,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.140 — Record opening stream completion during continuous frame requests
 
+- Tags: #bug #test #3d #streaming
 - Evidence: overlapped frames can now publish streamed assets
   at handover. The view records the opening settlement marker
   only from its idle service poll or while waiting on a shared
@@ -2199,6 +2285,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.143 — Skip traced material uploads for geometry-only HLOD mounts
 
+- Tags: #optim #gpu #3d #streaming
 - Evidence: `appendHlodBatch` reuses existing material indices,
   but `RayScene.appendStreamedCatalog` calls
   `materialsDirty.markAll` even for a batch containing no material
@@ -2216,6 +2303,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.145 — Reuse Vulkan command pools across streaming batches
 
+- Tags: #optim #gpu #3d #streaming
 - Evidence: each recorded streaming batch creates a Vulkan
   command pool and allocates a command buffer, then destroys
   the pool when released. Many small mesh and mip deliveries
@@ -2231,6 +2319,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.147 — Preserve visible Bistro geometry through the first cold camera turn
 
+- Tags: #bug #investigate #rendering #startup #3d #streaming
 - Evidence: the left hedge loses coverage in a Windows High
   capture from the scooter during the cold turn. The warm run
   keeps it with GPU occlusion both enabled and disabled.
@@ -2268,6 +2357,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.150 — Restore a paused texture tail after a refused mip downgrade
 
+- Tags: #bug #robustness #memory #rendering #image #3d #streaming
 - Evidence: a memory-budget refusal during `publishImageDrops`
   releases the entire image and swaps in placeholder bindings.
   With priority zero the image becomes paused, so subsequent
@@ -2285,6 +2375,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.152 — Preserve a repaired texture pack when an old mip read fails
 
+- Tags: #bug #dataloss #robustness #concurrency #image #archive #3d #streaming
 - Evidence: the texture level failure path calls `Cache.remove`
   by key, even though its read can refer to an older pack
   generation. A different consumer can have published a
@@ -2303,6 +2394,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.153 — Read cooked mesh cluster pages into mapped upload buffers
 
+- Tags: #feature #optim #memory #gpu #image #archive #3d #streaming
 - Next: cook quantized cluster pages into raw pack chunks and prototype the
   texture upload path for them. Lend mapped upload ranges to
   `Streaming.Loader.requestInto`, validate the pages in place, and record
@@ -2319,6 +2411,7 @@ Mesh and texture residency, demand, virtual texturing, texture cooking, and back
 
 ### std.prism.streaming.154 — Stream cooked mesh cluster pages into device memory
 
+- Tags: #feature #optim #gpu #linux #windows #archive #3d #streaming
 - Next: split page placement into reservation and publication. Reserve and charge a range
   in `ClusterPagePool` before submitting device-targeted I/O. Publish residency after the
   storage write is complete and visible to shader reads. Keep in-flight ranges alive through

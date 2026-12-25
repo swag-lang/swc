@@ -19,6 +19,7 @@ recognition, and [OpenCLIP](https://github.com/mlfoundations/open_clip) for embe
 
 ### std.neural.001 — Create the module and its tensor contract
 
+- Tags: #feature #design #api
 - Evidence: no standard module stores n-dimensional numeric data or runs a neural network.
   `Core.Math.Simd` provides the 128-bit and 256-bit vector types on the x86-64-v3 baseline, and
   `Core.Threading.TaskGraph` provides the parallel job graph the kernels need.
@@ -34,6 +35,7 @@ recognition, and [OpenCLIP](https://github.com/mlfoundations/open_clip) for embe
 
 ### std.neural.002 — Map safetensors weights without copying them
 
+- Tags: #feature #conformance #security #memory #api
 - Evidence: [safetensors](https://github.com/huggingface/safetensors#format) stores an 8-byte
   little-endian header size, a JSON table of names, types, shapes and byte ranges, then raw
   data. Whisper and CLIP checkpoints on Hugging Face are published in this format.
@@ -46,6 +48,7 @@ recognition, and [OpenCLIP](https://github.com/mlfoundations/open_clip) for embe
 
 ### std.neural.003 — Read GGUF files and their quantized blocks
 
+- Tags: #feature #conformance #security
 - Evidence: [GGUF](https://github.com/ggml-org/ggml/blob/master/docs/gguf.md) carries typed
   metadata, tensor descriptors and aligned data, including the 8-bit and 4-bit block formats
   that let whisper.cpp keep a medium-size model under 1 GiB.
@@ -58,6 +61,7 @@ recognition, and [OpenCLIP](https://github.com/mlfoundations/open_clip) for embe
 
 ### std.neural.004 — Multiply `f32` and `f16` matrices at CPU throughput
 
+- Tags: #feature #optim #concurrency #simd
 - Evidence: matrix products dominate encoder and decoder time in every target model. The
   baseline guarantees AVX2 and FMA; AVX-512 has no dispatch contract yet.
 - Next: write a cache-blocked matrix product with packed panels and an FMA micro-kernel over
@@ -71,6 +75,7 @@ recognition, and [OpenCLIP](https://github.com/mlfoundations/open_clip) for embe
 
 ### std.neural.005 — Multiply quantized weights without expanding them
 
+- Tags: #feature #optim #memory #simd
 - Evidence: expanding `Q4_K` weights to `f32` before a product multiplies memory traffic by
   eight, which removes the benefit of quantization on a memory-bound decoder.
 - Next: compute products directly on `Q8_0`, `Q4_0` and `Q4_K` blocks by quantizing the
@@ -83,6 +88,7 @@ recognition, and [OpenCLIP](https://github.com/mlfoundations/open_clip) for embe
 
 ### std.neural.006 — Implement the operators of the target models
 
+- Tags: #feature #test #simd
 - Evidence: Whisper, PP-OCR and CLIP together need 1D and 2D convolution, layer and RMS
   normalization, GELU, ReLU and hard-swish, softmax, scaled dot-product attention with a key-value
   cache, embeddings, positional encodings, pooling, upsampling and elementwise arithmetic.
@@ -95,6 +101,7 @@ recognition, and [OpenCLIP](https://github.com/mlfoundations/open_clip) for embe
 
 ### std.neural.007 — Plan model execution with bounded memory
 
+- Tags: #feature #optim #memory #concurrency #api
 - Evidence: running layers eagerly allocates an activation per operation and keeps peak memory
   far above what a forward pass needs.
 - Next: describe a model as a static graph of operators, reuse activation buffers from a single
@@ -107,6 +114,7 @@ recognition, and [OpenCLIP](https://github.com/mlfoundations/open_clip) for embe
 
 ### std.neural.008 — Validate models against recorded reference activations
 
+- Tags: #test #conformance
 - Evidence: a model can produce plausible text while one layer is subtly wrong; only per-layer
   comparison localizes the error.
 - Next: add tiny fixture models with seeded weights under `tests/fixtures`, recorded inputs and
@@ -119,6 +127,7 @@ recognition, and [OpenCLIP](https://github.com/mlfoundations/open_clip) for embe
 
 ### std.neural.009 — Tokenize and detokenize text for the target models
 
+- Tags: #feature #conformance #i18n
 - Evidence: Whisper uses a byte-level BPE vocabulary with special task, language and timestamp
   tokens; CLIP uses its own lowercased BPE; PP-OCR recognizers use a character dictionary.
 - Next: implement byte-level BPE encoding and decoding from the vocabulary and merge files
@@ -130,6 +139,7 @@ recognition, and [OpenCLIP](https://github.com/mlfoundations/open_clip) for embe
 
 ### std.neural.010 — Transcribe speech with Whisper
 
+- Tags: #feature #conformance #api #audio
 - Evidence: Whisper reads 30-second windows of 80 log-mel bands (128 for large-v3) computed with
   a 400-sample FFT and a 160-sample hop at 16 kHz, then decodes text and timestamp tokens.
 - Next: compute the log-mel spectrogram, run the encoder and the cached decoder from
@@ -142,6 +152,7 @@ recognition, and [OpenCLIP](https://github.com/mlfoundations/open_clip) for embe
 
 ### std.neural.011 — Make transcription faster than real time on an ordinary CPU
 
+- Tags: #feature #optim #test #audio
 - Evidence: the transcription feature is only useful in Scope if a film can be indexed in the
   background in less time than it plays.
 - Next: profile the encoder and decoder on a 10-minute reference recording, then add voice
@@ -154,6 +165,7 @@ recognition, and [OpenCLIP](https://github.com/mlfoundations/open_clip) for embe
 
 ### std.neural.012 — Recognize text in pictures
 
+- Tags: #feature #i18n #api #image
 - Evidence: PP-OCR pairs a DB text detector, which returns polygons of text lines, with a CTC
   recognizer per line. Its models are published under Apache-2.0 for many scripts, as Paddle
   inference files and ONNX exports rather than safetensors.
@@ -167,6 +179,7 @@ recognition, and [OpenCLIP](https://github.com/mlfoundations/open_clip) for embe
 
 ### std.neural.013 — Embed pictures and text in a shared space
 
+- Tags: #feature #api #image
 - Evidence: [CLIP](https://github.com/openai/CLIP) (MIT) and SigLIP map an image and a sentence
   to vectors whose cosine similarity ranks images by a text query.
 - Next: implement the vision transformer and text encoder of one CLIP-family model, normalize
@@ -177,6 +190,7 @@ recognition, and [OpenCLIP](https://github.com/mlfoundations/open_clip) for embe
 
 ### std.neural.014 — Describe model files before loading them
 
+- Tags: #feature #security #api
 - Evidence: a model is several files (weights, vocabulary, configuration) that must match each
   other and the code that runs them.
 - Next: define a model manifest with family, size, files, SHA-256, byte sizes, license and source

@@ -42,7 +42,7 @@ impl HintLabel
         where result from nothing
         where ends parent.children
     {
-        let height = parent.themeMetrics().hintLine_Height
+        let height      = parent.themeMetrics().hintLine_Height
         with let result = Wnd.create!{HintLabel}(parent, null, {0, 0, 0, height}, id)
         {
             .backgroundStyle = .Transparent

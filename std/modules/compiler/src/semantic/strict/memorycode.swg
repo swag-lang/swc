@@ -188,10 +188,15 @@ impl MemoryChecker
 
             case .FuncAddress:
                 .given[inst.dst] = .signatures!.namedBy(inst)
-                if .given[inst.dst] != NoValue and not program.functions[.given[inst.dst]].isClosure
+                if .given[inst.dst] != NoValue and not program.functions[.given[inst.dst]].isClosure and not .isOnlyShown(inst.dst)
                 {
                     .judgeGiven(at, .given[inst.dst])
                 }
+
+            case .Store where .isCopy(inst):
+
+                // It tells a debugger where a variable is.
+                break
 
             case .Store, .AtomicStore:
                 if inst.type == .I64 and .given[inst.b] != NoValue and .isAddress(inst.a)
@@ -487,6 +492,41 @@ impl MemoryChecker
         .bind(target, found.target, found.shift)
     }
 
+    // Returns whether a store only tells a debugger where a variable is.
+    private mtd const isCopy(inst: *const IrInst)->bool
+    {
+        let slot = inst.op == .Store ? .slotOf[inst.a] : NoValue
+        return slot != NoValue and .code!.slots[slot].isCopy
+    }
+
+    // Returns whether a debugger is the only one to read a value.
+    private mtd const isOnlyShown(value: IrValue)->bool
+    {
+        let code = unwrap .code
+        if code.shown.isEmpty() or code.arguments.contains(value)
+        {
+            return false
+        }
+
+        for ref inst in code.code
+        {
+            switch inst.op
+            {
+            case .Jump, .Branch, .Call, .CallHost, .Const,
+                 .FuncAddress, .HostAddress, .SlotAddress, .GlobalAddress:
+                break
+
+            default:
+                if inst.a == value or inst.b == value and not .isCopy(inst)
+                {
+                    return false
+                }
+            }
+        }
+
+        return true
+    }
+
     // Leaves an address in a place.
     private mtd storeView(at: u32, target: MemoryPlace, value: IrValue)
     {
@@ -498,9 +538,13 @@ impl MemoryChecker
 
         let source = .regionOf[value]
         let shift  = .shiftOf[value]
-        if .graph.words[word].isItem
+        if .graph.words[word].isItem or .graph.words[word].use == .Owned
         {
             .items.add({at, value})
+        }
+        else if .signatures!.structs.hasLists and TypeTable.isAddress(.program!.types.kindOf(target.type != Native.Invalid ? target.type : .graph.regions[.graph.find(target.region)].type))
+        {
+            .items.add({at, value, target.region})
         }
 
         if .graph.words[word].use != .Owned
@@ -609,13 +653,20 @@ impl MemoryChecker
         }
 
         let shown = .graph.words[from].target
-        if .graph.words[into].isItem and not .graph.words[from].isItem
+        if .graph.words[into].isItem and not .graph.words[from].isItem or
+           .graph.words[into].use == .Owned and .graph.words[from].use == .View
         {
             .items.add({at, NoValue})
         }
 
         if use == .Owned
         {
+            if .graph.isFixed(source.region)
+            {
+                // A constant owns nothing.
+                return
+            }
+
             // What is owned goes with it, and what this shows is the same.
             .shareViews(at, target, .graph.words[into].target, shown, callee, 0)
             return
@@ -665,7 +716,12 @@ impl MemoryChecker
             }
             else
             {
-                .stores.add(MemoryStore{at: at, target: place, source: shown, first: .graph.words[from].shift, size: WholeSize, callee: callee})
+                // The object of a list goes with it.
+                if not .graph.words[into].isItem or not .graph.words[from].isItem
+                {
+                    .stores.add(MemoryStore{at: at, target: place, source: shown, first: .graph.words[from].shift, size: WholeSize, callee: callee})
+                }
+
                 .joinWord(into, place.region, shown, .graph.words[from].shift)
             }
         }

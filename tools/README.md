@@ -93,7 +93,8 @@ A release is also what users download, for Windows and for Linux:
 | `swag-<version>-<system>` | A user of the language: `swc`, the one with its internal checks, the runtime, the standard modules without their tests, the examples and the reference. `tool.py swc` takes its base from it too |
 | `swagscope-`, `swagcapture-`, `swagvault-<version>-<system>[-devmode]` | A user of an application |
 
-Each archive has a `README.md` that tells its user what to do. These texts and the page of the release are in
+Each archive has a `README.md` that tells its user what to do, and a `files.txt` that lists its files, one per line,
+so that an update can remove the files that a new version no longer has. These texts and the page of the release are in
 `tools/compiler/release/`. Before publishing, extract each archive in an empty folder outside the checkout, and follow its
 text. To publish a release:
 
@@ -166,10 +167,11 @@ python tools/tool.py wsl --release test apps --module swagscope --execution nati
 python tools/tool.py wsl exec pwd
 ```
 
-`sync` fetches committed `master` changes from the Windows checkout containing this launcher,
-then fast-forwards the Linux checkout. It never copies uncommitted edits. Commit Windows work
-before syncing, then run `build`, which is `tool.py swc` on Linux. Linux commits that diverge from Windows `master`
-need an explicit merge or rebase. Build and workspace outputs remain separate on each OS.
+`sync` fetches the committed changes of the branch that the Windows checkout containing this launcher
+is on, switches the Linux checkout to the branch of that name, and fast-forwards it. It never copies
+uncommitted edits. Commit Windows work before syncing, then run `build`, which is `tool.py swc` on Linux.
+Linux commits that diverge from that branch need an explicit merge or rebase. Build and workspace
+outputs remain separate on each OS.
 
 Defaults are distribution `Ubuntu-24.04` and source `~/swag/swc`. Override them with `SWC_WSL_DISTRO` and
 `SWC_WSL_SOURCE`, an absolute Linux path, in Windows. The source clone must already exist.
@@ -234,7 +236,7 @@ python3 tools/tool.py clauses core
 Without a name it takes the modules listed at the top of `tools/clauses.py`, whose clauses are complete. It runs
 `swc sema --check-clauses` for Linux and for Windows. The findings that stay are in `tools/clauses.txt`, each one with its
 reason; a line that no finding needs any more is an error too. A generic function is checked for the types that its module
-uses it with. A function with `#[Swag.Trusted("reason")]` is believed: its callers follow its clauses, and its body is not
+uses it with, and for those of `tests/cases/functional/clauses.swg` in the module, when this file exists: call there each new generic function. A function with `#[Swag.Trusted("reason")]` is believed: its callers follow its clauses, and its body is not
 compared with them. Prefer it to an exception when nothing that an importer can see ends or is kept: it says so once, at the
 place that does it, and `swc audit` lists it.
 
@@ -524,8 +526,9 @@ independent stages after a failure. The tagged passes `goldens` and `integration
 continue with the other modules. Use `--test-file <substring>` to focus these passes.
 
 `python tools/tool.py batches` runs the headless functional tests of `std` and `apps` in parallel
-batches of files. It continues after a test panics, so one pass reports every failing file. It
-builds each test executable first. `--goldens` runs the goldens the same way, in Release.
+batches of files. It continues after a test panics, so one pass reports every failing file. The
+compiler selects tests when it builds, so each batch is compiled with its own files and tags, and a
+batch that starts no test of its files fails. `--goldens` runs the goldens the same way, in Release.
 Integrations keep their own pass, except the Vulkan ones: `--vulkan` runs them in Release, on Linux
 with lavapipe unless the caller chose a driver. On lavapipe, compiling the pipelines is most of the
 time. The tests of a process share them, and Mesa keeps their machine code in `~/.cache`, so the

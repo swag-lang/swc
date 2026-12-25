@@ -22,7 +22,7 @@ func writeTarText(header: [..] u8, offset: u64, text: string)
     }
 }
 
-func appendTarMember(bytes: *Array!{u8}, name: string, kind: u8, body: string = "", target: string = "", ustar = true, modified: string = "")
+func appendTarMember(bytes: *Array!{u8}, name: string, kind: u8, body: string = "", target: string = "", ustar = true, modified: string = "", mode: u64 = 0x1A4)
 {
     Swag.require(name.count <= 100 and target.count <= 100 and modified.count <= 12)
     var header: [512] u8
@@ -35,7 +35,7 @@ func appendTarMember(bytes: *Array!{u8}, name: string, kind: u8, body: string = 
         writeTarText(header[0 until header.count], 263, "00")
     }
 
-    writeOctal(header[100 until 107], kind == '2' ? 0x1FF_u64 : 0x1A4_u64)
+    writeOctal(header[100 until 107], kind == '2' ? 0x1FF_u64 : mode)
     writeOctal(header[124 until 135], body.count)
     header[156] = kind
     for index in 148 until 156
@@ -387,4 +387,46 @@ func buildTarLinks(longTarget: string)->Array!{u8}
     let children = listing.children("recorded/")
     Swag.require(children.count == 1 and children[0].when == later)
     Swag.require(children[0].modified == later.toString(.DateTimeIso))
+}
+
+// An extracted program stays executable.
+#static if #os == Swag.TargetOs.Linux
+{
+    #test
+    {
+        var bytes: Array!{u8}
+        appendTarMember(ref bytes, "run", '0', "program", mode: 0x1ED)
+        appendTarMember(ref bytes, "notes", '0', "text")
+        bytes.resize(bytes.count + 1024)
+
+        let fileName = Testing.tempFilePath("scope-tar-mode-", ".tar")
+        let output   = Testing.tempFilePath("scope-tar-mode-output-", "")
+        defer discard catch File.delete(fileName)
+        defer discard catch Directory.delete(output, recurse: true)
+        discard expect File.writeAllBytes(fileName, bytes.toSlice())
+
+        var host: Testing.HeadlessHost
+        host.setup(960, 680)
+        defer host.shutdown()
+        let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
+        window.openExplorer(fileName)
+        let explorer = unwrap window.explorer
+        completeExplorer(ref host, explorer)
+        explorer.activate(0)
+        completeExplorer(ref host, explorer)
+        explorer.extractTo(output, all: true)
+        explorer.extraction.task.wait()
+        host.pump()
+        Swag.require(explorer.extraction.written == 2 and explorer.extraction.error.isEmpty())
+
+        func isExecutable(path: String)->bool
+        {
+            var status: Linux.stat
+            Swag.require(Linux.fstatat(Linux.AT_FDCWD, path.storage(), ref status, 0) == 0)
+            return (status.st_mode & 0x40) != 0
+        }
+
+        Swag.require(isExecutable(Path.combine(output, "run")))
+        Swag.require(not isExecutable(Path.combine(output, "notes")))
+    }
 }

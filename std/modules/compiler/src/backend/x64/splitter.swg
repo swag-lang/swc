@@ -315,7 +315,10 @@ impl Allocator
         let isInner = end.a >= first and end.a <= last
         let inside  = isInner ? end.a : end.b
         let outside = isInner ? end.b : end.a
-        return inside >= first and inside <= last and (outside < first or outside > last) and inside != at + 1
+        return inside >= first and
+               inside <= last and
+               (outside < first or outside > last) and
+               inside != at + 1
     }
 
     // Returns whether `value` is in use at `position`.
@@ -480,7 +483,9 @@ impl Allocator
         var at = .transferOf[block]
         while at != NoValue
         {
-            if .transfers[at].value == value and .transfers[at].reg == reg and .transfers[at].isLoad == isLoad
+            if .transfers[at].value == value and
+               .transfers[at].reg == reg and
+               .transfers[at].isLoad == isLoad
             {
                 return
             }

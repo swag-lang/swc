@@ -8,6 +8,7 @@ enum RelocationKind: u8
 {
     Constants          // A byte of the constants
     Data               // A byte of the module data
+    FixedData          // The same, as the address itself and not a distance: only in a program that has a fixed address
     Import             // The slot that holds the address of import `target`
     Linked             // Byte `target` of the data of the linked objects
     Image              // The first byte of the file

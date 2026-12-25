@@ -46,6 +46,9 @@ LIBRARY_FOLDERS = ('runtime', 'std', 'examples', 'reference')
 SYSTEMS = ('windows', 'linux')
 APPLICATIONS = ('swagcapture', 'swagscope', 'swagvault')
 ARCHIVE_WORKERS = 6
+# The list, inside each archive, of the files that the archive installs. A program that updates itself
+# removes the files that the list of the installed version names and the list of the new one does not.
+FILE_LIST = 'files.txt'
 # What a user reads first, in each archive and on the page of the release.
 TEXTS = ROOT / 'tools/compiler/release'
 # Files of a Windows build that the same directory can hold on Linux.
@@ -295,9 +298,22 @@ def guide(name, version, directory):
 
 
 def write_archive(target, name, files, programs):
-    """Write `files` under the folder `name`, as a zip for Windows and as a tar for Linux."""
+    """Write `files` under the folder `name`, as a zip for Windows and as a tar for Linux.
+
+    The folder also holds `FILE_LIST`: one path per line, relative to the folder and with `/`, itself included.
+    """
     files = [*files, (ROOT / 'LICENCE', 'LICENCE'), (ROOT / 'THIRDPARTY.md', 'THIRDPARTY.md')]
     chosen = {place: source for source, place in reversed(files)}
+    with tempfile.TemporaryDirectory() as scratch:
+        listing = Path(scratch) / FILE_LIST
+        listing.write_text(''.join(f'{place}\n' for place in sorted({*chosen, FILE_LIST})), encoding='utf-8',
+                           newline='\n')
+        chosen[FILE_LIST] = listing
+        write_entries(target, name, chosen, programs)
+
+
+def write_entries(target, name, chosen, programs):
+    """Write each source of `chosen` at its place under the folder `name` of the archive `target`."""
     if target.suffix == '.zip':
         with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED) as archive:
             for place, source in sorted(chosen.items()):
@@ -316,6 +332,11 @@ def write_archive(target, name, files, programs):
 
 
 def archive_jobs(directory, version, system, configuration, app, files):
+    """Return the archive to write for `app`.
+
+    Installed programs look for their update by this name: `<app>-<version>-<system>-x86_64[-devmode]`, with `.zip`
+    for Windows and `.tar.gz` for Linux. Changing it strands the versions already published.
+    """
     suffix = '' if configuration == 'release' else '-' + configuration
     name = f'{app}-{version}-{system}-x86_64{suffix}'
     target = directory / (name + ('.zip' if system == 'windows' else '.tar.gz'))

@@ -663,7 +663,7 @@ private impl ImageWriter
             case .Import:    target = .slots + places[it.target] * 8_u64
             case .Image:     target = 0
             case .Linked:    target = .linked[cast(u8, Native.LinkedPart.Data)] + it.target
-            case .Loaded, .Protected, .ProtectedLimit: unreachable
+            case .Loaded, .Protected, .ProtectedLimit, .FixedData: unreachable
             }
 
             let place = .text + it.offset

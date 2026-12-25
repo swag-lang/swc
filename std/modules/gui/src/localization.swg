@@ -23,6 +23,15 @@ struct Strings
         dlg_InfoTitle:     string = "Information"        // Title of an informational dialog.
         dlg_MultiLineHint: string = "add a new line"     // What Shift Enter does, above a multi-line dialog editor.
 
+        update_Available: string = "Version % is available"         // Notice of a newer release; the placeholder is its version.
+        update_Install:   string = "Install"                        // Action that downloads and prepares the release.
+        update_Preparing: string = "Downloading the update"         // Notice while the release is prepared.
+        update_Ready:     string = "The update is ready"            // Notice once it can be installed.
+        update_Restart:   string = "Restart"                        // Action that installs it and starts the program again.
+        update_UpToDate:  string = "This version is up to date"     // Answer to a check that was asked for.
+        update_Failed:    string = "The update failed"              // Notice of a check or an installation that stopped.
+        update_OpenPage:  string = "Open Page"                      // Action that shows the release in a browser.
+
         print_Command:            string = "Print…"                                                           // Command that opens the print workflow.
         print_Title:              string = "Print"                                                            // Title of the print settings dialog.
         print_Print:              string = "Print"                                                            // Action that submits the job.

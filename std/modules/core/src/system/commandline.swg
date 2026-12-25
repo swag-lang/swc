@@ -615,6 +615,7 @@ private func storeArray(destination: *void, type: typeinfo, values: [..] const S
 // An explicit empty attached value such as `-name=` stays separate from the next argument.
 // String fields receive the empty value; other field types validate it normally.
 func parse!{T}(st: *T, args: [..] const string, options = ParseOptions{})->Result fail
+    where ends st
 {
     var result: #returntype
     result.destination = st

@@ -86,6 +86,7 @@ enum FixupKind: u8
     Pool         // A constant, by byte offset in the pool
     Context      // A field of the program context, by byte offset
     Data         // A byte of the module data
+    FixedData    // Not a displacement: the address of a byte of the module data, in a program that cannot move
     Host         // The slot that holds the address of a host function, by index
     Site         // Not a displacement: the number of a trap site, which counts from the first one of the function
     CodeSize     // Not a displacement: the size of the code
@@ -158,6 +159,9 @@ struct Assembler
     code:   Array!{u8}
     at:     u64     // Address of the next byte to write
     fixups: Array!{Fixup}
+
+    // The module data is at an address that fits 31 bits, known when the program is made.
+    isFixed: bool
 
     // Register that holds the stack pointer plus `frameBias`, or `NoReg`: more places of the frame then have a
     // displacement of one byte. It is rbx or rbp, which take the same prefixes as rsp.
@@ -373,6 +377,17 @@ impl Assembler
         }
 
         let field = (reg & 7) << 3
+        if mem.fix != .None and mem.index != NoReg
+        {
+            // An index goes with an address, not with a distance from the instruction.
+            Swag.assert(.isFixed and mem.fix == .Data and mem.base == NoReg)
+            .byte(field | 4)
+            .byte((mem.scale << 6) | ((mem.index & 7) << 3) | 5)
+            .fixups.add(Fixup{.size(), 0, 0, .FixedData})
+            .dword(cast #bit(u32, mem.disp))
+            return
+        }
+
         if mem.fix != .None
         {
             .byte(field | 5)
@@ -469,6 +484,19 @@ impl Assembler
     mtd lea(wide: bool, dst: Reg, mem: Mem)
         where ends .fixups
     {
+        if mem.fix == .Data and .isFixed and mem.index == NoReg
+        {
+            if dst & 8
+            {
+                .byte(0x41)
+            }
+
+            .byte(0xB8 | (dst & 7))
+            .fixups.add(Fixup{.size(), 0, 0, .FixedData})
+            .dword(cast #bit(u32, mem.disp))
+            return
+        }
+
         .rm(0, 0x8D, wide ? 0x48 : 0, dst, mem)
     }
 

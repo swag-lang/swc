@@ -124,3 +124,20 @@ func addTotal(module: *IrModule, shape: TotalShape, op: IrOp, type: IrType)
         Swag.require(runOnce(ref original, 0, [n, 5, 7, 11, 13]).value == runOnce(ref module, 0, [n, 5, 7, 11, 13]).value)
     }
 }
+
+// A small function that calls itself twice is copied in its own code, even when each level keeps two values.
+#test
+{
+    var module: IrModule
+    discard addFib(ref module)
+    let original = module
+    optimizeModule(ref module)
+
+    // A level less leaves 43 of them.
+    let size = module.functions[0].code.count
+    Swag.require(size > 45 and size <= 160, Format.toString("% instructions", size).toString())
+    for n in 20_u64
+    {
+        Swag.require(runOnce(ref original, 0, [n]).value == runOnce(ref module, 0, [n]).value)
+    }
+}

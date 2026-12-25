@@ -352,7 +352,10 @@ impl Inliner
             .total.find(function, index)
             .shared = .total.value
             let level = Swag.max(.shared == NoValue ? kept : kept - 1, 1)
-            while total + size * remaining <= MaxUnfoldedSize and held + level <= KeptRegisters
+
+            // When it is little, what the first level keeps can go in memory: few calls out of all of them read it.
+            let most = level <= KeptRegisters / 2 ? KeptRegisters + level : KeptRegisters
+            while total + size * remaining <= MaxUnfoldedSize and held + level <= most
             {
                 total     += size * remaining
                 remaining *= calls

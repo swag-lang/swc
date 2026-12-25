@@ -239,12 +239,18 @@ impl ByteSink
 
     // Appends an integer of type `T` in little-endian byte order.
     mtd writeLittleEndian!{T}(value: T) fail
+        where ends .pending
+        where ends .buffer.firstBucket
+        where ends .stream
     {
         try .writeNative(Math.nativeToLittleEndian(value))
     }
 
     // Appends an integer of type `T` in big-endian byte order.
     mtd writeBigEndian!{T}(value: T) fail
+        where ends .pending
+        where ends .buffer.firstBucket
+        where ends .stream
     {
         try .writeNative(Math.nativeToBigEndian(value))
     }

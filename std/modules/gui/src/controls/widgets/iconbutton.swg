@@ -81,6 +81,7 @@ struct IconButton
             textPosition   = IconButtonTextPosition.Bottom     // Label placement relative to the icon.
             flags          = IconButtonFlags.None              // Active interaction and content options.
             isChecked: bool                                    // Whether the button is checked.
+            hasMark:   bool                                    // Whether a dot says that something waits here.
         }
     }
 
@@ -307,6 +308,13 @@ impl IWnd for IconButton
         if overlay and not bc.isDisabled
         {
             .paintOverlay(bc.painter, clientRect, shape.radius, ink.text)
+        }
+
+        if .hasMark
+        {
+            let size = .themeMetrics().toast_DotSize
+            let dot  = Math.Rectangle{clientRect.right() - size - 1, clientRect.y + 1, size, size}
+            bc.painter.fillRoundRect(dot, size * 0.5, size * 0.5, .themeColors().arc)
         }
     }
 
@@ -793,6 +801,16 @@ private impl IconButton
 
 impl IconButton
 {
+    // Shows or takes away the dot in the upper right corner of the button.
+    mtd setMark(shown: bool)
+    {
+        if .hasMark != shown
+        {
+            .hasMark = shown
+            .invalidate()
+        }
+    }
+
     // Keep a popup clear of a compact floating bar's border as well as its button.
     // A large panel is ordinary context, not an extension of the opener.
     internal mtd menuAnchorGap(opensUp: bool)->f32

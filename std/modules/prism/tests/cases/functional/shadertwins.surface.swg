@@ -16,6 +16,8 @@ struct SurfaceStand
     indices:  BufferHandle
     slots:    u32
     count:    u32
+    deformed: StandDeformation
+    paged:    StandPages
 }
 
 func storageEntry!{T}(gpu: IDevice, values: [..] const T)->u32
@@ -43,6 +45,106 @@ func standMaterial()->Material
     }
 
     return result
+}
+
+// What moves the vertices of the waves.
+struct StandDeformation
+{
+    skin:   BufferHandle
+    deform: DeformUniforms
+}
+
+impl StandDeformation
+{
+    // Returns six joints and three morph targets, for the ranges of three instances, and older poses for the first two.
+    func create(gpu: IDevice, random: *Random.Generator)->StandDeformation
+    {
+        const Joints   = 6_u32
+        const Targets  = 6_u32
+        const Vertices = (SurfaceStand.Cells + 1) * (SurfaceStand.Cells + 1)
+        var skin: Array!{SkinVertex}
+        var more, offsets, frame, previous: Array!{Vector4}
+        for i in Vertices
+        {
+            let share = random.nextF32(0, 0.6)
+            func joint(random: *Random.Generator)->f32 => cast(f32, random.nextU32() % Joints)
+            skin.add({joints: {joint(random), joint(random), joint(random), joint(random)}, weights: {share, i % 3 == 0 ? 0 : 0.2, 0.1, 0.1}})
+            more.add([Vector4{joint(random), joint(random), joint(random), joint(random)}, Vector4{0.05, 0, 0.1, 0.45 - share * 0.5}])
+        }
+
+        for Targets * Vertices * 3
+        {
+            offsets.add({random.nextF32(-0.2, 0.2), random.nextF32(-0.2, 0.2), random.nextF32(-0.2, 0.2), 0})
+        }
+
+        for i in 3 * (Joints * 3 + 2)
+        {
+            let row              = i % (Joints * 3 + 2)
+            let axis             = row % 3
+            let isMirror         = i / (Joints * 3 + 2) == 1 and axis == 0
+            var element: Vector4 = row >= Joints * 3 ? {0.4, 0, 0.3, -0.2} : {random.nextF32(-0.1, 0.1), random.nextF32(-0.1, 0.1), random.nextF32(-0.1, 0.1), random.nextF32(-0.1, 0.1)}
+            if row < Joints * 3
+            {
+                let along = isMirror ? -0.9_f32 : 1.1
+                element = {axis == 0 ? along : element.x, axis == 1 ? along : element.y, axis == 2 ? along : element.z, element.w}
+            }
+
+            frame.add(element)
+            if i < 2 * (Joints * 3 + 2)
+            {
+                previous.add({element.x + 0.02, element.y, element.z, element.w - 0.03})
+            }
+        }
+
+        let bytes = skin.toSlice()
+        return {skin: expect gpu.createBuffer(BufferDesc{size: skin.count * #sizeof(SkinVertex), usage: .Vertex}, Swag.makeSlice(cast([*] const u8, bytes.buffer), skin.count * #sizeof(SkinVertex))),
+                deform: {range: [0, 1, 0, cast(s32, Targets) - 1],
+                         layout: [cast(s32, Vertices), 3, 1, 2],
+                         buffers: [storageEntry(gpu, frame.toSlice()), storageEntry(gpu, offsets.toSlice()), storageEntry(gpu, previous.toSlice()), storageEntry(gpu, more.toSlice())],
+                         skin: [1, cast(s32, previous.count), 0, 0]}}
+    }
+}
+
+// Packed pages, and the indices of their vertices as the draws of the clusters give them.
+struct StandPages
+{
+    corners: BufferHandle
+    count:   u32
+    chunk:   u32     // Buffer table entry of the words of the pages.
+}
+
+impl StandPages
+{
+    // Returns a shape cut in packed pages.
+    func create(gpu: IDevice)->StandPages
+    {
+        var shape = clusterPageShape(24)
+        for ref position in shape.positions
+        {
+            deref position = {position.x * 0.8, position.y * 0.6 - 0.5, position.z * 0.8}
+        }
+
+        let streams = GeometryStreams.build(ref shape)
+        let view    = streams.view(shape.indices.toSlice())
+        let split   = splitClusterPages(geometryHead(ref shape, streams), view, ClusterGrid.of(view, 0))
+        var words:   Array!{u8}
+        var corners: Array!{u32}
+        words.resize(12)
+        for page, i in split.pages
+        {
+            let first = cast(u32, words.count / 4) << Shading.ClusterPageCornerBits
+            words.add(page.toSlice())
+            for index in split.indices[i]
+            {
+                corners.add(first | index)
+            }
+        }
+
+        words.resize(words.count + 8)
+        return {count: cast(u32, corners.count),
+                chunk: storageEntry(gpu, words.toSlice()),
+                corners: expect gpu.createBuffer(BufferDesc{size: corners.count * 4, usage: .Index}, Swag.makeSlice(cast([*] const u8, corners.toSlice().buffer), corners.count * 4))}
+    }
 }
 
 impl SurfaceStand
@@ -87,6 +189,7 @@ impl SurfaceStand
         {
             let scale = i == 1 ? Vector3{-0.8, 0.9, 1} : i == 2 ? Vector3{0.9, 0.9, 0} : Vector3{1, 0.7, 1.2}
             draw.model           = Matrix4x4.createScale(scale).multiplied(Matrix4x4.createTranslation({cast(f32, i) * 0.9 - 0.9, cast(f32, i) * 0.3 - 0.2, cast(f32, i) * -0.6}))
+            draw.deformation     = [cast(u32, i) * 20, 6, cast(u32, i) * 20 + 18, cast(u32, i) * 2 + 1]
             draw.normalMatrix[0] = {i == 2 ? 0 : 1 / scale.x, 0, 0, i == 2 ? 0 : 1}
             draw.normalMatrix[1] = {0, i == 2 ? 0 : 1 / scale.y, 0, i == 1 ? -1 : 1}
             draw.normalMatrix[2] = {0, 0, i == 2 ? 1 : 1 / scale.z, 0}
@@ -156,7 +259,37 @@ impl SurfaceStand
         result.slots                   = storageEntry(gpu, [2_u32, 0, 1])
         result.push                    = {drawTable: storageEntry(gpu, draws), materialTable: storageEntry(gpu, materials), frameRecord: storageEntry(gpu, [frame]), drawSlots: result.slots,
                                           levelFade: 0.6, casterOffset: 0.5, visibilityDraw: 7}
+        result.deformed = StandDeformation.create(gpu, ref random)
+        result.paged    = StandPages.create(gpu)
         return result
+    }
+
+    // Draws the variant `key`: the waves, or the pages.
+    mtd const draw(list: *CommandList, key: ShaderKey)
+        where ends list.commands
+    {
+        if key.has(ShaderKey.PagedBit)
+        {
+            list.setPushConstants(PagedConstants{.push, [.paged.chunk, 0, 0, 0]})
+            list.setIndexBuffer(.paged.corners, .U32)
+            list.drawIndexed(.paged.count, instances: 3)
+            return
+        }
+
+        if key.has(ShaderKey.DeformedBit)
+        {
+            list.setPushConstants(DeformedConstants{.push, .deformed.deform})
+            list.setVertexBuffer(DeformationResources.SkinSlot, .deformed.skin, #sizeof(SkinVertex))
+        }
+        else
+        {
+            list.setPushConstants(.push)
+        }
+
+        list.setVertexBuffer(0, .vertices, #sizeof(Vertex))
+        list.setVertexBuffer(1, .streams, 24)
+        list.setIndexBuffer(.indices, .U32)
+        list.drawIndexed(.count, instances: 3)
     }
 }
 
@@ -212,6 +345,13 @@ func compareSurfaces(keys: [..] const u64, passes: [..] const ShadingPass, isBes
                 let attributes = forwardAttributes(key)
                 desc.attributes        = attributes.toSlice()
                 desc.pushConstantBytes = #sizeof(ForwardConstants)
+                var storage: DeformedPipelineDesc
+                if key.has(ShaderKey.PagedBit)
+                {
+                    desc.attributes        = []
+                    desc.pushConstantBytes = #sizeof(PagedConstants)
+                }
+
                 var target = TargetDesc{width: SurfaceStand.Size, height: SurfaceStand.Size, format: .Rgba32Float, sampled: true, sampledDepth: true}
                 if pass == .GBuffer
                 {
@@ -230,12 +370,8 @@ func compareSurfaces(keys: [..] const u64, passes: [..] const ShadingPass, isBes
                 let drawn = expect gpu.createTarget(target)
                 var list: CommandList
                 list.beginPass(drawn, {0, 0, 0, 0})
-                list.setPipeline(expect gpu.createPipeline(desc))
-                list.setPushConstants(stand.push)
-                list.setVertexBuffer(0, stand.vertices, #sizeof(Vertex))
-                list.setVertexBuffer(1, stand.streams, 24)
-                list.setIndexBuffer(stand.indices, .U32)
-                list.drawIndexed(stand.count, instances: 3)
+                list.setPipeline(expect gpu.createPipeline(key.has(ShaderKey.DeformedBit) ? stand.renderer.deformation.preparePipeline(desc, ref storage) : desc))
+                stand.draw(ref list, key)
                 list.endPass()
                 discard expect submitList(gpu, ref list)
 
@@ -316,10 +452,18 @@ const Transformed = cast(u64, MaterialFeatures.TextureTransform) << ShaderKey.Fe
     compareSurfaces([0_u64, Mask, Blend, cast(u64, MaterialFeatures.Transmission) << ShaderKey.FeatureShift], [ShadingPass.ShadowFilter])
 }
 
+// The vertices of packed pages, and the ones that joints and morph targets move, give the same surfaces in the two languages.
+#test
+{
+    let whole = TwoSets | ShaderKey.VertexColorBit | 1
+    compareSurfaces([ShaderKey.PagedBit, ShaderKey.PagedBit | whole, ShaderKey.DeformedBit, ShaderKey.DeformedBit | whole], [ShadingPass.GBuffer, .Shadow, .Visibility])
+}
+
 // A pass finds the depth of a pass in the other language, to the last bit.
 #test
 {
-    compareSurfaces([0_u64, ShaderKey.FlatNormalBit | ShaderKey.LevelFadeBit], [ShadingPass.Depth, .Visibility], isBeside: true)
+    let key = ShaderKey.FlatNormalBit | ShaderKey.LevelFadeBit
+    compareSurfaces([0_u64, key, key | ShaderKey.PagedBit, key | ShaderKey.DeformedBit], [ShadingPass.Depth, .Visibility], isBeside: true)
 }
 
 // Every variant of the coverage in several samples compiles in Swag.

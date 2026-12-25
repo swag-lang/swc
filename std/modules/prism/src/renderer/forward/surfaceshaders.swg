@@ -19,6 +19,8 @@ using Core
 #assert(cast(u32, Shading.SurfaceAlpha.Blend) == cast(u32, AlphaMode.Blend))
 #assert(#sizeof(Shading.MaterialConstants) == #sizeof(MaterialRecord))
 #assert(#sizeof(Shading.DrawConstants) == #sizeof(DrawRecord))
+#assert(#sizeof(Shading.PagedPush) == #sizeof(PagedConstants))
+#assert(#sizeof(Shading.DeformedPush) == #sizeof(DeformedConstants))
 
 // The files of the forward passes in Swag.
 const SwagSurface = #run surfaceFiles()
@@ -37,6 +39,11 @@ private func surfaceFiles()->string
     result += swagFile("shadowfilter.swg", #include("../shaders/shadowfilter.swg"))
     return kept(result)
 }
+
+// The files of the vertices that a shader decodes from the packed pages of clusters, and of the ones that joints and morph targets move,
+// after those of [[SwagSurface]].
+private const SwagPagedVertex    = #run swagFile("pagedvertex.swg", #include("../shaders/pagedvertex.swg"))
+private const SwagDeformedVertex = #run swagFile("deformedvertex.swg", #include("../shaders/deformedvertex.swg"))
 
 // The files that shade the surfaces, after those of [[SwagSurface]].
 const SwagSurfaceLight = #run lightFiles()
@@ -58,10 +65,9 @@ private const LitFeatures = MaterialFeatures.Unlit | .Ior | .Specular | .Texture
 
 // Bits of a key that only choose the state of the pipeline, or a variant that the options name.
 private const StateMask = ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit | (7_u64 << ShaderKey.PassShift) | ShaderKey.ProbesBit | ShaderKey.FilteredLightBit |
-                          ShaderKey.PunctualOnlyBit | ShaderKey.SamplesMask | ShaderKey.NeutralBit | ShaderKey.NoShadowMapsBit | ShaderKey.PointLightsOnlyBit
+                          ShaderKey.PunctualOnlyBit | ShaderKey.SamplesMask | ShaderKey.PagedBit | ShaderKey.DeformedBit | ShaderKey.NeutralBit | ShaderKey.NoShadowMapsBit | ShaderKey.PointLightsOnlyBit
 
-// Returns the stages of the variant `key` of a forward pass in Swag, empty for one that only exists in GLSL: shading, packed cluster
-// pages and deformed meshes. `hasReflectance` tells whether the G-buffer has a third image, and `hasLights` whether the pass reads the
+// Returns the stages of the variant `key` of a forward pass in Swag, empty for one that only exists in GLSL. `hasReflectance` tells whether the G-buffer has a third image, and `hasLights` whether the pass reads the
 // lights of the frame.
 //
 // Of the shading passes, only the opaque one exists in Swag, for the materials of [[LitFeatures]].
@@ -69,12 +75,7 @@ func swagSurfaceStages(key: ShaderKey, hasReflectance, hasLights: bool)->{vertex
 {
     var result: #returntype
     let pass = key.pass()
-    if key.bits & (ShaderKey.PagedBit | ShaderKey.DeformedBit)
-    {
-        return result
-    }
-
-    var entry: string
+    var entry:  string
     switch pass
     {
     case .Depth, .Shadow, .TransmissionDepth:
@@ -138,7 +139,19 @@ func swagSurfaceStages(key: ShaderKey, hasReflectance, hasLights: bool)->{vertex
     // The keys that share a code share its text, and so its compilation.
     let bits       = key.bits & ~StateMask
     let vertexBits = bits & (ShaderKey.PrimitiveMask | ShaderKey.VisibilityBit | (3_u64 << ShaderKey.AlphaShift))
-    result.vertex   = swagStage("placeSurface", [SwagSurface], [vertexBits, options & 15])
+    if key.has(ShaderKey.PagedBit)
+    {
+        result.vertex = swagStage("placePagedSurface", [SwagSurface, ClusterPagePool.SwagFile, SwagPagedVertex], [vertexBits, options & 15])
+    }
+    else if key.has(ShaderKey.DeformedBit)
+    {
+        result.vertex = swagStage("placeDeformedSurface", [SwagSurface, SwagDeformedVertex], [vertexBits, options & 15 | Shading.SurfaceOptions.Deformed])
+    }
+    else
+    {
+        result.vertex = swagStage("placeSurface", [SwagSurface], [vertexBits, options & 15])
+    }
+
     result.fragment = pass == .Opaque ? swagStage(entry, [SwagSurface, SwagSurfaceLight], [bits, options]) : swagStage(entry, [SwagSurface], entry == "keepDepth" ? [] : [bits, options])
     return result
 }

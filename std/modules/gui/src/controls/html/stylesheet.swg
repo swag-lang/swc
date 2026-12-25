@@ -892,15 +892,25 @@ impl HtmlStyleSheet
         }
 
         let files: *HtmlStyleFiles = attached
-        let resource = files.read(location, origin.directory, origin.root)
+        let resource = origin.remote ? files.readSupplied(location, origin.directory, origin.remote) :
+                       files.read(location, origin.directory, origin.root)
         if resource.text.isEmpty()
         {
             return
         }
 
         files.active.add(resource.version)
-        defer discard files.active.popBack()
-        .parseSource(resource.text.toString(), query, parent, HtmlStyleSource{files, resource.directory.toString(), origin.root, linked: true})
+        files.urls.add(resource.url)
+        defer
+        {
+            discard files.active.popBack()
+            discard files.urls.popBack()
+        }
+
+        .parseSource(resource.text.toString(),
+                     query,
+                     parent,
+                     HtmlStyleSource{files, resource.directory.toString(), origin.root, linked: true, remote: origin.remote})
     }
 
     private mtd parseSource(source, mediaQuery: string, parent: u32, origin: HtmlStyleSource)

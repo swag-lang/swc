@@ -203,7 +203,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
         sheet.close()
     }
 
-    sheet.doModal(ref workspace.mediaLinks.button, autoDestroy: true)
+    sheet.doModal(ref workspace.mediaTransport.button, autoDestroy: true)
     host.app.sigFrame.clear()
     Swag.require(captured)
     assertScopeImageGolden(ref image, "scene.grid.encre")
@@ -277,7 +277,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let file     = scopeTestFixturePath("txt/comprehensive.txt")
     let folder   = unwrap Path.directoryName(file)
     document.openExplorer(folder)
-    completeExplorer(ref host, unwrap document.explorer)
+    completeExplorerCapture(ref host, unwrap document.explorer)
     document.lens.open()
 
     var image  = host.renderSettled(ref host.surfaceWnd)
@@ -466,7 +466,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     let document = workspace.activeDocument()
     document.openExplorer(folder)
     let explorer = unwrap document.explorer
-    completeExplorer(ref host, explorer)
+    completeExplorerCapture(ref host, explorer)
     explorer.entries.add({name: "Brief.txt", attempted: true})
     explorer.entries.add({name: "Draft.md", attempted: true})
     showBoard(ref host, document, "Projects", "Notes")
@@ -506,7 +506,7 @@ func pictureComparisonGolden(mode: PictureComparisonMode, name: string, light: b
     workspace.openScene([folder, scopeTestFixturePath("exe/console.exe")], .SideBySide, manual: true)
     openViews(ref host, workspace)
     let explorer = unwrap workspace.activeDocument().explorer
-    completeExplorer(ref host, explorer)
+    completeExplorerCapture(ref host, explorer)
     explorer.listing.path = "/Projects/Design"
     explorer.updateBreadcrumb()
     explorer.setMode(.Names)

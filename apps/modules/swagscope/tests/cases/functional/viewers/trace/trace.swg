@@ -233,10 +233,7 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     host.keyPress(.F, .Control)
     Swag.require(window.focusedWindow() == window.searchBox)
     window.searchBox.setText("Shadow pass")
-    for 8 where window.searchTimer
-    {
-        host.fireTimer(unwrap window.searchTimer)
-    }
+    drainViewerSearch(ref host, window)
 
     Swag.require(window.searchMatches.count == 1)
     Swag.require(timeline.document.eventName(timeline.selection) == "Shadow pass")
@@ -571,11 +568,7 @@ func trackPoint(timeline: *Timeline, track: u32)->Math.Point
 
 func finishAnalysis(host: *Testing.HeadlessHost, pane: *RangeAnalysisPane)
 {
-    for 4 where not pane.report.ready
-    {
-        Swag.drainWork()
-        host.pump()
-    }
+    completeLoading(host, "the range report", func|pane|()->bool => not pane.report.ready)
 
     Swag.require(pane.report.ready)
 }
@@ -607,10 +600,7 @@ func readAnalysis(view: *Panel)->RangeAnalysisReport
     let pane = unwrap view.occurrences
     Swag.require(pane.isLocallyVisible())
     window.searchBox.setText("Decode")
-    for 8 where window.searchTimer
-    {
-        host.fireTimer(unwrap window.searchTimer)
-    }
+    drainViewerSearch(ref host, window)
 
     Swag.require(pane.state.complete and pane.state.rows.count == 4)
     Swag.require(pane.state.rows[0].durationUs == 11)

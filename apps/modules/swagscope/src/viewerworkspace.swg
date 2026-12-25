@@ -26,9 +26,9 @@ struct SceneView
     explorerArchive: bool
     leftPane:        bool
     treeMode:        bool
-    openFolders:     Array!{String}     // Open branches of the tree while its document is away.
-    treeFiles:       TreeFilesChoice    // Whether the reader chose to list the files of the tree.
-    card:            String             // Folder whose card a pane reading files shows.
+    openFolders:     Array!{String}      // Open branches of the tree while its document is away.
+    treeFiles:       TreeFilesChoice     // Whether the reader chose to list the files of the tree.
+    card:            String              // Folder whose card a pane reading files shows.
     location:        LocationViewRequest
     exploredFolder:  String     // Open Explorer folder retained while this tab is suspended.
     playMode:        Viewer.PlayMode
@@ -426,9 +426,7 @@ struct ViewerWorkspace
     dropZones:           maybe *PaneDropZones
     columnDividers:      [3] maybe *SceneDivider
     rowDividers:         [3] maybe *SceneDivider
-    late mediaLinks:     *CaptionButton
     late mediaTransport: *CaptionButton
-    late mediaPlayPause: *CaptionButton
 
     scenes:              ArrayPtr!{ViewerScene}
     active:              u64
@@ -1826,9 +1824,11 @@ impl ViewerWorkspace
         for view, index in scene.views where view.document and (view.document == child or view.document.isOwnerOf(child))
         {
             let document = view.document
+
             // A cross closes its pane without first making it the one the keys act on.
             if child == document.paneBar.close or
-               document.explorer != null and child == document.explorer.closeButton
+               document.explorer != null and
+               child == document.explorer.closeButton
             {
                 return false
             }
@@ -2028,7 +2028,6 @@ impl IWnd for ViewerWorkspace
         if evt.timer == .mediaTimer
         {
             .synchronizeMedia()
-            .updateMediaTransport()
             if .comparisonVisible()
             {
                 .comparison!.invalidate()

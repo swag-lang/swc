@@ -17,9 +17,9 @@ struct IrCarriedWriter
     last:    u32     // Value written by the instruction before
 }
 
-private const CarriedBytes               = 512_u32
-private const CarriedTypes:  [6] IrType  = [.I32, .I32, .I64, .I16, .F32, .F64]
-private const CarriedSums:   [4] IrOp    = [.Add, .Sub, .Xor, .Mul]
+private const CarriedBytes = 512_u32
+private const CarriedTypes: [6] IrType = [.I32, .I32, .I64, .I16, .F32, .F64]
+private const CarriedSums:  [4] IrOp   = [.Add, .Sub, .Xor, .Mul]
 
 func buildCarriedModule(seed: u64)->IrModule
 {
@@ -35,7 +35,9 @@ func checkCarried(seed: u64)->bool
     var module = buildCarriedModule(seed)
     let source = module
     optimizeModule(ref module, .Full)
-    return verifyModule(ref source).isValid() and verifyModule(ref module).isValid() and checkModule(ref module, ref source)
+    return verifyModule(ref source).isValid() and
+           verifyModule(ref module).isValid() and
+           checkModule(ref module, ref source)
 }
 
 // Returns how many values a block loads for a loop of one block that writes them again.
@@ -62,7 +64,10 @@ func countCarried(module: *const IrModule)->u32
             for at in block.first until block.first + block.count
             {
                 let inst = ref function.code[at]
-                if inst.dst != NoValue and inst.op != .Load and inst.op != .Branch and isLoaded[inst.dst]
+                if inst.dst != NoValue and
+                   inst.op != .Load and
+                   inst.op != .Branch and
+                   isLoaded[inst.dst]
                 {
                     count += 1
                 }
@@ -77,8 +82,8 @@ impl IrCarriedWriter
 {
     mtd write(module: *IrModule)
     {
-        .type  = .dice.pick(CarriedTypes)
-        .index = .dice.chance(50) ? IrType.I32 : IrType.I64
+        .type    = .dice.pick(CarriedTypes)
+        .index   = .dice.chance(50) ? IrType.I32 : IrType.I64
         .builder = IrWriter.start(module, "work", .I64, [.I64, .I64, .I64])
         .builder.function().isKept = .dice.chance(70)
         .writeLoop([0_u32, 1], 2)

@@ -4,10 +4,10 @@ using Core
 
 enum Callee
 {
-    Reads      // It reads what its first parameter points to
-    Computes   // It only compares it
+    Reads        // It reads what its first parameter points to
+    Computes     // It only compares it
     Writes
-    Keeps      // It writes the address where the second parameter points to
+    Keeps     // It writes the address where the second parameter points to
 }
 
 // Writes a function that receives the address of a variable, then one that calls it between a store and a load.
@@ -35,7 +35,7 @@ func writeCaller(callee: Callee)->IrModule
         used.ret(used.integer(.I64, 3))
     }
 
-    var b = IrWriter.start(ref module, "main", .I64, [.I64, .I64])
+    var b     = IrWriter.start(ref module, "main", .I64, [.I64, .I64])
     let own   = b.op(.SlotAddress, .I64, b.slot(8))
     let other = b.op(.SlotAddress, .I64, b.slot(8))
     b.store(.I64, own, 0)
@@ -83,7 +83,7 @@ func writeCaller(callee: Callee)->IrModule
         source.functions[0].isKept = true
 
         // The second index, which only the caller knows, keeps the variables in memory.
-        var b = IrWriter.start(ref source, "main", .I64, [.I64, .I64])
+        var b      = IrWriter.start(ref source, "main", .I64, [.I64, .I64])
         let own    = b.op(.SlotAddress, .I64, b.slot(64))
         let unread = b.op(.SlotAddress, .I64, b.slot(64))
         b.emit({op: .MemZero, dst: NoValue, a: own, imm: 64})
@@ -103,7 +103,9 @@ func writeCaller(callee: Callee)->IrModule
         var module = source
         optimizeModule(ref module)
         Swag.require(countOf(ref module, 1, .Load) == (isFar ? 1 : 2))
-        Swag.require(countOf(ref module, 1, .Store) == 1 and countOf(ref module, 1, .MemCopy) == 0 and countOf(ref module, 1, .MemZero) == 1)
+        Swag.require(countOf(ref module, 1, .Store) == 1 and
+                     countOf(ref module, 1, .MemCopy) == 0 and
+                     countOf(ref module, 1, .MemZero) == 1)
         for index in [0_u64, 16, 20, 32, 56]
         {
             Swag.require(runOnce(ref module, 1, [3, index]).value == runOnce(ref source, 1, [3, index]).value)
@@ -121,7 +123,7 @@ func writeCaller(callee: Callee)->IrModule
         show.ret(show.op(.Load, .I64, 0))
         source.functions[0].isKept = true
 
-        var b = IrWriter.start(ref source, "main", .I64, [.I64])
+        var b    = IrWriter.start(ref source, "main", .I64, [.I64])
         let own  = b.op(.SlotAddress, .I64, b.slot(8))
         let turn = b.value(.I64)
         let loop = b.addBlock()

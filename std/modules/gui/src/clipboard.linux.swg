@@ -85,6 +85,9 @@ namespace LinuxSelection
 
     var service: Service
     var mutex:   Swag.Mutex
+
+    // Reads abandoned because their owner did not answer in time.
+    var expiredReads:     u64
     private var stopping: bool
 
     private func symbol!{T}(library: *void, name: string)->T fail
@@ -578,6 +581,7 @@ namespace LinuxSelection
         {
             if Time.monotonicMilliseconds() >= deadline or service.xcb_connection_has_error(unwrap service.connection) != 0
             {
+                expiredReads += 1
                 return {}
             }
 

@@ -152,7 +152,7 @@ impl OwnsUnmarkedTree
     mtd receiverReleasesUnmarkedView()->s32
     {
         let view = unwrap .root
-        .release()            // swc-expected-error {{sanity_err_borrow_invalidated}}
+        .release()     // swc-expected-error {{sanity_err_borrow_invalidated}}
         return view.value
     }
 }

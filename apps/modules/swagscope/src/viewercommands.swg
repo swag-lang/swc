@@ -191,15 +191,36 @@ private struct ExplorerFolderTreeReading
 }
 
 // Says what reading a file with the viewer `key` gives, for the second line of its choice.
-private func viewerChoiceDetail(key: string, recommended: bool)->string
+func viewerChoiceDetail(key: string, recommended: bool)->string
 {
     let text = appStrings()
     switch
     {
-    case recommended:                      return text.scene_ViewRecommended
+    case recommended:                     return text.scene_ViewRecommended
     case key == "binary" or key == "hex": return text.scene_ViewBytes
     case key == "code" or key == "text":  return text.scene_ViewRaw
-    default:                               return ""
+    case key == "archive":                return text.scene_ViewArchive
+    case key == "comic":                  return text.scene_ViewComic
+    case key == "docx" or key == "odt" or key == "rtf": return text.scene_ViewDocument
+    case key == "pdf":                    return text.scene_ViewPdf
+    case key == "epub":                   return text.scene_ViewBook
+    case key == "font":                   return text.scene_ViewFont
+    case key == "html":                   return text.scene_ViewPage
+    case key == "markdown":               return text.scene_ViewMarkdown
+    case key == "notebook":               return text.scene_ViewNotebook
+    case key == "image":                  return text.scene_ViewPicture
+    case key == "video":                  return text.scene_ViewFilm
+    case key == "sound":                  return text.scene_ViewSound
+    case key == "midi":                   return text.scene_ViewMidi
+    case key == "model":                  return text.scene_ViewModel
+    case key == "xlsx" or key == "ods":   return text.scene_ViewSheets
+    case key == "table":                  return text.scene_ViewTable
+    case key == "pptx" or key == "odp":   return text.scene_ViewSlides
+    case key == "odg":                    return text.scene_ViewDrawing
+    case key == "shortcut":               return text.scene_ViewShortcut
+    case key == "subtitle":               return text.scene_ViewCaptions
+    case key == "trace":                  return text.scene_ViewTrace
+    default: return ""
     }
 }
 
@@ -699,7 +720,7 @@ impl ViewerWindow
     private mtd showViewerChoicesMenu()
     {
         // Opens under the button of the pane bar, or else its path, or the caption button.
-        let menu   = .createViewerChoicesMenu()
+        let menu = .createViewerChoicesMenu()
         var button: *IconButton = .paneBar.choices
         if .isExploring() and .explorer
         {
@@ -1476,8 +1497,8 @@ impl ViewerWindow
         case ViewerCommands.Explore:
             evt.argumentHelp = "Use path: with an existing folder. With no arguments, Scope opens the current file's folder or the folder picker."
             evt.argumentType = PathOptions
-            name = texts.cmd_Explore
-            icon = .commandGlyph(.ExploreFolder)
+            name             = texts.cmd_Explore
+            icon             = .commandGlyph(.ExploreFolder)
 
         case ViewerCommands.ReturnToExplorer:
             name     = texts.cmd_ReturnToExplorer
@@ -1621,9 +1642,9 @@ impl ViewerWindow
         case ViewerCommands.GoToLine:
             evt.argumentHelp = "Use position: with line or line:column, both starting at one. With no arguments, Scope opens the line-search lens."
             evt.argumentType = Viewer.PositionOptions
-            name   = texts.cmd_GoToLine
-            icon   = .commandGlyph(.GoTo)
-            hidden = not .canGoToLine()
+            name             = texts.cmd_GoToLine
+            icon             = .commandGlyph(.GoTo)
+            hidden           = not .canGoToLine()
 
         case ViewerCommands.FindNext:
             name     = texts.cmd_FindNext
@@ -1655,9 +1676,9 @@ impl ViewerWindow
         case ViewerSearchResults.ContextCommand:
             evt.argumentHelp = "Use radius: with 12, 24 or 48 characters per side."
             evt.argumentType = SearchContextOptions
-            name   = .searchResults.isContextExpanded() ? texts.ui_HideSearchResultContext : texts.ui_ShowSearchResultContext
-            icon   = .commandGlyph(.Information)
-            hidden = not .searchResults.canShowContext()
+            name             = .searchResults.isContextExpanded() ? texts.ui_HideSearchResultContext : texts.ui_ShowSearchResultContext
+            icon             = .commandGlyph(.Information)
+            hidden           = not .searchResults.canShowContext()
 
         case ViewerCommands.SearchProjection:
             name    = texts.cmd_SearchProjection
@@ -1803,11 +1824,11 @@ impl ViewerWindow
         case ViewerCommands.SearchBelow:
             evt.argumentHelp = "Use query: with the names and facts to look for, or omit it to keep the query in force."
             evt.argumentType = QueryOptions
-            name    = texts.explore_SearchBelow
-            icon    = .commandGlyph(.Search)
-            hidden  = not exploring or not .explorer!.canSearchBelow()
-            toggle  = true
-            checked = exploring and .explorer!.search.below
+            name             = texts.explore_SearchBelow
+            icon             = .commandGlyph(.Search)
+            hidden           = not exploring or not .explorer!.canSearchBelow()
+            toggle           = true
+            checked          = exploring and .explorer!.search.below
 
         case ViewerCommands.SearchFolder:
             name    = texts.explore_SearchFolder
@@ -1868,13 +1889,13 @@ impl ViewerWindow
         case ViewerCommands.PinFolder:
             let eligible = .canPinCurrentFolder()
             let pinned   = eligible and .isFolderPinned(.explorer!.listing.path)
-            name    = pinned ? texts.explore_UnpinFolder : texts.explore_PinFolder
-            icon    = .commandGlyph(pinned ? .StarFilled : .Star)
-            hidden  = not eligible
+            name             = pinned ? texts.explore_UnpinFolder : texts.explore_PinFolder
+            icon             = .commandGlyph(pinned ? .StarFilled : .Star)
+            hidden           = not eligible
             evt.argumentHelp = "Use path: with a folder to toggle its pin, or omit it to use the current folder."
             evt.argumentType = PathOptions
-            checked = pinned
-            toggle  = true
+            checked          = pinned
+            toggle           = true
 
         case ViewerCommands.MovePinUp, ViewerCommands.MovePinDown:
             let up = evt.id == ViewerCommands.MovePinUp
@@ -1924,11 +1945,11 @@ impl ViewerWindow
 
         case ViewerCommands.TreeFiles:
             let tree = .placesTree()
-            name     = texts.explore_TreeFiles
-            icon     = .commandGlyph(.File)
-            hidden   = not tree
-            toggle   = true
-            checked  = tree and tree.isShowingFiles()
+            name    = texts.explore_TreeFiles
+            icon    = .commandGlyph(.File)
+            hidden  = not tree
+            toggle  = true
+            checked = tree and tree.isShowingFiles()
 
         case ViewerCommands.MovePinTo:
             name                 = texts.explore_MovePinTo
@@ -3094,11 +3115,13 @@ func sortCommandName(column: u32)->string
 }
 
 struct PathOptions { path: String }
+
 struct PlaceSectionOptions
 {
     #[CommandLine.ArgParams(help: "Section of places to fold or unfold.")]
     section: ViewerHomePlaceGroup
 }
+
 struct PinPlaceOptions
 {
     #[CommandLine.ArgParams(help: "Pinned folder to move.")]
@@ -3107,16 +3130,19 @@ struct PinPlaceOptions
     #[CommandLine.ArgParams(help: "New place in the list, from 1.")]
     position: u64
 }
+
 private struct QueryOptions
 {
     #[CommandLine.ArgParams(help: "Names and facts to look for. Without it, the current query is kept.")]
     query: String
 }
+
 private struct CriterionOptions
 {
     #[CommandLine.ArgParams(help: "Criterion to remove, as the query writes it, such as ext:md. Without it, the last one is removed.")]
     criterion: String
 }
+
 struct LinkOptions
 {
     #[CommandLine.ArgParams(help: "Web address to open in the browser.")]
@@ -3128,12 +3154,15 @@ struct LinkOptions
     #[CommandLine.ArgParams(help: "Heading to show in that file.")]
     section: String
 }
+
 private struct RecentRetentionOptions { enabled: bool }
+
 private struct ViewerOptions
 {
     #[CommandLine.ArgParams(help: "Key of a viewer that can show the current file.")]
     viewer: String
 }
+
 private struct OffsetOptions
 {
     #[CommandLine.ArgParams(help: "Position of the first byte, from 0.")]
@@ -3142,16 +3171,19 @@ private struct OffsetOptions
     #[CommandLine.ArgParams(help: "Number of bytes to highlight.")]
     length: u64
 }
+
 struct TabOptions
 {
     #[CommandLine.ArgParams(help: "Number of the tab, from 1.")]
     tab: u64
 }
+
 struct SearchMatchOptions
 {
     #[CommandLine.ArgParams(help: "Number of the match in the search results, from 1.")]
     match: u64
 }
+
 private struct SearchContextOptions
 {
     #[CommandLine.ArgParams(help: "Characters to show on each side of a match: 12, 24 or 48.")]

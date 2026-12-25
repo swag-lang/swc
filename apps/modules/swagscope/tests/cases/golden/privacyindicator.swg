@@ -19,14 +19,14 @@ using Core, Gui, Pixel
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(root)
     let explorer = unwrap window.explorer
-    completeExplorer(ref host, explorer)
+    completeExplorerCapture(ref host, explorer)
     explorer.setMode(.Names)
     explorer.address.breadcrumb.clear()
     explorer.address.breadcrumb.addItem("Swag Vault")
     explorer.address.breadcrumb.addItem("Private", hasArrow: false)
     explorer.address.refreshPath()
     window.applyLayout()
-    Swag.require(window.privacy.caption!.isLocallyVisible())
+    Swag.require(window.privacy.lockMark()!.isLocallyVisible())
     let image = host.renderSettled(ref host.surfaceWnd)
     Pixel.Testing.assertImageGolden(ref image, "privacy.folder.encre")
 }
@@ -50,7 +50,7 @@ using Core, Gui, Pixel
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.queueFile(file)
     completeQueuedViewerFile(ref host, window)
-    Swag.require(window.privacy.caption!.isLocallyVisible())
+    Swag.require(window.privacy.lockMark()!.isLocallyVisible())
     let image = host.renderSettled(ref host.surfaceWnd)
     Pixel.Testing.assertImageGolden(ref image, "privacy.document.papier")
 }

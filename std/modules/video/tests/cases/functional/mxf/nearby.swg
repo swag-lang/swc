@@ -258,15 +258,18 @@ func writePieces(path: string, from: Piece)
     let path = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("video-nearby-%.mxf", Guid128.random()))
     defer discard catch File.delete(path)
     writeCopies(path, FramePiece, .OffUnits)
+
+    // Held, the index of the whole file cannot give the picture before the tables do.
+    Atomic.exchange(ref g_HoldIndexing, 1)
+    defer Atomic.exchange(ref g_HoldIndexing, 0)
     var reader   = expect Reader.open(path)
     var picture: PlanarFrame
     let position = expect reader.decodeFramePlanesNear(ref picture, (cast(f64, Wanted) + 0.5) / 25)
     videoRequirePicture(ref picture, FramePiece.name, Wanted % FramePiece.frames)
-    while not reader.frameCount()
-    {
-        Threading.Thread.sleep(1_ms)
-    }
+    Swag.require(position.isProvisional)
+    Atomic.exchange(ref g_HoldIndexing, 0)
+    reader.waitForIndex()
 
     let final = expect reader.resolvePosition(position)
-    Swag.require(final.index == Wanted + (position.isProvisional ? FramePiece.frames : 0))
+    Swag.require(final.index == Wanted + FramePiece.frames)
 }

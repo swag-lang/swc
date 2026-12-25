@@ -109,10 +109,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     var session = openTestViewer(Html.viewerPlugin(), ref host.root, fileName)
     let view    = assume cast(*Html.Panel, session.view)
     defer view.setZoom(100)
-    for 128 where session.isLoading!()
-    {
-        host.fireTimers()
-    }
+    completeLoading(ref host, "the html outline to load", func|ref session|()->bool => session.isLoading!())
 
     let outline = assume cast(*DocumentOutline, session.sidePanel!.children[0])
     Swag.require(outline.rows.count == 2 and outline.rows[0].level == 0 and outline.rows[1].level == 2)
@@ -199,12 +196,12 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     window.applyLayout()
 
     let outline = unwrap (assume cast(*MarkdownText.ZoomButton, window.currentInfo!.children[0])).outline
-    let caption = window.outlineCaptionButton
+    let caption = unwrap window.readingLine.outline
     Swag.require(caption.isLocallyVisible() and caption.icon.isValid() and not caption.isChecked)
     Swag.require(window.currentSidePanelButton!.id == OutlineToggleId)
-    Swag.require(caption.position.right() <= window.windowMenuCaptionButton.position.x)
+    Swag.require(caption.surfaceRect().y >= window.readingLine.surfaceRect().y)
 
-    caption.button.sigPressed.call(caption.button)
+    caption.sigPressed.call(cast(*Button, caption))
     host.pumpPostedEvents()
     Swag.require(caption.isChecked and caption.checkIndicator == .Frame)
     Swag.require(outline.toggle.isChecked and window.mainSplitter.isPaneVisible(ViewerWindow.LeftPanelIndex))
@@ -216,7 +213,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Swag.require(not caption.isChecked and
                  not outline.toggle.isChecked and
                  not window.mainSplitter.isPaneVisible(ViewerWindow.LeftPanelIndex))
-    caption.button.sigPressed.call(caption.button)
+    caption.sigPressed.call(cast(*Button, caption))
     host.pumpPostedEvents()
     outline.toggle.setChecked(false)
     outline.toggle.sigCheckedChanged.call(outline.toggle)

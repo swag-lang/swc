@@ -56,7 +56,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   when the owner and the child have the same type. Two rules need the compiler: nothing else than `Children` holds an
   object with an `Up` field, and the links are cleared before the first field of the owner is released, where today they
   are when the field `Children` is.
-- Evidence: `src/semantic/typeend.swg` tells what the end of a type ends, through its fields, its arrays, its owned pointers
+- Evidence: `src/semantic/types/typeend.swg` tells what the end of a type ends, through its fields, its arrays, its owned pointers
   and the `drops` clauses. An `Own!{T}` can hold an object that only starts with a `T`: its other fields are not there.
 - Evidence: `swc fix --clauses` exists since 2026-12-24. It wrote 325 clauses in 244 functions of `core` in 0.7 s, and 147 in
   102 functions of `swagvault` in 1.5 s. `swagvault` is then the same program but for the date in it, and `sema` takes
@@ -82,7 +82,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.004 — Check owners and views in strict sources
 
 - Tags: #feature #design #safety #language #compiler
-- Evidence: `src/semantic/strict/memory*.swg` checks each strict function in two walks, with no body of a callee except those of private
+- Evidence: `src/semantic/strict/memory/*.swg` checks each strict function in two walks, with no body of a callee except those of private
   functions of the same file, in the order of their calls. It judges ended and moved views, views that leave, the clauses `ends`,
   `ends any`, `keeps`, `result from` and `drops` against the body, the arguments that reach what a call ends, the ends of types,
   closures, methods of interfaces, and values that can go inside themselves. The cases are in `tests/strict/memory`. A strict
@@ -112,7 +112,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the object that they know there, or all that this way leads to when it is longer than one address (`memory.closure_interface.swg`,
   `memory.inner_interface.swg`).
 - Evidence: a region says all that a variable can show in a function, whenever that is. The variables that also receive a constant are followed
-  apart, 64 for a function at most, and an event ends nothing of one that shows only a constant then (`memoryfresh.swg`,
+  apart, 64 for a function at most, and an event ends nothing of one that shows only a constant then (`memory/fresh.swg`,
   `memory.replaced_view.swg`, `memory.shown_constant.swg`). Replaced by a view of another owner, a variable is still refused.
 - Decided: a call of a function `where drops T` ends what the values of type `T` own in what its arguments have, and leaves the places of these
   values: `let first = ref numbers[0]` stays good after a sort of numbers. In a body, `drops T` alone covers an assignment over a `T`, its
@@ -120,14 +120,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the count of a view is a number. `return text.count` reads it before the variables of the function end
   (`memory.returned_count.swg`).
 - Evidence: a branch on a variable that only receives constants goes one way when a single value can come there, which `return result`
-  needs beside a `defer` that closes `result` unless a flag is set (`memoryflags.swg`, `memory.kept_flag.swg`).
+  needs beside a `defer` that closes `result` unless a flag is set (`memory/flags.swg`, `memory.kept_flag.swg`).
 - Decided: `way keeps name` does not cover a view left behind a view of `way`, as `way.plain.text = name.toString()`. The clause names the field
   that leads there, `way.plain keeps name`, and the caller then follows the object that this field shows (`memory.keeps_behind.swg`).
 - Decided: a plain value that leaves an element of a block, as in a `swap` or a sort, says nothing of the other elements, and may stay out of its
   place at the end of the function. The elements of a block are not told apart, so a read of the element itself is accepted.
-- Evidence: an event can end some addresses of a region and not the others (`memorycase.swg`): those of the case of a union, and those
+- Evidence: an event can end some addresses of a region and not the others (`memory/case.swg`): those of the case of a union, and those
   that a call found inside an object that the same variable can show (`memory.found_part.swg`). The end of a value with an `opDrop` reads
-  what this value shows (`memorydrop.swg`). The result is read again at the end of the function (`memory.deferred_end.swg`).
+  what this value shows (`memory/drop.swg`). The result is read again at the end of the function (`memory.deferred_end.swg`).
 - Evidence: the addresses of a type count in the work of a function, and arrays inside arrays no longer list each one of their elements
   (`memory.nested_arrays.swg`).
 - Decided: a text never shows a field that is one number of 8 bits, so that two records with a text and such a number can change places
@@ -135,14 +135,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a call through an interface reads the method that the compiler wrote down for this call (`memory.interface_view.swg`). The checker
   looked for it in the code before, and did not find it for an interface that a variable holds in two registers.
 - Evidence: what a call finds in an object can be a part of several places. Its addresses are tied to those of each place that only the
-  function reaches (`memoryways.swg`, `memory.two_ways.swg`), and the events look by type at the places that others reach. A search
+  function reaches (`memory/ways.swg`, `memory.two_ways.swg`), and the events look by type at the places that others reach. A search
   behind addresses follows types for 4 addresses, and after them what the code wrote. `strictways.swg`, a test of the compiler module,
   writes 3,456 functions: a chain of 1 to 6 objects, by a view, an `Own`, an `Array` or a field, with one or two fields of the same
   type, from a parameter or a local, each wrong function beside a right one. Of 174 wrong reads of locals tried before, 60 were accepted.
-- Evidence: a place of the checker can stand for several objects, and keeps the list of their types (`RegionType` in `memorygraph.swg`,
+- Evidence: a place of the checker can stand for several objects, and keeps the list of their types (`RegionType` in `memory/graph.swg`,
   `memory.joined_types.swg`, `memory.mixed_constant.swg`). It kept one type before, which depended on the order: a view was good after
   the end of its object when an array of another type stood beside it in the same value.
-- Evidence: the elements of an array of more than eight have the place of the first one (`sharedPlace` in `memorytypes.swg`,
+- Evidence: the elements of an array of more than eight have the place of the first one (`sharedPlace` in `memory/types.swg`,
   `memory.long_array.swg`), and an index never leaves its array. What an element receives replaces nothing of the others. An index
   joined all the addresses of the object before, so that `Program.clear` of the compiler was refused at each line after the first.
 - Evidence: a variable of a function ends with what it owns, whatever can show it, so what a function writes in an object
@@ -151,7 +151,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   there. The error is on the move, and no longer on the `return` (`memory.moved_from_element.swg`).
 - Decided: `ends pair` covers in the body what `pair` owns, and nothing that a field of it only shows. The body needs `ends pair.item` or
   `ends any Item` for this, as the caller knows that `pair` does not own it (`memory.behind_a_view.swg`).
-- Evidence: a closure is one value for the checker, with its code and its captures, whatever holds it (`memoryclosure.swg`). The cases are
+- Evidence: a closure is one value for the checker, with its code and its captures, whatever holds it (`memory/closure.swg`). The cases are
   `memory.closure_value.swg`, `memory.closure_values.swg`, `memory.closure_capture.swg`, `memory.closure_argument.swg`,
   `memory.taken_again.swg` and `memory.move_capture.swg`. `strictwatch.swg` with 40 seeds and every form accepts none of 342 with an
   ended or released storage; it accepted 49 of 217 with 25 seeds before.
@@ -190,10 +190,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   code names one of them, or joins it with another kind of region: it then takes a copy (`open`). An address without a type, as the
   state of a closure, stays in each region (`ownWordAt`). Every error of `core` and `compiler` stays, and one of `swagvault` names another
   owner of the same place.
-- For the Memory agent: the search of what is behind an argument changed in `memorycall.swg`, and the errors did not. `MemoryTypes.waysOf`
+- For the Memory agent: the search of what is behind an argument changed in `memory/call.swg`, and the errors did not. `MemoryTypes.waysOf`
   gives the addresses of a type that lead to another one, listed once, and `addPartsBehind` keeps what a search found for the next call.
   A region with an outline has the words of this one after its own, from a head without a use (`HeadOffset`), so a walk of the
   words has to test their use. `climb` follows the links of a region once. The tables use `MarkTable`, which forgets its keys at once.
+- Speed: what is left is the limit of the design, 530, 1,795 and 2,638 M instructions of `checkStrict` for `core`, `compiler` and
+  `swagvault`, and 4,074 for `gui` ([measures](../docs/design/safety/measures.md#5-the-time-of-each-change-of-a-checker)). `tieWays` follows
+  again only the ways whose regions changed, and is still 60% of `swagvault`; `readAll`, `followViews` and `findSelfStores` are half of
+  `compiler`. No approximation: one that left objects apart lost 34 errors in `gui` and `swagvault`. Ideas not tried: open the fields of
+  an object only when the code names one of them, and do not compare a pair of regions twice before it waits. Tried without a gain: a
+  shorter search of a region or of a key, and one answer for the stores that say the same of a field.
 - For the Memory agent: no function of `swagvault` is too large now. Once the first walk is done, `RegionGraph.trim` leaves one link of
   those that say the same, `climb` keeps its answers (`climbLists`), and stops at the first place that its caller looks for
   (`climbGoal`). `joinLoose` walks the links once. Three functions of `gui` that were too large are judged too.
@@ -209,10 +215,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   interface that an object keeps still counts as a part of everything. To leave them out was tried and is not chosen, since it accepts
   storage that ended (`tests/strict/memory/memory.kept_unknown.swg`, and "Not chosen" of the design).
 - Decided: a function that ends a part of an object of its caller leaves no view that ended in the fields of this object, at each way out and
-  before a call that can reach the object. Its callers rely on it, and read the object after the call (`memoryown.swg`,
+  before a call that can reach the object. Its callers rely on it, and read the object after the call (`memory/own.swg`,
   `memory.own_view.swg`, `memory.stream_through.swg`). A private function without a clause is not held to it: its callers know which objects
   it leaves so. Only the fields of the object itself count, and not what is in the storage that it owns.
-- Evidence: whether a field can show a part of its own object is a fact of the type (`memoryself.swg`). Each source is judged
+- Evidence: whether a field can show a part of its own object is a fact of the type (`memory/self.swg`). Each source is judged
   as if no field does, and tells what its functions store. The sources that relied on a field that does are then judged
   again, once. A store in another source than the one of the type is refused (`memory.self_view.swg`,
   `memory.self_view_ways.swg`, `support/reader.swg`). A field `string` or slice without a mark is a view, also in a struct
@@ -224,15 +230,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   A number read from a union is no view, whatever another case has at its place (`memory.union_element.swg`).
 - Evidence: `ends .target.buffer` says nothing of the other fields of the object, and its body cannot know whether they show the
   same bytes. Who puts the two views in the object answers for it: the caller of the method when it has the object, and else the
-  function that gives the object to somebody (`memoryshare.swg`, `memory.shared_fields.swg`).
+  function that gives the object to somebody (`memory/share.swg`, `memory.shared_fields.swg`).
 - Hole: an object with two such fields that leaves in an `Own` made by a call, as `Own!{Stream}.create(Stream{...})`, is
   not looked at, since its regions are those of a result.
 - Evidence: an `opDrop` cannot use, by a view, an object of a type that can own its own object, since the end of this owner can be what
   runs it (`memory.drop_parent.swg`). An `Up` is empty by then.
 - Refused on purpose: `swap` and the sorts of `core`, for a type that owns an object. The two addresses can be the same one, and the elements of a
   block are not told apart, so that nothing proves that the value read was not moved. They need trusted blocks in `core`.
-- Decided: `Swag.Owns` is accepted on a list of pointers, which then owns their objects (`memorylist.swg`, `memory.owned_list.swg`).
-  `ends .items` says nothing of the objects: with `drops Item` they end too, and `ends any Item.text` says what ends inside them. A pointer
+- Decided: `Swag.Owns` is accepted on a list of pointers, which then owns their objects (`memory/list.swg`, `memory.owned_list.swg`).
+  `ends .items` says nothing of the objects: with `drops Item` they end too. `ends .items.text` says what ends inside the objects of this
+  list, and `ends any Item.text` inside any object of this type. A pointer
   goes in the list once, from a call that makes the object or takes it out of such a list, and only such a pointer can be deleted.
   A loop that deletes the elements in place is refused: `while not .items.isEmpty()` with `popBack` is the way, or `ArrayPtr`.
 - Decided: `ends item` with `drops T`, for a parameter `*T`, says that the call releases the object itself, as `Memory.delete`
@@ -250,18 +257,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   - a view of the list that leaves by a result, or in a field of a public type, makes the clause needed again, with a message where the
     clause is missing;
   - inside the module, a callback, a method of an interface and a stored closure are calls that can write.
-- Evidence: a list or a field with `Swag.Owns` is judged when `add` puts an object in it. The write of an element or of the field, the copy of
-  the list and the `delete` of a view of a kept object are not, so that two owners can release one object
-  (`tests/strict/open/memory.owned_twice.swg`).
+- Evidence: in a function as large as `Svg.Parser.parseContent`, a local list cannot be told apart from the object that it is moved into
+  later, so that a change of its objects before the move asks `ends any`. A private function that builds the list solves it.
+- `Voice.codec` of `audio` can take `Swag.Owns` once `ICodec` has a method that says `drops ICodec`. Each codec has to write it.
+- Refused on purpose: `Memory.delete(.item)` then `.item = Memory.new!{Item}()`, for a field with `Swag.Owns`. The program can have a handle or
+  a closure that leads to the struct, so that the second call could read the field. Make the new object first, or write null before.
 - Question for the owner, from `gui`: the functions that run the loop of the events, as `Application.runFrame` and a modal box, can end each
   thing that the application releases between two events: windows, themes, timers, images, items. About 87 functions of `gui`, and each
   strict function that calls one, need more than ten clauses for it. Proposal: one name for "what the application releases between two
   events", which `gui` declares once and a clause can name, as `ends released` with a list of types on the declaration.
-- Question for the owner, from `pixel`: a clause cannot name what the items of an owned list own, as `ends .paths.polygon.points`, so that a
-  function that fills one new path must say `ends any LinePath.elements`. Four functions are trusted for it today. Proposal: accept a field
-  of the element type after an owned list, about each element. The caller then loses only its views of this list.
-- Question for the owner, from `audio`: `Swag.Owns` needs a pointer, and `Voice.codec` is a `maybe ICodec` that the voice releases. Proposal:
-  accept it on an interface, whose object ends with the `drops` of the interface.
 - Evidence: the address in a `Swag.RWLock` and in a `Swag.Condition` shows nothing, as the one in a `Swag.Mutex`.
 - Evidence: the writes of a variable that keeps an address are told apart (`memory.turns.swg`). A variable whose address is taken, or
   that is a field, still joins its views.
@@ -271,13 +275,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   gives it back) ends the views of the fields that `levels.guardOf` binds to this lock, and
   a call that waits (`effects.of(program, callee).waits`, or `.Wait`, `.Meet`, `.Join` and `parallel for`) ends the views of `tls`.
 - Evidence: the regions of one type share their words from the first address on that a search follows by its type (`MaxPaths`), and the
-  addresses of two regions are compared through lists by offset and type (`memoryways.swg`). A function can use 16 million steps, and no
+  addresses of two regions are compared through lists by offset and type (`memory/ways.swg`). A function can use 16 million steps, and no
   function of `core`, `compiler`, `pixel`, `gui` and `swagvault` needs more than 10. The checker takes 2.7 s of one thread on
   `swagvault` and 12 s on `gui`, mostly to tie the objects that calls made to the places that they can be.
-- Evidence: a hole is left, and does not depend on the above. A closure that empties a list with `Swag.Owns` does not end its objects for
-  the function that calls it, even by its name: `let kid = root.create()`, `let end = func|ref root|() { root.clear(); }`, `end()`, then
-  `kid.name.length` is accepted, where `root.clear()` in place of `end()` is refused.
+- Evidence: a call ends the objects of a list with `Swag.Owns` that it reaches through a closure, a private function or a view, as
+  `drops` says (`memory.owned_closure.swg`).
+- Evidence: the copies of the variables that a debugger reads (`--debug`) say nothing to the memory checker. `strict` with `--debug` passes, but for
+  `values.writes_new.swg:49` and `values.wrong_callee.swg:10`, where the checker of the values gives another answer.
 - Evidence: right code is refused: `node.name = value` on the result of `Memory.new!{Node}()` asks for `ends any Node.name`.
+- Evidence: right code is refused: a variable that can have one of two closures joins what they captured, so that a call of one of them ends
+  what the other captured too (`tests/strict/open/memory.two_closures.swg`).
 - Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
 - Related: design.safety.003, design.safety.007
@@ -285,7 +292,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.005 — Check tasks, locks and waits in strict sources
 
 - Tags: #feature #design #safety #concurrency #language #compiler
-- Evidence: `src/semantic/strict/threads*.swg` checks the locks: the storage of `Swag.GuardedBy`, the levels in each function and across
+- Evidence: `src/semantic/strict/threads/*.swg` checks the locks: the storage of `Swag.GuardedBy`, the levels in each function and across
   modules, the clauses `holds`, `locks`, `waits` and `never locks`, the locks by hand, and the waits without a limit. The cases are in
   `tests/strict/threads`. It also checks what a task receives, what is used before its `join`, the forms of the index of a parallel
   loop, and the globals that code can write. It also refuses the stale values and the split updates (`threads.stale.swg`). It
@@ -320,7 +327,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   call, on the thread of the caller. For 004 (`memory.closure_argument.swg`) and 006 (a closure under `never`), one function answers whether a
   parameter does so: `function.effects.runsDuringCall(callee, param)`, with the number of the function and the one of the parameter.
   `function.effects.closureUseOf(body)` gives where a closure is given, when nothing else can run it. Both are known before the checks of the
-  functions start. `threads.closures.swg` follows the parameter in each body, and refuses a strict function that lets it run later without
+  functions start. `threads/closures.swg` follows the parameter in each body, and refuses a strict function that lets it run later without
   a clause. The cases are in `threads.callback.swg`.
 - Next: refused until it is worth the work: a closure that captures the closure of a parameter by `ref` can take any lock, a parameter `func||`
   put in a field of a local structure needs `keeps`, and a plain `func` never has the executor of its caller.
@@ -406,10 +413,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 ### design.safety.006 — Check values and effects in strict sources
 
 - Tags: #feature #safety #language #compiler
-- Evidence: `valueseffect.swg` checks `never`, and `valuescircle.swg` finds the functions that call each other. A call does all that its
+- Evidence: `values/effect.swg` checks `never`, and `values/circle.swg` finds the functions that call each other. A call does all that its
   callee does not deny, and only the body of a function that its source alone can call is read.
 - Evidence: a condition after `where` can depend on the arguments. Each call tests it, and a strict source proves it there, as
-  a step of `Swag.prove`: no test stays. `valuesmemory.swg` finds the reads that give the same value, and `GuardProver` does the
+  a step of `Swag.prove`: no test stays. `values/memory.swg` finds the reads that give the same value, and `GuardProver` does the
   rest, on the code as it was written.
 - Evidence: a function with such a condition has no address and implements no method of an interface, and an `opDrop` cannot have
   one. A condition that writes is refused.
@@ -420,7 +427,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a function that never writes can write its own variables, its result, its error, what its closures captured of these by reference,
   and what a value owns that a call with `result from nothing` just made. `result from .object` gives the last one when `.object` has
   `Swag.Owns` and its content shows nothing else. This trusts the `result` clauses, which the checker of the memory has to verify.
-- Evidence: `valuesend.swg` adds the end of the real type to `never writes` beside `drops T`, and refuses the call that hides an object whose
+- Evidence: `values/end.swg` adds the end of the real type to `never writes` beside `drops T`, and refuses the call that hides an object whose
   end writes in an owner of its first part. In `core`, the collections, `String` and `Own` promise it. `Shared` does not, since its count is
   seen by others.
 - Decided: `never writes` leaves out the state of the allocators. `allocatorstate.swg` marks it, each call makes it forgotten, and a condition on
@@ -437,7 +444,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `count() < n` says nothing of the field that `count` returns: a condition has to name the same place as the test.
 - Evidence: `never varies` refuses an address read as a number. The order of two pointers `[*] T` is not refused.
 - Decided: no notation tells what a closure given to a parameter never does. The function that calls it promises for itself only, and the one
-  that gives it adds its effects (`valuescallbacks.swg`, `values.callback.swg`). The closure has to be written in the call or in a variable
+  that gives it adds its effects (`values/callbacks.swg`, `values.callback.swg`). The closure has to be written in the call or in a variable
   with this value only, or be a parameter that is passed on. Refused under `never` until it is worth the work: a closure that captures
   the closure of a parameter, a parameter `func||` that receives closures itself, and `null` for a `maybe func||`.
 - Evidence: `swc fix --clauses` proposes `never writes` without knowing which closures only run during a call: it proposes

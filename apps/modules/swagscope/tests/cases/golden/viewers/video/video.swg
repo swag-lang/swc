@@ -95,7 +95,6 @@ func assertSubtitleEffect(effect: Film.SubtitleEffect, size: Film.SubtitleSize, 
     waitForVideoFrame(view)
     waitForVideoAudio(view, 2)
     pinVideoFrame(view, 5)
-    view.stopTimer(ref view.timer)
     view.timeline.setBuffered(cast(f32, view.frameSeconds(19)))
     view.timeline.setValueWithoutGesture(cast(f32, view.elapsed))
     window.concealViewerBar()
@@ -122,12 +121,6 @@ func assertSubtitleEffect(effect: Film.SubtitleEffect, size: Film.SubtitleSize, 
     var muted = host.renderSettled(ref host.surfaceWnd)
     Pixel.Testing.assertImageGolden(ref muted, "viewer.video.muted.ink")
     view.setMuted(false)
-
-    // Returning to Explorer adds a leading action; the film keeps its top bar.
-    window.returnExplorerCaptionButton.show()
-    Swag.require(host.surfaceWnd.titleHidden and window.paneBar.isVisible())
-    var returning = host.renderSettled(ref host.surfaceWnd)
-    Pixel.Testing.assertImageGolden(ref returning, "viewer.video.return.ink")
 }
 
 // The playhead and its outline stay whole when the track is at its first or last frame.

@@ -249,6 +249,7 @@ using Core.Math
     let gpu: IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 

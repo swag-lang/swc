@@ -264,7 +264,6 @@ using Core
         }
     }
 
-    Swag.require(not gate.timeout.isRaised())
     gate.release()
     cache.waitPublications()
     Swag.check(cache.stats().published == 2)

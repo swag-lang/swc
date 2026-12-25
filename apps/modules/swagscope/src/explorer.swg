@@ -189,45 +189,48 @@ struct Explorer
 
     late
     {
-        window:         *ViewerWindow
-        header:         *Wnd
-        tools:          *StackLayoutCtrl
-        address:        *PathBar
-        title:          *Label
-        status:         *Label
-        failure:        *ViewerErrorView
-        extractAll:     *IconButton
-        modeMenu:       *IconButton     // Opens the Explorer's view options.
-        sortButton:     *IconButton     // Opens the sort choices for the tiles.
-        pinFolder:      *IconButton
-        paneForm:       *PaneSelector     // Tree, Folder or File.
-        linkButton:     *IconButton       // The link of the pane, which starts its foot.
-        moreButton:     *IconButton       // The other actions of the pane, among them adding one.
-        closeButton:    *IconButton       // Closes the pane.
-        backButton:     *IconButton
-        forwardButton:  *IconButton
-        upButton:       *IconButton
-        searchButton:   *IconButton
-        kindChip:       *ExplorerChip
-        queryChip:      *ExplorerChip     // The name looked for.
-        scopeChip:      *ExplorerChip     // Says the query looks below the folder.
-        foot:           *Wnd
-        footLabel:      *Label
-        footSpace:      *Label     // The room left on the volume, at the end of the foot.
-        openLink:       *IconButton
-        compareLink:    *IconButton
-        stopLink:       *IconButton
-        skippedLink:    *IconButton     // Opens the places a search did not enter.
-        filesLink:      *IconButton     // Lists or hides the files of the tree.
-        emptyBelow:     *IconButton     // The two ways out of an empty filter result.
-        emptyClear:     *IconButton
-        filter:         *EditBox
-        list:           *ListCtrl
-        archiveHeader:  *Header
-        scroll:         *ScrollWnd
-        grid:           *ExplorerGrid
+        window:        *ViewerWindow
+        header:        *Wnd
+        tools:         *StackLayoutCtrl
+        address:       *PathBar
+        title:         *Label
+        status:        *Label
+        failure:       *ViewerErrorView
+        extractAll:    *IconButton
+        modeMenu:      *IconButton     // Opens the Explorer's view options.
+        sortButton:    *IconButton     // Opens the sort choices for the tiles.
+        pinFolder:     *IconButton
+        paneForm:      *PaneSelector     // Tree, Folder or File.
+        linkButton:    *IconButton       // The link of the pane, which starts its foot.
+        moreButton:    *IconButton       // The other actions of the pane, among them adding one.
+        closeButton:   *IconButton       // Closes the pane.
+        backButton:    *IconButton
+        forwardButton: *IconButton
+        upButton:      *IconButton
+        searchButton:  *IconButton
+        kindChip:      *ExplorerChip
+        queryChip:     *ExplorerChip     // The name looked for.
+        scopeChip:     *ExplorerChip     // Says the query looks below the folder.
+        foot:          *Wnd
+        footLabel:     *Label
+        footSpace:     *Label     // The room left on the volume, at the end of the foot.
+        openLink:      *IconButton
+        compareLink:   *IconButton
+        stopLink:      *IconButton
+        skippedLink:   *IconButton     // Opens the places a search did not enter.
+        filesLink:     *IconButton     // Lists or hides the files of the tree.
+        emptyBelow:    *IconButton     // The two ways out of an empty filter result.
+        emptyClear:    *IconButton
+        filter:        *EditBox
+        list:          *ListCtrl
+        archiveHeader: *Header
+        scroll:        *ScrollWnd
+        grid:          *ExplorerGrid
     }
 
+    lockMark:              maybe *IconButton     // Says the folder is read in private.
+    storeMark:             maybe *IconButton     // Says the folder is a File Store.
+    readButton:            maybe *IconButton     // Goes back to reading the document listed here.
     detailNameWidth:       f32
     density:               ExplorerDensity       = .Full     // What the width of the cell last had room for.
     columnsRoom:           f32     // The width of the page the Details columns were fitted to.
@@ -270,6 +273,7 @@ struct Explorer
     watchTimer:            maybe *Timer
     folderSizeRevision:    u64                   = Swag.U64.Max
     watchRefreshAt:        u64
+    watchDebounce:         u64                   = 400_000     // Microseconds a change waits for its writer to finish.
     watchReload:           bool
     refreshPending:        bool
     dragSource:            maybe *Wnd
@@ -344,7 +348,7 @@ func kindFilterIcon(filter: ExplorerKindFilter)->ThemeIcons
 impl Explorer
 {
     // The air between a pane and its edges, the same at every width: a pane fills the room it has.
-    const PageMargin       = 12.0
+    const PageMargin = 12.0
 
     // The size the title of an album is set in.
     const TitleFontSize    = 36_u32
@@ -785,25 +789,6 @@ impl Explorer
             .hide()
         }
 
-        // Views without column headers open their sort options from the toolbar.
-        with .sortButton = IconButton.createQuiet(.tools, menu: false)
-        {
-            .layoutSpec.alignY = .Center
-            .resize(0, ControlSize)
-            .setTextPosition(.Left)
-            .sigPressed += func|view = me|(_) { view.showSortMenu() }
-            .hide()
-        }
-
-        // One quiet glyph opens the options of the page.
-        with .modeMenu = IconButton.createQuiet(.tools)
-        {
-            .layoutSpec.alignY = .Center
-            .resize(0, ControlSize)
-            .toolTip    = appStrings().explore_View
-            .sigPressed += func|view = me|(_) { view.showModeMenu() }
-        }
-
         // The command names the pin for menus and the lens: the bar shows its glyph alone.
         with .pinFolder = IconButton.createQuiet(.tools, ViewerCommands.PinFolder, menu: false)
         {
@@ -880,7 +865,7 @@ impl Explorer
         where ends any IconButton
         where ends any SurfaceWnd
         where ends me =>
-        OptionSheet.View.create(.modeMenu, func|view = me|(page) { view.describeViewOptions(page) }, owner: me)
+            OptionSheet.View.create(.modeMenu, func|view = me|(page) { view.describeViewOptions(page) }, owner: me)
 
     // Chooses the entry at `row` alone and brings it into view, whatever the listing shows.
     mtd revealRow(row: u64)
@@ -1241,8 +1226,8 @@ impl Explorer
     mtd refreshQuietMenus()
     {
         let text = appStrings()
-        .modeMenu.toolTip       = text.explore_View
-        .searchButton.toolTip   = text.ui_FilterFiles
+        .modeMenu.toolTip     = text.explore_View
+        .searchButton.toolTip = text.ui_FilterFiles
         .paneForm.refresh()
         .extractAll.setQuietText(text.cmd_ExtractAll)
         .window.refreshExplorerCaption()
@@ -1766,7 +1751,7 @@ impl Explorer
             return
         }
 
-        let tree   = unwrap .folderTree
+        let tree = unwrap .folderTree
         tree.setShowsFiles(.treeShowsFiles())
         let target = .window.workspace?.linkedFollowingExplorer(.window) orelse me
         if target.showingPlaces()
@@ -1777,9 +1762,13 @@ impl Explorer
         {
             let path = target.listingMatchesRequest and target.listing.isArchive ?
                        (Path.directoryName(target.nativeArchivePath()) orelse "") : target.requested.toString()
+
             // A file chosen in this folder keeps the mark while the tree lists files.
             let file = .treeFile.toString()
-            if target == me and tree.isShowingFiles() and file.count and Path.equals(Path.directoryName(file) orelse "", path)
+            if target == me and
+               tree.isShowingFiles() and
+               file.count and
+               Path.equals(Path.directoryName(file) orelse "", path)
             {
                 tree.follow(file, confirmed: true)
             }
@@ -3317,7 +3306,7 @@ impl Explorer
         }
 
         // A metadata refresh with the same rows keeps the keyboard range anchor.
-        if preserveRows and Slice.equals(previousRows.toSlice(), .shown.toSlice())
+        if preserveRows and .list.isVirtual and Slice.equals(previousRows.toSlice(), .shown.toSlice())
         {
             .list.setVirtualSections(.groups.toSlice())
             .list.invalidate()
@@ -3534,7 +3523,7 @@ impl Explorer
     // Names the folder of a search result.
     mtd locationOf(entry: *const ExplorerEntry)->string
         where result from entry =>
-        entry.location.isEmpty() ? appStrings().explore_ThisFolder : entry.location.toString()
+            entry.location.isEmpty() ? appStrings().explore_ThisFolder : entry.location.toString()
 
     private mtd fitNameColumn()
     {
@@ -4085,7 +4074,10 @@ impl Explorer
     // A file can be dragged out to a reader, and a folder of the disk to any pane to be listed there.
     mtd const isDraggableEntry(index: u64)->bool
         => .isReaderEntry(index) or
-           (index < .entries.count and .entries[index].directory and not .listing.isArchive and not .listing.isFileStore)
+           (index < .entries.count and
+            .entries[index].directory and
+            not .listing.isArchive and
+            not .listing.isFileStore)
 
     mtd const isReaderEntry(index: u64)->bool
     {
@@ -4656,7 +4648,7 @@ impl IWnd for Explorer
         let now = Time.monotonicMicroseconds()
         if .load.pollChanges() and not .watchRefreshAt
         {
-            .watchRefreshAt = now + 400_000
+            .watchRefreshAt = now + .watchDebounce
         }
 
         if .watchRefreshAt and now >= .watchRefreshAt
@@ -4752,7 +4744,7 @@ impl IWnd for Explorer
             {
                 if .load.pollChanges() and not .watchRefreshAt
                 {
-                    .watchRefreshAt = Time.monotonicMicroseconds() + 400_000
+                    .watchRefreshAt = Time.monotonicMicroseconds() + .watchDebounce
                 }
 
                 .retainOpenWrites(ref listing)
@@ -5992,7 +5984,7 @@ impl ExplorerGrid
         let packedWidth = header.itemWidthAt(1)
         let showMethod  = header.itemWidthAt(4) > 0
         let showMode    = header.itemWidthAt(5) > 0
-        let now         = Time.DateTime.now()
+        let now         = explorerNow()
         painter.setAntialiased(true)
         for row in first until end
         {
@@ -6598,7 +6590,7 @@ impl IWnd for ExplorerGrid
 
         if entry.when.year
         {
-            result += Format.toString("\n%: %", text.explore_Modified, explorerFileTime(entry.when, Time.DateTime.now(), .explorer.window.language))
+            result += Format.toString("\n%: %", text.explore_Modified, explorerFileTime(entry.when, explorerNow(), .explorer.window.language))
         }
 
         if entry.duration

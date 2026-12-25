@@ -131,11 +131,11 @@ func writeOrientedDng(fileName: string, largeWidth = 120_s32, hasThumbnail = tru
     load.start(func|ref entered, ref release|()->u32 fail
     {
         entered.signal()
-        discard try release.waitFor(5_s)
+        release.wait()
         return 1
     },
                ref host.root)
-    Swag.require(expect entered.waitFor(5_s))
+    entered.wait()
 
     let retired = load.retire()
     let pending = load.isPending()

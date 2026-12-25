@@ -364,7 +364,7 @@ private impl ClauseCheck
         }
     }
 
-    // Returns whether what a value keeps does not matter, because the function received this value for itself.
+    // Returns whether what a value keeps does not matter, because the function received this value for itself, or only to read it.
     mtd const isHandedOver(info: *const FunctionInfo, fact: *const StrictFact)->bool
     {
         if fact.kind != .Keeps or fact.place.root != .Param or fact.place.index >= info.paramCount
@@ -373,7 +373,14 @@ private impl ClauseCheck
         }
 
         let param = ref .program.params[info.firstParam + fact.place.index]
-        return param.isMove or param.isForward
+        if param.isMove or param.isForward
+        {
+            return true
+        }
+
+        // The object of a '*const T' only changes by another parameter that leads to it, whose clause tells it.
+        let types = ref .program.types
+        return fact.place.count < 2 and TypeTable.isAddress(types.kindOf(param.type)) and types.get(param.type).flags & .Const != .Zero
     }
 
     // Returns whether a signature says that the whole parameter keeps what one of its fields keeps, and no caller can name this field.
@@ -577,7 +584,14 @@ private impl ClauseCheck
         case .Param where place.index < info.paramCount:
             let param  = ref program.params[info.firstParam + place.index]
             var path: String
-            let isSeen = place.count == 0 or .walk(param.type, place.steps[0], ref path, isEnd, false)
+            var isSeen = place.count == 0 or .walk(param.type, place.steps[0], ref path, isEnd, false)
+            if isSeen and place.count == 3 and place.steps[1].first == AnyOffset
+            {
+                // A field of the objects of a list.
+                let word = .types.wordAt(.rootOf(param.type), place.steps[0].first)
+                isSeen = .walk(.program.types.get(.program.types.plainOf(word.target)).element, place.steps[2], ref path, isEnd, false)
+            }
+
             if not param.isMe or path.isEmpty()
             {
                 text.append(.nameOf(info, place.index))

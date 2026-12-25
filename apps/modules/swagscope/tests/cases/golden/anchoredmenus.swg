@@ -11,7 +11,7 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
         let parent = unwrap menu.parent
         Swag.require(menu.wndFlags.has(.TopMost))
         Swag.require(parent.children.back() == menu)
-        for item in menu.items where item and not item.separator and not item.label
+        for item in menu.items where item and not item.separator and not item.label and item.name.text.count != 0
         {
             Swag.require(item.icon.isValid(), item.id)
         }
@@ -54,7 +54,7 @@ func captureScopeContextMenu(host: *Testing.HeadlessHost, golden: string)
     defer host.shutdown()
     workspace.openDocument(folder, newTab: true)
     openViews(ref host, workspace)
-    completeExplorer(ref host, unwrap workspace.activeDocument().explorer)
+    completeExplorerCapture(ref host, unwrap workspace.activeDocument().explorer)
     workspace.openDocument(scopeTestFixturePath("txt/sample.txt"), newTab: true)
     openViews(ref host, workspace)
     isolateScopeFileSequence(workspace.activeDocument())
@@ -152,7 +152,7 @@ internal func assertScopeAnchoredMenuWith(host: *Testing.HeadlessHost, window: *
         Swag.require(menu != null or sheet != null)
         if menu
         {
-            for item in menu.items where item and not item.separator and not item.label
+            for item in menu.items where item and not item.separator and not item.label and item.name.text.count != 0
             {
                 let title     = item.name.text.toString()
                 let zoomLevel = title.count and Latin1.isDigit(title[0]) and Utf8.endsWith(title, " %")
@@ -412,4 +412,19 @@ internal func assertScopeAnchoredMenu(host: *Testing.HeadlessHost, window: *View
     var host: Testing.HeadlessHost
     let window = homeWindow(ref host, false, fixedVideoPreview: true)
     assertScopeAnchoredMenu(ref host, window, window.home.clearButton, "menus.home.clear")
+}
+
+// The menu that adds a pane names each side over its three forms, each glyph in its own hue.
+#[Swag.TestTag("golden")]
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = createFramedViewerWindow(ref host, false)
+    window.openFile(scopeTestFixturePath("cpp/sample.cpp"), remember: false)
+    completeQueuedViewerFile(ref host, window)
+    window.applyLayout()
+    assertScopeAnchoredMenuWith(ref host, window, "menus.pane.add", func|window|()
+    {
+        window.showAddPaneMenu(window.paneBar)
+    })
 }

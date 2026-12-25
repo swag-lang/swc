@@ -249,12 +249,11 @@ struct NativeInputProbe
     var peer   = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [script.toString(), id.toString()],
                                                        standardOutput: .Pipe, standardError: .Pipe})
     defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
-    let deadline = Time.monotonicMilliseconds() + 3000
-    while peer.isRunning() and Time.monotonicMilliseconds() < deadline
+    Threading.waitUntil("the input peer to end", func|ref app, ref peer|()->bool
     {
         app.runFrame()
-        discard expect peer.tryWaitForExit(5_ms)
-    }
+        return expect peer.tryWaitForExit(5_ms)
+    })
 
     for 8
     {
@@ -300,18 +299,18 @@ struct NativeInputProbe
 
     let context = expect LinuxDesktop.ensure()
     target.captureMouse()
-    Swag.require(target.mouseCapture() == target and context.pointerCapture == surface)
+    Swag.require(target.mouseCapture() == target and context.pointerCapture == surface.windowId)
     target.releaseMouse()
-    Swag.require(target.mouseCapture() == null and context.pointerCapture == null)
+    Swag.require(target.mouseCapture() == null and context.pointerCapture == 0)
 
     target.captureMouse()
-    Swag.require(context.pointerCapture == surface)
+    Swag.require(context.pointerCapture == surface.windowId)
     target.hide()
-    Swag.require(target.mouseCapture() == null and context.pointerCapture == null)
+    Swag.require(target.mouseCapture() == null and context.pointerCapture == 0)
 
     target.show()
     target.captureMouse()
-    Swag.require(context.pointerCapture == surface)
+    Swag.require(context.pointerCapture == surface.windowId)
     target.disable()
-    Swag.require(target.mouseCapture() == null and context.pointerCapture == null)
+    Swag.require(target.mouseCapture() == null and context.pointerCapture == 0)
 }

@@ -27,9 +27,9 @@ union Cell
 // One value fills every leaf of an array of arrays, whatever its elements hold.
 #test
 {
-    const value: Cell = Cell{integer: 7}
+    const value: Cell         = Cell{integer: 7}
     const cells: [2] [3] Cell = value
-    const plain: [2] [3] s32 = 9
+    const plain: [2] [3] s32  = 9
     let cellsCopy = cells
     let plainCopy = plain
     for i in 2

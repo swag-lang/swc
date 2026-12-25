@@ -10,7 +10,7 @@
     let created   = Linux.mkdtemp(temporary.storage())
     Swag.require(created == temporary.buffer)
     defer expect Directory.delete(temporary, recurse: true)
-    let ready  = Path.combine(temporary, "ready")
+    var ready  = Path.combine(temporary, "ready")
     let done   = Path.combine(temporary, "done")
     let script = Path.combine(testSourceRoot(), "fixtures/py/keypad.x11.peer.py")
     for mode in 5
@@ -20,11 +20,7 @@
                                                              arguments: [script.toString(), argument.toString(), temporary.toString()],
                                                              standardOutput: .Pipe, standardError: .Pipe})
         defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
-        let deadline = Time.monotonicMilliseconds() + 3000
-        while not File.exists(ready) and Time.monotonicMilliseconds() < deadline
-        {
-            Threading.Thread.sleep(5_ms)
-        }
+        Threading.waitUntil("the peer is ready or has stopped", func|ref peer, ref ready|()->bool => File.exists(ready) or not peer.isRunning())
 
         Swag.require(File.exists(ready), "native keypad peer did not become ready")
         var keyboard: Input.Keyboard
@@ -42,8 +38,8 @@
 
         // Finish the peer before asserting observations so even a regression restores lock state.
         discard expect File.writeAllText(done, "done")
-        let exited = expect peer.tryWaitForExit(3_s)
-        Swag.require(exited and peer.exitCode() == 0, peer.standardError())
+        discard expect peer.waitForExit()
+        Swag.require(peer.exitCode() == 0, peer.standardError())
         expect File.delete(ready)
         expect File.delete(done)
         Swag.require(pressed and not otherPressed, Format.toString("keypad polling mode %", mode))
@@ -61,7 +57,7 @@
     let created   = Linux.mkdtemp(temporary.storage())
     Swag.require(created == temporary.buffer)
     defer expect Directory.delete(temporary, recurse: true)
-    let ready  = Path.combine(temporary, "ready")
+    var ready  = Path.combine(temporary, "ready")
     let done   = Path.combine(temporary, "done")
     let script = Path.combine(testSourceRoot(), "fixtures/py/pointerbutton.x11.peer.py")
     for button in [1, 3]
@@ -71,11 +67,7 @@
                                                              arguments: [script.toString(), argument.toString(), temporary.toString()],
                                                              standardOutput: .Pipe, standardError: .Pipe})
         defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
-        let deadline = Time.monotonicMilliseconds() + 3000
-        while not File.exists(ready) and Time.monotonicMilliseconds() < deadline
-        {
-            Threading.Thread.sleep(5_ms)
-        }
+        Threading.waitUntil("the peer is ready or has stopped", func|ref peer, ref ready|()->bool => File.exists(ready) or not peer.isRunning())
 
         Swag.require(File.exists(ready), "native pointer peer did not become ready")
         let left   = Input.Mouse.isButtonPressed(.Left)
@@ -84,8 +76,8 @@
 
         // Finish the peer before asserting observations so even a regression releases the button.
         discard expect File.writeAllText(done, "done")
-        let exited = expect peer.tryWaitForExit(3_s)
-        Swag.require(exited and peer.exitCode() == 0, peer.standardError())
+        discard expect peer.waitForExit()
+        Swag.require(peer.exitCode() == 0, peer.standardError())
         expect File.delete(ready)
         expect File.delete(done)
         Swag.require(left == (button == 1) and right == (button == 3) and not middle)

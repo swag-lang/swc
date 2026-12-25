@@ -83,6 +83,8 @@ impl StaticArray
     #[Inline]
     mtd opIndexSet(index: u64, value: T)
         where Reflection.canCopy(T)
+        where me keeps value
+        where ends me
     {
         Debug.safetyBoundCheck(index < .count, "index out of range")
         .buffer[index] = value
@@ -93,6 +95,8 @@ impl StaticArray
     // `arr` can borrow from this array. Asserts if it holds more than `N` elements.
     mtd opSet(arr: [..] const T)
         where Reflection.canCopy(T)
+        where me keeps arr
+        where ends me
     {
         Swag.assert(arr.count <= N, "slice is too big")
 
@@ -183,6 +187,7 @@ impl StaticArray
     //
     // The storage is inline, so this is the same as [[clear]].
     mtd free()
+        where ends me
     {
         .clear()
     }
@@ -204,6 +209,7 @@ impl StaticArray
     // New elements are default-initialized, and elements past `newCount` are dropped. Asserts if
     // `newCount` exceeds `N`.
     mtd resize(newCount: u64)
+        where ends me
     {
         if newCount == .count
         {
@@ -229,6 +235,7 @@ impl StaticArray
 
     // Drops every element and leaves the array empty.
     mtd clear()
+        where ends me
     {
         let oldCount = .count
         #static if Reflection.hasDrop(T)
@@ -248,6 +255,7 @@ impl StaticArray
     //
     // Asserts if the array is full. The value is copied; pass it with `#move` to move it instead.
     mtd addOnce(value: #fwd T)
+        where me keeps value
     {
         if .contains(value)
         {
@@ -263,6 +271,7 @@ impl StaticArray
     //
     // Asserts if the array is full. The value is copied; pass it with `#move` to move it instead.
     mtd add(value: #fwd T)
+        where me keeps value
     {
         Swag.assert(.count != N, "the array is full")
         .buffer[.count] = #nodrop #fwd value
@@ -297,6 +306,8 @@ impl StaticArray
     // Asserts if the array is full. The value is copied; pass it with `#move` to move it instead.
     // Use [[Core.StaticArray.insertBorrowedAt]] for an element of this array.
     mtd insertAt(index: u64, value: #fwd T)
+        where me keeps value
+        where ends me
     {
         Swag.assert(index <= .count, "index out of range")
         if index == .count
@@ -317,6 +328,8 @@ impl StaticArray
     // Asserts if the index exceeds the count or the array is full.
     mtd insertBorrowedAt(index: u64, value: *const T)
         where Reflection.canCopy(T)
+        where me keeps value
+        where ends me
     {
         Swag.assert(index <= .count, "index out of range")
         Swag.assert(.count != N, "the array is full")
@@ -381,6 +394,8 @@ impl StaticArray
     // `values` can borrow from this array. Asserts if the array does not have enough capacity.
     mtd insertAt(index: u64, values: maybe [..] const T)
         where Reflection.canCopy(T)
+        where me keeps values
+        where ends me
     {
         let sliceCount = values.count
         if not sliceCount
@@ -418,6 +433,9 @@ impl StaticArray
     // Asserts if the array does not have enough capacity.
     mtd emplaceAt(index: u64, values: [..] T)
         where Reflection.canCopy(T)
+        where me keeps values
+        where ends me
+        where ends values
     {
         let sliceCount = values.count
         if not sliceCount
@@ -461,6 +479,7 @@ impl StaticArray
     // `values` can be null or borrow from this array. Asserts if the array does not have enough capacity.
     mtd add(values: maybe [..] const T)
         where Reflection.canCopy(T)
+        where me keeps values
     {
         let sliceCount = values.count
         if not sliceCount
@@ -500,6 +519,7 @@ impl StaticArray
     // The order of the remaining elements is preserved.
     #[Inline]
     mtd remove(index, num: u64)
+        where ends me
     {
         .removeAtOrdered(index, num)
     }
@@ -508,6 +528,7 @@ impl StaticArray
     //
     // The order of the remaining elements is not preserved. Does nothing when `value` is absent.
     mtd remove!{V}(value: V)
+        where ends me
     {
         let idx = Slice.findLinear(.toSlice(), value)
         if idx == Swag.U64.Max
@@ -522,6 +543,7 @@ impl StaticArray
     //
     // This takes constant time, but does not preserve the order of the remaining elements.
     mtd removeAt(index: u64)
+        where ends me
     {
         Swag.assert(index < .count, "index out of range")
         .count -= 1
@@ -542,6 +564,7 @@ impl StaticArray
     //
     // This is slower than [[Core.StaticArray.removeAt]], but preserves the order of the remaining elements.
     mtd removeAtOrdered(index: u64, numValues: u64 = 1)
+        where ends me
     {
         if not numValues
         {
@@ -584,6 +607,7 @@ impl StaticArray
     //
     // Does nothing when `value` is absent.
     mtd removeOrdered!{V}(value: V)
+        where ends me
     {
         let idx = Slice.findLinear(.toSlice(), value)
         if idx == Swag.U64.Max
@@ -685,6 +709,7 @@ impl StaticArray
     //
     // Asserts if the array is empty.
     mtd popBack()->T
+        where ends me
     {
         Swag.assert(.count > 0, "array is empty")
         var result: #returntype
@@ -698,6 +723,7 @@ impl StaticArray
     //
     // Asserts if the array is empty.
     mtd removeBack()
+        where ends me
     {
         Swag.assert(.count > 0, "array is empty")
         .count -= 1

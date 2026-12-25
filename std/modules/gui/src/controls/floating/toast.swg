@@ -23,11 +23,13 @@ private func paintToastTextLine(painter: *Painter, x, centerY: f32, text: string
     return paintTextLine(painter, x, centerY, text, font, color, maxWidth, deviceScale)
 }
 
-// Selects the status mark a [[Gui.Toast]] leads with.
+// Selects the status mark a [[Gui.Toast]] leads with: a badge filled with the color of the tone.
 enum ToastTone
 {
     None        // The sentence alone.
     Done        // An Arc check mark confirms the operation.
+    Info        // An information glyph marks something worth knowing.
+    Warning     // A caution glyph marks something that needs attention.
     Failure     // A critical glyph reports that the operation stopped.
 }
 
@@ -57,6 +59,7 @@ struct Toast
             detail:  String        // A name or a path after it, in secondary ink.
             action:  String        // The word of the action, or empty for none.
             tone:    ToastTone     // The status mark it leads with.
+            icon:    Icon          // The picture that replaces the glyph of the tone, when valid.
         }
     }
 
@@ -69,6 +72,7 @@ struct Toast
 
     wrapText:       bool     // Keep the text readable when the toast does not fit on one line.
     wrapped:        bool     // The current placement uses stacked text.
+    presented:      u32      // Counts the messages, so an action can replace the one it came from.
     wrappedMessage: RichString
     wrappedDetail:  RichString
 }
@@ -113,7 +117,7 @@ impl IWnd for Toast
         let contentRight = .action.length ? .actionRect.x - metrics.toast_ActionGap : body.right() - metrics.toast_Padding
         var x            = metrics.toast_Padding
 
-        if .tone != .None and x + .statusSize() + metrics.toast_Gap <= contentRight
+        if .hasStatus() and x + .statusSize() + metrics.toast_Gap <= contentRight
         {
             .paintStatus(painter, x, centerY)
             x += .statusSize() + metrics.toast_Gap
@@ -191,8 +195,12 @@ impl IWnd for Toast
         case .Pressed:
             if evt.button == .Left and not .actionRect.isEmpty() and .actionRect.contains(pos)
             {
+                let shown = .presented
                 .sigAction.call(me)
-                .dismiss()
+                if .presented == shown
+                {
+                    .dismiss()
+                }
             }
 
         default:
@@ -225,6 +233,9 @@ private impl Toast
 {
     mtd statusSize()->f32 => 2 * .themeMetrics().toast_DotSize + .themeMetrics().toast_DetailGap
 
+    // Whether something leads the sentence.
+    mtd hasStatus()->bool => .tone != .None or .icon.isValid()
+
     mtd paintStatus(painter: *Painter, x, centerY: f32)
     {
         let colors = .themeColors()
@@ -232,16 +243,42 @@ private impl Toast
         let size   = .statusSize()
         let glyph  = 2 * .themeMetrics().toast_DotSize
         let center = x + size * 0.5
-        let failed = .tone == .Failure
-        painter.fillCircle(center, centerY, size * 0.5, failed ? colors.criticalBk : colors.selection)
-        let rect = Math.Rectangle{center - glyph * 0.5, centerY - glyph * 0.5, glyph, glyph}
-        if failed
+        let rect   = Math.Rectangle{center - glyph * 0.5, centerY - glyph * 0.5, glyph, glyph}
+
+        // A picture that brings its own colors stands alone, at the size of the badge.
+        var mark = .icon
+        if mark.isValid() and mark.color.a
         {
-            theme.icon(.Critical, glyph).paint(painter, rect.x, rect.y, colors.critical)
+            mark.sizeX = size
+            mark.sizeY = size
+            mark.paint(painter, x, centerY - size * 0.5, mark.color)
+            return
         }
-        else
+
+        var ground = colors.arc
+        switch .tone
         {
-            theme.drawSubRect(painter, rect, ref theme.rects.btnCheck_CheckedMark, colors.link)
+        case .Info:    ground = colors.info
+        case .Warning: ground = colors.caution
+        case .Failure: ground = colors.critical
+        default:       break
+        }
+
+        painter.fillCircle(center, centerY, size * 0.5, ground)
+        if mark.isValid()
+        {
+            mark.sizeX = glyph
+            mark.sizeY = glyph
+            mark.paint(painter, rect.x, rect.y, colors.surface)
+            return
+        }
+
+        switch .tone
+        {
+        case .Info:    theme.icon(.Information, glyph).paint(painter, rect.x, rect.y, colors.surface)
+        case .Warning: theme.icon(.Warning, glyph).paint(painter, rect.x, rect.y, colors.surface)
+        case .Failure: theme.icon(.Critical, glyph).paint(painter, rect.x, rect.y, colors.surface)
+        default:       theme.drawSubRect(painter, rect, ref theme.rects.btnCheck_CheckedMark, colors.surface)
         }
     }
 
@@ -297,7 +334,7 @@ private impl Toast
         let mono    = .theme().createDefaultFontFs(metrics.defaultFontSize - 1)
 
         var width = 2 * metrics.toast_Padding
-        if .tone != .None
+        if .hasStatus()
         {
             width += .statusSize() + metrics.toast_Gap
         }
@@ -380,8 +417,12 @@ impl Toast
     // Shows `message`, an optional `detail` and `action`, and the status mark of `tone`.
     //
     // A toast already on screen takes the new message in place, without leaving first.
-    mtd show(message: string, detail: string = "", tone = ToastTone.Done, action: string = "")
+    //
+    // A valid `icon` replaces the glyph of the tone. One without a color of its own is drawn in
+    // the badge of the tone; one with a color, such as [[Gui.Application.appIconAt]], stands alone.
+    mtd show(message: string, detail: string = "", tone = ToastTone.Done, action: string = "", icon: Icon = {})
     {
+        .icon = icon
         .present(message, detail, tone, action, false)
     }
 
@@ -406,11 +447,13 @@ impl Toast
     // Allows a neutral notice with essential text to grow vertically in a narrow parent.
     internal mtd showWrapped(message, detail: string, tone = ToastTone.None)
     {
+        .icon = {}
         .present(message, detail, tone, "", true)
     }
 
     private mtd present(message, detail: string, tone: ToastTone, action: string, wrapText: bool)
     {
+        .presented += 1
         .message   = String.from(message)
         .detail    = String.from(detail)
         .action    = String.from(action)

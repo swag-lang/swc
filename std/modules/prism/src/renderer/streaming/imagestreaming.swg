@@ -217,6 +217,7 @@ internal struct ImageStreaming
     raises:            Array!{PlannedRaise}        // Raises of the current frame.
     parts:             Array!{ImageUploadPart}     // Data of the levels `raises` gain, largest first per raise.
     uploads:           ImageUploadPool
+    untimed:           bool     // Count and byte limits alone bound a frame (FramePacing.Fixed).
     updateMicros:      u64
     headerMicros:      u64
     requestMicros:     u64
@@ -742,7 +743,10 @@ internal impl ImageStreaming
         if capped
         {
             .requestsMade += 1
-            timer.start()
+            if not .untimed
+            {
+                timer.start()
+            }
         }
 
         defer .requestMicros += timer.elapsedMicroseconds()
@@ -1189,8 +1193,9 @@ internal impl Renderer
                     device = vulkan
                 }
 
-                .imageStreaming = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, .cooking.vulkanBc7, device, .streamingScheduler())
+                .imageStreaming          = ImageStreaming.create(.device.features(), .cooking.textures ? .cookCache : null, .cooking.onDemand, .cooking.vulkanBc7, device, .streamingScheduler())
                 .imageStreaming.activity = .activity
+                .imageStreaming.untimed  = .fixedFrameSeconds > 0
             }
 
             .imageStreaming.add(imageFirst + cast(u32, index), file, uses[index], .streamOnUpload, backing, ref stamps)
@@ -1354,7 +1359,11 @@ internal impl Renderer
         }
 
         var watch: Time.Stopwatch
-        watch.start()
+        if not streaming.untimed
+        {
+            watch.start()
+        }
+
         defer streaming.updateMicros += watch.elapsedMicroseconds()
         let skip   = first - raise.first
         let parts  = Swag.makeSlice(streaming.parts.buffer + raise.partFirst + skip, raise.partCount - skip)
@@ -1603,8 +1612,18 @@ internal impl Renderer
 
     // Each view consumes its own changes. Retaining the conventional atlas
     // can clear the renderer's list before another view draws its pages.
-    mtd retextureCaster(material: u32)
+    mtd retextureCaster(material, slot: u32)
     {
+        // The depth pass samples only coverage. A normal or roughness map
+        // cannot change the shadow of a masked surface. Filters also read tint.
+        let surface = ref .materials[material]
+        if not surface.filtersLight and
+           ((slot != cast(u32, TextureSlot.BaseColor) and slot != cast(u32, TextureSlot.Opacity)) or
+            ShaderKey{surface.key}.alphaMode() != .Mask)
+        {
+            return
+        }
+
         discard .retexturedCasters.add(material)
         if .shadows.virtual.serial
         {
@@ -1633,10 +1652,7 @@ internal impl Renderer
             .materialTable[material].maps[slot].texture    = entry
             .materialTable[material].textures[slot].row1.w = isNormalSlot(slot) ? cast(f32, replacements[pass].normalZ.entry.index) : 0
             .markMaterial(material)
-            if .materials[material].filtersLight or ShaderKey{.materials[material].key}.alphaMode() != .Opaque
-            {
-                .retextureCaster(material)
-            }
+            .retextureCaster(material, slot)
 
             if .rayScene.uploaded
             {

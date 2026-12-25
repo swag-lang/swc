@@ -158,14 +158,21 @@ using Core, Gui, Gui.Testing, Viewers
     // Searching loads pending sheets, skips a damaged sheet, and preserves the earlier results.
     window.showSearch()
     window.searchBox.setText("Opening")
-    for 64 where window.searchTimer
+    Threading.waitUntil("the workbook search to end", func|host = ref host, window, panel|()->bool
     {
+        if not window.searchTimer
+        {
+            return true
+        }
+
         host.fireTimer(window.searchTimer)
         if panel.sheetLoad.started
         {
-            completeViewerBackgroundLoad(ref host, ref panel.sheetLoad)
+            completeViewerBackgroundLoad(host, ref panel.sheetLoad)
         }
-    }
+
+        return not window.searchTimer
+    })
 
     Swag.require(window.searchTimer == null and window.searchMatches.count == 1)
     Swag.require(panel.sheet == 0 and panel.grid.selectedText() == "Opening")

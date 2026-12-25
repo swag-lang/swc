@@ -8,7 +8,7 @@ func runTextInputPeer(script, mode, saved: string)
     var peer = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [script, mode, saved],
                                                      standardOutput: .Pipe, standardError: .Pipe})
     defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
-    Swag.require(expect peer.tryWaitForExit(3000_ms), "X11 text-input peer timed out")
+    Threading.waitUntil("the X11 text-input peer to end", func|ref peer|()->bool => expect peer.tryWaitForExit(5_ms))
     Swag.require(peer.exitCode() == 0, peer.standardError())
 }
 
@@ -86,12 +86,11 @@ func runTextInputPeer(script, mode, saved: string)
         var peer = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [script.toString(), mode, saved.toString(), id.toString()],
                                                          standardOutput: .Pipe, standardError: .Pipe})
         defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
-        let deadline = Time.monotonicMilliseconds() + 4000
-        while peer.isRunning() and Time.monotonicMilliseconds() < deadline
+        Threading.waitUntil("the text input peer to end", func|ref app, ref peer|()->bool
         {
             app.runFrame()
-            discard expect peer.tryWaitForExit(5_ms)
-        }
+            return expect peer.tryWaitForExit(5_ms)
+        })
 
         for 8
         {
@@ -164,12 +163,11 @@ func runTextInputPeer(script, mode, saved: string)
                                                                          arguments: [script.toString(), "group-send", saved.toString(), id.toString()],
                                                                          standardOutput: .Pipe, standardError: .Pipe})
     defer { discard catch groupPeer.kill(); discard catch groupPeer.waitForExit(); }
-    let groupDeadline = Time.monotonicMilliseconds() + 4000
-    while groupPeer.isRunning() and Time.monotonicMilliseconds() < groupDeadline
+    Threading.waitUntil("the group input peer to end", func|ref app, ref groupPeer|()->bool
     {
         app.runFrame()
-        discard expect groupPeer.tryWaitForExit(5_ms)
-    }
+        return expect groupPeer.tryWaitForExit(5_ms)
+    })
 
     for 8
     {

@@ -12,10 +12,10 @@ struct DeadStores
     {
         definitions: maybe *Definitions
         own:         PrivateSlots
-        words:       u32              // Words that hold one bit for each slot
-        reads:       Array!{u64}      // Slots that each block reads before it writes the whole of them
-        writes:      Array!{u64}      // Slots that each block writes whole first
-        live:        Array!{u64}      // Slots that are still read after the start of each block
+        words:       u32             // Words that hold one bit for each slot
+        reads:       Array!{u64}     // Slots that each block reads before it writes the whole of them
+        writes:      Array!{u64}     // Slots that each block writes whole first
+        live:        Array!{u64}     // Slots that are still read after the start of each block
         current:     Array!{u64}
         isDead:      Array!{bool}     // For each instruction
         code:        Array!{IrInst}
@@ -77,9 +77,15 @@ private impl DeadStores
         var found: [2] u32 = [NoValue, NoValue]
         switch inst.op
         {
-        case .Load:     found[0] = .own.of(inst.a)
-        case .MemCopy:  found[0] = .own.of(inst.b)
-        case .MemEqual: found = [.own.of(inst.a), .own.of(inst.b)]
+        case .Load:
+            found[0] = .own.of(inst.a)
+
+        case .MemCopy:
+            found[0] = .own.of(inst.b)
+
+        case .MemEqual:
+            found = [.own.of(inst.a), .own.of(inst.b)]
+
         case .Call:
             for value, i in rangeOf(ref function.arguments, inst.b, inst.imm)
             {

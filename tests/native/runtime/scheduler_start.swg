@@ -150,23 +150,20 @@ func checkSchedulerPublication()
         probe.start.raise()
     }
 
+    // Every started probe has to get ready. The launcher stops a test that hangs.
     var ready = false
-    for 5000
+    while created and not ready
     {
-        if not created
-        {
-            break
-        }
         ready = true
         for probe in probes
         {
             ready = ready and probe.ready.isRaised()
         }
-        if ready
+
+        if not ready
         {
-            break
+            Sleep(1)
         }
-        Sleep(1)
     }
 
     for ref probe in probes

@@ -165,8 +165,12 @@ impl HeldMemory
     mtd const isMaking()->bool => .isOpen
 
     mtd const content()->maybe *void => .root
+
     mtd setContent(value: *void)
-        where .root keeps value { .root = value }
+        where .root keeps value
+    {
+        .root = value
+    }
 
     // Returns it as an allocator.
     mtd allocator()->IAllocator => Swag.makeInterface(me, HeldMemory, IAllocator)

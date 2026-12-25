@@ -1,0 +1,1335 @@
+#global internal
+#global namespace Semantic
+
+using Core
+
+// What a call does to the places of its caller, as its signature says.
+
+// Holds a region that a view can show, and which part of it.
+struct ShownPart
+{
+    region:  u32
+    first:   u64
+    size:    u64
+    isExact: bool     // It has the type that the view shows, and nothing else in it has
+}
+
+// Holds what the addresses of a type can show among the places that a call receives.
+struct ShownType
+{
+    type:   TypeId
+    region: u32 = NoValue     // One that is any of these parts already
+    parts:  Array!{ShownPart}
+}
+
+// Holds a value whose addresses are still to read.
+struct ShownStep
+{
+    region: u32
+    first:  u64
+    size:   u64
+    from:   TypeId     // Of the value, or `Invalid`
+    depth:  u32
+}
+
+// Addresses behind addresses that a search follows by their type, and those from which the regions of one type share their words.
+// From the first number on, it only follows what the code wrote.
+private const MaxDepth = 4_u32
+private const MaxPaths = 1_u32
+
+// Holds what a search found behind a place, for the next one that asks the same.
+struct ShownList
+{
+    source: MemoryPlace
+    type:   TypeId
+    first:  u32
+    count:  u32
+}
+
+impl MemoryChecker
+{
+    // Lists the addresses that a value of a type has, which is a part of the work of the function.
+    private mtd listWords(type: TypeId, offset: u64, words: *Array!{AddressWord})
+    {
+        let first = words.count
+        .types.addWords(type, offset, words)
+        .graph.steps += words.count - first
+    }
+
+    mtd readCall(at: u32, inst: *const IrInst)
+    {
+        let args   = rangeOf(ref .code!.arguments, inst.b, inst.imm)
+        let callee = .callees[at]
+        if .isEnd[at]
+        {
+            .readDrop(at, args, callee)
+            return
+        }
+
+        if not .threads.isEmpty() and .bindThread(inst)
+        {
+            return
+        }
+
+        if callee == NoValue
+        {
+            if inst.op != .CallIndirect or not .callClosure(at, inst, args)
+            {
+                .readUnknownCall(inst, args)
+                .readClosures(at, args, NoValue)
+            }
+
+            return
+        }
+
+        .callFunction(at, inst, args, callee, {})
+    }
+
+    // Reads what a call to a function does. For a closure, `captured` is the place of what it captured.
+    private mtd callFunction(at: u32, inst: *const IrInst, args: [..] const IrValue, callee: u32, captured: MemoryPlace)
+    {
+        let program   = unwrap .program
+        let info      = ref program.functions[callee]
+        let signature = .signatures!.of(callee)
+        if info.kind == .View
+        {
+            .readCast(inst, args, info)
+            return
+        }
+
+        if signature.isRuntime
+        {
+            return
+        }
+
+        let isStored = returnsInMemory(program, info.returnType)
+        var params: Array!{MemoryPlace}
+        .readArguments(args[isStored and args.count != 0 ? 1_u64 : 0 to], info, ref params)
+        if captured.region != NoValue
+        {
+            params.add(captured)
+        }
+
+        if .copiesOwnedList(info, params.toSlice())
+        {
+            .items.add({at, NoValue})
+        }
+
+        // What the result shows.
+        var shown: Array!{MemoryPlace}
+        if info.returnType != Native.Void and .types.hasView(info.returnType)
+        {
+            .readShown(callee, params.toSlice(), ref shown)
+        }
+
+        // What it ends.
+        var isDropping: bool
+        for ref clause in signature.clauses
+        {
+            if clause.kind == .Drops
+            {
+                let type = program.clausePlaces[clause.firstPlace].type
+                isDropping = true
+                .drops.add({at, type})
+                .addDrops(at, callee, type, params.toSlice())
+            }
+        }
+
+        for ref fact in signature.found where fact.kind == .Drops
+        {
+            isDropping = true
+            .drops.add({at, fact.place.type})
+        }
+
+        for ref clause in signature.clauses where clause.kind == .Ends
+        {
+            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+            {
+                let place = placeOf(program, info, written)
+                .addEnd(at, callee, ref place, params.toSlice(), isDropping)
+            }
+        }
+
+        for ref fact in signature.found where fact.kind == .Ends
+        {
+            .addEnd(at, callee, ref fact.place, params.toSlice(), isDropping)
+        }
+
+        // What it keeps.
+        for ref clause in signature.clauses where clause.kind == .Keeps
+        {
+            let subject = placeOf(program, info, ref clause.subject)
+            if .isViewless(ref subject, info)
+            {
+                continue
+            }
+
+            let target = .resolve(ref subject, params.toSlice())
+            for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+            {
+                let place  = placeOf(program, info, written)
+                let source = .resolve(ref place, params.toSlice())
+                if source.region != NoValue and target.region != NoValue
+                {
+                    .keep(at, target, [source], callee)
+                }
+            }
+        }
+
+        for ref fact in signature.found where fact.kind == .Keeps
+        {
+            let target = .resolve(ref fact.place, params.toSlice())
+            let source = .resolve(ref fact.source, params.toSlice())
+            if source.region != NoValue and target.region != NoValue
+            {
+                .keep(at, target, [source], callee)
+            }
+        }
+
+        if shown.isEmpty() and .givesElement(callee)
+        {
+            shown.add(params[0])
+            if .isOwnedList(ref params[0])
+            {
+                .gives.add(at)
+            }
+        }
+
+        .readClosures(at, args, callee)
+        .readGiven(at, callee, info, rangeOf(ref params, 0, info.paramCount), ref shown)
+        if shown.isEmpty()
+        {
+            .nameNew(at, inst, info)
+            return
+        }
+
+        if isStored
+        {
+            if args.count != 0 and .isAddress(args[0])
+            {
+                .showIn(.regionOf[args[0]], .shiftOf[args[0]], info.returnType, shown.toSlice(), 0)
+            }
+        }
+        else if inst.dst != NoValue and
+                inst.type == .I64 and
+                TypeTable.isAddress(program.types.storageKind(info.returnType))
+        {
+            let type   = .types.targetOf(info.returnType)
+            let region = .graph.add(.Zero, 0, type)
+            .graph.regions[region].isEmpty = true
+            .startShown()
+            discard .showParts(region, type, .types.goalOf(info.returnType, type), shown.toSlice(), true)
+            .graph.regions[.graph.find(region)].isEmpty = false
+            .bind(inst.dst, region, type != Native.Invalid ? 0_u64 : AnyOffset)
+        }
+    }
+
+    // Finds what each argument leads to, by the number of its parameter.
+    private mtd readArguments(args: [..] const IrValue, info: *const FunctionInfo, params: *Array!{MemoryPlace})
+    {
+        let types = ref .program!.types
+        var at    = 0_u64
+        for i in info.paramCount
+        {
+            let type   = types.plainOf(.program.params[info.firstParam + i].type)
+            let kind   = types.storageKind(type)
+            let isHeld = TypeTable.isAggregate(kind)
+            let target = isHeld ? type : .types.targetOf(type)
+            var place  = MemoryPlace{type: target, isHeld: isHeld}
+            if at < args.count and .isAddress(args[at]) and kind != .Function
+            {
+                place.region = .regionOf[args[at]]
+                place.first  = .shiftOf[args[at]]
+                place.base   = .baseOf[args[at]]
+                place.size   = (isHeld or kind == .Pointer) and target != Native.Invalid and target != Native.Void ? types.sizeOf(target) : WholeSize
+                if place.first == 0
+                {
+                    .graph.hint(place.region, target)
+                }
+            }
+
+            params.add(place)
+            at += TypeTable.isPair(kind) ? 2_u64 : 1
+        }
+    }
+
+    // Lists the places that the result of a function can show.
+    private mtd readShown(callee: u32, params: [..] const MemoryPlace, shown: *Array!{MemoryPlace})
+    {
+        let program   = unwrap .program
+        let info      = ref program.functions[callee]
+        let signature = .signatures!.of(callee)
+        if signature.isInferred and signature.isFound
+        {
+            for ref fact in signature.found where fact.kind == .Result
+            {
+                let place = .resolve(ref fact.place, params)
+                if place.region != NoValue
+                {
+                    shown.add(place)
+                }
+            }
+
+            return
+        }
+
+        if signature.hasResult
+        {
+            for ref clause in signature.clauses where clause.kind == .Result
+            {
+                for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+                {
+                    let known = placeOf(program, info, written)
+                    let place = .resolve(ref known, params)
+                    if place.region != NoValue
+                    {
+                        shown.add(place)
+                    }
+                }
+            }
+
+            return
+        }
+
+        for ref place, i in params where signature.result & 1_u64 << Math.min(i, 63) and place.region != NoValue
+        {
+            shown.add(place)
+        }
+    }
+
+    // What a value shows goes with it, to each place of the callee that can have it.
+    private mtd readGiven(at, callee: u32, info: *const FunctionInfo, params: [..] const MemoryPlace, shown: *Array!{MemoryPlace})
+    {
+        let types = ref .program!.types
+        for i in info.paramCount
+        {
+            let param = ref .program!.params[info.firstParam + i]
+            if not param.isMove and not param.isForward or params[i].region == NoValue
+            {
+                continue
+            }
+
+            if .types.hasView(param.type)
+            {
+                for k in info.paramCount where k != i
+                {
+                    let other = ref .program!.params[info.firstParam + k]
+                    let kind  = types.kindOf(types.plainOf(other.type))
+                    let isSet = (kind == .Pointer or kind == .BlockPointer or kind == .Slice) and
+                                not other.isConst and
+                                not (types.get(types.get(other.type).element).flags & .Const) and
+                                not (types.get(other.type).flags & .Const)
+                    if isSet and params[k].region != NoValue and .types.leadsTo(other.type, param.type)
+                    {
+                        .keep(at, params[k], [params[i]], callee)
+                    }
+                }
+
+                if info.returnType != Native.Void and .types.hasView(info.returnType)
+                {
+                    shown.add(params[i])
+                }
+            }
+
+            if param.isMove and params[i].isHeld
+            {
+                .move(at, params[i], callee)
+                .events.backPtr().param = i
+                .endValue(at, params[i])
+                for k in info.paramCount where k != i and params[k].region != NoValue
+                {
+                    .circles.add({at, params[k], types.plainOf(param.type)})
+                }
+            }
+        }
+    }
+
+    // Adds what a call releases of a generic type: what these values own, wherever its arguments have them.
+    private mtd addDrops(at, callee: u32, type: TypeId, params: [..] const MemoryPlace)
+    {
+        let program = unwrap .program
+        let types   = ref program.types
+        let info    = ref program.functions[callee]
+        let known   = program.lifetimes.tryFind(types.plainOf(type))
+        let isPlain = known == null or not (known.value & .Drop)
+        if isPlain and not .signatures!.structs.hasLists
+        {
+            return
+        }
+
+        for ref place, i in params where i < info.paramCount and place.region != NoValue
+        {
+            let given = types.plainOf(program.params[info.firstParam + i].type)
+            let kind  = types.storageKind(given)
+            if not TypeTable.isAddress(kind) and not TypeTable.isPair(kind) or types.get(given).flags & .Const
+            {
+                continue
+            }
+
+            let held = types.plainOf(.types.targetOf(given))
+            if held == Native.Invalid or held == Native.Void
+            {
+                continue
+            }
+
+            // Each part that has such values, so that the caller says no more than this.
+            var words: Array!{AddressWord}
+            .listWords(held, 0, ref words)
+            for ref word in words where word.use == .Owned or word.use == .Unknown
+            {
+                if isPlain and not word.isList and not word.isItem
+                {
+                    continue
+                }
+
+                let isBehind = word.target == Native.Invalid or word.target != Native.Void and (.types.holds(word.target, type) or .types.ownsInside(word.target, type))
+                if not isBehind and not .isInside(held, types.plainOf(type), word.offset)
+                {
+                    continue
+                }
+
+                let size = kind == .Pointer ? word.size : WholeSize
+                .events.add(MemoryEvent{
+                    at: at,
+                    kind: .Ends,
+                    place: {region: place.region, first: shifted(place.first, word.offset), size: size, type: .typeAt(held, word.offset, word.size), base: place.base},
+                    callee: callee,
+                    param: cast(u32, i),
+                    drops: types.plainOf(type),
+                    isList: .isListOf(word, type),
+                    hasItems: .signatures!.structs.hasLists})
+            }
+        }
+    }
+
+    // Returns whether a value of type `goal` is at an offset of a type, or around it.
+    private mtd isInside(type, goal: TypeId, offset: u64)->bool
+    {
+        let types = ref .program!.types
+        let item  = types.plainOf(type)
+        if item == goal or offset == AnyOffset
+        {
+            return item == goal or .types.holds(item, goal)
+        }
+
+        if types.kindOf(item) == .Array
+        {
+            let element = types.get(item).element
+            let width   = types.sizeOf(element)
+            return width != 0 and .isInside(element, goal, offset % width)
+        }
+
+        if types.kindOf(item) != .Struct and types.kindOf(item) != .Record
+        {
+            return false
+        }
+
+        let layout = types.structOf(item)
+        for i in layout.firstField until layout.firstField + layout.fieldCount
+        {
+            let field = ref types.fields[i]
+            if offset >= field.offset and
+               offset - field.offset < types.sizeOf(field.type) and
+               .isInside(field.type, goal, offset - field.offset)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Adds what a call ends.
+    private mtd addEnd(at, callee: u32, place: *const StrictPlace, params: [..] const MemoryPlace, isDropping: bool)
+    {
+        if place.root == .Class
+        {
+            .addClassEnd(at, callee, place)
+            return
+        }
+
+        var found = .resolve(place, params)
+        if found.region == NoValue
+        {
+            return
+        }
+
+        if place.isDeep
+        {
+            .endReached(at, callee, found)
+            return
+        }
+
+        let program = unwrap .program
+        let ending  = ref program.functions[callee]
+        let isPart  = place.root == .Param and place.index < ending.paramCount and .effect == NoValue
+        let isWay   = isPart and .isBehindView(place, program.params[ending.firstParam + place.index].type)
+        var way     = StrictStep{AnyOffset, 0}
+        if isWay
+        {
+            way = place.steps[0]
+        }
+
+        let param   = isWay ? place.index : NoValue
+        if place.count == 2 and found.type == Native.Invalid
+        {
+            let shown = ref .graph.regions[.graph.find(found.region)]
+            if shown.flags != .Fixed and not shown.isEmpty
+            {
+                .events.add(MemoryEvent{at: at, kind: .Ends, place: {region: found.region, type: shown.type}, callee: callee, effect: .effect,
+                                        param: param, wayFirst: way.first, waySize: way.size})
+            }
+
+            return
+        }
+
+        if place.count != 0 and
+           program.types.kindOf(found.type) != .Enum and
+           (TypeTable.isAddress(program.types.kindOf(found.type)) or TypeTable.isPair(program.types.kindOf(found.type)))
+        {
+            let word = .graph.words[.graph.wordAt(found.region, found.first, ref .types)]
+            if word.use == .View or word.use == .Up
+            {
+                // What a view shows ends, and not the view.
+                let shown = MemoryPlace{region: word.target, type: .types.targetOf(found.type)}
+                let kind  = program.types.kindOf(shown.type)
+                .events.add(MemoryEvent{at: at, kind: .Ends, place: shown, isStorage: kind != .Struct and kind != .Record, callee: callee, effect: .effect,
+                                        param: param, wayFirst: way.first, waySize: way.size})
+                return
+            }
+        }
+
+        let info    = ref program.functions[callee]
+        let kind    = program.types.kindOf(found.type)
+        let isWhole = place.root == .Param and
+                      place.count == 0 and
+                      not program.params[info.firstParam + place.index].isMe
+        let isOwner = kind == .Struct or kind == .Record
+        let capture = place.root == .Param and place.index == info.paramCount and place.count != 0
+                      ? .captureRange(callee, place.steps[0].first)
+                      : CaptureRange{AnyOffset, 0}
+        let isRelease = place.root == .Param and place.count == 0 and info.kind == .Prototype
+        let released  = isRelease ? .releases(callee, program.params[info.firstParam + place.index].isMe) : Native.Invalid
+        let isDeleted = isWhole and isOwner and not found.isHeld and .deletes(callee, found.type) or released != Native.Invalid
+        .events.add(MemoryEvent{
+            at: at,
+            kind: .Ends,
+            place: found,
+            isStorage: isWhole and not isOwner and not found.isHeld or isDeleted,
+            isDeleted: isDeleted,
+            released: released,
+            callee: callee,
+            param: place.root == .Param and .effect == NoValue ? place.index : NoValue,
+            wayFirst: way.first,
+            waySize: way.size,
+            effect: .effect,
+            capture: capture.first,
+            captureSize: capture.size})
+        if place.root == .Param and
+           place.index < info.paramCount and
+           .effect == NoValue and
+           not (isWhole and not isOwner)
+        {
+            .setObject(.events.backPtr(), callee, place.index, ref params[place.index])
+        }
+
+        if isDropping
+        {
+            .endItems(at, callee, ref found)
+            .endValue(at, found)
+        }
+    }
+
+    // Ends the objects of the lists in a place that a call ends, when the call says or shows that it ends such objects too. What the call
+    // receives can lead to the list through a view or a captured variable, which `drops` alone does not reach.
+    private mtd endItems(at, callee: u32, place: *const MemoryPlace)
+    {
+        if not .signatures!.structs.hasLists or place.type == Native.Invalid or place.first == AnyOffset
+        {
+            return
+        }
+
+        let types  = ref .program!.types
+        let holder = .graph.regions[.graph.find(place.region)].type
+        var words: Array!{AddressWord}
+        .listWords(place.type, 0, ref words)
+        for ref word in words
+        {
+            let offset = shifted(place.first, word.offset)
+            let known  = holder != Native.Invalid and offset != AnyOffset ? .types.wordAt(holder, offset) : word
+            if not known.isList and not known.isItem
+            {
+                continue
+            }
+
+            for drop in .drops where drop.at == at and drop.type != Native.Invalid and .isListOf(ref known, drop.type)
+            {
+                .events.add(MemoryEvent{
+                    at: at,
+                    kind: .Ends,
+                    place: {region: place.region, first: offset, size: word.size, type: .typeAt(place.type, word.offset, word.size), base: place.base},
+                    callee: callee,
+                    drops: types.plainOf(drop.type),
+                    isList: true,
+                    hasItems: true})
+            }
+        }
+    }
+
+    // Ends all that a place leads to, when a function ended something there that no type tells.
+    private mtd endReached(at, callee: u32, place: MemoryPlace)
+    {
+        var targets: Array!{u32}
+        let seen = ref .reachedSeen
+        seen.start(.graph.regions.count)
+        var region = .graph.find(place.region)
+        var step   = 0_u64
+        while true
+        {
+            var word = .graph.regions[region].firstWord
+            while word != NoValue
+            {
+                let item   = ref .graph.words[word]
+                let target = .graph.find(item.target)
+                word         = item.next
+                .graph.steps += 1
+                if item.use != .None and
+                   (step != 0 or meets(item.offset, 8, place.first, place.size)) and
+                   seen.add(target)
+                {
+                    targets.add(target)
+                }
+            }
+
+            if step == targets.count
+            {
+                break
+            }
+
+            region = targets[step]
+            step   += 1
+        }
+
+        for target in targets
+        {
+            let shown = ref .graph.regions[target]
+            if shown.flags != .Fixed and not shown.isEmpty
+            {
+                .events.add(MemoryEvent{at: at, kind: .Ends, place: {region: target, type: shown.type}, callee: callee, effect: .effect})
+            }
+        }
+    }
+
+    private mtd addClassEnd(at, callee: u32, place: *const StrictPlace)
+    {
+        .events.add(MemoryEvent{
+            at: at,
+            kind: .Class,
+            place: {type: place.type, first: place.count != 0 ? place.steps[0].first : 0_u64, size: place.count != 0 ? place.steps[0].size : WholeSize},
+            isStorage: place.count == 0,
+            callee: callee,
+            effect: .effect})
+    }
+
+    // A value ends, with all that it owns.
+    private mtd readDrop(at: u32, args: [..] const IrValue, callee: u32)
+    {
+        if args.count == 0 or not .isAddress(args[0])
+        {
+            return
+        }
+
+        var place = .placeAt(args[0], 0, WholeSize)
+        let type  = callee != NoValue ? .program!.functions[callee].receiver : Native.Invalid
+        place.type = type != Native.Invalid ? .program!.types.plainOf(type) : .graph.regions[.graph.find(place.region)].type
+        if place.type != Native.Invalid
+        {
+            place.size = .program!.types.sizeOf(place.type)
+            if place.first == 0
+            {
+                .graph.hint(place.region, place.type)
+            }
+        }
+
+        .drops.add({at, place.type})
+        .events.add(MemoryEvent{at: at, kind: .Drops, place: place, callee: callee, name: .nameOf[args[0]]})
+        .endValue(at, place)
+    }
+
+    // The end of a value can end what it shows, when the code that runs then says so.
+    private mtd endValue(at: u32, place: MemoryPlace)
+    {
+        let first = .events.count
+        .effect = place.region
+        .addEndEffects(at, place, 0)
+        .effect = NoValue
+        for i in first until .events.count
+        {
+            .events[i].effectType = place.type
+        }
+    }
+
+    private mtd addEndEffects(at: u32, place: MemoryPlace, depth: u32)
+    {
+        const MaxDepth = 4_u32
+        let enders = .signatures!.enders()
+        if enders.count == 0 or depth > MaxDepth or place.type == Native.Invalid
+        {
+            return
+        }
+
+        let program = unwrap .program
+        let types   = ref program.types
+        let record  = types.get(place.type)
+        switch record.kind
+        {
+        case .Array:
+            .addEndEffects(at, {region: place.region, first: AnyOffset, size: types.sizeOf(record.element), type: types.plainOf(record.element)}, depth + 1)
+
+        case .Pointer, .BlockPointer, .Slice:
+            let word = .graph.wordAt(place.region, place.first, ref .types)
+            let next = .graph.words[word].target
+            .addEndEffects(at, {region: next, first: AnyOffset, type: .types.targetOf(place.type)}, depth + 1)
+
+        case .Struct, .Record:
+            for ender in enders where types.plainOf(program.functions[ender].receiver) == place.type
+            {
+                let info      = ref program.functions[ender]
+                let signature = .signatures.of(ender)
+                for ref clause in signature.clauses where clause.kind == .Ends
+                {
+                    for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
+                    {
+                        let known = placeOf(program, info, written)
+                        if known.root == .Class
+                        {
+                            .addClassEnd(at, ender, ref known)
+                        }
+                        else if known.root == .Param and .isShown(ref known, place.type)
+                        {
+                            .addEnd(at, ender, ref known, [place], false)
+                        }
+                    }
+                }
+            }
+
+            let layout = deref types.structOf(place.type)
+            for i in layout.firstField until layout.firstField + layout.fieldCount
+            {
+                let field = ref types.fields[i]
+                let use   = .signatures.structs.useOf(i)
+                let kind  = types.kindOf(types.plainOf(field.type))
+                let isIn  = kind == .Struct or kind == .Record or kind == .Array
+                if isIn or use == .Owned
+                {
+                    .addEndEffects(at, {region: place.region, first: shifted(place.first, field.offset), size: types.sizeOf(field.type), type: types.plainOf(field.type)}, depth + (isIn ? 0_u32 : 1))
+                }
+            }
+
+        default:
+            break
+        }
+    }
+
+    // Returns the same for a place of a parameter of any type.
+    private mtd isBehindView(place: *const StrictPlace, type: TypeId)->bool
+    {
+        let types = ref .program!.types
+        let item  = types.plainOf(type)
+        let held  = TypeTable.isAddress(types.kindOf(item)) ? types.plainOf(.types.targetOf(item)) : item
+        let kind  = types.kindOf(held)
+        return (kind == .Struct or kind == .Record) and .isShown(place, held)
+    }
+
+    // Returns whether a place of a parameter is an owned storage whose values show nothing, as the one of `Array!{u8}`: whatever the
+    // function puts there is a copy.
+    private mtd isViewless(place: *const StrictPlace, info: *const FunctionInfo)->bool
+    {
+        if place.root != .Param or place.index >= info.paramCount or place.count == 0 or place.isDeep
+        {
+            return false
+        }
+
+        let types = ref .program!.types
+        let given = types.plainOf(.program.params[info.firstParam + place.index].type)
+        var held  = TypeTable.isAddress(types.kindOf(given)) ? types.plainOf(.types.targetOf(given)) : given
+        for i in place.count
+        {
+            let word = .types.wordAt(held, place.steps[i].first)
+            if word.use != .Owned or
+               word.target == Native.Invalid or
+               word.target == Native.Void or
+               place.steps[i].size > word.size
+            {
+                return false
+            }
+
+            held = word.target
+        }
+
+        return not .types.hasView(held)
+    }
+
+    // Returns whether a place of a receiver is behind something that it only shows.
+    private mtd isShown(place: *const StrictPlace, type: TypeId)->bool
+    {
+        return place.count != 0 and .types.wordAt(type, place.steps[0].first).use == .View
+    }
+
+    // Returns whether a call through an address has no result in memory, by the type of the closure that it calls.
+    private mtd isWithoutResult(args: [..] const IrValue)->bool
+    {
+        let last = args.count != 0 ? args[args.count - 1] : NoValue
+        if last == NoValue or not .isAddress(last) or .shiftOf[last] == AnyOffset or .shiftOf[last] < 8
+        {
+            return false
+        }
+
+        let types = ref .program!.types
+        let type  = .typeAt(.graph.regions[.graph.find(.regionOf[last])].type, .shiftOf[last] - 8, ClosureCaptureSize + 8)
+        return types.kindOf(type) == .Closure and types.get(types.plainOf(type)).element == Native.Void
+    }
+
+    // A call through an address does what nothing says. Its result shows all that it received.
+    private mtd readUnknownCall(inst: *const IrInst, args: [..] const IrValue)
+    {
+        let hasNoResult = .isWithoutResult(args)
+        var shown: Array!{MemoryPlace}
+        for value, i in args where .isAddress(value)
+        {
+            let isFirst = i == 0 and
+                          not hasNoResult and
+                          inst.type == .Void and
+                          .graph.regions[.graph.find(.regionOf[value])].flags == .Local
+            if not isFirst
+            {
+                var place = .placeAt(value, 0, WholeSize)
+                place.type = .graph.regions[.graph.find(place.region)].type
+                shown.add(place)
+            }
+        }
+
+        if shown.isEmpty()
+        {
+            return
+        }
+
+        if inst.dst != NoValue and inst.type == .I64 and not Slice.contains(.marks!.counts, inst.dst)
+        {
+            let region = .graph.add(.Zero, 0, Native.Invalid)
+            .graph.regions[region].isEmpty = true
+            discard .show(region, Native.Invalid, shown.toSlice())
+            .graph.regions[.graph.find(region)].isEmpty = false
+            .bind(inst.dst, region, AnyOffset)
+        }
+        else if not hasNoResult and inst.type == .Void and shown.count < args.count and .isAddress(args[0])
+        {
+            let region = .graph.find(.regionOf[args[0]])
+            let type   = .graph.regions[region].type
+            if type != Native.Invalid and .types.hasView(type)
+            {
+                .showIn(region, .shiftOf[args[0]], type, shown.toSlice(), 0)
+            }
+        }
+    }
+
+    // ------------------------------------------------------------------------------------------------
+    // What a view shows
+
+    // Leaves in a place of the caller the views that the callee keeps.
+    private mtd keep(at: u32, target: MemoryPlace, sources: [..] const MemoryPlace, callee: u32)
+    {
+        let types = ref .program!.types
+        let kind  = types.storageKind(target.type)
+        var words: Array!{AddressWord}
+        if target.type != Native.Invalid
+        {
+            .listWords(target.type, 0, ref words)
+        }
+        else
+        {
+            words.add({AnyOffset, 8, Native.Invalid, Native.Invalid, .Unknown})
+        }
+
+        .startShown()
+        .keepWords(at, target, target.region, target.first, words.toSlice(), sources, callee, 0)
+        if TypeTable.isAddress(kind) and target.size != WholeSize
+        {
+            // The field that the clause names shows an object, which can be what keeps the views.
+            let shown = .graph.words[.graph.wordAt(target.region, target.first, ref .types)]
+            let held  = .types.targetOf(target.type)
+            if held != Native.Invalid and
+               held != Native.Void and
+               .types.hasView(held) and
+               shown.use != .Owned and
+               shown.use != .None
+            {
+                words.clear()
+                .listWords(held, 0, ref words)
+                .keepWords(at, {region: shown.target, first: shown.shift, type: held}, shown.target, shown.shift, words.toSlice(), sources, callee, 1)
+            }
+        }
+    }
+
+    private mtd keepWords(at: u32, place: MemoryPlace, region: u32, first: u64, words: [..] const AddressWord, sources: [..] const MemoryPlace, callee, depth: u32)
+    {
+        const MaxDepth     = 4_u32
+        const ClosureWords = ClosureCaptureSize / 8 + 1
+        let areClosures = .areClosures(sources)
+        var ready       = 0_u64
+        for word, i in words where i >= ready and not .graph.isOver()
+        {
+            if areClosures and word.use == .View and word.type == Native.Invalid
+            {
+                for ref source in sources
+                {
+                    let closure = MemoryPlace{region: source.region, first: source.first, size: ClosureWords * 8}
+                    discard .copyClosure(at, {region: region, first: shifted(first, word.offset), size: ClosureWords * 8}, closure, callee)
+                }
+
+                ready = i + ClosureWords
+                continue
+            }
+
+            let index = .graph.wordAt(region, shifted(first, word.offset), ref .types)
+            if .graph.words[index].isItem and .keepItem(at, index, word.target, sources)
+            {
+                continue
+            }
+
+            if .graph.words[index].use == .Owned
+            {
+                if depth < MaxDepth and word.target != Native.Invalid and .types.hasView(word.target)
+                {
+                    var inner: Array!{AddressWord}
+                    .listWords(word.target, 0, ref inner)
+                    .keepWords(at, place, .graph.words[index].target, 0, inner.toSlice(), sources, callee, depth + 1)
+                }
+
+                continue
+            }
+
+            let shown = .graph.add(.Zero, 0, word.target)
+            .graph.regions[shown].isEmpty = true
+            if .showParts(shown, word.target, .types.goalOf(word.type, word.target), sources, false)
+            {
+                .stores.add(MemoryStore{at: at, target: place, source: shown, first: 0, size: WholeSize, callee: callee, given: sources.count == 1 ? sources[0].base : NoValue})
+                .joinWord(index, place.region, shown, word.target != Native.Invalid ? 0_u64 : AnyOffset)
+            }
+        }
+    }
+
+    // Tells what the addresses of a new value show.
+    private mtd showIn(region: u32, first: u64, type: TypeId, sources: [..] const MemoryPlace, depth: u32)
+    {
+        const MaxDepth = 4_u32
+        if depth == 0
+        {
+            .startShown()
+        }
+
+        var words: Array!{AddressWord}
+        .listWords(type, 0, ref words)
+        for word in words where not .graph.isOver()
+        {
+            let index = .graph.wordAt(region, shifted(first, word.offset), ref .types)
+            if word.use != .Owned
+            {
+                discard .showParts(.graph.words[index].target, word.target, .types.goalOf(word.type, word.target), sources, true)
+                .graph.words[index].shift = word.target != Native.Invalid ? 0_u64 : AnyOffset
+            }
+            else if depth < MaxDepth and word.target != Native.Invalid and .types.hasView(word.target)
+            {
+                .showIn(.graph.words[index].target, 0, word.target, sources, depth + 1)
+            }
+        }
+    }
+
+    // Tells that a region is what an address of a type can show among some places. Returns false when it can be in none.
+    private mtd show(region: u32, type: TypeId, sources: [..] const MemoryPlace, isResult = false)->bool
+    {
+        .startShown()
+        return .showParts(region, type, type, sources, isResult)
+    }
+
+    // Forgets what the places of the last call show.
+    private mtd startShown()
+    {
+        .shownTypes.clear()
+        .shownCode.clear()
+        .isCodeShown = false
+    }
+
+    // Does the same as [[show]] for one address of a value: those of a same type show the same places.
+    private mtd showParts(region: u32, type, goal: TypeId, sources: [..] const MemoryPlace, isResult: bool)->bool
+    {
+        const ManyParts = 8
+        var known = NoValue
+        for ref item, i in .shownTypes where item.type == goal
+        {
+            known = cast(u32, i)
+        }
+
+        if known == NoValue
+        {
+            known = cast(u32, .shownTypes.count)
+            var found: Array!{ShownPart}
+            for source in sources
+            {
+                .addParts(source, goal, ref found)
+            }
+
+            .shownTypes.add(ShownType{goal, NoValue, #move found})
+        }
+
+        .keepClosures(region, type, sources)
+
+        let parts = ref .shownTypes[known].parts
+        if parts.isEmpty()
+        {
+            // What the places cannot have themselves comes from elsewhere.
+            for source in sources where isResult
+            {
+                .graph.link(region, {kind: .Shown, region: source.region, first: source.first, size: source.size})
+            }
+
+            return isResult
+        }
+
+        if parts.count == 1
+        {
+            let part = parts[0]
+            if part.isExact
+            {
+                .graph.unite(region, part.region)
+                return true
+            }
+
+            // Two calls that show the same place give the same region.
+            let key  = cast(u64, .graph.find(part.region)) << 40 ^ part.first << 20 ^ type
+            let same = .loose.find(key)
+            if same != Swag.U64.Max
+            {
+                .graph.unite(region, cast(u32, same))
+                return true
+            }
+
+            .loose.set(key, region)
+        }
+        else if parts.count > ManyParts
+        {
+            // The addresses of one type in a value, and the calls that receive the same places, share one region.
+            if .shownTypes[known].region != NoValue
+            {
+                .graph.unite(region, .shownTypes[known].region)
+                return true
+            }
+
+            var key = cast(u64, .graph.find(sources[0].region)) << 40 ^ sources[0].first << 20 ^ type
+            for part in parts
+            {
+                key = mixed(key, cast(u64, .graph.find(part.region)) << 32 | part.first & 0xFFFFFFFF)
+            }
+
+            let same = .many.find(key)
+            if same != Swag.U64.Max
+            {
+                .graph.unite(region, cast(u32, same))
+                return true
+            }
+
+            .many.set(key, region)
+            .shownTypes[known].region = region
+        }
+
+        for part in parts where not .graph.isOver()
+        {
+            .graph.putInside(region, {kind: .Inside, region: part.region, first: part.first, size: part.size})
+        }
+
+        .graph.regions[.graph.find(region)].isLoose = true
+        return true
+    }
+
+    // Lists the regions that an address of a type can show in a place, or through it.
+    private mtd addParts(source: MemoryPlace, type: TypeId, parts: *Array!{ShownPart})
+    {
+        let types = ref .program!.types
+        let start = parts.count
+        let known = .graph.regions[.graph.find(source.region)].type
+        if source.type != Native.Invalid and
+           source.type != known and
+           .types.isArrayOf(known, source.type)
+        {
+            // An address of an element shows the others too, and each one has its own addresses.
+            var whole = source
+            whole.type  = known
+            whole.first = 0
+            whole.size  = WholeSize
+            .addParts(whole, type, parts)
+            return
+        }
+
+        if not source.isHeld
+        {
+            let kind      = types.storageKind(source.type)
+            let isAddress = source.type != Native.Invalid and (TypeTable.isAddress(kind) or TypeTable.isPair(kind))
+            if isAddress and
+               .graph.regions[.graph.find(source.region)].type != source.type
+            {
+                // The place is an address: what it shows, and not where it is.
+                let word = .graph.wordAt(source.region, source.first, ref .types)
+                let next = MemoryPlace{region: .graph.words[word].target, type: .types.targetOf(source.type)}
+                .addParts(next, type, parts)
+                return
+            }
+
+            if source.type == Native.Invalid or
+               type == Native.Invalid or
+               .types.holds(source.type, type) or
+               not isAddress and
+               .types.ownsInside(source.type, type)
+            {
+                let isSame = source.type != Native.Invalid and
+                             source.type == (type == TextBytes ? Native.U8 : type) and
+                             source.size == WholeSize and
+                             not .types.ownsInside(source.type, type)
+                parts.add({source.region, source.first, source.size, isSame})
+            }
+        }
+
+        .addPartsBehind(source, type, parts)
+        if parts.count > 1
+        {
+            for i in start until parts.count
+            {
+                parts[i].isExact = parts.count - start == 1 and parts[i].isExact
+            }
+        }
+    }
+
+    // Lists what the addresses of a place show. Two calls that receive the same place find the same.
+    private mtd addPartsBehind(source: MemoryPlace, type: TypeId, parts: *Array!{ShownPart})
+    {
+        let region = .graph.find(source.region)
+        let key    = mixed(mixed(mixed(cast(u64, region) << 32 | source.type, source.first), source.size), type)
+        let known  = .shownLists.find(key)
+        if known != Swag.U64.Max
+        {
+            let list = .lists[known]
+            if list.source.region == region and
+               list.source.type == source.type and
+               list.source.first == source.first and
+               list.source.size == source.size and
+               list.type == type
+            {
+                for i in list.first until list.first + list.count
+                {
+                    parts.add(.listed[i])
+                }
+
+                return
+            }
+        }
+
+        let start = parts.count
+        .isListed = source.type != Native.Invalid
+        .addShownParts(source.region, source.first, source.size, source.type, type, parts, 0)
+        if .isListed
+        {
+            var place = source
+            place.region = region
+            .shownLists.set(key, .lists.count)
+            .lists.add({place, type, cast(u32, .listed.count), cast(u32, parts.count - start)})
+            .listed.add(parts.toSlice()[start to])
+        }
+    }
+
+    // Lists what the addresses of a value show, and not the value.
+    mtd addShownParts(region: u32, first, size: u64, from, type: TypeId, parts: *Array!{ShownPart}, depth: u32)
+    {
+        .steps.clear()
+        .stepped.start(.graph.regions.count)
+        .shared.start(.graph.regions.count)
+        .steps.add(ShownStep{region, first, size, from, depth})
+        var at = 0_u64
+        while at < .steps.count and not .graph.isOver()
+        {
+            let step = .steps[at]
+            .readShownStep(ref step, type, parts)
+            at += 1
+        }
+    }
+
+    // Makes one region of the objects of a type that are behind several addresses and that nothing names: the number of paths to
+    // them does not follow the size of the function.
+    private mtd joinFar(region: u32, type: TypeId)
+    {
+        let start = .graph.find(region)
+        if .graph.hasWords(start) or .graph.regions[start].flags != .Zero
+        {
+            return
+        }
+
+        let known = .far.find(type)
+        if known == Swag.U64.Max
+        {
+            .far.set(type, start)
+        }
+        else
+        {
+            .graph.merge(cast(u32, known), start)
+        }
+    }
+
+    // Returns the outline of a region, or `NoValue` when something names it. `isRead` tells that the search read it already.
+    private mtd outlineOf(step: *const ShownStep, isRead: *bool)->u32
+    {
+        let start = .graph.find(step.region)
+        let far   = .far.find(step.from)
+        if step.first != 0 or step.size != WholeSize or far != Swag.U64.Max and .graph.find(cast(u32, far)) == start
+        {
+            return NoValue
+        }
+
+        let isNew   = .graph.regions[start].outline == NoValue
+        let outline = .graph.outlineOf(start, step.from)
+        if outline == start
+        {
+            return NoValue
+        }
+
+        deref isRead = .stepped.contains(outline)
+        if isNew and
+           .graph.hasWords(outline) and
+           not .shared.contains(outline)
+        {
+            discard .shared.add(outline)
+            .graph.shareOutline(outline)
+        }
+
+        discard .stepped.add(outline)
+        return outline
+    }
+
+    private mtd readShownStep(step: *const ShownStep, type: TypeId, parts: *Array!{ShownPart})
+    {
+        let from = step.from
+        if from != Native.Invalid and not .types.hasView(from)
+        {
+            return
+        }
+
+        if from == Native.Invalid or step.depth > MaxDepth
+        {
+            .readAnyStep(step, type, parts)
+            return
+        }
+
+        let ways    = .types.waysOf(from, type)
+        var isRead: bool
+        let outline = step.depth >= MaxPaths and ways.isShared ? .outlineOf(step, ref isRead) : NoValue
+        .graph.steps += ways.end - ways.first
+        var closure = AnyOffset     // Where the last closure with a known code starts
+        for i in ways.first until ways.end
+        {
+            let way    = .types.ways[i]
+            let isOwn  = outline == NoValue or way.word.target == Native.Invalid
+            let offset = shifted(step.first, way.word.offset)
+            if way.word.type == Native.Invalid and way.word.use == .View and not .graph.codes.isEmpty()
+            {
+                // What a closure captured is known better than by the type.
+                if closure != AnyOffset and way.word.offset < closure + ClosureCaptureSize + 8
+                {
+                    continue
+                }
+
+                closure = AnyOffset
+                if .codeAt(step.region, offset) != NoValue
+                {
+                    closure = way.word.offset
+                    .addCaptured(step.region, offset, type, parts, step.depth)
+                    continue
+                }
+            }
+
+            if isOwn or not isRead
+            {
+                let index = isOwn ? .graph.ownWordAt(step.region, offset, ref .types) : .graph.wordAt(outline, offset, ref .types)
+                .readWay(step, ref way, index, parts)
+            }
+        }
+    }
+
+    // Does the same for a region whose type is not known, or that is far: only the addresses that the code read are.
+    private mtd readAnyStep(step: *const ShownStep, type: TypeId, parts: *Array!{ShownPart})
+    {
+        var words: Array!{AddressWord}
+        var at = .graph.regions[.graph.find(step.region)].firstWord
+        while at != NoValue
+        {
+            let word   = .graph.words[at]
+            let isCode = .graph.regions[.graph.find(word.target)].firstCode != NoValue
+            if word.use != .None and not isCode and meets(word.offset, 8, step.first, step.size)
+            {
+                words.add({word.offset, 8, Native.Invalid, .graph.regions[.graph.find(word.target)].type, word.use})
+            }
+
+            at = word.next
+        }
+
+        .isListed    = false
+        .graph.steps += words.count
+        for word in words
+        {
+            let way = .types.wayOf(word, type)
+            if way.isShown or way.isPassed
+            {
+                .readWay(step, ref way, .graph.wordAt(step.region, word.offset, ref .types), parts)
+            }
+        }
+    }
+
+    // Returns whether the code gave its content to a region that only the function has. The events look by type at the others.
+    private mtd const isWritten(region: u32)->bool
+    {
+        let start = .graph.find(region)
+        let item  = ref .graph.regions[start]
+        if item.flags != .Zero
+        {
+            return item.flags == .Local
+        }
+
+        let far = .far.find(item.type)
+        return item.outline == NoValue and
+               .graph.hasWords(start) and
+               (far == Swag.U64.Max or .graph.find(cast(u32, far)) != start)
+    }
+
+    private mtd readWay(step: *const ShownStep, way: *const TypeWay, index: u32, parts: *Array!{ShownPart})
+    {
+        let target = way.word.target
+        let next   = .graph.words[index].target
+        if step.depth >= MaxPaths and target != Native.Invalid
+        {
+            .joinFar(next, target)
+        }
+
+        if way.isShown
+        {
+            parts.add({next, 0, WholeSize, way.isExact})
+        }
+
+        // Views behind views count too. The type of what an `any` shows is the one of the region.
+        let inner = target != Native.Invalid ? target : .graph.regions[.graph.find(next)].type
+        .isListed = .isListed and target != Native.Invalid
+        if way.isPassed and
+           (step.depth < MaxDepth or .isWritten(next)) and
+           .types.hasView(inner) and
+           not .stepped.contains(.graph.find(next))
+        {
+            discard .stepped.add(.graph.find(next))
+            .steps.add(ShownStep{next, 0, WholeSize, inner, step.depth + 1})
+        }
+    }
+}

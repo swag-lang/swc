@@ -3113,9 +3113,9 @@ private func appendPathLine(path: *LinePath, target: Vector2, linear: bool, segm
 //
 // `vertices` collects the authored vertices markers are placed on; pass null when the element
 // carries none, which is the common case and skips the bookkeeping entirely.
-#[Swag.Trusted("The paths that it changes are new in `list`")]
 private func parsePathData(list: *LinePathList, data: string, state: *GroupState, vertices: maybe *Array!{MarkerVertex}, linear: bool, segments: *u64)
     where ends list
+    where ends list.paths.elements
     where ends vertices
 {
     let len = data.count
@@ -3449,6 +3449,26 @@ private func parsePathData(list: *LinePathList, data: string, state: *GroupState
 
         lastCurve = 0
     }
+}
+
+// Returns the contours of one `d` attribute, as `parsePathData` adds them to a list.
+private func readPathData(data: string, state: *GroupState, vertices: maybe *Array!{MarkerVertex}, linear: bool, segments: *u64)->LinePathList
+    where result from nothing
+    where ends vertices
+{
+    var result: LinePathList
+    parsePathData(ref result, data, state, vertices, linear, segments)
+    return result
+}
+
+// Returns the open contour of one segment.
+private func lineContour(from, target: Vector2)->LinePathList
+{
+    var result: LinePathList
+    let path = result.newPath()
+    path.start(from.x, from.y)
+    path.lineTo(target.x, target.y)
+    return result
 }
 
 // Elements /////////////////////////////////////////////////////////////////////
@@ -7683,9 +7703,8 @@ private impl Parser
                 continue
             }
 
-            var list:     LinePathList
             var segments: u64
-            parsePathData(ref list, data, ref state, null, false, ref segments)
+            var list = readPathData(data, ref state, null, false, ref segments)
             measureTextPath(ref list, ref path.value.points, ref path.value.lengths)
             var at       = 0_u64
             let authored = length.count ? scanNumber(length, ref at) : 0
@@ -8359,7 +8378,6 @@ private impl Parser
                     }
                     else
                     {
-                        var list:     LinePathList
                         var vertices: Array!{MarkerVertex}
 
                         let linear = d.value.count >= 1024 and
@@ -8367,7 +8385,7 @@ private impl Parser
                                      state.canDeferPrimitive() and
                                      not hasPathCurveCommand(d.value)
                         var segments: u64
-                        parsePathData(ref list, d.value, ref state, hasMarkers ? ref vertices : null, linear, ref segments)
+                        var list = readPathData(d.value, ref state, hasMarkers ? ref vertices : null, linear, ref segments)
                         .emitShape(#move list, ref state, segments)
                         if hasMarkers
                         {
@@ -8428,7 +8446,6 @@ private impl Parser
                     let y2 = .geoNumber(ref geo, .Y2)
                     if drawsLine
                     {
-                        var list: LinePathList
                         let from       = mapPoint(ref state, x1, y1)
                         let target     = mapPoint(ref state, x2, y2)
                         var strokeOnly = state
@@ -8439,13 +8456,12 @@ private impl Parser
                            target.isFinite() and
                            (target - from).isFinite()
                         {
+                            var list: LinePathList
                             .emitShapeOne(#move list, ref strokeOnly, geometry: DeferredGeometry{.Line, from, target})
                         }
                         else
                         {
-                            let path = list.newPath()
-                            path.start(from.x, from.y)
-                            path.lineTo(target.x, target.y)
+                            var list = lineContour(from, target)
                             .emitShape(#move list, ref strokeOnly)
                         }
                     }
@@ -10613,9 +10629,9 @@ private impl Parser
 }
 
 #[Swag.Inline]
-#[Swag.Trusted("The paths that it changes are new in `destination`")]
 private func copyContours(destination: *LinePathList, source: *const LinePathList, state: *const GroupState)
     where ends destination
+    where ends destination.paths.elements
 {
     for srcPath in source.paths
     {

@@ -151,7 +151,7 @@ help: break out of the loop before calling 'add', or apply the changes after ite
 <tr><td>Distribution</td><td><a href="https://github.com/swag-lang/swc/releases/latest">Archives</a> for Windows and Linux, with the sources of the standard modules</td></tr>
 <tr><td>Stability</td><td>Syntax and library APIs can change between revisions</td></tr>
 <tr><td>Memory proofs</td><td>The borrow rules reject escaping views and collections modified while they are walked. Heap use-after-free is proven for the common shapes and not yet for all of them, and the open cases are listed in the <a href="https://github.com/swag-lang/swc/blob/master/backlog/std.compiler.md">compiler backlog</a></td></tr>
-<tr><td>Builds</td><td>A build compiles the module and all its imports from their sources, each time. It keeps no compiled code between two builds</td></tr>
+<tr><td>Builds</td><td>A build keeps what it knows of the imports and the optimized code of the functions that did not change. It still checks and links the whole module</td></tr>
 </tbody>
 </table>
 <p>The roadmap is public: every open item, with its evidence and the condition for closing it, lives in the repository's <a href="https://github.com/swag-lang/swc/tree/master/backlog">`backlog`</a> folder. If this fits what you want from a language, <a href="getting-started.html">run a first program</a> and then read the <a href="language.html#_001_002_language_tour_swg">language tour</a>.</p>

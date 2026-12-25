@@ -856,9 +856,9 @@ func addLimbs(x, y: [..] const u64, o: [..] u64)->u64
     for i in o.count
     {
         var s = x[i] + #wrap c
-        c = s < c ? 1 : 0
-        s += #wrap y[i]
-        c += s < y[i] ? 1 : 0
+        c    = s < c ? 1 : 0
+        s    += #wrap y[i]
+        c    += s < y[i] ? 1 : 0
         o[i] = s
     }
     return c
@@ -871,9 +871,9 @@ func addLimbsPlain(x, y: [..] const u64, o: [..] u64)->u64
     for i in o.count
     {
         var s = x[i] + #wrap c
-        c = s < c ? 1 : 0
-        s += #wrap y[i]
-        c += s < y[i] ? 1 : 0
+        c    = s < c ? 1 : 0
+        s    += #wrap y[i]
+        c    += s < y[i] ? 1 : 0
         o[i] = s
     }
     return c
@@ -888,7 +888,7 @@ func subtractLimbs(x, y: [..] const u64, o: [..] u64)->u64
         let a = x[i]
         let d = a - #wrap y[i]
         let e = d - #wrap c
-        c = (a < y[i] ? 1_u64 : 0_u64) + (d < c ? 1_u64 : 0_u64)
+        c    = (a < y[i] ? 1_u64 : 0_u64) + (d < c ? 1_u64 : 0_u64)
         o[i] = e
     }
     return c
@@ -903,7 +903,7 @@ func subtractLimbsPlain(x, y: [..] const u64, o: [..] u64)->u64
         let a = x[i]
         let d = a - #wrap y[i]
         let e = d - #wrap c
-        c = (a < y[i] ? 1_u64 : 0_u64) + (d < c ? 1_u64 : 0_u64)
+        c    = (a < y[i] ? 1_u64 : 0_u64) + (d < c ? 1_u64 : 0_u64)
         o[i] = e
     }
     return c
@@ -938,7 +938,7 @@ func addInPlace(x, y: [..] const u64, o: [..] u64)->u64
     {
         let s = o[i] + #wrap y[i]
         o[i] = s
-        c += s < y[i] ? 1 : 0
+        c    += s < y[i] ? 1 : 0
     }
     return c + #wrap x[0]
 }
@@ -952,7 +952,7 @@ func addInPlacePlain(x, y: [..] const u64, o: [..] u64)->u64
     {
         let s = o[i] + #wrap y[i]
         o[i] = s
-        c += s < y[i] ? 1 : 0
+        c    += s < y[i] ? 1 : 0
     }
     return c + #wrap x[0]
 }
@@ -1002,79 +1002,154 @@ func sumWidePlain(x, y: [..] const u64, o: [..] u64)->u64
             let b32 = cast #wrap (u32, b)
             Swag.require(sumBelowLeft(a, b, ref fast[0]) == sumBelowLeftPlain(a, b, ref plain[0]))
             Swag.require(sumBelowLeft32(a32, b32, ref fast32[0]) == sumBelowLeft32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(sumBelowRight(a, b, ref fast[0]) == sumBelowRightPlain(a, b, ref plain[0]))
             Swag.require(sumBelowRight32(a32, b32, ref fast32[0]) == sumBelowRight32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(rightAboveSum(a, b, ref fast[0]) == rightAboveSumPlain(a, b, ref plain[0]))
             Swag.require(rightAboveSum32(a32, b32, ref fast32[0]) == rightAboveSum32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(sumNotBelow(a, b, ref fast[0]) == sumNotBelowPlain(a, b, ref plain[0]))
             Swag.require(sumNotBelow32(a32, b32, ref fast32[0]) == sumNotBelow32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(rightNotAboveSum(a, b, ref fast[0]) == rightNotAboveSumPlain(a, b, ref plain[0]))
             Swag.require(rightNotAboveSum32(a32, b32, ref fast32[0]) == rightNotAboveSum32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(sumAboveRight(a, b, ref fast[0]) == sumAboveRightPlain(a, b, ref plain[0]))
             Swag.require(sumAboveRight32(a32, b32, ref fast32[0]) == sumAboveRight32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(sumEqualsRight(a, b, ref fast[0]) == sumEqualsRightPlain(a, b, ref plain[0]))
             Swag.require(sumEqualsRight32(a32, b32, ref fast32[0]) == sumEqualsRight32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(borrow(a, b, ref fast[0]) == borrowPlain(a, b, ref plain[0]))
             Swag.require(borrow32(a32, b32, ref fast32[0]) == borrow32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(borrowMirrored(a, b, ref fast[0]) == borrowMirroredPlain(a, b, ref plain[0]))
             Swag.require(borrowMirrored32(a32, b32, ref fast32[0]) == borrowMirrored32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(differenceAboveLeft(a, b, ref fast[0]) == differenceAboveLeftPlain(a, b, ref plain[0]))
             Swag.require(differenceAboveLeft32(a32, b32, ref fast32[0]) == differenceAboveLeft32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(differenceNotAboveLeft(a, b, ref fast[0]) == differenceNotAboveLeftPlain(a, b, ref plain[0]))
             Swag.require(differenceNotAboveLeft32(a32, b32, ref fast32[0]) == differenceNotAboveLeft32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(differenceBelowRight(a, b, ref fast[0]) == differenceBelowRightPlain(a, b, ref plain[0]))
             Swag.require(differenceBelowRight32(a32, b32, ref fast32[0]) == differenceBelowRight32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(signedOrder(a, b, ref fast[0]) == signedOrderPlain(a, b, ref plain[0]))
             Swag.require(signedOrder32(a32, b32, ref fast32[0]) == signedOrder32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(signedOrderMirrored(a, b, ref fast[0]) == signedOrderMirroredPlain(a, b, ref plain[0]))
             Swag.require(signedOrderMirrored32(a32, b32, ref fast32[0]) == signedOrderMirrored32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(equalAfterDifference(a, b, ref fast[0]) == equalAfterDifferencePlain(a, b, ref plain[0]))
             Swag.require(equalAfterDifference32(a32, b32, ref fast32[0]) == equalAfterDifference32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(absoluteDifference(a, b, ref fast[0]) == absoluteDifferencePlain(a, b, ref plain[0]))
             Swag.require(absoluteDifference32(a32, b32, ref fast32[0]) == absoluteDifference32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(saturatedSum(a, b, ref fast[0]) == saturatedSumPlain(a, b, ref plain[0]))
             Swag.require(saturatedSum32(a32, b32, ref fast32[0]) == saturatedSum32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(saturatedDifference(a, b, ref fast[0]) == saturatedDifferencePlain(a, b, ref plain[0]))
             Swag.require(saturatedDifference32(a32, b32, ref fast32[0]) == saturatedDifference32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(branchOnCarry(a, b, ref fast[0]) == branchOnCarryPlain(a, b, ref plain[0]))
             Swag.require(branchOnCarry32(a32, b32, ref fast32[0]) == branchOnCarry32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(reduceModulo(a, b, ref fast[0]) == reduceModuloPlain(a, b, ref plain[0]))
             Swag.require(reduceModulo32(a32, b32, ref fast32[0]) == reduceModulo32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(carryAdded(a, b, ref fast[0]) == carryAddedPlain(a, b, ref plain[0]))
             Swag.require(carryAdded32(a32, b32, ref fast32[0]) == carryAdded32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(carrySubtracted(a, b, ref fast[0]) == carrySubtractedPlain(a, b, ref plain[0]))
             Swag.require(carrySubtracted32(a32, b32, ref fast32[0]) == carrySubtracted32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(absenceAdded(a, b, ref fast[0]) == absenceAddedPlain(a, b, ref plain[0]))
             Swag.require(absenceAdded32(a32, b32, ref fast32[0]) == absenceAdded32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(absenceSubtracted(a, b, ref fast[0]) == absenceSubtractedPlain(a, b, ref plain[0]))
             Swag.require(absenceSubtracted32(a32, b32, ref fast32[0]) == absenceSubtracted32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
             Swag.require(carryKept(a, b, ref fast[0]) == carryKeptPlain(a, b, ref plain[0]))
             Swag.require(carryKept32(a32, b32, ref fast32[0]) == carryKept32Plain(a32, b32, ref plain32[0]))
-            Swag.require(fast[0] == plain[0] and fast[1] == plain[1] and fast32[0] == plain32[0] and fast32[1] == plain32[1])
+            Swag.require(fast[0] == plain[0] and
+                         fast[1] == plain[1] and
+                         fast32[0] == plain32[0] and
+                         fast32[1] == plain32[1])
         }
     }
 }
@@ -1083,7 +1158,7 @@ func sumWidePlain(x, y: [..] const u64, o: [..] u64)->u64
 {
     const COUNT = 15
     let values: [?] u64 = [0, 0xFFFF_FFFF_FFFF_FFFF, 1, 0x8000_0000_0000_0000, 0xFFFF_FFFF_FFFF_FFFE, 0xFFFF_FFFF_FFFF_FFFF, 0, 5]
-    var x, y: [COUNT] u64
+    var x, y:   [COUNT] u64
     for shift in 8
     {
         for i in COUNT

@@ -35,18 +35,7 @@ func shadowClusterRenderer(gpu: IDevice, scene: *const Scene, directory: string,
 // releases no cluster, then two more frames, and returns the last frame.
 func drawSettledShadows(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, done: func(*Renderer)->bool)->Pixel.Image
 {
-    for 100
-    {
-        drawMeshesUntil(renderer, world, camera, target, done)
-        let before = renderer.meshStreamingStats()
-        drawMeshesUntil(renderer, world, camera, target, done)
-        let after = renderer.meshStreamingStats()
-        if after.loadedRegions == before.loadedRegions and after.releasedRegions == before.releasedRegions
-        {
-            break
-        }
-    }
-
+    drawClustersUntil(renderer, world, camera, target, done)
     for 2
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
@@ -317,6 +306,7 @@ func cpuCasters(renderer: *const Renderer)->u64
     let gpu: IDevice = device
     if not gpu.features().indirectCount
     {
+        reportSkippedCase()
         return
     }
 

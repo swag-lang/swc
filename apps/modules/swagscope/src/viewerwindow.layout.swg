@@ -137,7 +137,6 @@ impl ViewerWindow
             .padding = Math.Vector4{x: pad * 2, y: pad, z: pad * 2, w: pad}
             .hide()
         }
-
     }
 
     private mtd showViewerOverlay(panel: *FloatingPanel, show: bool, animate = true)
@@ -207,6 +206,37 @@ impl ViewerWindow
         }
     }
 
+    // Shows on the pane what its document offers: its outline and what it holds, each marked while
+    // it is open.
+    mtd refreshReadingTools()
+    {
+        if .readingLine == null or .readingLine.outline == null or .readingLine.contents == null
+        {
+            return
+        }
+
+        let text     = appStrings()
+        let size     = themeRowIconSize(.themeMetrics())
+        let selected = .acceptsViewCommands()
+        let reading  = not .isExploring() and not .fullScreen
+        let toggle   = .currentSidePanelButton
+        let outline  = .readingLine.outline
+        outline.show(reading and toggle and toggle.id == OutlineToggleId)
+        outline.setIcon(.scopeIcon(.DocumentOutline, size))
+        outline.setToolTip(outlineTitle(), Input.formatKeyShortcut(Input.KeyModifiers.Control | .Shift, .O))
+        outline.setChecked(toggle and toggle.id == OutlineToggleId and toggle.isChecked)
+        outline.enable(selected)
+
+        let inContents = .exploredDocument().count != 0
+        let contents   = .readingLine.contents
+        contents.show(reading and (inContents or .holdsContents()))
+        contents.setIcon(.theme().icon(.ExploreFolder, size))
+        contents.setToolTip(inContents ? text.cmd_ReadDocument : text.cmd_ExploreContents, Input.formatKeyShortcut(.Alt, .Down))
+        contents.setChecked(inContents)
+        contents.enable(selected)
+        .readingLine.computeLayout()
+    }
+
     mtd hasCellFooter()->bool => .hasViewCaption() and not .isExploring() and (.workspace?.usesCellCaptions() orelse false)
 
     // Brings the top bar, which names the file and carries its cross, up to the window's state.
@@ -218,7 +248,7 @@ impl ViewerWindow
         }
 
         .refreshPaneLinkButton(unwrap .readingLine.link)
-        .readingLine.computeLayout()
+        .refreshReadingTools()
         .explorer?.layoutFoot()
     }
 
@@ -349,7 +379,7 @@ impl ViewerWindow
 
         if button.id == OutlineToggleId
         {
-            .updateOutlineCaptionState()
+            .refreshReadingTools()
             .placeInformation()
         }
         else if button.isChecked and .informationDocked()
@@ -377,7 +407,11 @@ impl ViewerWindow
             .dockStyle = .Bottom
             .margin    = Math.Vector4{ViewerReadingLine.LeftInset, 0, ViewerReadingLine.RightInset, ViewerReadingLine.BottomInset}
             .hide()
-            .link = createPaneLinkButton(me.readingLine, me)
+            .link     = createPaneLinkButton(me.readingLine, me)
+            .contents = createPaneToolButton(me.readingLine, me, ViewerCommands.ExploreContents, "scope.reading.contents")
+            .outline  = createPaneToolButton(me.readingLine, me, ViewerCommands.Outline, "scope.reading.outline")
+            .lock     = createPaneMark(me.readingLine, "scope.reading.private")
+            .store    = createPaneMark(me.readingLine, "scope.reading.filestore")
         }
 
         .paneBar = PaneBar.create(.documentHost, me)

@@ -4,21 +4,21 @@ using Core
 
 enum CopyShape: u8
 {
-    Read              // Only reads the copy
-    Loop              // Copies and reads again at each turn
-    WriteBefore       // Writes to the source before the copy
-    WriteAfter        // Writes to the source once the copy is read for the last time
-    Private           // Writes to another stack variable, which nothing else can reach
-    Shared            // Writes to one that a function received, which the source cannot be
-    Opening           // Calls a function that only writes what the program did not know
-    WriteBetween      // Writes to memory between the copy and a read
-    WriteInLoop       // The same, for the read of the next turn
-    CallBetween       // Calls a function between the copy and a read
-    Change            // Writes to the copy too
-    Partial           // The copy does not fill the variable
-    Expose            // Gives the address of the copy to a function
-    Late              // A path reads the variable without a copy
-    Moved             // The address of the source changes after the copy
+    Read             // Only reads the copy
+    Loop             // Copies and reads again at each turn
+    WriteBefore      // Writes to the source before the copy
+    WriteAfter       // Writes to the source once the copy is read for the last time
+    Private          // Writes to another stack variable, which nothing else can reach
+    Shared           // Writes to one that a function received, which the source cannot be
+    Opening          // Calls a function that only writes what the program did not know
+    WriteBetween     // Writes to memory between the copy and a read
+    WriteInLoop      // The same, for the read of the next turn
+    CallBetween      // Calls a function between the copy and a read
+    Change           // Writes to the copy too
+    Partial          // The copy does not fill the variable
+    Expose           // Gives the address of the copy to a function
+    Late             // A path reads the variable without a copy
+    Moved            // The address of the source changes after the copy
 }
 
 const ByteZeros      = [0_u8, 0, 0, 0, 0, 0, 0, 0]

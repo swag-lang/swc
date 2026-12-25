@@ -421,7 +421,12 @@ impl ScreenSpaceLighting
                                      format: .Rgba16Float, mipmaps: false, storage: true}
 
         // The wind carries the noise by the time since the previous fogged frame.
-        let elapsed = .fogClock.isRunning() ? Math.min(cast(f32, .fogClock.elapsedMicroseconds()) / 1_000_000, FogMaxFrameTime) : 0
+        var elapsed = .fogClock.isRunning() ? Math.min(cast(f32, .fogClock.elapsedMicroseconds()) / 1_000_000, FogMaxFrameTime) : 0
+        if .fixedFrame > 0 and .fogClock.isRunning()
+        {
+            elapsed = .fixedFrame
+        }
+
         .fogClock.restart()
         .fogDrift += settings.wind * elapsed
 

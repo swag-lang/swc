@@ -1901,6 +1901,8 @@ private func renderCpuFontOnThread(thread: *const Threading.Thread)
 {
     // Compile-time execution keeps every partition on the calling thread, so the band split
     // is only reachable in a process that actually runs workers.
+    let savedWorkers = Swag.workerCount()
+    defer Swag.setWorkerCount(savedWorkers)
     Swag.setWorkerCount(4)
     if Swag.workerCount() < 2
     {

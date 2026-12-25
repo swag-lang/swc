@@ -20,7 +20,7 @@ using Core, Gui
     defer app.sigFrame.clear()
     app.sigFrame += func|journey = ref journey, ref cancel, ref selected|(application)
     {
-        Swag.require(journey.watch.elapsedMilliseconds() < 15_000, "quick capture did not finish")
+        journey.requireProgress("the quick capture")
         for surface in application.surfaces
         {
             Swag.require(not (surface.view() is InPlaceEditWnd))

@@ -87,18 +87,31 @@ func useReferenceVaultStrings()
     window.createPath.setText(vaultPath)
     window.createSize.setText(Format.toString("%", (MinimumSize + MiB - 1) / MiB))
     window.createKeyFiles.add(keyPath)
+
+    // The worker stops after its first batch of key-file bytes until the test lets it go.
+    var reached, resume: Swag.Semaphore
+    var held: Swag.AtomicFlag
+    defer
+    {
+        resume.release()
+        window.operation.progress.onPublish = null
+    }
+
+    window.operation.progress.onPublish = func|ref reached, ref resume, ref held|()
+    {
+        if held.raise()
+        {
+            reached.release()
+            resume.acquire()
+        }
+    }
+
     window.submitCreate()
 
     Swag.require(window.page == .Progress)
     Swag.require(window.progressPage.what.text() == appStrings().ui_ReadingKeyFile)
-    var deadline: Time.Stopwatch
-    deadline.restart()
+    reached.acquire()
     var bytes = window.operation.progress.counts()
-    while not bytes.done and not window.operation.task.isDone() and deadline.elapsedMilliseconds() < 5000
-    {
-        Threading.Thread.sleep(1_ms)
-        bytes = window.operation.progress.counts()
-    }
 
     Swag.require(bytes.phase == .KeyFile and bytes.total == KeyFileSize)
     Swag.require(bytes.done > 0 and bytes.done < bytes.total)
@@ -108,6 +121,7 @@ func useReferenceVaultStrings()
     window.stopLongOperation()
     Swag.require(window.progressPage.what.text() == appStrings().msg_StopRequested)
     Swag.require(not window.progressPage.stop.isEnabled())
+    resume.release()
     window.finishOperation()
 
     bytes = window.operation.progress.counts()
@@ -1322,10 +1336,9 @@ func assertColumnFits(page: *Wnd, column: *Wnd)
     window.privacyMode = false
     window.applyPrivacyControl()
 
-    let folder = Env.getSpecialDirectory(.Temp)
-    let first  = Path.combine(folder.toString(), "swagvault_startup_first.bin")
-    let second = Path.combine(folder.toString(), "swagvault_startup_second.bin")
-    let third  = Path.combine(folder.toString(), "swagvault_startup_third.bin")
+    let first  = Testing.tempFilePath("swagvault-startup-first-", ".bin")
+    let second = Testing.tempFilePath("swagvault-startup-second-", ".bin")
+    let third  = Testing.tempFilePath("swagvault-startup-third-", ".bin")
     discard expect File.writeAllText(first, "container")
     discard expect File.writeAllText(second, "container")
     discard expect File.writeAllText(third, "container")

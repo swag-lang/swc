@@ -23,10 +23,10 @@ struct ResourceInput
 {
     public
     {
-        kind:       u32                         // Section kind.
-        name:       String                      // Unique name within the pack.
+        kind:       u32        // Section kind.
+        name:       String     // Unique name within the pack.
         parts:      [..] const ([..] const u8) = []     // Ordered payload slices.
-        descriptor: [..] const u8      = []     // Optional bytes stored in the index.
+        descriptor: [..] const u8 = []     // Optional bytes stored in the index.
     }
 }
 

@@ -167,6 +167,7 @@ struct IrSlot
     public size:    u32      // Size in bytes
     public align:   u32      // Alignment in bytes, a power of two up to 16
     public isShown: bool     // A debugger reads it: the optimizer keeps it and what is written there
+    public isCopy:  bool     // Only a debugger reads it: it has a copy of a variable, or its address
 }
 
 // Holds one function.

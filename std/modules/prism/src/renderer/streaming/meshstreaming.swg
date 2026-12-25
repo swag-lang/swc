@@ -370,6 +370,7 @@ internal struct MeshStreaming
     pendingPacks:    u32
     cache:           maybe *Cook.Cache     // Where primitives are cooked; null for none. Borrowed from the renderer.
     onDemand:        bool     // Whether a primitive missing from the cache is cooked, or read whole without cooking.
+    untimed:         bool     // Count and byte limits alone bound a frame (FramePacing.Fixed).
     meshes:          Array!{StreamedMesh}
     active:          StreamingIndices
     owners:          HashTable!{u64, u32}     // Streamed primitive of each held request, by request id.
@@ -1953,7 +1954,8 @@ internal impl Renderer
     {
         if not .meshStreaming
         {
-            .meshStreaming = MeshStreaming.create(.cooking.meshes ? .cookCache : null, .cooking.onDemand, .streamingScheduler())
+            .meshStreaming          = MeshStreaming.create(.cooking.meshes ? .cookCache : null, .cooking.onDemand, .streamingScheduler())
+            .meshStreaming.untimed  = .fixedFrameSeconds > 0
             .meshStreaming.activity = .activity
         }
 

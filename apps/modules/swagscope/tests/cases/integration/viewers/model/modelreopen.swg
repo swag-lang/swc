@@ -26,23 +26,22 @@ using Core, Gui
             Swag.require(host.dropFiles(point, [path.toString()]) == .Copy)
         }
 
-        let deadline = Time.monotonicMilliseconds() + 8_000
-        while true
+        Threading.waitUntil("the reopened model to present a frame", func|host = ref host, document|()->bool
         {
             host.app.runFrame()
-            if document.currentView is Viewers.Model.ModelView as view where not view.isLoading()
+            if not (document.currentView is Viewers.Model.ModelView)
             {
-                Swag.require(Path.equals(document.currentFile, path), document.currentFile.toString())
-                Swag.require(view.framesShown > 0)
-                discard host.render(workspace)
-                Swag.require(view.paintedFrames > 0)
-                break
+                return false
             }
 
-            Swag.require(Time.monotonicMilliseconds() < deadline,
-                         Format.toString("Opening % did not present a model frame", opening + 1))
-            Threading.Thread.sleep(2_ms)
-        }
+            let view = assume cast(*Viewers.Model.ModelView, document.currentView)
+            return not view.isLoading() and view.framesShown > 0
+        })
+
+        let view = assume cast(*Viewers.Model.ModelView, document.currentView)
+        Swag.require(Path.equals(document.currentFile, path), document.currentFile.toString())
+        discard host.render(workspace)
+        Swag.require(view.paintedFrames > 0)
 
         Swag.require(document.runCommand(TabCommands.Close))
         Swag.require(workspace.scenes.isEmpty() and document.home.isVisible())

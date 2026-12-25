@@ -31,8 +31,5 @@ using Core, Gui, Viewers
 
 private func completeDocumentSearch(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
-    for 200 where window.searchTimer
-    {
-        host.fireTimer(window.searchTimer)
-    }
+    drainViewerSearch(host, window)
 }

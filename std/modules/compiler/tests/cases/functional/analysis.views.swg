@@ -764,7 +764,7 @@ func first(b: *const B, i: u64)->maybe *const s32 => b.items[i].p
                  "b.far = ref x; discard b.far; for e in b.items where e.n == i { return e.p }; return null"]
     {
         let source = Format.toString("%func get(i: u64)->maybe *const s32 { var x = 1; var b: B; b.h[0] = i; % }\n", Types, body)
-        var file = SourceFile.fromText("t.swg", source.toString())
+        var file   = SourceFile.fromText("t.swg", source.toString())
         var unit: SyntaxUnit
         unit.parse(ref file)
         let program = lowerSources([LoweringSource{ref file, ref unit}])

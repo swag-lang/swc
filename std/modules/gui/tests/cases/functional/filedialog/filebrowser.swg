@@ -443,16 +443,22 @@ using Swag, Core, File
 {
     var host: Testing.HeadlessHost
     host.setup(1600, 460)
+    host.app.fixedDriveRoots.clear()
+    for letter in ["C:/", "D:/", "E:/"]
+    {
+        host.app.fixedDriveRoots.add(letter)
+    }
+
     let temp = Env.getSpecialDirectory(.Temp)
     var opt: FileDlgOptions
     opt.mode = .SelectFile
     opt.initialFolder = temp.toString()
     let fb     = FileBrowserCtrl.create(ref host.root, opt, {0, 0, 1400, 300})
     let places = unwrap fb.placesBar
-    let drives = expect Directory.drives()
+    let drives = ref host.app.fixedDriveRoots
     Swag.require(drives.count > 0 and places.visibleCount > 0)
 
-    for drive, idx in drives
+    for drive, idx in deref drives
     {
         var name = String.from(drive.toString())
         if name.count > 1

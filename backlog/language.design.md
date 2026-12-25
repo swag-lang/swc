@@ -692,7 +692,7 @@ propose language declarations where they can express facts that the compiler can
 - Tags: #bug #design #language #compiler
 - Evidence: with `const A = #run bump()` in `a.swg` and `const B = #run bump2()` in `b.swg`, both writing the
   global `G`, the values of `A`, `B` and `G` follow the names of the files. The check of the `#run` blocks
-  (`checkSharedRuns` in [buildrun.swg](../std/modules/compiler/src/semantic/buildrun.swg)) does not see them:
+  (`checkSharedRuns` in [buildrun.swg](../std/modules/compiler/src/semantic/compiletime/buildrun.swg)) does not see them:
   they are evaluated when their value is first needed, and write through `keepWrites`.
 - Proposed contract: a `#run` value cannot change a global that another file uses, or cannot change one at all.
 - Next: count the `#run` values of the workspaces that change a global, then choose.
@@ -835,3 +835,76 @@ propose language declarations where they can express facts that the compiler can
   placeholders do not match its arguments is refused.
 - Related: std.core.037
 
+### language.design.101 — Leave at once when a value fails its test
+
+- Tags: #feature #design #language
+- Evidence: the compiler often binds a value, tests it and leaves, as `lender` then `next.isError()` in
+  [call.swg](../std/modules/compiler/src/semantic/call.swg) and `convert` then `item.isError()` in
+  [conversion.swg](../std/modules/compiler/src/semantic/conversion.swg). `orelse return` is not accepted, and `try`
+  only covers `fail`.
+- Proposed contract: `let item = convert() orelse return item` binds the value or leaves the block. A type such as
+  `Operand` states its own failed value.
+- Decisions: how a type declares that value, how the exit names the rejected one, and whether `continue` and
+  `break` are accepted too.
+- Next: count the binding, test and exit sequences of the workspaces, and write ten of them in the proposed form.
+- Done when: the form is accepted with tests of cleanup and evaluation order, or refused on stated grounds.
+- Related: std.compiler.105, language.design.094.
+
+### language.design.102 — Test a value against a set
+
+- Tags: #feature #optim #design #language
+- Evidence: a membership test repeats its subject, as the four tests of `next` in `parser.swg` before a variable
+  declaration ([parser.swg](../std/modules/compiler/src/syntax/parser.swg)). A `case` list only exists in a
+  `switch`, and a flags enum does not suit a large one such as the token kinds.
+- Proposed contract: `value in (.A, .B)` and `value not in (.A, .B)` evaluate the value once, with the values and
+  ranges that a `case` accepts.
+- Decisions: the spelling, its precedence, and whether constant sets compile to a bit test.
+- Next: count the chains of `==` with `or` and of `!=` with `and` on one subject.
+- Done when: the form is accepted with its precedence in the reference, or refused on stated grounds.
+- Related: language.design.094.
+
+### language.design.103 — Set a value until the end of the scope
+
+- Tags: #feature #design #language
+- Evidence: saving a field, setting it and putting it back takes a local and two assignments, as in `parseHeader`
+  of [parser.swg](../std/modules/compiler/src/syntax/parser.swg). `defer` shortens it to three lines, and nothing
+  reports a restore that an early `return` skips.
+- Proposed contract: one statement sets a place and restores it on every exit of the block. A returned value is
+  computed before the restore, as with `defer`.
+- Next: count the save and restore sequences, and check how many `defer` alone already covers well.
+- Done when: the statement exists, or `defer` is retained as the one spelling.
+
+### language.design.104 — Name several places in one clause
+
+- Tags: #feature #design #safety #language
+- Evidence: `ends` takes one place (`parseClause` in [parser.swg](../std/modules/compiler/src/syntax/parser.swg)), so
+  `clear` and `reserve` of [syntaxtree.swg](../std/modules/compiler/src/syntax/syntaxtree.swg) repeat `where ends`. The
+  compiler has about 1100 such lines.
+- Proposed contract: `where ends .nodes, .pool` means the two clauses, and the other clauses that take one place
+  accept a list the same way.
+- Next: count the signatures with several clauses of the same word, then decide with language.design.097.
+- Done when: the list is accepted, written by `swc fix --clauses` and formatted, or refused on stated grounds.
+- Related: language.design.097.
+
+### language.design.105 — Declare the absent value of an index type
+
+- Tags: #feature #design #safety #language
+- Evidence: the compiler marks an absent index with 0, `NoValue` or `NoToken` and tests it by hand, as `source` in
+  [borrowanalyzer.swg](../std/modules/compiler/src/analysis/borrowanalyzer.swg). `maybe` and `orelse` only cover
+  types that can be null.
+- Proposed contract: an index type states its absent value, and `maybe` of it follows the flow proofs of a nullable
+  pointer. A test forgotten before a use is an error, and the layout does not change.
+- Decisions: how arithmetic, comparisons and indexing apply, and what an existing `if x` means on such a type.
+- Next: take one id type of the compiler, list its operations, and count the uses that would need a test.
+- Done when: the declaration is accepted with tests, or refused on stated grounds.
+
+### language.design.106 — Read the slots of a packed node by pattern
+
+- Tags: #feature #design #language #compiler
+- Evidence: the compiler reads each slot by name, as `Slot.BinaryExpr.Left` then `Right` in
+  [operator.swg](../std/modules/compiler/src/semantic/operator.swg). Nothing refuses the slot of another kind. A
+  tagged union cannot describe a node whose lists are in a shared pool.
+- Proposed contract: a type states how each kind maps to named parts, and `case .BinaryExpr{left, right}:` binds them.
+- Decisions: whether a user-defined pattern is worth its cost in the language.
+- Next: measure the slot reads that a generated accessor per kind would already make safe.
+- Done when: a wrong slot for a kind cannot compile, by a pattern or by generated accessors.

@@ -30,8 +30,8 @@ private func hasErrorInside(program: *const Program, info: FunctionInfo)->bool
     }
 
     var first, last = 0_u32
-    let tree = program.treeOf(info.unit)
-    let body = tree.kindOf(info.node) == .FunctionDecl ? tree.child(info.node, Slot.FunctionDecl.Body) : info.node
+    let tree        = program.treeOf(info.unit)
+    let body        = tree.kindOf(info.node) == .FunctionDecl ? tree.child(info.node, Slot.FunctionDecl.Body) : info.node
     program.extentOf(info.unit, body != 0 ? body : info.node, ref first, ref last)
     let tokens = ref unit.syntax.tokens.items
     let start  = tokens[first].start

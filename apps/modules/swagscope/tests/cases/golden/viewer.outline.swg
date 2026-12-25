@@ -86,8 +86,9 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     window.resize(880, 420)
     window.applyLayout()
     Swag.require(outline.section.text == "Plan" and outline.toggle.toolTip == "Plan")
-    Swag.require(window.outlineCaptionButton.toolTip == "Plan" and
-                 window.outlineCaptionButton.toolTipShortcut == Input.formatKeyShortcut(Input.KeyModifiers.Control | .Shift, .O))
+    let button = unwrap window.readingLine.outline
+    Swag.require(button.toolTip == "Plan" and
+                 button.toolTipShortcut == Input.formatKeyShortcut(Input.KeyModifiers.Control | .Shift, .O))
     Swag.require(outline.list.selectedLine() == outline.rows[0])
     Testing.assertContentFits(outline)
     var french = host.render(window)
@@ -95,10 +96,10 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     Pixel.Testing.assertImageGolden(ref french, "viewer.outline.markdown.fr")
     window.setFullScreen(true)
     Swag.require(not window.currentSidePanelHost!.isVisible())
-    Swag.require(not window.outlineCaptionButton.isLocallyVisible())
+    Swag.require(not button.isLocallyVisible())
     window.setFullScreen(false)
     Swag.require(window.currentSidePanelHost.isVisible())
-    Swag.require(window.outlineCaptionButton.isLocallyVisible())
+    Swag.require(button.isLocallyVisible())
     Swag.require(window.readingLine.isLocallyVisible())
     Swag.require(not window.viewerBar.isLocallyVisible())
 }

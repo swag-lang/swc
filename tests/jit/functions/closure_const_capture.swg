@@ -1,6 +1,5 @@
 #global private
 
-
 // `const name` captures the address of a variable to read it: what the variable becomes later is seen, and a type that a copy
 // refuses is right.
 

@@ -6,11 +6,17 @@ func settleCodeLoad(host: *Testing.HeadlessHost, view: *Code.Panel)
 {
     // The application paints between two chunks, which is when the view learns how tall the
     // text it holds is.
-    for 512 where view.loadTimer != null
+    Threading.waitUntil("the source to load", func|host, view|()->bool
     {
+        if not view.loadTimer
+        {
+            return true
+        }
+
         host.fireTimer(view.loadTimer)
         discard host.render(view)
-    }
+        return not view.loadTimer
+    })
 
     discard host.render(view)
     host.pump()
@@ -89,6 +95,22 @@ func scrollToEndWithWheel(lines: u32, wheel: s32, wrap = false, zoom: u32 = 100)
 #test
 {
     scrollToEndWithWheel(300, -3)
+}
+
+// Files the resident window holds whole, but which take several chunks to read.
+#test
+{
+    scrollToEndWithWheel(800, -3)
+}
+
+#test
+{
+    scrollToEndWithWheel(2800, -3)
+}
+
+#test
+{
+    scrollToEndWithWheel(2800, -20)
 }
 
 // A jump to the end of the file, then more wheel input, leaves the view at the end.

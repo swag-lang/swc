@@ -68,7 +68,16 @@ What it does not say:
 | `#[Swag.Up] parent: maybe *T` | Shows the owner of this object. Written by the compiler only |
 | `#[Swag.Owns] root: *T`, as today | Owned, and released by the `opDrop` of the struct. For the inside of a collection: the rest uses `Own` |
 | `#[Swag.Owns] items: Array!{*T}`, or another list of pointers | The list owns the objects too. They end with `drops T`, and not when the list grows |
+| `#[Swag.Owns] codec: maybe ICodec` | Owns the object of an interface. A method of the interface says `ends me` and `drops ICodec`, and releases it |
 | `Handle!{T}` | A number that finds the object, or nothing once the object is gone |
+
+A clause names a field of the objects of such a list after it: `ends .paths.elements` says that a call ends the elements of any path of this
+list. The caller loses its views of these elements only, and keeps those of the paths and of the paths of other lists.
+
+An object of a field or of a list with `Swag.Owns` has one owner. Only a call that makes an object, or that takes it out of its owner, gives
+one to such a place, and once. Another pointer is refused there, whatever puts it: a write of the field or of an element, an `add`, or a
+copy of the list. A function that deletes the object of a field gives the field another value, before the call or after it, and before
+anything can read the field. Only the `opDrop` of the struct leaves it as it is.
 
 A pointer field without one of these marks is refused in strict code. It is the only question that today's rules leave
 open, since a plain `*T` can own, look or point back. The workspaces have about 2,500 such fields. The other 28,000

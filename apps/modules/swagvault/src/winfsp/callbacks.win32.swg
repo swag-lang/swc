@@ -280,7 +280,7 @@ namespace WinFsp
             return StatusAccessDenied
         }
 
-        volume.freeNodeBlocks(node)
+        volume.freeNodeBlocks(node.id, #move node.blocks)
         node.size = 0
         if replaceAttributes
         {

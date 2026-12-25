@@ -44,15 +44,22 @@ func resumeImageOnlyEpub()->String
 // Lets the window retire its viewer and show the home again.
 func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
-    for 64 where not window.home.isLocallyVisible()
+    Threading.waitUntil("the home page to show", func|host, window|()->bool
     {
+        if window.home.isLocallyVisible()
+        {
+            return true
+        }
+
         Swag.drainWork()
         host.pump()
         if window.startupTimer
         {
             host.fireTimer(window.startupTimer)
         }
-    }
+
+        return window.home.isLocallyVisible()
+    })
 
     Swag.require(window.home.isLocallyVisible())
 }
@@ -85,10 +92,7 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     // The card's action opens the document at the page it was left at.
     window.home.openRow(0)
     completeQueuedViewerFile(ref host, window)
-    for 64 where window.readingState.restoring
-    {
-        host.fireTimer(window.fileWatchTimer)
-    }
+    completeReadingRestore(ref host, window)
 
     let view = assume cast(*PdfDocument.Panel, window.currentView).pdfView
     Swag.require(view.pageIndex == 2)
@@ -322,10 +326,7 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
 
     window.home.openRow(0)
     completeQueuedViewerFile(ref host, window)
-    for 64 where window.readingState.restoring
-    {
-        host.fireTimer(window.fileWatchTimer)
-    }
+    completeReadingRestore(ref host, window)
 
     let resumed     = assume cast(*Viewers.Epub.Panel, window.currentView)
     let resumedView = unwrap resumed.view
@@ -391,10 +392,7 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
     completeHome(ref host, window)
     window.home.openRow(0)
     completeQueuedViewerFile(ref host, window)
-    for 64 where window.readingState.restoring
-    {
-        host.fireTimer(window.fileWatchTimer)
-    }
+    completeReadingRestore(ref host, window)
 
     let resumed     = assume cast(*Viewers.Epub.Panel, window.currentView)
     let resumedView = unwrap resumed.view
@@ -406,6 +404,7 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
 #test
 {
     var host: Testing.HeadlessHost
+
     // The page is as tall as before the pane bar took its line: the position read here depends on it.
     host.setup(960, 716)
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
@@ -437,10 +436,7 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
 
     window.home.openRow(0)
     completeQueuedViewerFile(ref host, window)
-    for 64 where window.readingState.restoring
-    {
-        host.fireTimer(window.fileWatchTimer)
-    }
+    completeReadingRestore(ref host, window)
 
     let resumed         = assume cast(*Viewers.Epub.Panel, window.currentView)
     let resumedView     = unwrap resumed.view
@@ -541,10 +537,7 @@ func completeHome(host: *Testing.HeadlessHost, window: *ViewerWindow)
 
     explorer.activate(index)
     completeQueuedViewerFile(ref host, window)
-    for 64 where window.readingState.restoring
-    {
-        host.fireTimer(window.fileWatchTimer)
-    }
+    completeReadingRestore(ref host, window)
 
     Swag.require(assume cast(*PdfDocument.Panel, window.currentView).pdfView.pageIndex == 3)
 }

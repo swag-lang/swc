@@ -23,6 +23,17 @@ struct Strings
         dlg_InfoTitle:     string = "Information"        // Title of an informational dialog.
         dlg_MultiLineHint: string = "add a new line"     // What Shift Enter does, above a multi-line dialog editor.
 
+        update_Check:     string = "Check for Updates"                // Command that looks for a newer release.
+        update_Automatic: string = "Check for Updates at Startup"     // Setting of the quiet check at startup.
+        update_Available: string = "Version % is available"           // Notice of a newer release; the placeholder is its version.
+        update_Install:   string = "Install"                          // Action that downloads and prepares the release.
+        update_Preparing: string = "Downloading the update"           // Notice while the release is prepared.
+        update_Ready:     string = "The update is ready"              // Notice once it can be installed.
+        update_Restart:   string = "Restart"                          // Action that installs it and starts the program again.
+        update_UpToDate:  string = "This version is up to date"       // Answer to a check that was asked for.
+        update_Failed:    string = "The update failed"                // Notice of a check or an installation that stopped.
+        update_OpenPage:  string = "Open Page"                        // Action that shows the release in a browser.
+
         print_Command:            string = "Print…"                                                           // Command that opens the print workflow.
         print_Title:              string = "Print"                                                            // Title of the print settings dialog.
         print_Print:              string = "Print"                                                            // Action that submits the job.
@@ -83,20 +94,20 @@ struct Strings
         optionSheet_Title: string = "Options"     // Title of the first page of an option sheet that names none.
 
         // The names of the keys a hint line or the foot of the lens writes in a keycap.
-        key_Space:     string = "Space"      // Name of the space bar.
-        key_Escape:    string = "Esc"        // Name of the escape key.
-        key_Shift:       string = "Shift"           // Name of the Shift key.
-        key_Delete:      string = "Del"             // Name of the Delete key.
-        key_Backspace:   string = "Backspace"       // Name of the Backspace key.
-        key_Insert:      string = "Insert"          // Name of the Insert key.
-        key_Home:        string = "Home"            // Name of the Home key.
-        key_End:         string = "End"             // Name of the End key.
-        key_PageUp:      string = "Page Up"         // Name of the Page Up key.
-        key_PageDown:    string = "Page Down"       // Name of the Page Down key.
-        key_PrintScreen: string = "Print Screen"    // Name of the Print Screen key.
-        key_Tab:       string = "Tab"        // Name of the tab key.
-        key_Enter:     string = "↵"          // Name of the Enter key.
-        key_CtrlEnter: string = "Ctrl ↵"     // Names of the Ctrl and Enter keys, held together.
+        key_Space:       string = "Space"            // Name of the space bar.
+        key_Escape:      string = "Esc"              // Name of the escape key.
+        key_Shift:       string = "Shift"            // Name of the Shift key.
+        key_Delete:      string = "Del"              // Name of the Delete key.
+        key_Backspace:   string = "Backspace"        // Name of the Backspace key.
+        key_Insert:      string = "Insert"           // Name of the Insert key.
+        key_Home:        string = "Home"             // Name of the Home key.
+        key_End:         string = "End"              // Name of the End key.
+        key_PageUp:      string = "Page Up"          // Name of the Page Up key.
+        key_PageDown:    string = "Page Down"        // Name of the Page Down key.
+        key_PrintScreen: string = "Print Screen"     // Name of the Print Screen key.
+        key_Tab:         string = "Tab"              // Name of the tab key.
+        key_Enter:       string = "↵"                // Name of the Enter key.
+        key_CtrlEnter:   string = "Ctrl ↵"           // Names of the Ctrl and Enter keys, held together.
 
         lens_Commands:           string = "Commands"                                       // Named caption entry point to the lens.
         lens_Placeholder:        string = "Search or run a command"                        // Placeholder of the input of the lens.
@@ -190,7 +201,7 @@ struct Strings
         browser_NoMatch:     string = "Nothing matches"            // Sentence of a file list the typed words filtered empty.
         browser_Chosen:      string = "% chosen · %"               // Count and weight of the files a multiple box holds.
         browser_TipRecent:   string = "Recent Folders"             // Tooltip of the recent-folders button.
-        browser_TipUp:       string = "Parent Folder"     // Tooltip of the parent-folder button.
+        browser_TipUp:       string = "Parent Folder"              // Tooltip of the parent-folder button.
         browser_FileName:    string = "File Name"                  // Name field label when picking a file.
         browser_Folders:     string = "Folders"                    // Type filter entry when picking a folder.
         browser_DateToday:   string = "Today · %"                  // Modification time of an entry changed today.

@@ -53,12 +53,11 @@ using Core
     var peer   = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [script.toString(), id.toString()],
                                                        standardOutput: .Pipe, standardError: .Pipe})
     defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
-    let deadline = Time.monotonicMilliseconds() + 4000
-    while peer.isRunning() and Time.monotonicMilliseconds() < deadline
+    Threading.waitUntil("the keypad peer to end", func|ref app, ref peer|()->bool
     {
         app.runFrame()
-        discard expect peer.tryWaitForExit(5_ms)
-    }
+        return expect peer.tryWaitForExit(5_ms)
+    })
 
     for 8
     {

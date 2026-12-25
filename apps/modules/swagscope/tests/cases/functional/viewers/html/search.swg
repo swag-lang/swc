@@ -4,10 +4,7 @@ using Core, Gui, Gui.Testing, Viewers
 
 private func finishPageSearch(host: *HeadlessHost, window: *ViewerWindow)
 {
-    for 40 where window.searchTimer
-    {
-        host.fireTimer(window.searchTimer)
-    }
+    drainViewerSearch(host, window)
 
     Swag.require(window.searchComplete)
 }

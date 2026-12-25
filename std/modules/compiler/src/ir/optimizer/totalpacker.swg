@@ -19,9 +19,9 @@ struct TotalPacker
 {
     private
     {
-        block:   u32     // The loop
-        before:  u32     // The block that goes to it
-        exit:    u32     // The one that follows it
+        block:   u32             // The loop
+        before:  u32             // The block that goes to it
+        exit:    u32             // The one that follows it
         reads:   Array!{u32}     // Number of reads of each value
         writes:  Array!{u32}     // Number of instructions that write it
         at:      Array!{u32}     // The one of the loop, or `NoValue`
@@ -323,7 +323,9 @@ private impl TotalPacker
         for k in 1_u32 until count
         {
             let inst = ref function.code[.at[lanes[k]]]
-            if inst.op != first.op or inst.type != first.type or .totalOperand(function, inst) != .totalOperand(function, first)
+            if inst.op != first.op or
+               inst.type != first.type or
+               .totalOperand(function, inst) != .totalOperand(function, first)
             {
                 return false
             }
@@ -570,11 +572,21 @@ private impl TotalPacker
                 var next = IrInst{op: .Packed, type: .V128, dst: NoValue, a: a, b: b, imm: a, position: inst.position}
                 switch inst.op
                 {
-                case .AddF: next.detail = packedDetail(.Add, type, false)
-                case .SubF: next.detail = packedDetail(.Sub, type, false)
-                case .MulF: next.detail = packedDetail(.Mul, type, false)
-                case .DivF: next.detail = packedDetail(.Div, type, false)
-                case .SqrtF: next.detail = packedDetail(.Sqrt, type, false)
+                case .AddF:
+                    next.detail = packedDetail(.Add, type, false)
+
+                case .SubF:
+                    next.detail = packedDetail(.Sub, type, false)
+
+                case .MulF:
+                    next.detail = packedDetail(.Mul, type, false)
+
+                case .DivF:
+                    next.detail = packedDetail(.Div, type, false)
+
+                case .SqrtF:
+                    next.detail = packedDetail(.Sqrt, type, false)
+
                 default:
 
                     // The operation changes its first factor into the sum.

@@ -12,7 +12,10 @@ func findShownType(program: *const Program, unit: u32, space: SymbolId, name: Na
     {
         let symbol = ref program.symbols[item]
         let owner  = program.units[symbol.unit].module
-        if owner != NoModule and owner != program.units[unit].module and not symbol.isPrivate and isTypeKind(symbol.kind)
+        if owner != NoModule and
+           owner != program.units[unit].module and
+           not symbol.isPrivate and
+           isTypeKind(symbol.kind)
         {
             var seen: Array!{NameId}
             if isShown(program, owner, name, ref seen)
@@ -31,11 +34,8 @@ private func isTypeKind(kind: SymbolKind)->bool
 {
     switch kind
     {
-    case .Struct, .Generic, .Enum, .Interface, .Alias:
-        return true
-
-    default:
-        return false
+    case .Struct, .Generic, .Enum, .Interface, .Alias: return true
+    default: return false
     }
 }
 

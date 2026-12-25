@@ -370,13 +370,11 @@ func playVideoThrough(view: *Film.Panel)
 // Opens the reader and stops after the GUI publishes it, before the first picture is published.
 internal func waitForVideoOpen(view: *Film.Panel)
 {
-    var attempts: u32
-    while not view.openFinished and attempts < 5_000
+    Threading.waitUntil("the film to open", func|view|()->bool
     {
-        Threading.Thread.sleep(1_ms)
         view.updatePlayback()
-        attempts += 1
-    }
+        return view.openFinished
+    })
 
     Swag.require(view.openFinished, Format.toString("open % · state % · failure %", view.openFinished, Atomic.get(ref view.openState), view.openFailure.text()))
 }
@@ -385,13 +383,11 @@ internal func waitForVideoFrame(view: *Film.Panel)
 {
     // Playback runs a producer ahead of the clock, so a picture reaches the screen only when
     // the viewer is next pumped. Drive that pump until the requested picture is published.
-    var attempts: u32
-    while (not view.openFinished or view.awaitingFrame) and attempts < 5_000
+    Threading.waitUntil("the requested picture of the film", func|view|()->bool
     {
-        Threading.Thread.sleep(1_ms)
         view.updatePlayback()
-        attempts += 1
-    }
+        return view.openFinished and not view.awaitingFrame
+    })
 
     Swag.require(view.openFinished and not view.awaitingFrame, Format.toString("open % · state % · waiting % · playing % · frame % · failure %", view.openFinished, Atomic.get(ref view.openState), view.awaitingFrame, view.playing, view.hasFrame, view.openFailure.text()))
 }
@@ -401,23 +397,13 @@ internal func waitForVideoFrame(view: *Film.Panel)
 // A fast background producer must not decide whether a test sees the requested wait overlay.
 func holdVideoProducer(view: *Film.Panel)
 {
-    for 5_000
+    Threading.waitUntil("the decode in flight to end", func|view|()->bool
     {
-        scope
-        {
-            Sync.scopedLock(ref view.queueLock)
-            view.ready.clear()
-            view.freeSlots.clear()
-            if not view.inFlight
-            {
-                return
-            }
-        }
-
-        Threading.Thread.sleep(1_ms)
-    }
-
-    Swag.require(false)
+        Sync.scopedLock(ref view.queueLock)
+        view.ready.clear()
+        view.freeSlots.clear()
+        return view.inFlight == 0
+    })
 }
 
 // Hands back every slot [[holdVideoProducer]] withheld, and wakes the producer.
@@ -439,26 +425,23 @@ func releaseVideoProducer(view: *Film.Panel)
 internal func waitForVideoAudio(view: *Film.Panel, count: u32)
 {
     // The decoder can publish tracks before the viewer has installed their first voice.
-    var attempts: u32
-    while (view.video.audioTrackCount() != count or not view.voice) and attempts < 5000
+    Threading.waitUntil("the sound tracks of the film and its voice", func|view, count|()->bool
     {
-        Threading.Thread.sleep(1_ms)
         view.updatePlayback()
-        attempts += 1
-    }
+        return not view.video.isIndexing() and view.video.audioTrackCount() == count and view.voice != null
+    })
 
     Swag.require(view.video.audioTrackCount() == count and view.voice != null)
 }
 
 func waitForVideoVoicePlaying(view: *Film.Panel)
 {
-    var attempts: u32
-    while view.voice and not view.voice.isPlaying() and attempts < 5_000
+    Swag.require(view.voice != null)
+    Threading.waitUntil("the voice of the film to play", func|view|()->bool
     {
-        Threading.Thread.sleep(1_ms)
         view.updatePlayback()
-        attempts += 1
-    }
+        return view.voice != null and view.voice.isPlaying()
+    })
 
     Swag.require(view.voice != null and view.voice.isPlaying())
 }
@@ -685,25 +668,11 @@ func videoInformationText(view: *Film.Panel, parent: *Wnd)->String
     view.playing = true
     view.clock.reset()
     view.decodeWake.signal()
-    var attempts = 0
-    var queued   = 0_u64
-    while queued != 11 and attempts < 5000
+    Threading.waitUntil("eleven pictures to be queued", func|view|()->bool
     {
-        scope
-        {
-            Sync.scopedLock(ref view.queueLock)
-            queued = view.ready.count
-        }
-
-        if queued != 11
-        {
-            Threading.Thread.sleep(1_ms)
-        }
-
-        attempts += 1
-    }
-
-    Swag.require(queued == 11)
+        Sync.scopedLock(ref view.queueLock)
+        return view.ready.count == 11
+    })
 
     // A local clock follows the oldest ready picture even after a long presentation delay.
     view.elapsed = view.frameSeconds(10)
@@ -1459,11 +1428,11 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
     // The binary report finishes before the film is chosen again: a viewer still loading is
     // retired rather than kept, and the host waits for that.
     let report = ref window.instances[binary]
-    for 4_096 where report.isLoading and report.isLoading()
+    Threading.waitUntil("the binary report to load", func|report, host = ref host|()->bool
     {
-        Threading.Thread.sleep(1_ms)
         host.fireTimers()
-    }
+        return not report.isLoading or not report.isLoading()
+    })
 
     Swag.require(window.activateChoice(film) and window.currentView == view)
     Swag.require(not view.playing and not view.voice.isPlaying())
@@ -1743,13 +1712,11 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
     let stalled = view.voice.playbackSampleFrame()
     Swag.require(view.playing)
 
-    var attempts = 0
-    while view.frameIndex == 0 and attempts < 4000
+    Threading.waitUntil("the picture to advance past the first one", func|view|()->bool
     {
-        Threading.Thread.sleep(1_ms)
         view.updatePlayback()
-        attempts += 1
-    }
+        return view.frameIndex != 0
+    })
 
     Swag.require(view.voice.playbackSampleFrame() == stalled)
     Swag.require(view.frameIndex != 0)
@@ -1833,12 +1800,11 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
     view.playing = true
     view.clock.reset()
     view.decodeWake.signal()
-    var attempts = 0
-    while view.ready.count < cast(u64, view.slotCount) and attempts < 5000
+    Threading.waitUntil("the producer to fill every slot", func|view|()->bool
     {
-        Threading.Thread.sleep(1_ms)
-        attempts += 1
-    }
+        Sync.scopedLock(ref view.queueLock)
+        return view.ready.count == cast(u64, view.slotCount)
+    })
 
     Swag.require(view.ready.count == cast(u64, view.slotCount))
 
@@ -1953,16 +1919,11 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
     }
 
     releaseVideoProducer(view)
-    for 5_000
+    Threading.waitUntil("the released producer to give the next picture", func|view|()->bool
     {
         view.updatePlayback()
-        if view.frameIndex != 0
-        {
-            break
-        }
-
-        Threading.Thread.sleep(1_ms)
-    }
+        return view.frameIndex != 0
+    })
 
     Swag.require(view.frameIndex == 1 and view.clock.isRunning())
 }
@@ -2201,11 +2162,11 @@ func captureVideoFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.FailureD
     Swag.require(view.frameIndex == 2 and not view.hasFailure)
 
     view.togglePlayback()
-    for 10_000 where view.frameIndex < 15
+    Threading.waitUntil("playback to reach frame 15", func|view|()->bool
     {
-        Threading.Thread.sleep(1_ms)
         view.updatePlayback()
-    }
+        return view.frameIndex >= 15
+    })
 
     Swag.require(view.frameIndex >= 15 and not view.hasFailure)
 }
@@ -2231,11 +2192,15 @@ func refreshPictureSubtitle(view: *Film.Panel)
     waitForVideoFrame(view)
     view.playing = false
     view.elapsed = 0
-    for 10_000 where not view.embeddedSubtitleCount()
+    Threading.waitUntil("the subtitle tracks of the film", func|view|()->bool
     {
-        Threading.Thread.sleep(1_ms)
-    }
+        return view.embeddedSubtitleCount() != 0
+    })
 
+    // The index publishes the cues of a window around a position before those of the whole film, and a track is
+    // only valid until the player releases the ones it replaced. Wait for the whole index before keeping one.
+    settleVideo(view)
+    view.video.waitForIndex()
     Swag.require(view.video.subtitleTrackCount() == 0 and view.embeddedSubtitleCount() == 1)
     view.finishSubtitles()
     Swag.require(view.subtitleSource == .Embedded and view.subtitleTrackIndex == 0)

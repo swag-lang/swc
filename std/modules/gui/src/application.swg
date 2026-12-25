@@ -154,6 +154,16 @@ struct Application
         fadeDisabledSurface = true     // Whether modal-disabled surfaces fade toward the disabled theme color.
     }
 
+    // Work a dialog runs on a task opens a progress box only once it has lasted this long. A
+    // test host sets it out of reach, so the box never depends on the speed of the machine.
+    workProgressDelayMs: u64 = 160
+    workInFlight:        u32     // Tasks a dialog is waiting for.
+
+    // What the desktop would answer, when a test host answers in its place so that no layout
+    // depends on the machine: the drives a file browser lists and the area popups stay within.
+    fixedDriveRoots: Array!{String}     // Empty lists the drives of the machine.
+    fixedWorkArea:   Math.Rectangle     // Empty asks the monitor under the point.
+
     // Retired PDF jobs release their snapshots as soon as the worker exits. The callbacks
     // only join at application shutdown, when there is no frame left to keep responsive.
     retiredPdfWorkers: Array!{func||(bool)->bool}
@@ -192,8 +202,10 @@ struct Application
 
     frameTrace: FrameTrace     // Per-frame cost recorder, armed from the command line.
 
-    statePath:          String     // File used by [[Gui.Application.saveState]] and [[Gui.Application.loadState]].
-    stateWriteBlocked:  bool       // Protects an existing file while reading it or after an incomplete read.
+    restartPath:        String                  // The program that run starts again as it returns.
+    checkForUpdates:    bool = true             // Whether an updater looks for a release at startup.
+    statePath:          String                  // File used by [[Gui.Application.saveState]] and [[Gui.Application.loadState]].
+    stateWriteBlocked:  bool                    // Protects an existing file while reading it or after an incomplete read.
     hotKeys:            Array!{KeyShortcut}     // Registered system-wide keyboard shortcuts.
     defaultUserHotKeys: Array!{KeyShortcut}
     shortcutOverrides:  Array!{ShortcutOverride}
@@ -206,6 +218,12 @@ struct Application
 
 private impl Application
 {
+    // The area a popup opened near `point` must stay within, in physical screen pixels.
+    internal mtd workAreaAt(point: Math.Point)->Math.Rectangle
+    {
+        return .fixedWorkArea.isEmpty() ? Env.monitorForPoint(point).physicalWorkArea : .fixedWorkArea
+    }
+
     // Delivers one node of an application-wide notification without routing it to an owner or
     // parent. The broadcast already walks every node, so bubbling would notify ancestors again
     // and could follow an ownership link invalidated by an earlier notification handler.
@@ -1611,6 +1629,10 @@ impl Application
         .timing.maximumDeltaSeconds = maximum
     }
 
+    // Returns whether pictures must be complete in one pass, as a headless test host asks: no
+    // streaming or upload budget measured in time applies.
+    mtd const isDeterministicStreaming()->bool => .deterministicStreaming
+
     // Selects the renderer borrowed by every painter and surface of this application.
     //
     // Call this before [[Gui.Application.createSurface]]. The concrete renderer must outlive the
@@ -2143,6 +2165,8 @@ impl Application
             .restoreShortcuts(#move bindings)
         }
 
+        try ser.serialize("checkForUpdates", ref .checkForUpdates)
+
         for s in .surfaces
         {
             try s.serializeState(ser)
@@ -2672,6 +2696,11 @@ impl Application
         }
 
         .frameTrace.report()
+        if not .restartPath.isEmpty()
+        {
+            discard catch Env.startProcess(.restartPath.toString())
+        }
+
         return .quitCode
     }
 

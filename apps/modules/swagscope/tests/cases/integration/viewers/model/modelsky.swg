@@ -6,7 +6,7 @@ using Core, Gui
 // blue or mostly red.
 func waitSky(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *Viewers.Model.ModelView, isBlue: bool)
 {
-    for 1000
+    Threading.waitUntil(isBlue ? "the sky of the model to show" : "the chosen sky to show", func|host, window, view, isBlue|()->bool
     {
         host.runFrames(1)
         if view.framesShown and view.texture.isValid()
@@ -16,14 +16,12 @@ func waitSky(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *Viewers.
             let pixel  = image.pixelColor(cast(s32, bounds.x) + 8, cast(s32, bounds.vertCenter()))
             if isBlue ? cast(u32, pixel.b) > pixel.r + 40_u32 : cast(u32, pixel.r) > pixel.b + 40_u32
             {
-                return
+                return true
             }
         }
 
-        Threading.Thread.sleep(10_ms)
-    }
-
-    Swag.require(false, isBlue ? "the sky of the model does not show" : "the chosen sky does not show")
+        return false
+    })
 }
 
 // A model with an environment opens under it. A sky the reader chooses replaces it, and resetting

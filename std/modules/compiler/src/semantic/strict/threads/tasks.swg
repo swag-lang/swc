@@ -401,11 +401,12 @@ private impl TaskChecker
     {
         // The task has what `write` stores, which comes from a read of the variable that the call gives. Each step uses the last run of the
         // one before, so the steps do not run again without it.
-        let code   = .function!.code
-        let result = .origins.places.placeOf(.origins.places.argumentOf(code.code.opIndexPtr(take), 0))
-        let from   = code.code.opIndexPtr(write)
-        var read   = from.op == .Store ? .origins.definitionOf(from.b) : write
-        var step   = write
+        let function = unwrap .function
+        let code     = function.code
+        let result   = .origins.places.placeOf(.origins.places.argumentOf(code.code.opIndexPtr(take), 0))
+        let from     = code.code.opIndexPtr(write)
+        var read     = from.op == .Store ? .origins.definitionOf(from.b) : write
+        var step     = write
         if .origins.reaches(at, at, write)
         {
             return false
@@ -432,7 +433,7 @@ private impl TaskChecker
             else
             {
                 // A variable that is written once, from what the call gave.
-                step = .origins.onlyWriteOf(.function!.program, place)
+                step = .origins.onlyWriteOf(function.program, place)
                 if step == NoValue or step >= read or .origins.reaches(read, read, step)
                 {
                     return false

@@ -455,8 +455,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a container whose elements show nothing keeps a copy, which is not what it was copied from (`threads.kept_copies.swg`, for
   `rewriteReferenceStore` of `core`). The same case showed another wrong program that was accepted: a view that a function reads again from a container.
 - Evidence: a turn can put its part of several slices in a structure and give it to a function (`threads.parts_in_struct.swg`).
-- Question: the segments of `jpg` (`sequentialsegments`) copy an encoder to give it another output, and need to say that a function writes
-  nothing behind one of its parameters. Proposal: `where never writes encoder`, with the name of a parameter. Refused until it is decided.
+- Decided: the segments of `jpg` (`sequentialsegments`) copy an encoder to give it another output, and would need to say that a function
+  writes nothing behind one of its parameters. There is no word for one loop: it stays refused.
 - Limit: 14 loops of `rendercpu.swg` give the renderer to all the bands, and each band keeps its rows with numbers. The renderer has to be
   cut in what a band reads and a target for each band, which is a change of the whole file.
 - Limit: these loops get their places from the bytes of the file, so that only a test of the program knows that they are apart: the

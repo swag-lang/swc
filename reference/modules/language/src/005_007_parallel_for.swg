@@ -279,7 +279,7 @@ an index that it cannot tell from the one of another partition.
 {
     var pixels: [12] u32
     let rows = Swag.partsOf(pixels, 4)
-    parallel for |rows| index in rows.count
+    parallel for |rows| index in rows.count()
     {
         for ref pixel in rows[index]
         {
@@ -291,7 +291,7 @@ an index that it cannot tell from the one of another partition.
 
     var places: [3] u32
     let order = Swag.Partition.from([2, 0, 1])
-    parallel for |ref places, const order| index in order.count
+    parallel for |ref places, const order| index in order.count()
     {
         places[order[index]] = cast(u32, index)
     }

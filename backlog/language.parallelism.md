@@ -206,16 +206,17 @@ of simplicity when every useful helper needs an unchecked contract.
   conflicting accesses and where the involved goroutines started.
 - Related: language.parallelism.015, std.compiler.044, std.compiler.047
 
-### language.parallelism.011 — No channel abstraction
+### language.parallelism.011 — Extend the channel of the runtime
 
-- Evidence: no typed channel defines transfer, capacity, close, cancellation, and selection
-  together. Swag Scope’s video queue coordinates producer and consumer with `Swag.Mutex` and
+- Evidence: `Swag.channel!{T}(places)` has one end that sends and one that receives, which move. It is
+  bounded, drains after a close, and its waits occupy their threads. `send` on a closed channel
+  releases the value.
+- Evidence: nothing defines cancellation, a limit of time and selection. Swag Scope’s video queue coordinates producer and consumer with `Swag.Mutex` and
   `Swag.Condition`. [Tokio’s bounded channel](https://docs.rs/tokio/latest/tokio/sync/mpsc/index.html)
   documents backpressure, endpoint ownership and draining after closure.
-- Next: define the bounded, rendezvous, and one-shot forms in `runtime`, with their endpoint,
-  selection, and rejected-message types. Settle endpoint clone and drop behavior, draining after
-  close, ownership of a moved message rejected before acceptance, and the single commit point of a
-  selection before adding any Core convenience function.
+- Next: define the rendezvous form, selection and a limit of time. Settle whether an end can be
+  cloned, who gets back a moved message that is rejected, and the single commit point of a selection
+  before adding any Core convenience function.
 - Done when: focused channel and selection tests cover backpressure, closure, cancellation,
   simultaneous readiness, and withdrawal without a lost message or a duplicate consumption.
 - Related: language.parallelism.002, std.core.025

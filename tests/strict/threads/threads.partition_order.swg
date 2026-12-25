@@ -7,7 +7,7 @@ using Core
 func fillsRows(pixels: [..] u32, width: u64)
 {
     let rows = Swag.partsOf(pixels, width)
-    parallel for |rows| index in rows.count
+    parallel for |rows| index in rows.count()
     {
         for ref pixel in rows[index]
         {
@@ -19,7 +19,7 @@ func fillsRows(pixels: [..] u32, width: u64)
 func readsTheRowAbove(pixels: [..] u32, width: u64)
 {
     let rows = Swag.partsOf(pixels, width)
-    parallel for |rows| index in rows.count - 1
+    parallel for |rows| index in rows.count() - 1
     {
         let row = rows[index]
         row[0] = rows[index + 1][0]     // swc-expected-error {{strict_err_shared_write}}
@@ -29,7 +29,7 @@ func readsTheRowAbove(pixels: [..] u32, width: u64)
 func readsTheStorage(pixels: [..] u32, width: u64)
 {
     let rows = Swag.partsOf(pixels, width)
-    parallel for |rows, pixels| index in rows.count
+    parallel for |rows, pixels| index in rows.count()
     {
         let row = rows[index]
         row[0] = pixels[index]     // swc-expected-error {{strict_err_shared_write}}
@@ -49,7 +49,7 @@ func writesTheSameRow(pixels: [..] u32, width: u64)
 func writesOneOfTwo(pixels: [..] u32, width: u64)
 {
     let rows = Swag.partsOf(pixels, width)
-    parallel for |rows| index in rows.count
+    parallel for |rows| index in rows.count()
     {
         var row = rows[index]
         if index == 2 { row = rows[0]; }
@@ -62,7 +62,7 @@ func withTwoOrders(order: [..] const u64)
     var values: [8] u32
     let first  = Swag.Partition.from(order)
     let second = Swag.Partition.from(order)
-    parallel for |ref values, const first, const second| index in first.count
+    parallel for |ref values, const first, const second| index in first.count()
     {
         values[first[index]]  = 1     // swc-expected-error@+0..+1 {{strict_err_shared_write}}
         values[second[index]] = 1
@@ -73,7 +73,7 @@ func withAnIndexToo(order: [..] const u64)
 {
     var values: [8] u32
     let parts = Swag.Partition.from(order)
-    parallel for |ref values, const parts| index in parts.count
+    parallel for |ref values, const parts| index in parts.count()
     {
         values[parts[index] + index] = 1     // swc-expected-error {{strict_err_shared_write}}
     }
@@ -92,7 +92,7 @@ func atTheSamePlace(order: [..] const u64)
 {
     var values: [8] u32
     let parts = Swag.Partition.from(order)
-    parallel for |ref values, const parts| parts.count
+    parallel for |ref values, const parts| parts.count()
     {
         values[parts[0]] = 1     // swc-expected-error {{strict_err_shared_write}}
     }
@@ -123,7 +123,7 @@ func withAnotherSplitter(pixels: [..] u32)
 func copiesRows(pixels: [..] u32, source: [..] const u32, width: u64)
 {
     let rows = Swag.partsOf(pixels, width)
-    parallel for |rows, source| index in rows.count
+    parallel for |rows, source| index in rows.count()
     {
         let row = rows[index]
         row[0] = source[index]
@@ -135,7 +135,7 @@ func throughATable(order: [..] const u64)
 {
     var values: [8] u32
     let parts = Swag.Partition.from(order)
-    parallel for |ref values, const parts| index in parts.count
+    parallel for |ref values, const parts| index in parts.count()
     {
         values[parts[index]] += 1
     }
@@ -145,7 +145,7 @@ func blocksThroughATable(order: [..] const u64)
 {
     var values: [32] u32
     let parts = Swag.Partition.from(order)
-    parallel for |ref values, const parts| index in parts.count
+    parallel for |ref values, const parts| index in parts.count()
     {
         for k in 4
         {

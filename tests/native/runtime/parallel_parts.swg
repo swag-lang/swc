@@ -6,11 +6,11 @@
 {
     var values: [1000] u32
     let parts = Swag.partsOf(values, 7)
-    Swag.require(parts.count == 143)
+    Swag.require(parts.count() == 143)
     Swag.require(parts[0].count == 7)
     Swag.require(parts[142].count == 6)
 
-    parallel for |parts| index in parts.count
+    parallel for |parts| index in parts.count()
     {
         for ref value in parts[index]
         {
@@ -24,7 +24,7 @@
     }
 
     let none: [..] u32 = []
-    Swag.require(Swag.partsOf(none, 4).count == 0)
+    Swag.require(Swag.partsOf(none, 4).count() == 0)
 }
 
 #test
@@ -37,8 +37,8 @@
 
     var values: [1000] u32
     let parts = Swag.Partition.from(order)
-    Swag.require(parts.count == 1000)
-    parallel for |ref values, const parts| index in parts.count
+    Swag.require(parts.count() == 1000)
+    parallel for |ref values, const parts| index in parts.count()
     {
         values[parts[index]] = cast(u32, index)
     }
@@ -48,7 +48,7 @@
         Swag.require(values[value] == cast(u32, i))
     }
 
-    Swag.require(Swag.Partition.from([]).count == 0)
+    Swag.require(Swag.Partition.from([]).count() == 0)
 }
 
 #test

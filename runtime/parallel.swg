@@ -319,7 +319,7 @@ private func runParallelChunk(chunk: *ParallelChunk)->u64
 // ```swag
 // var pixels: [6] u32
 // let rows = Swag.partsOf(pixels, 3)
-// parallel for |rows| index in rows.count
+// parallel for |rows| index in rows.count()
 // {
 //     for ref pixel in rows[index]
 //     {
@@ -329,11 +329,9 @@ private func runParallelChunk(chunk: *ParallelChunk)->u64
 // ```
 struct Parts!{T}
 {
-    // Number of parts.
-    count: u64
-
     private
     {
+        total:  u64     // Number of parts
         values: [..] T
         size:   u64
     }
@@ -341,10 +339,16 @@ struct Parts!{T}
 
 impl Parts
 {
+    // Returns the number of parts.
+    mtd const count()->u64 => .total
+
+    // Returns the number of parts, for `#countof` and a loop.
+    mtd const opCount()->u64 => .total
+
     // Returns the part `index`, which panics when there is none.
     mtd const opIndex(index: u64)->[..] T
     {
-        if index >= .count
+        if index >= .total
         {
             Swag.panic("there is no part with this index", #curlocation)
         }
@@ -363,7 +367,7 @@ func partsOf!{T}(values: [..] T, size: u64)->Parts!{T}
     }
 
     let count = values.count / size + (values.count % size == 0 ? 0_u64 : 1_u64)
-    return {count: count, values: values, size: size}
+    return {total: count, values: values, size: size}
 }
 
 // Gives to each turn of a `parallel for` an index of its own, from a table that decides the order.
@@ -374,7 +378,7 @@ func partsOf!{T}(values: [..] T, size: u64)->Parts!{T}
 // ```swag
 // var values: [3] u32
 // let order = Swag.Partition.from([2, 0, 1])
-// parallel for |ref values, const order| index in order.count
+// parallel for |ref values, const order| index in order.count()
 // {
 //     values[order[index]] = cast(u32, index)
 // }
@@ -382,11 +386,9 @@ func partsOf!{T}(values: [..] T, size: u64)->Parts!{T}
 #[Swag.NoCopy]
 struct Partition
 {
-    // Number of indices.
-    count: u64
-
     private
     {
+        total:     u64     // Number of indices
         items:     maybe [*] u64
         allocator: maybe IAllocator
     }
@@ -394,6 +396,12 @@ struct Partition
 
 impl Partition
 {
+    // Returns the number of indices.
+    mtd const count()->u64 => .total
+
+    // Returns the number of indices, for `#countof` and a loop.
+    mtd const opCount()->u64 => .total
+
     // Copies a table of indices. An index that comes twice panics.
     func from(order: [..] const u64)->Partition
     {
@@ -407,7 +415,7 @@ impl Partition
         let items     = allocateIndices(allocator, order.count)
         result.allocator = allocator
         result.items     = items
-        result.count     = order.count
+        result.total     = order.count
 
         // Each index has its place in a table that is at most half full, and that holds positions from one on.
         var size = 4_u64
@@ -450,17 +458,17 @@ impl Partition
     {
         if let items = .items
         {
-            releaseIndices(unwrap .allocator, items, .count)
+            releaseIndices(unwrap .allocator, items, .total)
         }
 
         .items = null
-        .count = 0
+        .total = 0
     }
 
     // Returns the index at the place `index` of the table, which panics when there is none.
     mtd const opIndex(index: u64)->u64
     {
-        if index >= .count
+        if index >= .total
         {
             Swag.panic("there is no index at this place of the partition", #curlocation)
         }

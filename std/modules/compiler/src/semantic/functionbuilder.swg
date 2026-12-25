@@ -520,7 +520,7 @@ impl FunctionBuilder
                 .marks.strict.add(StrictMark{.Place, address, 0, type, 0})
             }
 
-            .marks.leaves.add(LeaveMark{cast(u32, .target.code.count), address, offset, size, .position, isBoxed})
+            .marks.leaves.add(LeaveMark{cast(u32, .target.code.count), address, offset, size, .position, isBoxed, type})
         }
     }
 

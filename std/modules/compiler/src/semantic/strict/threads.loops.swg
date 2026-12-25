@@ -57,6 +57,7 @@ struct TurnChecker
         index:    IrValue     // The index of the turn, or `NoValue`
         accesses: Array!{TurnAccess}
         found:    Array!{ThreadOrigin}
+        holders:  Array!{u32}     // Variables of the turn that `addHeld` reads
     }
 }
 
@@ -225,6 +226,7 @@ private impl TurnChecker
                 let value = .function!.code.arguments[inst.b + i]
                 .add(at, value, 0, Swag.U64.Max, true)
                 .addShown(at, value, true)
+                .addHeld(at, value, true)
             }
 
         case .Call:
@@ -244,8 +246,8 @@ private impl TurnChecker
         if function.effects.callOf(callee) == .Start or
            function.effects.callOf(callee) == .Test or
            isElementOf(program, info) or
-           isIndexOf(program, info, "Parts") or
-           isIndexOf(program, info, "Partition")
+           isMethodOf(program, info, "Parts") or
+           isMethodOf(program, info, "Partition")
         {
             return
         }
@@ -284,6 +286,7 @@ private impl TurnChecker
 
             .add(at, places.argumentOf(inst, first), 0, size, canWrite(program, type))
             .addShown(at, places.argumentOf(inst, first), true)
+            .addHeld(at, places.argumentOf(inst, first), writesBelow(program, type, TypeTable.isAddress(kind) ? 1 : 0))
         }
     }
 
@@ -307,6 +310,85 @@ private impl TurnChecker
                 at: at,
                 position: positionShown(function, at, function.code.code[at].position),
                 isWrite: isWrite and canWrite(function.program, capture.type)})
+        }
+    }
+
+    // Adds what a variable of the turn shows, when a call receives this variable. A closure that is known tells what it writes.
+    mtd addHeld(at: u32, address: IrValue, isWrite: bool)
+        where ends .holders
+    {
+        let function = unwrap .function
+        let program  = function.program
+        let effects  = function.effects
+        let place    = .origins.places.placeOf(address)
+        if place.root != .Slot
+        {
+            return
+        }
+
+        // The code of a closure receives the address of what it captured, which follows the one of the code.
+        let isInner = place.offset >= #sizeof(u64) and function.code.code[at].op == .CallIndirect
+        var closure = place
+        closure.offset -= isInner ? #sizeof(u64) : 0_u64
+        let body = effects.closureAt(program, ref .origins.places, closure)
+
+        .holders.clear()
+        .holders.add(place.index)
+        var next = 0_u64
+        while next < .holders.count
+        {
+            let holder = .holders[next]
+            next += 1
+            for ref inst in function.code.code where inst.op == .Store or inst.op == .MemCopy
+            {
+                let target = .origins.places.placeOf(inst.a)
+                if target.root != .Slot or target.index != holder
+                {
+                    continue
+                }
+
+                let offset   = target.offset + (inst.op == .Store ? inst.imm : 0)
+                var canWrite = isWrite
+                var size     = Swag.U64.Max
+                if body != NoValue and holder == place.index and offset >= closure.offset + #sizeof(u64)
+                {
+                    let capture = captureIn(program, ref program.functions[body], offset - closure.offset - #sizeof(u64))
+                    if capture != null
+                    {
+                        canWrite = canWriteCapture(program, capture) and effects.canWriteAt(body, capture.offset, capture.isAddress ? #sizeof(u64) : program.types.sizeOf(capture.type))
+                        size     = capture.isAddress
+                                   ? program.types.sizeOf(capture.type)
+                                   : program.types.kindOf(capture.type) == .Pointer
+                                   ? program.types.sizeOf(program.types.get(capture.type).element)
+                                   : size
+                    }
+                }
+
+                if inst.op == .Store
+                {
+                    .add(at, inst.b, 0, size, canWrite)
+                    continue
+                }
+
+                let source = .origins.places.placeOf(inst.b)
+                if source.root == .Slot
+                {
+                    if not Slice.contains(.holders.toSlice(), source.index)
+                    {
+                        .holders.add(source.index)
+                    }
+
+                    continue
+                }
+
+                .addShown(at, inst.b, canWrite)
+                var form = .formOf(inst.b)
+                if canWrite and form.isStorage and not isSharedCapture(function, form.capture)
+                {
+                    form.isShown = true
+                    .accesses.add({form: form, at: at, end: form.last + 1, position: positionShown(function, at, function.code.code[at].position), isWrite: true})
+                }
+            }
         }
     }
 
@@ -882,10 +964,15 @@ func isElementOf(program: *const Program, info: *const FunctionInfo)->bool
 // Returns whether a function is `opIndex` of a type of the runtime that gives each index a part of its own.
 private func isIndexOf(program: *const Program, info: *const FunctionInfo, type: string)->bool
 {
+    return isMethodOf(program, info, type) and program.names.get(program.symbols[info.symbol].name) == "opIndex"
+}
+
+// Returns whether a function is a method of a type of the runtime.
+private func isMethodOf(program: *const Program, info: *const FunctionInfo, type: string)->bool
+{
     if info.symbol == 0 or
        program.types.kindOf(info.receiver) != .Struct or
-       moduleOf(program, info.unit) != RuntimeModule or
-       program.names.get(program.symbols[info.symbol].name) != "opIndex"
+       moduleOf(program, info.unit) != RuntimeModule
     {
         return false
     }
@@ -893,14 +980,22 @@ private func isIndexOf(program: *const Program, info: *const FunctionInfo, type:
     return program.names.get(program.symbols[program.types.structOf(info.receiver).symbol].name) == type
 }
 
-private func captureAt(function: *const StrictFunction, offset: u64)->maybe *const ClosureCapture
+private func captureAt(function: *const StrictFunction, offset: u64)->maybe *const ClosureCapture => captureIn(function.program, function.info, offset)
+
+// Returns whether the type of a captured value lets the closure write what it shows.
+private func canWriteCapture(program: *const Program, capture: *const ClosureCapture)->bool
 {
-    let info = function.info
+    return capture.isAddress and capture.flags & .Mutable != .Zero or writesBelow(program, capture.type, 0)
+}
+
+// Returns the value that a closure captured at a place, or null.
+private func captureIn(program: *const Program, info: *const FunctionInfo, offset: u64)->maybe *const ClosureCapture
+{
     for i in info.captureCount
     {
-        let capture = function.program.closureCaptures.opIndexPtr(info.firstCapture + i)
+        let capture = program.closureCaptures.opIndexPtr(info.firstCapture + i)
         if offset >= capture.offset and
-           offset < capture.offset + (capture.isAddress ? #sizeof(u64) : Math.max(function.program.types.sizeOf(capture.type), 1))
+           offset < capture.offset + (capture.isAddress ? #sizeof(u64) : Math.max(program.types.sizeOf(capture.type), 1))
         {
             return capture
         }

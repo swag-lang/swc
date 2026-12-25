@@ -56,6 +56,7 @@ struct MemoryEvent
     drops:       TypeId = Native.Invalid     // Only what the values of this type own ends, and not where they are
     hasItems:    bool                        // The objects of a list that owns them end too
     isDeleted:   bool                        // It is one object, that the call releases
+    released:    TypeId = Native.Invalid     // The interface of this object, when one of its methods releases it
     isList:      bool                        // The call says that it ends the objects of such a list
     isWholeList: bool                        // The value that ends is more than such a list
     effect:      u32    = NoValue            // Region of the value whose end does it, beside what this value owns

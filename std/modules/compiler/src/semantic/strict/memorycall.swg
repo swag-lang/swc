@@ -508,13 +508,16 @@ impl MemoryChecker
         let capture = place.root == .Param and place.index == info.paramCount and place.count != 0
                       ? .captureRange(callee, place.steps[0].first)
                       : CaptureRange{AnyOffset, 0}
-        let isDeleted = isWhole and isOwner and not found.isHeld and .deletes(callee, found.type)
+        let isRelease = place.root == .Param and place.count == 0 and info.kind == .Prototype
+        let released  = isRelease ? .releases(callee, program.params[info.firstParam + place.index].isMe) : Native.Invalid
+        let isDeleted = isWhole and isOwner and not found.isHeld and .deletes(callee, found.type) or released != Native.Invalid
         .events.add(MemoryEvent{
             at: at,
             kind: .Ends,
             place: found,
             isStorage: isWhole and not isOwner and not found.isHeld or isDeleted,
             isDeleted: isDeleted,
+            released: released,
             callee: callee,
             param: place.root == .Param and .effect == NoValue ? place.index : NoValue,
             wayFirst: way.first,

@@ -123,7 +123,7 @@ struct WayTable
         older:   Array!{WayDone}   // Those of the last time
         doneOf:  MarkTable         // By way: 1 once it is in `done`, for this time
         wrote:   Array!{WayWritten}
-        wroteOf: MarkTable         // What a store writes in one more region, by region, store and offset
+        wroteOf: MarkTable         // What a store writes in one more region, by region, source and offset
         changed: Array!{u32}       // By region: when it, or what its addresses show, last became something else, as this time began
         begin:   u32               // When this time began
         time:    u32               // When the oldest list that the way being followed uses was made
@@ -719,7 +719,7 @@ impl MemoryChecker
                 }
 
                 let holder = .graph.find(place)
-                if .graph.regions[holder].isLoose and isFirstWay(ref ways.wroteOf, holder, store.store, word.offset, 0)
+                if .graph.regions[holder].isLoose and isFirstWay(ref ways.wroteOf, holder, .graph.find(source), word.offset, shift)
                 {
                     ways.stores.add({place, word.offset, store.store})
                 }

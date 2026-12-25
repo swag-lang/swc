@@ -8,7 +8,7 @@ page is an index; the surrounding chapters explain each active construct.
 # Declarations and Organization
 
 ```swag
-alias  attr  const  enum  func  global  impl  interface  internal  late
+alias  attr  const  enum  func  global  groupshared  impl  interface  internal  late
 let  mtd  namespace  private  public  readonly  struct  tls  union  using  var  with
 ```
 

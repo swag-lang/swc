@@ -11,14 +11,16 @@ struct DeviceTable
     kind:    IrResourceKind     // How a shader uses its buffers
     set:     u32                // Its descriptor set
     binding: u32                // Its binding there
-    element: TypeId             // Type of an element
+    element: TypeId             // Type of an element of a buffer
+    format:  IrImageFormat      // How the texels of an image are
 }
 
 // Names a function of `Swag.Gpu` that has no body.
 private struct DeviceName
 {
-    name: string           // Its name there
-    call: IrDeviceCall     // What the device computes
+    name:     string           // Its name there
+    call:     IrDeviceCall     // What the device computes
+    isSigned: bool             // For signed integers, when another one of the same name is for the others
 }
 
 private const DeviceNames = [
@@ -27,7 +29,38 @@ private const DeviceNames = [
     {"localInvocationIndex", .LocalInvocationIndex},
     {"workgroupId", .WorkgroupId},
     {"workgroupCount", .WorkgroupCount},
-    {"workgroupBarrier", .ControlBarrier}]
+    {"workgroupBarrier", .ControlBarrier},
+    {"memoryBarrier", .MemoryBarrier},
+    {"sampleLevel", .SampleLevel},
+    {"gather", .Gather},
+    {"fetch", .Fetch},
+    {"extent", .Extent},
+    {"load", .ImageLoad},
+    {"store", .ImageStore},
+    {"atomicAdd", .AtomicAdd},
+    {"atomicAnd", .AtomicAnd},
+    {"atomicOr", .AtomicOr},
+    {"atomicXor", .AtomicXor},
+    {"atomicMin", .AtomicMinS, isSigned: true},
+    {"atomicMin", .AtomicMinU},
+    {"atomicMax", .AtomicMaxS, isSigned: true},
+    {"atomicMax", .AtomicMaxU},
+    {"atomicExchange", .AtomicExchange},
+    {"atomicCompareExchange", .AtomicCompare}]
+
+// Names a function of `Swag.Gpu` that gives what a table of descriptors holds.
+private struct TableName
+{
+    name: string             // Its name there
+    kind: IrResourceKind     // What the table holds
+}
+
+private const TableNames = [
+    TableName{"buffer", .Buffer},
+    {"readBuffer", .ReadBuffer},
+    {"texture2D", .Texture},
+    {"sampler", .Sampler},
+    {"image2D", .Image}]
 
 // Reads the declarations of `Swag.Gpu`, unless they are already known.
 func loadDevice(program: *Program)->bool
@@ -94,7 +127,7 @@ func lowerShaders(program: *Program, places: [..] const ShaderPlace)
 
     for table in program.tables
     {
-        program.module.device.resources.add(IrResource{table.kind, table.set, table.binding, layoutOf(program, table.element)})
+        program.module.device.resources.add(IrResource{table.kind, table.set, table.binding, table.element == Native.Invalid ? NoValue : layoutOf(program, table.element), table.format})
     }
 }
 
@@ -273,6 +306,42 @@ func layoutOf(program: *Program, type: TypeId)->u32
 }
 
 // ------------------------------------------------------------------------------------------------
+// Global variables
+
+// Gives its memory to a `groupshared` variable, and returns the number of its table, from one on.
+func reserveWorkgroup(program: *Program, symbol: SymbolId, type: TypeId)->u64
+{
+    if layoutOf(program, type) == NoValue
+    {
+        let info = deref ref program.symbols[symbol]
+        program.report(info.unit, .SemaErrShaderRefused, info.node, {"what", "a 'groupshared' variable with something else than numbers, vectors, arrays and structures"})
+    }
+
+    program.tables.add(DeviceTable{.Workgroup, 0, symbol, type})
+    return program.tables.count
+}
+
+// Returns the place of a variable that has several copies in a program.
+func deviceVariable(body: *Body, symbol: Symbol, node: NodeId)->Operand
+{
+    if body.program.treeOf(symbol.unit).node(symbol.node).modifiers & NodeModifier.StoreGroup == 0
+    {
+        return refuse(body, node, "a 'tls' variable")
+    }
+
+    let table = cast(u32, symbol.value.count - 1)
+    return Operand.place(symbol.value.type, tableAddress(body, table, body.builder.constant(.I32, 0)), flags: symbol.value.flags)
+}
+
+// Gives the address of what a table holds at `index`.
+private func tableAddress(body: *Body, table: u32, index: IrValue)->IrValue
+{
+    let address = body.builder.newValue(.I64)
+    body.builder.emit({op: .ResourceAddress, type: .I64, dst: address, a: index, b: NoValue, detail: table})
+    return address
+}
+
+// ------------------------------------------------------------------------------------------------
 // Calls
 
 // Calls a function of `Swag.Gpu`, which only a device has.
@@ -289,9 +358,9 @@ func callDevice(body: *Body, function: u32, values: [..] const Operand, result: 
         return result == Native.Void ? Operand.nothing() : body.isAggregate(result) ? body.addStorage(result) : Operand.value(result, builder.constant(body.irType(result), 0))
     }
 
-    if name == "buffer" or name == "readBuffer"
+    for item in TableNames where item.name == name
     {
-        return callBuffer(body, name == "buffer" ? .Buffer : .ReadBuffer, values, result, site)
+        return callTable(body, item.kind, values, result, site)
     }
 
     var arguments: Array!{IrValue}
@@ -300,7 +369,8 @@ func callDevice(body: *Body, function: u32, values: [..] const Operand, result: 
         arguments.add(isVector(program, value.type) ? laneValue(body, value) : body.scalar(value))
     }
 
-    for ref item in DeviceNames where item.name == name
+    let isSigned = values.count != 0 and TypeTable.isSigned(program.types.storageKind(values[values.count - 1].type))
+    for ref item in DeviceNames where item.name == name and (isSigned or not item.isSigned)
     {
         if result == Native.Void
         {
@@ -316,8 +386,8 @@ func callDevice(body: *Body, function: u32, values: [..] const Operand, result: 
     return body.unsupported(site.node, "this function of 'Swag.Gpu'")
 }
 
-// Gives the address of the first element of a buffer.
-private func callBuffer(body: *Body, kind: IrResourceKind, values: [..] const Operand, result: TypeId, site: *const CallSite)->Operand
+// Gives the address of what a table of descriptors holds: the first element of a buffer, or an image.
+private func callTable(body: *Body, kind: IrResourceKind, values: [..] const Operand, result: TypeId, site: *const CallSite)->Operand
 {
     let program = body.program
     if values[0].kind != .Constant or values[1].kind != .Constant
@@ -325,10 +395,24 @@ private func callBuffer(body: *Body, kind: IrResourceKind, values: [..] const Op
         return refuse(body, site.node, "a descriptor set or a binding that is not a constant")
     }
 
-    let table = DeviceTable{kind, cast(u32, values[0].bits), cast(u32, values[1].bits), body.typeOf(result).element}
-    if layoutOf(program, table.element) == NoValue
+    var table = DeviceTable{kind, cast(u32, values[0].bits), cast(u32, values[1].bits), Native.Invalid}
+    if kind == .Image
     {
-        return refuse(body, site.node, Format.toString("a buffer of '%', which holds something else than numbers, vectors, arrays and structures", program.typeName(table.element)))
+        if values[3].kind != .Constant or values[3].bits >= #typeof(IrImageFormat).values.count
+        {
+            return refuse(body, site.node, "an image whose format is not a constant")
+        }
+
+        let code = cast(u8, values[3].bits)
+        table.format = deref cast(*const IrImageFormat, ref code)
+    }
+    else if kind == .Buffer or kind == .ReadBuffer
+    {
+        table.element = body.typeOf(result).element
+        if layoutOf(program, table.element) == NoValue
+        {
+            return refuse(body, site.node, Format.toString("a buffer of '%', which holds something else than numbers, vectors, arrays and structures", program.typeName(table.element)))
+        }
     }
 
     var index = 0_u64
@@ -342,7 +426,5 @@ private func callBuffer(body: *Body, kind: IrResourceKind, values: [..] const Op
         program.tables.add(table)
     }
 
-    let address = body.builder.newValue(.I64)
-    body.builder.emit({op: .ResourceAddress, type: .I64, dst: address, a: body.scalar(values[2]), b: NoValue, detail: cast(u32, index)})
-    return Operand.value(result, address)
+    return Operand.value(result, tableAddress(body, cast(u32, index), body.scalar(values[2])))
 }

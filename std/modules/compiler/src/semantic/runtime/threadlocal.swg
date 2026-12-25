@@ -117,16 +117,18 @@ func reserveThreadLocal(program: *Program, symbol: Symbol, type: TypeId)->u64
     return program.addData(8, 8, isVariable: true) + 1
 }
 
-// Reports the word `tls` before the declaration `node`, which is not one of a global variable.
+// Reports the word `tls` or `groupshared` before the declaration `node`, which is not one of a global variable.
 func rejectThreadLocal(body: *Body, node: NodeId)
 {
-    var token = body.tree().node(node).token
-    while token != 0 and body.program.tokenKind(body.unit, token) != .KwdTls
+    let isGroup         = body.tree().node(node).modifiers & NodeModifier.StoreGroup != 0
+    let word: TokenKind = isGroup ? .KwdGroupShared : .KwdTls
+    var token           = body.tree().node(node).token
+    while token != 0 and body.program.tokenKind(body.unit, token) != word
     {
         token -= 1
     }
 
-    body.program.reportToken(body.unit, .SemaErrTlsNotGlobal, token)
+    body.program.reportToken(body.unit, .SemaErrTlsNotGlobal, token, {"word", isGroup ? "groupshared" : "tls"})
 }
 
 // Returns the copy that the running thread has of a `tls` variable.

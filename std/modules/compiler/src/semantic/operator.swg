@@ -2335,6 +2335,39 @@ func evaluateLogical(body: *Body, node: NodeId)->Operand
     return Operand.value(Native.Bool, result)
 }
 
+// Names the blocks that the two sides of `and` or `or` lead to.
+private struct ConditionExits
+{
+    yes, no: u32     // What the second side leads to
+    decided: u32     // Where the first side goes when the other one does not run
+}
+
+// Goes to `yes` or to `no` by one truth value, when each exit of `and` or `or` has a block of its own.
+//
+// A block that several tests lead to has no place in the nested choices of a device, and would need a test more.
+private func joinExits(body: *Body, exits: ConditionExits, known: Operand, isAnd: bool, yes, no: u32)
+{
+    let builder = ref body.builder
+    let result  = builder.newValue(.I8)
+    let join    = builder.addBlock()
+    for block in [exits.decided, exits.yes, exits.no]
+    {
+        let isTrue = block == exits.yes or block == exits.decided and not isAnd
+        builder.begin(block)
+        builder.copyTo(result, builder.constant(.I8, isTrue ? 1_u64 : 0))
+        builder.jump(join)
+    }
+
+    builder.begin(join)
+    if known.isKnown()
+    {
+        builder.jump(known.bits != 0 ? yes : no)
+        return
+    }
+
+    builder.branch(result, yes, no)
+}
+
 // Writes a condition as jumps to `yes` or to `no`, and returns its value when it is constant.
 //
 // The code after it belongs to neither block: the caller begins both. When the condition is
@@ -2375,10 +2408,13 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
         let isAnd    = body.operatorOf(node) == .KwdAnd
         let leftNode = tree.child(node, Slot.LogicalExpr.Left)
         let next     = builder.addBlock()
+        let exits    = program.machine.isDevice
+                       ? ConditionExits{builder.addBlock(), builder.addBlock(), builder.addBlock()}
+                       : ConditionExits{yes, no, isAnd ? no : yes}
         body.part = {}
         let left = isAnd
-                   ? lowerSide(body, leftNode, next, no)
-                   : lowerSide(body, leftNode, yes, next)
+                   ? lowerSide(body, leftNode, next, exits.decided)
+                   : lowerSide(body, leftNode, exits.decided, next)
         let first = body.side
         let facts = saveFacts(body)
         builder.begin(next)
@@ -2389,7 +2425,7 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
         // The other side has no effect once the first one decides.
         let wasConstant = body.isConstant
         body.isConstant = wasConstant and not (left.isKnown() and (left.bits != 0) != isAnd)
-        let right  = lowerSide(body, tree.child(node, Slot.LogicalExpr.Right), yes, no)
+        let right  = lowerSide(body, tree.child(node, Slot.LogicalExpr.Right), exits.yes, exits.no)
         let second = body.side
         body.side       = {type: Native.Bool}
         body.isConstant = wasConstant
@@ -2403,6 +2439,12 @@ func lowerCondition(body: *Body, node: NodeId, yes, no: u32)->Operand
         }
 
         mergeFacts(body, facts)
+        let known = left.isKnown() and (left.bits != 0) == isAnd ? right : left
+        if program.machine.isDevice
+        {
+            joinExits(body, exits, known, isAnd, yes, no)
+        }
+
         if left.isError() or right.isError()
         {
             return Operand.error()

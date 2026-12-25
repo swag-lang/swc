@@ -2864,7 +2864,7 @@ private impl SyntaxParser
         case .KwdPublic, .KwdPrivate, .KwdInternal:
             return .parseAccess()
 
-        case .KwdLate, .KwdTls, .KwdGlobal:
+        case .KwdLate, .KwdTls, .KwdGroupShared, .KwdGlobal:
             return .parseTopLevelStorage()
 
         case .KwdReadOnly:
@@ -2954,7 +2954,7 @@ private impl SyntaxParser
         case .KwdAlias:
             return .parseAlias()
 
-        case .KwdConst, .KwdVar, .KwdLate, .KwdTls, .KwdGlobal:
+        case .KwdConst, .KwdVar, .KwdLate, .KwdTls, .KwdGroupShared, .KwdGlobal:
             return .parseVar(false)
 
         default:
@@ -3021,10 +3021,11 @@ private impl SyntaxParser
             var bit = 0_u16
             switch .kind
             {
-            case .KwdLate:   bit = NodeModifier.StoreLate
-            case .KwdTls:    bit = NodeModifier.StoreTls
-            case .KwdGlobal: bit = NodeModifier.StoreGlobal
-            default:         break
+            case .KwdLate:        bit = NodeModifier.StoreLate
+            case .KwdTls:         bit = NodeModifier.StoreTls
+            case .KwdGroupShared: bit = NodeModifier.StoreGroup
+            case .KwdGlobal:      bit = NodeModifier.StoreGlobal
+            default:              break
             }
 
             if bit == 0
@@ -3736,7 +3737,7 @@ private impl SyntaxParser
             .error(.ParserErrVarStruct, .index)
             return .parseVar(false)
 
-        case .KwdLate, .KwdTls, .KwdGlobal:
+        case .KwdLate, .KwdTls, .KwdGroupShared, .KwdGlobal:
 
             // The storage word belongs to the field unless it opens a block of them.
             let next = .next()
@@ -4281,7 +4282,7 @@ private impl SyntaxParser
              .CompilerUniq5, .CompilerUniq6, .CompilerUniq7, .CompilerUniq8, .CompilerUniq9:
             return .parseAssignment()
 
-        case .KwdVar, .KwdLet, .KwdConst, .KwdLate, .KwdTls, .KwdGlobal:
+        case .KwdVar, .KwdLet, .KwdConst, .KwdLate, .KwdTls, .KwdGroupShared, .KwdGlobal:
             return .nextIs(.SymLeftCurly) or .nextIs(.SymLeftParen) ? .parseDestructuringDecl() : .parseVar(false)
 
         case .KwdIf:

@@ -502,6 +502,7 @@ enum DiagnosticId: u16
     SemaErrBoolTestLateSlot
     SemaErrLateNotField
     SemaErrTlsNotGlobal
+    SemaErrGroupSharedInit
     SemaErrTlsGlobalWithDrop
     SemaErrLateWithInitializer
     SemaErrLateBadType
@@ -1223,7 +1224,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrInvalidLocation,                      "sema_err_invalid_location",                         .Error,   "'#location' cannot be applied to this expression because it does not name a symbol; [help] pass a variable, function, type, namespace, or enum value name"},
     {.SemaErrBoolTestLateSlot,                     "sema_err_bool_test_late_slot",                      .Error,   "a 'late' slot has type '{type}', which can never be null, so this condition does not ask whether the slot was set; [help] compare the slot with null"},
     {.SemaErrLateNotField,                         "sema_err_late_not_field",                           .Error,   "'late' can only qualify a struct field or a global variable; [help] give a local or parameter a safe initial value instead"},
-    {.SemaErrTlsNotGlobal,                         "sema_err_tls_not_global",                           .Error,   "'tls' can only qualify a global variable; [help] move the declaration to global storage, or remove 'tls'"},
+    {.SemaErrTlsNotGlobal,                         "sema_err_tls_not_global",                           .Error,   "'{word}' can only qualify a global variable; [help] move the declaration to global storage, or remove '{word}'"},
+    {.SemaErrGroupSharedInit,                      "sema_err_group_shared_init",                        .Error,   "a 'groupshared' variable cannot have an initial value, because no invocation of the workgroup comes first; [help] write it after the declaration, then wait for the workgroup"},
     {.SemaErrTlsGlobalWithDrop,                    "sema_err_tls_global_with_drop",                     .Error,   "'tls' does not accept type '{type}', because its per-thread copy is released without running 'opDrop'; [help] store a type with no drop lifecycle, and manage the resource explicitly"},
     {.SemaErrLateWithInitializer,                  "sema_err_late_with_initializer",                    .Error,   "a 'late' field cannot have an initializer; [help] 'late' means the field starts unset and receives its value later: remove the initializer or the modifier"},
     {.SemaErrLateBadType,                          "sema_err_late_bad_type",                            .Error,   "'late' needs a non-null nullable-capable type, not '{type}'; [help] use a pointer, slice, string, interface or function type without 'maybe'"},

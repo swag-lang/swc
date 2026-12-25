@@ -149,6 +149,7 @@ internal struct Optimizer
     zeros:     ZeroTrimmer
     webs:      WebRenamer
     numbers:   ValueNumbering
+    textures:  TextureGrouper
     deadCode:  DeadCodeEliminator
     recursion: RecursionRemover
     tests:     ConditionMerger
@@ -452,6 +453,8 @@ internal impl Optimizer
     mtd optimizeForDevice(module: *IrModule, function: *IrFunction, index: u32)
     {
         let plan = unwrap .plan
+        .cfg.isForDevice     = true
+        .numbers.isForDevice = true
         discard .inliner.runAll(module, index, ref plan.links, ref .reads)
         discard .cfg.run(function)
         .slots.isForDevice = true
@@ -504,6 +507,7 @@ internal impl Optimizer
 
         .deadCode.run(module, function)
         .deadCode.compact(function)
+        discard .textures.run(function)
         function.fit()
     }
 

@@ -666,6 +666,9 @@ namespace Swag
     //
     // [[Swag.Gpu.setMeshOutputs]] and [[Swag.Gpu.emitMeshTasks]] tell how many there are.
     //
+    // It can have generic parameters that are constants: [[Swag.shaderOf]] then names it with its arguments, and each list
+    // of them makes a module. A `tls` variable is one of each invocation, and starts with its initial value.
+    //
     // It can use the functions of [[Swag.Gpu]], and any function of the program whose code has a meaning there: no
     // allocation, no error, no recursion. A processor cannot call it.
     // ```swag

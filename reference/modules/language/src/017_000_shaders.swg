@@ -282,6 +282,67 @@ func paintPaper(varying: DiscVarying, push: DiscPush, #[Swag.Specialize] key: Pa
 }
 
 /**
+# Generic Shaders
+
+What the program knows when it is built is a generic parameter instead. It must be a number, a
+boolean or a value of an enumeration. 'Swag.shaderOf' names the shader with its arguments, and
+makes one module for each list of them. A condition '#static if' then chooses the code, and
+even the declarations.
+*/
+
+#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+func reduceValues!{IsSum: bool, Radius: u32}(push: ScalePush)
+{
+    let index  = Swag.Gpu.globalInvocationId().x
+    let source = Swag.Gpu.readBuffer!{f32}(0, 2, push.source)
+    var result = source[index]
+    for i in Radius
+    {
+        #static if IsSum
+        {
+            result += source[index + i + 1]
+        }
+        else
+        {
+            result = Swag.max(result, source[index + i + 1])
+        }
+    }
+
+    Swag.Gpu.buffer!{f32}(0, 2, push.target)[index] = result * push.scale
+}
+
+#test
+{
+    let sum     = Swag.shaderOf(reduceValues!{true, 4})
+    let largest = Swag.shaderOf(reduceValues!{false, 4})
+    Swag.require(sum.name != largest.name and sum.workgroup[0] == 64)
+}
+
+/**
+# Variables Of An Invocation
+
+A 'tls' variable has one copy for each invocation, as it has one for each thread on a
+processor. It starts with its initial value, and every function that the shader calls sees the
+same copy. It costs nothing more than a local variable.
+*/
+
+tls var DrawnCount: u32 = 1
+
+func nextRandom(seed: u32)->u32
+{
+    DrawnCount += 2
+    return (seed ^ DrawnCount) * #wrap 0x9E37_79B1
+}
+
+#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+func fillNoise(push: ScalePush)
+{
+    let index = Swag.Gpu.globalInvocationId().x
+    let first = nextRandom(index)
+    Swag.Gpu.buffer!{u32}(0, 2, push.target)[index] = nextRandom(first)
+}
+
+/**
 # Invocations That Work Together
 
 A 'groupshared' variable has one copy for each workgroup. 'Swag.Gpu.workgroupBarrier' waits

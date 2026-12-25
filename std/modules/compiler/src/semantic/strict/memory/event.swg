@@ -2434,7 +2434,15 @@ impl MemoryChecker
                 continue
             }
 
-            .report(.StrictErrMissingClause, store.at, {"value", .placeText(goal)}, {"what", Format.toString("% keeps %", .placeText(goal), .placeText(root))})
+            let text = .keptText(store, root)
+            if text.isEmpty()
+            {
+                let name = .program!.names.get(.program.params[info.firstParam + root.index].name)
+                .report(.StrictErrMissingClause, store.at, {"value", .placeText(goal)}, {"param", String.from(name)})
+                return
+            }
+
+            .report(.StrictErrMissingClause, store.at, {"value", .placeText(goal)}, {"what", Format.toString("% keeps %", .placeText(goal), text)})
             return
         }
     }
@@ -2916,7 +2924,9 @@ impl MemoryChecker
     }
 
     // Writes the fields that lead to a part of a type, down to the first one that hides the rest.
-    private mtd const fieldText(type: TypeId, first, size: u64)->String
+    //
+    // The name of what another module releases stands for what this has inside. `step` receives the place that the name means.
+    private mtd fieldText(type: TypeId, first, size: u64, step: maybe *StrictStep = null)->String
     {
         let types = ref .program!.types
         var text: String
@@ -2925,8 +2935,15 @@ impl MemoryChecker
         while first != AnyOffset and size != WholeSize
         {
             let kind = types.kindOf(item)
-            if kind != .Struct and kind != .Record or types.sizeOf(item) == size and rest == 0 and not text.isEmpty()
+            if kind != .Struct and kind != .Record or
+               not text.isEmpty() and
+               (types.sizeOf(item) == size and rest == 0 or .isOtherOwner(item))
             {
+                if step
+                {
+                    deref step = {first - rest, types.sizeOf(item)}
+                }
+
                 break
             }
 
@@ -2957,6 +2974,124 @@ impl MemoryChecker
         }
 
         return text
+    }
+
+    // Writes what a clause has to name for the callers to know what is kept: the address that leads to it from its parameter. The text is empty
+    // when no clause can say it.
+    private mtd keptText(store: *const MemoryStore, root: *const MemoryRoot)->String
+    {
+        let whole = StrictPlace{root: .Param, index: root.index}
+        if root.index >= .info!.paramCount
+        {
+            return .placeText(root)
+        }
+
+        const MaxNamed = 256
+        let param = ref .program!.params[.info.firstParam + root.index]
+        if root.shown == NoValue
+        {
+            let place = .factOf(root, false)
+            return .isWhatItNames(store, ref place, false) ? .placeText(root) : String.from(param.isMe ? "me" : .program.names.get(param.name))
+        }
+
+        var ways: Array!{KeptWay}
+        ways.add({.graph.find(.paramPlace[root.index].region), String.from(param.isMe ? "" : .program.names.get(param.name)), whole})
+        var k = 0_u64
+        while k < ways.count
+        {
+            if ways[k].isSeen or ways[k].isLast
+            {
+                k += 1
+                continue
+            }
+
+            let region = ways[k].region
+            let type   = .graph.regions[region].type
+            var at     = .graph.regions[region].firstWord
+            while at != NoValue and ways.count < MaxNamed
+            {
+                let word   = .graph.words[at]
+                var place  = ways[k].place
+                let target = .graph.find(word.target)
+                at = word.next
+                var text = ways[k].text
+                if not ways[k].isClosed
+                {
+                    var step  = StrictStep{word.offset, word.size}
+                    let field = type != Native.Invalid ? .fieldText(type, word.offset, word.size, ref step) : String{}
+                    if field.isEmpty()
+                    {
+                        continue
+                    }
+
+                    text += field
+                    if place.count == place.steps.count
+                    {
+                        continue
+                    }
+
+                    place.type               = .typeAt(type, step.first, step.size)
+                    place.steps[place.count] = step
+                    place.count              += 1
+                }
+
+                var isSeen: bool
+                for ref way in ways
+                {
+                    isSeen = isSeen or way.region == target
+                }
+
+                if word.use != .None
+                {
+                    // What a list owns has no name of its own: the list stands for it.
+                    ways.add({target, #move text, place, ways[k].isClosed or word.use == .Owned, isSeen, ways[k].isClosed and word.use != .Owned})
+                }
+            }
+
+            k += 1
+        }
+
+        // What a call gave is a part of something that has a name.
+        var above: Array!{u32}
+        above.add(.graph.find(store.source))
+        k = 0
+        while k < above.count and k < MaxNamed
+        {
+            for ref way in ways where way.region == above[k] and .isWhatItNames(store, ref way.place, true)
+            {
+                return way.text.isEmpty() ? String.from("me") : way.text
+            }
+
+            var at = .graph.regions[above[k]].firstLink
+            k += 1
+            while at != NoValue
+            {
+                let link = .graph.links[at]
+                let next = .graph.find(link.region)
+                at = link.next
+                if link.kind == .Inside and not above.contains(next)
+                {
+                    above.add(next)
+                }
+            }
+        }
+
+        return {}
+    }
+
+    // Returns whether a type of another module releases what its values have.
+    private mtd isOtherOwner(type: TypeId)->bool
+    {
+        let program = unwrap .program
+        if program.types.kindOf(type) != .Struct
+        {
+            return false
+        }
+
+        let symbol = program.types.structOf(type).symbol
+        return symbol != 0 and
+               moduleOf(program, program.symbols[symbol].unit) != moduleOf(program, .info!.unit) and
+               .types.hasRelease(type)
     }
 
     private mtd placeText(root: *const MemoryRoot)->String
@@ -3007,6 +3142,17 @@ impl MemoryChecker
 
         return event.name != 0 ? .program!.names.get(event.name) : "this"
     }
+}
+
+// Names a region by the fields that lead to it from a parameter.
+private struct KeptWay
+{
+    region:   u32
+    text:     String
+    place:    StrictPlace
+    isClosed: bool     // A list owns it, and the name is the one of the list
+    isSeen:   bool     // Another name leads there too
+    isLast:   bool     // An item of a list shows it: nothing further has a name
 }
 
 // Returns whether a place contains another one, whose steps are at least as many.

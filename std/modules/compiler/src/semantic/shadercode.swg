@@ -27,8 +27,10 @@ private struct CodeRecord
 // Evaluates `Swag.shaderOf(function)`, whose record is filled by [[compileShaders]].
 func lowerShaderOf(body: *Body, argument: NodeId)->Operand
 {
-    let program = body.program
-    let value   = evaluate(body, argument)
+    let program  = body.program
+    let tree     = body.tree()
+    let hasGiven = tree.kindOf(argument) == .GenericArgListExpr
+    let value    = evaluate(body, hasGiven ? tree.child(argument, Slot.GenericArgListExpr.What) : argument)
     if value.isError()
     {
         return value
@@ -39,11 +41,43 @@ func lowerShaderOf(body: *Body, argument: NodeId)->Operand
         let choices = functionsNamed(body, value.first)
         for index in program.shaders where choices.count == 1 and program.symbols[choices[0]].index == index
         {
-            return codeOf(program, index)
+            if not hasGiven and program.function(index).generic == 0
+            {
+                return codeOf(program, index)
+            }
+
+            let given    = hasGiven ? tree.childList(argument, Slot.GenericArgListExpr.Arguments) : []
+            let function = specializeAlone(body, index, given, argument)
+            if function == NoValue
+            {
+                return Operand.error()
+            }
+
+            for kept in argumentsOf(program, function) where kept.kind != .Constant
+            {
+                return body.reject(.SemaErrShaderRefused, argument, {"what", "a generic argument that is not a number, a boolean or a value of an enumeration"})
+            }
+
+            return codeOf(program, function)
         }
     }
 
     return body.reject(.SemaErrShaderNotNamed, argument)
+}
+
+// Returns the generic arguments of a function, or nothing when it is not made from a generic one.
+func argumentsOf(program: *Program, function: u32)->[..] const Operand
+    where result from program
+{
+    let number = program.function(function).bindings
+    if number == 0
+    {
+        return []
+    }
+
+    let instance = program.instances[number - 1]
+    let first    = instance.firstArg
+    return program.genericArgs.toSlice()[first until first + program.generics[instance.generic].paramCount]
 }
 
 // Returns whether some data is the record of a shader, whose content is not known yet.
@@ -96,7 +130,13 @@ func compileShaders(program: *Program, sources: [..] const LoweringSource, optio
         let info = ref program.functions[use.function]
         for unit, source in program.placed where unit == info.unit
         {
-            places.add(ShaderPlace{cast(u32, source), info.node})
+            var place = ShaderPlace{cast(u32, source), info.node}
+            for argument in argumentsOf(program, use.function)
+            {
+                place.arguments.add(argument.bits)
+            }
+
+            places.add(#move place)
         }
     }
 
@@ -149,11 +189,13 @@ func compileShaders(program: *Program, sources: [..] const LoweringSource, optio
 }
 
 // Returns the shaders to compile: those that the program names since the last time, and those of its own module.
+//
+// A generic one is only compiled for the arguments that the program names.
 private func pendingShaders(program: *Program)->Array!{ShaderUse}
 {
     var result: #returntype
     result.add(program.shaderUses.toSlice()[program.shaderCount until program.shaderUses.count])
-    for index in program.shaders where not program.units[program.function(index).unit].isLazy
+    for index in program.shaders where program.function(index).generic == 0 and not program.units[program.function(index).unit].isLazy
     {
         var isKnown = false
         for use in program.shaderUses where use.function == index

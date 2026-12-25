@@ -55,7 +55,6 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     let cost = report.shaders[0].statistics
     Swag.require(cost.wordAccesses == 0 and
                  cost.splitVectors == 0 and
-                 cost.earlyExits == 0 and
                  cost.exitFlags == 0)
     Swag.require(report.count(.ExtInst) == 1 and
                  report.count(.VectorTimesScalar) == 0 and
@@ -193,7 +192,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
             }
         """)
     Swag.require(report.count(.LogicalOr) == 1 and report.count(.Select) == 1)
-    Swag.require(report.count(.Switch) == 0 and report.count(.Variable) == 3)
+    Swag.require(report.count(.Variable) == 3)
 
     // Few vectors are made on the way.
     Swag.require(report.count(.CompositeConstruct) == 3 and report.shaders[0].statistics.splitVectors == 0)
@@ -475,7 +474,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
             }
         """)
     let cost   = report.shaders[0].statistics
-    Swag.require(cost.earlyExits == 0 and cost.exitFlags == 0 and report.count(.Switch) == 0)
+    Swag.require(cost.exitFlags == 0)
 }
 
 // `Swag.StrictFloat` rounds each operation on a number and on lanes, in a function, a block and what is copied in them.
@@ -535,7 +534,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     Swag.require(report.count(.Variable) == 4, Format.toString("%", report.count(.Variable)).toString())
 }
 
-// A program that ends in a choice has no scope to leave for that: Mesa makes a loop of each one.
+// What an early return skips goes to the other side of its choice.
 #test
 {
     let report = shaders("""
@@ -555,7 +554,88 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
                 target[index + 2] = 6
             }
         """)
-    Swag.require(report.shaders[0].statistics.earlyExits == 0 and report.count(.Switch) == 0)
+    Swag.require(report.shaders[0].statistics.exitFlags == 0 and report.count(.LoopMerge) == 0)
+}
+
+// A copied function that returns from its loop, and before it, adds no loop. One flag tells how the loop was left, and
+// the other one whether the choice around it did.
+#test
+{
+    let report = shaders("""
+            func search(items: [*] const u32, count, wanted: u32)->u32
+            {
+                if count == 0 { return 7; }
+                var sum = 0_u32
+                for i in count
+                {
+                    if items[i] == wanted { return sum; }
+                    if items[i] == 1 { continue; }
+                    sum += items[i] * i
+                }
+
+                return sum ^ wanted
+            }
+
+            #[Swag.Shader(.Compute)]
+            func find(push: Push)
+            {
+                let index  = Gpu.globalInvocationId().x
+                let source = Gpu.buffer!{u32}(0, 2, push.source)
+                let target = Gpu.buffer!{u32}(0, 2, push.target)
+                target[index] = search(source, push.count, index)
+            }
+        """)
+    Swag.require(report.count(.LoopMerge) == 1 and report.shaders[0].statistics.exitFlags <= 2)
+}
+
+// The exits of two copied functions and of a loop can cross the same choice, each with its own flag.
+#test
+{
+    let report = shaders("""
+            func inner(a, b: u32)->u32
+            {
+                var x = a
+                for i in b & 3
+                {
+                    if x & 7 == i { return x + 1; }
+                    if x & 1 == 0
+                    {
+                        if x & 4 == 0 { return x; }
+                        x += 3
+                    }
+                    else if x & 2 == 0 { break; }
+
+                    x = x * 5 + i
+                }
+
+                return x ^ b
+            }
+
+            func outer(a, b: u32)->u32
+            {
+                var y = b
+                if a & 1 == 0
+                {
+                    y = inner(a, y)
+                    if y & 3 == 1 { return y; }
+                    y += inner(y, a)
+                }
+                else if a & 6 == 2 { y += 9; }
+
+                y *= 3
+                if y & 5 == 0 { return y ^ a; }
+                return y + inner(y, b)
+            }
+
+            #[Swag.Shader(.Compute)]
+            func cross(push: Push)
+            {
+                let index  = Gpu.globalInvocationId().x
+                let target = Gpu.buffer!{u32}(0, 2, push.target)
+                target[index] = outer(index, push.count)
+            }
+        """)
+    Swag.require(report.shaders[0].failure.count == 0 and report.shaders[0].statistics.exitFlags != 0)
 }
 
 // A loop with few turns is written once for each, with the calls and the choices that it has.
@@ -974,6 +1054,45 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     }
 }
 
+// A `tls` variable is one of each invocation, which is only in memory when an index known at run time reaches it.
+#test
+{
+    let report = shaders("""
+            struct State { seed: u32 = 7; total: f32 }
+            tls var G_State: State
+            tls var G_Table: [4] u32 = [3, 5, 7, 9]
+
+            func next()->u32
+            {
+                G_State.seed  ^= G_State.seed << 3
+                G_State.total += 1
+                return G_State.seed
+            }
+
+            #[Swag.Shader(.Compute)]
+            func values(push: Push)
+            {
+                G_State.seed ^= Gpu.globalInvocationId().x
+                let sum = next() ^ next()
+                Gpu.buffer!{u32}(0, 2, push.target)[sum & 1] = cast(u32, G_State.total) + G_Table[2]
+            }
+
+            #[Swag.Shader(.Compute)]
+            func table(push: Push)
+            {
+                let index = Gpu.globalInvocationId().x
+                G_Table[index & 3] += next()
+                Gpu.buffer!{u32}(0, 2, push.target)[index] = G_Table[push.count & 3]
+            }
+        """)
+    let values = ShaderReport{shaders: [report.shaders[0]]}
+    let table  = ShaderReport{shaders: [report.shaders[1]]}
+
+    // The variables of the module are the invocation, the push constants and the buffer.
+    Swag.require(values.count(.Variable) == 3 and values.count(.FAdd) == 0)
+    Swag.require(table.count(.Variable) == 4)
+}
+
 // What a device cannot do is told, with its name.
 #test
 {
@@ -1009,9 +1128,9 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
         ("var rays: [2] Gpu.RayQuery; Gpu.startRay(ref rays[push.count], 0, .None, 1, [0, 0, 0], 0, [0, 0, 1], push.scale)", "a ray that is not in a variable of its own"),
         ("discard push; Gpu.discardFragment()", "a function of 'Swag.Gpu' that its stage does not have"),
         ("Gpu.buffer!{f32}(0, 2, 0)[0] = Gpu.dFdx(push.scale)", "a function of 'Swag.Gpu' that its stage does not have"),
-        ("Local += 1", "a shader cannot have a 'tls' variable")]
+        ("Local = \"a\"", "a shader cannot have a 'tls' variable with something else than numbers, vectors, arrays and structures")]
     {
-        let text   = Format.toString("%\ntls var Local: u32\n#[Swag.Shader(.Compute)] func f(push: Push) { %; }", Header, it.item0)
+        let text   = Format.toString("%\ntls var Local: string = \"b\"\n#[Swag.Shader(.Compute)] func f(push: Push) { %; }", Header, it.item0)
         let report = lowerShaderText(text.toString())
         let told   = report.shaders.isEmpty() ? report.message.toString() : report.shaders[0].failure.toString()
         Swag.require(told == it.item1, told)

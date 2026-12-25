@@ -66,6 +66,10 @@ application would, and mixes calls, branches, tables and structs:
 | `adpcm` | Codes 12 million samples of sound on four bits, and reads them back: each one needs the one before |
 | `aes` | Encrypts 6 million blocks with AES-128, by lookups in four tables |
 | `expr` | Computes a tree of 398 operations for 360,000 points, with a recursive `switch` |
+| `crc` | Checks 12 times 32 MB with CRC-32, eight bytes at a time, by lookups in eight tables |
+| `median` | Removes the noise of an image of 3 million bytes, 20 times: a network of `min` and `max` on nine neighbours |
+| `btree` | Puts a million numbers in a B-tree whose nodes hold 31 keys, finds a million others, then goes through it |
+| `csv` | Reads 600,000 lines of a table 8 times: fields between quotes, integers, decimal numbers, totals by name |
 
 Run from a Linux checkout, with a Release `swc`. This one command measures everything that
 [the performance page](../../reference/modules/web/src/performance.md) reports:

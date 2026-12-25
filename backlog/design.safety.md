@@ -158,6 +158,24 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   functions that `StrictWriter` wrote with such objects, the checkers accepted 612, and now none (`memory.made_object.swg`,
   `memory.made_object_clause.swg`). With every source strict, 16 functions of `core`, `pixel` and `gui` need one more clause `keeps`, and
   the results of 52 functions show a parameter that their clause does not name.
+- Decided on 2026-12-25: `x keeps y` names `y` and what it owns, and no longer what a view of `y` leads to (decision 15 of the
+  [design](../docs/design/safety/README.md)). The clauses of eight functions of `pixel` and `gui` changed, and
+  `poly2tri.swg` has its basin in a variable. The cases are `memory.kept_field.swg`, `memory.kept_behind_other.swg` and `memory.kept_value.swg`.
+- Refused though right, since that change. No source below is strict yet, and each one gets a clause or another form before it is:
+  - `RichString.computeLayout`, `drawRichString`, `shapeRunInto` and `drawShapedRun` of `pixel/src/painter/drawstring.swg`, and
+    `StringPainter.draw`: the glyphs keep the fonts that `Font.resolveRune` finds. Such a font is the font itself, or one that its `FontCache`
+    owns, so that `result from me` says too much. With `result from me or .owner`, two clauses `keeps` would say it.
+  - `Array.add` for `NameTerm` of `core`: the element has a view of an expression, and an expression of its own of the same type.
+  - `applyNoteVisual` of `gui`: the icon of a theme is five addresses behind the control. A theme that gives
+    its icons as handles, or a parameter for the list of images, says it.
+  - `readUses` and `followIn` of `threads/closures.swg` in the compiler: a call receives the program and one of its functions, which the checker joins
+    with what the program shows.
+  - `Wnd.stopTimer` of `gui`: the parameter is the address of the field that has the timer.
+- Refused though right: `mtd keep(other: *List) where .shown keeps other { .shown = ref other.items[0] }`, when an item has a view of another item,
+  as `next` does. `Array.opIndex` says `result from me`, which also means what the views of an item show. A generic function cannot read
+  the fields of its argument `T`. So a result `*T` can only be a value that the collection has, and never something behind one.
+  Proposal: the caller of a generic function whose result is a `*T` looks at the values of type `T` that the arguments own, and stops there.
+  It needs the proof that no operation of `T` that the function can call gives such an address.
 - Question for the owner, from the same change: right code is refused when the result can also be found behind the parameter. In
   `create(window: *MainWindow)->*Page`, the page shows the window, and a window leads to its pages, so that `result from window` reads as "one
   of its pages". No clause says "a new object that shows the window". To say it for each such result refuses 35 more right functions, and

@@ -8,7 +8,6 @@ struct SpirvStatistics
     public instructions: u32     // Instructions of the module
     public wordAccesses: u32     // Accesses that see a buffer as words, since they do not follow the types of the source
     public splitVectors: u32     // Vectors that are read or written one lane at a time
-    public earlyExits:   u32     // Scopes that are left early
     public exitFlags:    u32     // Variables that tell where an exit through several loops goes
 }
 

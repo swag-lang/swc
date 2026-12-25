@@ -402,7 +402,7 @@ internal impl TileData
     }
 
     mtd append(part: *const TilePart, stream: *const Stream) fail
-        where .first keeps part
+        where .first keeps part.data
         where ends .progression
     {
         // Some encoders count the parts from zero, so that the last number equals the count.

@@ -299,6 +299,14 @@ impl ViewerWindow
 
 impl Explorer
 {
+    // Moves through the history of this pane and up its folders.
+    mtd addNavigationItems(menu: *MenuCtrl)
+    {
+        menu.addItem(ViewerCommands.Back)
+        menu.addItem(ViewerCommands.Forward)
+        menu.addItem(ViewerCommands.Up)
+    }
+
     // What a header too narrow for the selector or the add button offers in the menu of the path.
     mtd addPaneMenuItems(menu: *MenuCtrl)
     {
@@ -309,6 +317,17 @@ impl Explorer
 
         let text  = appStrings()
         let names = [text.scene_FormTree, text.scene_FormFolder, text.scene_FormFile]
+        if not .moreButton.isLocallyVisible()
+        {
+            menu.addSeparator()
+            .addNavigationItems(menu)
+            menu.addItem(ViewerCommands.PinFolder)
+            if .treeMode
+            {
+                menu.addItem(ViewerCommands.TreeFiles)
+            }
+        }
+
         if not .paneForm.isLocallyVisible()
         {
             menu.addSeparator()

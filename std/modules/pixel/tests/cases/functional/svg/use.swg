@@ -7,13 +7,14 @@ using Swag, Core
 // A `use` finds an element outside `defs`, before or after it, and gives it the paint it leaves unset.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='120' height='30'>\
         <use href='#late' x='30' fill='blue'/>\
         <rect id='a' width='20' height='20' fill='red'/><use href='#a' x='60' fill='blue'/>\
         <defs><rect id='late' width='20' height='20' stroke='lime' stroke-width='6'/></defs>\
         <use href='#b' x='90' opacity='.5'/><g display='none' opacity='.2'><path id='b' d='M0 0h20v20h-20z' fill='red'/></g>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {10,  10, 0xFFFF0000},
@@ -28,14 +29,15 @@ using Swag, Core
 // References nest in both directions, and an element that holds itself through them ends.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='120' height='60'>\
         <use href='#outer' x='60'/><g id='outer' fill='green'><use href='#inner'/><use href='#inner' x='20' fill='red'/></g>\
         <defs><g id='inner'><rect width='10' height='10'/><rect y='10' width='10' height='10' fill='blue'/></g></defs>\
         <g id='self'><rect y='25' width='10' height='10'/><use href='#self' x='20'/></g>\
         <g id='b'><rect y='40' width='10' height='10' fill='red'/><use href='#c' x='20'/></g>\
         <g id='c'><rect y='50' width='10' height='10' fill='blue'/><use href='#b' x='20'/></g>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {5,  5,  0xFF008000},
@@ -82,7 +84,7 @@ using Swag, Core
 // Pictures, clips, masks and markers of a definition stay with each copy of it.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='160' height='60'>\
         <defs><clipPath id='k'><rect width='10' height='20'/></clipPath><mask id='m'><rect x='30' width='20' height='10' fill='white'/></mask>\
         <marker id='h' markerWidth='6' markerHeight='6' refX='3' refY='3'><rect width='6' height='6' fill='red'/></marker>\
@@ -90,7 +92,8 @@ using Swag, Core
         <path id='p' d='M0 0H20' stroke='black' stroke-width='2' marker-end='url(#h)'/>\
         <g id='i'><image width='20' height='20' href='data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGNgYPgPAAEDAQAIicLsAAAAAElFTkSuQmCC'/></g></defs>\
         <use href='#a' x='5' y='5'/><use href='#a' transform='translate(80 30)'/><use href='#p' x='10' y='45'/><use href='#i' x='140' y='5'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {10,  15, 0xFF000000},
@@ -110,7 +113,7 @@ using Swag, Core
 // A `symbol` and an `svg` take the size of the `use` that names them, and hide what they do not hold.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='200' height='50'>\
         <use href='#s' x='10' y='5' width='40' height='40'/>\
         <symbol id='s' viewBox='0 0 20 20' fill='red'><circle cx='10' cy='10' r='14'/><use href='#t'/></symbol>\
@@ -118,7 +121,8 @@ using Swag, Core
         <svg id='v' viewBox='0 0 10 10' width='20' height='20'><rect width='8' height='20' fill='blue'/></svg></defs>\
         <use href='#v' x='60'/><use href='#v' x='90' width='50' height='40'/>\
         <svg x='150' y='10' width='20' height='40' viewBox='0 0 10 10' preserveAspectRatio='xMinYMin'><rect x='-5' width='30' height='30' fill='lime'/></svg>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {11,  25, 0xFFFF0000},
@@ -141,14 +145,15 @@ using Swag, Core
 // An empty clip hides its element, and a clip can stand after the element that names it.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='120' height='20'>\
         <clipPath id='e'/><rect width='20' height='20' clip-path='url(#e)'/>\
         <rect x='30' width='20' height='20' clip-path='url(#late)'/><clipPath id='late'><use href='#c' x='30'/></clipPath>\
         <rect id='c' width='10' height='20' fill='none'/>\
         <clipPath id='n'><rect width='90' height='90' display='none'/></clipPath><rect x='60' width='20' height='20' clip-path='url(#n)'/>\
         <rect x='90' width='20' height='20' clip-path='url(#missing)'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {10,  10, 0x00000000},
@@ -162,13 +167,14 @@ using Swag, Core
 // Selectors see the copy that a `use` makes without the ancestors and the siblings of its element.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='120' height='20'><style>\
         .k rect { fill: red } #u rect { fill: blue } circle + path { fill: red } path:last-child { fill: cyan } #a rect { stroke: lime; stroke-width: 6 }</style>\
         <g class='k'><g id='a'><rect width='20' height='20'/></g></g><use id='u' href='#a' x='30'/>\
         <defs class='k'><rect id='r' width='20' height='20'/></defs><use href='#r' x='60' fill='yellow'/>\
         <circle r='1'/><path id='p' d='M90 0h10v10h-10z'/><use href='#p' x='15'/><circle r='1'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {10,  10, 0xFFFF0000},
@@ -183,12 +189,14 @@ using Swag, Core
 // The text of a definition is drawn at the place and in the color of each copy.
 #test
 {
-    const Copied = """\
+    const Copied = """
         <svg width='80' height='40' font-size='20'><defs><g id='t'><text x='2' y='18'>A<tspan fill='red'>B</tspan></text></g></defs>\
-        <use href='#t' fill='blue'/><use href='#t' x='40' y='20'/></svg>"""
-    const Direct = """\
+        <use href='#t' fill='blue'/><use href='#t' x='40' y='20'/></svg>
+        """
+    const Direct = """
         <svg width='80' height='40' font-size='20'><text fill='blue' x='2' y='18'>A<tspan fill='red'>B</tspan></text>\
-        <text x='42' y='38'>A<tspan fill='red'>B</tspan></text></svg>"""
+        <text x='42' y='38'>A<tspan fill='red'>B</tspan></text></svg>
+        """
 
     let font    = getTestFixturePath("blocks.ttf")
     let options = Svg.ParseOptions{fontFileName: font}

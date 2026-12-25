@@ -27,14 +27,16 @@ func poseAt(scene: *const Scene, node: u32, time: f32)->Primitive
     return result
 }
 
-const Flap = """int[] faceVertexCounts = [4]
-                int[] faceVertexIndices = [0, 1, 2, 3]
-                point3f[] points.timeSamples = {
-                    0: [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)],
-                    12: [(0, 0, 0), (1, 0, 1), (1, 1, 1), (0, 1, 0)],
-                    24: [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)],
-                    48: [(0, 0, 2), (1, 0, 2), (1, 1, 2), (0, 1, 2)],
-                }"""
+const Flap = """
+    int[] faceVertexCounts = [4]
+    int[] faceVertexIndices = [0, 1, 2, 3]
+    point3f[] points.timeSamples = {
+        0: [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)],
+        12: [(0, 0, 0), (1, 0, 1), (1, 1, 1), (0, 1, 0)],
+        24: [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)],
+        48: [(0, 0, 2), (1, 0, 2), (1, 1, 2), (0, 1, 2)],
+    }
+    """
 
 // Each sample of the points is a target, reached at its time; between two the points move
 // straight. A sample equal to the first one needs none.
@@ -61,13 +63,15 @@ const Flap = """int[] faceVertexCounts = [4]
 // Instances of the mesh move together.
 #test
 {
-    let scene = expect sceneOfUsda(Format.toString("""def PointInstancer "Set"
-                                                      {
-                                                          rel prototypes = </Set/Flap>
-                                                          int[] protoIndices = [0, 0]
-                                                          point3f[] positions = [(0, 0, 0), (5, 0, 0)]
-                                                          def Mesh "Flap" { % }
-                                                      }""", Flap))
+    let scene = expect sceneOfUsda(Format.toString("""
+        def PointInstancer "Set"
+        {
+            rel prototypes = </Set/Flap>
+            int[] protoIndices = [0, 0]
+            point3f[] positions = [(0, 0, 0), (5, 0, 0)]
+            def Mesh "Flap" { % }
+        }
+        """, Flap))
     let node  = nodeNamed(ref scene, "Set")
     Swag.require(scene.nodes[node].instances.count == 2 and scene.animations[0].channels[0].target == node)
     Swag.require(isNear(poseAt(ref scene, node, 0.5).bounds().max, {1, 1, 1}))
@@ -76,12 +80,16 @@ const Flap = """int[] faceVertexCounts = [4]
 // Points whose number or whose faces change are left as they start, and listed.
 #test
 {
-    const Changes = """int[] faceVertexCounts = [3]
-                       int[] faceVertexIndices = [0, 1, 2]
-                       point3f[] points.timeSamples = { 0: [(0, 0, 0), (1, 0, 0), (1, 1, 0)], 5: [(0, 0, 0), (1, 0, 0), (1, 1, 0), (2, 2, 2)] }"""
-    const Faces   = """int[] faceVertexCounts = [3]
-                     int[] faceVertexIndices.timeSamples = { 0: [0, 1, 2], 5: [2, 1, 0] }
-                     point3f[] points.timeSamples = { 0: [(0, 0, 0), (1, 0, 0), (1, 1, 0)], 5: [(0, 0, 0), (1, 0, 0), (1, 1, 5)] }"""
+    const Changes = """
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices = [0, 1, 2]
+        point3f[] points.timeSamples = { 0: [(0, 0, 0), (1, 0, 0), (1, 1, 0)], 5: [(0, 0, 0), (1, 0, 0), (1, 1, 0), (2, 2, 2)] }
+        """
+    const Faces   = """
+        int[] faceVertexCounts = [3]
+        int[] faceVertexIndices.timeSamples = { 0: [0, 1, 2], 5: [2, 1, 0] }
+        point3f[] points.timeSamples = { 0: [(0, 0, 0), (1, 0, 0), (1, 1, 0)], 5: [(0, 0, 0), (1, 0, 0), (1, 1, 5)] }
+        """
     for body in [Changes, Faces]
     {
         let scene = expect sceneOfUsda(Format.toString("def Mesh \"Body\" { % }", body))
@@ -95,11 +103,13 @@ const Flap = """int[] faceVertexCounts = [4]
 // Point clouds, curves and patches keep their triangles, built around the points of each sample.
 #test
 {
-    const Moves  = """point3f[] points.timeSamples = {
-                        0: [(0, 0, 0), (4, 0, 0), (0, 4, 0), (4, 4, 0)],
-                        24: [(0, 0, 0), (4, 0, 0), (0, 4, 8), (4, 4, 8)],
-                    }
-                    """
+    const Moves  = """
+        point3f[] points.timeSamples = {
+          0: [(0, 0, 0), (4, 0, 0), (0, 4, 0), (4, 4, 0)],
+          24: [(0, 0, 0), (4, 0, 0), (0, 4, 8), (4, 4, 8)],
+        }
+
+        """
     const Bodies = [["Points", "float[] widths = [0.002]"],
                     ["BasisCurves", "uniform token type = \"linear\"\nint[] curveVertexCounts = [2, 2]\nfloat[] widths = [0.002]"],
                     ["BasisCurves", "int[] curveVertexCounts = [4]\nfloat[] widths = [0.002]\nnormal3f[] normals = [(0, 0, 1)] (interpolation = \"constant\")"],
@@ -151,18 +161,22 @@ const Flap = """int[] faceVertexCounts = [4]
         Swag.require(Math.abs(box.size().x - 4) < 1e-4 and Math.abs(Math.max(box.max.y, box.max.z) - time) < 1e-4)
     }
 
-    let ribbon = expect sceneOfUsda(Format.toString("""def BasisCurves "Body" { % %
-                                                       float[] widths = [2] (interpolation = "constant")
-                                                       normal3f[] normals.timeSamples = { 0: [(0, 0, 1), (0, 0, 1)], 24: [(0, 1, 0), (0, 1, 0)] } }""", Line, Row))
+    let ribbon = expect sceneOfUsda(Format.toString("""
+        def BasisCurves "Body" { % %
+        float[] widths = [2] (interpolation = "constant")
+        normal3f[] normals.timeSamples = { 0: [(0, 0, 1), (0, 0, 1)], 24: [(0, 1, 0), (0, 1, 0)] } }
+        """, Line, Row))
     Swag.require(ribbon.ignoredExtensions.isEmpty())
     let flat   = poseAt(ref ribbon, nodeNamed(ref ribbon, "Body"), 0).bounds()
     let turned = poseAt(ref ribbon, nodeNamed(ref ribbon, "Body"), 1).bounds()
     Swag.require(isNear(flat.max, {4, 1, 0}) and isNear(turned.max, {4, 0, 1}))
 
     // The curve leaves its ends at rest along the line, and rises between them as its tangents turn.
-    let bent = expect sceneOfUsda(Format.toString("""def HermiteCurves "Body" { % int[] curveVertexCounts = [2]
-                                                     float[] widths = [0.002] (interpolation = "constant")
-                                                     vector3f[] tangents.timeSamples = { 0: [(4, 0, 0), (4, 0, 0)], 24: [(4, 0, 8), (4, 0, -8)] } }""", Row))
+    let bent = expect sceneOfUsda(Format.toString("""
+        def HermiteCurves "Body" { % int[] curveVertexCounts = [2]
+        float[] widths = [0.002] (interpolation = "constant")
+        vector3f[] tangents.timeSamples = { 0: [(4, 0, 0), (4, 0, 0)], 24: [(4, 0, 8), (4, 0, -8)] } }
+        """, Row))
     Swag.require(bent.ignoredExtensions.isEmpty() and bent.meshes[0].targetCount() == 1)
     for time in [0_f32, 1]
     {
@@ -174,11 +188,13 @@ const Flap = """int[] faceVertexCounts = [4]
 // Points and widths sampled at different times are both exact at the samples of the other.
 #test
 {
-    let scene = expect sceneOfUsda("""def Points "Body"
-                                      {
-                                          point3f[] points.timeSamples = { 0: [(0, 0, 0)], 24: [(0, 0, 4)] }
-                                          float[] widths.timeSamples = { 0: [2], 12: [6], 24: [2] }
-                                      }""")
+    let scene = expect sceneOfUsda("""
+        def Points "Body"
+        {
+            point3f[] points.timeSamples = { 0: [(0, 0, 0)], 24: [(0, 0, 4)] }
+            float[] widths.timeSamples = { 0: [2], 12: [6], 24: [2] }
+        }
+        """)
     let node  = nodeNamed(ref scene, "Body")
     Swag.require(scene.ignoredExtensions.isEmpty() and scene.meshes[0].targetCount() == 2)
     for expected in [[0_f32, 0, 1], [0.25, 1, 2], [0.5, 2, 3], [0.75, 3, 2], [1, 4, 1]]

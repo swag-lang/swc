@@ -3,16 +3,20 @@
 using Core, Core.Math
 
 const TriangleVertex = """
+
     #version 450
     layout(location = 0) in vec2 position;
     void main() { gl_Position = vec4(position, 0.0, 1.0); }
+
     """
 
 const TriangleFragment = """
+
     #version 450
     PRISM_PUSH_CONSTANTS { vec4 color; } paint;
     out vec4 fragment;
     void main() { fragment = paint.color; }
+
     """
 
 // A recorded clear and draw reaches the target and reads back in Pixel.Image row order.

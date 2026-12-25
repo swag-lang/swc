@@ -120,11 +120,13 @@ private func addSources(work: *DriverWorkspace)
     var work: DriverWorkspace
     addSources(ref work)
     work.add("w/modules/m/src/b.swg", """
-#[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
-func exit(code: s32)
-#test { exit(0) }
-#test {}
-""")
+
+        #[Swag.Foreign(module: "libc.so.6", link: "c", callconv: .C)]
+        func exit(code: s32)
+        #test { exit(0) }
+        #test {}
+
+        """)
     let actual = runOf(ref work, "native", "")
     Swag.require(Utf8.contains(cast([..] const u8, actual), "ended before the last of its tests"), actual)
     Swag.require(Utf8.endsWith(cast([..] const u8, actual), "exit 5\n"), actual)

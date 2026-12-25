@@ -96,24 +96,26 @@ func stage()->Usd.Layer
     for index in TextureCount
     {
         text += Format.toString(#raw """
+
             def Material "M%"
             {
-                token outputs:surface.connect = </M%/S.outputs:surface>
-                def Shader "S"
-                {
-                    uniform token info:id = "UsdPreviewSurface"
-                    color3f inputs:diffuseColor.connect = </M%/T.outputs:%>
-                    token outputs:surface
-                }
-                def Shader "T"
-                {
-                    uniform token info:id = "UsdUVTexture"
-                    asset inputs:file = @t%.png@
-                    float3 outputs:rgb
-                    float outputs:g
-                }
+            token outputs:surface.connect = </M%/S.outputs:surface>
+            def Shader "S"
+            {
+            uniform token info:id = "UsdPreviewSurface"
+            color3f inputs:diffuseColor.connect = </M%/T.outputs:%>
+            token outputs:surface
             }
-        """, index, index, index, index % 4 == 0 ? "g" : "rgb", index).toString()
+            def Shader "T"
+            {
+            uniform token info:id = "UsdUVTexture"
+            asset inputs:file = @t%.png@
+            float3 outputs:rgb
+            float outputs:g
+            }
+            }
+
+            """, index, index, index, index % 4 == 0 ? "g" : "rgb", index).toString()
         if index % 2 == 0
         {
             text += Format.toString("def Mesh \"P%\" { int[] faceVertexCounts = [3]\nint[] faceVertexIndices = [0, 1, 2]\npoint3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]\nuniform token subdivisionScheme = \"none\"\nrel material:binding = </M%> }\n", index, index).toString()

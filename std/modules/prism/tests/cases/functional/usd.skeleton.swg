@@ -5,104 +5,106 @@ using Core, Core.Math
 // Two meshes under one skeleton: one with five influences per point and joints in an order of
 // its own, the other rigid. The animation drives two joints out of three and two blend shapes.
 const Character = """
-        #usda 1.0
-        (
-            endTimeCode = 34
-            metersPerUnit = 1
-            startTimeCode = 10
-            timeCodesPerSecond = 24
-        )
 
-        def SkelRoot "Root"
-        {
-            def Skeleton "Skel" (
-                prepend apiSchemas = ["SkelBindingAPI"]
-            )
-            {
-                uniform matrix4d[] bindTransforms = [( (2.220446049250313e-16, 1, 0, 0), (-1, 2.220446049250313e-16, 0, 0), (0, 0, 1, 0), (0, 1, 0, 1) ), ( (2.220446049250313e-16, 1, 0, 0), (-1, 2.220446049250313e-16, 0, 0), (0, 0, 1, 0), (0, 2, 0, 1) ), ( (1, 0, 0, 0), (0, 0.7071067811865475, 0.7071067811865476, 0), (0, -0.7071067811865476, 0.7071067811865475, 0), (0, 3, 0, 1) )]
-                uniform token[] joints = ["Hip", "Hip/Knee", "Hip/Knee/Foot"]
-                uniform matrix4d[] restTransforms = [( (2.220446049250313e-16, 1, 0, 0), (-1, 2.220446049250313e-16, 0, 0), (0, 0, 1, 0), (0, 1, 0, 1) ), ( (0.9396926207859084, 0, -0.34202014332566877, 0), (0, 1, 0, 0), (0.34202014332566877, 0, 0.9396926207859084, 0), (1, 0, 0, 1) ), ( (0.984807753012208, 0.17364817766693033, 0, 0), (-0.17364817766693033, 0.984807753012208, 0, 0), (0, 0, 1, 0), (1, 0, 0, 1) )]
-                rel skel:animationSource = </Root/Anim>
-                double3 xformOp:translate = (0, 0, 5)
-                uniform token[] xformOpOrder = ["xformOp:translate"]
-            }
+    #usda 1.0
+    (
+    endTimeCode = 34
+    metersPerUnit = 1
+    startTimeCode = 10
+    timeCodesPerSecond = 24
+    )
 
-            def SkelAnimation "Anim"
-            {
-                uniform token[] blendShapes = ["smile", "blink"]
-                float[] blendShapeWeights.timeSamples = {
-                    10: [0, 1],
-                    34: [1, 0.5],
-                }
-                uniform token[] joints = ["Hip/Knee", "Hip"]
-                quatf[] rotations.timeSamples = {
-                    10: [(1, 0, 0, 0), (0.70710677, 0, 0, 0.70710677)],
-                    34: [(0.8660254, 0, 0.5, 0), (0.70710677, 0, 0, 0.70710677)],
-                }
-                half3[] scales = [(1, 1, 1), (1, 1, 1)]
-                float3[] translations.timeSamples = {
-                    10: [(1, 0, 0), (0, 1, 0)],
-                    34: [(1, 0, 0.5), (0, 3, 0)],
-                }
-            }
+    def SkelRoot "Root"
+    {
+    def Skeleton "Skel" (
+    prepend apiSchemas = ["SkelBindingAPI"]
+    )
+    {
+    uniform matrix4d[] bindTransforms = [( (2.220446049250313e-16, 1, 0, 0), (-1, 2.220446049250313e-16, 0, 0), (0, 0, 1, 0), (0, 1, 0, 1) ), ( (2.220446049250313e-16, 1, 0, 0), (-1, 2.220446049250313e-16, 0, 0), (0, 0, 1, 0), (0, 2, 0, 1) ), ( (1, 0, 0, 0), (0, 0.7071067811865475, 0.7071067811865476, 0), (0, -0.7071067811865476, 0.7071067811865475, 0), (0, 3, 0, 1) )]
+    uniform token[] joints = ["Hip", "Hip/Knee", "Hip/Knee/Foot"]
+    uniform matrix4d[] restTransforms = [( (2.220446049250313e-16, 1, 0, 0), (-1, 2.220446049250313e-16, 0, 0), (0, 0, 1, 0), (0, 1, 0, 1) ), ( (0.9396926207859084, 0, -0.34202014332566877, 0), (0, 1, 0, 0), (0.34202014332566877, 0, 0.9396926207859084, 0), (1, 0, 0, 1) ), ( (0.984807753012208, 0.17364817766693033, 0, 0), (-0.17364817766693033, 0.984807753012208, 0, 0), (0, 0, 1, 0), (1, 0, 0, 1) )]
+    rel skel:animationSource = </Root/Anim>
+    double3 xformOp:translate = (0, 0, 5)
+    uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
 
-            def Mesh "Body" (
-                prepend apiSchemas = ["SkelBindingAPI"]
-            )
-            {
-                int[] faceVertexCounts = [4]
-                int[] faceVertexIndices = [0, 1, 2, 3]
-                point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 2, 0), (0, 2, 0)]
-                matrix4d primvars:skel:geomBindTransform = ( (0.8660254037844387, 0.49999999999999994, 0, 0), (-0.49999999999999994, 0.8660254037844387, 0, 0), (0, 0, 1, 0), (0.5, 0.25, 0, 1) )
-                int[] primvars:skel:jointIndices = [1, 0, 0, 0, 0, 1, 2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 1, 2, 1, 2] (
-                    elementSize = 5
-                    interpolation = "vertex"
-                )
-                float[] primvars:skel:jointWeights = [1, 0, 0, 0, 0, 0.5, 0.5, 0, 0, 0, 0.75, 0.25, 0, 0, 0, 0.1, 0.2, 0.3, 0.1, 0.3] (
-                    elementSize = 5
-                    interpolation = "vertex"
-                )
-                uniform token[] skel:blendShapes = ["blink", "smile", "none"]
-                rel skel:blendShapeTargets = [
-                    </Root/Body/Blink>,
-                    </Root/Body/Smile>,
-                    </Root/Body/None>,
-                ]
-                uniform token[] skel:joints = ["Hip/Knee/Foot", "Hip", "Hip/Knee"]
-                rel skel:skeleton = </Root/Skel>
+    def SkelAnimation "Anim"
+    {
+    uniform token[] blendShapes = ["smile", "blink"]
+    float[] blendShapeWeights.timeSamples = {
+    10: [0, 1],
+    34: [1, 0.5],
+    }
+    uniform token[] joints = ["Hip/Knee", "Hip"]
+    quatf[] rotations.timeSamples = {
+    10: [(1, 0, 0, 0), (0.70710677, 0, 0, 0.70710677)],
+    34: [(0.8660254, 0, 0.5, 0), (0.70710677, 0, 0, 0.70710677)],
+    }
+    half3[] scales = [(1, 1, 1), (1, 1, 1)]
+    float3[] translations.timeSamples = {
+    10: [(1, 0, 0), (0, 1, 0)],
+    34: [(1, 0, 0.5), (0, 3, 0)],
+    }
+    }
 
-                def BlendShape "Blink"
-                {
-                    uniform vector3f[] offsets = [(0, 0, 1), (0, 1, 0)]
-                    uniform int[] pointIndices = [3, 1]
-                }
+    def Mesh "Body" (
+    prepend apiSchemas = ["SkelBindingAPI"]
+    )
+    {
+    int[] faceVertexCounts = [4]
+    int[] faceVertexIndices = [0, 1, 2, 3]
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 2, 0), (0, 2, 0)]
+    matrix4d primvars:skel:geomBindTransform = ( (0.8660254037844387, 0.49999999999999994, 0, 0), (-0.49999999999999994, 0.8660254037844387, 0, 0), (0, 0, 1, 0), (0.5, 0.25, 0, 1) )
+    int[] primvars:skel:jointIndices = [1, 0, 0, 0, 0, 1, 2, 0, 0, 0, 2, 0, 0, 0, 0, 0, 1, 2, 1, 2] (
+    elementSize = 5
+    interpolation = "vertex"
+    )
+    float[] primvars:skel:jointWeights = [1, 0, 0, 0, 0, 0.5, 0.5, 0, 0, 0, 0.75, 0.25, 0, 0, 0, 0.1, 0.2, 0.3, 0.1, 0.3] (
+    elementSize = 5
+    interpolation = "vertex"
+    )
+    uniform token[] skel:blendShapes = ["blink", "smile", "none"]
+    rel skel:blendShapeTargets = [
+    </Root/Body/Blink>,
+    </Root/Body/Smile>,
+    </Root/Body/None>,
+    ]
+    uniform token[] skel:joints = ["Hip/Knee/Foot", "Hip", "Hip/Knee"]
+    rel skel:skeleton = </Root/Skel>
 
-                def BlendShape "Smile"
-                {
-                    uniform vector3f[] normalOffsets = [(0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0)]
-                    uniform vector3f[] offsets = [(1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0)]
-                }
-            }
+    def BlendShape "Blink"
+    {
+    uniform vector3f[] offsets = [(0, 0, 1), (0, 1, 0)]
+    uniform int[] pointIndices = [3, 1]
+    }
 
-            def Mesh "Rigid" (
-                prepend apiSchemas = ["SkelBindingAPI"]
-            )
-            {
-                int[] faceVertexCounts = [3]
-                int[] faceVertexIndices = [0, 1, 2]
-                point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 2, 0)]
-                int[] primvars:skel:jointIndices = [2] (
-                    elementSize = 1
-                    interpolation = "constant"
-                )
-                float[] primvars:skel:jointWeights = [1] (
-                    elementSize = 1
-                    interpolation = "constant"
-                )
-                rel skel:skeleton = </Root/Skel>
-            }
-        }
-        """
+    def BlendShape "Smile"
+    {
+    uniform vector3f[] normalOffsets = [(0, 1, 0), (0, 1, 0), (0, 1, 0), (0, 1, 0)]
+    uniform vector3f[] offsets = [(1, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0)]
+    }
+    }
+
+    def Mesh "Rigid" (
+    prepend apiSchemas = ["SkelBindingAPI"]
+    )
+    {
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0, 1, 2]
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 2, 0)]
+    int[] primvars:skel:jointIndices = [2] (
+    elementSize = 1
+    interpolation = "constant"
+    )
+    float[] primvars:skel:jointWeights = [1] (
+    elementSize = 1
+    interpolation = "constant"
+    )
+    rel skel:skeleton = </Root/Skel>
+    }
+    }
+
+    """
 
 // Places every prim of the stage at the origin, but the skeleton, and builds one mesh per `Mesh`
 // from its triangles, as the importer does.
@@ -297,46 +299,48 @@ func requireNear(a, b: Vector3) => Swag.require((a - b).length() < 1e-4)
 #test
 {
     let stage   = parseStage("""
+
         #usda 1.0
         def SkelRoot "R"
         {
-            rel skel:skeleton = </R/S>
-            rel skel:animationSource = </R/A>
-            def Skeleton "S"
-            {
-                uniform token[] joints = ["A/B/C", "A"]
-                uniform matrix4d[] bindTransforms = [((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,3,0,1)), ((2,0,0,0),(0,2,0,0),(0,0,2,0),(0,1,0,1))]
-            }
-            def SkelAnimation "A"
-            {
-                uniform token[] joints = ["A", "Other"]
-                float3[] translations = [(5, 0, 0), (0, 0, 0)]
-            }
-            def Mesh "M"
-            {
-                point3f[] points = [(0,0,0), (1,0,0), (0,1,0)]
-                int[] faceVertexIndices = [2, 1, 0]
-                int[] primvars:skel:jointIndices = [0, 1, 1, 0, 0, 0] (
-                    elementSize = 2
-                    interpolation = "vertex"
-                )
-                float[] primvars:skel:jointWeights = [1, 3, 2, 0, 0, 0] (
-                    elementSize = 2
-                    interpolation = "vertex"
-                )
-            }
-            def Mesh "N"
-            {
-                point3f[] points = [(0,0,0), (1,0,0), (0,1,0)]
-                int[] faceVertexIndices = [0, 1, 2]
-                int[] primvars:skel:jointIndices = [1] (
-                    interpolation = "constant"
-                )
-                float[] primvars:skel:jointWeights = [1] (
-                    interpolation = "constant"
-                )
-            }
+        rel skel:skeleton = </R/S>
+        rel skel:animationSource = </R/A>
+        def Skeleton "S"
+        {
+        uniform token[] joints = ["A/B/C", "A"]
+        uniform matrix4d[] bindTransforms = [((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,3,0,1)), ((2,0,0,0),(0,2,0,0),(0,0,2,0),(0,1,0,1))]
         }
+        def SkelAnimation "A"
+        {
+        uniform token[] joints = ["A", "Other"]
+        float3[] translations = [(5, 0, 0), (0, 0, 0)]
+        }
+        def Mesh "M"
+        {
+        point3f[] points = [(0,0,0), (1,0,0), (0,1,0)]
+        int[] faceVertexIndices = [2, 1, 0]
+        int[] primvars:skel:jointIndices = [0, 1, 1, 0, 0, 0] (
+        elementSize = 2
+        interpolation = "vertex"
+        )
+        float[] primvars:skel:jointWeights = [1, 3, 2, 0, 0, 0] (
+        elementSize = 2
+        interpolation = "vertex"
+        )
+        }
+        def Mesh "N"
+        {
+        point3f[] points = [(0,0,0), (1,0,0), (0,1,0)]
+        int[] faceVertexIndices = [0, 1, 2]
+        int[] primvars:skel:jointIndices = [1] (
+        interpolation = "constant"
+        )
+        float[] primvars:skel:jointWeights = [1] (
+        interpolation = "constant"
+        )
+        }
+        }
+
         """)
     var source: MemorySource
     var builder = createBuilder(ref stage, ref source)

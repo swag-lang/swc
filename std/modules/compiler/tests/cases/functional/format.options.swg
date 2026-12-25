@@ -19,15 +19,17 @@ private func requireConfigError(text: string, line: u32, message: string, loc = 
 #test
 {
     var options = Formatting.Options.of(.Preserve)
-    expect options.load("""# A comment
-                           indent-width=2  # another
-                             brace-style = allman\r
-                           space-after-comma = on
-                           space-before-comma = 0
-                           column-limit = "80"
+    expect options.load("""
+        # A comment
+        indent-width=2  # another
+          brace-style = allman\r
+        space-after-comma = on
+        space-before-comma = 0
+        column-limit = "80"
 
-                           format-off-comment = 'no # format'
-                           """)
+        format-off-comment = 'no # format'
+
+        """)
     Swag.require(options.indentWidth == 2 and options.braceStyle == .Allman and options.columnLimit == 80)
     Swag.require(options.spaceAfterComma == .Yes and options.spaceBeforeComma == .No)
     Swag.require(options.formatOffComment == "no # format")

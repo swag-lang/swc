@@ -4,73 +4,79 @@ using Core, Core.Math
 
 // A character: a skeleton in one place, a mesh in another, two joints and a blend shape.
 const Walker = """
-            def SkelRoot "Walker"
-            {
-                float xformOp:rotateZ = 30
-                uniform token[] xformOpOrder = ["xformOp:rotateZ"]
-                def Skeleton "Skel" ( prepend apiSchemas = ["SkelBindingAPI"] )
-                {
-                    uniform token[] joints = ["Hip", "Hip/Knee"]
-                    uniform matrix4d[] bindTransforms = [( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) ), ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 1, 0, 1) )]
-                    uniform matrix4d[] restTransforms = [( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) ), ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 1, 0, 1) )]
-                    rel skel:animationSource = <%/Anim>
-                    double3 xformOp:translate = (0, 0, 2)
-                    uniform token[] xformOpOrder = ["xformOp:translate"]
-                }
-                def SkelAnimation "Anim"
-                {
-                    uniform token[] joints = ["Hip", "Hip/Knee"]
-                    float3[] translations = [(0, 0.5, 0), (0, 1, 0)]
-                    quatf[] rotations = [(1, 0, 0, 0), (0.70710677, 0.70710677, 0, 0)]
-                    half3[] scales = [(1, 1, 1), (1, 1, 1)]
-                    uniform token[] blendShapes = ["wide"]
-                    float[] blendShapeWeights = [0.5]
-                }
-                def Mesh "Body" ( prepend apiSchemas = ["SkelBindingAPI"] )
-                {
-                    uniform token subdivisionScheme = "none"
-                    int[] faceVertexCounts = [3]
-                    int[] faceVertexIndices = [0, 1, 2]
-                    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 2, 0)]
-                    int[] primvars:skel:jointIndices = [0, 0, 0, 1, 1, 0] ( elementSize = 2
-                        interpolation = "vertex" )
-                    float[] primvars:skel:jointWeights = [1, 0, 0.5, 0.5, 1, 0] ( elementSize = 2
-                        interpolation = "vertex" )
-                    rel skel:skeleton = <%/Skel>
-                    uniform token[] skel:blendShapes = ["wide"]
-                    rel skel:blendShapeTargets = <%/Body/Wide>
-                    double3 xformOp:translate = (7, 7, 7)
-                    uniform token[] xformOpOrder = ["xformOp:translate"]
-                    def BlendShape "Wide"
-                    {
-                        uniform vector3f[] offsets = [(0, 0, 0), (2, 0, 0), (0, 0, 0)]
-                    }
-                }
-            }
-        """
+
+    def SkelRoot "Walker"
+    {
+    float xformOp:rotateZ = 30
+    uniform token[] xformOpOrder = ["xformOp:rotateZ"]
+    def Skeleton "Skel" ( prepend apiSchemas = ["SkelBindingAPI"] )
+    {
+      uniform token[] joints = ["Hip", "Hip/Knee"]
+      uniform matrix4d[] bindTransforms = [( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) ), ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 1, 0, 1) )]
+      uniform matrix4d[] restTransforms = [( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 0, 0, 1) ), ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, 1, 0, 1) )]
+      rel skel:animationSource = <%/Anim>
+      double3 xformOp:translate = (0, 0, 2)
+      uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+    def SkelAnimation "Anim"
+    {
+      uniform token[] joints = ["Hip", "Hip/Knee"]
+      float3[] translations = [(0, 0.5, 0), (0, 1, 0)]
+      quatf[] rotations = [(1, 0, 0, 0), (0.70710677, 0.70710677, 0, 0)]
+      half3[] scales = [(1, 1, 1), (1, 1, 1)]
+      uniform token[] blendShapes = ["wide"]
+      float[] blendShapeWeights = [0.5]
+    }
+    def Mesh "Body" ( prepend apiSchemas = ["SkelBindingAPI"] )
+    {
+      uniform token subdivisionScheme = "none"
+      int[] faceVertexCounts = [3]
+      int[] faceVertexIndices = [0, 1, 2]
+      point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 2, 0)]
+      int[] primvars:skel:jointIndices = [0, 0, 0, 1, 1, 0] ( elementSize = 2
+          interpolation = "vertex" )
+      float[] primvars:skel:jointWeights = [1, 0, 0.5, 0.5, 1, 0] ( elementSize = 2
+          interpolation = "vertex" )
+      rel skel:skeleton = <%/Skel>
+      uniform token[] skel:blendShapes = ["wide"]
+      rel skel:blendShapeTargets = <%/Body/Wide>
+      double3 xformOp:translate = (7, 7, 7)
+      uniform token[] xformOpOrder = ["xformOp:translate"]
+      def BlendShape "Wide"
+      {
+          uniform vector3f[] offsets = [(0, 0, 0), (2, 0, 0), (0, 0, 0)]
+      }
+    }
+    }
+
+    """
 
 const Crowd = """
-        def PointInstancer "Crowd"
-        {
-            rel prototypes = %
-            int[] protoIndices = [0, 0]
-            point3f[] positions = [(0, 0, 0), (10, 0, 0)]
-            quath[] orientations = [(1, 0, 0, 0), (0.7071, 0, 0.7071, 0)]
-            float3[] scales = [(1, 1, 1), (2, 3, 1)]
-        %
-        }
-        """
+
+    def PointInstancer "Crowd"
+    {
+    rel prototypes = %
+    int[] protoIndices = [0, 0]
+    point3f[] positions = [(0, 0, 0), (10, 0, 0)]
+    quath[] orientations = [(1, 0, 0, 0), (0.7071, 0, 0.7071, 0)]
+    float3[] scales = [(1, 1, 1), (2, 3, 1)]
+    %
+    }
+
+    """
 
 const Pair = """
-            def PointInstancer "Pair"
-            {
-                rel prototypes = </Crowd/Pair/Walker>
-                int[] protoIndices = [0, 0]
-                point3f[] positions = [(0, 5, 0), (0, 0, 5)]
-                quath[] orientations = [(0.9239, 0, 0, 0.3827), (1, 0, 0, 0)]
-        %
-            }
-        """
+
+    def PointInstancer "Pair"
+    {
+    rel prototypes = </Crowd/Pair/Walker>
+    int[] protoIndices = [0, 0]
+    point3f[] positions = [(0, 5, 0), (0, 0, 5)]
+    quath[] orientations = [(0.9239, 0, 0, 0.3827), (1, 0, 0, 0)]
+    %
+    }
+
+    """
 
 func walkerAt(path: string)->String => Format.toString(Walker, path, path, path)
 
@@ -152,22 +158,24 @@ func requireDrawn(scene: *const Scene, expected: [..] const Vector3)
 // What a prototype cannot repeat is named.
 #test
 {
-    let scene = expect sceneOfUsda("""def PointInstancer "Set"
-                                      {
-                                          rel prototypes = </Set/Lamp>
-                                          int[] protoIndices = [0]
-                                          point3f[] positions = [(0, 0, 0)]
-                                          def Xform "Lamp"
-                                          {
-                                              double3 xformOp:translate.timeSamples = {
-                                                  0: (0, 0, 0),
-                                                  1: (1, 0, 0),
-                                              }
-                                              uniform token[] xformOpOrder = ["xformOp:translate"]
-                                              def Cube "Box" {}
-                                              def SphereLight "Bulb" {}
-                                          }
-                                      }""")
+    let scene = expect sceneOfUsda("""
+        def PointInstancer "Set"
+        {
+            rel prototypes = </Set/Lamp>
+            int[] protoIndices = [0]
+            point3f[] positions = [(0, 0, 0)]
+            def Xform "Lamp"
+            {
+                double3 xformOp:translate.timeSamples = {
+                    0: (0, 0, 0),
+                    1: (1, 0, 0),
+                }
+                uniform token[] xformOpOrder = ["xformOp:translate"]
+                def Cube "Box" {}
+                def SphereLight "Bulb" {}
+            }
+        }
+        """)
     Swag.require(scene.lights.isEmpty() and scene.ignoredExtensions.count == 2)
     Swag.require(scene.ignoredExtensions.contains(String.from("UsdGeomPointInstancer lights and cameras in prototypes")))
     Swag.require(scene.ignoredExtensions.contains(String.from("UsdGeomPointInstancer animated transforms in prototypes")))

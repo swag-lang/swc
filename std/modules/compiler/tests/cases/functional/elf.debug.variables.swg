@@ -2,42 +2,43 @@
 
 using Core
 
-const ShownSource = """\
-                    enum Color: s8 { Red = -1, Green, Blue }
-                    struct Point { x, y: s32; name: string; next: maybe *Point }
-                    union Mixed { whole: u32; part: f32 }
-                    var counter: s64 = 41
+const ShownSource = """
+    enum Color: s8 { Red = -1, Green, Blue }
+    struct Point { x, y: s32; name: string; next: maybe *Point }
+    union Mixed { whole: u32; part: f32 }
+    var counter: s64 = 41
 
-                    #[Swag.NoInline]
-                    func work(count: s32, scale: f64, point: Point, list: [..] const u8)->f64
-                    {
-                        var total = scale
-                        let color = Color.Blue
-                        var mixed = Mixed{whole: 1}
-                        var grid: [2, 3] u16 = [[1, 2, 3], [4, 5, 6]]
-                        for i in count
-                        {
-                            let twice = i * 2
-                            total += cast(f64, twice)
-                            counter += twice
-                        }
+    #[Swag.NoInline]
+    func work(count: s32, scale: f64, point: Point, list: [..] const u8)->f64
+    {
+     var total = scale
+     let color = Color.Blue
+     var mixed = Mixed{whole: 1}
+     var grid: [2, 3] u16 = [[1, 2, 3], [4, 5, 6]]
+     for i in count
+     {
+         let twice = i * 2
+         total += cast(f64, twice)
+         counter += twice
+     }
 
-                        for item in list
-                        {
-                            var inner = cast(f64, item)
-                            total += inner
-                        }
+     for item in list
+     {
+         var inner = cast(f64, item)
+         total += inner
+     }
 
-                        grid[1, count & 1] = cast(u16, mixed.whole)
-                        return total + (color == .Blue ? cast(f64, point.x + grid[1, 0]) : 0.0)
-                    }
+     grid[1, count & 1] = cast(u16, mixed.whole)
+     return total + (color == .Blue ? cast(f64, point.x + grid[1, 0]) : 0.0)
+    }
 
-                    #main
-                    {
-                        let bytes = [10_u8, 20]
-                        Swag.print(work(3, 1.5, Point{x: 1, name: "a"}, bytes))
-                    }
-                    """
+    #main
+    {
+     let bytes = [10_u8, 20]
+     Swag.print(work(3, 1.5, Point{x: 1, name: "a"}, bytes))
+    }
+
+    """
 
 const Compound = 0x13_u64
 const Joined   = 0x17_u64

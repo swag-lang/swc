@@ -3,11 +3,13 @@
 using Core
 
 const Answer = #raw """
+
     {"url":"https://api.github.com/x","tag_name":"tool-1.10.0","html_url":"https://example.com/r","draft":false,
-     "body":null,"author":{"login":"a","id":1},
-     "assets":[{"name":"tool-linux.tar.gz","browser_download_url":"https://example.com/l","size":12,
-                "digest":"sha256:000000000000000000000000000000000000000000000000000000000000000A","uploader":null},
-               {"name":"tool-windows.zip","browser_download_url":"https://example.com/w","size":13,"digest":null}]}
+    "body":null,"author":{"login":"a","id":1},
+    "assets":[{"name":"tool-linux.tar.gz","browser_download_url":"https://example.com/l","size":12,
+    "digest":"sha256:000000000000000000000000000000000000000000000000000000000000000A","uploader":null},
+    {"name":"tool-windows.zip","browser_download_url":"https://example.com/w","size":13,"digest":null}]}
+
     """
 
 #test

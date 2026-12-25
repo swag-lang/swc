@@ -1,12 +1,14 @@
 // Preserve leaves numeric literals untouched.
 #test
 {
-    const Source = """#assert(0xAbCd == 0xAbCd)
-                      #assert(0x8000_0000 == 0x8000_0000)
-                      #assert(1_000_000 == 1_000_000)
-                      #assert(3.14e10 == 3.14e10)
-                      #assert(42_U32 == 42_U32)
-                      """
+    const Source = """
+        #assert(0xAbCd == 0xAbCd)
+        #assert(0x8000_0000 == 0x8000_0000)
+        #assert(1_000_000 == 1_000_000)
+        #assert(3.14e10 == 3.14e10)
+        #assert(42_U32 == 42_U32)
+
+        """
 
     requireUnchanged(Source, "")
 }
@@ -14,10 +16,12 @@
 // Preserve explicit suffix syntax.
 #test
 {
-    const Source = """#assert('A'_u8 == 65)
-                      #assert(#typeof('\\n'_rune) == rune)
-                      #assert(42_u32 == 42_u32)
-                      """
+    const Source = """
+        #assert('A'_u8 == 65)
+        #assert(#typeof('\\n'_rune) == rune)
+        #assert(42_u32 == 42_u32)
+
+        """
 
     requireUnchanged(Source, "")
 }
@@ -29,9 +33,11 @@
 
     const Expected = "#assert(0xDEAD_BEEF_CAFE == 0x1234_5678)\n"
 
-    const Style = """normalize-digit-separators = true
-                     hex-digit-separator-group-size = 4
-                     """
+    const Style = """
+        normalize-digit-separators = true
+        hex-digit-separator-group-size = 4
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
@@ -42,9 +48,11 @@
 
     const Expected = "#assert(0b10_1010_1010 == 0b1111_0000_1111_0000)\n"
 
-    const Style = """normalize-digit-separators = true
-                     hex-digit-separator-group-size = 4
-                     """
+    const Style = """
+        normalize-digit-separators = true
+        hex-digit-separator-group-size = 4
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
@@ -55,9 +63,11 @@
 
     const Expected = "#assert(1_234_567 == 12_345)\n"
 
-    const Style = """normalize-digit-separators = true
-                     decimal-digit-separator-group-size = 3
-                     """
+    const Style = """
+        normalize-digit-separators = true
+        decimal-digit-separator-group-size = 3
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
@@ -68,9 +78,11 @@
 
     const Expected = "#assert(12_345.678_90e12_345 == 1.0)\n"
 
-    const Style = """normalize-digit-separators = true
-                     decimal-digit-separator-group-size = 3
-                     """
+    const Style = """
+        normalize-digit-separators = true
+        decimal-digit-separator-group-size = 3
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
@@ -81,11 +93,13 @@
 
     const Expected = "#assert(0xDEAD_BEEF_CAFE == 0xFF)\n"
 
-    const Style = """hex-literal-case = upper
-                     hex-literal-prefix-case = lower
-                     normalize-digit-separators = true
-                     hex-digit-separator-group-size = 4
-                     """
+    const Style = """
+        hex-literal-case = upper
+        hex-literal-prefix-case = lower
+        normalize-digit-separators = true
+        hex-digit-separator-group-size = 4
+
+        """
     requireFormat(Source, Expected, Style)
 }
 

@@ -97,19 +97,25 @@
 """"""
 """hello"""
 """Hello, World!"""
-"""line1
-line2
-line3"""
+"""
+    line1
+    line2
+    line3
+    """
 
 """
-multi
-line
-string
-"""
 
-"""first line
-second line
-third line"""
+    multi
+    line
+    string
+
+    """
+
+"""
+    first line
+    second line
+    third line
+    """
 
 // --- Valid multi-line with escape sequences ---
 """hello\nworld"""
@@ -119,13 +125,17 @@ third line"""
 """\n\r\t\b\f\v"""
 
 // --- Multi-line with trailing backslash at EOL ---
-"""test\
-A\
-B\
 """
-"""test\
-A\
-B"""
+    test\
+    A\
+    B\
+
+    """
+"""
+    test\
+    A\
+    B
+    """
 
 // --- Multi-line with embedded quotes ---
 """This is "quoted" text"""
@@ -136,15 +146,19 @@ B"""
 // --- Multi-line empty lines ---
 """
 
-"""
+
+
+    """
 
 """
-line1
 
-line2
+    line1
 
-line3
-"""
+    line2
+
+    line3
+
+    """
 
 // ============================================================================
 // RAW STRINGS
@@ -159,15 +173,19 @@ line3
 #raw """all\t\n\r\\characters\"literal2"""
 
 // --- Multi-line raw strings ---
-#raw """line1
-line2
-line3"""
+#raw """
+    line1
+    line2
+    line3
+    """
 
 #raw """
-raw
-multi
-line
-"""
+
+    raw
+    multi
+    line
+
+    """
 
 // --- Raw strings with special characters (no escaping needed) ---
 #raw "C:\path\to\file"
@@ -185,7 +203,9 @@ line
 #raw " "               // Single space
 #raw "	"              // Single tab
 #raw """
-"""                  // Single newline
+
+
+    """                  // Single newline
 
 // ============================================================================
 // SINGLE-LINE STRINGS
@@ -256,10 +276,12 @@ line
 // --- Very long strings ---
 "this is a very long string that goes on and on and on and on and on and on and on and on and on and on and on and on"
 
-"""this is a very long multi-line string
-that spans many lines and contains lots of text
-and keeps going and going and going
-until finally it ends"""
+"""
+    this is a very long multi-line string
+    that spans many lines and contains lots of text
+    and keeps going and going and going
+    until finally it ends
+    """
 
 #raw "this is a very long raw string that contains \n \t \r and other escape sequences that are not interpreted"
 

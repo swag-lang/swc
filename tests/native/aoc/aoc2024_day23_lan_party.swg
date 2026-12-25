@@ -8,32 +8,34 @@
 // matrix bit manipulation, sorting with spaceship <=>.
 
 const SampleInput =
-    """kh-tc
-qp-kh
-de-cg
-ka-co
-yn-aq
-qp-ub
-cg-tb
-vc-aq
-tb-ka
-wh-tc
-yn-cg
-kh-ub
-ta-co
-de-co
-tc-td
-tb-wq
-wh-td
-ta-ka
-td-qp
-aq-cg
-wq-vc
-wq-tb
-de-ta
-wq-de
-tb-tc
-tc-ka"""
+    """
+        kh-tc
+        qp-kh
+        de-cg
+        ka-co
+        yn-aq
+        qp-ub
+        cg-tb
+        vc-aq
+        tb-ka
+        wh-tc
+        yn-cg
+        kh-ub
+        ta-co
+        de-co
+        tc-td
+        tb-wq
+        wh-td
+        ta-ka
+        td-qp
+        aq-cg
+        wq-vc
+        wq-tb
+        de-ta
+        wq-de
+        tb-tc
+        tc-ka
+        """
 
 // ---------------------------------------------------------------------------
 // Node name ↔ index mapping

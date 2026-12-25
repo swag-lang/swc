@@ -3,16 +3,20 @@
 using Core, Core.Math
 
 const FullScreenVertex = """
+
     #version 450
     void main() { gl_Position = vec4(vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0, 0.0, 1.0); }
+
     """
 
 // Writes the face index in red, the level size in green and the fragment row in blue.
 const FaceFragment = """
+
     #version 450
     PRISM_PUSH_CONSTANTS { vec4 color; } paint;
     out vec4 fragment;
     void main() { fragment = vec4(paint.color.x, paint.color.y, gl_FragCoord.y, 1.0); }
+
     """
 
 // Push constants of the sampling shader: the table entries of the texture and of its sampler.
@@ -24,10 +28,12 @@ struct SampleConstants
 
 // Reads one texture at a texture coordinate given per fragment column.
 const SampleFragment = """
+
     #version 450
     PRISM_PUSH_CONSTANTS { uint textureIndex; uint samplerIndex; } source;
     out vec4 fragment;
     void main() { fragment = textureLod(prismTexture2D(image, source.textureIndex, source.samplerIndex), vec2((gl_FragCoord.x - 0.5) * 0.5 - 0.25, 0.5), 0.0); }
+
     """
 
 // A 2D float texture reads back what was written, level by level, first row first.

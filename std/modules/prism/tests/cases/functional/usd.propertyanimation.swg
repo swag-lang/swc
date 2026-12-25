@@ -78,28 +78,30 @@ const Seconds = "metersPerUnit = 1\nstartTimeCode = 24\ntimeCodesPerSecond = 24"
 {
     const Pi = Math.ConstF32.Pi
     var scene = expect sceneOfUsda("""
+
         def RectLight "Panel"
         {
-            float inputs:intensity.timeSamples = { 24: 100, 48: 300 }
-            color3f inputs:color.timeSamples = { 24: (1, 0, 0), 36: (0, 1, 0) }
-            float inputs:width = 2
+        float inputs:intensity.timeSamples = { 24: 100, 48: 300 }
+        color3f inputs:color.timeSamples = { 24: (1, 0, 0), 36: (0, 1, 0) }
+        float inputs:width = 2
         }
         def SphereLight "Bulb"
         {
-            float inputs:intensity = 10
-            float inputs:exposure.timeSamples = { 24: 0, 72: 6 }
-            float inputs:radius = 1
+        float inputs:intensity = 10
+        float inputs:exposure.timeSamples = { 24: 0, 72: 6 }
+        float inputs:radius = 1
         }
         def SphereLight "Ball"
         {
-            float inputs:intensity = 10
-            float inputs:radius.timeSamples = { 24: 0, 72: 2 }
+        float inputs:intensity = 10
+        float inputs:radius.timeSamples = { 24: 0, 72: 2 }
         }
         def DistantLight "Sun"
         {
-            float inputs:intensity = 1000
-            float inputs:angle.timeSamples = { 24: 1, 48: 3 }
-        }""", Seconds)
+        float inputs:intensity = 1000
+        float inputs:angle.timeSamples = { 24: 1, 48: 3 }
+        }
+        """, Seconds)
     Swag.require(scene.animations.count == 1 and scene.lights.count == 4 and scene.ignoredExtensions.isEmpty())
     let flicker = unwrap channelOf(ref scene, 0, .LightIntensity)
     Swag.require(flicker.interpolation == .Linear and flicker.times.count == 3)
@@ -139,28 +141,30 @@ const Seconds = "metersPerUnit = 1\nstartTimeCode = 24\ntimeCodesPerSecond = 24"
 #test
 {
     var scene = expect sceneOfUsda("""
+
         def RectLight "Switch"
         {
-            float inputs:intensity = 8
-            float inputs:width = 4
-            bool inputs:normalize.timeSamples = { 24: 0, 48: 1, 72: 0 }
+        float inputs:intensity = 8
+        float inputs:width = 4
+        bool inputs:normalize.timeSamples = { 24: 0, 48: 1, 72: 0 }
         }
         def RectLight "Both"
         {
-            float inputs:intensity.timeSamples = { 24: 8, 72: 16 }
-            float inputs:width = 4
-            bool inputs:normalize.timeSamples = { 24: 0, 48: 1 }
+        float inputs:intensity.timeSamples = { 24: 8, 72: 16 }
+        float inputs:width = 4
+        bool inputs:normalize.timeSamples = { 24: 0, 48: 1 }
         }
         def RectLight "Still"
         {
-            float inputs:intensity.timeSamples = { 24: 5, 48: 5, 72: 5 }
-            color3f inputs:color.timeSamples = { 24: (1, 1, 1) }
+        float inputs:intensity.timeSamples = { 24: 5, 48: 5, 72: 5 }
+        color3f inputs:color.timeSamples = { 24: (1, 1, 1) }
         }
         def RectLight "Wild"
         {
-            float inputs:intensity.timeSamples = { 24: 1, 24.000000001: 2, 48: None, 72: 1e38 }
-            float inputs:exposure.timeSamples = { 24: 0, 72: 1e30 }
-        }""", Seconds)
+        float inputs:intensity.timeSamples = { 24: 1, 24.000000001: 2, 48: None, 72: 1e38 }
+        float inputs:exposure.timeSamples = { 24: 0, 72: 1e30 }
+        }
+        """, Seconds)
     let held  = unwrap channelOf(ref scene, 0, .LightIntensity)
     Swag.require(held.interpolation == .Step and held.times.count == 3)
     requireAt(ref scene, 0, .LightIntensity, 0.99, [8])
@@ -196,15 +200,17 @@ const Seconds = "metersPerUnit = 1\nstartTimeCode = 24\ntimeCodesPerSecond = 24"
 #test
 {
     var scene = expect sceneOfUsda("""
+
         def SphereLight "Spot"
         {
-            float inputs:shaping:cone:angle.timeSamples = { 24: 20, 48: 40, 72: 120 }
-            float inputs:shaping:cone:softness = 0.5
+        float inputs:shaping:cone:angle.timeSamples = { 24: 20, 48: 40, 72: 120 }
+        float inputs:shaping:cone:softness = 0.5
         }
         def SphereLight "Late"
         {
-            float inputs:shaping:cone:angle.timeSamples = { 24: 180, 48: 30 }
-        }""", Seconds)
+        float inputs:shaping:cone:angle.timeSamples = { 24: 180, 48: 30 }
+        }
+        """, Seconds)
     Swag.require(scene.lights[0].kind == .Spot and scene.lights[1].kind == .Point)
     requireAt(ref scene, 0, .OuterConeAngle, 0.5, [Math.toRadians(30_f32)])
     requireAt(ref scene, 0, .InnerConeAngle, 0.5, [Math.toRadians(15_f32)])
@@ -218,19 +224,21 @@ const Seconds = "metersPerUnit = 1\nstartTimeCode = 24\ntimeCodesPerSecond = 24"
 #test
 {
     var scene = expect sceneOfUsda("""
+
         def Camera "Zoom"
         {
-            float focalLength.timeSamples = { 0: 10, 20: 50 }
-            float horizontalAperture = 40
-            float verticalAperture = 20
-            float2 clippingRange.timeSamples = { 0: (10, 1000), 20: (20, 3000) }
+        float focalLength.timeSamples = { 0: 10, 20: 50 }
+        float horizontalAperture = 40
+        float verticalAperture = 20
+        float2 clippingRange.timeSamples = { 0: (10, 1000), 20: (20, 3000) }
         }
         def Camera "Plan"
         {
-            token projection.timeSamples = { 0: "orthographic", 20: "perspective" }
-            float horizontalAperture.timeSamples = { 0: 400, 20: 800 }
-            float verticalAperture = 200
-        }""", "metersPerUnit = 0.1\ntimeCodesPerSecond = 10")
+        token projection.timeSamples = { 0: "orthographic", 20: "perspective" }
+        float horizontalAperture.timeSamples = { 0: 400, 20: 800 }
+        float verticalAperture = 200
+        }
+        """, "metersPerUnit = 0.1\ntimeCodesPerSecond = 10")
     for step in 21
     {
         let time = cast(f32, step) * 0.1
@@ -250,29 +258,31 @@ const Seconds = "metersPerUnit = 1\nstartTimeCode = 24\ntimeCodesPerSecond = 24"
 #test
 {
     var scene = expect sceneOfUsda("""
+
         class Xform "Lamp"
         {
-            def SphereLight "Bulb"
-            {
-                float inputs:radius.timeSamples = { 0: 1, 24: 2 }
-            }
+        def SphereLight "Bulb"
+        {
+        float inputs:radius.timeSamples = { 0: 1, 24: 2 }
+        }
         }
         def Xform "A" ( instanceable = true
-                        prepend references = </Lamp> )
+        prepend references = </Lamp> )
         {
-            double3 xformOp:translate.timeSamples = { 0: (0, 0, 0), 24: (1, 0, 0) }
-            uniform token[] xformOpOrder = ["xformOp:translate"]
+        double3 xformOp:translate.timeSamples = { 0: (0, 0, 0), 24: (1, 0, 0) }
+        uniform token[] xformOpOrder = ["xformOp:translate"]
         }
         def Xform "B" ( instanceable = true
-                        prepend references = </Lamp> )
+        prepend references = </Lamp> )
         {
         }
         def Xform "C" ( instanceable = true
-                        prepend references = </Lamp> )
+        prepend references = </Lamp> )
         {
-            double3 xformOp:scale = (3, 3, 3)
-            uniform token[] xformOpOrder = ["xformOp:scale"]
-        }""")
+        double3 xformOp:scale = (3, 3, 3)
+        uniform token[] xformOpOrder = ["xformOp:scale"]
+        }
+        """)
     Swag.require(scene.lights.count == 3 and scene.animations.count == 1)
     Swag.require(scene.animations[0].channels.count == 7 and scene.animations[0].samplers.count == 5)
     Swag.require(channelOf(ref scene, 0, .LightRadius) == channelOf(ref scene, 1, .LightRadius))
@@ -285,36 +295,40 @@ const Seconds = "metersPerUnit = 1\nstartTimeCode = 24\ntimeCodesPerSecond = 24"
 #test
 {
     const Look   = """
+
         def Material "Look"
         {
-            token outputs:surface.connect = </Look/S.outputs:surface>
-            color3f inputs:tint.timeSamples = { 0: (1, 0, 0), 24: (0, 0, 1) }
-            def Shader "S"
-            {
-                uniform token info:id = "UsdPreviewSurface"
-                color3f inputs:diffuseColor.connect = </Look.inputs:tint>
-                float inputs:opacity.timeSamples = { 0: 1, 24: 0.5 }
-                float inputs:roughness.timeSamples = { 0: 0.2, 12: 0.8, 24: 0.4 }
-                float inputs:metallic.timeSamples = { 0: 1, 24: 1 }
-                color3f inputs:emissiveColor.timeSamples = { 0: (0, 0, 0), 24: (4, 2, 0) }
-                float inputs:clearcoat.timeSamples = { 0: 0, 24: 1 }
-                float inputs:clearcoatRoughness = 0.3
-                float inputs:ior.timeSamples = { 0: 1.5, 24: 2 }
-                float inputs:occlusion.timeSamples = { 0: 1, 24: 0 }
-                token outputs:surface
-            }
+        token outputs:surface.connect = </Look/S.outputs:surface>
+        color3f inputs:tint.timeSamples = { 0: (1, 0, 0), 24: (0, 0, 1) }
+        def Shader "S"
+        {
+        uniform token info:id = "UsdPreviewSurface"
+        color3f inputs:diffuseColor.connect = </Look.inputs:tint>
+        float inputs:opacity.timeSamples = { 0: 1, 24: 0.5 }
+        float inputs:roughness.timeSamples = { 0: 0.2, 12: 0.8, 24: 0.4 }
+        float inputs:metallic.timeSamples = { 0: 1, 24: 1 }
+        color3f inputs:emissiveColor.timeSamples = { 0: (0, 0, 0), 24: (4, 2, 0) }
+        float inputs:clearcoat.timeSamples = { 0: 0, 24: 1 }
+        float inputs:clearcoatRoughness = 0.3
+        float inputs:ior.timeSamples = { 0: 1.5, 24: 2 }
+        float inputs:occlusion.timeSamples = { 0: 1, 24: 0 }
+        token outputs:surface
         }
+        }
+
         """
     const Shapes = """
+
         def Cube "A" ( prepend apiSchemas = ["MaterialBindingAPI"] )
         {
-            rel material:binding = </Look>
+        rel material:binding = </Look>
         }
         def Cube "B" ( prepend apiSchemas = ["MaterialBindingAPI"] )
         {
-            uniform bool doubleSided = 1
-            rel material:binding = </Look>
+        uniform bool doubleSided = 1
+        rel material:binding = </Look>
         }
+
         """
     var scene = expect sceneOfUsda(Format.toString("%\n%", Look, Shapes))
     Swag.require(scene.materials.count == 2 and scene.animations.count == 1)
@@ -342,45 +356,47 @@ const Seconds = "metersPerUnit = 1\nstartTimeCode = 24\ntimeCodesPerSecond = 24"
 #test
 {
     const Text = """
+
         #usda 1.0
         def Mesh "A" ( prepend apiSchemas = ["MaterialBindingAPI"] )
         {
-            rel material:binding = </M>
+        rel material:binding = </M>
         }
         def Material "M"
         {
-            token outputs:surface.connect = </M/S.outputs:surface>
-            def Shader "S"
-            {
-                uniform token info:id = "UsdPreviewSurface"
-                color3f inputs:diffuseColor.connect = </M/Color.outputs:rgb>
-                float inputs:roughness.connect = </M/Rough.outputs:g>
-                float inputs:metallic.timeSamples = { 0: 0, 24: 1 }
-                token outputs:surface
-            }
-            def Shader "Color"
-            {
-                uniform token info:id = "UsdUVTexture"
-                asset inputs:file = @color.png@
-                float2 inputs:st.connect = </M/Place.outputs:result>
-                float4 inputs:scale.timeSamples = { 0: (1, 1, 1, 1), 24: (0, 0.5, 1, 1) }
-                float3 outputs:rgb
-            }
-            def Shader "Rough"
-            {
-                uniform token info:id = "UsdUVTexture"
-                asset inputs:file = @packed.png@
-                float4 inputs:BIAS = (0, 0, 0, 0)
-                float outputs:g
-            }
-            def Shader "Place"
-            {
-                uniform token info:id = "UsdTransform2d"
-                float2 inputs:translation.timeSamples = { 0: (0, 0), 24: (1, 0.5) }
-                float inputs:TURN = 0
-                float2 outputs:result
-            }
+        token outputs:surface.connect = </M/S.outputs:surface>
+        def Shader "S"
+        {
+        uniform token info:id = "UsdPreviewSurface"
+        color3f inputs:diffuseColor.connect = </M/Color.outputs:rgb>
+        float inputs:roughness.connect = </M/Rough.outputs:g>
+        float inputs:metallic.timeSamples = { 0: 0, 24: 1 }
+        token outputs:surface
         }
+        def Shader "Color"
+        {
+        uniform token info:id = "UsdUVTexture"
+        asset inputs:file = @color.png@
+        float2 inputs:st.connect = </M/Place.outputs:result>
+        float4 inputs:scale.timeSamples = { 0: (1, 1, 1, 1), 24: (0, 0.5, 1, 1) }
+        float3 outputs:rgb
+        }
+        def Shader "Rough"
+        {
+        uniform token info:id = "UsdUVTexture"
+        asset inputs:file = @packed.png@
+        float4 inputs:BIAS = (0, 0, 0, 0)
+        float outputs:g
+        }
+        def Shader "Place"
+        {
+        uniform token info:id = "UsdTransform2d"
+        float2 inputs:translation.timeSamples = { 0: (0, 0), 24: (1, 0.5) }
+        float inputs:TURN = 0
+        float2 outputs:result
+        }
+        }
+
         """
 
     func sceneOf(text: string)->Scene
@@ -777,27 +793,29 @@ func shaderNamed(layer: *const Usd.Layer, name: string)->*const Usd.Prim
 #test
 {
     const Text = """
+
         def Cube "A" ( prepend apiSchemas = ["MaterialBindingAPI"] )
         {
-            rel material:binding = </M>
+        rel material:binding = </M>
         }
         def Material "M"
         {
-            token outputs:surface.connect = </M/P.outputs:surface>
-            token outputs:mtlx:surface.connect = </M/S.outputs:out>
-            def Shader "P"
-            {
-                uniform token info:id = "UsdPreviewSurface"
-                float inputs:roughness = 0.25
-            }
-            def Shader "S"
-            {
-                uniform token info:id = "ND_open_pbr_surface_surfaceshader"
-                float inputs:specular_roughness = 0.75
-                float inputs:fuzz_weight.timeSamples = { 0: 0, 24: FUZZ }
-                color3f inputs:fuzz_color = (1, 0.5, 0)
-            }
+        token outputs:surface.connect = </M/P.outputs:surface>
+        token outputs:mtlx:surface.connect = </M/S.outputs:out>
+        def Shader "P"
+        {
+        uniform token info:id = "UsdPreviewSurface"
+        float inputs:roughness = 0.25
         }
+        def Shader "S"
+        {
+        uniform token info:id = "ND_open_pbr_surface_surfaceshader"
+        float inputs:specular_roughness = 0.75
+        float inputs:fuzz_weight.timeSamples = { 0: 0, 24: FUZZ }
+        color3f inputs:fuzz_color = (1, 0.5, 0)
+        }
+        }
+
         """
 
     func fuzzy(weight: string)->Scene
@@ -936,34 +954,36 @@ func shaderNamed(layer: *const Usd.Layer, name: string)->*const Usd.Prim
 #test
 {
     const Text = """
+
         #usda 1.0
         def SphereLight "Bulb"
         {
-            float inputs:exposure.timeSamples = { 0: 0, 24: 3, 48: None, 60: 1 }
-            float inputs:radius.timeSamples = { 0: 0, 24: 2 }
-            bool inputs:enableColorTemperature.timeSamples = { 0: 0, 30: 1 }
-            float inputs:shaping:cone:angle.timeSamples = { 0: 20, 24: 60 }
+        float inputs:exposure.timeSamples = { 0: 0, 24: 3, 48: None, 60: 1 }
+        float inputs:radius.timeSamples = { 0: 0, 24: 2 }
+        bool inputs:enableColorTemperature.timeSamples = { 0: 0, 30: 1 }
+        float inputs:shaping:cone:angle.timeSamples = { 0: 20, 24: 60 }
         }
         def Camera "Lens"
         {
-            float focalLength.timeSamples = { 0: 10, 24: 50 }
-            float2 clippingRange.timeSamples = { 0: (1, 100), 24: (2, 50) }
+        float focalLength.timeSamples = { 0: 10, 24: 50 }
+        float2 clippingRange.timeSamples = { 0: (1, 100), 24: (2, 50) }
         }
         def Cube "Box"
         {
-            rel material:binding = </M>
+        rel material:binding = </M>
         }
         def Material "M"
         {
-            token outputs:surface.connect = </M/S.outputs:surface>
-            def Shader "S"
-            {
-                uniform token info:id = "UsdPreviewSurface"
-                color3f inputs:diffuseColor.timeSamples = { 0: (1, 0, 0), 24: (0, 0, 1) }
-                float inputs:opacity.timeSamples = { 0: 1, 24: 0.5 }
-                token outputs:surface
-            }
+        token outputs:surface.connect = </M/S.outputs:surface>
+        def Shader "S"
+        {
+        uniform token info:id = "UsdPreviewSurface"
+        color3f inputs:diffuseColor.timeSamples = { 0: (1, 0, 0), 24: (0, 0, 1) }
+        float inputs:opacity.timeSamples = { 0: 1, 24: 0.5 }
+        token outputs:surface
         }
+        }
+
         """
 
     func visit(text: string)

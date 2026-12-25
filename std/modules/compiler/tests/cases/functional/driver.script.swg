@@ -3,6 +3,7 @@
 using Core
 
 const Library = """
+
     #global public
     struct Kept { id: s32 }
     impl Kept { mtd opDrop() { Swag.print("drop ", .id, "\\n") } }
@@ -10,9 +11,10 @@ const Library = """
     internal func hidden() {}
     func twice(x: s32)->s32
     {
-        g_Kept.id = x
-        return x * 2
+    g_Kept.id = x
+    return x * 2
     }
+
     """
 
 // A script runs from its path. What precedes it is for the compiler, and what follows it for the script.
@@ -20,11 +22,13 @@ const Library = """
 {
     var work: DriverWorkspace
     work.add("a.swgs", """
+
         #main
         {
-            for text, i in Swag.args() where i != 0 { Swag.print(text, "|") }
-            Swag.print(#cfg, "\\n")
+        for text, i in Swag.args() where i != 0 { Swag.print(text, "|") }
+        Swag.print(#cfg, "\\n")
         }
+
         """)
     work.require("a.swgs one --two run", "one|--two|run|devmode\nexit 0\n")
     work.require("-bc release a.swgs", "release\nexit 0\n")
@@ -38,15 +42,19 @@ const Library = """
     var work: DriverWorkspace
     work.add("modules/lib/module.swg", "#run {}\n")
     work.add("modules/lib/src/lib.swg", """
+
         #global export
         #global if #os == Swag.TargetOs.Windows or #os == Swag.TargetOs.Linux
         #global namespace Part
         func five()->s32 => 5
+
         """)
     work.add("a.swgs", """
+
         #import("lib", location: "modules")
         using Lib.Part
         #main { Swag.print(five(), "\\n") }
+
         """)
     work.require("a.swgs", "5\nexit 0\n")
 }
@@ -58,9 +66,11 @@ const Library = """
     work.add("modules/lib/module.swg", "#run {}\n")
     work.add("modules/lib/src/lib.swg", Library)
     work.add("a.swgs", """
+
         #import("lib", location: "modules")
         func own()->s32 => Lib.twice(21)
         #main { Swag.print(own(), "\\n") }
+
         """)
     work.add("b.swgs", "#import(\"lib\", location: \"modules\")\n#main { Lib.hidden() }\n")
     work.add("c.swgs", "#import(\"other\", location: \"modules\")\n#main { }\n")

@@ -285,8 +285,10 @@ private func imageDocument(dictionary: string, samples: [..] const u8)->Document
         12, 25, 35, 45]
     const Expected: [10] u8 = [0, 0, 255, 255, 255, 255, 255, 0, 0, 0]
     let dictionary = """
+
         /Type /XObject /Subtype /Image /Width 5 /Height 2
         /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Mask [-5 15 20 30 30 40 40 50]
+
         """
     let document   = imageDocument(dictionary, Samples)
     let image      = unwrap onlyItem(document.pages[0], .Image).imageValue()
@@ -296,8 +298,10 @@ private func imageDocument(dictionary: string, samples: [..] const u8)->Document
     }
 
     let impossible = imageDocument("""
+
         /Type /XObject /Subtype /Image /Width 5 /Height 2
         /ColorSpace /DeviceCMYK /BitsPerComponent 8 /Mask [0 255 0 255 0 255 300 350]
+
         """, Samples)
     let opaque     = unwrap onlyItem(impossible.pages[0], .Image).imageValue()
     for y in 2

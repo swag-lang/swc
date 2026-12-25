@@ -76,40 +76,46 @@ func requireSky(scene: *Scene, x, y, z: Vector3, scale = Vector3.One, tolerance 
 #test
 {
     var plain = expect skyScene("""
+
         def DomeLight "Sky"
         {
-            asset inputs:texture:file = @sky.exr@
-            color3f inputs:color = (1, 0.5, 2)
-            float inputs:intensity = 1.5
-            float inputs:exposure = 1
+        asset inputs:texture:file = @sky.exr@
+        color3f inputs:color = (1, 0.5, 2)
+        float inputs:intensity = 1.5
+        float inputs:exposure = 1
         }
+
         """)
     Swag.require(plain.lights.isEmpty() and plain.ignoredExtensions.isEmpty())
     requireSky(ref plain, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, {3, 1.5, 6}, 1e-4)
 
     // A quarter turn around Y takes the +Z of the dome to the +X of the world.
     var turned = expect skyScene("""
+
         def Xform "Rig"
         {
-            float xformOp:rotateY = 90
-            uniform token[] xformOpOrder = ["xformOp:rotateY"]
-            def DomeLight "Sky"
-            {
-                asset inputs:texture:file = @sky.exr@
-                token inputs:texture:format = "latlong"
-            }
+        float xformOp:rotateY = 90
+        uniform token[] xformOpOrder = ["xformOp:rotateY"]
+        def DomeLight "Sky"
+        {
+        asset inputs:texture:file = @sky.exr@
+        token inputs:texture:format = "latlong"
         }
+        }
+
         """)
     requireSky(ref turned, {0, 0, 1}, {0, 1, 0}, {-1, 0, 0}, tolerance: 1e-4)
 
     // Around X, no column keeps its place: the +Y of the dome goes to +Z.
     var tilted = expect skyScene("""
+
         def DomeLight "Sky"
         {
-            asset inputs:texture:file = @sky.exr@
-            float xformOp:rotateX = 90
-            uniform token[] xformOpOrder = ["xformOp:rotateX"]
+        asset inputs:texture:file = @sky.exr@
+        float xformOp:rotateX = 90
+        uniform token[] xformOpOrder = ["xformOp:rotateX"]
         }
+
         """)
     requireSky(ref tilted, {1, 0, 0}, {0, 0, -1}, {0, 1, 0}, tolerance: 0.03)
 }
@@ -118,10 +124,12 @@ func requireSky(scene: *Scene, x, y, z: Vector3, scale = Vector3.One, tolerance 
 #test
 {
     var aligned = expect skyScene("""
+
         def DomeLight_1 "Sky"
         {
-            asset inputs:texture:file = @sky.exr@
+        asset inputs:texture:file = @sky.exr@
         }
+
         """, "Z")
     requireSky(ref aligned, {1, 0, 0}, {0, 1, 0}, {0, 0, 1}, tolerance: 1e-4)
 
@@ -139,27 +147,29 @@ func requireSky(scene: *Scene, x, y, z: Vector3, scale = Vector3.One, tolerance 
 #test
 {
     var plain = expect skyScene("""
+
         def DomeLight "A"
         {
-            float inputs:intensity = 2
+        float inputs:intensity = 2
         }
         def DomeLight "B"
         {
-            asset inputs:texture:file = @gray.png@
+        asset inputs:texture:file = @gray.png@
         }
         def DomeLight "C"
         {
-            token visibility = "invisible"
+        token visibility = "invisible"
         }
         def DomeLight "D"
         {
-            asset inputs:texture:file = @sky.exr@
-            token inputs:texture:format = "mirroredBall"
+        asset inputs:texture:file = @sky.exr@
+        token inputs:texture:format = "mirroredBall"
         }
         def DomeLight "E"
         {
-            asset inputs:texture:file = @damaged.exr@
+        asset inputs:texture:file = @damaged.exr@
         }
+
         """)
     Swag.require(plain.ignoredExtensions.count == 2)
     Swag.require(plain.ignoredExtensions[0] == "UsdLuxDomeLight texture format mirroredBall")

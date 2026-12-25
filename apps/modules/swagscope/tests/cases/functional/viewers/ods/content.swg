@@ -19,16 +19,20 @@ using Core, Gui, Viewers
 #test
 {
     let body     = """
+
         <table:table table:name="Revenue &amp; expenses"><table:table-row table:number-rows-repeated="8"><table:table-cell table:number-columns-repeated="4"><text:p>Saved data</text:p></table:table-cell></table:table-row></table:table>
         <table:table table:name="Split"><table:table-row table:number-rows-repeated="8"><table:table-cell><text:p>Visible</text:p></table:table-cell></table:table-row></table:table>
         <table:table table:name="Invalid"/>
+
         """
     let settings = """
+
         <settings><config-item-map-indexed name="Views"><config-item-map-entry><config-item-map-named name="Tables">
-            <config-item-map-entry name="Revenue &amp; expenses"><config-item name="PositionTop">7</config-item><config-item name="PositionLeft">1</config-item><config-item name="PositionBottom">2</config-item><config-item name="CursorPositionX">2</config-item><config-item name="CursorPositionY">4</config-item></config-item-map-entry>
-            <config-item-map-entry name="Split"><config-item name="VerticalSplitMode">2</config-item><config-item name="PositionBottom">3</config-item><config-item name="CursorPositionX">0</config-item><config-item name="CursorPositionY">6</config-item></config-item-map-entry>
-            <config-item-map-entry name="Invalid"><config-item name="CursorPositionX">3</config-item><config-item name="CursorPositionY">-1</config-item><config-item name="PositionLeft">99</config-item><config-item name="PositionBottom">99999999</config-item></config-item-map-entry>
+        <config-item-map-entry name="Revenue &amp; expenses"><config-item name="PositionTop">7</config-item><config-item name="PositionLeft">1</config-item><config-item name="PositionBottom">2</config-item><config-item name="CursorPositionX">2</config-item><config-item name="CursorPositionY">4</config-item></config-item-map-entry>
+        <config-item-map-entry name="Split"><config-item name="VerticalSplitMode">2</config-item><config-item name="PositionBottom">3</config-item><config-item name="CursorPositionX">0</config-item><config-item name="CursorPositionY">6</config-item></config-item-map-entry>
+        <config-item-map-entry name="Invalid"><config-item name="CursorPositionX">3</config-item><config-item name="CursorPositionY">-1</config-item><config-item name="PositionLeft">99</config-item><config-item name="PositionBottom">99999999</config-item></config-item-map-entry>
         </config-item-map-named><config-item name="ActiveTable">Split</config-item><config-item name="ShowGrid">false</config-item></config-item-map-entry></config-item-map-indexed></settings>
+
         """
     let path     = odsTestPackage(body, settings: settings)
     defer discard catch File.delete(path)

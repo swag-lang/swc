@@ -4,51 +4,57 @@ using Core, Core.Math
 
 // The fields of an EnvironmentRecord, in the push constants of the probe shaders.
 const EnvironmentPush = """
-                        PRISM_PUSH_CONSTANTS
-                        {
-                            mat4  environmentRotation;
-                            vec4  environmentParams;
-                            uvec4 environmentMaps;
-                            uvec4 environmentSamplers;
-                        };
 
-                        """
+    PRISM_PUSH_CONSTANTS
+    {
+     mat4  environmentRotation;
+     vec4  environmentParams;
+     uvec4 environmentMaps;
+     uvec4 environmentSamplers;
+    };
+
+
+    """
 
 // Evaluate the lighting, then the dominant reflection at a grazing angle.
 const ProbeFragment = """
+
     out vec4 fragment;
 
     void main()
     {
-        vec3 n      = normalize(vec3(0.3, 0.8, -0.5));
-        vec3 v      = normalize(vec3(0.1, 0.6, 0.2));
-        int  column = int(gl_FragCoord.x);
-        vec3 value;
-        if (column == 0)
-            value = iblDiffuseLight(n);
-        else if (column == 1)
-            value = iblSpecularLight(n, v, 0.6);
-        else if (column == 2)
-            value = iblGgxFresnel(n, v, 0.6, vec3(1.0), 1.0);
-        else if (column == 3)
-            value = iblMetallicRoughness(n, v, vec3(1.0), 0.0, 0.6, vec3(0.04), 1.0);
-        else if (column == 7)
-            value = iblGgxFresnel(vec3(0, 1, 0), vec3(sqrt(0.9375), 0.25, 0), 0.0, vec3(0.04), 1.0);
-        else
-        {
-            n = vec3(0.0, 1.0, 0.0);
-            v = vec3(1.0, 0.0, 0.0);
-            float roughness = column == 4 ? 0.0 : 1.0;
-            float metallic = column == 6 ? 0.0 : 1.0;
-            value = iblReflectionDirection(n, v, roughness, metallic);
-        }
-        fragment = vec4(value, 1.0);
+    vec3 n      = normalize(vec3(0.3, 0.8, -0.5));
+    vec3 v      = normalize(vec3(0.1, 0.6, 0.2));
+    int  column = int(gl_FragCoord.x);
+    vec3 value;
+    if (column == 0)
+    value = iblDiffuseLight(n);
+    else if (column == 1)
+    value = iblSpecularLight(n, v, 0.6);
+    else if (column == 2)
+    value = iblGgxFresnel(n, v, 0.6, vec3(1.0), 1.0);
+    else if (column == 3)
+    value = iblMetallicRoughness(n, v, vec3(1.0), 0.0, 0.6, vec3(0.04), 1.0);
+    else if (column == 7)
+    value = iblGgxFresnel(vec3(0, 1, 0), vec3(sqrt(0.9375), 0.25, 0), 0.0, vec3(0.04), 1.0);
+    else
+    {
+    n = vec3(0.0, 1.0, 0.0);
+    v = vec3(1.0, 0.0, 0.0);
+    float roughness = column == 4 ? 0.0 : 1.0;
+    float metallic = column == 6 ? 0.0 : 1.0;
+    value = iblReflectionDirection(n, v, roughness, metallic);
     }
+    fragment = vec4(value, 1.0);
+    }
+
     """
 
 const FullScreenVertex = """
+
     #version 450
     void main() { gl_Position = vec4(vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0, 0.0, 1.0); }
+
     """
 
 // Returns an equirectangular image whose texels take the color `paint` gives their direction,
@@ -120,19 +126,21 @@ func referenceBrdf(nv, roughness: f64)->(f64, f64)
 // Evaluates a white sheen over a white Lambertian layer, the image-based way, for one pair of
 // view cosine and sheen roughness per column of a 4 by 1 texture.
 const SheenFurnaceFragment = """
+
     out vec4 fragment;
 
     void main()
     {
-        const vec2 cases[4] = vec2[4](vec2(0.2, 0.3), vec2(0.5, 0.8), vec2(0.9, 0.5), vec2(0.08, 1.0));
-        vec2  point = cases[int(gl_FragCoord.x)];
-        vec3  n     = normalize(vec3(0.3, 0.8, -0.5));
-        vec3  side  = normalize(cross(n, vec3(0.0, 0.0, 1.0)));
-        vec3  v     = point.x * n + sqrt(1.0 - point.x * point.x) * side;
-        vec3  sheen = iblSheenLight(n, v, point.y);
-        vec3  under = iblDiffuseLight(n) * (1.0 - iblSheenAlbedo(point.x, point.y));
-        fragment = vec4(sheen + under, 1.0);
+    const vec2 cases[4] = vec2[4](vec2(0.2, 0.3), vec2(0.5, 0.8), vec2(0.9, 0.5), vec2(0.08, 1.0));
+    vec2  point = cases[int(gl_FragCoord.x)];
+    vec3  n     = normalize(vec3(0.3, 0.8, -0.5));
+    vec3  side  = normalize(cross(n, vec3(0.0, 0.0, 1.0)));
+    vec3  v     = point.x * n + sqrt(1.0 - point.x * point.x) * side;
+    vec3  sheen = iblSheenLight(n, v, point.y);
+    vec3  under = iblDiffuseLight(n) * (1.0 - iblSheenAlbedo(point.x, point.y));
+    fragment = vec4(sheen + under, 1.0);
     }
+
     """
 
 // Returns the masking term of the sheen visibility of Estevez and Kulla, for a cosine and the
@@ -721,17 +729,19 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
     var source = String.from("#version 450\n")
     source += cast(string, Brdf)
     source += """
+
         out vec4 fragment;
         void main()
         {
-            float nv = 0.2 * gl_FragCoord.x;
-            float tv = sqrt(1.0 - nv * nv);
-            float a = 0.25;
-            fragment = vec4(distributionGgx(1.0, DirectMinAlpha) * Pi * DirectMinAlpha * DirectMinAlpha,
-                            visibilityGgx(nv, nv, a),
-                            visibilityGgxAnisotropic(nv, nv, 0.0, tv, -tv, 0.0, a, a),
-                            distributionGgxAnisotropic(0.0, 0.0, 0.0, a, a));
+        float nv = 0.2 * gl_FragCoord.x;
+        float tv = sqrt(1.0 - nv * nv);
+        float a = 0.25;
+        fragment = vec4(distributionGgx(1.0, DirectMinAlpha) * Pi * DirectMinAlpha * DirectMinAlpha,
+                   visibilityGgx(nv, nv, a),
+                   visibilityGgxAnisotropic(nv, nv, 0.0, tv, -tv, 0.0, a, a),
+                   distributionGgxAnisotropic(0.0, 0.0, 0.0, a, a));
         }
+
         """
     let pipeline = expect gpu.createPipeline({shaders: {FullScreenVertex, source, name: "test.FullScreenVertex"}, cullMode: .None, depthTest: false})
     defer gpu.destroyPipeline(pipeline)

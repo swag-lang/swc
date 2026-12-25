@@ -9,16 +9,17 @@ using Core
 
 // What the program adds over the functions of the runtime, for [[Compiler.Semantic.loadContext]].
 const BorrowText = """
-namespace Swag
-{
+
+    namespace Swag
+    {
     // Holds what the runtime keeps of a value that a call uses. Its end gives the value back.
     struct __BorrowRecord { words: [7] u64 }
     impl __BorrowRecord
     {
-        mtd opDrop()
-        {
-            if __isInterpreted != 0 { __leaveHeld(me) } else { __valueBorrowLeave(me) }
-        }
+    mtd opDrop()
+    {
+    if __isInterpreted != 0 { __leaveHeld(me) } else { __valueBorrowLeave(me) }
+    }
     }
 
     // The registry of the runtime needs the process. The code that the compiler runs has a single thread, and a list
@@ -26,71 +27,72 @@ namespace Swag
     var __held: u64
     func __holdValue(record: *__BorrowRecord, address: *void, size: u64, location: *const SourceCodeLocation)
     {
-        record.words[0] = __held
-        record.words[1] = cast(u64, address)
-        record.words[2] = size
-        record.words[3] = cast(u64, location)
-        __held          = cast(u64, record)
-        __freeGuard     = ref __guardFree
-        __forgetBorrows = ref __forgetHeld
+    record.words[0] = __held
+    record.words[1] = cast(u64, address)
+    record.words[2] = size
+    record.words[3] = cast(u64, location)
+    __held          = cast(u64, record)
+    __freeGuard     = ref __guardFree
+    __forgetBorrows = ref __forgetHeld
     }
 
     func __forgetHeld() { __held = 0 }
 
     func __leaveHeld(record: *__BorrowRecord)
     {
-        var place = ref __held
-        while deref place != 0 and deref place != cast(u64, record)
-        {
-            place = ref (cast(*__BorrowRecord, deref place)).words[0]
-        }
+    var place = ref __held
+    while deref place != 0 and deref place != cast(u64, record)
+    {
+    place = ref (cast(*__BorrowRecord, deref place)).words[0]
+    }
 
-        if deref place != 0 { deref place = record.words[0] }
+    if deref place != 0 { deref place = record.words[0] }
     }
 
     func __guardHeld(address, size: u64, location: *const SourceCodeLocation)
     {
-        var item = __held
-        while item != 0 and size != 0
-        {
-            let record = cast(*const __BorrowRecord, item)
-            let start  = record.words[1]
-            if address < start ? start - address < size : address - start < record.words[2]
-            {
-                __reportHeld(address, size, start, record.words[2], record.words[3], location)
-            }
+    var item = __held
+    while item != 0 and size != 0
+    {
+    let record = cast(*const __BorrowRecord, item)
+    let start  = record.words[1]
+    if address < start ? start - address < size : address - start < record.words[2]
+    {
+    __reportHeld(address, size, start, record.words[2], record.words[3], location)
+    }
 
-            item = record.words[0]
-        }
+    item = record.words[0]
+    }
     }
 
     func __guardFree(address, size: u64, location: SourceCodeLocation) { __guardHeld(address, size, ref location) }
     func __guardRelease(address, size: u64, location: SourceCodeLocation) { __valueBorrowWrite(cast(*void, address), size, ref location) }
     func __openBorrow(record: *__BorrowRecord, address: *void, size: u64, location: *const SourceCodeLocation)
     {
-        if __isInterpreted != 0 { __holdValue(record, address, size, location) }
-        else
-        {
-            __freeGuard     = ref __guardRelease
-            __forgetBorrows = ref __valueBorrowForget
-            __valueBorrowEnter(record, address, size, location)
-        }
+    if __isInterpreted != 0 { __holdValue(record, address, size, location) }
+    else
+    {
+    __freeGuard     = ref __guardRelease
+    __forgetBorrows = ref __valueBorrowForget
+    __valueBorrowEnter(record, address, size, location)
+    }
     }
 
     func __guardWrite(address: *void, size: u64, location: *const SourceCodeLocation)
     {
-        if __isInterpreted != 0 { __guardHeld(cast(u64, address), size, location) }
-        else { __valueBorrowWrite(address, size, location) }
+    if __isInterpreted != 0 { __guardHeld(cast(u64, address), size, location) }
+    else { __valueBorrowWrite(address, size, location) }
     }
 
     func __guardRange(address: *void, size: u64, location: *const SourceCodeLocation)
     {
-        if __isInterpreted != 0 { __guardHeld(cast(u64, address), size, location) }
-        else { __valueBorrowWrite(address, size, location) }
+    if __isInterpreted != 0 { __guardHeld(cast(u64, address), size, location) }
+    else { __valueBorrowWrite(address, size, location) }
     }
 
-}
-"""
+    }
+
+    """
 
 // Tells which instructions of a function write what a call can hold.
 struct GuardRange

@@ -72,20 +72,22 @@ func requireGuarded(text: string, guarded: Guarded, stage: Vulkan.Shader.Stage)
 #test
 {
     const Header = """
-                   #version 460
-                   layout(local_size_x = 1) in;
-                   layout(std430, binding = 0) buffer Output { uint ou[8]; float of[8]; int oi[8]; };
-                   layout(std430, binding = 1) readonly buffer Input
-                   {
-                       uint a; uint n; int b; int m; vec3 v; uint k; float x; float y; uint table[4];
-                   };
-                   layout(std430, binding = 2) readonly buffer List { uint d[]; } lists[4];
-                   shared uint s[4];
-                   uint ratio(uint p, uint q) { return p / q; }
-                   void main()
-                   {
 
-                   """
+        #version 460
+        layout(local_size_x = 1) in;
+        layout(std430, binding = 0) buffer Output { uint ou[8]; float of[8]; int oi[8]; };
+        layout(std430, binding = 1) readonly buffer Input
+        {
+         uint a; uint n; int b; int m; vec3 v; uint k; float x; float y; uint table[4];
+        };
+        layout(std430, binding = 2) readonly buffer List { uint d[]; } lists[4];
+        shared uint s[4];
+        uint ratio(uint p, uint q) { return p / q; }
+        void main()
+        {
+
+
+        """
     let cases: [?] Guarded = [
         {"ou[0] = n != 0u ? a / n : 7u;", 134},
         {"oi[0] = m != 0 ? b / m : 7;", 135},
@@ -129,16 +131,18 @@ func requireGuarded(text: string, guarded: Guarded, stage: Vulkan.Shader.Stage)
 #test
 {
     const Header = """
-                   #version 460
-                   layout(location = 0) in vec2 uv;
-                   layout(location = 1) flat in uint k;
-                   layout(location = 0) out vec4 color;
-                   layout(binding = 0) uniform sampler2D image;
-                   layout(binding = 1) uniform sampler2D images[4];
-                   void main()
-                   {
 
-                   """
+        #version 460
+        layout(location = 0) in vec2 uv;
+        layout(location = 1) flat in uint k;
+        layout(location = 0) out vec4 color;
+        layout(binding = 0) uniform sampler2D image;
+        layout(binding = 1) uniform sampler2D images[4];
+        void main()
+        {
+
+
+        """
     let cases: [?] Guarded = [
         {"color = k != 0u ? vec4(dFdx(uv.x)) : vec4(0.0);",                                                      207},
         {"color = k != 0u ? texture(image, uv) : vec4(0.0);",                                                    87},
@@ -162,23 +166,25 @@ func requireGuarded(text: string, guarded: Guarded, stage: Vulkan.Shader.Stage)
     const OpLoopMerge  = 246_u32
     const OpLogicalNot = 168_u32
     const Text         = """
-                 #version 460
-                 layout(local_size_x = 1) in;
-                 layout(std430, binding = 0) buffer Output { uint o[4]; };
-                 uint early(uint x)
-                 {
-                     if (x == 0u) return 7u;
-                     o[1] = x;
-                     return 100u / x;
-                 }
-                 void main()
-                 {
-                     uint x = o[0];
-                     if (x > 3u || o[x] == 2u) o[2] = early(x);
-                     bool small = x < 2u;
-                     if (!small) o[3] = o[2] + 1u;
-                 }
-                 """
+
+        #version 460
+        layout(local_size_x = 1) in;
+        layout(std430, binding = 0) buffer Output { uint o[4]; };
+        uint early(uint x)
+        {
+        if (x == 0u) return 7u;
+        o[1] = x;
+        return 100u / x;
+        }
+        void main()
+        {
+        uint x = o[0];
+        if (x > 3u || o[x] == 2u) o[2] = early(x);
+        bool small = x < 2u;
+        if (!small) o[3] = o[2] + 1u;
+        }
+
+        """
 
     let words = expect compileGlsl(Text, .Compute, .Performance)
     var functions: u32

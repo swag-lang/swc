@@ -40,14 +40,15 @@ private func requirePixelsWithFont(source: string, width, height: s32, pixels: [
 // A face that cannot be read leaves the text to the fallback face.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='60' height='60' font-size='30'>\
         <style>@font-face { font-family: Broken; src: url(data:font/ttf;base64,AAAA) }\
         @font-face { font-family: Remote; src: url(https://example.com/a.ttf) }\
         @font-face { font-family: Open</style>\
         <text x='10' y='20' font-family='Broken'>A</text>\
         <text x='10' y='50' font-family='Remote'>A</text>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {25, 14, 0xFF000000},

@@ -1464,9 +1464,11 @@ func rowHasColor(image: *Pixel.Image, y: s32, x0, x1: s32, argb: u32)->bool
     Swag.require(corner.pixelColor(97, 57).argb == 0xFFFF0000)
 
     // Different border colors remain visible on their respective sides.
-    let sides = renderBox(ref host, """background: #ffffff; border-radius: 10px;
-                                    border-top: 6px solid #ff0000; border-right: 6px solid #00ff00;
-                                    border-bottom: 6px solid #0000ff; border-left: 6px solid #ffff00""")
+    let sides = renderBox(ref host, """
+        background: #ffffff; border-radius: 10px;
+        border-top: 6px solid #ff0000; border-right: 6px solid #00ff00;
+        border-bottom: 6px solid #0000ff; border-left: 6px solid #ffff00
+        """)
     Swag.require(sides.pixelColor(50, 2).argb == 0xFFFF0000)
     Swag.require(sides.pixelColor(2, 30).argb == 0xFFFFFF00)
     Swag.require(sides.pixelColor(109, 30).argb == 0xFF00FF00)
@@ -2794,9 +2796,11 @@ func findItemRect(view: *HtmlView, text: string)->Math.Rectangle
 {
     var host: Testing.HeadlessHost
     host.setup(640, 480)
-    const Source = """<html lang="fr"><head><title>
-  Journal de bord </title><meta name="Description" content=" Notes de voyage "></head>
-<body><title>Not the page title</title><p>Text</p></body></html>"""
+    const Source = """
+        <html lang="fr"><head><title>
+        Journal de bord </title><meta name="Description" content=" Notes de voyage "></head>
+        <body><title>Not the page title</title><p>Text</p></body></html>
+        """
     let view  = HtmlView.createText(ref host.root, Source)
     let facts = view.documentFacts()
     Swag.require(facts.title == "Journal de bord" and facts.language == "fr", facts.title)
@@ -2812,8 +2816,10 @@ func findItemRect(view: *HtmlView, text: string)->Math.Rectangle
 {
     var host: Testing.HeadlessHost
     host.setup(640, 480)
-    const Source = """<ol type="a" start="5"><li id="a">x<ul><li id="b">y<ol type="I"><li id="c">z</li></ol></li></ul></li><li id="d">w</li></ol>
-<ul><li id="e">p<ul><li id="f">q<ul><li id="g">r</li></ul></li></ul></li></ul>"""
+    const Source = """
+        <ol type="a" start="5"><li id="a">x<ul><li id="b">y<ol type="I"><li id="c">z</li></ol></li></ul></li><li id="d">w</li></ol>
+        <ul><li id="e">p<ul><li id="f">q<ul><li id="g">r</li></ul></li></ul></li></ul>
+        """
     let view = HtmlView.createText(ref host.root, Source)
 
     func marker(view: *HtmlView, id: string)->String

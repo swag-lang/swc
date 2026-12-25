@@ -49,18 +49,22 @@ using Core, Pixel, Pdf
 {
     const Form    = "/Type /XObject /Subtype /Form /BBox [0 0 42 32] /Matrix [1 0 0 1 1 2]"
     const Shape   = """
+
         q 0 0 30 24 re W n
         BX 9 extension EX
         2.5 3 35 26 re f
         Q
+
         """
     const Dash    = "[3 2] 0 d 2 w 1 4 m 38 26 l S"
     const Content = """
+
         q 1 0 0 rg /A Do Q
         q 0 0 1 rg 1 0 0 1 50 0 cm /B Do Q
         q 0 1 0 rg 1 0 0 1 100 0 cm /C Do Q
         q 1 0 0 1 145 0 cm /D Do Q
         q 1 0 0 1 145 40 cm /D Do Q
+
         """
     var objects: Array!{u8}
     for id in 5 until 8

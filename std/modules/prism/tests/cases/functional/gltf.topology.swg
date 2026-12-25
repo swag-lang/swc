@@ -80,9 +80,11 @@ impl TopologyDocument
             source.append(Base64.encode(.bytes.toSlice()))
         }
 
-        var result: String = #raw """{"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_draco_mesh_compression", "EXT_meshopt_compression"],
-"buffers": [{"uri": "URI", "byteLength": SIZE}], "bufferViews": [VIEWS], "accessors": [ACCESSORS], MATERIALS
-"meshes": [{"primitives": [PRIMITIVES]}], "nodes": [{"mesh": 0}]}"""
+        var result: String = #raw """
+            {"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_draco_mesh_compression", "EXT_meshopt_compression"],
+            "buffers": [{"uri": "URI", "byteLength": SIZE}], "bufferViews": [VIEWS], "accessors": [ACCESSORS], MATERIALS
+            "meshes": [{"primitives": [PRIMITIVES]}], "nodes": [{"mesh": 0}]}
+            """
         result.replace("SIZE", Format.toString("%", .bytes.count))
         result.replace("VIEWS", .views)
         result.replace("ACCESSORS", .accessors)
@@ -208,8 +210,10 @@ func requireEqual!{T}(actual, expected: Array!{T}, loc = #callerlocation)
     let list          = document.addIndices(ZigzagList)
     let white: [4] u8 = [128, 128, 255, 255]
     let png           = expect Pixel.Image.create(1, 1, .RGBA8, white).encodeToBytes("normal.png")
-    document.materials = Format.toString(#raw """"materials": [{"normalTexture": {"index": 0}}], "textures": [{"source": 0}],
-"images": [{"uri": "data:image/png;base64,%"}],""", Base64.encode(png.toSlice()))
+    document.materials = Format.toString(#raw """
+        "materials": [{"normalTexture": {"index": 0}}], "textures": [{"source": 0}],
+        "images": [{"uri": "data:image/png;base64,%"}],
+        """, Base64.encode(png.toSlice()))
 
     const Primitive = #raw """{"attributes": {"POSITION": 0, "NORMAL": %, "TEXCOORD_0": %, "COLOR_0": %}, "targets": [{"POSITION": %}], "material": 0, "indices": %, "mode": %}"""
     let actual   = document.imported(Format.toString(Primitive, normal, texCoord, offset, offset, strip, 5))
@@ -434,8 +438,10 @@ func writeDocument(files: *DocumentFiles, document: TopologyDocument, primitives
     var document = zigzagDocument()
     let view     = document.accessorCount + 1
     discard document.add(ZigzagMeshopt, 5121, ZigzagMeshopt.count, "SCALAR")
-    document.views     += #raw """, {"buffer": 0, "byteLength": 16, "extensions": {"EXT_meshopt_compression":
-{"buffer": 0, "byteOffset": 96, "byteLength": 13, "byteStride": 2, "count": 8, "mode": "INDICES"}}}"""
+    document.views     += #raw """
+        , {"buffer": 0, "byteLength": 16, "extensions": {"EXT_meshopt_compression":
+        {"buffer": 0, "byteOffset": 96, "byteLength": 13, "byteStride": 2, "count": 8, "mode": "INDICES"}}}
+        """
     document.accessors += Format.toString(#raw """, {"bufferView": %, "componentType": 5123, "count": 8, "type": "SCALAR"}""", view)
 
     let strip = indexedPrimitive(view, 5)
@@ -451,8 +457,10 @@ func dracoDocument(vertexCount, indexCount: u64)->TopologyDocument
     let bytes = expect File.readAllBytes(testFixturePath("draco-cube.drc"))
     result.bytes.add(bytes.toSlice())
     result.views     = Format.toString(#raw """{"buffer": 0, "byteLength": %}""", bytes.count)
-    result.accessors = Format.toString(#raw """{"componentType": 5126, "count": %, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 1]},
-{"componentType": 5123, "count": %, "type": "SCALAR"}""", vertexCount, indexCount)
+    result.accessors = Format.toString(#raw """
+        {"componentType": 5126, "count": %, "type": "VEC3", "min": [0, 0, 0], "max": [1, 1, 1]},
+        {"componentType": 5123, "count": %, "type": "SCALAR"}
+        """, vertexCount, indexCount)
     return result
 }
 
@@ -462,8 +470,10 @@ func dracoPrimitive(mode: u32)->String
     let mesh = expect Draco.decode(expect File.readAllBytes(testFixturePath("draco-cube.drc")).toSlice())
     for attribute in mesh.attributes where attribute.type == .Position
     {
-        return Format.toString(#raw """{"attributes": {"POSITION": 0}, "indices": 1, "mode": %,
-"extensions": {"KHR_draco_mesh_compression": {"bufferView": 0, "attributes": {"POSITION": %}}}}""", mode, attribute.uniqueId)
+        return Format.toString(#raw """
+            {"attributes": {"POSITION": 0}, "indices": 1, "mode": %,
+            "extensions": {"KHR_draco_mesh_compression": {"bufferView": 0, "attributes": {"POSITION": %}}}}
+            """, mode, attribute.uniqueId)
     }
 
     Swag.require(false, "the Draco fixture has no positions")

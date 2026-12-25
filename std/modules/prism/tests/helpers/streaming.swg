@@ -195,17 +195,19 @@ func writeWorldPack(files: *DocumentFiles, name: string, side: u32, tint: u8, mi
     }
 
     let json      = Format.toString(#raw """
+
         {"asset":{"version":"2.0"},"buffers":[{"byteLength":%}],
         "bufferViews":[{"buffer":0,"byteOffset":0,"byteLength":48},
-                       {"buffer":0,"byteOffset":48,"byteLength":32},
-                       {"buffer":0,"byteOffset":80,"byteLength":24},
-                       {"buffer":0,"byteOffset":%,"byteLength":%}],
+        {"buffer":0,"byteOffset":48,"byteLength":32},
+        {"buffer":0,"byteOffset":80,"byteLength":24},
+        {"buffer":0,"byteOffset":%,"byteLength":%}],
         "accessors":[{"bufferView":0,"componentType":5126,"count":4,"type":"VEC3","min":[-1,-1,0],"max":[1,1,0]},
-                     {"bufferView":1,"componentType":5126,"count":4,"type":"VEC2"},
-                     {"bufferView":2,"componentType":5125,"count":6,"type":"SCALAR"}],
+        {"bufferView":1,"componentType":5126,"count":4,"type":"VEC2"},
+        {"bufferView":2,"componentType":5125,"count":6,"type":"SCALAR"}],
         "images":[{"bufferView":3,"mimeType":"image/ktx2"}],"textures":[{"source":0}],
         "materials":[{"extensions":{"KHR_materials_unlit":{}},"pbrMetallicRoughness":{"baseColorTexture":{"index":0}}}],
         "meshes":[{"primitives":[{"attributes":{"POSITION":0,"TEXCOORD_0":1},"indices":2,"material":0}]}]}
+
         """, binary.count, imageOffset, encoded.count)
     let jsonBytes = (Math.max(json.length, minimumJsonBytes) + 3) & ~3_u64
     var glb: Array!{u8}

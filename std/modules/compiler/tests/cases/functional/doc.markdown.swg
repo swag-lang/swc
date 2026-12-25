@@ -5,31 +5,33 @@ using Core
 // Blocks: headings, tables, quotes, code with and without a language, and an empty block that writes nothing.
 #test
 {
-    const Text = #raw """# Heading
+    const Text = #raw """
+        # Heading
 
-                         | Name | Meaning |
-                         |:---|---:|
-                         | value | A value |
+        | Name | Meaning |
+        |:---|---:|
+        | value | A value |
 
-                         > NOTE: Read this.
+        > NOTE: Read this.
 
-                         ```swag
+        ```swag
 
-                         #[Swag.Inline]
-                         const value = 1
-                         Swag.assert(value)
+        #[Swag.Inline]
+        const value = 1
+        Swag.assert(value)
 
-                         ```
+        ```
 
-                         ```
+        ```
 
-                         plain payload
+        plain payload
 
-                         ```
+        ```
 
-                         ```
-                         ```
-                         """
+        ```
+        ```
+
+        """
 
     let html = Doc.markdownToHtml(Text)
     requirePart(html, "<h1 id=\"Heading\">Heading</h1>")
@@ -46,27 +48,29 @@ using Core
 // Lists: continued lines, nesting, numbers, code in an item, and descriptions.
 #test
 {
-    const Text = #raw """- A list item that continues
-                           on the following source line.
-                         - A parent item:
-                           - A nested item that also
-                                   continues with aligned prose.
-                           - Another nested item.
-                         - A final item.
+    const Text = #raw """
+        - A list item that continues
+          on the following source line.
+        - A parent item:
+          - A nested item that also
+                  continues with aligned prose.
+          - Another nested item.
+        - A final item.
 
-                         1. A numbered item that continues
-                            on the following source line.
-                         2. Another numbered item.
+        1. A numbered item that continues
+           on the following source line.
+        2. Another numbered item.
 
-                         - A code parent:
-                           - A nested code item:
-                             ```
-                             payload
-                             ```
+        - A code parent:
+          - A nested code item:
+            ```
+            payload
+            ```
 
-                         + 'fmt'
-                             Selects the output format.
-                         """
+        + 'fmt'
+            Selects the output format.
+
+        """
 
     let html = Doc.markdownToHtml(Text)
     requirePart(html, "<li>A list item that continues on the following source line.</li>")
@@ -80,11 +84,13 @@ using Core
 // Rows without a line of dashes are a table without a header.
 #test
 {
-    const Text = #raw """| pix   | address of the pixel
-                         | index | the pixel index
+    const Text = #raw """
+        | pix   | address of the pixel
+        | index | the pixel index
 
-                         Swag **does not require `break`** at the end of each case, and see https://swag-lang.org/index.php for more.
-                         """
+        Swag **does not require `break`** at the end of each case, and see https://swag-lang.org/index.php for more.
+
+        """
 
     let html = Doc.markdownToHtml(Text)
     requirePart(html, "<table class=\"table-markdown\">")
@@ -98,20 +104,24 @@ using Core
 // The code of a block comment keeps its indentation, with or without a star on each line.
 #test
 {
-    const Plain = #raw """/*
-                              Summary.
+    const Plain = #raw """
+        /*
+            Summary.
 
-                              ```
-                              zero
-                                  four
-                              ```
-                              */"""
-    const Star = #raw """/**
-                          * ```
-                          * zero
-                          *     four
-                          * ```
-                          */"""
+            ```
+            zero
+                four
+            ```
+            */
+        """
+    const Star = #raw """
+        /**
+         * ```
+         * zero
+         *     four
+         * ```
+         */
+        """
     const Expected = "<div class=\"code-block\"><span class=\"SCde\">zero\n    four</span></div>"
     for comment in [Plain, Star]
     {
@@ -201,23 +211,25 @@ using Core
 // No text makes the writer read past its end, wherever it is cut.
 #test
 {
-    const Text = #raw """# T `a` **b** \* <b>
+    const Text = #raw """
+        # T `a` **b** \* <b>
 
-                         | a | b |
-                         |:--|--:|
-                         | `c` | [d](e) |
+        | a | b |
+        |:--|--:|
+        | `c` | [d](e) |
 
-                         > TIP: x
-                         > - y
-                         >   1. z
+        > TIP: x
+        > - y
+        >   1. z
 
-                         ```swag
-                         /* c */ #"raw"# "s\n" 0x1p-3 #[Swag.A("]")] 'c'
-                         ```
-                         + 'k'
-                             v [[N|t]] ![i](j) https://a.b/c.
-                         <div>
-                         \"""
+        ```swag
+        /* c */ #"raw"# "s\n" 0x1p-3 #[Swag.A("]")] 'c'
+        ```
+        + 'k'
+            v [[N|t]] ![i](j) https://a.b/c.
+        <div>
+        \
+        """
 
     for length in 0 to Text.count
     {

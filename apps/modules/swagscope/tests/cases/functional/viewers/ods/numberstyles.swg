@@ -86,6 +86,7 @@ private struct Case
     let workbook = expect Ods.load(scopeTestFixturePath("ods/number-locales.ods"))
     let sheet    = ref workbook.sheets[0]
     let expected = """
+
         46082 | dom 1 mar 2026 | domingo 1 marzo 2026 | dom 1 mar 2026 | domenica 1 marzo 2026 | dom 1 mar 2026 | domingo 1 março 2026 | zo 1 mrt 2026 | zondag 1 maart 2026
         46083 | lun 2 mar 2026 | lunes 2 marzo 2026 | lun 2 mar 2026 | lunedì 2 marzo 2026 | seg 2 mar 2026 | segunda-feira 2 março 2026 | ma 2 mrt 2026 | maandag 2 maart 2026
         46084 | mar 3 mar 2026 | martes 3 marzo 2026 | mar 3 mar 2026 | martedì 3 marzo 2026 | ter 3 mar 2026 | terça-feira 3 março 2026 | di 3 mrt 2026 | dinsdag 3 maart 2026
@@ -105,6 +106,7 @@ private struct Case
         46296 | jue 1 oct 2026 | jueves 1 octubre 2026 | gio 1 ott 2026 | giovedì 1 ottobre 2026 | qui 1 out 2026 | quinta-feira 1 outubro 2026 | do 1 okt 2026 | donderdag 1 oktober 2026
         46327 | dom 1 nov 2026 | domingo 1 noviembre 2026 | dom 1 nov 2026 | domenica 1 novembre 2026 | dom 1 nov 2026 | domingo 1 novembro 2026 | zo 1 nov 2026 | zondag 1 november 2026
         46357 | mar 1 dic 2026 | martes 1 diciembre 2026 | mar 1 dic 2026 | martedì 1 dicembre 2026 | ter 1 dez 2026 | terça-feira 1 dezembro 2026 | di 1 dec 2026 | dinsdag 1 december 2026
+
         """
 
     // The serial value, then the abbreviated and full style of each language; the quarter columns are skipped.

@@ -141,20 +141,24 @@ func idsAt(target: *const MemoryAttachment, x, y: u32)->FragmentIds
 }
 
 const IdVertex = """
-                 #extension GL_ARB_shader_viewport_layer_array : require
-                 layout(location = 0) in vec2 position;
-                 void main()
-                 {
-                     gl_Position      = vec4(position + vec2(gl_InstanceIndex, 0.0), 0.0, 1.0);
-                     gl_ViewportIndex = 0;
-                     gl_Layer         = 0;
-                 }
-                 """
+
+    #extension GL_ARB_shader_viewport_layer_array : require
+    layout(location = 0) in vec2 position;
+    void main()
+    {
+     gl_Position      = vec4(position + vec2(gl_InstanceIndex, 0.0), 0.0, 1.0);
+     gl_ViewportIndex = 0;
+     gl_Layer         = 0;
+    }
+
+    """
 
 const IdFragment = """
-                   layout(location = 0) out vec4 fragmentColor;
-                   void main() { fragmentColor = vec4(gl_PrimitiveID + 1, gl_Layer, gl_ViewportIndex, 255.0) / 255.0; }
-                   """
+
+    layout(location = 0) out vec4 fragmentColor;
+    void main() { fragmentColor = vec4(gl_PrimitiveID + 1, gl_Layer, gl_ViewportIndex, 255.0) / 255.0; }
+
+    """
 
 // On the CPU device, the triangles of every instance of a draw count from zero, whether its rows are shaded by one
 // thread or by several.

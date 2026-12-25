@@ -9,29 +9,30 @@ using Core
 // program that has the runtime among its sources calls the function of the same name there. What an interpreter
 // runs, at compile time or later, has one thread, which uses the initial value itself.
 private const ThreadText = """
-#[Swag.Foreign("libc.so.6", callconv: Swag.CallConv.C)]
-{
+
+    #[Swag.Foreign("libc.so.6", callconv: Swag.CallConv.C)]
+    {
     func pthread_key_create(key: *u32, release: u64)->s32;
     func pthread_key_delete(key: u32)->s32;
     func pthread_getspecific(key: u32)->maybe *void;
     func pthread_setspecific(key: u32, value: *const void)->s32;
     func aligned_alloc(alignment, size: u64)->maybe *void;
     func free(address: maybe *void);
-}
+    }
 
-func __tlsVarPtr(slot: *u64, size: u64, alignment: u32, initial: *const void)->maybe *void
-{
+    func __tlsVarPtr(slot: *u64, size: u64, alignment: u32, initial: *const void)->maybe *void
+    {
     if Swag.__isInterpreted != 0 { return cast(*void, cast(u64, initial)) }
 
     var key = Swag.atomicLoad(slot)
     if key == 0
     {
-        var made: u32
-        let released = ref free
-        if pthread_key_create(ref made, cast(u64, released)) != 0 { return null }
-        let known = Swag.atomicCompareExchange(slot, 0, cast(u64, made) + 1)
-        if known != 0 { discard pthread_key_delete(made) }
-        key = known != 0 ? known : cast(u64, made) + 1
+    var made: u32
+    let released = ref free
+    if pthread_key_create(ref made, cast(u64, released)) != 0 { return null }
+    let known = Swag.atomicCompareExchange(slot, 0, cast(u64, made) + 1)
+    if known != 0 { discard pthread_key_delete(made) }
+    key = known != 0 ? known : cast(u64, made) + 1
     }
 
     let index = cast(u32, key - 1)
@@ -45,40 +46,42 @@ func __tlsVarPtr(slot: *u64, size: u64, alignment: u32, initial: *const void)->m
     Swag.memcpy(created, initial, size)
     if pthread_setspecific(index, created) != 0
     {
-        free(created)
-        return null
+    free(created)
+    return null
     }
 
     return created
-}
-"""
+    }
+
+    """
 
 // The same on Windows, where a block of the system is only aligned to 16. The key keeps the start of the block,
 // which the system releases with the thread, and the variable is at the next aligned address.
 private const WindowsThreadText = """
-#[Swag.Foreign("kernel32.dll", callconv: Swag.CallConv.C)]
-{
+
+    #[Swag.Foreign("kernel32.dll", callconv: Swag.CallConv.C)]
+    {
     func FlsAlloc(release: u64)->u32;
     func FlsFree(key: u32)->s32;
     func FlsGetValue(key: u32)->u64;
     func FlsSetValue(key: u32, value: u64)->s32;
     func LocalAlloc(flags: u32, size: u64)->u64;
     func LocalFree(address: u64)->u64;
-}
+    }
 
-func __tlsVarPtr(slot: *u64, size: u64, alignment: u32, initial: *const void)->maybe *void
-{
+    func __tlsVarPtr(slot: *u64, size: u64, alignment: u32, initial: *const void)->maybe *void
+    {
     if Swag.__isInterpreted != 0 { return cast(*void, cast(u64, initial)) }
 
     var key = Swag.atomicLoad(slot)
     if key == 0
     {
-        let released = ref LocalFree
-        let made     = FlsAlloc(cast(u64, released))
-        if made == 0xFFFFFFFF { return null }
-        let known = Swag.atomicCompareExchange(slot, 0, cast(u64, made) + 1)
-        if known != 0 { discard FlsFree(made) }
-        key = known != 0 ? known : cast(u64, made) + 1
+    let released = ref LocalFree
+    let made     = FlsAlloc(cast(u64, released))
+    if made == 0xFFFFFFFF { return null }
+    let known = Swag.atomicCompareExchange(slot, 0, cast(u64, made) + 1)
+    if known != 0 { discard FlsFree(made) }
+    key = known != 0 ? known : cast(u64, made) + 1
     }
 
     let index = cast(u32, key - 1)
@@ -92,13 +95,14 @@ func __tlsVarPtr(slot: *u64, size: u64, alignment: u32, initial: *const void)->m
     Swag.memcpy(created, initial, size)
     if FlsSetValue(index, block) == 0
     {
-        discard LocalFree(block)
-        return null
+    discard LocalFree(block)
+    return null
     }
 
     return created
-}
-"""
+    }
+
+    """
 
 // Prepares a `tls` variable, whose initial value is at `offset`, and returns what the variable keeps to find
 // its key, or zero after an error.

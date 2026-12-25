@@ -4,11 +4,12 @@ using Swag, Core
 
 // The expected pixels are those that Chromium paints. Each row holds eight squares under one rule.
 
-private const Row = """\
+private const Row = """
     <rect width='10' height='10'/><circle class='a' cx='15' cy='5' r='5'/><rect class='a b' x='20' width='10' height='10'/>\
     <rect id='i' x='30' width='10' height='10'/>\
     <circle cx='45' cy='5' r='5'/><rect class='x:1 2y' x='50' width='10' height='10'/><circle class='b' cx='65' cy='5' r='5'/>\
-    <rect x='70' width='10' height='10'/>"""
+    <rect x='70' width='10' height='10'/>
+    """
 
 func requireSelected(selector: string, expected: string)
 {
@@ -55,12 +56,13 @@ func requireSelected(selector: string, expected: string)
 // A layer yields to the ones after it and to the rules outside any layer, except for important declarations.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='60' height='10'><style>@layer late, early; @layer early{.a{fill:red}.b{fill:red!important}#c{fill:red}} @layer late{.a.a{fill:blue}.b{fill:blue!important}}\
         .c{fill:lime} @layer deep{.d{fill:red} @layer in{.d.d{fill:blue}}} @layer{.d{fill:lime}}\
         @supports (fill:red) and (not (-moz-x:none)){.e{fill:lime}} @supports not (fill:red){.e{fill:red}}</style>\
         <rect class='a' width='10' height='10'/><rect class='b' x='10' width='10' height='10'/><rect class='c' id='c' x='20' width='10' height='10'/>\
-        <rect class='d' x='30' width='10' height='10'/><rect class='e' x='40' width='10' height='10'/></svg>"""
+        <rect class='d' x='30' width='10' height='10'/><rect class='e' x='40' width='10' height='10'/></svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {5,  5, 0xFFFF0000},

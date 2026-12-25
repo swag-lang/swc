@@ -34,28 +34,30 @@ func showCurrentCamera(host: *Testing.HeadlessHost, window: *ViewerWindow, view:
 #test
 {
     const Scene = #raw """
-                     {
-                       "asset": {"version": "2.0"},
-                       "extensionsUsed": ["KHR_materials_variants", "KHR_animation_pointer"],
-                       "extensions": {"KHR_materials_variants": {"variants": [{"name": "Red"}, {"name": "Blue"}]}},
-                       "scene": 0,
-                       "scenes": [{"nodes": [0, 1]}],
-                       "nodes": [{"mesh": 0}, {"name": "Plan", "camera": 0, "translation": [0, 0, 5]}],
-                       "cameras": [{"type": "orthographic", "orthographic": {"xmag": 2, "ymag": 2, "znear": 0.1, "zfar": 20}}],
-                       "materials": [{"pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0}},
-                                     {"pbrMetallicRoughness": {"baseColorFactor": [1, 0, 0, 1], "metallicFactor": 0}},
-                                     {"pbrMetallicRoughness": {"baseColorFactor": [0, 0, 1, 1], "metallicFactor": 0}}],
-                       "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0,
-                         "extensions": {"KHR_materials_variants": {"mappings": [{"variants": [0], "material": 1}, {"variants": [1], "material": 2}]}}}]}],
-                       "animations": [{"samplers": [{"input": 1, "output": 2}], "channels": [{"sampler": 0, "target": {"path": "pointer",
-                         "extensions": {"KHR_animation_pointer": {"pointer": "/cameras/0/orthographic/ymag"}}}}]}],
-                       "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [-1, -1, 0], "max": [1, 1, 0]},
-                                     {"bufferView": 1, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0], "max": [1]},
-                                     {"bufferView": 2, "componentType": 5126, "count": 2, "type": "SCALAR"}],
-                       "bufferViews": [{"buffer": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 8}, {"buffer": 0, "byteOffset": 44, "byteLength": 8}],
-                       "buffers": [{"byteLength": 52, "uri": "data:application/octet-stream;base64,AACAvwAAgL8AAAAAAACAPwAAgL8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAABAAACAQA=="}]
-                     }
-                     """
+
+        {
+        "asset": {"version": "2.0"},
+        "extensionsUsed": ["KHR_materials_variants", "KHR_animation_pointer"],
+        "extensions": {"KHR_materials_variants": {"variants": [{"name": "Red"}, {"name": "Blue"}]}},
+        "scene": 0,
+        "scenes": [{"nodes": [0, 1]}],
+        "nodes": [{"mesh": 0}, {"name": "Plan", "camera": 0, "translation": [0, 0, 5]}],
+        "cameras": [{"type": "orthographic", "orthographic": {"xmag": 2, "ymag": 2, "znear": 0.1, "zfar": 20}}],
+        "materials": [{"pbrMetallicRoughness": {"baseColorFactor": [1, 1, 1, 1], "metallicFactor": 0}},
+                   {"pbrMetallicRoughness": {"baseColorFactor": [1, 0, 0, 1], "metallicFactor": 0}},
+                   {"pbrMetallicRoughness": {"baseColorFactor": [0, 0, 1, 1], "metallicFactor": 0}}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 0,
+        "extensions": {"KHR_materials_variants": {"mappings": [{"variants": [0], "material": 1}, {"variants": [1], "material": 2}]}}}]}],
+        "animations": [{"samplers": [{"input": 1, "output": 2}], "channels": [{"sampler": 0, "target": {"path": "pointer",
+        "extensions": {"KHR_animation_pointer": {"pointer": "/cameras/0/orthographic/ymag"}}}}]}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3", "min": [-1, -1, 0], "max": [1, 1, 0]},
+                   {"bufferView": 1, "componentType": 5126, "count": 2, "type": "SCALAR", "min": [0], "max": [1]},
+                   {"bufferView": 2, "componentType": 5126, "count": 2, "type": "SCALAR"}],
+        "bufferViews": [{"buffer": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 8}, {"buffer": 0, "byteOffset": 44, "byteLength": 8}],
+        "buffers": [{"byteLength": 52, "uri": "data:application/octet-stream;base64,AACAvwAAgL8AAAAAAACAPwAAgL8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAABAAACAQA=="}]
+        }
+
+        """
     let fileName = Testing.tempFilePath("scope-model-variants-", ".gltf")
     defer discard catch File.delete(fileName)
     discard expect File.writeAllText(fileName, Scene)

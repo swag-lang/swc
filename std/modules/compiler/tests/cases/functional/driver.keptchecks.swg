@@ -5,18 +5,20 @@ using Core
 func contains(text: String, part: string)->bool => Utf8.contains(cast([..] const u8, text), part)
 
 const Source = """
+
     #[Swag.NoInline, Swag.Safety(.BoundCheck, true)]
     func at(values: [..] const s32, i: u64)->s32 => values[i]
     #[Swag.NoInline, Swag.Safety(.BoundCheck, true)]
     func sum(values: [..] const s32, places: [..] const u64)->s32
     {
-        var total = 0
-        for i in places { total ^= values[i] }
-        return total
+    var total = 0
+    for i in places { total ^= values[i] }
+    return total
     }
     var g_Places: [100] u64
     var g_Count = 50_u64
     #main { Swag.print(at([1, 2, 3], g_Count - 49), sum([1, 2, 3], g_Places[until g_Count])) }
+
     """
 
 // `--show-checks` counts the tests of the written code by kind, even when the file is there already, and only for `build`.

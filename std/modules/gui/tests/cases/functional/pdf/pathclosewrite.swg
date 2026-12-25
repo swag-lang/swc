@@ -4,11 +4,13 @@ using Core, Pdf
 #test
 {
     const Content = """
+
         10 10 m 60 10 l 30 55 l h f
         80 10 m 130 10 l 100 55 l h S
         q 25 25 m 100 25 l 35 75 l h W* n
         20 20 m 110 20 l 65 80 l h f*
         Q
+
         """
     let input    = singlePagePdf("", cast([..] const u8, Content), [])
     let document = #move expect Document.decode(input.toSlice())

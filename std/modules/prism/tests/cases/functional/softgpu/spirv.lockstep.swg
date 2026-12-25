@@ -6,12 +6,14 @@ using Core
 func requireGroup(text: string, input, expected: [..] const u32, loc: Swag.SourceCodeLocation = #callerlocation)
 {
     var source: String = """
-#version 460
-layout(local_size_x = 10) in;
-layout(std430, binding = 0) readonly buffer Input { uint i[]; };
-layout(std430, binding = 1) buffer Output { uint o[]; };
 
-"""
+        #version 460
+        layout(local_size_x = 10) in;
+        layout(std430, binding = 0) readonly buffer Input { uint i[]; };
+        layout(std430, binding = 1) buffer Output { uint o[]; };
+
+
+        """
     source += text
     let words  = expect compileGlsl(source, optimization: .Performance)
     let actual = runGlslWords(words.toSlice(), input, cast(u32, expected.count), loc)
@@ -22,38 +24,40 @@ layout(std430, binding = 1) buffer Output { uint o[]; };
 // that falls into the next one, or at the end. Invocations that parted must meet again with the
 // values of their own path.
 const WalkText = """
-uint walk(uint value)
-{
+
+    uint walk(uint value)
+    {
     uint steps = 0u;
     while (value != 1u)
     {
-        if (steps > 40u)
-            return 1000u + value;
-        steps++;
-        if ((value & 1u) == 0u)
-        {
-            value >>= 1;
-            continue;
-        }
-        switch (value % 5u)
-        {
-        case 0u: value += 2u;
-        case 1u: value = value * 3u + 1u; break;
-        case 2u: return 2000u + steps;
-        default: value = value * 3u + 1u;
-        }
+    if (steps > 40u)
+    return 1000u + value;
+    steps++;
+    if ((value & 1u) == 0u)
+    {
+    value >>= 1;
+    continue;
+    }
+    switch (value % 5u)
+    {
+    case 0u: value += 2u;
+    case 1u: value = value * 3u + 1u; break;
+    case 2u: return 2000u + steps;
+    default: value = value * 3u + 1u;
+    }
     }
     return steps;
-}
+    }
 
-void main()
-{
+    void main()
+    {
     uint at = gl_GlobalInvocationID.x;
     uint first = walk(i[at]);
     uint second = first > 5u ? walk(first) : first * 7u;
     o[at] = first * 65536u + second;
-}
-"""
+    }
+
+    """
 
 func walk(start: u32)->u32
 {
@@ -109,20 +113,22 @@ func walk(start: u32)->u32
 #test
 {
     const Text = """
-shared uint tickets;
 
-void main()
-{
-    uint at = gl_GlobalInvocationID.x;
-    uint spin = 0u;
-    for (uint n = i[at]; n > 0u; --n)
+        shared uint tickets;
+
+        void main()
+        {
+        uint at = gl_GlobalInvocationID.x;
+        uint spin = 0u;
+        for (uint n = i[at]; n > 0u; --n)
         spin += n;
-    uint ticket = 100u;
-    if ((at & 1u) == 0u)
+        uint ticket = 100u;
+        if ((at & 1u) == 0u)
         ticket = atomicAdd(tickets, 1u);
-    o[at] = ticket * 256u + spin;
-}
-"""
+        o[at] = ticket * 256u + spin;
+        }
+
+        """
     let input:    [10] u32 = [9, 0, 3, 1, 0, 7, 2, 2, 5, 4]
     var expected: Array!{u32}
     for i in 10_u32

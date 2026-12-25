@@ -7,16 +7,18 @@
 // bool cast from nested inline return, DP with fixed arrays, string slicing.
 
 const SampleInput =
-    """r, wr, b, g, bwu, rb, gb, br
+    """
+        r, wr, b, g, bwu, rb, gb, br
 
-brwrr
-bggr
-gbbr
-rrbgbr
-ubwu
-bwurrg
-brgr
-bbrgwb"""
+        brwrr
+        bggr
+        gbbr
+        rrbgbr
+        ubwu
+        bwurrg
+        brgr
+        bbrgwb
+        """
 
 // ---------------------------------------------------------------------------
 // Pattern storage

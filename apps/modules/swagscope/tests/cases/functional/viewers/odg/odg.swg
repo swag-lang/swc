@@ -85,21 +85,25 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
 #test
 {
     let styles  = """
+
         <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0">
-          <office:automatic-styles>
-            <style:style style:name="solid" style:family="graphic">
-              <style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="solid" draw:stroke-color="#1f2937" svg:stroke-width="1pt" draw:textarea-horizontal-align="justify" draw:textarea-vertical-align="bottom"/>
-            </style:style>
-          </office:automatic-styles>
+        <office:automatic-styles>
+        <style:style style:name="solid" style:family="graphic">
+        <style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="solid" draw:stroke-color="#1f2937" svg:stroke-width="1pt" draw:textarea-horizontal-align="justify" draw:textarea-vertical-align="bottom"/>
+        </style:style>
+        </office:automatic-styles>
         </office:document-styles>
+
         """
     let body    = """
+
         <draw:rect draw:style-name="solid" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><text:p>Draw label</text:p></draw:rect>
         <draw:ellipse draw:style-name="solid" svg:x="6cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"/>
         <draw:circle draw:style-name="solid" svg:x="9cm" svg:y="1cm" svg:width="2cm" svg:height="2cm"/>
         <draw:line draw:style-name="solid" svg:x1="1cm" svg:y1="5cm" svg:x2="5cm" svg:y2="6cm"/>
         <draw:line draw:style-name="solid" svg:x1="6cm" svg:y1="6cm" svg:x2="8cm" svg:y2="5cm"/>
         <draw:custom-shape draw:style-name="solid" svg:x="12cm" svg:y="1cm" svg:width="3cm" svg:height="2cm"><draw:enhanced-geometry draw:type="round-rectangle"/></draw:custom-shape>
+
         """
     let drawing = loadTestDrawing(body, styles)
     Swag.require(drawing.slides.count == 1 and drawing.slides[0].shapes.count == 6)
@@ -180,20 +184,22 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
 #test
 {
     let styles = """
+
         <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0">
-          <office:automatic-styles>
-            <style:page-layout style:name="Layout"><style:page-layout-properties page-width="25.4cm" page-height="19.05cm"/></style:page-layout>
-            <style:style style:name="DefaultPage" style:family="drawing-page"><style:drawing-page-properties/></style:style>
-            <style:style style:name="HiddenPage" style:family="drawing-page"><style:drawing-page-properties draw:background-visible="false" draw:background-objects-visible="false"/></style:style>
-            <style:style style:name="BackgroundHiddenPage" style:family="drawing-page"><style:drawing-page-properties draw:background-visible="false"/></style:style>
-            <style:style style:name="ObjectsHiddenPage" style:family="drawing-page"><style:drawing-page-properties draw:background-objects-visible="false"/></style:style>
-            <style:style style:name="MasterPaint" style:family="drawing-page"><style:drawing-page-properties draw:fill="solid" draw:fill-color="#223344"/></style:style>
-            <style:style style:name="MasterRect" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56"/></style:style>
-          </office:automatic-styles>
-          <office:master-styles>
-            <style:master-page style:name="Default" style:page-layout-name="Layout" draw:style-name="MasterPaint"><draw:rect draw:style-name="MasterRect" svg:x="1cm" svg:y="1cm" svg:width="3cm" svg:height="2cm"/></style:master-page>
-          </office:master-styles>
+        <office:automatic-styles>
+        <style:page-layout style:name="Layout"><style:page-layout-properties page-width="25.4cm" page-height="19.05cm"/></style:page-layout>
+        <style:style style:name="DefaultPage" style:family="drawing-page"><style:drawing-page-properties/></style:style>
+        <style:style style:name="HiddenPage" style:family="drawing-page"><style:drawing-page-properties draw:background-visible="false" draw:background-objects-visible="false"/></style:style>
+        <style:style style:name="BackgroundHiddenPage" style:family="drawing-page"><style:drawing-page-properties draw:background-visible="false"/></style:style>
+        <style:style style:name="ObjectsHiddenPage" style:family="drawing-page"><style:drawing-page-properties draw:background-objects-visible="false"/></style:style>
+        <style:style style:name="MasterPaint" style:family="drawing-page"><style:drawing-page-properties draw:fill="solid" draw:fill-color="#223344"/></style:style>
+        <style:style style:name="MasterRect" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56"/></style:style>
+        </office:automatic-styles>
+        <office:master-styles>
+        <style:master-page style:name="Default" style:page-layout-name="Layout" draw:style-name="MasterPaint"><draw:rect draw:style-name="MasterRect" svg:x="1cm" svg:y="1cm" svg:width="3cm" svg:height="2cm"/></style:master-page>
+        </office:master-styles>
         </office:document-styles>
+
         """
     var catalog: Odp.Styles
     expect catalog.read(styles)
@@ -262,10 +268,12 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
 #test
 {
     let styles  = """
+
         <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0" xmlns:xlink="http://www.w3.org/1999/xlink">
-          <office:automatic-styles><style:page-layout style:name="Layout"><style:page-layout-properties page-width="25.4cm" page-height="19.05cm"/></style:page-layout></office:automatic-styles>
-          <office:master-styles><style:master-page style:name="ImageMaster" style:page-layout-name="Layout"><style:background-image xlink:href="Pictures/background.png"/></style:master-page></office:master-styles>
+        <office:automatic-styles><style:page-layout style:name="Layout"><style:page-layout-properties page-width="25.4cm" page-height="19.05cm"/></style:page-layout></office:automatic-styles>
+        <office:master-styles><style:master-page style:name="ImageMaster" style:page-layout-name="Layout"><style:background-image xlink:href="Pictures/background.png"/></style:master-page></office:master-styles>
         </office:document-styles>
+
         """
     let drawing = loadTestDrawing("""<draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""",
                                   styles,
@@ -278,17 +286,19 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
 {
     let styles = """<office:document-styles><office:automatic-styles><style:page-layout style:name="Wide"><style:page-layout-properties page-width="12in" page-height="6in"/></style:page-layout><style:style style:name="Polyline" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#9cceff" draw:stroke="solid" svg:stroke-color="#000000"/></style:style></office:automatic-styles><office:master-styles><style:master-page style:name="Master" style:page-layout-name="Wide"/></office:master-styles></office:document-styles>"""
     let body   = """
+
         <draw:page draw:name="Diagram" draw:master-page-name="Master">
-          <draw:frame svg:width="2in" svg:height="1in" draw:transform="rotate (1.5707963267949) translate (10in 3in)"><draw:text-box><text:p>Right label</text:p></draw:text-box></draw:frame>
-          <draw:frame svg:width="2in" svg:height="1in" draw:transform="rotate(-1.5707963267949) translate(3in 1in)"><draw:text-box><text:p>Left label</text:p></draw:text-box></draw:frame>
-          <draw:polyline draw:style-name="Polyline" svg:x="1in" svg:y="1in" svg:width="1in" svg:height="1in" svg:viewBox="0 0 30 30" draw:points="0,0 0,30 30,30"/>
+        <draw:frame svg:width="2in" svg:height="1in" draw:transform="rotate (1.5707963267949) translate (10in 3in)"><draw:text-box><text:p>Right label</text:p></draw:text-box></draw:frame>
+        <draw:frame svg:width="2in" svg:height="1in" draw:transform="rotate(-1.5707963267949) translate(3in 1in)"><draw:text-box><text:p>Left label</text:p></draw:text-box></draw:frame>
+        <draw:polyline draw:style-name="Polyline" svg:x="1in" svg:y="1in" svg:width="1in" svg:height="1in" svg:viewBox="0 0 30 30" draw:points="0,0 0,30 30,30"/>
         </draw:page>
         <draw:page draw:name="Other transform" draw:master-page-name="Master">
-          <draw:frame svg:width="2in" svg:height="1in" draw:transform="skewX(0.5) translate(3in 2in)"><draw:text-box><text:p>Unplaced label</text:p></draw:text-box></draw:frame>
+        <draw:frame svg:width="2in" svg:height="1in" draw:transform="skewX(0.5) translate(3in 2in)"><draw:text-box><text:p>Unplaced label</text:p></draw:text-box></draw:frame>
         </draw:page>
         <draw:page draw:name="Turned" draw:master-page-name="Master">
-          <draw:frame svg:width="2in" svg:height="1in" draw:transform="rotate(0.5) translate(3in 2in)"><draw:text-box><text:p>Turned label</text:p></draw:text-box></draw:frame>
+        <draw:frame svg:width="2in" svg:height="1in" draw:transform="rotate(0.5) translate(3in 2in)"><draw:text-box><text:p>Turned label</text:p></draw:text-box></draw:frame>
         </draw:page>
+
         """
     let path   = odgTestPackage(body, styles, rawPages: true)
     defer discard catch File.delete(path)
@@ -321,18 +331,22 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
 #test
 {
     let styles     = """
+
         <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0" xmlns:fo="urn:oasis:names:tc:opendocument:xmlns:xsl-fo-compatible:1.0">
-          <office:automatic-styles>
-            <style:page-layout style:name="Poster"><style:page-layout-properties fo:page-width="60cm" fo:page-height="45cm"/></style:page-layout>
-            <style:style style:name="Pen" style:family="graphic"><style:graphic-properties draw:stroke="solid" svg:stroke-color="#223344" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"/></style:style>
-          </office:automatic-styles>
-          <office:master-styles><style:master-page style:name="Poster" style:page-layout-name="Poster"/></office:master-styles>
+        <office:automatic-styles>
+        <style:page-layout style:name="Poster"><style:page-layout-properties fo:page-width="60cm" fo:page-height="45cm"/></style:page-layout>
+        <style:style style:name="Pen" style:family="graphic"><style:graphic-properties draw:stroke="solid" svg:stroke-color="#223344" xmlns:svg="urn:oasis:names:tc:opendocument:xmlns:svg-compatible:1.0"/></style:style>
+        </office:automatic-styles>
+        <office:master-styles><style:master-page style:name="Poster" style:page-layout-name="Poster"/></office:master-styles>
         </office:document-styles>
+
         """
     let body       = """
+
         <draw:rect svg:x="1cm" svg:y="1cm" svg:width="56.65cm" svg:height="2cm"><text:p>Wide drawing</text:p></draw:rect>
         <draw:g><draw:rect svg:x="57.4cm" svg:y="5cm" svg:width="2cm" svg:height="1cm"><text:p>Right edge</text:p></draw:rect></draw:g>
         <draw:line draw:style-name="Pen" svg:x1="57cm" svg:y1="9cm" svg:x2="59.25cm" svg:y2="10cm"/>
+
         """
     let attributes = "draw:master-page-name=\"Poster\""
     let path       = odgTestPackage(body, styles, attributes)
@@ -363,20 +377,24 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
 #test
 {
     let styles  = """
+
         <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0">
-          <office:automatic-styles>
-            <style:page-layout style:name="Standard"><style:page-layout-properties page-width="25.4cm" page-height="19.05cm"/></style:page-layout>
-            <style:page-layout style:name="Wide"><style:page-layout-properties page-width="30cm" page-height="20cm"/></style:page-layout>
-          </office:automatic-styles>
-          <office:master-styles>
-            <style:master-page style:name="Standard" style:page-layout-name="Standard"/>
-            <style:master-page style:name="Wide" style:page-layout-name="Wide"/>
-          </office:master-styles>
+        <office:automatic-styles>
+        <style:page-layout style:name="Standard"><style:page-layout-properties page-width="25.4cm" page-height="19.05cm"/></style:page-layout>
+        <style:page-layout style:name="Wide"><style:page-layout-properties page-width="30cm" page-height="20cm"/></style:page-layout>
+        </office:automatic-styles>
+        <office:master-styles>
+        <style:master-page style:name="Standard" style:page-layout-name="Standard"/>
+        <style:master-page style:name="Wide" style:page-layout-name="Wide"/>
+        </office:master-styles>
         </office:document-styles>
+
         """
     let pages   = """
+
         <draw:page draw:master-page-name="Standard"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/></draw:page>
         <draw:page draw:master-page-name="Wide"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/></draw:page>
+
         """
     let drawing = loadTestDrawing(pages, styles, rawPages: true)
     Swag.require(drawing.slides.count == 2)
@@ -387,25 +405,29 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
 #test
 {
     let styles  = """
+
         <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">
-          <office:master-styles>
-            <draw:layer-set>
-              <draw:layer draw:name="default"/>
-              <draw:layer draw:name="screen" draw:display="screen"/>
-              <draw:layer draw:name="always" draw:display="always"/>
-              <draw:layer draw:name="printer" draw:display="printer"/>
-              <draw:layer draw:name="hidden" draw:display="none"/>
-            </draw:layer-set>
-          </office:master-styles>
+        <office:master-styles>
+        <draw:layer-set>
+        <draw:layer draw:name="default"/>
+        <draw:layer draw:name="screen" draw:display="screen"/>
+        <draw:layer draw:name="always" draw:display="always"/>
+        <draw:layer draw:name="printer" draw:display="printer"/>
+        <draw:layer draw:name="hidden" draw:display="none"/>
+        </draw:layer-set>
+        </office:master-styles>
         </office:document-styles>
+
         """
     let body    = """
+
         <draw:rect draw:layer="default" svg:x="1cm" svg:y="1cm" svg:width="2cm" svg:height="1cm"><text:p>Default layer</text:p></draw:rect>
         <draw:rect draw:layer="screen" svg:x="1cm" svg:y="3cm" svg:width="2cm" svg:height="1cm"><text:p>Screen layer</text:p></draw:rect>
         <draw:rect draw:layer="always" svg:x="1cm" svg:y="5cm" svg:width="2cm" svg:height="1cm"><text:p>Always layer</text:p></draw:rect>
         <draw:rect draw:layer="printer" svg:x="1cm" svg:y="7cm" svg:width="2cm" svg:height="1cm"><text:p>Printer layer</text:p></draw:rect>
         <draw:rect draw:layer="hidden" svg:x="1cm" svg:y="9cm" svg:width="2cm" svg:height="1cm"><text:p>Hidden layer</text:p></draw:rect>
         <draw:g draw:layer="hidden"><draw:rect svg:x="1cm" svg:y="11cm" svg:width="2cm" svg:height="1cm"><text:p>Hidden group</text:p></draw:rect></draw:g>
+
         """
     let drawing = loadTestDrawing(body, styles)
     Swag.require(drawing.slides[0].shapes.count == 3)
@@ -422,9 +444,11 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
 #test
 {
     let styles  = """
+
         <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">
-          <office:automatic-styles><style:style style:name="fill" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="none"/></style:style></office:automatic-styles>
+        <office:automatic-styles><style:style style:name="fill" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="none"/></style:style></office:automatic-styles>
         </office:document-styles>
+
         """
     let drawing = loadTestDrawing("""<draw:regular-polygon draw:style-name="fill" draw:corners="6" svg:x="2cm" svg:y="2cm" svg:width="5cm" svg:height="4cm"/>""", styles)
     Swag.require(not drawing.slides[0].simplified)
@@ -448,11 +472,14 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
 #test
 {
     let styles  = """
+
         <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">
-          <office:automatic-styles><style:style style:name="fill" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="none"/></style:style></office:automatic-styles>
+        <office:automatic-styles><style:style style:name="fill" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="none"/></style:style></office:automatic-styles>
         </office:document-styles>
+
         """
     let body    = """
+
         <draw:custom-shape draw:style-name="fill" svg:x="1cm" svg:y="1cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="triangle"/></draw:custom-shape>
         <draw:custom-shape draw:style-name="fill" svg:x="5cm" svg:y="1cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="diamond"/></draw:custom-shape>
         <draw:custom-shape draw:style-name="fill" svg:x="9cm" svg:y="1cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="star5"/></draw:custom-shape>
@@ -472,6 +499,7 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
         <draw:custom-shape draw:style-name="fill" svg:x="41cm" svg:y="6cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="left-arrow"/></draw:custom-shape>
         <draw:custom-shape draw:style-name="fill" svg:x="45cm" svg:y="6cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="up-arrow"/></draw:custom-shape>
         <draw:custom-shape draw:style-name="fill" svg:x="49cm" svg:y="6cm" svg:width="3cm" svg:height="3cm"><draw:enhanced-geometry draw:type="down-arrow"/></draw:custom-shape>
+
         """
     let drawing = loadTestDrawing(body, styles)
     Swag.require(not drawing.slides[0].simplified and drawing.slides[0].shapes.count == 19)
@@ -600,14 +628,18 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
     let captionDrawing         = loadTestDrawing("""<draw:caption svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"><text:p>Callout</text:p></draw:caption>""")
     let measureDrawing         = loadTestDrawing("""<draw:measure svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""")
     let gradientDrawing        = loadTestDrawing("""<draw:rect draw:style-name="gradient" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""", """
+
         <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">
-          <office:automatic-styles><style:style style:name="gradient" style:family="graphic"><style:graphic-properties draw:fill="gradient"/></style:style></office:automatic-styles>
+        <office:automatic-styles><style:style style:name="gradient" style:family="graphic"><style:graphic-properties draw:fill="gradient"/></style:style></office:automatic-styles>
         </office:document-styles>
+
         """)
     let advancedPaintDrawing   = loadTestDrawing("""<draw:rect draw:style-name="arrows" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""", """
+
         <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">
-          <office:automatic-styles><style:style style:name="arrows" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:marker-end="Arrow" draw:shadow="visible" draw:opacity="50%" draw:textarea-horizontal-align="justify"/></style:style></office:automatic-styles>
+        <office:automatic-styles><style:style style:name="arrows" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:marker-end="Arrow" draw:shadow="visible" draw:opacity="50%" draw:textarea-horizontal-align="justify"/></style:style></office:automatic-styles>
         </office:document-styles>
+
         """)
     let groupDrawing           = loadTestDrawing("""<draw:g draw:transform="translate(1cm 1cm)"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"><text:p>Grouped label</text:p></draw:rect></draw:g>""")
     let nestedGroupDrawing     = loadTestDrawing("""<draw:g draw:transform="translate(1cm 1cm)"><draw:g draw:transform="translate(2cm 3cm)"><draw:rect svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="2cm"/></draw:g></draw:g>""")
@@ -707,14 +739,18 @@ func loadTestDrawing(body: string, styles = "", pageAttributes = "", rawPages = 
     Swag.require(Utf8.contains(canvas, "clip-path:polygon("))
 
     let strokedDrawing  = loadTestDrawing("""<draw:polygon draw:style-name="filled" svg:viewBox="0 0 10 10" draw:points="0,0 10,0 10,10 0,10" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""", """
+
         <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">
-          <office:automatic-styles><style:style style:name="filled" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="solid"/></style:style></office:automatic-styles>
+        <office:automatic-styles><style:style style:name="filled" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="solid"/></style:style></office:automatic-styles>
         </office:document-styles>
+
         """)
     let crossingDrawing = loadTestDrawing("""<draw:polygon draw:style-name="filled" svg:viewBox="0 0 10 10" draw:points="0,0 10,10 0,10 10,0" svg:x="1cm" svg:y="1cm" svg:width="4cm" svg:height="3cm"/>""", """
+
         <office:document-styles xmlns:office="urn:oasis:names:tc:opendocument:xmlns:office:1.0" xmlns:style="urn:oasis:names:tc:opendocument:xmlns:style:1.0" xmlns:draw="urn:oasis:names:tc:opendocument:xmlns:drawing:1.0">
-          <office:automatic-styles><style:style style:name="filled" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="none"/></style:style></office:automatic-styles>
+        <office:automatic-styles><style:style style:name="filled" style:family="graphic"><style:graphic-properties draw:fill="solid" draw:fill-color="#216a56" draw:stroke="none"/></style:style></office:automatic-styles>
         </office:document-styles>
+
         """)
     Swag.require(strokedDrawing.slides[0].simplified and
                  strokedDrawing.slides[0].shapes.count == 1 and

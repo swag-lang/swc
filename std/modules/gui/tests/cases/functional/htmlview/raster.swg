@@ -5,12 +5,14 @@ using Core, Pixel
 #test
 {
     let markup = """
+
         <style>
-            html,body { margin: 0; background: #e8eee8; width: 100vw; height: 100vh; overflow: hidden }
-            h1 { margin: 0; font-size: 15px }
-            span { position: absolute; left: 50vw; top: 50vh; width: 20px; height: 12px; background: #a02160 }
+        html,body { margin: 0; background: #e8eee8; width: 100vw; height: 100vh; overflow: hidden }
+        h1 { margin: 0; font-size: 15px }
+        span { position: absolute; left: 50vw; top: 50vh; width: 20px; height: 12px; background: #a02160 }
         </style>
         <h1>Fixed page</h1><span></span>
+
         """
     let size   = Math.Point{120, 80}
     let full   = expect HtmlView.renderFixedImage(markup, size, {0, 0, 120, 80}, 1)

@@ -114,19 +114,21 @@ using Core, Core.Math
 // A minimal document with one node, a one-triangle mesh, and the buffer of `cube.gltf`'s style:
 // accessor 0 is three positions, accessor 1 two times, accessor 2 two translations.
 const AnimatedTriangle = #raw """
-{
-  "asset": {"version": "2.0"},
-  "buffers": [{"byteLength": 68, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAAAAAACAPwAAAAA="}],
-  "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 8}, {"buffer": 0, "byteOffset": 44, "byteLength": 24}],
-  "accessors": [
+
+    {
+    "asset": {"version": "2.0"},
+    "buffers": [{"byteLength": 68, "uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAAAAAAAAAAgD8AAAAAAAAAAAAAAAAAAAAAAACAPwAAAAA="}],
+    "bufferViews": [{"buffer": 0, "byteOffset": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 8}, {"buffer": 0, "byteOffset": 44, "byteLength": 24}],
+    "accessors": [
     {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
     {"bufferView": 1, "componentType": 5126, "count": 2, "type": "SCALAR"},
     {"bufferView": 2, "componentType": 5126, "count": 2, "type": "VEC3"}],
-  "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
-  "nodes": [{"mesh": 0}],
-  "animations": [ANIMATION]
-}
-"""
+    "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+    "nodes": [{"mesh": 0}],
+    "animations": [ANIMATION]
+    }
+
+    """
 
 // Returns `AnimatedTriangle` with `animation` as its only animation.
 func withAnimation(animation: string)->String

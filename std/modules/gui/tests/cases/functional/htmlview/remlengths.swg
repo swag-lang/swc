@@ -8,15 +8,17 @@ using Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(240, 160)
     let view = HtmlView.createText(ref host.root, """
-<style>
-html { font-size: 62.5% }
-body { margin: 0; font-size: 1.6rem }
-#clip { background: #00c000; width: calc(4rem + 20px); height: 6rem;
+
+        <style>
+        html { font-size: 62.5% }
+        body { margin: 0; font-size: 1.6rem }
+        #clip { background: #00c000; width: calc(4rem + 20px); height: 6rem;
         clip-path: polygon(0 0, 3rem 0, 3rem 3rem, 0 3rem) }
-#copy::before { content: "Marker"; font-size: 1.2rem }
-</style>
-<div id="clip"></div><p id="copy">Text</p>
-""")
+        #copy::before { content: "Marker"; font-size: 1.2rem }
+        </style>
+        <div id="clip"></div><p id="copy">Text</p>
+
+        """)
     view.resize(240, 160)
     view.applyLayout()
     view.rebuild()
@@ -40,11 +42,13 @@ body { margin: 0; font-size: 1.6rem }
     var host: Testing.HeadlessHost
     host.setup(240, 160)
     let view = HtmlView.createText(ref host.root, """
-<html id="root"><head><style>
-html { font-size: 20px; font: 1.25rem/2rem sans-serif;
-       font-size: calc(0.75rem + 12.5%); padding-top: 1rem }
-</style></head><body><p id="child">Root size</p></body></html>
-""")
+
+        <html id="root"><head><style>
+        html { font-size: 20px; font: 1.25rem/2rem sans-serif;
+        font-size: calc(0.75rem + 12.5%); padding-top: 1rem }
+        </style></head><body><p id="child">Root size</p></body></html>
+
+        """)
     view.resize(240, 160)
     view.applyLayout()
     view.rebuild()
@@ -62,13 +66,15 @@ html { font-size: 20px; font: 1.25rem/2rem sans-serif;
     var host: Testing.HeadlessHost
     host.setup(500, 300)
     let view = HtmlView.createText(ref host.root, """
-<style>
-html { font-size: 62.5% }
-#measure { width: 4rem }
-@media (min-width: 20rem) { #measure { width: 6rem } }
-</style>
-<div id="measure">Measure</div>
-""")
+
+        <style>
+        html { font-size: 62.5% }
+        #measure { width: 4rem }
+        @media (min-width: 20rem) { #measure { width: 6rem } }
+        </style>
+        <div id="measure">Measure</div>
+
+        """)
     view.resize(500, 300)
     view.applyLayout()
     view.rebuild()

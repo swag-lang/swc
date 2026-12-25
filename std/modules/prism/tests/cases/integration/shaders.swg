@@ -3,24 +3,30 @@
 using Core, Core.Math
 
 const CoverVertex = """
+
     #version 450
     void main() { gl_Position = vec4(vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2) * 2.0 - 1.0, 0.0, 1.0); }
+
     """
 
 const CoverFragment = """
+
     #version 450
     PRISM_PUSH_CONSTANTS { vec4 color; } paint;
     out vec4 fragment;
     void main() { fragment = paint.color; }
+
     """
 
 // Reads the same push constants as the cover fragment and draws its green channel in red: the
 // fallback of the cover pipeline.
 const RedFragment = """
+
     #version 450
     PRISM_PUSH_CONSTANTS { vec4 color; } paint;
     out vec4 fragment;
     void main() { fragment = vec4(paint.color.g, 0.0, 0.0, 1.0); }
+
     """
 
 // Returns a new directory under the temporary directory.
@@ -465,14 +471,16 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
 
     Swag.require(positionId != Swag.U32.Max)
     let json  = Format.toString(#raw """
+
         {"asset":{"version":"2.0"},"extensionsUsed":["KHR_draco_mesh_compression"],"extensionsRequired":["KHR_draco_mesh_compression"],
-         "buffers":[{"uri":"mesh.drc","byteLength":%}],"bufferViews":[{"buffer":0,"byteLength":%}],
-         "accessors":[{"componentType":5126,"count":5,"type":"VEC3","min":[-1,-1,-1],"max":[1,1,1]},
-                      {"componentType":5123,"count":18,"type":"SCALAR"}],
-         "materials":[{"alphaMode":"MASK","doubleSided":true}],
-         "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0,
-           "extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":%}}}}]}],
-         "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}]}
+        "buffers":[{"uri":"mesh.drc","byteLength":%}],"bufferViews":[{"buffer":0,"byteLength":%}],
+        "accessors":[{"componentType":5126,"count":5,"type":"VEC3","min":[-1,-1,-1],"max":[1,1,1]},
+        {"componentType":5123,"count":18,"type":"SCALAR"}],
+        "materials":[{"alphaMode":"MASK","doubleSided":true}],
+        "meshes":[{"primitives":[{"attributes":{"POSITION":0},"indices":1,"material":0,
+        "extensions":{"KHR_draco_mesh_compression":{"bufferView":0,"attributes":{"POSITION":%}}}}]}],
+        "nodes":[{"mesh":0}],"scenes":[{"nodes":[0]}]}
+
         """, bytes.count, bytes.count, positionId)
     let path  = files.write("mesh.gltf", cast([..] const u8, json.toSlice()))
     let scene = expect Scene.load(path.toString(), {deferMeshBuffers: true})

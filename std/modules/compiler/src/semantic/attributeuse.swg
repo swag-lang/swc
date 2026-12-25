@@ -180,6 +180,7 @@ func checkAttributes(program: *Program)->bool
 // One that owns what it points to is a pointer or a list of pointers, in a struct that releases it, or in the node of a chain: what holds the first one
 // releases them all.
 private func checkMark(program: *Program, number: u32, mark: string)
+    where ends program.names
 {
     let use  = program.attributeUses[number - 1]
     let type = program.symbols[use.place].type
@@ -221,7 +222,11 @@ private func checkMark(program: *Program, number: u32, mark: string)
                 program.reportToken(use.unit, .SemaErrUpNeedsMaybePointer, field.token, {"sym", name}, {"type", program.typeName(field.type)})
             }
         }
-        else if not isPointer and not isPointerList(program, field.type)
+        else if kind == .Interface and not canRelease(program, field.type)
+        {
+            program.reportToken(use.unit, .SemaErrOwnsNeedsRelease, field.token, {"sym", name}, {"type", program.typeName(program.types.interfaceOf(program.types.plainOf(field.type)).type)})
+        }
+        else if not isPointer and kind != .Interface and not isPointerList(program, field.type)
         {
             program.reportToken(use.unit, .SemaErrOwnsNeedsPointer, field.token, {"sym", name}, {"type", program.typeName(field.type)})
         }
@@ -230,6 +235,39 @@ private func checkMark(program: *Program, number: u32, mark: string)
             program.reportToken(use.unit, .SemaErrOwnsNeedsDrop, field.token, {"sym", name}, {"type", program.typeName(type)})
         }
     }
+}
+
+// Returns whether an interface has a method that releases its object, as `drops` of the interface itself says.
+private func canRelease(program: *Program, type: TypeId)->bool
+    where ends program.names
+{
+    let layout = deref program.types.interfaceOf(program.types.plainOf(type))
+    for i in layout.methodCount
+    {
+        if releases(program, layout.firstMethod + i, layout.type)
+        {
+            return true
+        }
+    }
+
+    return false
+}
+
+// Returns whether a method of an interface says that it releases its object.
+private func releases(program: *Program, method: u32, type: TypeId)->bool
+    where ends program.names
+{
+    resolveSignature(program, method)
+    let info = deref program.function(method)
+    for i in info.firstClause until info.firstClause + info.clauseCount where program.clauses[i].kind == .Drops
+    {
+        if program.types.plainOf(program.clausePlaces[program.clauses[i].firstPlace].type) == type
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 // Returns whether a type is a list of pointers: an array of them, or a struct that has a block of them.

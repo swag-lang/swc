@@ -222,12 +222,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   this case, when the union is an element of an array (`tests/strict/open/memory.union_element.swg`).
 - Refused on purpose: `swap` and the sorts of `core`, for a type that owns an object. The two addresses can be the same one, and the elements of a
   block are not told apart, so that nothing proves that the value read was not moved. They need trusted blocks in `core`.
-- Question, from `core` and `pixel`: a list of raw pointers that owns its objects, as `ArrayPtr`, `LinePathList.paths` and
-  `FontCache.glyphCaches`. `ends .items` says nothing of the objects, and `ends any T` ends the list itself, so a strict caller cannot add to an
-  `ArrayPtr` that it cleared. Proposal: `Swag.Owns` is accepted on a list of pointers, and `ends .items` then covers its objects, in the body as at
-  the call (`tests/strict/open/memory.owned_list.later.swg`).
-- Hole: `Memory.delete(item)` says `ends item`, which leaves the object itself, and `item.count` can be read after it. It is a raw operation, that
-  only a trusted block can call (`tests/strict/open/memory.raw_delete.swg`).
+- Decided: `Swag.Owns` is accepted on a list of pointers, which then owns their objects (`memorylist.swg`, `memory.owned_list.swg`).
+  `ends .items` says nothing of the objects: with `drops Item` they end too, and `ends any Item.text` says what ends inside them. A pointer
+  goes in the list once, from a call that makes the object or takes it out of such a list, and only such a pointer can be deleted.
+  A loop that deletes the elements in place is refused: `while not .items.isEmpty()` with `popBack` is the way, or `ArrayPtr`.
+- Decided: `ends item` with `drops T`, for a parameter `*T`, says that the call releases the object itself, as `Memory.delete`
+  (`memory.raw_delete.swg`).
+- Question, from `core`: `Decoder.readAll` says `ends any Array!{UnknownField}`, since a decoder of TagBin can keep the address of such a list,
+  and each strict function that reads a document must say it too. The object that it fills is new, so the callers have no view of it.
 - Evidence for the next question, from `pixel`: its bodies ask for 1030 clauses that they do not have. 204 are about storage that a program
   that imports it can see, and are written. The others name internal functions, or private lists as `FontCache.fonts` and `Image.workingBuffer`.
 - Question for the owner, from `gui`: a clause that names a list that nobody outside can see. 175 of the 323 clauses `ends any` of `gui`, counted by

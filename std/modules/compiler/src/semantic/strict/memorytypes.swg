@@ -930,7 +930,7 @@ impl MemoryTypes
     private mtd const listWords(type: TypeId, offset: u64, words: *Array!{AddressWord})
         where ends words
     {
-        const MaxElements = 8_u64
+        const MaxElements = 16_u64
         const MaxWords    = 64_u64
         let types  = ref .program!.types
         let item   = types.plainOf(type)

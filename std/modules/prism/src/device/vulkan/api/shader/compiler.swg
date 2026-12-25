@@ -40,7 +40,7 @@ struct CompileOptions
     }
 }
 
-// Compiles GLSL sources to SPIR-V, without any library or tool to install.
+// Compiles GLSL and Swag sources to SPIR-V, without any library or tool to install.
 //
 // A compiler holds nothing: copies are free, and one can serve several threads at once. The
 // storage of the compilations is kept from one to the next, and shared by all compilers.
@@ -59,6 +59,11 @@ impl Compiler
     // does not compile.
     mtd const compile(source: Source)->Array!{u32} fail
     {
+        if source.dialect == .Swag
+        {
+            return try compileSwagStage(source.text, source.entryPoint)
+        }
+
         var result: #returntype
         try Glsl.compileShader(ref source, ref result)
         return result

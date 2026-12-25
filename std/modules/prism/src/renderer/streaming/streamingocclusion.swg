@@ -99,7 +99,10 @@ struct StreamingOcclusion
 
 impl StreamingOcclusion
 {
-    const Source = #run shaderText(#include("shaders/streamingdepth.comp"))
+    const DepthShaders = ShaderSources{
+        glslCompute: #run shaderText(#include("shaders/streamingdepth.comp")),
+        swagCompute: #run swagShader("reduceStreamingDepth", "streamingdepth.swg", #include("shaders/streamingdepth.swg")),
+        name: "streamingdepth.comp"}
 
     mtd reset()
     {
@@ -327,11 +330,6 @@ struct StreamingDepthPass
     copy:     bool
 }
 
-struct StreamingDepthConstants
-{
-    tables, size: [4] u32
-}
-
 impl IRenderPass for StreamingDepthPass
 {
     mtd impl record(graph: *const RenderGraph, commands: *CommandList, _: GraphItems)
@@ -345,11 +343,11 @@ impl IRenderPass for StreamingDepthPass
 
         let depth = .shift ? graph.textureDescriptor(.depth) : graph.depthDescriptor(.depth)
         Swag.assert(depth.isValid(), "streaming feedback needs a sampled depth descriptor")
-        let tables: [4] u32 = [depth.index, .sampler.index, .slot.entry.index, .shift]
+        let tables: Shading.U32x4 = [depth.index, .sampler.index, .slot.entry.index, .shift]
         let block = 1_u32 << .shift
-        let size:   [4] u32 = [(layout.width + block - 1) / block, (layout.height + block - 1) / block, layout.tile / block, layout.columns]
+        let size:   Shading.U32x4 = [(layout.width + block - 1) / block, (layout.height + block - 1) / block, layout.tile / block, layout.columns]
         commands.setPipeline(.pipeline)
-        commands.setPushConstants(StreamingDepthConstants{tables, size})
+        commands.setPushConstants(Shading.StreamingDepthPush{tables, size})
         if layout.tile == block
         {
             commands.dispatch((layout.columns + 7) / 8, (layout.rows + 7) / 8)

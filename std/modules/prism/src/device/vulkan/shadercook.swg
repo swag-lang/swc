@@ -363,8 +363,8 @@ public impl VulkanDevice
             return null
         }
 
-        var vertex   = vulkanSource(desc.shaders.glslVertex, .prelude)
-        var fragment = vulkanSource(desc.shaders.glslFragment, .prelude)
+        var vertex   = vulkanSource(desc.shaders.text(.Vertex, .shaderLanguage), .prelude)
+        var fragment = vulkanSource(desc.shaders.text(.Fragment, .shaderLanguage), .prelude)
         let key      = preparedKey(vertex, fragment, desc.shaders.name)
         if let existing = .findPrepared(false, key, state)
         {
@@ -401,7 +401,7 @@ impl VulkanDevice
             return null
         }
 
-        var compute = vulkanSource(desc.shaders.glslCompute, .prelude)
+        var compute = vulkanSource(desc.shaders.text(.Compute, .shaderLanguage), .prelude)
         let key     = preparedKey(compute, "", desc.shaders.name)
         if let job = .findPrepared(true, key, null)
         {
@@ -867,24 +867,24 @@ impl VulkanDevice
         {
             if desc.shaders.glslTask.count
             {
-                task = try .meshStageText(desc.shaders.glslTask)
+                task = try .meshStageText(desc.shaders.text(.Task, .shaderLanguage))
             }
 
-            mesh = try .meshStageText(desc.shaders.glslMesh)
+            mesh = try .meshStageText(desc.shaders.text(.Mesh, .shaderLanguage))
         }
         else
         {
-            vertex = try .stageText(desc.shaders.glslVertex)
+            vertex = try .stageText(desc.shaders.text(.Vertex, .shaderLanguage))
         }
 
-        let fragment = try .stageText(desc.shaders.glslFragment)
+        let fragment = try .stageText(desc.shaders.text(.Fragment, .shaderLanguage))
         var fallback: VulkanShaderText
         if not .shaderCache.canCompile() and
            desc.fallback.glslVertex.count and
            desc.fallback.glslFragment.count
         {
-            fallback.vertex   = try .stageText(desc.fallback.glslVertex)
-            fallback.fragment = try .stageText(desc.fallback.glslFragment)
+            fallback.vertex   = try .stageText(desc.fallback.text(.Vertex, .shaderLanguage))
+            fallback.fragment = try .stageText(desc.fallback.text(.Fragment, .shaderLanguage))
         }
 
         let id = allocate(ref .pipelines, func(p: *const VulkanPipeline)->bool => not p.live)

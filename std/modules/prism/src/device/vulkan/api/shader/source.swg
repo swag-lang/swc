@@ -24,9 +24,13 @@ enum Dialect
     // bindings and locations. The compiler numbers them itself in each stage, keeps every name,
     // and leaves the numbers to [[Prism.Vulkan.Shader.Remap]], which matches the stages of a pipeline by name.
     Implicit
+
+    // Swag: the text names the function of the stage, and holds the files that declare it. The function gives its stage,
+    // its bindings and its locations.
+    Swag
 }
 
-// The input of one shader compilation: GLSL text, its stage and its variant definitions.
+// The input of one shader compilation: its text, its stage and its variant definitions.
 //
 // Every field is borrowed for the duration of a call. A shader cache expands the
 // `#include "name"` lines of the text before it compiles; [[Prism.Vulkan.Shader.Compiler.compile]] alone

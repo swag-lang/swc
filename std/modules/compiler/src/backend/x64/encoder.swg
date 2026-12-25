@@ -389,6 +389,22 @@ impl Assembler
             return
         }
 
+        if mem.fix != .None and mem.base != NoReg
+        {
+            // A base is shorter than an index, and faster.
+            let low = mem.base & 7
+            Swag.assert(.isFixed and mem.fix == .Data)
+            .byte(0x80 | field | low)
+            if low == 4
+            {
+                .byte(0x24)
+            }
+
+            .fixups.add(Fixup{.size(), 0, 0, .FixedData})
+            .dword(cast #bit(u32, mem.disp))
+            return
+        }
+
         if mem.fix != .None
         {
             .byte(field | 5)
@@ -485,7 +501,7 @@ impl Assembler
     mtd lea(wide: bool, dst: Reg, mem: Mem)
         where ends .fixups
     {
-        if mem.fix == .Data and .isFixed and mem.index == NoReg
+        if mem.fix == .Data and .isFixed and mem.index == NoReg and mem.base == NoReg
         {
             if dst & 8
             {

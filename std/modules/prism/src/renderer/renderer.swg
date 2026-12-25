@@ -107,7 +107,7 @@ struct Renderer
     clampSampler:                        SamplerHandle     // Trilinear and clamped, for the transmission copy.
     clampEntry:                          Descriptor        // Sampler table entry of `clampSampler`, for the full-screen passes and thin shadow maps.
     baker:                               EnvironmentBaker
-    panoramaSelected:                    bool                   // Explicit sky radiance, as opposed to the automatic studio fill.
+    panoramaSelected:                    bool     // Explicit sky radiance, as opposed to the automatic studio fill.
     environment:                         maybe *Environment     // Environment of following frames, one of `environments`; the studio when the first frame finds none.
     environments:                        Array!{CachedEnvironment}
     frameEnvironment:                    maybe *Environment           // Panorama or solar sky selected for the current frame.
@@ -312,10 +312,10 @@ impl Renderer
         // Without storage textures, the device's blits build the levels of the transmission copy.
         if features.compute and features.storageTextures and TextureFormat.Rgba16Float.supportsStorage()
         {
-            result.downsamplePipeline = try device.createComputePipeline({shaders: {glslCompute: DownsampleShader, name: "downsample.comp"},
-                                                                          pushConstantBytes: cast(u32, #sizeof(DownsampleConstants))})
-            result.transmissionRefreshPipeline = try device.createComputePipeline({shaders: {glslCompute: TransmissionRefreshShader, name: "transmissionrefresh.comp"},
-                                                                                   pushConstantBytes: cast(u32, #sizeof(TransmissionRefreshConstants))})
+            result.downsamplePipeline = try device.createComputePipeline({shaders: DownsampleShaders,
+                                                                          pushConstantBytes: cast(u32, #sizeof(Shading.DownsamplePush))})
+            result.transmissionRefreshPipeline = try device.createComputePipeline({shaders: TransmissionRefreshShaders,
+                                                                                   pushConstantBytes: cast(u32, #sizeof(Shading.TransmissionRefreshPush))})
         }
 
         let backgroundSource = backgroundShader()

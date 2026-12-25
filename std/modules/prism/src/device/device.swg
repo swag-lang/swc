@@ -516,6 +516,9 @@ struct VertexAttribute
 // reads no vertex attribute and draws with [[Prism.CommandList.drawMeshTasks]] and its indirect
 // forms.
 //
+// The same stages can be there in Swag too, for a device whose [[Prism.ShaderLanguage]] is Swag. Such a
+// text names a function with `Swag.Shader` and holds the files that declare it. It has no prelude.
+//
 // `name` names the pipeline's shaders for the tools that read the names of graphics objects: a
 // debugger shows it, and the Khronos validation layer instruments only the shaders whose name
 // matches its `gpuav_shaders_to_instrument` patterns when `gpuav_select_instrumented_shaders` is
@@ -531,6 +534,33 @@ struct ShaderSources
         glslTask:     string = ""     // Task stage of a mesh pipeline, empty for none.
         glslMesh:     string = ""     // Mesh stage of a mesh pipeline, which then has no vertex stage.
         name:         string = ""     // Name given to every stage of the pipeline, for debuggers and validation. Required when creating a pipeline.
+        swagVertex:   string = ""     // The same stages in Swag, for a device whose [[Prism.ShaderLanguage]] is Swag. Empty when there is none yet.
+        swagFragment: string = ""
+        swagCompute:  string = ""
+        swagTask:     string = ""
+        swagMesh:     string = ""
+    }
+}
+
+// The language of the shaders that a device compiles.
+enum ShaderLanguage
+{
+    Default     // The one that the `SWAG_PRISM_LANGUAGE` variable names, `glsl` or `swag`, else GLSL.
+    Glsl
+    Swag     // Swag for the pipelines that have all their stages in it, and GLSL for the others.
+}
+
+internal impl ShaderLanguage
+{
+    // Returns the language that an option asks for.
+    func chosen(option: ShaderLanguage)->ShaderLanguage
+    {
+        if option != .Default
+        {
+            return option
+        }
+
+        return Env.variable("SWAG_PRISM_LANGUAGE") == "swag" ? .Swag : .Glsl
     }
 }
 

@@ -37,6 +37,7 @@ private struct GitHubRelease
 // Fails with [[Net.NetworkError]] when GitHub cannot be reached or does not answer 200, its code
 // being the HTTP status. GitHub limits anonymous requests per address: check seldom.
 func latestGitHubRelease(releases: GitHubReleases)->Release fail
+    where ends any Array!{Serialization.UnknownField}
 {
     if not releases.owner.count or not releases.repository.count
     {
@@ -64,6 +65,7 @@ func latestGitHubRelease(releases: GitHubReleases)->Release fail
 //
 // The tag must start with `tagPrefix`, which is removed to give the version.
 func parseGitHubRelease(json: string, tagPrefix: string = "")->Release fail
+    where ends any Array!{Serialization.UnknownField}
 {
     var decoder: Serialization.Decoder!{Serialization.Read.Json}
     let found = try decoder.readAll!{GitHubRelease}(cast([..] const u8, json))

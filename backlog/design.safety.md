@@ -94,6 +94,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Hole: a closure that captured an interface, by value, by address or in a structure, and ends the object through it. The end is not seen
   by the caller, also when the closure is given to a call (`memory.closure_interface.swg`). A captured pointer is judged well.
   `strictwatch.swg` with 60 seeds and every form finds it, once in 543 wrong functions.
+- Refusals of right programs (`memory.replaced_view.swg`): the owner of a view ends after the field or the value that had the view was
+  replaced, or on the other path of an `if`. The end of a value with an `opDrop`, and a `defer` after an early `return`, are refused so
+  since the checker reads the end of a value and the result again.
 - Refusal of a right program: `return text.count`, where the owner of the text is a variable of the function. The count is a number and
   not a view (`memory.returned_count.swg`). `text.count + 1`, or the count in a variable first, is accepted.
 - Evidence: an event can end some addresses of a region and not the others (`memorycase.swg`): those of the case of a union, and those

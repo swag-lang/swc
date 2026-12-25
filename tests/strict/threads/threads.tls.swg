@@ -17,6 +17,9 @@ impl Scratch
 
 tls var g_Scratch: Scratch
 
+#[Swag.Level("Low")]
+var g_Lock: Swag.Mutex
+
 func append(text: string)
 {
     g_Scratch.count = text.count
@@ -55,6 +58,52 @@ func heldAcrossACall(group: *Swag.TaskGroup) fail
     let text = g_Scratch.toSlice()
     try joinsSaid(group)
     discard text.count     // swc-expected-error {{strict_err_ended_view}}
+}
+
+func shown()->[..] const u8 => g_Scratch.toSlice()
+
+func throughAFunction() fail
+{
+    let text = shown()
+    var group: Swag.TaskGroup
+    group.spawn(func() { append("b"); })
+    try group.join()
+    discard text.count     // swc-expected-error {{strict_err_ended_view}}
+}
+
+func acrossAnUnknownCall(call: func())->u64
+{
+    let text = g_Scratch.toSlice()
+    call()
+    return text.count     // swc-expected-error {{strict_err_ended_view}}
+}
+
+// Its callers would not know that it belongs to the thread.
+public func leaves()->[..] const u8
+{
+    return g_Scratch.toSlice()     // swc-expected-error {{strict_err_wrong_result}}
+}
+
+public func joinsQuietly() fail
+    where locks Low
+{
+    var group: Swag.TaskGroup
+    group.spawn(func() { g_Scratch.count = 0; })     // swc-expected-error {{strict_err_missing_clause}}
+    try group.join()     // swc-expected-error {{strict_err_missing_clause}}
+}
+
+func quiet()
+    where never locks
+{
+}
+
+// Right: nothing runs meanwhile.
+func acrossAQuietCall()->u64
+{
+    let text = g_Scratch.toSlice()
+    quiet()
+    g_Scratch.bytes[0] = 0
+    return text.count
 }
 
 // Right: it is taken again.

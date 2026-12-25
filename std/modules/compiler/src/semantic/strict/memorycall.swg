@@ -66,6 +66,11 @@ impl MemoryChecker
             return
         }
 
+        if not .threads.isEmpty() and .bindThread(inst)
+        {
+            return
+        }
+
         if callee == NoValue
         {
             if inst.op != .CallIndirect or not .callClosure(at, inst, args)

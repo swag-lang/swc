@@ -41,7 +41,7 @@ func viewLeavesTheScope(cache: *Cache)->u64
 func viewLeavesTheFunction(cache: *Cache)->string
 {
     Swag.scopedLock(ref cache.lock)
-    return cache.items[0].toString()     // swc-expected-error {{strict_err_escaping_view}}
+    return cache.items[0].toString()     // swc-expected-error {{strict_err_ended_view}}
 }
 
 func viewKeptAcrossTheCall(cache: *Cache)

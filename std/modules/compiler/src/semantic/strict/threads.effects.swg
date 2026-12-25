@@ -36,6 +36,7 @@ struct ThreadEffect
     level: u32      // The lowest level that it takes, `NoLevel` or `AnyLevel`
     waits: bool     // It waits for something else than a lock or its own children
     floor: u32      // The lowest level that it waits for, `NoLevel` when each wait has a limit of time
+    runs:  bool     // Another task can run on this thread meanwhile
 }
 
 // Tells what a method of `Swag.AtomicValue` does.
@@ -313,6 +314,7 @@ impl ThreadEffects
         var step   = EffectStep{function: function}
         item.level = NoLevel
         item.waits = false
+        item.runs  = false
         item.floor = NoLevel
         .ownedBy   = checker
         let missing = .nextCall(program, ref step)
@@ -629,7 +631,50 @@ impl ThreadEffects
             return .of(program, mark.function)
         }
 
-        return {level: AnyLevel}
+        return {level: AnyLevel, runs: true}
+    }
+
+    // Returns whether another task can run on this thread during a call, so that the variables `tls` change.
+    mtd const runsOthers(program: *const Program, function: u32, places: *const ThreadPlaces, at: u32, inst: *const IrInst)->bool
+    {
+        if inst.op != .Call
+        {
+            return .ofIndirect(program, function, at).runs
+        }
+
+        let callee = program.owners[inst.a]
+        switch .items[callee].call
+        {
+        case .Start, .Join, .Help, .Close:
+            return true
+
+        case .Release:
+            let ended = .releaseOf(program, places, places.argumentOf(inst, 0))
+            return ended == NoValue or .of(program, ended).runs
+
+        case .None:
+            break
+
+        default:
+            return false
+        }
+
+        if .of(program, callee).runs
+        {
+            return true
+        }
+
+        let info = ref program.functions[callee]
+        for i in Math.min(info.paramCount, 64) where .runsDuringCall(callee, i)
+        {
+            let body = .closureAt(program, places, places.placeOf(places.argumentOf(inst, argumentOf(program, info, i))))
+            if body == NoValue or .of(program, body).runs
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Returns what a call that starts a task or waits for some does in a function: what their bodies do.
@@ -714,6 +759,10 @@ impl ThreadEffects
                 effect.level = level == NoLevel ? AnyLevel : level
                 isSaid       = true
             }
+            else if clause.kind == .Ends and program.clausePlaces[clause.firstPlace].root == .Thread
+            {
+                effect.runs = true
+            }
             else if clause.kind == .Waits
             {
                 // The name is the one of an executor, or a level. Without one, nothing has to be above what the function waits for.
@@ -731,6 +780,8 @@ impl ThreadEffects
             isSaid       = true
         }
 
+        // Who can take any lock can also run any task: only the function that says what it takes has to say this too.
+        effect.runs = effect.runs or effect.level == AnyLevel
         return isSaid
     }
 
@@ -1255,7 +1306,9 @@ private impl ThreadEffects
                     continue
                 }
 
-                item.level = .levels.lowest(item.level, .ofIndirect(program, step.function, at).level)
+                let effect = .ofIndirect(program, step.function, at)
+                item.level = .levels.lowest(item.level, effect.level)
+                item.runs  = item.runs or effect.runs
             }
 
             if inst.op != .Call
@@ -1283,6 +1336,7 @@ private impl ThreadEffects
                 if ended == NoValue
                 {
                     item.level = AnyLevel
+                    item.runs  = true
                     break
                 }
 
@@ -1297,6 +1351,7 @@ private impl ThreadEffects
             case .Help:
                 item.level = AnyLevel
                 item.waits = true
+                item.runs  = true
 
             case .WaitLimited:
                 item.waits = true
@@ -1307,6 +1362,7 @@ private impl ThreadEffects
 
             case .Close:
                 item.waits = true
+                item.runs  = true
                 item.floor = .levels.lowest(item.floor, .levelOfExecutor(program, step.function, .placesOf(program, step.function, code).placeOf(code.arguments[inst.b])))
 
             case .Start, .Join, .WaitUntil:
@@ -1325,6 +1381,7 @@ private impl ThreadEffects
 
                 let effect = .ofTasks(program, step.function, .placesOf(program, step.function, code), inst)
                 item.level = .levels.lowest(item.level, effect.level)
+                item.runs  = item.runs or .items[callee].call != .WaitUntil
                 item.waits = item.waits or effect.waits or .items[callee].call == .WaitUntil
                 item.floor = .levels.lowest(item.floor, effect.floor)
 
@@ -1363,6 +1420,7 @@ private impl ThreadEffects
         {
             // It is not known yet which ones it runs.
             item.level = AnyLevel
+            item.runs  = true
             return NoValue
         }
 
@@ -1381,6 +1439,7 @@ private impl ThreadEffects
             if body == NoValue
             {
                 item.level = AnyLevel
+                item.runs  = true
                 continue
             }
 
@@ -1410,11 +1469,13 @@ private impl ThreadEffects
                 item.isCircle = true
                 effect.level  = program.units[program.functions[callee].unit].isStrict ? AnyLevel : effect.level
                 effect.floor  = AnyLevel
+                effect.runs   = effect.runs or effect.level == AnyLevel
             }
         }
 
         item.level = .levels.lowest(item.level, effect.level)
         item.waits = item.waits or effect.waits
+        item.runs  = item.runs or effect.runs
         item.floor = effect.waits ? .levels.lowest(item.floor, effect.floor) : item.floor
     }
 
@@ -1436,6 +1497,7 @@ private impl ThreadEffects
             let known = .items.opIndexPtr(last)
             known.level = .levels.lowest(known.level, item.level)
             known.waits = known.waits or item.waits
+            known.runs  = known.runs or item.runs
             known.floor = .levels.lowest(known.floor, item.floor)
             known.state = .Done
 
@@ -1444,6 +1506,7 @@ private impl ThreadEffects
             if known.callbacks != 0 and (not isOne or isLocked and not program.units[program.functions[last].unit].isStrict)
             {
                 known.level = AnyLevel
+                known.runs  = true
             }
 
             .closed.add(last)

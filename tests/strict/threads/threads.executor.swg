@@ -12,16 +12,19 @@ var g_Title: String
 
 func setTitle(text: string)
     where on g_Ui
+    where ends g_Title
 {
     g_Title = String.from(text)
 }
 
 func setFromAnywhere(text: string)
+    where ends g_Title
 {
     g_Title = String.from(text)     // swc-expected-error {{strict_err_unguarded_storage}}
 }
 
 func callsFromAnywhere()
+    where ends g_Title
 {
     setTitle("a")     // swc-expected-error {{strict_err_missing_clause}}
 }
@@ -37,6 +40,7 @@ func waitsForItself()
 // Right.
 func callsFromTheExecutor()
     where on g_Ui
+    where ends g_Title
 {
     setTitle("a")
 }

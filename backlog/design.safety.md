@@ -134,6 +134,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   type, from a parameter or a local, each wrong function beside a right one. Of 174 wrong reads of locals tried before, 60 were accepted.
 - Refusal of a right program (`tests/strict/open/memory.moved_parameter.swg`): what a function writes in an object that came by `#move`
   counts as something that its caller shows, and asks for a clause `ends any`.
+- Hole: in a body, `ends pair`, `ends me` or `ends .items` also covers what a pointer in this place only shows, and the caller, who knows
+  that `pair` does not own it, keeps its views of it (`tests/strict/open/memory.behind_a_view.swg`). Proposal: such a clause covers what the
+  place owns, and the body needs `ends pair.item` or `ends any Item` for the rest, as it does when it has no clause at all.
 - Evidence: a closure is one value for the checker, with its code and its captures, whatever holds it (`memoryclosure.swg`). The cases are
   `memory.closure_value.swg`, `memory.closure_values.swg`, `memory.closure_capture.swg`, `memory.closure_argument.swg`,
   `memory.taken_again.swg` and `memory.move_capture.swg`. `strictwatch.swg` with 40 seeds and every form accepts none of 342 with an
@@ -272,9 +275,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   its own `send` or `receive` can wait while no other end is left in the function.
 - Decided: `Swag.Level` on the field, the parameter or the variable that holds an end gives its channel a level (`threads.channel_levels.swg`).
   Who receives from one channel sends to a higher one, and an end that goes to a place with another level is refused.
-- Question for the owner: a function with several sending ends can wait for each one, and a function with several receiving ends cannot wait
-  to receive. One of the two has to be refused, or a circle could turn at each of them. A stage that spreads its work seemed more useful than
-  one that joins several channels, which can use one channel for all of them once an end that sends can be cloned.
+- Decided: a function with several sending ends can wait for each one, and a function with several receiving ends cannot wait to receive.
+  The design has the example of the two tasks that both do it. A stage with two sources receives both kinds from one channel, or has a task
+  for each source, as the message says.
+- Evidence: a view of guarded storage ends with the lock (`threads.guarded_views.swg`, `threads.guarded_places.swg`), and one of a `tls`
+  variable ends when another task can run on the thread (`threads.tls.swg`). A function that takes the lock of a variable itself does not
+  need `ends` for it: nobody who calls it can have a view.
+- Decided meanwhile: a function without `locks` nor `never locks` counts as one that can run another task, instead of asking for `ends tls` on
+  each function that calls a function value. Only a function that says what it locks has to say `ends tls` as well.
 - Limit: an end inside an array or a generic type, and one given through a function value or an interface, has no level or is refused.
 - Limit: a call that receives an end by pointer and waits is refused in the function that has this end, since nothing tells that it waits for
   this channel only. The helper takes the end with `#move`.

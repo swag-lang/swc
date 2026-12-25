@@ -148,8 +148,6 @@ private impl LatchCopier
     {
         let info = body.blocks[index]
         .append(body, info)
-        let block = .blocks.backPtr()
-        block.from = .newIndex[info.from]
         let last = .insts.backPtr()
         if last.op != .Jump and last.op != .Branch
         {
@@ -175,11 +173,6 @@ private impl LatchCopier
         last.a = .newIndex[last.a]
         last.b = .newIndex[last.b]
         block.predecessors = countEarlyEnds(body, header, latch)
-        for from in header until latch where isEarlyEnd(body, from, latch)
-        {
-            block.from = .newIndex[from]
-        }
-
         if .isMoved[latch]
         {
             return

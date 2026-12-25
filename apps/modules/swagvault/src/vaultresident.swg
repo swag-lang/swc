@@ -31,9 +31,6 @@ impl VaultResident
 {
     mtd start()
         where ends any Application.timersToDelete
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches
-        where ends any Theme.res.icons.lists
     {
         .running = true
         .icon    = expect Png.decode(AppIcon)
@@ -135,9 +132,6 @@ impl VaultResident
 
     mtd remind()
         where ends any Application.timersToDelete
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches
-        where ends any Theme.res.icons.lists
     {
         if not .settings.showReminder
         {
@@ -149,9 +143,6 @@ impl VaultResident
 
     mtd notify(message: string, reminder = false)
         where ends any Application.timersToDelete
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches
-        where ends any Theme.res.icons.lists
     {
         if not .running
         {

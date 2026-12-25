@@ -752,10 +752,11 @@ private impl EffectReader
 // Returns whether the callers of a function read its body in place of its clauses.
 private func isReadHere(program: *const Program, owner, target: u32)->bool
 {
-    // A body with an error has no code.
+    // The code of a body with an error is not complete, or is missing.
     if target >= program.owners.count or
        owner >= program.owners.count or
-       program.module.functions[target].code.count == 0
+       program.module.functions[target].code.count == 0 or
+       program.functions[program.owners[target]].bodyState == .Failed
     {
         return false
     }

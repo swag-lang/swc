@@ -897,6 +897,19 @@ impl Program
         var children: Array!{NodeId}
         deref first = tree.node(node).token
         deref last  = deref first
+
+        // A declaration is shown by its name or its first word, and a value entirely.
+        switch kind
+        {
+        case .SingleVarDecl, .StructDecl, .UnionDecl, .EnumDecl, .FunctionDecl, .AliasDecl:
+            deref first = tree.slot(node, 0) == NoToken ? tree.node(node).token : tree.slot(node, 0)
+            deref last  = deref first
+            return
+
+        default:
+            break
+        }
+
         if level < DepthLimit
         {
             tree.children(node, ref children)
@@ -910,13 +923,8 @@ impl Program
             deref last  = Math.max(deref last, childLast)
         }
 
-        // A declaration is shown by its name or its first word, and a value entirely.
         switch kind
         {
-        case .SingleVarDecl, .StructDecl, .UnionDecl, .EnumDecl, .FunctionDecl, .AliasDecl:
-            deref first = tree.slot(node, 0) == NoToken ? tree.node(node).token : tree.slot(node, 0)
-            deref last  = deref first
-
         case .CallExpr, .IntrinsicCallExpr, .IntrinsicCall, .IndexExpr,
              .IndexListExpr, .ParenExpr, .StructLiteral, .ArrayLiteral,
              .StructInitializerList, .CastExpr, .CompilerCallOne, .ConstraintBlock:

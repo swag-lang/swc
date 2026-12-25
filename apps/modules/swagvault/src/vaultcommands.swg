@@ -139,7 +139,6 @@ impl MainWindow
 
     // Answers the lens with the vaults the list knows; choosing one unfolds it.
     mtd describeVaults(results: *Lens.Results)
-        where ends any Theme.res.icons
         where ends results.sections
     {
         var section: maybe *Lens.Section

@@ -121,6 +121,16 @@ using Core, Net
 [[Net.downloadAsset]] then downloads one of the files of the release, and keeps it only when it has
 the announced size and SHA-256 digest.
 
+[[Net.selfUpdate]] chains all of it and replaces the running installation. A program using `gui`
+only has to hand its steps to [[Gui.AppearanceButton.enableUpdates]]:
+
+```swag
+appearance.enableUpdates(Net.selfUpdate({source: source, application: "tool", installed: "1.4.2"}))
+```
+
+An installation is a folder holding `files.txt`, the list of its files. Without it, as beside a
+program just built, nothing is offered, downloaded or replaced.
+
 ## Exchange WebSocket frames
 
 ```swag

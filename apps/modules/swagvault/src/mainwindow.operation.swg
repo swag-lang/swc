@@ -346,9 +346,6 @@ impl MainWindow
     // driver would corrupt what the drive is reading.
     mtd canChangeVault()->bool
         where ends any Application.timersToDelete
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches
-        where ends any Theme.res.icons.lists
     {
         if .operation.kind != .None or not .canModifyVault()
         {
@@ -884,9 +881,6 @@ impl MainWindow
     // Reports how a resize or a camouflage refresh ended, back on the list.
     mtd finishResize(operationError: maybe any)
         where ends any Application.timersToDelete
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches
-        where ends any Theme.res.icons.lists
     {
         if isCanceledError(operationError)
         {

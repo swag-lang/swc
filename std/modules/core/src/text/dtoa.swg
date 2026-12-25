@@ -258,7 +258,7 @@ func fmtF(dst: *ConcatBuffer, neg, forceSign: bool, d: DecimalSlice, prec: s64, 
 public func append(buf: *ConcatBuffer, val: f64, fmt: u8, precision: s64, forceSign: bool)
     where ends buf.firstBucket
 {
-    appendWithFormat(buf, val, fmt, precision, forceSign, g_CultureInfo.numberFormat)
+    appendWithFormat(buf, val, fmt, precision, forceSign, deref currentNumberFormat())
 }
 
 // Appends a float with JSON's culture-independent decimal point and signs.

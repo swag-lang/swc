@@ -500,12 +500,12 @@ func convertInt(buf: *ConcatBuffer, value: maybe const any, fmt: ConvertFormatIn
     // Prepend the negative character
     if signedValue < 0
     {
-        tmp[cpt] = cast(u8, g_CultureInfo.numberFormat.negativeSign)
+        tmp[cpt] = cast(u8, currentNumberFormat().negativeSign)
         cpt      -= 1
     }
     else if fmt.forceSign
     {
-        tmp[cpt] = cast(u8, g_CultureInfo.numberFormat.positiveSign)
+        tmp[cpt] = cast(u8, currentNumberFormat().positiveSign)
         cpt      -= 1
     }
 

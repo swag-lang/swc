@@ -412,6 +412,34 @@ impl ScreenSpaceLighting
     private const WorldGatherSwag = #run kept(swagStage("publishGather", [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagWorldGather]))
     private const GatherPlaceSwag = #run kept(swagStage("placeGather", [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagGatherPoint, SwagWorldGather, swagFile("gatherplace.swg", #include("shaders/gatherplace.swg"))]))
 
+    // The traced occlusion and the traced shadow, for a device without ray queries and for one that has them.
+    private const TracedOcclusionSwag: [2] string = [#run occlusionShader(.None), #run occlusionShader(.Top)]
+    private const TracedShadowSwag:    [2] string = [#run shadowShader(.None), #run shadowShader(.Top)]
+
+    private func occlusionShader(mode: Shading.TraceMode)->string
+    {
+        let files = [SwagCommon, SwagScreenSpace, RayScene.SwagRays, swagFile("tracedocclusion.swg", #include("shaders/tracedocclusion.swg"))]
+        return kept(swagStage("traceOcclusion", files, [cast(u64, mode)]))
+    }
+
+    private func shadowShader(mode: Shading.TraceMode)->string
+    {
+        let files = [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface, swagFile("tracedshadow.swg", #include("shaders/tracedshadow.swg"))]
+        return kept(swagStage("traceShadow", files, [cast(u64, mode | .Panes)]))
+    }
+
+    // Returns the two texts of the traced occlusion, whose GLSL is that of [[tracedOcclusionSource]].
+    func tracedOcclusionShaders(device: IDevice, glsl: string)->ShaderSources
+    {
+        return {glslCompute: glsl, swagCompute: TracedOcclusionSwag[device.features().rayQuery ? 1 : 0], name: "tracedocclusion.comp"}
+    }
+
+    // Returns the two texts of the traced shadow, whose GLSL is that of [[tracedShadowSource]].
+    func tracedShadowShaders(device: IDevice, glsl: string)->ShaderSources
+    {
+        return {glslCompute: glsl, swagCompute: TracedShadowSwag[device.features().rayQuery ? 1 : 0], name: "tracedshadow.comp"}
+    }
+
     // The variants of the temporal filter.
     private const SwagTemporal           = #include("shaders/temporal.swg")
     private const OcclusionTemporalSwag  = #run screenShader("accumulateSignal", "temporal.swg", SwagTemporal, [cast(u64, Shading.TemporalSignal.Occlusion)])
@@ -493,7 +521,7 @@ impl ScreenSpaceLighting
 
     // Returns the compute stage of the traced occlusion: the traced scene, whose push constants it
     // shares, then the shared declarations and its body.
-    private func tracedOcclusionSource()->String
+    func tracedOcclusionSource()->String
     {
         var result = String.from("#version 450\n")
         result += RayScene.ShaderSource
@@ -504,7 +532,7 @@ impl ScreenSpaceLighting
 
     // Returns the compute stage of the traced shadow: the traced scene with its extra push
     // constants and thin panes, then the shared declarations and its body.
-    private func tracedShadowSource()->String
+    func tracedShadowSource()->String
     {
         var result = String.from("#version 450\n#define TRACE_PASS_EXTRA\n#define TRACE_THIN_GLASS\n")
         result += RayScene.ShaderSource
@@ -718,7 +746,12 @@ impl ScreenSpaceLighting
 
     private func effectPipeline(device: IDevice, interactive: maybe *VulkanDevice, name, text: string, defines: string = "")->PipelineHandle fail
     {
-        let desc = ComputePipelineDesc{shaders: {glslCompute: text, swagCompute: swagOf(name, defines), name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes}
+        return try effectOf(device, interactive, {glslCompute: text, swagCompute: swagOf(name, defines), name: name})
+    }
+
+    private func effectOf(device: IDevice, interactive: maybe *VulkanDevice, shaders: ShaderSources)->PipelineHandle fail
+    {
+        let desc = ComputePipelineDesc{shaders: shaders, pushConstantBytes: ScreenDispatch.PushConstantBytes}
         return interactive ? interactive.adoptCompute(desc) : try device.createComputePipeline(desc)
     }
 
@@ -727,7 +760,7 @@ impl ScreenSpaceLighting
         if not .tracedShadowPipeline.isValid()
         {
             let text = tracedShadowSource()
-            .tracedShadowPipeline = try effectPipeline(device, interactive, "tracedshadow.comp", text)
+            .tracedShadowPipeline = try effectOf(device, interactive, tracedShadowShaders(device, text))
         }
 
         if not .guidePipeline.isValid()
@@ -752,7 +785,7 @@ impl ScreenSpaceLighting
         if not .tracedOcclusionPipeline.isValid()
         {
             let text = tracedOcclusionSource()
-            .tracedOcclusionPipeline = try effectPipeline(device, interactive, "tracedocclusion.comp", text)
+            .tracedOcclusionPipeline = try effectOf(device, interactive, tracedOcclusionShaders(device, text))
         }
 
         return .tracedOcclusionPipeline.isValid()

@@ -88,11 +88,12 @@ const XmlUnicodeDocument = "<é_2><value>x</value>\r\n</é_2>"
         limit: u64
     }
 
-    let culture  = Globalization.currentCulture()
-    let previous = culture.numberFormat
-    defer culture.numberFormat = previous
+    let previous = Globalization.currentCulture()
+    defer Globalization.setCurrentCulture(deref previous)
+    var culture = deref previous
     culture.numberFormat.negativeSign = '~'
     culture.numberFormat.positiveSign = '^'
+    Globalization.setCurrentCulture(culture)
 
     let payload = Integers{small: Swag.S8.Min, short: Swag.S16.Min, word: 93, wide: Swag.S64.Min, limit: Swag.U64.Max}
     const Canonical = "<root><small>-128</small><short>-32768</short><word>93</word><wide>-9223372036854775808</wide><limit>18446744073709551615</limit></root>"
@@ -1111,14 +1112,15 @@ func xmlAssertIntegerOverflow!{T}(token: string)
 
 #test
 {
-    let culture = Globalization.currentCulture()
-    let previousNumberFmt = culture.numberFormat
-    defer culture.numberFormat = previousNumberFmt
+    let previous = Globalization.currentCulture()
+    defer Globalization.setCurrentCulture(deref previous)
+    var culture = deref previous
     culture.numberFormat = Globalization.CultureInfo.fromName("fr-FR").numberFormat
+    Globalization.setCurrentCulture(culture)
 
     xmlAssertNative(" 1.5<", 1.5_f32)
     xmlAssertNative(" -2.5<", -2.5_f64)
-    Swag.require(culture.numberFormat.decimalSeparator == ',')
+    Swag.require(Globalization.currentCulture().numberFormat.decimalSeparator == ',')
 }
 
 // Numeric overflow must fail instead of returning the parser's saturated value.

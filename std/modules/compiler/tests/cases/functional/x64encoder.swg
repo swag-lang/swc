@@ -340,6 +340,22 @@ func require(asm: *X64.Assembler, expected: string)
     require(ref asm, "39 7C 24 08")     // cmp [rsp+8],edi
     asm.compareStore(3, Mem{base: R12}, R9)
     require(ref asm, "4D 39 0C 24")     // cmp [r12],r9
+    asm.update(.Add, 0, Mem{base: Rsp, disp: 8}, Rsi)
+    require(ref asm, "40 00 74 24 08")     // add [rsp+8],sil
+    asm.update(.Sub, 1, Mem{base: Rsp, disp: 8}, R9)
+    require(ref asm, "66 44 29 4C 24 08")     // sub [rsp+8],r9w
+    asm.update(.Xor, 2, Mem{base: Rsp, disp: 8}, Rdi)
+    require(ref asm, "31 7C 24 08")     // xor [rsp+8],edi
+    asm.update(.And, 3, Mem{base: R12}, R9)
+    require(ref asm, "4D 21 0C 24")     // and [r12],r9
+    asm.updateImm(.Or, 0, Mem{base: Rsp, disp: 8}, 7)
+    require(ref asm, "80 4C 24 08 07")     // or byte ptr [rsp+8],7
+    asm.updateImm(.Add, 1, Mem{base: Rsp, disp: 8}, -1)
+    require(ref asm, "66 83 44 24 08 FF")     // add word ptr [rsp+8],-1
+    asm.updateImm(.Sub, 2, Mem{base: Rsp, disp: 8}, 1000)
+    require(ref asm, "81 6C 24 08 E8 03 00 00")     // sub dword ptr [rsp+8],1000
+    asm.updateImm(.Add, 3, Mem{base: R12}, 1)
+    require(ref asm, "49 83 04 24 01")     // add qword ptr [r12],1
     asm.testImm(0, Rsi, 0x20)
     require(ref asm, "40 F6 C6 20")     // test sil,0x20
     asm.testImm(0, R12, -128)

@@ -100,6 +100,28 @@ impl ProbeScene
         return result
     }
 
+    // Adds the two atlases, of random light and distances. A volume then names them at [[Atlases]], before their sampler and the data.
+    mtd const addAtlases(twins: *ShaderTwins, random: *Random.Generator)
+    {
+        var light: Array!{Shading.F32x4}
+        let small = .volume.atlasSize(ProbeVolume.IrradianceTexels)
+        for cast(u64, small.width) * small.height
+        {
+            light.add([random.nextF32(), random.nextF32(0, 3), random.nextF32(), 1])
+        }
+
+        twins.addTexture(small.width, small.height, .Rgba32Float, light.toSlice())
+        let large = .volume.atlasSize(ProbeVolume.VisibilityTexels)
+        light.clear()
+        for cast(u64, large.width) * large.height
+        {
+            let distance = random.nextF32(0.3, 2)
+            light.add([distance, distance * distance + random.nextF32(0, 0.1), 0, 0])
+        }
+
+        twins.addTexture(large.width, large.height, .Rgba32Float, light.toSlice())
+    }
+
     // Lists every third probe for all its rays and others for the fixed ones, then the directions.
     mtd addSchedule(random: *Random.Generator)
     {

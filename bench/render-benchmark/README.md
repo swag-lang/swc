@@ -312,6 +312,19 @@ py -3.12 "$root/bench/render-benchmark/run.py" run --corpus "$bench/corpus" `
   --cache "$bench/cache" --driver "$bench/out/prismbench.exe" --output "$bench/report" --frames 150
 ```
 
+### Shaders in GLSL and in Swag
+
+`languages.py` compares the GPU time of each pass between the two languages of the shaders of Prism, on the
+scenes of the repository. It needs only `prismbench` and a hardware driver: a software one measures the processor.
+
+```sh
+python3 bench/render-benchmark/languages.py --driver "$bench/out/prismbench" --output "$bench/languages"
+```
+
+It writes `report.md`, the profiles and an image of each scene in each language. Leave the machine idle, and
+compare a difference with the spread beside it. The passes whose shaders are still in GLSL alone, as listed in
+the [design](../../docs/design/shaders/README.md), run the same code twice and give the noise.
+
 The local Crytek Sponza comparison input runs from the sibling filesamples corpus. From the
 repository root, render its first authored camera after 48 steady frames:
 

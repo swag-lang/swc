@@ -312,6 +312,18 @@ impl ScreenView
         return scale > 1 ? cast(S32x2, [cast(s32, frame & 1), cast(s32, (frame >> 1) & 1)]) : cast(S32x2, [0, 0])
     }
 
+    // Returns where the rays of a surface of the depth buffer start.
+    //
+    // Move toward the camera by the world-space uncertainty of the stored depth, so that a ray does not start behind its own
+    // surface.
+    mtd const rayStart(uv: F32x2, stored: f32)->F32x3
+    {
+        let position = .worldPosition(uv, stored)
+        let depth    = .linearDepth(stored)
+        let next     = .linearDepth(cast #bit (f32, cast #bit (u32, stored) + 1))
+        return position + normalize(.towardCamera(position)) * (4 * Swag.max(next - depth, 0) * .stretch(position, depth))
+    }
+
     // Returns the pixel that texel `cell` of a signal of `scale` stands for, with an offset from [[signalOffset]].
     mtd const signalPixel(cell: S32x2, scale: u32, offset: S32x2)->S32x2
     {

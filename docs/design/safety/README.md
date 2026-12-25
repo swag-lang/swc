@@ -949,6 +949,11 @@ On 2026-12-25, by the owner:
     A clause has one distance here: the new object, or what it owns, shows `y` itself. What `y` owns has its own name
     (`result keeps y.items`), as has what a view of `y` shows (`result keeps y.style`). What the new object only shows must show nothing
     that a clause would have to name. A function that returns a new object or an old one writes both `result keeps y` and `result from y`.
+17. **The current culture is one shared value, read only and replaced whole.** `currentCulture()` gives a `*const CultureInfo` that never
+    changes nor ends, and `setCurrentCulture(culture)` puts a copy of another one in its place, with one atomic store. The other choice was one
+    culture for each thread: a program that sets its culture in `main` would have found `en-US` again in its tasks, without an error. An
+    operation reads the culture once, so that a number never mixes two of them. A culture that is replaced stays in memory until the end of the
+    program, since a thread can still read it: they are few, and a program that needs many of them gives a `CultureInfo` to what formats.
 
 On the same day, by the lead of the work, from the questions of the agents:
 

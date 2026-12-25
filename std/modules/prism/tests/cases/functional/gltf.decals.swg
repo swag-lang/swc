@@ -187,6 +187,28 @@ using Core, Core.Math
     Swag.require(renderer.decalGrid.count == 0 and (renderer.materials[0].key & ShaderKey.DecalBit) == 0)
 }
 
+// Two distant projectors must not allocate a dense grid across the empty world.
+#test
+{
+    var device: RecordingDevice
+    var renderer = expect Renderer.create(ref device, {quality: .Reference})
+    var scene: Scene
+    scene.materials.add(Material{})
+    for distance in [-1000.0_f32, 1000.0_f32]
+    {
+        var box = Matrix4x4.createScale({1, 1, 1})
+        box.m[3, 0] = distance
+        box.m[3, 1] = distance
+        box.m[3, 2] = distance
+        scene.decals.add(Decal{boxToWorld: box, material: 0})
+    }
+
+    expect renderer.upload(ref scene)
+    let records = 3 + 4 * scene.decals.count
+    Swag.require(renderer.decalGrid.count >= records + scene.decals.count)
+    Swag.require(renderer.decalGrid.count <= records + 256 * (scene.decals.count + 1))
+}
+
 #test
 {
     let scene = expect Scene.decode(#raw """

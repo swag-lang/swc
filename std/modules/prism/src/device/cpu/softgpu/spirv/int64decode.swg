@@ -159,10 +159,11 @@ impl Decoder
 
         case SpvOp.BitwiseAnd, SpvOp.BitwiseOr, SpvOp.BitwiseXor, SpvOp.Not, SpvOp.Bitcast,
              SpvOp.CopyLogical, SpvOp.CompositeConstruct, SpvOp.CompositeExtract,
-             SpvOp.CompositeInsert, SpvOp.VectorShuffle, SpvOp.CopyObject, SpvOp.Phi,
-             SpvOp.Load, SpvOp.AccessChain, SpvOp.InBoundsAccessChain, SpvOp.FunctionCall,
-             SpvOp.ExtInst, SpvOp.VectorExtractDynamic, SpvOp.VectorInsertDynamic,
-             SpvOp.ArrayLength, SpvOp.SampledImage, SpvOp.Image, SpvOp.Select:
+             SpvOp.CompositeInsert, SpvOp.VectorShuffle, SpvOp.CopyObject,
+             SpvOp.Phi, SpvOp.Load, SpvOp.AccessChain, SpvOp.InBoundsAccessChain,
+             SpvOp.FunctionCall, SpvOp.ExtInst, SpvOp.VectorExtractDynamic,
+             SpvOp.VectorInsertDynamic, SpvOp.ArrayLength, SpvOp.SampledImage,
+             SpvOp.Image, SpvOp.Select, SpvOp.ConvertUToAccelerationStructureKHR:
             return false
 
         default:

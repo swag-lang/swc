@@ -891,17 +891,20 @@ func special(s: [..] const u8)->{ value: f64, eat: u32 }
 // parsers.
 public func parse(s: [..] const u8)->{ value: f64, eat: u32, ovf: bool } fail
 {
+    // One read, so that both readers see the same culture.
+    let format = currentNumberFormat()
+
     // Short tokens return without the error test of a forwarded `try`.
     if s.count
     {
-        let short = shortNumber(s, g_CultureInfo.numberFormat)
+        let short = shortNumber(s, deref format)
         if short.ok
         {
             return {value: short.f, eat: cast(u32, short.eat), ovf: false}
         }
     }
 
-    return try parseGeneral(s, g_CultureInfo.numberFormat)
+    return try parseGeneral(s, deref format)
 }
 
 // Reads the number at the start of `s` in one pass when its mantissa has at most nineteen digits

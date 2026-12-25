@@ -1,13 +1,13 @@
 #global internal
 #global namespace Shading
 
-// The fragment stage that shades the opaque surfaces, over the depth of the passes before it.
+// The fragment stage of the opaque surfaces, and what they read of the passes in the space of the screen.
 
 private const ShortHistory = 2.0_f32     // Frames of the final gather that can stand alone, from the fewest to the most.
 private const LongHistory  = 10.0_f32
 
 // Returns what the passes in the space of the screen found at a pixel.
-private func screenLightAt(frame: *const FrameConstants, at: F32x4)->ScreenLight
+func screenLightAt(frame: *const FrameConstants, at: F32x4)->ScreenLight
 {
     var result = ScreenLight{needsDiffuse: true}
     let maps   = frame.screenTextures
@@ -43,7 +43,7 @@ private func screenLightAt(frame: *const FrameConstants, at: F32x4)->ScreenLight
 }
 
 // Returns the occlusion of the screen at a pixel: its bent normal, zero for none, then the visibility.
-private func screenOcclusion(frame: *const FrameConstants, at: F32x4)->F32x4
+func screenOcclusion(frame: *const FrameConstants, at: F32x4)->F32x4
 {
     let maps = frame.screenTextures
     if maps.x == 0 or maps.w == 0
@@ -57,7 +57,7 @@ private func screenOcclusion(frame: *const FrameConstants, at: F32x4)->F32x4
 
 // Returns the light of the emissive triangles that their pass found at a pixel, when the surface that it traced is the one at `distance`
 // from the camera: the pass traces the centers of the pixels, so a covered sample of an edge can see another surface.
-private func emittedLight(frame: *const FrameConstants, at: F32x4, distance: f32)->F32x3
+func emittedLight(frame: *const FrameConstants, at: F32x4, distance: f32)->F32x3
 {
     let table = frame.emissiveLighting
     if table.x == 0
@@ -97,7 +97,7 @@ private func emittedLight(frame: *const FrameConstants, at: F32x4, distance: f32
 
 // Returns the share of the light of the sun that reaches a pixel past what the contact pass traced. It applies to the only directional
 // light whose rays were traced.
-private func contactVisibility(frame: *const FrameConstants, light: *const LightRecord, at: F32x4, depth: f32)->f32
+func contactVisibility(frame: *const FrameConstants, light: *const LightRecord, at: F32x4, depth: f32)->f32
 {
     let traced = frame.contactShadows
     if traced.x == 0 or not light.isDirectional() or light.shadows.y != traced.y
@@ -135,7 +135,7 @@ private func contactVisibility(frame: *const FrameConstants, light: *const Light
 
 // Returns the traced shadow of the sun at a pixel, or at the one beside it whose surface is the nearest in depth when the pixel holds
 // another surface, as the edge of several samples does.
-private func tracedVisibility(map: u32, at: F32x4, depth: f32)->f32
+func tracedVisibility(map: u32, at: F32x4, depth: f32)->f32
 {
     let pixel  = cast(S32x2, at.xy)
     var traced = fetchTexel(map, pixel)
@@ -161,106 +161,24 @@ private func tracedVisibility(map: u32, at: F32x4, depth: f32)->f32
     return traced.w
 }
 
-// Returns the share of a light that reaches a surface seen at the pixel `at`.
-private func lightVisibility!{IsPunctual: bool, HasMaps: bool, HasFilters: bool}(frame: *const FrameConstants, lights: SceneLights, light: *const LightRecord, surface: *const ShadowSurface, at: F32x4)->F32x3
-{
-    var share = 1.0_f32
-    if light.isDirectional()
-    {
-        let traced = frame.contactShadows
-        let medium = lights.mediumTransmittance(surface.place, -light.direction)
-        if traced.z != 0 and light.shadows.y == traced.y
-        {
-            return splat3(tracedVisibility(traced.x, at, surface.depth) * medium)
-        }
-
-        share = contactVisibility(frame, light, at, surface.depth) * medium
-    }
-
-    #static if HasMaps
-    {
-        return share > 0 ? lights.casterVisibility!{IsPunctual, HasFilters}(light, surface) * share : splat3(0)
-    }
-    else
-    {
-        return splat3(share)
-    }
-}
-
+// Shades an opaque surface, over the depth of the passes before it.
 #[Swag.Shader(.Fragment), Swag.EarlyDepthTest]
 func shadeOpaque!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->F32x4
 {
-    let push    = ref given
-    let key     = SurfaceKey{Key}
-    let options = SurfaceOptions{Options}
-    let frame   = frameAt(push.frame)
-    if key.has(SurfaceKey.LevelFade)
+    let push = ref given
+    if SurfaceKey{Key}.has(SurfaceKey.LevelFade)
     {
         clipLevelFade(push.levelFade)
     }
 
-    let at        = Swag.Gpu.fragmentPosition()
-    let isFront   = Swag.Gpu.isFrontFacing()
-    let normal    = key.has(SurfaceKey.FlatNormals) ? faceNormal(frame, input.place) : input.normal
-    let reader    = materialReader!{Key, Options}(ref input, push, frame)
-    let baseColor = reader.baseColor()
-    let toCamera  = frame.towardCamera(input.place)
-    var color: F32x3
-    if frame.exposure.y > 0
+    let frame = frameAt(push.frame)
+    let at    = Swag.Gpu.fragmentPosition()
+    var color = shadeSurface!{Key, Options}(ref input, push, frame, at).xyz
+    if frame.exposure.y == 0
     {
-        // Lift the dark materials, and keep enough shading toward the camera to read the shapes.
-        let facing = Swag.abs(Swag.vecDot(normalize(normal), normalize(toCamera)))
-        color = mix(baseColor.xyz, splat3(1), 0.18) * mix(0.72_f32, 1.0, facing)
-    }
-    else
-    {
-        color = baseColor.xyz
-        if not key.has(SurfaceKey.Unlit)
-        {
-            let sky     = Sky{ref frame.environment, options.has(SurfaceOptions.PunctualOnly)}
-            let shape   = surfaceFrame(normal, input.tangent, isFront)
-            var surface = LitSurface.seen(reader.core(ref shape, baseColor.xyz, input.place), shape.normal, input.place, normalize(toCamera), sky)
-            surface.hide(screenOcclusion(frame, at))
-            let field = ProbeField{volume: push.probeVolume, data: push.probeData}
-            color = surface.surroundings(sky, screenLightAt(frame, at), field, options.has(SurfaceOptions.Probes), key.hasMap(.Normal))
-
-            let response = surface.response()
-            var incidence: Incidence
-            if surface.pointIncidence(frame.lightDirection.xyz, frame.lightColor.xyz, ref incidence)
-            {
-                color += response.shade(ref incidence)
-            }
-
-            if options.has(SurfaceOptions.Lights)
-            {
-                const OnlyPoints = SurfaceOptions{Options}.has(SurfaceOptions.PunctualOnly)
-                const HasMaps    = not SurfaceOptions{Options}.has(SurfaceOptions.NoShadowMaps)
-                const HasFilters = SurfaceOptions{Options}.has(SurfaceOptions.FilteredShadows)
-                let lights   = SceneLights{push.lightData, options.has(SurfaceOptions.PointsOnly)}
-                let list     = lights.listAt(input.place, at.xy)
-                let receiver = ShadowSurface{input.place, surface.face, Swag.Gpu.dFdx(input.place), Swag.Gpu.dFdy(input.place), list.depth}
-                for i in list.directional + list.count
-                {
-                    let light = lights.light(ref list, i)
-                    if surface.incidence(lights, ref light, OnlyPoints, ref incidence)
-                    {
-                        let visibility = lightVisibility!{OnlyPoints, HasMaps, HasFilters}(frame, lights, ref light, ref receiver, at)
-                        if Swag.vecAny(visibility > 0)
-                        {
-                            color += response.shade(ref incidence) * visibility
-                        }
-                    }
-                }
-            }
-
-            color += reader.emission()
-        }
-
         let away = input.place - frame.cameraPosition.xyz
         color += emittedLight(frame, at, Swag.sqrt(Swag.vecDot(away, away)))
     }
 
-    // The highlight of a mirror smaller than a pixel can pass the range of the target. Keep infinities out of the bloom and of the
-    // history.
-    return withAlpha(Swag.min(color * frame.exposure.x, splat3(65504)), 1)
+    return withAlpha(storedLight(color * frame.exposure.x), 1)
 }

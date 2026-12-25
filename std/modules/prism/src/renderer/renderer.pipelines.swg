@@ -526,8 +526,6 @@ impl Renderer
         return result
     }
 
-    private const SwagAlphaLayers = #run swagFile("alphalayers.swg", #include("shaders/alphalayers.swg"))
-
     // Returns the description of the resolve of the exact alpha layers.
     func alphaResolveDesc(vertex, fragment: string)->PipelineDesc
     {
@@ -671,7 +669,7 @@ internal impl Renderer
         var result: #returntype
         if not mesh
         {
-            let {vertex, fragment} = #move swagSurfaceStages(key, .device.features().maxColorImages >= 3, lights)
+            let {vertex, fragment} = #move swagSurfaceStages(key, .device.features().maxColorImages >= 3, lights, .device.features().fragmentStores)
             result.swagVertex   = #move vertex
             result.swagFragment = #move fragment
         }

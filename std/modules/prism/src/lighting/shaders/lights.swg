@@ -171,8 +171,13 @@ impl SceneLights
     // Returns a light of `list`.
     mtd const light(list: *const LightList, position: u32)->LightRecord
     {
-        let index  = position < list.directional ? .header().directional[position].x : bufferAt!{u32}(.descriptor)[list.first + position - list.directional]
-        let record = cast(*const LightRecord, ref .texels()[list.records + index * 6])
+        // The directional lights are the same for the whole draw. Reading them apart lets a device keep them out of its vectors.
+        if position < list.directional
+        {
+            return deref .recordAt(list, .header().directional[position].x)
+        }
+
+        let record = .recordAt(list, bufferAt!{u32}(.descriptor)[list.first + position - list.directional])
         if .onlyPoints
         {
             return {position: record.position, kind: cast(u32, LightShape.Point), intensity: record.intensity, shadow: record.shadow}
@@ -180,6 +185,8 @@ impl SceneLights
 
         return deref record
     }
+
+    private mtd const recordAt(list: *const LightList, index: u32)->*const LightRecord => cast(*const LightRecord, ref .texels()[list.records + index * 6])
 
     // Returns the share of a directional light, which comes from the unit direction `toward`, that the fog of the volume lets through to
     // `place`, over the reach of this fog.

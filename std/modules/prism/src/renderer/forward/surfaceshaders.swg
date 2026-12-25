@@ -50,22 +50,24 @@ private func lightFiles()->string
     result += SwagLightShadows
     result += swagFile("lighting.swg", #include("../shaders/lighting.swg"))
     result += swagFile("opaque.swg", #include("../shaders/opaque.swg"))
+    result += swagFile("shading.swg", #include("../shaders/shading.swg"))
+    result += swagFile("layers.swg", #include("../shaders/layers.swg"))
+    result += swagFile("refraction.swg", #include("../shaders/refraction.swg"))
+    result += SwagFogTail
+    result += SwagTransparentEmission
+    result += SwagAlphaLayers
+    result += swagFile("blended.swg", #include("../shaders/blended.swg"))
     return kept(result)
 }
-
-// Features whose light exists in Swag.
-private const LitFeatures = MaterialFeatures.Unlit | .Ior | .Specular | .TextureTransform
 
 // Bits of a key that only choose the state of the pipeline, or a variant that the options name.
 private const StateMask = ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit | (7_u64 << ShaderKey.PassShift) | ShaderKey.ProbesBit | ShaderKey.FilteredLightBit |
                           ShaderKey.PunctualOnlyBit | ShaderKey.SamplesMask | ShaderKey.NeutralBit | ShaderKey.NoShadowMapsBit | ShaderKey.PointLightsOnlyBit
 
-// Returns the stages of the variant `key` of a forward pass in Swag, empty for one that only exists in GLSL: shading, packed cluster
-// pages and deformed meshes. `hasReflectance` tells whether the G-buffer has a third image, and `hasLights` whether the pass reads the
-// lights of the frame.
-//
-// Of the shading passes, only the opaque one exists in Swag, for the materials of [[LitFeatures]].
-func swagSurfaceStages(key: ShaderKey, hasReflectance, hasLights: bool)->{vertex, fragment: String}
+// Returns the stages of the variant `key` of a forward pass in Swag, empty for one that only exists in GLSL: packed cluster pages,
+// deformed meshes and the resolve of the visibility buffer. `hasReflectance` tells whether the G-buffer has a third image, `hasLights`
+// whether the pass reads the lights of the frame, and `hasStores` whether its fragments can write in a buffer.
+func swagSurfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores: bool)->{vertex, fragment: String}
 {
     var result: #returntype
     let pass = key.pass()
@@ -96,12 +98,24 @@ func swagSurfaceStages(key: ShaderKey, hasReflectance, hasLights: bool)->{vertex
         entry = "identifySurface"
 
     case .Opaque:
-        if key.features() & ~LitFeatures or key.has(ShaderKey.GBufferNormalBit)
+        if key.has(ShaderKey.GBufferNormalBit)
         {
             return result
         }
 
         entry = "shadeOpaque"
+
+    case .Transparent:
+        let isBlended = key.alphaMode() == .Blend
+        if not isBlended and not (key.features() & .Transmission)
+        {
+            return result
+        }
+
+        entry = isBlended ? "shadeBlended" : "shadePane"
+
+    case .AlphaCapture:
+        entry = "captureSurface"
 
     default:
         return result
@@ -132,6 +146,12 @@ func swagSurfaceStages(key: ShaderKey, hasReflectance, hasLights: bool)->{vertex
             options |= Shading.SurfaceOptions.FilteredShadows
         }
 
+        // No depth marks the transparent surfaces.
+        if hasStores and pass != .Opaque
+        {
+            options |= Shading.SurfaceOptions.MarksPages
+        }
+
         options |= Shading.SurfaceOptions.Lights
     }
 
@@ -139,6 +159,6 @@ func swagSurfaceStages(key: ShaderKey, hasReflectance, hasLights: bool)->{vertex
     let bits       = key.bits & ~StateMask
     let vertexBits = bits & (ShaderKey.PrimitiveMask | ShaderKey.VisibilityBit | (3_u64 << ShaderKey.AlphaShift))
     result.vertex   = swagStage("placeSurface", [SwagSurface], [vertexBits, options & 15])
-    result.fragment = pass == .Opaque ? swagStage(entry, [SwagSurface, SwagSurfaceLight], [bits, options]) : swagStage(entry, [SwagSurface], entry == "keepDepth" ? [] : [bits, options])
+    result.fragment = pass == .Opaque or pass == .Transparent or pass == .AlphaCapture ? swagStage(entry, [SwagSurface, SwagSurfaceLight], [bits, options]) : swagStage(entry, [SwagSurface], entry == "keepDepth" ? [] : [bits, options])
     return result
 }

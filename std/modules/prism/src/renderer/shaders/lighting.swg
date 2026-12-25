@@ -14,7 +14,10 @@ func largestOf(v: F32x3)->f32 => Swag.max(Swag.max(v.x, v.y), v.z)
 // A surface ready to be lit.
 struct LitSurface
 {
+    key:               SurfaceKey
+    sky:               Sky
     core:              SurfaceCore
+    layers:            SurfaceLayers
     face:              F32x3     // Its normal without its maps.
     place:             F32x3     // In the world.
     view:              F32x3     // Unit direction to the viewer.
@@ -30,10 +33,13 @@ struct LitSurface
 // What a light brings to a surface, integrated over its shape for each lobe.
 struct Incidence
 {
-    toward:     F32x3     // Unit direction to the center of the light.
+    toLight:    F32x3     // From the surface to the center of the light, a unit direction for a directional one.
+    toward:     F32x3     // The same, always a unit direction.
+    intensity:  F32x3     // Illuminance that a point at the center would bring to a surface that faces it.
     irradiance: F32x3     // Weighted by the cosine of the normal, for the diffuse lobe.
     specular:   F32x3     // Of the GGX lobe, without its Fresnel term.
     fresnel:    f32       // Weight of the reflectance at grazing incidence in this term.
+    coat:       F32x3     // Of the lobe of the coat, without its Fresnel term.
 }
 
 private func reflectAround(v, normal: F32x3)->F32x3 => v - normal * (2 * Swag.vecDot(normal, v))
@@ -48,37 +54,65 @@ private func halfDirection(a, b: F32x3)->F32x3
 impl LitSurface
 {
     // Returns the surface of `core` seen from the unit direction `view`, without what the screen hides from it.
-    func seen(core: SurfaceCore, face, place, view: F32x3, sky: Sky)->LitSurface
+    func seen(key: SurfaceKey, core: SurfaceCore, face, place, view: F32x3, sky: Sky)->LitSurface
     {
         let nv    = clamp(Swag.vecDot(core.normal, view), 0.0_f32, 1.0_f32)
         let alpha = core.roughness * core.roughness
-        return {core: core, face: face, place: place, view: view, nv: nv, alpha: alpha, lobe: sky.lobe(nv, core.roughness), bentNormal: core.normal, ambientVisibility: 1,
+        return {key: key, sky: sky, core: core, face: face, place: place, view: view, nv: nv, alpha: alpha, lobe: sky.lobe(nv, core.roughness), bentNormal: core.normal, ambientVisibility: 1,
                 nearVisibility: 1, specularOcclusion: reflectionVisibility(nv, core.occlusion, alpha)}
     }
+
+    // Returns the roughness of the lobe along the fibers, for the one across them.
+    private mtd const alongFibers(alpha: f32)->f32 => mix(alpha, 1.0_f32, .layers.fibers * .layers.fibers)
 
     // Returns the GGX lobe toward `light`, times the cosine of the light.
     mtd const lobeToward(light, half: F32x3, alpha: f32)->f32
     {
-        let nl = clamp(Swag.vecDot(.core.normal, light), 0.0_f32, 1.0_f32)
-        let nh = clamp(Swag.vecDot(.core.normal, half), 0.0_f32, 1.0_f32)
+        let normal = .core.normal
+        let nl     = clamp(Swag.vecDot(normal, light), 0.0_f32, 1.0_f32)
+        let nh     = clamp(Swag.vecDot(normal, half), 0.0_f32, 1.0_f32)
+        if .key.has(SurfaceKey.Anisotropy)
+        {
+            let along    = .alongFibers(alpha)
+            let tangent  = .layers.tangent
+            let across   = Swag.vecCross(normal, tangent)
+            let h: F32x3 = [Swag.vecDot(tangent, half), Swag.vecDot(across, half), nh]
+            let l: F32x3 = [Swag.vecDot(tangent, light), Swag.vecDot(across, light), nl]
+            let v: F32x3 = [Swag.vecDot(tangent, .view), Swag.vecDot(across, .view), .nv]
+            return nl * visibilityBrushed(l, v, nl, .nv, along, alpha) * distributionBrushed(h, along, alpha)
+        }
+
         return nl * visibilitySmith(alpha, nl, .nv) * distributionGgx(alpha, nh)
     }
+
+    // Returns the lobe of the coat toward `light`, times the cosine of the light.
+    mtd const coatToward(light, half: F32x3, alpha: f32)->f32
+    {
+        let normal = .layers.coatNormal
+        let nl     = clamp(Swag.vecDot(normal, light), 0.0_f32, 1.0_f32)
+        let nv     = clamp(Swag.vecDot(normal, .view), 0.0_f32, 1.0_f32)
+        let nh     = clamp(Swag.vecDot(normal, half), 0.0_f32, 1.0_f32)
+        return nl * visibilitySmith(alpha, nl, nv) * distributionGgx(alpha, nh)
+    }
+
+    private mtd const coatAlpha()->f32 => Swag.max(.layers.coatRoughness * .layers.coatRoughness, DirectMinAlpha)
 
     // Finds what a light without a size brings from a direction of any length, for its illuminance on a surface that faces it. Returns
     // whether it reaches the surface.
     mtd const pointIncidence(toLight, illuminance: F32x3, result: *Incidence)->bool
     {
-        if largestOf(illuminance) <= 0 or Swag.vecDot(.core.normal, toLight) <= 0
+        if largestOf(illuminance) <= 0 or (not .key.isLitBehind() and Swag.vecDot(.core.normal, toLight) <= 0)
         {
             return false
         }
 
         let toward = normalize(toLight)
         let half   = halfDirection(.view, toward)
-        deref result = {toward,
+        deref result = {toLight, toward, illuminance,
                         illuminance * clamp(Swag.vecDot(.core.normal, toward), 0.0_f32, 1.0_f32),
                         illuminance * .lobeToward(toward, half, Swag.max(.alpha, DirectMinAlpha)),
-                        schlickWeight(Swag.vecDot(.view, half))}
+                        schlickWeight(Swag.vecDot(.view, half)),
+                        .key.has(SurfaceKey.Clearcoat) ? illuminance * .coatToward(toward, half, .coatAlpha()) : splat3(0)}
         return true
     }
 
@@ -101,10 +135,20 @@ impl LitSurface
         let half    = halfDirection(.view, nearest)
         let alpha   = Swag.max(.alpha, DirectMinAlpha)
         let energy  = alpha / Swag.min(alpha + 0.5 * sine, 1)
-        deref result = {toward,
+        deref result = {-light.direction, toward, light.intensity,
                         light.intensity * (capFormFactor(square, Swag.vecDot(.core.normal, toward)) / square),
                         light.intensity * (.lobeToward(nearest, half, alpha) * energy * energy),
-                        schlickWeight(Swag.vecDot(.view, half))}
+                        schlickWeight(Swag.vecDot(.view, half)),
+                        splat3(0)}
+        if .key.has(SurfaceKey.Clearcoat)
+        {
+            let coatNormal = .layers.coatNormal
+            let mirrored   = sunDirection(toward, reflectAround(-.view, coatNormal), coatNormal, sine, light.axisY.w)
+            let coatAlpha  = .coatAlpha()
+            let coatEnergy = coatAlpha / Swag.min(coatAlpha + 0.5 * sine, 1)
+            result.coat = light.intensity * (.coatToward(mirrored, halfDirection(.view, mirrored), coatAlpha) * coatEnergy * coatEnergy)
+        }
+
         return largestOf(light.intensity) > 0
     }
 
@@ -130,13 +174,35 @@ impl LitSurface
             return false
         }
 
-        let radiance = light.luminance() * fade
-        let whole    = .lobe.x + .lobe.y
-        let frame    = CosineFrame.ggx(lights.cosineEntry(.nv, .core.roughness), .core.normal, .view)
-        deref result = {toLight / Swag.max(distance, 1e-6),
+        // The lobe of the fibers is integrated as the round one of the same area.
+        let radiance  = light.luminance() * fade
+        var roughness = .core.roughness
+        var lobe      = .lobe
+        if .key.has(SurfaceKey.Anisotropy)
+        {
+            let across = Swag.max(.alpha, DirectMinAlpha)
+            roughness = Swag.sqrt(Swag.sqrt(.alongFibers(across) * across))
+            lobe      = .sky.lobe(.nv, roughness)
+        }
+
+        let whole = lobe.x + lobe.y
+        let frame = CosineFrame.ggx(lights.cosineEntry(.nv, roughness), .core.normal, .view)
+        deref result = {toLight,
+                        toLight / Swag.max(distance, 1e-6),
+                        light.centerIlluminance(toLight) * fade,
                         radiance * (Pi * CosineFrame.diffuse(.core.normal).formFactor(light, .place)),
                         radiance * (frame.formFactor(light, .place) * whole),
-                        .lobe.y / Swag.max(whole, 1e-6)}
+                        lobe.y / Swag.max(whole, 1e-6),
+                        splat3(0)}
+        if .key.has(SurfaceKey.Clearcoat)
+        {
+            let normal    = .layers.coatNormal
+            let nv        = clamp(Swag.vecDot(normal, .view), 0.0_f32, 1.0_f32)
+            let coatLobe  = .sky.lobe(nv, .layers.coatRoughness)
+            let coatFrame = CosineFrame.ggx(lights.cosineEntry(nv, .layers.coatRoughness), normal, .view)
+            result.coat = radiance * (coatFrame.formFactor(light, .place) * (coatLobe.x + coatLobe.y))
+        }
+
         return true
     }
 
@@ -174,6 +240,93 @@ impl LobeResponse
     {
         let weight = incidence.fresnel
         return incidence.irradiance * .diffuse * (1 - .f0 - .edge * weight) + incidence.specular * (.specular + .gain * weight)
+    }
+}
+
+impl LitSurface
+{
+    // Returns what the layers of the surface send to the viewer of the light of `incidence`. `draw` places the volume behind it.
+    mtd const shadeLayers(incidence: *const Incidence, draw: *const DrawConstants)->F32x3
+    {
+        let core    = ref .core
+        let layers  = ref .layers
+        let normal  = core.normal
+        let base    = core.baseColor
+        let toward  = incidence.toward
+        let facing  = Swag.vecDot(normal, toward)
+        let nl      = clamp(facing, 0.0_f32, 1.0_f32)
+        let f0      = core.f0 * core.specular
+        var fresnel = f0 + (core.specular - f0) * incidence.fresnel
+        var diffuse = incidence.irradiance * base / Pi
+        if .key.has(SurfaceKey.DiffuseTransmission)
+        {
+            diffuse *= 1 - layers.scatter
+            if facing < 0
+            {
+                // Light from behind spreads through, seen as if the surface mirrored it.
+                let mirrored  = normalize(toward - normal * (2 * facing))
+                var scattered = incidence.intensity * layers.scatterColor * (clamp(-facing, 0.0_f32, 1.0_f32) / Pi)
+                fresnel = f0 + (core.specular - f0) * schlickWeight(clamp(Swag.vecDot(.view, halfDirection(.view, mirrored)), 0.0_f32, 1.0_f32))
+                if .key.has(SurfaceKey.Volume)
+                {
+                    scattered = attenuate(scattered, splat3(layers.thickness * draw.meanScale()), layers.medium, layers.reach)
+                }
+
+                diffuse += scattered * layers.scatter
+            }
+        }
+
+        if .key.has(SurfaceKey.Transmission)
+        {
+            diffuse = mix(diffuse, .crossed(incidence, draw), layers.transmission)
+        }
+
+        let lost     = 1 / Swag.max(.lobe.x + .lobe.y, 1e-4) - 1
+        let bounced  = incidence.specular * (1 + base * lost)
+        let specular = incidence.specular * (1 + f0 * lost)
+        var metal    = (base + (1 - base) * incidence.fresnel) * bounced
+        var rest     = diffuse + (specular - diffuse) * fresnel
+        if .key.has(SurfaceKey.Iridescence)
+        {
+            metal = mix(metal, bounced * layers.filmMetal, layers.film)
+            rest  = mix(rest, mixLayer(diffuse, specular, layers.filmInsulator), layers.film)
+        }
+
+        var color = mix(rest, metal, core.metallic)
+        if .key.has(SurfaceKey.Sheen)
+        {
+            let nh    = clamp(Swag.vecDot(normal, halfDirection(.view, toward)), 0.0_f32, 1.0_f32)
+            let cloth = incidence.irradiance * layers.sheen * (charlieDistribution(layers.sheenRadius, nh) * sheenVisibility(nl, .nv, layers.sheenRadius))
+            color = cloth + color * (1 - largestOf(layers.sheen) * Swag.max(layers.sheenAlbedo, .sky.sheenAlbedo(nl, layers.sheenRadius)))
+        }
+
+        return .key.has(SurfaceKey.Clearcoat) ? mix(color, incidence.coat, layers.coat) : color
+    }
+
+    // Returns the light from behind the surface that crosses its volume toward the viewer, in the refracted lobe.
+    private mtd const crossed(incidence: *const Incidence, draw: *const DrawConstants)->F32x3
+    {
+        let normal = .core.normal
+        if Swag.vecDot(.face, incidence.toward) >= 0
+        {
+            return splat3(0)
+        }
+
+        let ray     = draw.refractedPath(normal, .view, .layers.thickness, .layers.ior)
+        let toLight = incidence.toLight - ray
+        if Swag.vecDot(.face, toLight) >= 0
+        {
+            return splat3(0)
+        }
+
+        let through   = normalize(toLight)
+        let mirrored  = normalize(through - normal * (2 * Swag.vecDot(through, normal)))
+        let half      = halfDirection(.view, mirrored)
+        let roughness = Swag.max(refractedRoughness(.alpha, .layers.ior), DirectMinAlpha)
+        let nm        = clamp(Swag.vecDot(normal, mirrored), 0.0_f32, 1.0_f32)
+        let lobe      = distributionGgx(roughness, clamp(Swag.vecDot(normal, half), 0.0_f32, 1.0_f32)) * visibilitySmith(roughness, nm, .nv)
+        let light     = incidence.intensity * .core.baseColor * lobe
+        return .key.has(SurfaceKey.Volume) ? attenuate(light, splat3(Swag.sqrt(Swag.vecDot(ray, ray))), .layers.medium, .layers.reach) : light
     }
 }
 
@@ -307,6 +460,20 @@ struct ScreenLight
     isGathered:   bool     // The final gather computes it: its share covers the whole hemisphere.
     uncertainty:  f32      // How much the probes can support a gather whose history cannot stand alone.
     needsDiffuse: bool
+
+    // For a blended surface, what the blended surfaces near it leave of the diffuse light and of the reflections, then the light of
+    // those that shine, and the share of the lobe that they fill.
+    openness:      f32 = 1
+    reflected:     f32 = 1
+    emission:      F32x3
+    emissionShare: f32
+}
+
+// What comes through a surface from its other side.
+struct ThroughLight
+{
+    scattered: F32x3     // Light that a sheet spreads.
+    refracted: F32x3     // Light seen through the volume.
 }
 
 // What the probes of a volume say of a pixel, and the share of it that the environment fills.
@@ -316,7 +483,7 @@ private func skyConfidence(coverage: f32)->f32 => smoothstep(0, 0.02, coverage)
 //
 // A probe can see a roof in its first update, before the whole cell converges. This occlusion of the sky applies to the environment too,
 // and fades out over the last two hundredths of the coverage at the border of the volume.
-private func diffuseLight(sky: Sky, normal: F32x3, probes: F32x4, visibility: f32)->F32x3
+func diffuseLight(sky: Sky, normal: F32x3, probes: F32x4, visibility: f32)->F32x3
 {
     let radiance = probes.xyz / Pi
     if probes.w >= 1
@@ -329,25 +496,72 @@ private func diffuseLight(sky: Sky, normal: F32x3, probes: F32x4, visibility: f3
     return mix(fallback, radiance, probes.w)
 }
 
+// How a lobe mirrors the surroundings.
+private struct MirrorLobe
+{
+    direction: F32x3
+    roughness: f32
+    open:      f32     // What the material and the near geometry leave of the environment.
+    near:      f32     // What the near geometry alone leaves.
+    emission:  f32     // Share of the lobe whose local light is known.
+}
+
+// Returns the light that a lobe mirrors. `probes` has what the probes give there. `nearLocal` tells whether the near geometry hides their
+// local light too.
+private func mirroredLight(sky: Sky, lobe: MirrorLobe, probes: *const ProbeLight, nearLocal: bool)->F32x3
+{
+    let environment = sky.mirrored(lobe.direction, lobe.roughness)
+    let fallback    = environment * lobe.open
+    if probes.coverage == 0
+    {
+        return fallback
+    }
+
+    // Only the rays toward the sky decide of its visibility: the local light cannot open a hidden environment again. A wide lobe also
+    // averages the local light across near blockers, whose visibility applies to it, but a polished one keeps its directions.
+    let visible  = clamp(probes.sky.w, 0.0_f32, 1.0_f32)
+    let rough    = smoothstep(0.5, 1, lobe.roughness)
+    let filtered = mix(environment * visible, probes.sky.xyz / Pi, rough)
+    let local    = probes.specular * ((1 - lobe.emission) * (nearLocal ? mix(1.0_f32, lobe.near, rough) : 1.0_f32) / Pi)
+    return mix(fallback * mix(1.0_f32, visible, skyConfidence(probes.coverage)), local + filtered * lobe.near, probes.coverage)
+}
+
+// Returns a normal bent toward the fibers, which spread a reflection across them, for an environment that a round lobe filters.
+private func brushedNormal(normal, view: F32x3, roughness, fibers: f32, across: F32x3)->F32x3
+{
+    let bend   = 1 - fibers * (1 - roughness)
+    let bent   = mix(Swag.vecCross(Swag.vecCross(across, view), across), normal, bend * bend * bend * bend)
+    let square = Swag.vecDot(bent, bent)
+    return square > 1e-12 ? bent * (1 / Swag.sqrt(square)) : normal
+}
+
 impl LitSurface
 {
-    // Returns the light that the surface mirrors from `direction`. `probes` has what the probes give there.
-    mtd const mirroredLight(sky: Sky, direction: F32x3, probes: *const ProbeLight)->F32x3
+    // Returns the light of the surroundings that the cloth sends to the viewer, before its color.
+    //
+    // Its broad lobe sees the hemisphere of the diffuse layer. The sky has its own filter, but the local light counts even without a sky.
+    private mtd const clothLight(probes: *const ProbeLight)->F32x3
     {
-        let environment = sky.mirrored(direction, .core.roughness)
-        let fallback    = environment * .specularOcclusion
+        let normal      = .core.normal
+        let open        = .specularOcclusion
+        let environment = .sky.cloth(reflectAround(-.view, normal), .layers.sheenRadius)
+        let fallback    = environment * open
         if probes.coverage == 0
         {
             return fallback
         }
 
-        // Only the rays toward the sky decide of its visibility: the local light cannot open a hidden environment again. A wide lobe also
-        // averages the local light across near blockers, whose visibility applies to it, but a polished one keeps its directions.
-        let visible  = clamp(probes.sky.w, 0.0_f32, 1.0_f32)
-        let rough    = smoothstep(0.5, 1, .core.roughness)
-        let filtered = mix(environment * visible, probes.sky.xyz / Pi, rough)
-        let local    = probes.specular * (mix(1.0_f32, .nearVisibility, rough) / Pi)
-        return mix(fallback * mix(1.0_f32, visible, skyConfidence(probes.coverage)), local + filtered * .nearVisibility, probes.coverage)
+        let radiance = probes.irradiance / Pi
+        if .sky.intensity() == 0
+        {
+            return radiance * probes.coverage
+        }
+
+        let around  = .sky.diffuse(.bentNormal)
+        let bright  = Swag.vecDot(around, Luminance)
+        let visible = bright > 0 ? clamp(Swag.vecDot(radiance, Luminance) / bright, 0.0_f32, 1.0_f32) : 1.0
+        let local   = Swag.max(radiance - around * visible, splat3(0))
+        return mix(fallback * mix(1.0_f32, visible, skyConfidence(probes.coverage)), environment * (visible * open) + local, probes.coverage)
     }
 
     // Returns the light that the surroundings send through the surface to the viewer.
@@ -357,17 +571,24 @@ impl LitSurface
     // creases. With it, the hits bring their light for the share of the hemisphere that they cover, and the surroundings light the rest,
     // times the smaller of the visibility and of this rest: both measure what the near geometry hides. The rays of the final gather cover
     // the whole hemisphere, so its share tells how much of its history is there, and the surroundings keep their own occlusion.
-    mtd const surroundings(sky: Sky, given: ScreenLight, field: ProbeField, hasProbes, hasNormalMap: bool)->F32x3
+    mtd const surroundings(given: ScreenLight, through: ThroughLight, field: ProbeField, hasProbes, isBlended: bool)->F32x3
     {
-        let core     = ref .core
-        let normal   = core.normal
+        let sky    = .sky
+        let core   = ref .core
+        var normal = core.normal
+        if .key.has(SurfaceKey.Anisotropy)
+        {
+            normal = brushedNormal(normal, .view, core.roughness, .layers.fibers, Swag.vecCross(normal, .layers.tangent))
+        }
+
         let mirrored = mirrorDirection(normal, .view, core.roughness, core.metallic)
         var screen   = given
         var probes: ProbeLight
         if hasProbes and field.volume != 0
         {
-            let share = probeReflectionShare(core.roughness, core.metallic)
-            probes = field.gather({.place, .face, .bentNormal, mirrored, screen.needsDiffuse, screen.reflection.w < 1 or share > 0, true})
+            let share      = isBlended ? 0.0_f32 : probeReflectionShare(core.roughness, core.metallic)
+            let hasDiffuse = screen.needsDiffuse or .key.has(SurfaceKey.Sheen)
+            probes = field.gather({.place, .face, .bentNormal, mirrored, hasDiffuse, screen.reflection.w < 1 or share > 0, true})
             if screen.isGathered and probes.sky.w > 0 and screen.indirect.w > 0.25
             {
                 // A probe across a thin wall can see an open sky at a closed corner. The screen has its own visibility where it covers the
@@ -387,6 +608,11 @@ impl LitSurface
 
         let around  = withAlpha(probes.irradiance, probes.coverage)
         var diffuse = diffuseLight(sky, .bentNormal, around, core.occlusion) * core.baseColor
+        if isBlended and screen.openness < 1
+        {
+            diffuse *= bounceVisibility(screen.openness, core.baseColor)
+        }
+
         if screen.isGathered
         {
             let open = diffuse * bounceVisibility(.ambientVisibility, core.baseColor)
@@ -413,21 +639,66 @@ impl LitSurface
             diffuse *= bounceVisibility(.ambientVisibility, core.baseColor * (1 - core.metallic))
         }
 
+        if .key.has(SurfaceKey.DiffuseTransmission)
+        {
+            diffuse = mix(diffuse, through.scattered, .layers.scatter)
+        }
+
+        if .key.has(SurfaceKey.Transmission)
+        {
+            // What is seen through the glass is already shaded: the occlusion belongs to the diffuse light that it replaces.
+            diffuse = mix(diffuse, through.refracted, .layers.transmission)
+        }
+
         var specular = screen.reflection.xyz
         if screen.reflection.w < 1
         {
-            specular += .mirroredLight(sky, mirrored, ref probes) * (1 - screen.reflection.w)
+            let lobe = MirrorLobe{mirrored, core.roughness, .specularOcclusion * screen.reflected, Swag.min(screen.reflected, .nearVisibility), screen.emissionShare}
+            specular += (mirroredLight(sky, lobe, ref probes, not isBlended) + screen.emission) * (1 - screen.reflection.w)
         }
 
-        if hasNormalMap
+        if .key.hasMap(.Normal)
         {
             // A tilted normal can send a reflection below the surface. Fade it there, but not the grazing mirror of a flat one.
             let horizon = clamp(1 + Swag.vecDot(reflectAround(-.view, normal), .face), 0.0_f32, 1.0_f32)
             specular *= horizon * horizon
         }
 
-        let metal      = ggxReflectance(.lobe, core.baseColor, 1) * specular
-        let dielectric = diffuse + (specular - diffuse) * ggxReflectance(.lobe, core.f0, core.specular)
-        return mix(dielectric, metal, core.metallic)
+        var metal = ggxReflectance(.lobe, core.baseColor, 1) * specular
+        var rest  = diffuse + (specular - diffuse) * ggxReflectance(.lobe, core.f0, core.specular)
+        if .key.has(SurfaceKey.Iridescence)
+        {
+            metal = mix(metal, specular * .layers.filmMetal, .layers.film)
+            rest  = mix(rest, mixLayer(diffuse, specular, .layers.filmInsulator), .layers.film)
+        }
+
+        let result = mix(rest, metal, core.metallic)
+        return .key.has(SurfaceKey.Sheen | SurfaceKey.Clearcoat) ? .covered(result, ref probes, field, hasProbes, isBlended) : result
+    }
+
+    // Returns the light of the surroundings that the cloth and the coat send to the viewer over `below`, the one of the layers under them.
+    private mtd const covered(below: F32x3, probes: *const ProbeLight, field: ProbeField, hasProbes, isBlended: bool)->F32x3
+    {
+        let layers = ref .layers
+        var color  = below
+        if .key.has(SurfaceKey.Sheen)
+        {
+            color = .clothLight(probes) * layers.sheen * layers.sheenAlbedo + color * (1 - largestOf(layers.sheen) * layers.sheenAlbedo)
+        }
+
+        if .key.has(SurfaceKey.Clearcoat)
+        {
+            let mirrored = reflectAround(-.view, layers.coatNormal)
+            var around: ProbeLight
+            if hasProbes and field.volume != 0 and layers.coat > 0
+            {
+                around = field.gather({.place, .face, .core.normal, mirrored, true, true, true})
+            }
+
+            let lobe = MirrorLobe{mirrored, layers.coatRoughness, .specularOcclusion, .nearVisibility, 0}
+            color = mix(color, mirroredLight(.sky, lobe, ref around, not isBlended), layers.coat)
+        }
+
+        return color
     }
 }

@@ -1,0 +1,165 @@
+#global internal
+#global namespace Shading
+
+// The light that a fragment of a material sends to the viewer, which the opaque and the transparent passes share.
+
+// Returns a color that a target of half floats holds: the highlight of a mirror smaller than a pixel can pass its range. Keeps
+// infinities out of the bloom and of the history.
+func storedLight(color: F32x3)->F32x3 => Swag.min(color, splat3(65504))
+
+// Returns the share of a light that reaches a surface seen at the pixel `at`.
+private func lightVisibility!{Options: u64}(frame: *const FrameConstants, lights: SceneLights, light: *const LightRecord, surface: *const ShadowSurface, at: F32x4)->F32x3
+{
+    var share = 1.0_f32
+    #static if not SurfaceOptions{Options}.isBlended()
+    {
+        if light.isDirectional()
+        {
+            let traced = frame.contactShadows
+            let medium = lights.mediumTransmittance(surface.place, -light.direction)
+            if traced.z != 0 and light.shadows.y == traced.y
+            {
+                return splat3(tracedVisibility(traced.x, at, surface.depth) * medium)
+            }
+
+            share = contactVisibility(frame, light, at, surface.depth) * medium
+        }
+    }
+
+    #static if not SurfaceOptions{Options}.has(SurfaceOptions.NoShadowMaps)
+    {
+        const IsPunctual = SurfaceOptions{Options}.has(SurfaceOptions.PunctualOnly)
+        const HasFilters = SurfaceOptions{Options}.has(SurfaceOptions.FilteredShadows)
+        const HasMarks   = SurfaceOptions{Options}.has(SurfaceOptions.MarksPages)
+        return share > 0 ? lights.casterVisibility!{IsPunctual, HasFilters, HasMarks}(light, surface) * share : splat3(0)
+    }
+    else
+    {
+        return splat3(share)
+    }
+}
+
+impl MaterialReader
+{
+    // Returns what comes through `surface` from its other side.
+    private mtd const throughLight!{Options: u64}(surface: *const LitSurface, frame: *const FrameConstants, draw: *const DrawConstants, field: ProbeField, at: F32x4)->ThroughLight
+    {
+        let options = SurfaceOptions{Options}
+        let layers  = ref surface.layers
+        let normal  = surface.core.normal
+        var result: ThroughLight
+        if .key.has(SurfaceKey.DiffuseTransmission)
+        {
+            var back: F32x4
+            if options.has(SurfaceOptions.Probes) and field.volume != 0
+            {
+                back = field.irradiance(surface.place, -surface.face, -normal)
+                let sheet = field.sheetRadiance(surface.place, surface.face, draw.model[3].xyz)
+                back = mix(back, withAlpha(sheet.xyz, 1), sheet.w)
+            }
+
+            result.scattered = diffuseLight(surface.sky, -normal, back, surface.core.occlusion) * layers.scatterColor
+            if .key.has(SurfaceKey.Volume)
+            {
+                result.scattered = attenuate(result.scattered, splat3(layers.thickness * draw.meanScale()), layers.medium, layers.reach)
+            }
+        }
+
+        if .key.has(SurfaceKey.Transmission)
+        {
+            result.refracted = frame.refractedLight(surface, draw, at)
+        }
+
+        return result
+    }
+}
+
+// Returns the light that a fragment sends to the viewer, before the exposure, and its opacity.
+func shadeSurface!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Options}, push: *const ForwardPush, frame: *const FrameConstants, at: F32x4)->F32x4
+{
+    let key       = SurfaceKey{Key}
+    let options   = SurfaceOptions{Options}
+    let isBlended = options.isBlended()
+    let isFront   = Swag.Gpu.isFrontFacing()
+    let normal    = key.has(SurfaceKey.FlatNormals) ? faceNormal(frame, input.place) : input.normal
+    let reader    = materialReader!{Key, Options}(input, push, frame)
+    let baseColor = reader.baseColor()
+    let toCamera  = frame.towardCamera(input.place)
+    if frame.exposure.y > 0
+    {
+        // Lift the dark materials, and keep enough shading toward the camera to read the shapes.
+        let facing = Swag.abs(Swag.vecDot(normalize(normal), normalize(toCamera)))
+        return withAlpha(mix(baseColor.xyz, splat3(1), 0.18) * mix(0.72_f32, 1.0, facing), baseColor.w)
+    }
+
+    if key.has(SurfaceKey.Unlit) or (key.alphaMode() == .Blend and baseColor.w <= 0)
+    {
+        return baseColor
+    }
+
+    let sky     = Sky{ref frame.environment, options.has(SurfaceOptions.PunctualOnly)}
+    let shape   = surfaceFrame(normal, input.tangent, isFront)
+    let draw    = ref bufferAt!{DrawConstants}(push.drawTable)[input.instance]
+    let core    = reader.core(ref shape, baseColor.xyz, input.place)
+    var surface = LitSurface.seen(key, core, shape.normal, input.place, normalize(toCamera), sky)
+    if key.isLayered()
+    {
+        surface.layers = reader.layers(ref shape, ref core)
+        reader.finish(ref surface.layers, ref core, sky, surface.view, surface.nv)
+    }
+
+    let field  = ProbeField{volume: push.probeVolume, data: push.probeData}
+    var screen = ScreenLight{needsDiffuse: true}
+    #static if SurfaceOptions{Options}.isBlended()
+    {
+        screen = blendedLightAt!{Key, Options}(frame, ref surface, at)
+    }
+    else
+    {
+        surface.hide(screenOcclusion(frame, at))
+        screen = screenLightAt(frame, at)
+    }
+
+    var through: ThroughLight
+    if key.has(SurfaceKey.Transmission | SurfaceKey.DiffuseTransmission)
+    {
+        through = reader.throughLight!{Options}(ref surface, frame, draw, field, at)
+    }
+
+    var color    = surface.surroundings(screen, through, field, options.has(SurfaceOptions.Probes), isBlended)
+    let response = surface.response()
+    var incidence: Incidence
+    if surface.pointIncidence(frame.lightDirection.xyz, frame.lightColor.xyz, ref incidence)
+    {
+        color += key.isLayered() ? surface.shadeLayers(ref incidence, draw) : response.shade(ref incidence)
+    }
+
+    if options.has(SurfaceOptions.Lights)
+    {
+        let lights   = SceneLights{push.lightData, options.has(SurfaceOptions.PointsOnly)}
+        let list     = lights.listAt(input.place, at.xy)
+        var receiver = ShadowSurface{input.place, surface.face, Swag.Gpu.dFdx(input.place), Swag.Gpu.dFdy(input.place), list.depth}
+        for i in list.directional + list.count
+        {
+            let light = lights.light(ref list, i)
+            if not surface.incidence(lights, ref light, options.has(SurfaceOptions.PunctualOnly), ref incidence)
+            {
+                continue
+            }
+
+            if key.has(SurfaceKey.DiffuseTransmission)
+            {
+                receiver.normal = Swag.vecDot(surface.face, incidence.toward) < 0 ? -surface.face : surface.face
+            }
+
+            let visibility = lightVisibility!{Options}(frame, lights, ref light, ref receiver, at)
+            if Swag.vecAny(visibility > 0)
+            {
+                color += (key.isLayered() ? surface.shadeLayers(ref incidence, draw) : response.shade(ref incidence)) * visibility
+            }
+        }
+    }
+
+    let emission = reader.emission()
+    return withAlpha(color + (key.has(SurfaceKey.Clearcoat) ? emission * (1 - surface.layers.coat) : emission), baseColor.w)
+}

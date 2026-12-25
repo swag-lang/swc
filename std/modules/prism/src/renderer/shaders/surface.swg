@@ -40,11 +40,17 @@ impl SurfaceOptions
     // Thin casters filter the light in the shadow maps.
     const FilteredShadows = 0x800_u64
 
+    // The pass asks for the pages of the virtual shadow maps that its surfaces read.
+    const MarksPages = 0x1000_u64
+
     mtd const pass()->SurfacePass => cast #bit (SurfacePass, cast(u32, .bits & 15))
     mtd const has(bit: u64)->bool => (.bits & bit) != 0
 
     // Reports whether the pass only draws the depth of opaque surfaces.
     mtd const isBare(key: SurfaceKey)->bool => .pass() == .Shadow and key.alphaMode() == .Opaque
+
+    // Reports whether the pass draws the surfaces that let light through, over the opaque ones.
+    mtd const isBlended()->bool => .pass() == .Transparent or .pass() == .AlphaCapture
 
     mtd const hasMotion()->bool => .pass() == .GBuffer
     mtd const hasIdentity(key: SurfaceKey)->bool => .pass() == .Visibility or (.pass() == .GBuffer and key.has(SurfaceKey.CapturesVisibility))

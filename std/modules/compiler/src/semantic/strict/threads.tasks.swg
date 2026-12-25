@@ -1061,9 +1061,10 @@ func paramAt(program: *const Program, info: *const FunctionInfo, index: u32)->u3
 // Returns whether the code of a function leaves something to a task.
 private func lendsSomething(function: *const StrictFunction)->bool
 {
-    for ref inst in function.code.code where inst.op == .Call
+    let code = ref function.code.code
+    for at in function.effects.sitesOf(function.index) where code[at].op == .Call
     {
-        let callee = function.program.owners[inst.a]
+        let callee = function.program.owners[code[at].a]
         if function.effects.callOf(callee) == .Start or function.effects.lendsOf(callee).count != 0
         {
             return true

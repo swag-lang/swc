@@ -46,12 +46,12 @@ func checkGlobals(program: *const Program, signatures: *const StrictSignatures, 
     }
 
     var origins: ThreadOrigins
-    for ref info in program.functions where info.bodyState == .Done and
-                                            info.target < program.module.functions.count and
-                                            runsWithOthers(info.kind)
+    for ref info, i in program.functions where info.bodyState == .Done and
+                                               info.target < program.module.functions.count and
+                                               runsWithOthers(info.kind)
     {
         let code = ref program.module.functions[info.target]
-        if not namesOne(effects, code, ref waiting)
+        if not effects.canNameGlobal(cast(u32, i)) or not namesOne(effects, code, ref waiting)
         {
             continue
         }

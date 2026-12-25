@@ -20,19 +20,22 @@ The top bar says where the reader is. The bottom line says what is being read.
 
 | Bar | Content |
 | --- | --- |
-| Top, every pane | Form selector, back, forward, up, breadcrumb, search, add pane, close |
-| Top, File also | Previous and next file, Contents when the file has some, View As, Information |
-| Top, Folder also | Pin |
+| Top, every pane | Form selector (with icons), path, pane menu, close |
+| Top, File also | The viewer chip: View As |
+| Top, Folder also | Back, forward, up, search, filter, sort and view, pin |
 | Bottom, state | The link of the pane, then count and selection, or the facts of the file: dimensions, encoding, position |
 | Bottom, own actions | Tree: show files. Folder: sort, View, Extract All. Viewers: their current controls, such as zoom, page, outline and rotate |
 
-- The file name, close cross and file steps leave the bottom line.
-- Information, View As and the linked-Explorer button leave the window caption. The caption keeps
-  tabs, layouts, history, full screen and theme.
+- The file name and close cross leave the bottom line.
+- Information, View As, History, Full Screen, Appearance and the linked-Explorer button leave the
+  window caption. The caption keeps tabs, layouts and the window menu.
+- The pane menu holds Information, Find, Contents when the file has some, View As when the chip
+  does not show, and Add Pane.
+- In a tab of several panes only the focused or hovered pane shows the chip, the pane menu and the
+  cross. The focused pane carries a 2 px Arc line on its top edge.
 - Floating arrows that only step between files disappear. Media transports stay on the content.
 - A narrow pane shows the selector as one icon with a menu, drops back and forward, shortens the
-  path to `... > name`, and moves View As and Information into the path menu. In a pane too narrow
-  even for the folded selector and the add button, both move into that menu as well.
+  path to `... > name`, and folds the chip into the pane menu.
 - The top bar stays with a single pane. Over a film, and in full screen, it hides and returns
   with the viewer's own commands: both bars behave the same way.
 
@@ -70,8 +73,8 @@ view modes.
 
 ## Adding a pane
 
-One button in every top bar offers Tree, Folder or File, on the left or on the right. It replaces
-the Folder Tree glyph, the linked-pane glyph and the caption's columns button.
+**Add Pane**, in every pane menu and in the layouts sheet, opens a menu of two columns, on the left
+and on the right, each with a small sketch of the side and Tree, Folder and File.
 
 ## Drag and drop
 

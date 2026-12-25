@@ -1,5 +1,7 @@
 //! Role: Renders the embedded Kodak RGB and YCbCr samples for display.
 
+#global #[Swag.StrictSafety]
+
 #global namespace Raw
 
 using Swag, Core, Core.Errors

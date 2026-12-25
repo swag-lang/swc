@@ -123,6 +123,23 @@ impl ThreadLevels
         return 0
     }
 
+    // Returns whether a level has a name.
+    mtd const isNamed(level: u32)->bool
+    {
+        return level != NoLevel and level != AnyLevel and .items[level - FirstLevel].name != 0
+    }
+
+    // Returns whether a module names levels.
+    mtd const hasNames(module: u32)->bool
+    {
+        for ref item in .items where item.module == module and item.name != 0
+        {
+            return true
+        }
+
+        return false
+    }
+
     // Returns the level below all those of a module.
     mtd const bottomOf(module: u32)->u32
     {

@@ -1276,7 +1276,7 @@ impl LibraryWnd
             }
         }
 
-        g_DirtyList = true
+        g_DirtyList.store(1)
         .view.invalidate()
     }
 
@@ -1955,9 +1955,9 @@ impl LibraryWnd
             }
 
             let id = RatingCommandIds[stars]
-            .shortcut   = me.keyShortcutName(id)
-            .id         = id
-            .target     = me
+            .shortcut = me.keyShortcutName(id)
+            .id       = id
+            .target   = me
         }
 
         return entry

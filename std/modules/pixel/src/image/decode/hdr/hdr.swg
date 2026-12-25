@@ -1,7 +1,9 @@
 //! Format: Radiance high-dynamic-range image.
 //! Supported: RGBE pixels, planar scanline RLE, legacy runs and all axis orientations.
 //! Role: Decodes linear RGB samples into floating-point Pixel images.
-//
+
+#global #[Swag.StrictSafety]
+
 #global namespace Hdr
 
 using Core, Core.Errors

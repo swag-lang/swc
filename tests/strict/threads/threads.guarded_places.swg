@@ -17,9 +17,9 @@ struct Cache
     count: u64
     name:  String
     #[Swag.Level("Cache")]
-    lock:  Swag.Mutex
+    lock: Swag.Mutex
     #[Swag.GuardedBy("lock")]
-    pair:  Pair
+    pair: Pair
 }
 
 #[Swag.Level("Global")]
@@ -63,7 +63,7 @@ func partLeaves(cache: *Cache)
 
 func variablesLeave()
 {
-    var held: maybe *const u64
+    var held:  maybe *const u64
     var items: [..] const u64
     scope
     {

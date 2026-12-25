@@ -59,7 +59,9 @@ internal func appendAllocationFailure(message: *ConcatBuffer,
     }
 }
 
+// It formats numbers and text only, which runs no conversion of the program: an allocation can fail under any lock.
 private func panicAllocationFailure(operation: string, request: *AllocatorRequest, includeOldAllocation: bool)
+    where never locks
 {
     // Allocation failures must not allocate again while constructing their panic message.
     var storage:        [1024] u8

@@ -893,7 +893,7 @@ private impl ThreadEffects
         }
     }
 
-    // Finds what the end of each error that the functions give runs.
+    // Finds what the end and the copy of each error that the functions give run.
     mtd readErrors(program: *Program, functions: *const Array!{u32})
     {
         .firstError = cast(u32, .ends.count)
@@ -902,7 +902,9 @@ private impl ThreadEffects
             for ref mark in program.marks[program.functions[function].target].leaves
             {
                 let type = mark.type
-                if mark.isBoxed or .errors.contains(type) or lifetimeOf(program, type) & .Drop == .Zero
+                if mark.isBoxed or
+                   .errors.contains(type) or
+                   lifetimeOf(program, type) & (.Drop | .PostCopy) == .Zero
                 {
                     continue
                 }
@@ -911,6 +913,18 @@ private impl ThreadEffects
                 for item in endOf(program, type).types
                 {
                     .ends.add(program.symbols[hookOf(program, item, .Drop)].index)
+                }
+
+                // The runtime copies an error that keeps its name, and calls what its copy runs through its description.
+                let copied = program.hooks.tryFind(cast(u64, type) << 8 | cast(u8, LifetimeFlags.PostCopy))
+                let own    = program.types.kindOf(type) == .Struct ? hookOf(program, type, .PostCopy) : 0_u32
+                if copied != null
+                {
+                    .ends.add(copied.value)
+                }
+                else if own != 0
+                {
+                    .ends.add(program.symbols[own].index)
                 }
 
                 .ends.add(NoValue)
@@ -1536,7 +1550,16 @@ private impl ThreadEffects
         let info = ref program.functions[function]
         if not program.units[info.unit].isStrict
         {
-            return .levels.bottomOf(moduleOf(program, info.unit))
+            // Its lock can have a level that a strict source counts on. What is not known is below all of them.
+            let module = moduleOf(program, info.unit)
+            let bottom = .levels.bottomOf(module)
+            if not .levels.hasNames(module)
+            {
+                return bottom
+            }
+
+            let level = .levelOfLock(program, function, .placesOf(program, function, code), code.arguments[inst.b])
+            return .levels.isNamed(level) ? level : bottom
         }
 
         let places = .placesOf(program, function, code)
@@ -1685,6 +1708,8 @@ private const CallNames: [..] const {type: string, name: string, call: ThreadCal
     {"",          "__parallelRange",     .Start},
     {"",          "parallelRange",       .Start},
     {"Error",     "opDrop",              .Request},
+    {"",          "keepError",           .Request},
+    {"",          "dropError",           .Request},
     {"MovedFunc", "opDrop",              .Release},
     {"",          "__openBorrow",        .Test},
     {"",          "__guardWrite",        .Test},

@@ -135,9 +135,14 @@ public impl TagBinPlan
 
 private
 {
-    var g_TagBinPlans:    HashTable!{u64, *TagBinPlan}
-    var g_TagBinPlanPool: ArrayPtr!{TagBinPlan}
+    #[Swag.Level("Plan")]
     var g_TagBinPlanLock: Swag.RWLock
+
+    #[Swag.GuardedBy("g_TagBinPlanLock")]
+    var g_TagBinPlans: HashTable!{u64, *TagBinPlan}
+
+    #[Swag.GuardedBy("g_TagBinPlanLock")]
+    var g_TagBinPlanPool: ArrayPtr!{TagBinPlan}
 }
 
 // Looks up an already built plan without constructing or validating one. The direct
@@ -173,6 +178,7 @@ public func tagBinPlanFor(type: *const Swag.TypeInfoStruct)->*const TagBinPlan f
         return existing.value
     }
 
+    Memory.useProcessAllocator()
     var built: TagBinPlan
     try built.build(type)
     let plan = g_TagBinPlanPool.addNew()

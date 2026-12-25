@@ -235,6 +235,9 @@ The others only close holes. The two after it, against the compiler just before 
 - The next one says exactly where a private function stores, in a place or in the objects that the place shows. Its callers tie less, which
   is what the compiler gains: the state of the checkers has some 2,000 addresses, and each call of a private function read them all.
 
+**Each body with its judge**, the function values of constants, first values, default arguments and macros, costs nothing: 1,624 to 1,619 in `core`,
+10,167 to 10,127 in the compiler and 8,071 to 8,064 in `swagvault`, on the sources of `23245199e`.
+
 **One change was measured in milliseconds**, before and after it: least of three runs, on one thread and a loaded machine.
 
 | Date | Change | `core` | `compiler` | `gui` | `swagvault` |

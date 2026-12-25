@@ -339,13 +339,7 @@ func typeOfSpecialized(body: *Body, node: NodeId)->Operand
         return rejectAmbiguous(body, what, symbol.name, choices.toSlice())
     }
 
-    var request = GenericRequest{node: node, explicit: body.tree().childList(node, Slot.GenericArgListExpr.Arguments)}
-    for program.function(symbol.index).paramCount
-    {
-        request.order.add(NoValue)
-    }
-
-    let function = specialize(body, symbol.index, ref request)
+    let function = specializeAlone(body, symbol.index, body.tree().childList(node, Slot.GenericArgListExpr.Arguments), node)
     if function == NoValue
     {
         return Operand.error()
@@ -1232,6 +1226,33 @@ func specialize(body: *Body, index: u32, request: *const GenericRequest)->u32
     }
 
     return acceptsConstraints(body, function, request.node) ? function : NoValue
+}
+
+// Returns the function that generic arguments alone make of `index`, or [[Compiler.NoValue]] after an error.
+func specializeAlone(body: *Body, index: u32, arguments: [..] const u32, node: NodeId)->u32
+{
+    var request = GenericRequest{node: node, explicit: arguments}
+    for body.program.function(index).paramCount
+    {
+        request.order.add(NoValue)
+    }
+
+    return specialize(body, index, ref request)
+}
+
+// Returns the function that constants make of the generic function `index`, given by their bits.
+func specializeWith(program: *Program, index: u32, bits: [..] const u64)->u32
+{
+    let info    = deref program.function(index)
+    let first   = program.generics[info.generic - 1].firstParam
+    var body    = Body.forConstants(program, info.unit, info.container)
+    var request = GenericRequest{node: info.node}
+    for value, i in bits
+    {
+        request.sharedValues.add(Operand.constant(resolveType(ref body, program.genericParams[first + i].type), value))
+    }
+
+    return specialize(ref body, index, ref request)
 }
 
 // Checks the code of a function whose generic parameters are all erased, even when nothing calls it.

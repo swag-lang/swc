@@ -185,8 +185,9 @@ struct LoweredProgram
 // Names a function of the sources by its declaration.
 struct ShaderPlace
 {
-    public source: u32        // Index in the sources
-    public node:   NodeId     // Its declaration there
+    public source:    u32             // Index in the sources
+    public node:      NodeId          // Its declaration there
+    public arguments: Array!{u64}     // Bits of its generic arguments, which are all constants
 }
 
 // A value given to the program by its name, for `#hastag` and `#gettag`.

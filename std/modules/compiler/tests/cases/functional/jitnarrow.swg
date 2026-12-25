@@ -281,3 +281,89 @@ private func check(module: *IrModule, name: string)
         }
     }
 }
+
+// Writes in `into` the two choices that one test makes: `a op b ? a : b`, and the other one after `Count` numbers of 8 bytes.
+private func buildPair(module: *IrModule, op: IrOp, type: IrType, isCrossed: bool)
+{
+    var b     = IrWriter.start(module, "loop", .I64, [.I64, .I64, .I64, .I64])
+    let index = b.value(.I64)
+    b.copy(index, b.integer(.I64, 0))
+    let loop = b.addBlock()
+    let done = b.addBlock()
+    b.jump(loop)
+    b.begin(loop)
+    let offset = b.op(.Mul, .I64, index, b.integer(.I64, cast(s64, sizeOf(type))))
+    let x      = b.op(.Load, type, b.op(.Add, .I64, 0, offset))
+    let y      = b.op(.Load, type, b.op(.Add, .I64, 1, offset))
+    let into   = b.op(.Add, .I64, 2, offset)
+    let test   = b.op(op, type, x, y)
+    let first  = b.op(.Select, type, isCrossed ? y : x, isCrossed ? x : y, test)
+    let second = b.op(.Select, type, isCrossed ? x : y, isCrossed ? y : x, test)
+    b.store(type, into, first)
+    b.store(type, b.op(.Add, .I64, into, b.integer(.I64, Count * 8)), second)
+    b.copy(index, b.op(.Add, .I64, index, b.integer(.I64, 1)))
+    b.branch(b.op(.LtU, .I64, index, 3), loop, done)
+    b.begin(done)
+    b.ret(index)
+}
+
+// Returns a random number, or one that is not ordered or only has a sign when it is a float of 32 or 64 bits.
+private func pickBits(dice: *IrDice)->u64
+{
+    let special = [0x7FC0_0001_8000_0000_u64, 0x8000_0000_0000_0000, 0x7FF8_0000_0000_0001, 0]
+    return dice.chance(30) ? special[dice.below(4)] : cast(u64, dice.below(0xFFFF_FFFF)) << 32 | dice.below(0xFFFF_FFFF)
+}
+
+// Two choices of one test are the least and the greatest number, without a mask.
+#test
+{
+    const Ops: [6] IrOp = [.LtS, .LeS, .LtU, .LeU, .LtF, .LeF]
+    var dice = IrDice{77}
+    for type in [IrType.I8, .I16, .I32, .I64, .F32, .F64]
+    {
+        for op in Ops where isFloat(type) == (op == .LtF or op == .LeF)
+        {
+            for isCrossed in [false, true]
+            {
+                let name = Format.toString("% % %", type, op, isCrossed)
+                var module: IrModule
+                buildPair(ref module, op, type, isCrossed)
+                var body: X64.Body
+                body.build(ref module, 0)
+                Swag.require(body.vectorLoops.count == 1, name.toString())
+                var blends = 0_u32
+                for ref vector in body.vectorOps where vector.shape == .Blend
+                {
+                    blends += 1
+                }
+
+                // There is no instruction for integers of 64 bits, nor for floats that are the same or not ordered.
+                Swag.require((blends == 0) == (type != .I64 and op != .LeF), name.toString())
+
+                var a, b: [Count] u64
+                for i in Count
+                {
+                    a[i] = pickBits(ref dice)
+                    b[i] = dice.chance(20) ? a[i] : pickBits(ref dice)
+                }
+
+                let program = expect JitProgram.compile(ref module)
+                let run     = cast(Loop, program.address(0))
+                let size    = sizeOf(type)
+                var into, wanted: [Count * 2] u64
+                discard run(ref a, ref b, ref into, Count)
+                for i in Count
+                {
+                    // One number at a time needs no vector.
+                    let at = i * size
+                    discard run(cast([*] const u8, ref a) + at, cast([*] const u8, ref b) + at, cast([*] u8, ref wanted) + at, 1)
+                }
+
+                for i in Count * 2
+                {
+                    Swag.require(into[i] == wanted[i], Format.toString("% element %", name, i).toString())
+                }
+            }
+        }
+    }
+}

@@ -93,35 +93,32 @@ using Core, Gui
 {
     var host: Testing.HeadlessHost
     let window = openFramedViewerWindow(ref host, scopeTestFixturePath("png/title.png"), false)
-    let clock  = window.recentCaptionButton
-    Swag.require(clock.isLocallyVisible())
+    let button = window.windowMenuCaptionButton
+    Swag.require(button.isLocallyVisible())
 
-    host.clickWnd(clock)
+    host.clickPopupMenuItemWhenShown(ViewerCommands.ViewerRecent)
+    host.clickWnd(button)
+    host.pumpPostedEvents()
     let pane   = unwrap window.recentPanel
     let frame  = pane.panel.surfaceRect()
-    let button = clock.surfaceRect()
+    let anchor = button.surfaceRect()
     Swag.require(pane.panel.anchor == .None)
-    // Centred under the clock, unless the edge of the window holds it back.
+    // Centred under the window menu, unless the edge of the window holds it back.
     let edge = window.surfaceRect().right()
-    Swag.require(Math.abs(frame.horzCenter() - button.horzCenter()) < 1 or
-                 frame.right() <= edge and frame.horzCenter() < button.horzCenter() and edge - frame.right() <= 16,
-                 Format.toString("panel %, clock %, window %", frame, button, edge))
-    Swag.require(Math.abs(frame.y - button.bottom() - window.themeMetrics().menuPopup_AnchorGap) < 1)
+    Swag.require(Math.abs(frame.horzCenter() - anchor.horzCenter()) < 1 or
+                 frame.right() <= edge and frame.horzCenter() < anchor.horzCenter() and edge - frame.right() <= 16,
+                 Format.toString("panel %, button %, window %", frame, anchor, edge))
+    Swag.require(Math.abs(frame.y - anchor.bottom() - window.themeMetrics().menuPopup_AnchorGap) < 1)
 
     host.keyPress(.Escape)
-    Swag.require(window.recentPanel == null and not clock.isChecked)
+    Swag.require(window.recentPanel == null)
 
-    host.clickWnd(clock)
+    Swag.require(window.runCommand(ViewerCommands.ViewerRecent))
     Swag.require(window.recentPanel != null)
     host.clickWnd(window.paneBar.form)
-    Swag.require(window.recentPanel == null and not clock.isChecked)
+    Swag.require(window.recentPanel == null)
 
-    host.clickWnd(clock)
-    Swag.require(window.recentPanel != null)
-    host.clickWnd(clock)
-    Swag.require(window.recentPanel == null and not clock.isChecked)
-
-    host.clickWnd(clock)
+    Swag.require(window.runCommand(ViewerCommands.ViewerRecent))
     Swag.require(window.recentPanel != null)
     let list     = window.recentPanel.list
     let viewport = list.listView.surfaceRect()
@@ -131,4 +128,16 @@ using Core, Gui
     host.click(row)
     Swag.require(window.recentPanel == null and window.fileRequest == request + 1)
     completeQueuedViewerFile(ref host, window)
+}
+
+// View As offers the choices for a document opened without going through a folder.
+#test
+{
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, scopeTestFixturePath("cpp/sample.cpp"), false)
+    Swag.require(not window.explorer and window.choices.count > 1)
+    host.clickPopupMenuItemWhenShown("scope.viewer.choice.1")
+    Swag.require(window.runCommand(ViewerCommands.ViewAs))
+    completeQueuedViewerFile(ref host, window)
+    Swag.require(window.activeChoiceIndex == 1)
 }

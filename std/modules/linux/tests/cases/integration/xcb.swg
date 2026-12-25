@@ -42,7 +42,6 @@ private func xcbTestSymbol!{T}(library: *void, name: string)->T
     let map           = xcbTestSymbol!{xcb_map_window_checked_fn}(library, "xcb_map_window_checked")
     let configure     = xcbTestSymbol!{xcb_configure_window_checked_fn}(library, "xcb_configure_window_checked")
     let destroy       = xcbTestSymbol!{xcb_destroy_window_checked_fn}(library, "xcb_destroy_window_checked")
-    let pollEvent     = xcbTestSymbol!{xcb_poll_for_event_fn}(library, "xcb_poll_for_event")
     let geometry      = xcbTestSymbol!{xcb_get_geometry_fn}(library, "xcb_get_geometry")
     let geometryReply = xcbTestSymbol!{xcb_get_geometry_reply_fn}(library, "xcb_get_geometry_reply")
     var screenIndex: s32

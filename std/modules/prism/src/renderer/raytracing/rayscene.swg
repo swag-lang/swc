@@ -360,6 +360,7 @@ impl TraceFrameData
     const EmittersLitFlag    = 2_u32     // The emissive pass lights the surfaces of the image, and the probes leave this light out.
     const PanoramaFlag       = 8_u32     // The frame uses an explicit sky panorama.
     const SparseEmittersFlag = 4_u32     // Cosine rays seldom find the emitting surfaces.
+    const MixedEmittersFlag  = 16_u32    // Bright sources share the hemisphere with much dimmer panels.
 
     mtd const hasTop()->bool => .topAddress[0] != 0 or .topAddress[1] != 0
 }
@@ -691,6 +692,7 @@ struct RayScene
     lightKeys:          Array!{[4] u32}     // Slot, generation, primitive and triangle count in proposal order.
     lightAreas:         Array!{f32}         // Reference area for each reservoir sample index.
     sparseEmitters:     bool
+    mixedEmitters:      bool
     lightRevision:      u64
     lightTable:         AliasTable
     punctual:           Array!{TracedLight}
@@ -994,6 +996,10 @@ impl RayScene
         {
             .frame.counts[3] |= TraceFrameData.SparseEmittersFlag
         }
+        else if .mixedEmitters and not .lightWeights.isEmpty()
+        {
+            .frame.counts[3] |= TraceFrameData.MixedEmittersFlag
+        }
 
         try .prepareEnvironment(device, environment, cubeSampler)
         if .brdfTexture.id != brdfTable.id
@@ -1254,16 +1260,9 @@ internal impl RayScene
         reassigned = reassigned or emitters != .lightKeys.count
         .lightKeys.resize(emitters)
         .lightAreas.resize(.lights.count)
-        .lightTable.build(.lightWeights.toSlice())
-
-        // Keep the PDF with the geometry. A sampled triangle otherwise needs
-        // a second lookup in the alias table after its index becomes known.
-        var emittingArea: f32
+        let emittingArea = .updateLightDistribution()
         for ref light, index in .lights
         {
-            emittingArea      += light.area
-            light.probability = .lightTable.entries[index].probability
-
             // A reservoir is weighted per unit area. Rigid transforms can round
             // the cross product slightly. Keep a fixed reference so a gradual
             // scale change cannot slip through by small steps each frame.
@@ -1314,13 +1313,33 @@ internal impl RayScene
             deref weight = lightWeight(.materials[.lights[index].material].emission, .lightShares[index])
         }
 
+        discard .updateLightDistribution()
+        .unwrittenLights = true
+    }
+
+    // Keep each triangle's PDF with its geometry. A large emitting area can
+    // hide small, much brighter lamps from the sparse-emitter test. Compare
+    // peak channel radiance with its area-weighted mean so splitting a panel
+    // into more triangles or scaling all lights leaves the decision unchanged.
+    private mtd updateLightDistribution()->f32
+    {
         .lightTable.build(.lightWeights.toSlice())
+        var area, integral, peak: f32
         for ref light, index in .lights
         {
             light.probability = .lightTable.entries[index].probability
+            area += light.area
+            if light.area > 0 and .lightWeights[index] > 0
+            {
+                let e = .materials[light.material].emission
+                let radiance = Math.max(e.x, Math.max(e.y, e.z))
+                integral += radiance * light.area
+                peak = Math.max(peak, radiance)
+            }
         }
 
-        .unwrittenLights = true
+        .mixedEmitters = peak * area > 2 * integral
+        return area
     }
 
     // Returns the power of a triangle of share `share` under a material of emission `emission`.

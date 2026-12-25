@@ -117,8 +117,10 @@ impl MemoryChecker
         {
             if clause.kind == .Drops
             {
+                let type = program.clausePlaces[clause.firstPlace].type
                 isDropping = true
-                .drops.add({at, program.clausePlaces[clause.firstPlace].type})
+                .drops.add({at, type})
+                .addDrops(at, callee, type, params.toSlice())
             }
         }
 
@@ -314,6 +316,91 @@ impl MemoryChecker
                 }
             }
         }
+    }
+
+    // Adds what a call releases of a generic type: what these values own, wherever its arguments have them.
+    private mtd addDrops(at, callee: u32, type: TypeId, params: [..] const MemoryPlace)
+    {
+        let program = unwrap .program
+        let types   = ref program.types
+        let info    = ref program.functions[callee]
+        let known   = program.lifetimes.tryFind(types.plainOf(type))
+        if known == null or not (known.value & .Drop)
+        {
+            return
+        }
+
+        for ref place, i in params where i < info.paramCount and place.region != NoValue
+        {
+            let given = types.plainOf(program.params[info.firstParam + i].type)
+            let kind  = types.storageKind(given)
+            if not TypeTable.isAddress(kind) and not TypeTable.isPair(kind) or types.get(given).flags & .Const
+            {
+                continue
+            }
+
+            let held = types.plainOf(.types.targetOf(given))
+            if held == Native.Invalid or held == Native.Void
+            {
+                continue
+            }
+
+            // Each part that has such values, so that the caller says no more than this.
+            var words: Array!{AddressWord}
+            .listWords(held, 0, ref words)
+            for ref word in words where word.use == .Owned or word.use == .Unknown
+            {
+                let isBehind = word.target == Native.Invalid or word.target != Native.Void and (.types.holds(word.target, type) or .types.ownsInside(word.target, type))
+                if not isBehind and not .isInside(held, types.plainOf(type), word.offset)
+                {
+                    continue
+                }
+
+                let size = kind == .Pointer ? word.size : WholeSize
+                .events.add(MemoryEvent{
+                    at: at,
+                    kind: .Ends,
+                    place: {region: place.region, first: shifted(place.first, word.offset), size: size, type: .typeAt(held, word.offset, word.size), base: place.base},
+                    callee: callee,
+                    param: cast(u32, i),
+                    drops: types.plainOf(type)})
+            }
+        }
+    }
+
+    // Returns whether a value of type `goal` is at an offset of a type, or around it.
+    private mtd isInside(type, goal: TypeId, offset: u64)->bool
+    {
+        let types = ref .program!.types
+        let item  = types.plainOf(type)
+        if item == goal or offset == AnyOffset
+        {
+            return item == goal or .types.holds(item, goal)
+        }
+
+        if types.kindOf(item) == .Array
+        {
+            let element = types.get(item).element
+            let width   = types.sizeOf(element)
+            return width != 0 and .isInside(element, goal, offset % width)
+        }
+
+        if types.kindOf(item) != .Struct and types.kindOf(item) != .Record
+        {
+            return false
+        }
+
+        let layout = types.structOf(item)
+        for i in layout.firstField until layout.firstField + layout.fieldCount
+        {
+            let field = ref types.fields[i]
+            if offset >= field.offset and offset - field.offset < types.sizeOf(field.type) and .isInside(field.type, goal, offset - field.offset)
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Adds what a call ends.

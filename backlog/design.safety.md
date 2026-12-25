@@ -83,22 +83,36 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `ends any`, `keeps`, `result from` and `drops` against the body, the arguments that reach what a call ends, the ends of types,
   closures, methods of interfaces, and values that can go inside themselves. The cases are in `tests/strict/memory`. A strict
   function no longer has the errors of today's analyses on views, releases and changes.
-- Evidence: not judged yet: a pointer field without a mark, an `Up` field outside `Children`, the operations that need a trusted
-  block, a drop that reads its parent, and an arena. The cases are in `tests/strict/open`.
-- Evidence: a value has no value once it moved only when its type owns one object, as `Own` does. An `Array` or a `String` that
-  moved is empty, and `items = #move .items` followed by `.items.add` is correct code of today.
+- Evidence: not judged yet: the operations that need a trusted block, a drop that reads its parent, and an arena. The cases are in
+  `tests/strict/open`. An `Up` field outside `Children` is refused where it is declared or written (`memory.up.swg`).
+- Evidence: a pointer field without a mark (`memory.pointer_field.swg`) is judged by a change that is not on master: `swagvault` has one such field in
+  a strict source, `MountedDrive.volume` of `mounteddrives.swg`, which owns its object by hand and must become an `Own` first. A `*void` needs no
+  mark, since it shows nothing.
+- Decided: a value moved with `#move` or `#relocate` is not read again, whatever its type. Two kinds of types can be read: one that the
+  language gives its default value, since its end runs something, and one that is empty after its move, as `Array` and `String`. The
+  fields of a small value are followed one by one, so each can receive a value alone. An address of a plain value taken before its move is an
+  ended view. Made strict, the six sources of `tests/sanity` about moves get an error of this checker at each of the 22 places that today's
+  analysis refuses. What is refused beside them has a view of itself: `opPostMove` that writes `.cursor = ref .value`, or two addresses of which one
+  is inside the value that moves (`memory.moved_plain.swg`, `memory.moved_address.swg`).
 - Evidence: a value that a call takes with `#move` ends with the call, for the caller: what its end does to what it shows is an event of
   the call, and the callee needs no clause for it. A callee that keeps the value costs its callers these views too.
 - Holes found by the attack, each with its case in `tests/strict/open`. An `opDrop` that reads its parent
   (`memory.drop_parent.swg`).
-- Hole: a closure that captured an interface, by value, by address or in a structure, and ends the object through it. The end is not seen
-  by the caller, also when the closure is given to a call (`memory.closure_interface.swg`). A captured pointer is judged well.
-  `strictwatch.swg` with 60 seeds and every form finds it, once in 543 wrong functions.
-- Refusals of right programs (`memory.replaced_view.swg`): the owner of a view ends after the field or the value that had the view was
-  replaced, or on the other path of an `if`. The end of a value with an `opDrop`, and a `defer` after an early `return`, are refused so
-  since the checker reads the end of a value and the result again.
-- Refusal of a right program: `return text.count`, where the owner of the text is a variable of the function. The count is a number and
-  not a view (`memory.returned_count.swg`). `text.count + 1`, or the count in a variable first, is accepted.
+- Evidence: what a closure or a private function ends through an interface has no type in its body. Its callers receive the way to it, and end
+  the object that they know there, or all that this way leads to when it is longer than one address (`memory.closure_interface.swg`,
+  `memory.inner_interface.swg`).
+- Evidence: a region says all that a variable can show in a function, whenever that is. The variables that also receive a constant are followed
+  apart, 64 for a function at most, and an event ends nothing of one that shows only a constant then (`memoryfresh.swg`,
+  `memory.replaced_view.swg`, `memory.shown_constant.swg`). Replaced by a view of another owner, a variable is still refused.
+- Decided: a call of a function `where drops T` ends what the values of type `T` own in what its arguments have, and leaves the places of these
+  values: `let first = ref numbers[0]` stays good after a sort of numbers. In a body, `drops T` alone covers an assignment over a `T`, its
+  drop and its move (`memory.drops_places.swg`).
+- Evidence: the count of a view is a number. `return text.count` reads it before the variables of the function end
+  (`memory.returned_count.swg`).
+- Evidence: a branch on a variable that only receives constants goes one way when a single value can come there, which `return result`
+  needs beside a `defer` that closes `result` unless a flag is set (`memoryflags.swg`, `memory.kept_flag.swg`).
+- Hole: a function `where way keeps name` can leave the view behind a view of `way`, as `way.plain.text = name.toString()`. Neither the body nor
+  the call says it (`memory.keeps_behind.swg` in `open`).
 - Evidence: an event can end some addresses of a region and not the others (`memorycase.swg`): those of the case of a union, and those
   that a call found inside an object that the same variable can show (`memory.found_part.swg`). The end of a value with an `opDrop` reads
   what this value shows (`memorydrop.swg`). The result is read again at the end of the function (`memory.deferred_end.swg`).
@@ -108,10 +122,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`memory.swapped_records.swg`). Two records with a text and an array of bytes cannot.
 - Evidence: a call through an interface reads the method that the compiler wrote down for this call (`memory.interface_view.swg`). The checker
   looked for it in the code before, and did not find it for an interface that a variable holds in two registers.
-- Hole: a value that moved is refused only when its type owns one object. A struct with an address, moved in one branch and read
-  after it, is accepted (`memory.moved_address.swg`), and `ValueAnalyzer` says nothing since it cannot prove it. With
-  `Safety(.Lifecycle)`, the program then stops with an access violation in `release`, `devmode` and `release-safe`. Rule: a value
-  moved with `#move` is not read again, whatever its type, except a type that is empty after its move, as `Array` and `String`.
 - Evidence: a closure is one value for the checker, with its code and its captures, whatever holds it (`memoryclosure.swg`). The cases are
   `memory.closure_value.swg`, `memory.closure_values.swg`, `memory.closure_capture.swg`, `memory.closure_argument.swg`,
   `memory.taken_again.swg` and `memory.move_capture.swg`. `strictwatch.swg` with 40 seeds and every form accepts none of 342 with an
@@ -171,9 +181,7 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   storage that ended (`tests/strict/memory/memory.kept_unknown.swg`, and "Not chosen" of the design).
 - Question, from `gui`: a `Theme` is counted by hand in `ThemeStyleRef`, and ends as soon as its last style leaves it, inside a `measure`. So
   each function that measures a control says `ends any Theme`. Proposal: `Application` releases it between two events, as the windows.
-- For the Memory agent, from `swagvault`: `return result` with a `defer` that closes `result` unless a flag says that it left is refused
-  (`tests/strict/open/memory.kept_flag.swg`). `Volume.create`, `Volume.open` and `Volume.createHidden` are written so. The address in a
-  `Swag.RWLock` and in a `Swag.Condition` shows nothing now, as the one in a `Swag.Mutex`.
+- Evidence: the address in a `Swag.RWLock` and in a `Swag.Condition` shows nothing, as the one in a `Swag.Mutex`.
 - Evidence: the writes of a variable that keeps an address are told apart (`memory.turns.swg`). A variable whose address is taken, or
   that is a field, still joins its views.
 - Next, asked by 005 in place of a second analysis of the origins: two events that end views, for `threads.guarded_views.swg` and

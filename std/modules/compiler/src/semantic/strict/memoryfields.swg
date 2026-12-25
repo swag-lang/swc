@@ -3,7 +3,7 @@
 
 using Core
 
-// What the declarations of the strict sources must say: who owns what a pointer field shows, and who holds an object that shows its owner.
+// What the declarations of the strict sources must say: who holds an object that shows its owner.
 
 // Refuses the fields of the strict sources that do not say it.
 func checkFields(program: *const Program, facts: *const StructFacts, findings: *Array!{StrictFinding})
@@ -14,8 +14,7 @@ func checkFields(program: *const Program, facts: *const StructFacts, findings: *
                                           layout.state == .Done and
                                           program.units[program.symbols[layout.symbol].unit].isStrict
     {
-        let symbol     = ref program.symbols[layout.symbol]
-        let isInstance = symbol.kind == .Struct and symbol.index != 0
+        let unit = program.symbols[layout.symbol].unit
         for i in layout.firstField until layout.firstField + layout.fieldCount
         {
             let field = types.fields.opIndexPtr(i)
@@ -27,22 +26,8 @@ func checkFields(program: *const Program, facts: *const StructFacts, findings: *
             let held = facts.heldWithUp(program, field.type)
             if held != Native.Invalid
             {
-                addField(program, symbol.unit, field, .StrictErrUpOutsideChildren, {"type", String.from(program.typeName(held))}, findings)
-                continue
+                addField(program, unit, field, .StrictErrUpOutsideChildren, {"type", String.from(program.typeName(held))}, findings)
             }
-
-            // A field of the type that a generic struct receives has what this type says.
-            let item = elementOf(types, field.type)
-            let kind = types.kindOf(item)
-            if kind != .Pointer and kind != .BlockPointer or
-               hasMark(program, field) or
-               staysAlways(types, item, facts.allocator) or
-               isInstance and not writesPointer(program, symbol.unit, field.token)
-            {
-                continue
-            }
-
-            addField(program, symbol.unit, field, .StrictErrUnmarkedPointer, {"sym", String.from(program.names.get(field.name))}, findings)
         }
     }
 }
@@ -66,35 +51,6 @@ private func elementOf(types: *const TypeTable, type: TypeId)->TypeId
     }
 
     return item
-}
-
-// Returns whether the type written after the name of a field has a pointer.
-private func writesPointer(program: *const Program, unit: u32, token: TokenId)->bool
-{
-    let items = ref program.units[unit].syntax.tokens.items
-    var at    = token + 1
-    while at < items.count and items[at].kind != .SymColon
-    {
-        at += 1
-    }
-
-    at += 1
-    while at < items.count and not (items[at].flags & .EolBefore)
-    {
-        switch items[at].kind
-        {
-        case .SymAsterisk:
-            return true
-
-        case .SymComma, .SymEqual, .SymRightCurly:
-            return false
-
-        default:
-            at += 1
-        }
-    }
-
-    return false
 }
 
 impl StructFacts

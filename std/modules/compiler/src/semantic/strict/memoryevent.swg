@@ -500,10 +500,56 @@ impl MemoryChecker
             }
         }
 
+        if event.drops != Native.Invalid
+        {
+            .keepStorage(event)
+        }
+
         // Constants stay, whatever the variable that also shows them.
         event.firstRegion = cast(u32, .ended.count)
         .ended.add(.queue.toSlice())
         event.regionCount = cast(u32, .queue.count)
+    }
+
+    // Leaves out the places that have the values whose content ends: another value comes there.
+    private mtd keepStorage(event: *const MemoryEvent)
+    {
+        var count = 0_u64
+        for region in .queue.toSlice()
+        {
+            let type = .graph.regions[region].type
+            if type == Native.Invalid or .types.ownsInside(event.drops, type)
+            {
+                .queue[count] = region
+                count += 1
+            }
+        }
+
+        .queue.resize(count)
+        for i in event.firstPart until .foundParts.count
+        {
+            .foundParts[i].type = event.drops
+        }
+    }
+
+    // Returns whether `drops` says what an event ends: what a value of a generic type owns, in what the function receives.
+    private mtd isDropSaid(event: *const MemoryEvent)->bool
+    {
+        let type = event.drops != Native.Invalid ? event.drops : event.kind == .Drops or event.kind == .Moves ? event.place.type : 0_u32
+        if type == Native.Invalid
+        {
+            return false
+        }
+
+        for ref clause in .signatures!.of(.index).clauses where clause.kind == .Drops
+        {
+            if .program!.types.plainOf(.program.clausePlaces[clause.firstPlace].type) == .program.types.plainOf(type)
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Returns whether a region can be an object of a type that a call releases, or a part of one.
@@ -766,6 +812,11 @@ impl MemoryChecker
                             root.flags == .Result or
                             root.flags & .Given
                 if isOwn and (root.shown == NoValue or not (root.flags & .Param))
+                {
+                    continue
+                }
+
+                if root.flags & .Param and root.shown == NoValue and .isDropSaid(ref event)
                 {
                     continue
                 }

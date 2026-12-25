@@ -50,6 +50,7 @@ struct MemoryEvent
     capture:     u64 = AnyOffset   // The capture that it ends a part of, as an offset in what the closure captured
     captureSize: u64
     isUnknown:   bool              // The code that runs is not known, only what it captured
+    drops:       TypeId = Native.Invalid     // Only what the values of this type own ends, and not where they are
     effect:      u32 = NoValue     // Region of the value whose end does it, beside what this value owns
     name:        NameId            // Variable that ends, or zero
     firstRegion: u32               // First of the regions that it ends, in [[Compiler.Semantic.MemoryChecker.ended]]

@@ -19,6 +19,76 @@ func needsMoreText(editor: *RichEditCtrl, loaded: u64, offsetY: f32)->bool
     return height <= 0 or editor.scrollPosition().y + editor.paddedClientRect().height * StreamLookAhead >= offsetY + height
 }
 
+// Tells where a replacement window belongs so that the text both windows hold stays in place,
+// from the lines that separate their starts. Returns false when they share nothing.
+//
+// A line of a `wrapping` editor takes the rows that the lines of the old window took on average.
+func anchoredWindowOffset(editor: *RichEditCtrl, wrapping: bool, oldText: string, oldStart, oldEnd: u64, oldOffset: f32, newText: string, newStart, newEnd: u64, encoding: Text.Encoding, offset: *f32)->bool
+{
+    var lines: s64
+    switch
+    {
+    case newStart >= oldStart and newStart < oldEnd:
+        lines = countLineBreaks(oldText, decodedTextOffset(oldText, newStart - oldStart, encoding))
+    case newStart < oldStart and oldStart < newEnd:
+        lines = -countLineBreaks(newText, decodedTextOffset(newText, oldStart - newStart, encoding))
+    default:
+        return false
+    }
+
+    var lineHeight = editor.xGlyphSize().y
+    if wrapping
+    {
+        let oldLines = countLineBreaks(oldText, oldText.count) + 1
+        lineHeight = Math.max(editor.loadedDocumentHeight() / cast(f32, oldLines), lineHeight)
+    }
+
+    deref offset = oldOffset + cast(f32, lines) * lineHeight
+    return true
+}
+
+// Places a window at `anchored`, then moves it and the reading position together where the
+// estimate leaves it no place: the first window sits at the origin, and a later one keeps room
+// above it to scroll into. `estimated` is where the size of the file alone would put it.
+func placedWindowOffset(editor: *RichEditCtrl, anchored, estimated: f32, first: bool)->f32
+{
+    if first
+    {
+        return 0
+    }
+
+    let headroom = editor.paddedClientRect().height * StreamLookAhead
+    return Math.max(anchored, Math.min(estimated, headroom), 0)
+}
+
+// Names the byte to read around when the reading moves to `y`. A step within the look-ahead is
+// measured from the resident window, whose bytes and height are known: the size of the file alone
+// can put a window far from the text on screen when its lines are uneven. A longer jump only has
+// the size of the file to go by.
+func seekOffset(y, step, viewportHeight, windowOffset, windowHeight, documentHeight: f32, start, end, fileSize: u64)->u64
+{
+    if step <= viewportHeight * StreamLookAhead and windowHeight > 0 and end > start
+    {
+        let bytesPerUnit = cast(f32, end - start) / windowHeight
+        let position     = cast(f32, start) + (y - windowOffset) * bytesPerUnit
+        return cast(u64, Math.clamp(position, 0, cast(f32, fileSize)))
+    }
+
+    let ratio = Math.clamp(y / documentHeight, 0, 1)
+    return cast(u64, ratio * cast(f32, fileSize))
+}
+
+private func countLineBreaks(text: string, end: u64)->s64
+{
+    var result: s64 = 0
+    for index in Math.min(end, text.count) where text[index] == '\n'
+    {
+        result += 1
+    }
+
+    return result
+}
+
 // Prevents caret and wrapping corrections during paint from reloading the lines being drawn.
 func paintResidentText(evt: *PaintEvent, repositioning: *bool)
 {

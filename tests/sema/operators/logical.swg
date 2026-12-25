@@ -13,8 +13,8 @@
 #assert(false or true == true)
 #assert(false or false == false)
 
-#assert(not true == false)
-#assert(not false == true)
+#assert((not true) == false)
+#assert((not false) == true)
 
 #assert(true and true or false == (true and true) or false)
 #assert(true and true or false == true)
@@ -26,14 +26,10 @@
 #assert(false and true or true == (false and true) or true)
 #assert(false and true or true == true)
 
-#assert(1 < 2 and 3 > 1 == true)
-#assert(1 < 2 and 3 < 1 == false)
 #assert((1 < 2) and (3 > 1) == true)
 #assert((1 < 2) and (3 < 1) == false)
 
-#assert(1 == 1 and 2 != 3 == true)
 #assert((1 == 1) and (2 != 3) == true)
-#assert(1 > 5 or 2 < 10 == true)
 #assert((1 > 5) or (2 < 10) == true)
 #assert((1 > 5) or (2 > 10) == false)
 

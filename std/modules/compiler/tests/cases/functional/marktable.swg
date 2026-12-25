@@ -21,7 +21,7 @@ using Core
         for i in Count
         {
             Swag.require(table.find(i << 32 | turn) == i + turn)
-            Swag.require(turn == 0 or not table.contains(i << 32 | turn - 1))
+            Swag.require(turn == 0 or not table.contains(i << 32 | (turn - 1)))
         }
     }
 }

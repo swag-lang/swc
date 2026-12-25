@@ -564,12 +564,12 @@ func checkY4mPlanes(file: string, chromaShift: s32, fullHeight, mono: bool, refe
             for index in Width * Height
             {
                 let pixel = image.pixels.storage() + index * image.bytesPerPixel
-                pixel[red]  = cast(u8, (index * 31 & 255))
-                pixel[1]    = cast(u8, (index * 13 & 255))
-                pixel[blue] = cast(u8, (index * 73 & 255))
+                pixel[red]  = cast(u8, ((index * 31) & 255))
+                pixel[1]    = cast(u8, ((index * 13) & 255))
+                pixel[blue] = cast(u8, ((index * 73) & 255))
                 if image.bytesPerPixel == 4
                 {
-                    pixel[3] = cast(u8, (index * 11 & 255))
+                    pixel[3] = cast(u8, ((index * 11) & 255))
                 }
             }
 

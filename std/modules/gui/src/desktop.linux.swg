@@ -21,7 +21,7 @@ internal struct Context
     cursorFont:                                   u32
     cursors:                                      [CursorShape]u32
     currentCursor:                                CursorShape = .Arrow
-    pointerCapture:                               maybe *Surface
+    pointerCapture:                               u32     // Native window that holds the pointer, 0 when none does.
     pendingEvent:                                 maybe *Linux.xcb_generic_event_t
     keyboardLibrary:                              maybe *void
     keyboardX11Library:                           maybe *void

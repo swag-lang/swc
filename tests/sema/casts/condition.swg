@@ -82,7 +82,7 @@ func semaTest007()
     Swag.assert(not s)
 
     s = "abc"
-    Swag.assert(not s == false)
+    Swag.assert((not s) == false)
 }
 
 // A slice answers a condition with its data pointer, so only a '?' slice asks a question.
@@ -90,7 +90,7 @@ func semaTest008()
 {
     var a: [2] s32
     var s: maybe [..] s32 = a
-    Swag.assert(not s == false)
+    Swag.assert((not s) == false)
 
     s = null
     Swag.assert(not s)

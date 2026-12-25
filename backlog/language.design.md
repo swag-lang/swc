@@ -634,21 +634,19 @@ propose language declarations where they can express facts that the compiler can
 - Next: count the initial values that use `|`, then decide between the two forms.
 - Done when: the parser never looks past the token that follows a capture list or a `#code`.
 
-### language.design.080 — Let a line break mean the same thing before every operator
+### language.design.080 — Report a chain that lost its dot at the indentation of its block
 
 - Tags: #bug #design #language #compiler
-- Evidence: a line that starts with a binary operator continues the previous one: `let x = 1`, then
-  `- 2`, gives -1. A line that starts with `.` does not, because `.name` is also a member of the
-  receiver. In a method, `let r = .f()` followed by a line `.f()` is then a second call on the
-  receiver, not a chain. Only an unused result reports it, so a method without result, or
-  `#[Swag.Discardable]`, gives no message. A chain on several lines needs its dot at the end of the line.
+- Evidence: a line that starts with `.name` is a member of the receiver, not of the line above. In a
+  method, `let r = .f()` followed by a line `.f()` at the same indentation is a second call on the
+  receiver. Only an unused result reports it, so a method without result, or
+  `#[Swag.Discardable]`, gives no message. An indented line is reported.
+- Evidence: the Swag workspaces write about 40000 lines that start with `.name` after a statement, so
+  the indentation is what tells them from a chain today.
 - Decisions: whether a statement may start with `.name`, or needs `me.name`; or else whether the
-  compiler reports a line that starts with `.` below an expression that has such a member.
-- Evidence: under `var i = 0`, a line `++i` is read `0 + +i` and reports that `i` is unknown.
-- Next: count the statements that start with `.name` below a line that does not end its block. Then
-  try the diagnostic alone, as it changes no valid source.
-- Done when: the misread chain is either valid or reported in every case, and the chapter on statements
-  states which tokens continue a line.
+  compiler also reports a `.name` below an expression whose value has that member.
+- Next: report such lines from semantic analysis alone, and count them in the workspaces.
+- Done when: the misread chain is either valid or reported in every case.
 - Related: language.design.050.
 
 ### language.design.081 — Accept a blank before the colon of a named argument
@@ -720,18 +718,6 @@ propose language declarations where they can express facts that the compiler can
 - Next: count the literals whose value the new rule changes, then let `swc format` rewrite them.
 - Done when: moving or renaming the start of a literal cannot change its value.
 
-### language.design.091 — A bare name in braces fills a field by its name, not by its place
-
-- Tags: #design #language
-- Evidence: with `Vec2 { x, y: s32 }` and locals `x` and `y`, `Vec2{y, x}` is not a swap: `y` goes to the
-  field `y`. `Vec2{y + 0, x + 0}` swaps. `{5, a}` for `P { a, b }` reports that `a` is set twice. The
-  reference documents the rule
-  ([006_001_declaration.swg](../reference/modules/language/src/006_001_declaration.swg)).
-- Proposed contract: a value in braces is named or placed by what is written. A shorthand has its own mark,
-  or a bare name that matches another field than its place is an error.
-- Next: report the initializers whose meaning differs between the two readings, and count them.
-- Done when: `Vec2{y, x}` swaps or is refused.
-
 ### language.design.092 — Let `{` after a condition or a return type always open the body
 
 - Tags: #design #language
@@ -752,18 +738,17 @@ propose language declarations where they can express facts that the compiler can
 - Next: remove the recovery from expressions and decide how `? .A` is told from `?.`.
 - Done when: the three conditions compile alike.
 
-### language.design.094 — Remove the precedence traps of `not`, `orelse` and comparisons
+### language.design.094 — Spell the negated type test `is not`
 
-- Tags: #design #doc #safety #language
-- Evidence: `not n == 0` is `(not n) == 0`, `a is not s32` does not exist, `m?.n orelse 0 > 5` is
-  `orelse (0 > 5)`, `a == b == c` chains on booleans, and `1 << a + 1` is `1 << (a + 1)`.
-- Evidence: the table of the reference shows `ref` as a level where `&` belongs, and leaves `is` out
+- Tags: #design #language
+- Evidence: `a is not s32` does not exist, so the negation is `not (a is s32)`.
+- Evidence: the parser rejects the forms of `not`, `orelse`, comparisons and arithmetic beside shifts
+  or bit operators that read as something else, instead of giving them a new meaning
   ([003_006_operators.swg](../reference/modules/language/src/003_006_operators.swg)).
-- Proposed contract: `not` binds looser than a comparison, `orelse` tighter, comparisons do not chain,
-  `is not` exists, and mixing shifts or bit operators with arithmetic takes parentheses.
-- Next: fix the table now. Then report each mixed form and count it in the workspaces before changing what
-  any expression means.
-- Done when: the table matches the parser, and no expression above has a meaning a reader can mistake.
+- Next: parse `is not T` as `not (a is T)`, and reject `as` after it. Then decide whether `not a == b`
+  and `a orelse b > 5` stay rejected or take the proposed meaning, and whether shifts beside `&`, `^`
+  or `|` need parentheses too.
+- Done when: `is not` exists, or is refused as a decision, and both questions are answered.
 
 ### language.design.095 — Separate the items of every list by the same rule
 
@@ -835,3 +820,76 @@ propose language declarations where they can express facts that the compiler can
   placeholders do not match its arguments is refused.
 - Related: std.core.037
 
+### language.design.101 — Leave at once when a value fails its test
+
+- Tags: #feature #design #language
+- Evidence: the compiler often binds a value, tests it and leaves, as `lender` then `next.isError()` in
+  [call.swg](../std/modules/compiler/src/semantic/call.swg) and `convert` then `item.isError()` in
+  [conversion.swg](../std/modules/compiler/src/semantic/conversion.swg). `orelse return` is not accepted, and `try`
+  only covers `fail`.
+- Proposed contract: `let item = convert() orelse return item` binds the value or leaves the block. A type such as
+  `Operand` states its own failed value.
+- Decisions: how a type declares that value, how the exit names the rejected one, and whether `continue` and
+  `break` are accepted too.
+- Next: count the binding, test and exit sequences of the workspaces, and write ten of them in the proposed form.
+- Done when: the form is accepted with tests of cleanup and evaluation order, or refused on stated grounds.
+- Related: std.compiler.105, language.design.094.
+
+### language.design.102 — Test a value against a set
+
+- Tags: #feature #optim #design #language
+- Evidence: a membership test repeats its subject, as the four tests of `next` in `parser.swg` before a variable
+  declaration ([parser.swg](../std/modules/compiler/src/syntax/parser.swg)). A `case` list only exists in a
+  `switch`, and a flags enum does not suit a large one such as the token kinds.
+- Proposed contract: `value in (.A, .B)` and `value not in (.A, .B)` evaluate the value once, with the values and
+  ranges that a `case` accepts.
+- Decisions: the spelling, its precedence, and whether constant sets compile to a bit test.
+- Next: count the chains of `==` with `or` and of `!=` with `and` on one subject.
+- Done when: the form is accepted with its precedence in the reference, or refused on stated grounds.
+- Related: language.design.094.
+
+### language.design.103 — Set a value until the end of the scope
+
+- Tags: #feature #design #language
+- Evidence: saving a field, setting it and putting it back takes a local and two assignments, as in `parseHeader`
+  of [parser.swg](../std/modules/compiler/src/syntax/parser.swg). `defer` shortens it to three lines, and nothing
+  reports a restore that an early `return` skips.
+- Proposed contract: one statement sets a place and restores it on every exit of the block. A returned value is
+  computed before the restore, as with `defer`.
+- Next: count the save and restore sequences, and check how many `defer` alone already covers well.
+- Done when: the statement exists, or `defer` is retained as the one spelling.
+
+### language.design.104 — Name several places in one clause
+
+- Tags: #feature #design #safety #language
+- Evidence: `ends` takes one place (`parseClause` in [parser.swg](../std/modules/compiler/src/syntax/parser.swg)), so
+  `clear` and `reserve` of [syntaxtree.swg](../std/modules/compiler/src/syntax/syntaxtree.swg) repeat `where ends`. The
+  compiler has about 1100 such lines.
+- Proposed contract: `where ends .nodes, .pool` means the two clauses, and the other clauses that take one place
+  accept a list the same way.
+- Next: count the signatures with several clauses of the same word, then decide with language.design.097.
+- Done when: the list is accepted, written by `swc fix --clauses` and formatted, or refused on stated grounds.
+- Related: language.design.097.
+
+### language.design.105 — Declare the absent value of an index type
+
+- Tags: #feature #design #safety #language
+- Evidence: the compiler marks an absent index with 0, `NoValue` or `NoToken` and tests it by hand, as `source` in
+  [borrowanalyzer.swg](../std/modules/compiler/src/analysis/borrowanalyzer.swg). `maybe` and `orelse` only cover
+  types that can be null.
+- Proposed contract: an index type states its absent value, and `maybe` of it follows the flow proofs of a nullable
+  pointer. A test forgotten before a use is an error, and the layout does not change.
+- Decisions: how arithmetic, comparisons and indexing apply, and what an existing `if x` means on such a type.
+- Next: take one id type of the compiler, list its operations, and count the uses that would need a test.
+- Done when: the declaration is accepted with tests, or refused on stated grounds.
+
+### language.design.106 — Read the slots of a packed node by pattern
+
+- Tags: #feature #design #language #compiler
+- Evidence: the compiler reads each slot by name, as `Slot.BinaryExpr.Left` then `Right` in
+  [operator.swg](../std/modules/compiler/src/semantic/operator.swg). Nothing refuses the slot of another kind. A
+  tagged union cannot describe a node whose lists are in a shared pool.
+- Proposed contract: a type states how each kind maps to named parts, and `case .BinaryExpr{left, right}:` binds them.
+- Decisions: whether a user-defined pattern is worth its cost in the language.
+- Next: measure the slot reads that a generated accessor per kind would already make safe.
+- Done when: a wrong slot for a kind cannot compile, by a pattern or by generated accessors.

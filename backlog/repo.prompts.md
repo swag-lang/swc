@@ -1082,8 +1082,9 @@ Frozen base
      was not cherry-picked is left for the next release, however useful it looks.
 
 Validate that snapshot on Windows first, then on native Linux. Use the release swc for
-campaign builds and tests in the Swag workspaces. On Windows, validate both release and devmode program
-configurations. Run the Linux plan with -bc release. Treat the compiler executable and the
+campaign builds and tests in the Swag workspaces. On Windows, validate the release program configuration
+in full, and the devmode one with the functional tests only: no devmode smoke, golden or integration
+pass, which would double the campaign for little more. Run the Linux plan with -bc release. Treat the compiler executable and the
 program configuration as independent choices when diagnosing a failure.
 
 Execution order
@@ -1113,12 +1114,12 @@ Execution order
    this is a compilation check, not an additional test pass.
 3. Run repository maintenance once with the release swc. Rebuild only targets whose
    inputs changed during maintenance.
-4. On Windows, run shared step B, then the host checks in release and devmode.
+4. On Windows, run shared step B, then the host checks in release.
    Resolve failures and commit the validated batch on master. Prefix campaign commits with
    [prompt 9].
 5. Run python tools/tool.py wsl sync. Verify python tools/tool.py wsl exec git rev-parse HEAD against the
    validated Windows commit. Start Linux validation only after all required Windows checks
-   pass in both release and devmode.
+   pass, the devmode functional tests among them.
 6. On native Linux, run shared steps A and B, resolve failures and run Linux integrations
    on the private display described in tools/README.md, since WSLg gives test windows no focus.
 7. Verify the final revision. For a late correction, commit the fix on master and sync it
@@ -1234,15 +1235,15 @@ Host integrations
    Run these after the functional and golden passes. Use a compatible graphical session for
    smoke, native application and OpenGL tests.
 
-   On Windows, run these in order in release and devmode, inside the local desktop guard
-   when applicable.
+   On Windows, run these in order in release only, inside the local desktop guard when
+   applicable.
 
-     python tools/tool.py tests smoke -bc <configuration> --keep-going
-     python tools/tool.py tests integrations -bc <configuration>
+     python tools/tool.py tests smoke -bc release --keep-going
+     python tools/tool.py tests integrations -bc release
 
-   For example, to resume the Windows DevMode program integrations from PowerShell:
+   For example, to resume the Windows program integrations from PowerShell:
 
-     .\tools\with-interactive-desktop.ps1 { python tools/tool.py tests integrations -bc devmode }
+     .\tools\with-interactive-desktop.ps1 { python tools/tool.py tests integrations -bc release }
 
    On Linux, run these in order.
 
@@ -1266,6 +1267,24 @@ Repository maintenance
    - Review backlog entries and actionable TODO/FIXME/HACK/XXX markers. Keep the backlog
       limited to unresolved outcomes and remove completed or disproved entries. Clean only
       reviewed generated residue. Preserve canonical test output roots and pre-existing work.
+
+Documentation
+
+   Before packaging, check that what a reader reaches from the main README.md is true of the
+   version being released. Follow every link of that file, and the links of the pages it leads
+   to, down to the whole tree: reference pages, tools/README.md, bench/README.md, the READMEs
+   of the applications and of the archives, and the design documents. Check the commands, the
+   names, the paths, the counts, the version numbers, the pictures and the stated limits
+   against the code, and run the commands that a reader is told to run. Fix what is wrong, and
+   record in a backlog what cannot be fixed now.
+
+   Measure again at every release what the documentation states as measured, and above all
+   reference/modules/web/src/performance.md (compile times and execution times). Run the backend
+   benchmark, bench/codegen-benchmark, with the compiler being released, on a machine that
+   runs nothing else, as its README states. Replace the report in its reports folder, then
+   the figures and the text of the page from that report, including where swc is behind.
+   Do the same with the other benchmarks of bench/ whose figures a page quotes. Never publish
+   a release with figures of an older version presented as current.
 
 Release
 

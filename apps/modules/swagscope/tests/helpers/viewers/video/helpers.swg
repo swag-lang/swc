@@ -95,11 +95,28 @@ func settleVideo(view: *Film.Panel)
     })
 }
 
+// Decodes the last picture of a film that does not know its picture count yet. A Matroska file publishes the count,
+// and with it the frame commands and the read level of the timeline, once decoding has walked its whole index: how
+// far that has gone otherwise depends on the load of the machine.
+func completeVideoIndex(view: *Film.Panel)
+{
+    if view.video.frameCount()
+    {
+        return
+    }
+
+    let pictures = Math.round(view.video.durationInSeconds() * view.video.frameRate().framesPerSecond())
+    Swag.require(pictures >= 1 and view.showFrame(cast(u64, pictures) - 1))
+    settleVideo(view)
+    Swag.require(view.video.frameCount() != 0, "the last picture of the film did not complete its index")
+}
+
 // Pauses a settled film on one decoded picture, so load speed cannot choose what is photographed, and stops the
 // timer of the view: nothing then moves with the time a test takes, the veils included.
 func pinVideoFrame(view: *Film.Panel, index: u64)
 {
     settleVideo(view)
+    completeVideoIndex(view)
     Swag.require(view.showFrame(index))
     settleVideo(view)
     Swag.require(view.frameIndex == index)

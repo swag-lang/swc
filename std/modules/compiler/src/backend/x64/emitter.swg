@@ -2093,7 +2093,8 @@ private impl Emitter
             return less == sum.a and more == sum.b and sum.dst != sum.a and sum.dst != sum.b
         }
 
-        return less == sum.dst and more != sum.dst and (more == sum.a or more == sum.b)
+        // The carry says nothing of a term that the sum counts several times.
+        return less == sum.dst and more != sum.dst and (more == sum.a or more == sum.b and sum.form != .Scaled)
     }
 
     // Returns whether what follows the sum at `at` wants its carry.

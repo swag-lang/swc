@@ -33,8 +33,8 @@ func makePoint!{T}(_: T)->Point => Point{}
 
 #test
 {
-    let y = 1
-    var point: Point = {y, 5}     // swc-expected-error {{sema_err_struct_cast_duplicate_field}}
+    let x = 1
+    var point: Point = {5, x}     // swc-expected-error {{sema_err_struct_cast_duplicate_field}}
 }
 
 #test

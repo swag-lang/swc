@@ -25,14 +25,14 @@
 
 #assert(-128_s8 == -128)
 
-#assert(not true == false)
-#assert(not false == true)
+#assert((not true) == false)
+#assert((not false) == true)
 
 #assert(not false)
-#assert(not (not false == false))
-#assert(not (not true == true))
+#assert(not ((not false) == false))
+#assert(not ((not true) == true))
 
 #assert(not (1 == 2))
 #assert(not ("1" == "2"))
-#assert(not 1 == false)
-#assert(not 0 == true)
+#assert((not 1) == false)
+#assert((not 0) == true)

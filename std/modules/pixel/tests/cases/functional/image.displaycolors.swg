@@ -137,7 +137,7 @@ func requirePatches(image: *const Image, side: s32, expected: [..] const u32, to
             let pixel = source.pixels.storage() + index * 4
             pixel[0] = cast(u8, index % 320 * 255 / 319)
             pixel[1] = cast(u8, index / 320 * 255 / 239)
-            pixel[2] = cast(u8, index * 7 & 0xFF)
+            pixel[2] = cast(u8, (index * 7) & 0xFF)
             pixel[3] = 200
         }
 

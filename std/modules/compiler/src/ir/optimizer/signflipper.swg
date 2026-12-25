@@ -94,8 +94,8 @@ private impl SignFlipper
             return
         }
 
-        let one   = yes ? .scaleOf(function, last.a, result) : Scaled{result, 1}
-        let other = no ? .scaleOf(function, last.b, result) : Scaled{result, 1}
+        let one   = yes ? .scaleOf(function, last.a, result) : .scaleBefore(function, block, result, no ? last.b : last.a)
+        let other = no ? .scaleOf(function, last.b, result) : .scaleBefore(function, block, result, last.a)
         if one.base == NoValue or
            one.base != other.base or
            one.factor == 0 or
@@ -191,6 +191,25 @@ private impl SignFlipper
         }
 
         return Scaled{}
+    }
+
+    // Returns what `result` is when `side`, which `block` goes to, does not run.
+    mtd scaleBefore(function: *IrFunction, block, result, side: u32)->Scaled
+    {
+        let range = function.blocks[block]
+        for i in range.count - 1
+        {
+            // The side can read the number that was copied, or the copy.
+            let inst = ref function.code[range.first + range.count - 2 - i]
+            if inst.dst == result
+            {
+                let base   = .scaleOf(function, side, result).base
+                let isCopy = inst.op == .Copy and inst.a == base and not .definitions!.isVariable[base]
+                return Scaled{isCopy ? base : result, 1}
+            }
+        }
+
+        return Scaled{result, 1}
     }
 
     // Finds the bit whose value is `condition`, when it can become the sign of a number of type `type`.

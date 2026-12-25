@@ -629,20 +629,6 @@ propose language declarations where they can express facts that the compiler can
 - Next: remove the check in the parser and let `swc format` write the usual form.
 - Done when: the two spellings give the same tree, with tests that include `f(c ? a : b, b: 2)`.
 
-### language.design.082 — Decide whether a struct captured by value can change
-
-- Evidence: the reference says that a copy captured without `var` is read-only. `swc` applies it to the
-  name, but not to the fields of a struct nor to the elements of an array:
-  `let f = func|s|() { s.count += 1 }` compiles, changes the copy that the closure holds, and the next
-  call sees the change. `s = {}` and an `x += 1` on an integer are refused.
-  `tests/jit/compiler/macro_closure_capture.swg` relies on it.
-- Proposed contract: the one of the reference. Without `var`, nothing of the copy can change, and
-  `func|var s|` asks for a copy that keeps its changes from one call to the next.
-- Next: count the closures of the Swag workspaces that change a field or an element captured without `var`, then add
-  `var` to them and refuse the others.
-- Done when: the two compilers refuse a write to any part of a read-only capture, with a message that
-  proposes `var`, and a test covers a field, an element and a method that changes its receiver.
-
 ### language.design.084 — The written order of the arguments chooses between two overloads
 
 - Evidence: with `f(a: s64, b: s32)` and `f(a: s32, b: s64)` and `v: s32`, `f(v, v)` calls the second one

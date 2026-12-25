@@ -447,6 +447,8 @@ enum DiagnosticId: u16
     SemaErrReductionInvalid
     SemaErrReductionRead
     SemaErrAssignToCapture
+    SemaErrCaptureReceiver
+    SemaErrCaptureByRef
     SemaErrUnusedCapture
     SemaErrInstanceFieldNeedsReceiver
     SemaErrLambdaParameterCount
@@ -454,6 +456,7 @@ enum DiagnosticId: u16
     SemaNotePreviousCapture
     SemaNoteCaptureSourceDeclaredHere
     SemaNoteCaptureDeclaredHere
+    SemaNoteCaptureReadOnly
     SemaNoteExpansionInvokedHere
     SemaErrAttributePropagateMacroMixinConflict
     SemaErrForeignCannotHaveBody
@@ -1138,7 +1141,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrReductionInvalid,                     "sema_err_reduction_invalid",                        .Error,   "'{sym}' of type '{type}' cannot be reduced, since its result could change with the order of the parts; [help] reduce an integer, or keep one part for each index and join them after the loop"},
     {.SemaErrReductionInvalid,                     "sema_err_reduction_invalid",                        .Error,   "only a 'parallel for' has parts to reduce; [help] capture the variable by reference with 'ref'"},
     {.SemaErrReductionRead,                        "sema_err_reduction_read",                           .Error,   "this can only be '{sym} {tok}= value' in the loop, since '{sym}' only has the part of some indices; [help] read '{sym}' after the loop"},
-    {.SemaErrAssignToCapture,                      "sema_err_assign_to_capture",                        .Error,   "cannot assign to read-only capture '{sym}'; [help] capture it as 'var {sym}' to give the closure a writable copy, or as 'ref {sym}' to write the outer variable"},
+    {.SemaErrAssignToCapture,                      "sema_err_assign_to_capture",                        .Error,   "cannot assign to read-only capture '{sym}'; [help] capture it with 'func|var {sym}|' to give the closure a writable copy, or with 'func|ref {sym}|' to write the outer variable"},
+    {.SemaErrCaptureReceiver,                      "sema_err_capture_receiver",                         .Error,   "'{receiver-fn}' changes its receiver, which the read-only capture '{sym}' holds; [help] capture it with 'func|var {sym}|' to give the closure a writable copy"},
+    {.SemaErrCaptureByRef,                         "sema_err_capture_by_ref",                           .Error,   "cannot capture the read-only capture '{sym}' by reference; [help] remove 'ref', or capture it in the closure around with 'func|var {sym}|'"},
     {.SemaErrAssignToCapture,                      "sema_err_assign_to_capture",                        .Error,   "cannot assign to a read-only capture; [help] capture it with 'var' to give the closure a writable copy, or with 'ref' to write the outer variable"},
     {.SemaErrUnusedCapture,                        "sema_err_unused_capture",                           .Error,   "unused closure capture '{sym}'; [help] remove it from the capture list"},
     {.SemaErrInstanceFieldNeedsReceiver,           "sema_err_instance_field_needs_receiver",            .Error,   "instance field '{sym}' of '{type}' needs a receiver, but this {what} has none; [help] capture the receiver with 'func|me|' and read 'me.{sym}'"},
@@ -1148,6 +1153,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNotePreviousCapture,                     "sema_note_previous_capture",                        .Note,    "previous capture of '{tok}' is here"},
     {.SemaNoteCaptureSourceDeclaredHere,           "sema_note_capture_source_declared_here",            .Note,    "outer-scope variable '{sym}' is declared here"},
     {.SemaNoteCaptureDeclaredHere,                 "sema_note_capture_declared_here",                   .Note,    "capture '{sym}' is declared here"},
+    {.SemaNoteCaptureReadOnly,                     "sema_note_capture_read_only",                       .Note,    "capture '{sym}' is read-only; [help] capture it with 'func|var {sym}|' to write it"},
     {.SemaNoteExpansionInvokedHere,                "sema_note_expansion_invoked_here",                  .Note,    "{what} '{sym}' was expanded from this call"},
     {.SemaErrAttributePropagateMacroMixinConflict, "sema_err_attribute_propagate_macro_mixin_conflict", .Error,   "'Swag.Propagate' conflicts with 'Swag.Macro' and 'Swag.Mixin'; [help] remove 'Swag.Propagate': a macro or mixin body follows the error handling of the code it expands into"},
     {.SemaErrForeignCannotHaveBody,                "sema_err_foreign_cannot_have_body",                 .Error,   "a function marked with '#[Swag.Foreign]' cannot have a body"},

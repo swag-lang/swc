@@ -62,7 +62,7 @@ func maybeInvoke(cb: maybe func||()->s32 = null)->s32
 
 func makeParamPairClosure(pair: Pair)->func||(s32)->s32
 {
-    return func|pair|(value: s32)->s32
+    return func|var pair|(value: s32)->s32
     {
         pair.base += value
         return pair.base + pair.step
@@ -71,7 +71,7 @@ func makeParamPairClosure(pair: Pair)->func||(s32)->s32
 
 func makeParamArrayClosure(values: [3] s32)->func||()->s32
 {
-    return func|values|()->s32
+    return func|var values|()->s32
     {
         values[1] += 1
         return values[0] + values[1] + values[2]

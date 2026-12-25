@@ -2065,6 +2065,16 @@ func convertReceiver(body: *Body, value: Operand, type: TypeId, node: NodeId, fu
     {
         let source = program.typeName(isLost or value.flags & .Constant ? value.type : program.types.pointerTo(value.type, .Const))
         let name   = program.names.get(callee)
+        let held   = readOnlyCapture(body, value, node)
+        if held != 0
+        {
+            let local   = body.locals[held - 1]
+            let capture = program.names.get(local.name)
+            body.report(.SemaErrCaptureReceiver, node, {"receiver-fn", name}, {"sym", capture})
+            program.reportToken(local.source, .SemaNoteCaptureDeclaredHere, local.token, {"sym", capture})
+            return Operand.error()
+        }
+
         return body.reject(.SemaErrCannotCastConst, node, {"type", source}, {"requested-type", program.typeName(type)}, {"receiver-fn", name})
     }
 

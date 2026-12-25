@@ -132,7 +132,6 @@ enum SpvOp: u16
     Label                      = 248
     Branch                     = 249
     BranchConditional          = 250
-    Switch                     = 251
     Return                     = 253
     Unreachable                = 255
     TerminateInvocation        = 4416

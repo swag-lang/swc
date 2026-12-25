@@ -36,11 +36,11 @@ impl TreeWriter
             .b.copy(.values[i], i)
         }
 
-        for 5
+        for 6
         {
             let type:   IrType = .dice.chance(50) ? .I32 : .I64
             var result: u32
-            switch .dice.below(10)
+            switch .dice.below(11)
             {
             case 0:  result = .turn(type)
             case 1:  result = .turnBy(type)
@@ -51,6 +51,7 @@ impl TreeWriter
             case 6:  result = .scales(type)
             case 7:  result = .lowBits(type)
             case 8:  result = .field(type)
+            case 9:  result = .lowestBit(type)
             default: result = .masks(type)
             }
 
@@ -325,6 +326,22 @@ impl TreeWriter
         return .dice.chance(50) ? .b.binary(.And, type, mask, value) : .b.binary(.And, type, value, mask)
     }
 
+    // Takes the lowest bit of a value, or removes it, or almost.
+    mtd lowestBit(type: IrType)->u32
+    {
+        let value = .operand(type)
+        let other = .dice.chance(90) ? value : .operand(type)
+        let kind  = .dice.below(4)
+        let less  = kind == 0 ? .b.unary(.Neg, type, value)
+                    : kind == 1 ? .b.binary(.Sub, type, .b.constant(type, 0), value)
+                    : kind == 2 ? .b.binary(.Sub, type, value, .b.constant(type, 1))
+                    : .b.binary(.Add, type, value, .b.constant(type, .dice.chance(90) ? Swag.U64.Max : 1))
+        .reuse(type, less)
+        .disturb(10)
+        let result = .dice.chance(50) ? .b.binary(.And, type, less, other) : .b.binary(.And, type, other, less)
+        return .dice.chance(70) ? result : .b.emit(.Select, type, type, value, .operand(type), .b.compare(.Eq, type, result, .b.constant(type, 0)))
+    }
+
     // Takes one byte or two from a value.
     mtd field(type: IrType)->u32
     {
@@ -368,7 +385,7 @@ func countForm(module: *const IrModule, form: X64.InstForm)->u32
 #test
 {
     let seeds = seedCount(500)
-    var turns, swaps, inverted, counts, scaled, lows, fields: u32
+    var turns, swaps, inverted, counts, scaled, lows, fields, lowest, others: u32
     for seed in seeds
     {
         var writer: TreeWriter
@@ -385,8 +402,11 @@ func countForm(module: *const IrModule, form: X64.InstForm)->u32
         scaled   += countForm(source, .Scaled)
         lows     += countForm(source, .LowBits)
         fields   += countForm(source, .Field)
+        lowest   += countForm(source, .LowestBit)
+        others   += countForm(source, .NoLowestBit)
     }
 
+    Swag.require(lowest > seeds / 10 and others > seeds / 10, Format.toString("% %", lowest, others).toString())
     Swag.require(lows > seeds / 7 and fields > seeds / 7, Format.toString("% %", lows, fields).toString())
     Swag.require(scaled > seeds / 10 and
                  turns > seeds / 2 and

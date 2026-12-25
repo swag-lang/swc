@@ -1295,6 +1295,14 @@ impl ViewerWindow
             return
         }
 
+        // A viewer that still opens its file cannot reveal a match, and a match it refuses is dropped for good.
+        let loading = .instances[.activeChoiceIndex].isLoading
+        if loading and .instances[.activeChoiceIndex].view and loading()
+        {
+            .searchTimer = .addTimer(Viewer.BackgroundPollInterval)
+            return
+        }
+
         if .instances[.activeChoiceIndex].collectMatches and .instances[.activeChoiceIndex].view
         {
             if .collectViewerMatches()

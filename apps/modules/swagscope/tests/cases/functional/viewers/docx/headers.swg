@@ -5,8 +5,10 @@ using Core, Gui, Viewers
 // Header and footer paragraphs preserve text order while escaping markup and retaining line breaks.
 #test
 {
-    let header = expect Docx.HeaderFooterReader.parse("""<w:hdr><w:p><w:r><w:t>Quarter &amp; year</w:t></w:r></w:p>
-        <w:p><w:r><w:t>Second line</w:t><w:br/><w:t>continued</w:t><w:tab/><w:t>page</w:t></w:r></w:p></w:hdr>""")
+    let header = expect Docx.HeaderFooterReader.parse("""
+        <w:hdr><w:p><w:r><w:t>Quarter &amp; year</w:t></w:r></w:p>
+        <w:p><w:r><w:t>Second line</w:t><w:br/><w:t>continued</w:t><w:tab/><w:t>page</w:t></w:r></w:p></w:hdr>
+        """)
     Swag.require(header.html == "<p>Quarter &amp; year</p><p>Second line<br>continued&emsp;page</p>")
     Swag.require(not header.limited)
 }
@@ -189,27 +191,31 @@ using Core, Gui, Viewers
 #test
 {
     const Document  = """
+
         <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships"><w:body>
-          <w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="header"/>
-            <w:footerReference w:type="default" r:id="old"/><w:footerReference w:type="first" r:id="first"/>
-            <w:footerReference w:type="even" r:id="even"/></w:sectPr></w:pPr>
-            <w:r><w:t>Opening</w:t><w:br w:type="page"/><w:t>Opening second page</w:t></w:r></w:p>
-          <w:p><w:pPr><w:sectPr><w:footerReference w:type="default" r:id="new"/><w:titlePg/></w:sectPr></w:pPr>
-            <w:r><w:t>Linked cover</w:t><w:br w:type="page"/><w:t>Linked continuation</w:t></w:r></w:p>
-          <w:p><w:pPr><w:sectPr/></w:pPr><w:r><w:t>Follow-on</w:t></w:r></w:p>
-          <w:p><w:pPr><w:sectPr><w:footerReference w:type="default" r:id="empty"/></w:sectPr></w:pPr>
-            <w:r><w:t>Empty override</w:t></w:r></w:p>
-          <w:p><w:r><w:t>Linked empty</w:t></w:r></w:p><w:sectPr/>
-        </w:body></w:document>"""
+        <w:p><w:pPr><w:sectPr><w:headerReference w:type="default" r:id="header"/>
+        <w:footerReference w:type="default" r:id="old"/><w:footerReference w:type="first" r:id="first"/>
+        <w:footerReference w:type="even" r:id="even"/></w:sectPr></w:pPr>
+        <w:r><w:t>Opening</w:t><w:br w:type="page"/><w:t>Opening second page</w:t></w:r></w:p>
+        <w:p><w:pPr><w:sectPr><w:footerReference w:type="default" r:id="new"/><w:titlePg/></w:sectPr></w:pPr>
+        <w:r><w:t>Linked cover</w:t><w:br w:type="page"/><w:t>Linked continuation</w:t></w:r></w:p>
+        <w:p><w:pPr><w:sectPr/></w:pPr><w:r><w:t>Follow-on</w:t></w:r></w:p>
+        <w:p><w:pPr><w:sectPr><w:footerReference w:type="default" r:id="empty"/></w:sectPr></w:pPr>
+        <w:r><w:t>Empty override</w:t></w:r></w:p>
+        <w:p><w:r><w:t>Linked empty</w:t></w:r></w:p><w:sectPr/>
+        </w:body></w:document>
+        """
     const Relations = """
+
         <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-          <Relationship Id="header" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="heading.xml"/>
-          <Relationship Id="old" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="old.xml"/>
-          <Relationship Id="first" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="first.xml"/>
-          <Relationship Id="even" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="even.xml"/>
-          <Relationship Id="new" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="new.xml"/>
-          <Relationship Id="empty" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="empty.xml"/>
-        </Relationships>"""
+        <Relationship Id="header" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/header" Target="heading.xml"/>
+        <Relationship Id="old" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="old.xml"/>
+        <Relationship Id="first" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="first.xml"/>
+        <Relationship Id="even" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="even.xml"/>
+        <Relationship Id="new" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="new.xml"/>
+        <Relationship Id="empty" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/footer" Target="empty.xml"/>
+        </Relationships>
+        """
     const Header    = """<w:hdr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:p><w:r><w:t>Running header</w:t></w:r></w:p></w:hdr>"""
     const Empty     = """<w:ftr xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"/>"""
     let texts = ["Earlier default", "Inherited first", "Dormant even", "Nearest default"]

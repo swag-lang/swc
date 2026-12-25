@@ -8,19 +8,21 @@ using Core
     var host: Testing.HeadlessHost
     host.setup(600, 320)
     let view = HtmlView.createText(ref host.root, """
-<style>.hidden { display: none }</style>
-<a id=late tabindex=3 href="#destination">Second</a>
-<a id=early tabindex=2 href="#destination">First</a>
-<a id=excluded tabindex=-1 href="#destination">Excluded</a>
-<a id=hidden class=hidden tabindex=1 href="#destination">Hidden</a>
-<p class=hidden><a tabindex=1 href="#destination">Also hidden</a></p>
-<a style="visibility:hidden" tabindex=1 href="#destination">Invisible</a>
-<details><summary>Closed</summary><div><a tabindex=1 href="#destination">Collapsed</a></div></details>
-<div style="height:390px"></div>
-<a id=ordinary href="#destination">Ordinary link</a>
-<div style="height:380px"></div>
-<p id=destination style="height:360px">Destination</p>
-""")
+
+        <style>.hidden { display: none }</style>
+        <a id=late tabindex=3 href="#destination">Second</a>
+        <a id=early tabindex=2 href="#destination">First</a>
+        <a id=excluded tabindex=-1 href="#destination">Excluded</a>
+        <a id=hidden class=hidden tabindex=1 href="#destination">Hidden</a>
+        <p class=hidden><a tabindex=1 href="#destination">Also hidden</a></p>
+        <a style="visibility:hidden" tabindex=1 href="#destination">Invisible</a>
+        <details><summary>Closed</summary><div><a tabindex=1 href="#destination">Collapsed</a></div></details>
+        <div style="height:390px"></div>
+        <a id=ordinary href="#destination">Ordinary link</a>
+        <div style="height:380px"></div>
+        <p id=destination style="height:360px">Destination</p>
+
+        """)
     view.resize(520, 220)
     view.applyLayout()
     view.rebuild()

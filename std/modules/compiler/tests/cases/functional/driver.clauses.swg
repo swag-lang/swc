@@ -2,47 +2,49 @@
 
 using Core
 
-const Lines = """using Core
+const Lines = """
+    using Core
 
-                 struct Node { name: String; next: maybe *Node }
-                 struct Bag  { items: Array!{Node}; shown: maybe *Node; total: u64 }
+    struct Node { name: String; next: maybe *Node }
+    struct Bag  { items: Array!{Node}; shown: maybe *Node; total: u64 }
 
-                 interface Shape
-                 {
-                     mtd reset(node: *Node)
-                 }
+    interface Shape
+    {
+        mtd reset(node: *Node)
+    }
 
-                 impl Bag
-                 {
-                     mtd clear() { .items.clear() }
-                     mtd keep(node: *Node) { .shown = node }
-                     mtd count(value: *const u64) { .total += deref value }
-                     mtd const pick(other: *const Node, useOther: bool)->*const Node => useOther ? other : ref .items[0]
-                     private mtd hidden() { .items.clear() }
-                 }
+    impl Bag
+    {
+        mtd clear() { .items.clear() }
+        mtd keep(node: *Node) { .shown = node }
+        mtd count(value: *const u64) { .total += deref value }
+        mtd const pick(other: *const Node, useOther: bool)->*const Node => useOther ? other : ref .items[0]
+        private mtd hidden() { .items.clear() }
+    }
 
-                 impl Shape for Bag
-                 {
-                     mtd impl reset(node: *Node) { .items.clear(); node.next = null }
-                 }
+    impl Shape for Bag
+    {
+        mtd impl reset(node: *Node) { .items.clear(); node.next = null }
+    }
 
-                 func longest(a, b: string)->string
-                 {
-                     return a.count > b.count ? a : b
-                 }
+    func longest(a, b: string)->string
+    {
+        return a.count > b.count ? a : b
+    }
 
-                 func constant(a, b: string)->string => a == b ? "x" : "y"
-                 func destroy(node: maybe *Node) { Memory.delete(node) }
-                 func swapThem!{T}(x, y: *T) { let z = deref x; deref x = deref y; deref y = z }
+    func constant(a, b: string)->string => a == b ? "x" : "y"
+    func destroy(node: maybe *Node) { Memory.delete(node) }
+    func swapThem!{T}(x, y: *T) { let z = deref x; deref x = deref y; deref y = z }
 
-                 #main
-                 {
-                     var a, b: Node
-                     swapThem(ref a.next, ref b.next)
-                     destroy(null)
-                     Swag.print(longest(constant("", ""), "yes"), "\\n")
-                 }
-                 """
+    #main
+    {
+        var a, b: Node
+        swapThem(ref a.next, ref b.next)
+        destroy(null)
+        Swag.print(longest(constant("", ""), "yes"), "\\n")
+    }
+
+    """
 
 const Expected = [
     "mtd reset(node: *Node)\n        where ends me\n",
@@ -84,43 +86,45 @@ const Expected = [
 // Only the functions that make a caller forget what proves a test have to say that they never write, with what they call.
 #test
 {
-    const Row = """using Core
+    const Row = """
+        using Core
 
-                   struct Row { count: u64; values: [8] u64 }
+        struct Row { count: u64; values: [8] u64 }
 
-                   func isFull(row: *const Row)->bool => countOf(row) == 8
-                   func countOf(row: *const Row)->u64 => row.count
-                   func isEmpty(row: *const Row)->bool => row.count == 0
-                   func empty(row: *Row) { row.count = 0 }
+        func isFull(row: *const Row)->bool => countOf(row) == 8
+        func countOf(row: *const Row)->u64 => row.count
+        func isEmpty(row: *const Row)->bool => row.count == 0
+        func empty(row: *Row) { row.count = 0 }
 
-                   func first(row: *Row)->u64
-                   {
-                       if row.count < 8
-                       {
-                           let isLast = isFull(row)
-                           return isLast ? 0 : row.values[row.count]
-                       }
+        func first(row: *Row)->u64
+        {
+            if row.count < 8
+            {
+                let isLast = isFull(row)
+                return isLast ? 0 : row.values[row.count]
+            }
 
-                       return isEmpty(row) ? 1 : 2
-                   }
+            return isEmpty(row) ? 1 : 2
+        }
 
-                   func second(row: *Row)->u64
-                   {
-                       if row.count < 8
-                       {
-                           empty(row)
-                           return row.values[row.count]
-                       }
+        func second(row: *Row)->u64
+        {
+            if row.count < 8
+            {
+                empty(row)
+                return row.values[row.count]
+            }
 
-                       return 0
-                   }
+            return 0
+        }
 
-                   #main
-                   {
-                       var row: Row
-                       discard first(ref row) + second(ref row)
-                   }
-                   """
+        #main
+        {
+            var row: Row
+            discard first(ref row) + second(ref row)
+        }
+
+        """
 
     var work = DriverWorkspace{root: rootOfSources()}
     work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
@@ -130,6 +134,69 @@ const Expected = [
     Swag.require(Utf8.contains(cast([..] const u8, done), "Clauses: 2 in 1 file"), done.toString())
     Swag.require(Utf8.contains(cast([..] const u8, after), "func isFull(row: *const Row)->bool\n    where never writes => countOf(row) == 8"), after.toString())
     Swag.require(Utf8.contains(cast([..] const u8, after), "func countOf(row: *const Row)->u64\n    where never writes => row.count"), after.toString())
+    let again = work.run("fix --clauses --module m")
+    Swag.require(Utf8.contains(cast([..] const u8, again), "Clauses: 0 in 0 files"), again.toString())
+}
+
+// A group takes the place of its clauses when a function lacks at least three of them, and a function that names it lacks none.
+#test
+{
+    const Release = """
+        using Core
+
+        struct Window { name: String }
+        struct Theme  { name: String }
+        struct Timer  { name: String }
+        struct App
+        {
+            #[Swag.View]
+            window: maybe *Window
+            #[Swag.View]
+            theme: maybe *Theme
+            #[Swag.View]
+            timer: maybe *Timer
+        }
+
+        #[Swag.EndsGroup]
+        func released()
+            where ends any Window
+            where ends any Theme
+            where ends any Timer
+        {}
+
+        func three(app: *App) { Memory.delete(app.window); Memory.delete(app.theme); Memory.delete(app.timer) }
+        func two(app: *App) { Memory.delete(app.window); Memory.delete(app.theme) }
+        func hasOne(app: *App)
+            where ends any Window
+        {
+            three(app)
+        }
+
+        func hasAll(app: *App)
+            where ends released
+        {
+            three(app)
+        }
+
+        // The parameter hides the short name of the group.
+        func hides(released: *App) { three(released) }
+        """
+
+    var work = DriverWorkspace{root: rootOfSources()}
+    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
+    work.add("m/src/a.swg", Release)
+    let done  = work.run("fix --clauses --module m")
+    let after = work.text("m/src/a.swg")
+    Swag.require(Utf8.contains(cast([..] const u8, done), "Clauses: 6 in 1 file"), done.toString())
+    for lines in ["func three(app: *App)\n    where ends released {",
+                  "func two(app: *App)\n    where ends any Theme\n    where ends any Window {",
+                  "    where ends any Window\n    where ends any Theme\n    where ends any Timer\n{\n    three(app)",
+                  "    where ends released\n{\n    three(app)",
+                  "func hides(released: *App)\n    where ends M.released {"]
+    {
+        Swag.require(Utf8.contains(cast([..] const u8, after), lines), after.toString())
+    }
+
     let again = work.run("fix --clauses --module m")
     Swag.require(Utf8.contains(cast([..] const u8, again), "Clauses: 0 in 0 files"), again.toString())
 }

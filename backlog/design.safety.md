@@ -138,6 +138,23 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   behind addresses follows types for 4 addresses, and after them what the code wrote. `strictways.swg`, a test of the compiler module,
   writes 3,456 functions: a chain of 1 to 6 objects, by a view, an `Own`, an `Array` or a field, with one or two fields of the same
   type, from a parameter or a local, each wrong function beside a right one. Of 174 wrong reads of locals tried before, 60 were accepted.
+- Evidence: four wrong programs were accepted on 2026-12-25 and are refused now. What a call wrote in an object that nothing else read was not
+  followed to the variables behind it (`memory.chained_ways.swg`, `memory.untyped_way.swg`). A variable kept its first value after a
+  store through the result of a call (`memory.found_variable.swg`). A view behind five owned levels was forgotten (`memory.deep_ways.swg`).
+- Evidence: a call that receives an object also reads each region that a call found in it, and a call that receives such a region reads the part of
+  the object that it is (`readReachable` of `memory/flow.swg`, `memory.stored_in_owned.swg`). Nothing is tied for it, and it costs nothing in `gui`. With
+  every source strict, five more functions are refused in the compiler, `pixel` and `gui`, and none is accepted that was not.
+- Evidence: for `memory.result_bytes.swg`, the search looks for bytes in the arguments. Counted with every source strict: when bytes and texts can show each
+  block of numbers, 316 more lines are refused in the compiler, 607 in `pixel`, 225 in `gui` and 5 in `swagvault`. Each `string` that
+  a call gives is then a part of each list of numbers of its arguments, whether it is right or not.
+- Question: which rule for these bytes? To let a call give them only from a parameter that is itself a view of numbers, where the caller
+  can follow them, and to ask for a trusted block elsewhere, would cost less. To count first in `core` and `pixel`.
+- Evidence: right code is refused in 14 places of `gui` and `swagvault` since the first of these corrections, all in functions that were refused a few lines
+  away over the same object. In six of them (`listctrl.swg`, `infosheet.swg`), a pointer field without a mark takes its object for a
+  part of the window: `Swag.View` on it is the answer. In the others, an address without a type stands between the window and what is
+  written, and the window can then be what it shows: the `any` of `Reflection.attributeValue` and `userData` (`properties.build.swg`,
+  `enum.swg`), the captures of `hookOnEvent` (`html/view.swg`), `setView` (`mainwindow.swg` of `swagvault`), and the clause
+  `ends surface` of `Surface.create` (`application.swg`, whose exact way was not isolated). None is a defect of `gui`.
 - Evidence: a place of the checker can stand for several objects, and keeps the list of their types (`RegionType` in `memory/graph.swg`,
   `memory.joined_types.swg`, `memory.mixed_constant.swg`). It kept one type before, which depended on the order: a view was good after
   the end of its object when an array of another type stood beside it in the same value.
@@ -189,16 +206,19 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   code names one of them, or joins it with another kind of region: it then takes a copy (`open`). An address without a type, as the
   state of a closure, stays in each region (`ownWordAt`). Every error of `core` and `compiler` stays, and one of `swagvault` names another
   owner of the same place.
-- For the Memory agent: the search of what is behind an argument changed in `memory/call.swg`, and the errors did not. `MemoryTypes.waysOf`
-  gives the addresses of a type that lead to another one, listed once, and `addPartsBehind` keeps what a search found for the next call.
+- For the Memory agent: a call searches the objects of all its types at once (`memory/goals.swg`): each type is one bit, and `waysTo` gives the
+  addresses of a type that lead to those of a group, listed once. `addPartsBehind` keeps what a search found for the next call, with what
+  it read that no type tells (`SeenRegion` in `memory/call.swg`).
   A region with an outline has the words of this one after its own, from a head without a use (`HeadOffset`), so a walk of the
   words has to test their use. `climb` follows the links of a region once. The tables use `MarkTable`, which forgets its keys at once.
 - Speed: what is left is the limit of the design, 530, 1,795 and 2,638 M instructions of `checkStrict` for `core`, `compiler` and
-  `swagvault`, and 4,074 for `gui` ([measures](../docs/design/safety/measures.md#5-the-time-of-each-change-of-a-checker)). `tieWays` follows
-  again only the ways whose regions changed, and is still 60% of `swagvault`; `readAll`, `followViews` and `findSelfStores` are half of
-  `compiler`. No approximation: one that left objects apart lost 34 errors in `gui` and `swagvault`. Ideas not tried: open the fields of
-  an object only when the code names one of them, and do not compare a pair of regions twice before it waits. Tried without a gain: a
-  shorter search of a region or of a key, and one answer for the stores that say the same of a field.
+  `swagvault`, and 4,074 for `gui` ([measures](../docs/design/safety/measures.md#5-the-time-of-each-change-of-a-checker)). `tieWays` is the
+  least fixed point of rules that only add: each turn finds from the start which regions can be at which place, as sets of bits
+  (`memory/cover.swg`), and what the code writes there (`memory/written.swg`), then adds the ties that miss. Its result does not depend on the order of
+  the regions.
+- Speed, tried without a gain: a shorter search of a region or of a key; one answer for the stores that say the same of a field; opening the
+  fields of an object only when the code names one of them, whose errors changed. No approximation: one that left objects apart lost 34 errors
+  in `gui` and `swagvault`.
 - For the Memory agent: no function of `swagvault` is too large now. Once the first walk is done, `RegionGraph.trim` leaves one link of
   those that say the same, `climb` keeps its answers (`climbLists`), and stops at the first place that its caller looks for
   (`climbGoal`). `joinLoose` walks the links once. Three functions of `gui` that were too large are judged too.
@@ -230,6 +250,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: `ends .target.buffer` says nothing of the other fields of the object, and its body cannot know whether they show the
   same bytes. Who puts the two views in the object answers for it: the caller of the method when it has the object, and else the
   function that gives the object to somebody (`memory/share.swg`, `memory.shared_fields.swg`).
+- Hole: a call that gives the bytes of storage of another type ties its result to nothing (`tests/strict/open/memory.result_bytes.swg`).
+- Refused though right: an address taken before an event, and replaced after it in one branch
+  (`tests/strict/open/memory.address_replaced.swg`), and a union that owns something and gets another case
+  (`tests/strict/open/memory.union_owner.swg`).
 - Hole: an object with two such fields that leaves in an `Own` made by a call, as `Own!{Stream}.create(Stream{...})`, is
   not looked at, since its regions are those of a result.
 - Evidence: an `opDrop` cannot use, by a view, an object of a type that can own its own object, since the end of this owner can be what
@@ -257,10 +281,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - `Voice.codec` of `audio` can take `Swag.Owns` once `ICodec` has a method that says `drops ICodec`. Each codec has to write it.
 - Refused on purpose: `Memory.delete(.item)` then `.item = Memory.new!{Item}()`, for a field with `Swag.Owns`. The program can have a handle or
   a closure that leads to the struct, so that the second call could read the field. Make the new object first, or write null before.
-- Question for the owner, from `gui`: the functions that run the loop of the events, as `Application.runFrame` and a modal box, can end each
-  thing that the application releases between two events: windows, themes, timers, images, items. About 87 functions of `gui`, and each
-  strict function that calls one, need more than ten clauses for it. Proposal: one name for "what the application releases between two
-  events", which `gui` declares once and a clause can name, as `ends released` with a list of types on the declaration.
+- Next: declare `released` in `gui` with `Swag.EndsGroup`, once the clauses for storage that no signature shows are gone, and use it in the
+  functions that run the loop of the events.
+- The help of `strict_err_missing_clause` can propose `where any Run.f keeps l`, for a store through an address that a parameter shows. The
+  parser refuses this clause. `t.r.f keeps l` says it when a field leads there. No clause does for an element of a list, so that the store
+  has to be in the function that owns the list. The help has to name the path, or say that there is no clause.
 - Evidence: the address in a `Swag.RWLock` and in a `Swag.Condition` shows nothing, as the one in a `Swag.Mutex`.
 - Evidence: the writes of a variable that keeps an address are told apart (`memory.turns.swg`). A variable whose address is taken, or
   that is a field, still joins its views.
@@ -358,6 +383,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `strict_err_shared_write`: nothing else needs this syntax to be free there.
 - Evidence: with every source strict, the summaries and the checks of the threads take 88 M instructions in `core` and 178 M in
   `compiler`, for 284 M and 537 M before. A function whose calls neither lock, wait, start a task nor receive a closure is read once.
+  Measured again with what a `const` view owns and the tiles: 197 M of 3,246 M in `core` and 454 M of 6,589 M in `compiler`, that is 6 and
+  7% of the whole `sema` with every source strict. The summaries take 117 M and 352 M of it, the checks 80 M and 102 M.
 - Evidence: what a closure of a turn writes counts where the turn calls it or gives it to a call, and so does what a structure of the turn
   shows (`threads.closure_turn.swg`). A closure that writes one element of a captured array is refused: it captures the element.
 - Decided: a closure cannot start a task that keeps something captured in a group that was captured too, since nothing tells the function
@@ -394,6 +421,25 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Limit: an error that a source which is not strict gives to `fail` is not judged, even when its `opPostCopy` or its `opDrop` takes a lock.
 - Evidence: `Swag.Once!{T}` is in the runtime, and `threads.once.swg` has its cases. The presets of the curves, and the font and the
   shapes of the debug view of `prism`, use it. The tables of reflection, of typefaces and of plans grow with each key: `Once` does not fit them.
+- Evidence: a `const` view shared by tasks let its functions write behind it, in what the value owns or shows. `threads/ways.swg`
+  refuses it (`threads.const_ways.swg`). With every source strict, `core` has 13 more refusals of this kind, `pixel` 35 and `video` 2. Those
+  read are a `const` receiver that writes through `storage()` or through its own pointer: `Thread` and `TagBin` are for step 3.
+- Evidence: `Swag.tilesOf` gives each turn a tile or a column (`threads.tiles.swg`). The strips of the compressed Fujifilm sensors need it:
+  they are columns of the picture. A turn can give its part or its tile to a function, which was refused, and a part of a copy of the
+  splitter is refused, which was accepted.
+- Limit: the values that a closure captures take 64 bytes in all, and a splitter takes 32 or 40 of them.
+- Evidence: a turn can move a pointer inside its own part, and `Parts.fromEnd(index)` gives the parts from the last one, for the pictures
+  whose rows are stored from the bottom (`threads.partition_order.swg`).
+- Evidence: for the question on the collections above, no refusal needs a clause that says that the elements are apart. With every source
+  strict, `core` has 8 loops that are refused for what two turns write, `pixel` 91 and `video` 24. None of them reads the element of a
+  collection other than `Array` and `StaticArray`. They write through raw pointers with a computed offset, split the work in uneven
+  ranges, or give a whole object to each task.
+- Evidence: the checkers leave the program as they found it. They resolved the signatures of all the methods of all the implementations,
+  which added 2,160 functions to `clock.swgs`. `knownInterfaceMethod` only reads what is known, with the same errors on `core`, the
+  compiler, `gui` and `swagvault`, every source strict. An assert in `checkStrict` holds it for the functions, the instances, the
+  structs, the code and the data.
+- Next: `resolveEnds` (`strict/values/end.swg`) and `endOf` still resolve the end of types that nothing ends, which adds at most 20 types
+  to `gui` and 2 to `clock.swgs`. Once they only read what is known, the assert also takes the types and their fields.
 - Limit: `Globalization.currentCulture` gives a pointer that any thread can write through, and fills it at the first call without a lock.
   It is public behaviour, so step 3 decides: a culture of the thread, or one that is replaced whole.
 - Limit: `Condition.wait` without a limit in `thread.linux.swg`, `process.reaper` and `taskgraph.swg` is trusted code of step 3.
@@ -484,6 +530,18 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   errors, drops, private and recursive functions) and about 75 right functions gave the holes and the refusals of 004. The others are judged well.
 - Evidence: `strictwatch.swg` with 25 seeds and every form still finds 5 functions accepted with an ended view, all with a closure held as a
   value (004).
+- Evidence: some verdicts changed from one run to the next, until 2450512d94. The attacks are scripts with the real `core`, and one that is the
+  same as an accepted one was refused. Six runs of one script gave three different texts, and `gdb` showed a clause read from a list that had
+  moved. The checkers kept a slice of the clauses of the program, and a signature that they resolve later adds its own to them. It took a new
+  process, a script, and `core`: neither a module nor a test inside the process of the tests shows it. `semaclauses.swg` fails without the
+  correction, and `strictwatch.swg` compares the errors of each source on one thread and on four.
+- To look for it again: copy one accepted and one refused script 16 times, each copy with another comment at its end, since the verdict of a script
+  is kept. Run each copy in its own process, and compare the texts without the name of the file. Without the correction, 13 of 16 gave the wrong text.
+- Evidence: 297 wrong programs with chains of three to six calls that give a place in an owned object, about 30 with the streams, the decoders, `any` and the
+  lists of texts of `core`, and 17 with unions, bases and interfaces, are all refused. A view of a `String` stays after `clear`, `remove` and `trim`,
+  which keep the storage.
+- Evidence: 604 wrong programs with chains of 2 to 8 owned or shown objects, reached by names on one side and by calls on the other, are all
+  refused, and about 65 on `#move`.
 - Next: the same attack again when 004 and 005 correct their cases, with `isWide` always on.
 - Done when: the cases cover each row of the tables of the design, and no accepted program breaks one of them.
 - Related: design.safety.004, design.safety.005, design.safety.006

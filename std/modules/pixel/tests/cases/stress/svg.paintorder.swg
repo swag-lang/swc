@@ -4,19 +4,21 @@ using Swag, Core
 #[Swag.TestTag("stress")]
 #test
 {
-    var source = String.from("""\
+    var source = String.from("""
         <svg viewBox='0 0 96 8192'><defs><clipPath id='left'>\
-        <rect x='16' y='4070' width='16' height='48'/></clipPath></defs>""")
+        <rect x='16' y='4070' width='16' height='48'/></clipPath></defs>
+        """)
     for i in 8192
     {
         source.appendFormat("<rect x='1' y='%' width='2' height='1'/>", (i * 2053) % 8192)
     }
 
-    source += """\
+    source += """
         <rect x='10' y='4078' width='60' height='24' fill='red'/>\
         <rect x='18' y='4086' width='32' height='26' fill='blue'/>\
         <rect x='18' y='4080' width='40' height='26' fill='lime' clip-path='url(#left)'/>\
-        <rect x='78' y='4088' width='10' height='24' fill='yellow'/></svg>"""
+        <rect x='78' y='4088' width='10' height='24' fill='yellow'/></svg>
+        """
     let drawing = expect Svg.Drawing.parse(source.toString())
     let image   = drawing.rasterize(96, 4200, 1)
     Swag.require(image.pixelColor(12, 4098) == Color.fromRgb(255, 0, 0))
@@ -29,18 +31,20 @@ using Swag, Core
 #[Swag.TestTag("stress")]
 #test
 {
-    var source = String.from("""\
+    var source = String.from("""
         <svg viewBox='0 0 8192 8192'><defs><clipPath id='small'>\
-        <rect x='4092' y='4090' width='9' height='16'/></clipPath></defs>""")
+        <rect x='4092' y='4090' width='9' height='16'/></clipPath></defs>
+        """)
     for i in 8192
     {
         source.appendFormat("<rect x='%' y='%' width='2' height='1'/>", i * 4201 % 8192, i * 3343 % 8192)
     }
 
-    source += """\
+    source += """
         <rect x='4072' y='4072' width='62' height='48' fill='red'/>\
         <rect x='4068' y='4082' width='48' height='48' fill='blue'/>\
-        <rect x='4090' y='4086' width='30' height='30' fill='lime' clip-path='url(#small)'/></svg>"""
+        <rect x='4090' y='4086' width='30' height='30' fill='lime' clip-path='url(#small)'/></svg>
+        """
 
     let drawing = expect Svg.Drawing.parse(source.toString())
     var cpu:      RenderCpu

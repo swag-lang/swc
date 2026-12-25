@@ -57,7 +57,6 @@ struct RegionWord
 
 struct Region
 {
-    up:         u32        // The region that it became, or itself
     type:       TypeId     // Type of what is at its start, or `Invalid`
     flags:      RegionFlags
     root:       u32     // Slot, parameter or symbol of the global
@@ -111,6 +110,7 @@ private struct RegionPair
 struct RegionGraph
 {
     regions:     Array!{Region}
+    ups:         Array!{u32}     // By region: the one that it became, or itself. Apart from them, since everything asks for it
     words:       Array!{RegionWord}
     links:       Array!{RegionLink}
     aliases:     Array!{RegionAlias}
@@ -126,6 +126,35 @@ struct RegionGraph
     private pending:   Array!{RegionPair}
     private known:     MarkTable     // By what a link says: the region that has it, and its number
     private wordsAt:   MarkTable     // By region and offset: the word, for the regions that have more than [[Compiler.Semantic.FewWords]]
+}
+
+// Remembers for which types a search reached each region, each one being a bit.
+struct RegionGoals
+{
+    private goals:  Array!{u64}
+    private visits: RegionVisits
+}
+
+impl RegionGoals
+{
+    // Starts a new search among `count` regions.
+    mtd start(count: u64)
+    {
+        .visits.start(count)
+    }
+
+    // Remembers a region for some types. Returns those that did not have it.
+    mtd add(region: u32, goals: u64)->u64
+    {
+        if region >= .goals.count
+        {
+            .goals.resize(Math.max(region + 1_u64, 2 * .goals.count))
+        }
+
+        let known = .visits.add(region) ? 0_u64 : .goals[region]
+        .goals[region] = known | goals
+        return goals & ~known
+    }
 }
 
 // Tells which regions a search already met, and forgets them all at once.
@@ -163,13 +192,18 @@ impl RegionVisits
     // Remembers a region, which can be newer than the search. Returns false when it was there.
     mtd add(region: u32)->bool
     {
-        .grow(region + 1)
-        if .stamps[region] == .stamp
+        if region >= .stamps.count
+        {
+            .grow(region + 1)
+        }
+
+        let slot = ref .stamps[region]
+        if deref slot == .stamp
         {
             return false
         }
 
-        .stamps[region] = .stamp
+        deref slot = .stamp
         return true
     }
 }
@@ -187,6 +221,7 @@ const FewWords = 12_u32
 const HeadOffset = AnyOffset - 1
 
 // Adds a number to a key. The key is spread before, so that a small number does not undo a small key.
+#[Swag.Inline]
 func mixed(key, part: u64)->u64
 {
     let result = ((key * #wrap 0xFF51AFD7ED558CCD) ^ part) * #wrap 0x9E3779B97F4A7C15
@@ -228,6 +263,7 @@ impl RegionGraph
     mtd clear()
     {
         .regions.clear()
+        .ups.clear()
         .words.clear()
         .links.clear()
         .aliases.clear()
@@ -249,18 +285,30 @@ impl RegionGraph
     {
         let index = cast(u32, .regions.count)
         .steps += 1
-        .regions.add(Region{index, type, flags, root, NoValue, 0, NoValue, NoValue, false, false, false, false, false, false, false, NoValue, false, NoValue, NoValue, 0, 0})
+        .ups.add(index)
+        .regions.add(Region{type, flags, root, NoValue, 0, NoValue, NoValue, false, false, false, false, false, false, false, NoValue, false, NoValue, NoValue, 0, 0})
         return index
     }
 
     #[Swag.Inline]
     mtd find(region: u32)->u32
     {
-        var at = region
-        while .regions[at].up != at
+        let up = .ups[region]
+        return up == region ? region : .findUp(region)
+    }
+
+    // Does the same for a region that became another one, and makes the way there shorter.
+    private mtd findUp(region: u32)->u32
+    {
+        let ups = .ups.toSlice()
+        var at  = region
+        var up  = ups[at]
+        while up != at
         {
-            .regions[at].up = .regions[.regions[at].up].up
-            at = .regions[at].up
+            let next = ups[up]
+            ups[at] = next
+            at      = next
+            up      = ups[at]
         }
 
         return at
@@ -420,7 +468,7 @@ impl RegionGraph
     {
         .known.clear()
         .steps += .links.count
-        for ref region, i in .regions where region.up == i
+        for ref region, i in .regions where .ups[i] == i
         {
             var last = NoValue
             var at   = region.firstLink
@@ -1009,7 +1057,7 @@ impl RegionGraph
             }
 
             let item = .regions[from]
-            .regions[from].up = into
+            .ups[from] = into
             .unions += 1
             .touch(into)
             .regions[into].linked = .clock

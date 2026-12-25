@@ -3,28 +3,32 @@
 using Core, Core.Math, Pixel
 
 const Model = """
-              mtllib materials/model.mtl
-              v -1 -1 0
-              v 1 -1 0
-              v 0 1 0
-              vt 0 0
-              vt 1 0
-              vt 0.5 1
-              usemtl Painted
-              f 1/1 2/2 3/3
-              usemtl Painted
-              f 1 2 3
-              """
+
+    mtllib materials/model.mtl
+    v -1 -1 0
+    v 1 -1 0
+    v 0 1 0
+    vt 0 0
+    vt 1 0
+    vt 0.5 1
+    usemtl Painted
+    f 1/1 2/2 3/3
+    usemtl Painted
+    f 1 2 3
+
+    """
 
 const Library = """
-                newmtl Painted
-                Kd 0.5 0.75 1
-                map_Kd -s 2 3 -o 0.25 -0.5 -clamp on "../textures/paint tile.png"
-                map_Ks "../textures/paint tile.png"
-                map_Ke "../textures/paint tile.png"
-                norm -bm 0.5 ../textures/normal.png
-                bump -bm 2 "../textures/paint tile.png"
-                """
+
+    newmtl Painted
+    Kd 0.5 0.75 1
+    map_Kd -s 2 3 -o 0.25 -0.5 -clamp on "../textures/paint tile.png"
+    map_Ks "../textures/paint tile.png"
+    map_Ke "../textures/paint tile.png"
+    norm -bm 0.5 ../textures/normal.png
+    bump -bm 2 "../textures/paint tile.png"
+
+    """
 
 #test
 {
@@ -89,13 +93,15 @@ const Library = """
 #test
 {
     const ScalarMaps = """
-                       newmtl Painted
-                       d 0.75
-                       map_Kd ../textures/channels.png
-                       map_d -imfchan m -s 2 3 -o 0.25 -0.5 -clamp on ../textures/channels.png
-                       norm ../textures/unavailable.png
-                       map_Bump -imfchan g -bm 2 -clamp on ../textures/channels.png
-                       """
+
+        newmtl Painted
+        d 0.75
+        map_Kd ../textures/channels.png
+        map_d -imfchan m -s 2 3 -o 0.25 -0.5 -clamp on ../textures/channels.png
+        norm ../textures/unavailable.png
+        map_Bump -imfchan g -bm 2 -clamp on ../textures/channels.png
+
+        """
     let folder = makeTestPath("obj")
     expect Directory.create(Path.combine(folder, "materials"), recurse: true)
     defer discard catch Directory.delete(folder, recurse: true)

@@ -8,26 +8,28 @@ private const Program = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildC
 // The module `alpha` needs `beta`, which needs `delta`.
 private const Beta =
     """
-              public func two()->s32 => 2
-      public struct P
-      {
-          public x: s32
-          y: s32
-          private z: s32
-          public readonly r: s32
-      }
-      public impl P
-      {
-          mtd sum()->s32 => .x + .y + .z + .r + hidden(0)
-          internal mtd low()->s32 => .y
-      }
-      public struct Hiding { label: string }
-      public enum Color { Red, Green }
-      public func bigger!{T}(x: T)->T => hidden(x)
-      func hidden!{T}(x: T)->T => x + 1
-      private func own()->s32 => 1
-      public func four()->s32 => own() + Delta.three()
-      """
+
+               public func two()->s32 => 2
+        public struct P
+        {
+           public x: s32
+           y: s32
+           private z: s32
+           public readonly r: s32
+        }
+        public impl P
+        {
+           mtd sum()->s32 => .x + .y + .z + .r + hidden(0)
+           internal mtd low()->s32 => .y
+        }
+        public struct Hiding { label: string }
+        public enum Color { Red, Green }
+        public func bigger!{T}(x: T)->T => hidden(x)
+        func hidden!{T}(x: T)->T => x + 1
+        private func own()->s32 => 1
+        public func four()->s32 => own() + Delta.three()
+
+        """
 
 private func prepare(work: *DriverWorkspace, alpha: string)
 {
@@ -54,16 +56,18 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
     var work: DriverWorkspace
     prepare(ref work,
             """
-              using Beta
-              func f()->s32
-              {
-                  var p: P
-                  p.x = Beta.two()
-                  return p.sum() + two() + four() + Delta.three()
-              }
-              func color()->Beta.Color => .Green
-              #main { Swag.print(f() == 12 and bigger(6) == 7 and color() == .Green ? "right\\n" : "wrong\\n") }
-              """)
+
+                using Beta
+                func f()->s32
+                {
+                   var p: P
+                   p.x = Beta.two()
+                   return p.sum() + two() + four() + Delta.three()
+                }
+                func color()->Beta.Color => .Green
+                #main { Swag.print(f() == 12 and bigger(6) == 7 and color() == .Green ? "right\\n" : "wrong\\n") }
+
+                """)
     for configuration in ["devmode", "release"]
     {
         let actual = work.run(Format.toString("run -w w -m alpha -bc %", configuration))
@@ -128,10 +132,12 @@ private func requireError(alpha, expected: string, loc = #callerlocation)
     var work: DriverWorkspace
     prepare(ref work,
             """
-              func two()->s32 => 5
-              namespace Delta { func three()->s32 => 30 }
-              #main { Swag.print(two() + Alpha.two() + Beta.two() + Delta.three() == 42 ? "right\\n" : "wrong\\n") }
-              """)
+
+                func two()->s32 => 5
+                namespace Delta { func three()->s32 => 30 }
+                #main { Swag.print(two() + Alpha.two() + Beta.two() + Delta.three() == 42 ? "right\\n" : "wrong\\n") }
+
+                """)
     let actual = work.run("run -w w")
     Swag.require(Utf8.contains(cast([..] const u8, actual), "right\nrun ok: jit\n"), actual.toString())
 }

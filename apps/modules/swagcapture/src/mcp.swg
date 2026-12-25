@@ -33,8 +33,10 @@ private struct CaptureResult
 }
 
 private const CaptureInput = #raw """
-{"type":"object","properties":{"output":{"type":"string","description":"Destination ending in .png or .mp4"},"window":{"type":"integer","minimum":1},"x":{"type":"integer"},"y":{"type":"integer"},"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1},"seconds":{"type":"integer","minimum":1,"maximum":120,"default":8},"fps":{"type":"integer","minimum":1,"maximum":120,"default":30},"qp":{"type":"integer","minimum":0,"maximum":51,"default":20},"cursor":{"type":"boolean"}},"required":["output"],"additionalProperties":false}
-"""
+
+    {"type":"object","properties":{"output":{"type":"string","description":"Destination ending in .png or .mp4"},"window":{"type":"integer","minimum":1},"x":{"type":"integer"},"y":{"type":"integer"},"width":{"type":"integer","minimum":1},"height":{"type":"integer","minimum":1},"seconds":{"type":"integer","minimum":1,"maximum":120,"default":8},"fps":{"type":"integer","minimum":1,"maximum":120,"default":30},"qp":{"type":"integer","minimum":0,"maximum":51,"default":20},"cursor":{"type":"boolean"}},"required":["output"],"additionalProperties":false}
+
+    """
 
 func runCaptureMcp() fail
 {
@@ -134,8 +136,8 @@ private func captureMcp(arguments: string)->String fail
     var platform = beginCapturePlatformScope()
     defer platform.close()
     let area      = try captureMcpArea(command)
-    let temporary = Path.combine(Path.directoryName(path), Format.toString(".swag-capture-%.%", Guid128.random(), extension[1 to]))
-    defer #fail discard catch File.delete(temporary)
+    var staged    = File.stage(path.toString(), keepExtension: true)
+    let temporary = staged.path.toString()
     var result = CaptureResult{path: path, width: cast(u32, area.width), height: cast(u32, area.height)}
     if extension == ".png"
     {
@@ -159,7 +161,7 @@ private func captureMcp(arguments: string)->String fail
     }
 
     let response = try Mcp.encode(result)
-    try File.move(path, temporary, replace: false)
+    try staged.commit(replace: false)
     return response
 }
 

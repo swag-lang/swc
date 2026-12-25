@@ -10,6 +10,9 @@ enum DiagnosticId: u16
     LexErrUnclosedComment
     LexErrStringEol
     LexErrUnclosedString
+    LexErrStringOpenLine
+    LexErrStringCloseLine
+    LexErrStringIndent
     LexErrConsecutiveNumSep
     LexErrLeadingNumSep
     LexErrTrailingNumSep
@@ -399,6 +402,10 @@ enum DiagnosticId: u16
     SemaErrClauseLevel
     SemaErrClauseEffect
     SemaErrClauseConstReceiver
+    SemaErrGroupUse
+    SemaErrGroupClause
+    SemaErrGroupShape
+    SemaErrGroupCircle
     SemaErrGenericTypeDeductionConflict
     SemaErrGenericValueDeductionConflict
     SemaNoteGenericContext
@@ -615,6 +622,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.LexErrUnclosedComment,                       "lex_err_unclosed_comment",                          .Error,   "unclosed block comment; [help] add '*/' to close it before the end of the file"},
     {.LexErrStringEol,                             "lex_err_string_eol",                                .Error,   "newline inside a single-line string literal; [help] close the string with '\"' on the same line, or use a multi-line string '\"\"\" ... \"\"\"'"},
     {.LexErrUnclosedString,                        "lex_err_unclosed_string",                           .Error,   "unclosed string literal; [help] add the closing quote"},
+    {.LexErrStringOpenLine,                        "lex_err_string_open_line",                          .Error,   "text follows the opening '\"\"\"' of a multi-line string; [help] start the text on the next line"},
+    {.LexErrStringCloseLine,                       "lex_err_string_close_line",                         .Error,   "text precedes the closing '\"\"\"' of a multi-line string; [help] move the closing quotes to their own line"},
+    {.LexErrStringIndent,                          "lex_err_string_indent",                             .Error,   "line does not start with the indentation of the closing '\"\"\"'; [help] indent the line, or move the closing quotes left"},
     {.LexErrConsecutiveNumSep,                     "lex_err_consecutive_num_sep",                       .Error,   "consecutive '_' separators in numeric literal; [help] use at most one '_' between digits"},
     {.LexErrLeadingNumSep,                         "lex_err_leading_num_sep",                           .Error,   "leading '_' before the fractional or exponent digits; [help] place '_' only between digits"},
     {.LexErrTrailingNumSep,                        "lex_err_trailing_num_sep",                          .Error,   "trailing '_' in numeric literal; [help] remove it, or place it between two digits"},
@@ -1084,9 +1094,15 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrGenericFunctionInstantiationFailed,   "sema_err_generic_function_instantiation_failed",    .Error,   "cannot instantiate generic function '{sym}' from the provided arguments"},
     {.SemaErrGenericParameterNotDeduced,           "sema_err_generic_parameter_not_deduced",            .Error,   "cannot deduce generic parameter '{value}' from the provided arguments; [help] specify '{value}' explicitly, or pass an argument that determines it"},
     {.SemaErrClausePlace,                          "sema_err_clause_place",                             .Error,   "clause '{tok}' needs a parameter, a global, or a field of one"},
+    {.SemaErrClausePlace,                          "sema_err_clause_place",                             .Error,   "clause 'ends' needs a place or a group, and '{sym}' is a function; [help] name what the function ends"},
     {.SemaErrClauseLevel,                          "sema_err_clause_level",                             .Error,   "clause '{tok}' needs a name"},
     {.SemaErrClauseEffect,                         "sema_err_clause_effect",                            .Error,   "clause '{tok}' accepts {values}, found '{value}'"},
     {.SemaErrClauseConstReceiver,                  "sema_err_clause_const_receiver",                    .Error,   "a 'const' method cannot end what its receiver holds; [help] remove 'const' from the method, or this clause"},
+    {.SemaErrGroupUse,                             "sema_err_group_use",                                .Error,   "group '{sym}' can only be named by a clause 'ends'"},
+    {.SemaErrGroupClause,                          "sema_err_group_clause",                             .Error,   "group '{sym}' only accepts clauses 'ends any', and 'ends' with another group"},
+    {.SemaErrGroupShape,                           "sema_err_group_shape",                              .Error,   "group '{sym}' does not accept {what}; [help] keep its name, its clauses and an empty body"},
+    {.SemaErrGroupShape,                           "sema_err_group_shape",                              .Error,   "group '{sym}' needs a clause 'ends any'"},
+    {.SemaErrGroupCircle,                          "sema_err_group_circle",                             .Error,   "group '{sym}' lists itself"},
     {.SemaErrGenericStructMissingArg,              "sema_err_generic_struct_missing_arg",               .Error,   "generic struct '{sym}' needs a generic argument for '{value}'; [help] add it to the specialization, or give '{value}' a default in the struct"},
     {.SemaErrGenericStructNeedsArgs,               "sema_err_generic_struct_needs_args",                .Error,   "generic struct '{sym}' needs generic arguments to be the type of a value; [help] specialize it with its generic arguments"},
     {.SemaErrGenericStructTooManyArgs,             "sema_err_generic_struct_too_many_args",             .Error,   "generic struct '{sym}' accepts {what}, found {value}; [help] remove the extra generic arguments"},
@@ -1335,6 +1351,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "'{sym}' is bound to executor '{type}'; [help] use it in a function 'where on {type}', or in work submitted there"},
     {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "variable '{type}' can be written by every task; [help] make it atomic or 'tls', or guard it with 'Swag.GuardedBy'"},
     {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "the condition of '{value}' reads what its lock does not guard; [help] read only what changes under this lock, or wait on a promise"},
+    {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "this writes what '{param}' owns, which is 'const' here, and another task can read it; [help] take '{param}' without 'const', or make what changes atomic"},
     {.StrictErrUnguardedStorage,                   "strict_err_unguarded_storage",                      .Error,   "a lock held at the start of this loop is not held when it starts again; [help] take and release each lock in one scope"},
     {.StrictErrLockOrder,                          "strict_err_lock_order",                             .Error,   "'{name}' is an end of a channel with {value}, and it goes where the channel has {sym}; [help] give the same 'Swag.Level' to everything that holds an end of this channel"},
     {.StrictErrLockOrder,                          "strict_err_lock_order",                             .Error,   "'{what}' can take any lock, and {value} is held here; [help] call it without the lock, or say what it takes with 'where locks' or 'where never locks'"},

@@ -70,7 +70,8 @@ def views(samples=None, local=None):
     ]:
         for name in names.split():
             yield View(name, FIXTURES / (name + ".glb"), 0, options)
-    for name in ("pbr-material-gallery", "transparency-lighting"):
+    for name in ("pbr-material-gallery", "transparency-lighting", "transparency-intersection",
+                 "transparency-layering", "transparency-mask"):
         yield View(name, FIXTURES / (name + ".glb"), -1)
     if samples:
         yield View("transmission-test", samples / "transmission-test.glb")

@@ -14,10 +14,10 @@ its resource layout for pipeline creation.
 
 ```swag
 const ComputeText = """
-                    #version 450
-                    layout(local_size_x = TILE) in;
-                    void main() {}
-                    """
+    #version 450
+    layout(local_size_x = TILE) in;
+    void main() {}
+    """
 
 let source   = Vulkan.Shader.Source{text: ComputeText, stage: .Compute, defines: [{"TILE", "16"}], compileOptions: {optimization: .Performance}}
 var compiler: Vulkan.Shader.Compiler

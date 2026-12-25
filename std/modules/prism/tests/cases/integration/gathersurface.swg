@@ -29,10 +29,12 @@ func gatherSurfaceResult(body: string, cacheBytes: u64)->Array!{f32}
     shader += RayScene.ShaderSource
     shader += cast(string, ScreenSource)
     shader += """
+
         uvec4 probeVolumeTexel(uint index) { return uvec4(0u); }
         vec4 probeParams() { return vec4(0.0); }
         uint probeLightingEdit() { return 0u; }
         vec2 probeCascadeSpacing(uint cascade) { return vec2(1.0); }
+
         """
     shader += cast(string, SurfaceSource)
     shader += "\nlayout(local_size_x = 1) in;\nvoid main() {\n"
@@ -62,6 +64,7 @@ func gatherSurfaceResult(body: string, cacheBytes: u64)->Array!{f32}
 {
     const CacheBytes = (131072 + 1 + 2 * 32768) * 16_u64
     let result = gatherSurfaceResult("""
+
         const uint previous = (5u << 8u) | 9u;
         gatherCell(0u) = uvec4(11u, previous, 0u, 0u);
         gatherCell(1u) = uvec4(12u, previous, 0u, 0u);
@@ -78,8 +81,9 @@ func gatherSurfaceResult(body: string, cacheBytes: u64)->Array!{f32}
         TraceSurface admitted;
         bool queued = gatherClaimed(GatherClaims - 1u, cell, admitted);
         gatherCell(2u) = floatBitsToUint(vec4(queued && cell == 0u ? 1.0 : 0.0,
-            float(gatherCellAge(gatherCell(0u).y)), float(gatherCellAge(gatherCell(1u).y)),
-            float(gatherCell(1u).y & 255u)));
+        float(gatherCellAge(gatherCell(0u).y)), float(gatherCellAge(gatherCell(1u).y)),
+        float(gatherCell(1u).y & 255u)));
+
         """, CacheBytes)
     if result.count == 0
     {
@@ -96,6 +100,7 @@ func gatherSurfaceResult(body: string, cacheBytes: u64)->Array!{f32}
 #test
 {
     let result = gatherSurfaceResult("""
+
         TraceRandom rng = traceRandom(uvec2(0), 0u, 0u);
         TraceSurface s;
         s.diffuseTransmission = vec4(0.0);
@@ -107,6 +112,7 @@ func gatherSurfaceResult(body: string, cacheBytes: u64)->Array!{f32}
         s.specular = 1.0;
         float full = gatherScatter(s, rng).r;
         gatherCell(2u) = floatBitsToUint(vec4(diffuse, full));
+
         """, 48)
     if result.count == 0
     {
@@ -123,14 +129,16 @@ func gatherSurfaceResult(body: string, cacheBytes: u64)->Array!{f32}
 #test
 {
     let result = gatherSurfaceResult("""
+
         float nh = uintBitsToFloat(floatBitsToUint(1.0) + 1u);
         float a = traceAlpha(0.0);
         float b = 0.005;
         gatherCell(2u) = floatBitsToUint(vec4(
-            traceGgx(a, 1.0) * (TracePi * a * a),
-            traceGgx(a, nh) * (TracePi * a * a),
-            ggxDistribution(1.0, b) * (Pi * b * b),
-            ggxDistribution(nh, b) * (Pi * b * b)));
+        traceGgx(a, 1.0) * (TracePi * a * a),
+        traceGgx(a, nh) * (TracePi * a * a),
+        ggxDistribution(1.0, b) * (Pi * b * b),
+        ggxDistribution(nh, b) * (Pi * b * b)));
+
         """, 48)
     if result.count == 0
     {

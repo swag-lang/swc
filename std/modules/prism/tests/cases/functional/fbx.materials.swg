@@ -3,55 +3,59 @@
 using Core, Core.Math, Pixel
 
 const Square = """
-               Geometry: 10, "Geometry::G", "Mesh" {
-                   Vertices: *12 {
-                       a: 0,0,0,1,0,0,1,1,0,0,1,0
-                   }
-                   PolygonVertexIndex: *4 {
-                       a: 0,1,2,-4
-                   }
-                   LayerElementUV: 0 {
-                       Name: "first"
-                       MappingInformationType: "ByVertice"
-                       ReferenceInformationType: "Direct"
-                       UV: *8 {
-                           a: 0,0,1,0,1,1,0,1
-                       }
-                   }
-                   LayerElementUV: 1 {
-                       Name: "second"
-                       MappingInformationType: "ByVertice"
-                       ReferenceInformationType: "Direct"
-                       UV: *8 {
-                           a: 0,0,2,0,2,2,0,2
-                       }
-                   }
-               }
-               Model: 20, "Model::M", "Mesh" {
-               }
 
-               """
+    Geometry: 10, "Geometry::G", "Mesh" {
+     Vertices: *12 {
+         a: 0,0,0,1,0,0,1,1,0,0,1,0
+     }
+     PolygonVertexIndex: *4 {
+         a: 0,1,2,-4
+     }
+     LayerElementUV: 0 {
+         Name: "first"
+         MappingInformationType: "ByVertice"
+         ReferenceInformationType: "Direct"
+         UV: *8 {
+             a: 0,0,1,0,1,1,0,1
+         }
+     }
+     LayerElementUV: 1 {
+         Name: "second"
+         MappingInformationType: "ByVertice"
+         ReferenceInformationType: "Direct"
+         UV: *8 {
+             a: 0,0,2,0,2,2,0,2
+         }
+     }
+    }
+    Model: 20, "Model::M", "Mesh" {
+    }
+
+
+    """
 
 // Returns a document with a square using material 40.
 func document(material, others, connections: string)->String
 {
     return Format.toString("""
-                           ; FBX 7.4.0 project file
-                           Objects: {
-                           %
-                           Material: 40, "Material::Paint", "" {
-                               %
-                           }
-                           %
-                           }
-                           Connections: {
-                               C: "OO",10,20
-                               C: "OO",20,0
-                               C: "OO",40,20
-                               %
-                           }
 
-                           """, Square, material, others, connections)
+        ; FBX 7.4.0 project file
+        Objects: {
+        %
+        Material: 40, "Material::Paint", "" {
+         %
+        }
+        %
+        }
+        Connections: {
+         C: "OO",10,20
+         C: "OO",20,0
+         C: "OO",40,20
+         %
+        }
+
+
+        """, Square, material, others, connections)
 }
 
 func decode(material, others, connections: string, directory: maybe string = null, options: ImportOptions = {})->Scene fail
@@ -80,19 +84,21 @@ func encode(color: [..] const u8)->Array!{u8} fail
 {
     // Phong values map the way the OBJ importer maps an MTL library.
     let scene    = expect decode("""
-                              ShadingModel: "Phong"
-                              Properties70: {
-                                  P: "DiffuseColor", "Color", "", "A",0.5,1,0.25
-                                  P: "DiffuseFactor", "Number", "", "A",0.5
-                                  P: "EmissiveColor", "Color", "", "A",1,0,0
-                                  P: "EmissiveFactor", "Number", "", "A",2
-                                  P: "SpecularColor", "Color", "", "A",1,1,1
-                                  P: "SpecularFactor", "Number", "", "A",0.25
-                                  P: "ShininessExponent", "Number", "", "A",6
-                                  P: "TransparentColor", "Color", "", "A",1,1,1
-                                  P: "TransparencyFactor", "Number", "", "A",0.25
-                              }
-                              """, "", "")
+
+        ShadingModel: "Phong"
+        Properties70: {
+        P: "DiffuseColor", "Color", "", "A",0.5,1,0.25
+        P: "DiffuseFactor", "Number", "", "A",0.5
+        P: "EmissiveColor", "Color", "", "A",1,0,0
+        P: "EmissiveFactor", "Number", "", "A",2
+        P: "SpecularColor", "Color", "", "A",1,1,1
+        P: "SpecularFactor", "Number", "", "A",0.25
+        P: "ShininessExponent", "Number", "", "A",6
+        P: "TransparentColor", "Color", "", "A",1,1,1
+        P: "TransparencyFactor", "Number", "", "A",0.25
+        }
+
+        """, "", "")
     let material = paint(ref scene)
     Swag.require(material.name == "Paint" and material.metallic == 0)
     Swag.require(material.baseColor == Vector4{0.25, 0.5, 0.125, 0.75} and material.alphaMode == .Blend)
@@ -104,11 +110,13 @@ func encode(color: [..] const u8)->Array!{u8} fail
 {
     // An explicit opacity wins, even when padded, and a transparency of one alone means nothing.
     let padded = expect decode("""
-                               Properties70: {
-                                   P: "TransparencyFactor", "Number", "", "A",1
-                                   P: "Opacity", "Number", "", "A",0.5,0,0
-                               }
-                               """, "", "")
+
+        Properties70: {
+         P: "TransparencyFactor", "Number", "", "A",1
+         P: "Opacity", "Number", "", "A",0.5,0,0
+        }
+
+        """, "", "")
     Swag.require(paint(ref padded).baseColor.w == 0.5)
     let opaque = expect decode("Properties70: {\nP: \"TransparencyFactor\", \"Number\", \"\", \"A\",1\n}", "", "")
     Swag.require(paint(ref opaque).baseColor.w == 1 and paint(ref opaque).alphaMode == .Opaque)
@@ -121,13 +129,15 @@ func encode(color: [..] const u8)->Array!{u8} fail
     let bytes   = expect encode([200_u8, 100, 50, 255])
     let encoded = Base64.encode(bytes.toSlice())
     let content = Format.toString("""
-                                  Properties70: {
-                                      P: "UVSet", "KString", "", "","second"
-                                      P: "WrapModeU", "enum", "", "",1
-                                      P: "Scaling", "Vector", "", "A",0.5,0.25,1
-                                      P: "Translation", "Vector", "", "A",0.25,0,0
-                                  }
-                                  """)
+
+        Properties70: {
+         P: "UVSet", "KString", "", "","second"
+         P: "WrapModeU", "enum", "", "",1
+         P: "Scaling", "Vector", "", "A",0.5,0.25,1
+         P: "Translation", "Vector", "", "A",0.25,0,0
+        }
+
+        """)
     var others  = texture(50, content)
     others.append(Format.toString("Video: 51, \"Video::V\", \"Clip\" {\nContent: ,\n\"%\",\"%\"\n}\n", encoded.toString()[until 8], encoded.toString()[8 to]))
     let scene     = expect decode("Properties70: {\nP: \"DiffuseFactor\", \"Number\", \"\", \"A\",0.5\n}", others, "C: \"OP\",50,40,\"DiffuseColor\"\nC: \"OO\",51,50")
@@ -198,17 +208,19 @@ func encode(color: [..] const u8)->Array!{u8} fail
     var others  = texture(50, "")
     others.append(Format.toString("Video: 51, \"Video::V\", \"Clip\" {\nContent: , \"%\"\n}\n", encoded))
     let scene    = expect decode("""
-                              ShadingModel: "unknown"
-                              Properties70: {
-                                  P: "Maya|base", "Float", "", "A",0.5
-                                  P: "Maya|baseColor", "Vector3D", "Vector", "A",1,0.5,0
-                                  P: "Maya|metalness", "Float", "", "A",0.75
-                                  P: "Maya|specularRoughness", "Float", "", "A",0.25
-                                  P: "Maya|emission", "Float", "", "A",2
-                                  P: "Maya|emissionColor", "Vector3D", "Vector", "A",0,1,0
-                                  P: "Maya|coat", "Float", "", "A",1
-                              }
-                              """, others, "C: \"OP\",50,40,\"Maya|specularRoughness\"\nC: \"OO\",51,50")
+
+        ShadingModel: "unknown"
+        Properties70: {
+        P: "Maya|base", "Float", "", "A",0.5
+        P: "Maya|baseColor", "Vector3D", "Vector", "A",1,0.5,0
+        P: "Maya|metalness", "Float", "", "A",0.75
+        P: "Maya|specularRoughness", "Float", "", "A",0.25
+        P: "Maya|emission", "Float", "", "A",2
+        P: "Maya|emissionColor", "Vector3D", "Vector", "A",0,1,0
+        P: "Maya|coat", "Float", "", "A",1
+        }
+
+        """, others, "C: \"OP\",50,40,\"Maya|specularRoughness\"\nC: \"OO\",51,50")
     let material = paint(ref scene)
     Swag.require(material.baseColor == Vector4{0.5, 0.25, 0, 1} and material.emissive == Vector3{0, 2, 0})
     Swag.require(material.metallic == 0.75 and material.roughness == 1 and material.clearcoat.factor == 1)
@@ -226,13 +238,15 @@ func encode(color: [..] const u8)->Array!{u8} fail
     for enabled in 2
     {
         let material = Format.toString("""
-                                       Properties70: {
-                                           P: "Maya|TEX_color_map", "Vector3D", "Vector", "A",0,0,0
-                                           P: "Maya|use_color_map", "Float", "", "A",%
-                                           P: "Maya|base_color", "Vector3D", "Vector", "A",0,1,0
-                                           P: "Maya|roughness", "Float", "", "A",0.125
-                                       }
-                                       """, enabled)
+
+            Properties70: {
+             P: "Maya|TEX_color_map", "Vector3D", "Vector", "A",0,0,0
+             P: "Maya|use_color_map", "Float", "", "A",%
+             P: "Maya|base_color", "Vector3D", "Vector", "A",0,1,0
+             P: "Maya|roughness", "Float", "", "A",0.125
+            }
+
+            """, enabled)
         let scene    = expect decode(material, others, "C: \"OP\",50,40,\"Maya|TEX_color_map\"\nC: \"OO\",51,50")
         let result   = paint(ref scene)
         Swag.require(result.texture(.BaseColor).isPresent() == (enabled == 1) and result.roughness == 0.125)
@@ -272,12 +286,14 @@ func maxMaterial(properties, map: string)->{material: Material, pixel: Color}
     Swag.require(specular.material.specular.color.distanceTo({1, 2, 0}) < 1.0e-4)
 
     let physical = maxMaterial("""
-                               P: "3dsMax|Parameters|base_color", "Vector4D", "", "A",1,1,1,1
-                               P: "3dsMax|Parameters|roughness", "Float", "", "A",0.25
-                               P: "3dsMax|Parameters|roughness_inv", "Bool", "", "A",1
-                               P: "3dsMax|Parameters|coat_roughness", "Float", "", "A",0.5
-                               P: "3dsMax|Parameters|coat_roughness_inv", "Bool", "", "A",0
-                               """, "")
+
+        P: "3dsMax|Parameters|base_color", "Vector4D", "", "A",1,1,1,1
+        P: "3dsMax|Parameters|roughness", "Float", "", "A",0.25
+        P: "3dsMax|Parameters|roughness_inv", "Bool", "", "A",1
+        P: "3dsMax|Parameters|coat_roughness", "Float", "", "A",0.5
+        P: "3dsMax|Parameters|coat_roughness_inv", "Bool", "", "A",0
+
+        """, "")
     Swag.require(physical.material.roughness == 0.75 and physical.material.clearcoat.roughness == 0.5)
 }
 

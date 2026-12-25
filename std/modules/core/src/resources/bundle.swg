@@ -182,7 +182,7 @@ impl Bundle
     // string when no folder does.
     private mtd const diskPath(name: string)->String
     {
-        if not isSafeDiskName(name)
+        if not Path.isContainedPath(name)
         {
             return ""
         }
@@ -197,33 +197,6 @@ impl Bundle
         }
 
         return ""
-    }
-
-    private func isSafeDiskName(name: string)->bool
-    {
-        if not name.count or not Path.isValidPathName(name)
-        {
-            return false
-        }
-
-        if Path.isRooted(name) or name[name.count - 1] == '/'
-        {
-            return false
-        }
-
-        for segment in Tokenize.split(name, "/", removeEmpty: false)
-        {
-            if not segment.count or
-               segment == "." or
-               segment == ".." or
-               Utf8.contains(segment, "\\") or
-               not Path.isValidFileName(segment)
-            {
-                return false
-            }
-        }
-
-        return true
     }
 
     private mtd const findEmbedded(name: string)->maybe *const EmbeddedResource

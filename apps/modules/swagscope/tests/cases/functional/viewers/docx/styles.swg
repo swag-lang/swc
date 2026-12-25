@@ -57,11 +57,13 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
 #test
 {
     var theme  = Package.OfficeTheme.defaults()
-    let source = """<styles><docDefaults><rPrDefault><rPr><sz val="22"/></rPr></rPrDefault></docDefaults>
+    let source = """
+        <styles><docDefaults><rPrDefault><rPr><sz val="22"/></rPr></rPrDefault></docDefaults>
         <style type="paragraph" styleId="Normal" default="1"><pPr><spacing after="200"/></pPr></style>
         <style type="paragraph" styleId="Chapter"><basedOn val="Normal"/><pPr><outlineLvl val="0"/><spacing before="240" after="120"/></pPr><rPr><b/><sz val="32"/></rPr></style>
         <style type="paragraph" styleId="QuietChapter"><basedOn val="Chapter"/><rPr><b/></rPr></style>
-        <style type="character" styleId="Strong"><rPr><b/><i/></rPr></style></styles>"""
+        <style type="character" styleId="Strong"><rPr><b/><i/></rPr></style></styles>
+        """
     let styles = expect Docx.StyleCatalog.parse(source, ref theme)
     Swag.require(styles.defaultRun.size == 22 and styles.defaultParagraphId == "Normal")
     let chapter = unwrap styles.lookup(String.from("Chapter"), .Paragraph)
@@ -78,9 +80,11 @@ func readWordParagraph(source: string)->Docx.ParagraphFormat
 #test
 {
     var theme  = Package.OfficeTheme.defaults()
-    let source = """<styles><style type="paragraph" styleId="A"><basedOn val="B"/><rPr><sz val="24"/></rPr></style>
+    let source = """
+        <styles><style type="paragraph" styleId="A"><basedOn val="B"/><rPr><sz val="24"/></rPr></style>
         <style type="paragraph" styleId="B"><basedOn val="A"/></style>
-        <style type="paragraph" styleId="Missing"><basedOn val="Absent"/><rPr><i/></rPr></style></styles>"""
+        <style type="paragraph" styleId="Missing"><basedOn val="Absent"/><rPr><i/></rPr></style></styles>
+        """
     let styles = expect Docx.StyleCatalog.parse(source, ref theme)
     let cycle  = unwrap styles.lookup(String.from("A"), .Paragraph)
     Swag.require(cycle.limited and cycle.run.size == 24)

@@ -1,144 +1,168 @@
 // Nested control blocks indent.
 #test
 {
-    const Source = """func run(flag: bool)
-                      {
-                       for y in 2 {
-                        for x in 2 {
-                         if flag {
-                          break
-                         }
-                        }
-                       }
-                      }
-                      """
+    const Source = """
+        func run(flag: bool)
+        {
+         for y in 2 {
+          for x in 2 {
+           if flag {
+            break
+           }
+          }
+         }
+        }
 
-    const Expected = """func run(flag: bool)
-                        {
-                            for y in 2 {
-                                for x in 2 {
-                                    if flag {
-                                        break
-                                    }
-                                }
-                            }
-                        }
-                        """
+        """
 
-    const Style = """indent-style = spaces
-                     indent-width = 4
-                     """
+    const Expected = """
+        func run(flag: bool)
+        {
+            for y in 2 {
+                for x in 2 {
+                    if flag {
+                        break
+                    }
+                }
+            }
+        }
+
+        """
+
+    const Style = """
+        indent-style = spaces
+        indent-width = 4
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
 // If branch stops before else.
 #test
 {
-    const Source = """func run(flag: bool)
-                      {
-                       if flag
-                       {
-                        signal += func|value = 1|(arg) { use(value, arg) }
-                       }
-                       else
-                       {
-                        signal += func|value = 2|(arg) { use(value, arg) }
-                       }
-                       finish()
-                      }
-                      """
+    const Source = """
+        func run(flag: bool)
+        {
+         if flag
+         {
+          signal += func|value = 1|(arg) { use(value, arg) }
+         }
+         else
+         {
+          signal += func|value = 2|(arg) { use(value, arg) }
+         }
+         finish()
+        }
 
-    const Expected = """func run(flag: bool)
-                        {
-                            if flag
-                            {
-                                signal += func|value = 1|(arg) { use(value, arg) }
-                            }
-                            else
-                            {
-                                signal += func|value = 2|(arg) { use(value, arg) }
-                            }
-                            finish()
-                        }
-                        """
+        """
 
-    const Style = """indent-style = spaces
-                     indent-width = 4
-                     """
+    const Expected = """
+        func run(flag: bool)
+        {
+            if flag
+            {
+                signal += func|value = 1|(arg) { use(value, arg) }
+            }
+            else
+            {
+                signal += func|value = 2|(arg) { use(value, arg) }
+            }
+            finish()
+        }
+
+        """
+
+    const Style = """
+        indent-style = spaces
+        indent-width = 4
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
 // Catch handler aligns and indents.
 #test
 {
-    const Source = """func run(flag: bool)
-                      {
-                       if flag {
-                        catch work() {
-                         recover()
-                        }
-                       }
-                       finish()
-                      }
-                      """
+    const Source = """
+        func run(flag: bool)
+        {
+         if flag {
+          catch work() {
+           recover()
+          }
+         }
+         finish()
+        }
 
-    const Expected = """func run(flag: bool)
-                        {
-                            if flag {
-                                catch work() {
-                                    recover()
-                                }
-                            }
-                            finish()
-                        }
-                        """
+        """
 
-    const Style = """indent-style = spaces
-                     indent-width = 4
-                     """
+    const Expected = """
+        func run(flag: bool)
+        {
+            if flag {
+                catch work() {
+                    recover()
+                }
+            }
+            finish()
+        }
+
+        """
+
+    const Style = """
+        indent-style = spaces
+        indent-width = 4
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
 // Inline destructuring is not a block.
 #test
 {
-    const Source = """func run(point: {x, y: s32})
-                      {
-                       var first: s32
-                       var second: s32
-                       if true {
-                        {x: first, y: second} = point
-                       }
-                       if false {
-                        {
-                            x: first, y: second
-                        } = point
-                       }
-                       use(first)
-                      }
-                      """
+    const Source = """
+        func run(point: {x, y: s32})
+        {
+         var first: s32
+         var second: s32
+         if true {
+          {x: first, y: second} = point
+         }
+         if false {
+          {
+              x: first, y: second
+          } = point
+         }
+         use(first)
+        }
 
-    const Expected = """func run(point: {x, y: s32})
-                        {
-                            var first: s32
-                            var second: s32
-                            if true {
-                                {x: first, y: second} = point
-                            }
-                            if false {
-                                {
-                                    x: first, y: second
-                                } = point
-                            }
-                            use(first)
-                        }
-                        """
+        """
 
-    const Style = """indent-style = spaces
-                     indent-width = 4
-                     allow-short-blocks-on-single-line = empty
-                     allow-short-if-statements-on-single-line = false
-                     """
+    const Expected = """
+        func run(point: {x, y: s32})
+        {
+            var first: s32
+            var second: s32
+            if true {
+                {x: first, y: second} = point
+            }
+            if false {
+                {
+                    x: first, y: second
+                } = point
+            }
+            use(first)
+        }
+
+        """
+
+    const Style = """
+        indent-style = spaces
+        indent-width = 4
+        allow-short-blocks-on-single-line = empty
+        allow-short-if-statements-on-single-line = false
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
@@ -157,8 +181,10 @@
 {
     const Source = """
 
-                      const X = 1
-                      """
+
+        const X = 1
+
+        """
 
     const Expected = "const X = 1\n"
 
@@ -169,8 +195,10 @@
 #test
 {
     const Source = """
-                      const X = 1
-                      """
+
+        const X = 1
+
+        """
 
     requireUnchanged(Source, "trim-leading-blank-lines = false")
 }
@@ -178,11 +206,13 @@
 // Reserved identifiers are formattable.
 #test
 {
-    const Source = """func foo()
-                      {
-                          __internalCall()
-                      }
-                      """
+    const Source = """
+        func foo()
+        {
+            __internalCall()
+        }
+
+        """
 
     requireUnchanged(Source, "")
 }
@@ -190,106 +220,130 @@
 // Indent inside parens enforces continuation.
 #test
 {
-    const Source = """func foo()
-                      {
-                          bar(1,
-                                      2)
-                      }
-                      func bar(a, b: s32) {}
-                      """
+    const Source = """
+        func foo()
+        {
+            bar(1,
+                        2)
+        }
+        func bar(a, b: s32) {}
 
-    const Expected = """func foo()
-                        {
-                            bar(1,
-                                2)
-                        }
-                        func bar(a, b: s32) {}
-                        """
+        """
 
-    const Style = """indent-style = spaces
-                     indent-width = 4
-                     indent-inside-parens = true
-                     """
+    const Expected = """
+        func foo()
+        {
+            bar(1,
+                2)
+        }
+        func bar(a, b: s32) {}
+
+        """
+
+    const Style = """
+        indent-style = spaces
+        indent-width = 4
+        indent-inside-parens = true
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
 // Align operands on wrapped condition.
 #test
 {
-    const Source = """func foo(a, b: bool)
-                      {
-                          if a and
-                                  b {
-                              return
-                             }
-                      }
-                      """
+    const Source = """
+        func foo(a, b: bool)
+        {
+            if a and
+                    b {
+                return
+               }
+        }
 
-    const Expected = """func foo(a, b: bool)
-                        {
-                            if a and
-                               b {
-                                return
-                            }
-                        }
-                        """
+        """
 
-    const Style = """indent-style = spaces
-                     indent-width = 4
-                     align-operands = true
-                     """
+    const Expected = """
+        func foo(a, b: bool)
+        {
+            if a and
+               b {
+                return
+            }
+        }
+
+        """
+
+    const Style = """
+        indent-style = spaces
+        indent-width = 4
+        align-operands = true
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
 // Where clause indent.
 #test
 {
-    const Source = """func foo!{T}(x: T)
-                              where T == s32
-                      {
-                          return
-                      }
-                      """
+    const Source = """
+        func foo!{T}(x: T)
+                where T == s32
+        {
+            return
+        }
 
-    const Expected = """func foo!{T}(x: T)
-                            where T == s32
-                        {
-                            return
-                        }
-                        """
+        """
 
-    const Style = """indent-style = spaces
-                     indent-width = 4
-                     """
+    const Expected = """
+        func foo!{T}(x: T)
+            where T == s32
+        {
+            return
+        }
+
+        """
+
+    const Style = """
+        indent-style = spaces
+        indent-width = 4
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
 // Where block indent.
 #test
 {
-    const Source = """func foo!{T}(x: T)
-                          where
-                      {
-                          return T == s32
-                      }
-                      {
-                          return
-                      }
-                      """
+    const Source = """
+        func foo!{T}(x: T)
+            where
+        {
+            return T == s32
+        }
+        {
+            return
+        }
 
-    const Expected = """func foo!{T}(x: T)
-                            where
-                            {
-                                return T == s32
-                            }
-                        {
-                            return
-                        }
-                        """
+        """
 
-    const Style = """indent-style = spaces
-                     indent-width = 4
-                     """
+    const Expected = """
+        func foo!{T}(x: T)
+            where
+            {
+                return T == s32
+            }
+        {
+            return
+        }
+
+        """
+
+    const Style = """
+        indent-style = spaces
+        indent-width = 4
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
@@ -298,9 +352,11 @@
 {
     const Source = "const X = 1\r\nconst Y = 2\r\n"
 
-    const Expected = """const X = 1
-                        const Y = 2
-                        """
+    const Expected = """
+        const X = 1
+        const Y = 2
+
+        """
 
     requireFormat(Source, Expected, "end-of-line-style = lf")
 }
@@ -308,9 +364,11 @@
 // End of line style cr lf.
 #test
 {
-    const Source = """const X = 1
-                      const Y = 2
-                      """
+    const Source = """
+        const X = 1
+        const Y = 2
+
+        """
 
     const Expected = "const X = 1\r\nconst Y = 2\r\n"
 
@@ -322,9 +380,11 @@
 {
     const Source = "const X = 1   \nconst Y = 2\t\n"
 
-    const Expected = """const X = 1
-                        const Y = 2
-                        """
+    const Expected = """
+        const X = 1
+        const Y = 2
+
+        """
 
     requireFormat(Source, Expected, "preserve-trailing-whitespace = false")
 }
@@ -332,16 +392,20 @@
 // Blank line after using block.
 #test
 {
-    const Source = """using A
-                      using B
-                      const X = 1
-                      """
+    const Source = """
+        using A
+        using B
+        const X = 1
 
-    const Expected = """using A
-                        using B
+        """
 
-                        const X = 1
-                        """
+    const Expected = """
+        using A
+        using B
+
+        const X = 1
+
+        """
 
     requireFormat(Source, Expected, "blank-line-after-using-block = always")
 }
@@ -350,31 +414,35 @@
 // prototypes keep stacking as written.
 #test
 {
-    const Source = """func foo() {}
-                      func bar()
-                      {
-                          return
-                      }
-                      #[Swag.Inline]
-                      func baz()
-                      {
-                          return
-                      }
-                      """
+    const Source = """
+        func foo() {}
+        func bar()
+        {
+            return
+        }
+        #[Swag.Inline]
+        func baz()
+        {
+            return
+        }
 
-    const Expected = """func foo() {}
+        """
 
-                        func bar()
-                        {
-                            return
-                        }
+    const Expected = """
+        func foo() {}
 
-                        #[Swag.Inline]
-                        func baz()
-                        {
-                            return
-                        }
-                        """
+        func bar()
+        {
+            return
+        }
+
+        #[Swag.Inline]
+        func baz()
+        {
+            return
+        }
+
+        """
 
     requireFormat(Source, Expected, "blank-line-before-function-definition = always")
 }
@@ -384,137 +452,167 @@
 {
     const Source = "func foo()\n{\n\treturn\n}\n"
 
-    const Expected = """func foo()
-                        {
-                            return
-                        }
-                        """
+    const Expected = """
+        func foo()
+        {
+            return
+        }
 
-    const Style = """indent-style = spaces
-                     indent-width = 4
-                     """
+        """
+
+    const Style = """
+        indent-style = spaces
+        indent-width = 4
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
 // Indent style tabs.
 #test
 {
-    const Source = """func foo()
-                      {
-                          return
-                      }
-                      """
+    const Source = """
+        func foo()
+        {
+            return
+        }
+
+        """
 
     const Expected = "func foo()\n{\n\treturn\n}\n"
 
-    const Style = """indent-style = tabs
-                     indent-width = 4
-                     """
+    const Style = """
+        indent-style = tabs
+        indent-width = 4
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
 // Reindent fixes bad indent.
 #test
 {
-    const Source = """func foo(x: bool)
-                      {
-                        if x
-                            {
-                           return
-                            }
-                      }
-                      """
+    const Source = """
+        func foo(x: bool)
+        {
+          if x
+              {
+             return
+              }
+        }
 
-    const Expected = """func foo(x: bool)
-                        {
-                            if x
-                            {
-                                return
-                            }
-                        }
-                        """
+        """
 
-    const Style = """indent-style = spaces
-                     indent-width = 4
-                     """
+    const Expected = """
+        func foo(x: bool)
+        {
+            if x
+            {
+                return
+            }
+        }
+
+        """
+
+    const Style = """
+        indent-style = spaces
+        indent-width = 4
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
 // Else before nested if aligns.
 #test
 {
-    const Source = """func foo(a: s32)
-                      {
-                          if a == 1 {
-                              bar()
-                          }
-                          else if a == 2 {
-                              bar()
-                          }
-                      }
-                      """
+    const Source = """
+        func foo(a: s32)
+        {
+            if a == 1 {
+                bar()
+            }
+            else if a == 2 {
+                bar()
+            }
+        }
 
-    const Expected = """func foo(a: s32)
-                        {
-                            if a == 1 {
-                                bar()
-                            }
-                            else if a == 2 {
-                                bar()
-                            }
-                        }
-                        """
+        """
 
-    const Style = """indent-style = spaces
-                     indent-width = 4
-                     """
+    const Expected = """
+        func foo(a: s32)
+        {
+            if a == 1 {
+                bar()
+            }
+            else if a == 2 {
+                bar()
+            }
+        }
+
+        """
+
+    const Style = """
+        indent-style = spaces
+        indent-width = 4
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
 // Indent namespace body off.
 #test
 {
-    const Source = """namespace N
-                      {
-                          const X = 1
-                      }
-                      """
+    const Source = """
+        namespace N
+        {
+            const X = 1
+        }
 
-    const Expected = """namespace N
-                        {
-                        const X = 1
-                        }
-                        """
+        """
 
-    const Style = """indent-style = spaces
-                     indent-width = 4
-                     indent-namespace-body = false
-                     """
+    const Expected = """
+        namespace N
+        {
+        const X = 1
+        }
+
+        """
+
+    const Style = """
+        indent-style = spaces
+        indent-width = 4
+        indent-namespace-body = false
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
 // Indent case labels.
 #test
 {
-    const Source = """func foo(x: s32)
-                      {
-                          switch x
-                          {
-                          case 1:
-                              break
-                          }
-                      }
-                      """
+    const Source = """
+        func foo(x: s32)
+        {
+            switch x
+            {
+            case 1:
+                break
+            }
+        }
 
-    const Expected = """func foo(x: s32)
-                        {
-                            switch x
-                            {
-                                case 1:
-                                    break
-                            }
-                        }
-                        """
+        """
+
+    const Expected = """
+        func foo(x: s32)
+        {
+            switch x
+            {
+                case 1:
+                    break
+            }
+        }
+
+        """
 
     requireFormat(Source, Expected, "indent-style = spaces\nindent-width = 4\nindent-case-labels = true")
     requireFormat(Expected, Source, "indent-style = spaces\nindent-width = 4\nindent-case-labels = false")

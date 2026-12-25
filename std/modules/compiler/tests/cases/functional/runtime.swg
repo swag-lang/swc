@@ -19,32 +19,37 @@ func expectText(source, output: string, error = "", exitCode = 0_s32, caller = #
 #test
 {
     expectText("""
+
         #main
         {
-            Swag.print(Swag.S8.Min, " ", Swag.S32.Min, " ", Swag.S64.Min, " ", Swag.U64.Max, " ", 0, " ", 'z', "\\n")
-            var zero = 0.0
-            Swag.print(1 / zero, " ", -1 / zero, " ", zero / zero, " ", -zero, " ", 0.1_f32, " ", -2.5, "\\n")
-            Swag.print(0.999999999, " ", -0.999999999, " ", 0.000000004, " ", -0.000000005, "\\n")
-            Swag.print(9223372036854775807.0, " ", -1e300, " ", 99999.99999999999, "\\n")
+        Swag.print(Swag.S8.Min, " ", Swag.S32.Min, " ", Swag.S64.Min, " ", Swag.U64.Max, " ", 0, " ", 'z', "\\n")
+        var zero = 0.0
+        Swag.print(1 / zero, " ", -1 / zero, " ", zero / zero, " ", -zero, " ", 0.1_f32, " ", -2.5, "\\n")
+        Swag.print(0.999999999, " ", -0.999999999, " ", 0.000000004, " ", -0.000000005, "\\n")
+        Swag.print(9223372036854775807.0, " ", -1e300, " ", 99999.99999999999, "\\n")
         }
-        """, """\
-        -128 -2147483648 -9223372036854775808 18446744073709551615 0 122
-        inf -inf nan 0.0 0.10000000 -2.50000000
-        1.0 -1.0 0.0 -0.0
-        9.2233720368547764e+18 -1.0000000000000006e+300 100000.0
-        """)
+
+        """, """
+            -128 -2147483648 -9223372036854775808 18446744073709551615 0 122
+            inf -inf nan 0.0 0.10000000 -2.50000000
+            1.0 -1.0 0.0 -0.0
+            9.2233720368547764e+18 -1.0000000000000006e+300 100000.0
+
+            """)
 }
 
 // Texts and booleans keep their bytes, and an empty text writes nothing.
 #test
 {
     expectText("""
+
         #main
         {
-            let empty = ""
-            var no: maybe *s32 = null
-            Swag.print(empty, "é€", true, false, no, empty)
+        let empty = ""
+        var no: maybe *s32 = null
+        Swag.print(empty, "é€", true, false, no, empty)
         }
+
         """, "é€truefalse0")
 }
 

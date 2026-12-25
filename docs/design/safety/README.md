@@ -341,6 +341,10 @@ A view of local storage cannot be moved, a counter that is not atomic cannot be 
 belongs to a thread is bound to it. A type that hides a raw pointer states it in a trusted block. `const` is deep for
 this question: reading through a `const` view reaches no storage that a writer has.
 
+So a function cannot write through a `const` view what the value owns (`Swag.Owns`), unless it is atomic or guarded. What the value only
+shows with a pointer that is not `const` can be written, and the signature of the function does not tell it. A call that receives
+such a value counts as a write when tasks or turns share it. A callee that only reads says `never writes`.
+
 ```swag
 var total: Swag.AtomicValue!{u64}
 var names: Array!{String} = load()
@@ -376,7 +380,9 @@ A partition writes only what no other one can reach:
 - the element of its own index: `values[index]`, or `values[index * 4 + k]` with `k < 4`. All the accesses to `values`
   in the body, the reads too, have the same form. The rule compares the forms, and proves nothing else;
 - the part that a splitter gives it: `rows[index]`, where `rows` is `Swag.partsOf(pixels, width)`. A splitter is a type of the runtime,
-  checked once. No loop goes over the parts themselves: the form with an index says the same. Tiles and strides come when a loop needs them;
+  checked once. No loop goes over the parts themselves: the form with an index says the same. `Swag.tilesOf(pixels, stride, 64, 64)` gives
+  tiles, or columns, whose rows are `tile[y]`. A turn can give its part or its tile to a function.
+  `rows.fromEnd(index)` counts the parts from the last one, for rows that are stored in the other order;
 - its own part of a reduction, joined at the end: `reduce sum with +`. The variable is an integer and the operator is `+`, `&`, `|` or
   `^`, so that the order of the parts changes nothing. The body only adds to its part, and never reads it;
 - atomic and guarded storage.
@@ -660,9 +666,36 @@ this work out of the size of the types:
 
 - For each pair of a type and a type searched, the fields that lead from one to the other are listed once for the program.
   A pair is made at the first question, so the table has as many entries as the strict code asks for.
-- What a search found behind a place serves the next call of the function that receives the same place.
+- What a search found behind a place serves the next call of the function that receives the same place. When the search read
+  an address without a type, or what the code wrote far behind, it keeps what it read there: its answer serves as long as
+  this is the same.
 - From the second address on, the regions of one type share the list of their fields until the code names one of them. An
   address without a type of its own, as the state of a closure, stays apart in each region.
+
+**What the result of a call can be.** A call gives an address whose object can be a part of several places. What the fields of this
+object show is then what the same fields of these places show, and the checker has to tie them. The regions that can be in a place
+follow from three rules: the ones that a call put there, those of each place that is itself inside it, and those whose type is that of
+something it owns. The same goes for what the code writes in such an object: it is written at the same address of each place that the
+object can be a part of, also when nothing reads the objects in between. Both are found as sets, one bit for each region or for each
+thing written, that go from place to place until none grows. Then each address is tied to all that its set names. The variables that are
+followed line by line, because they show only a constant at some of them, take part in it: a write through what a call gave is one of
+each variable that this can be.
+
+This loses no error:
+
+- An error can only be lost when a tie is missing. A turn finds all the sets again from the ties that exist, and the turns go on as long
+  as one of them adds a tie, joins two regions, or finds something more that the code reads. So at the end the three rules hold for all
+  the regions as they are, and not only for those that some order visited.
+- What is written goes from place to place by kind of address: those that show one type, or the one at the same offset when the region and
+  the place are the same object. An address whose kind is not known counts as all of them.
+- The sets only grow while a turn finds them, and nothing is tied before they are known. The order does not change them.
+- Two things can narrow a rule from one turn to the next: a region of an unknown type receives one, and an address that could own what
+  it shows turns out to own it. The ties made before stay. So the checker can tie too much, and refuse a right function, but it
+  does not forget a tie.
+- What bounds the work never drops a tie: the addresses of a region that has too many become one that shows all that they showed, and a
+  function past the limit of the work is refused.
+- What a call writes in a value goes to the last level that this value owns. From the fourth address on, its objects of one type are one
+  region, so that types that own each other in a circle have an end.
 
 A generic function is checked for each of its instances, as today. The calls of a function with an erased parameter
 (`T is Bound`) share one body, which reads the parameter as its bound: this body is checked once, with the clauses and the

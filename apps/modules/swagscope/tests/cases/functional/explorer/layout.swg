@@ -161,19 +161,15 @@ using Core, Gui, Pixel
     scene.split = 0.18
     workspace.layoutScene()
 
-    // At this extreme width the line keeps the parent folder, the name of the folder and the View
-    // button: the history and the search glyph leave, Ctrl F and the lens still reach the field,
+    // At this extreme width the line keeps the name of the folder and the View button: the search
+    // glyph leaves, Ctrl F and the lens still reach the field,
     // which is closed until asked.
     let header = explorer.header.surfaceRect()
-    Swag.require(explorer.upButton.isVisible() and
-                 not explorer.backButton.isVisible() and
-                 not explorer.forwardButton.isVisible())
     Swag.require(explorer.modeMenu.isVisible() and
                  not explorer.searchButton.isVisible() and
                  not document.searchGroup.isVisible())
     Swag.require(explorer.address.isVisible() and explorer.address.position.width > 0)
-    Swag.require(header.contains(explorer.upButton.surfaceRect()) and explorer.modeMenu.surfaceRect().y >= header.bottom())
-    Swag.require(explorer.upButton.surfaceRect().right() <= explorer.address.surfaceRect().x)
+    Swag.require(explorer.modeMenu.surfaceRect().y >= header.bottom())
     Swag.require(explorer.address.surfaceRect().right() <= explorer.tools.surfaceRect().x)
     Swag.require(document.documentHost.position.width == document.clientRect().width)
     explorer.openFilter()

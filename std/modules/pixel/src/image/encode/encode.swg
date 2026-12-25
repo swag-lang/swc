@@ -241,10 +241,11 @@ public impl Image
     // Encodes the image and writes it to `fileName`.
     //
     // The extension of `fileName` selects the encoder, and `options` is interpreted as by
-    // [[Pixel.Image.encode]]. Encoding and file errors are reported through `fail`.
+    // [[Pixel.Image.encode]]. Encoding and file errors are reported through `fail`. The file is
+    // replaced in one step: a failed write leaves the previous one whole.
     mtd const save(fileName: string, options: maybe any = null) fail
     {
         var result = try .encode(fileName, options)
-        try File.writeAllBytes(fileName, result)
+        try File.writeAllBytesAtomic(fileName, result)
     }
 }

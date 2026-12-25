@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 impl Volume
 {
     // Extends the container to `requestedSize` bytes and gives the new blocks to the free list.
@@ -150,6 +151,7 @@ impl Volume
     mtd resize(requestedSize: u64, progress: maybe *VolumeProgress = null) fail
         where ends .blocks.free
         where ends .nodes
+        where ends any Node.blocks
         where ends .blocks.deferredFree
         where ends .metadataPages
         where ends .metadataTouched
@@ -190,7 +192,7 @@ impl Volume
     // Moves the blocks of `node` stored at or past `limit` into free blocks below it, through the
     // `plain` buffer, and returns the progress total `moved` grown by the bytes it moved.
     mtd relocateBelow(node: *Node, limit: u64, plain: [..] u8, progress: maybe *VolumeProgress, moved: u64)->u64 fail
-        where ends node.blocks
+        where ends any Node.blocks
         where ends .blocks.free
     {
         var result = moved
@@ -248,6 +250,7 @@ impl Volume
     mtd shrink(requestedSize: u64, progress: maybe *VolumeProgress = null) fail
         where ends .blocks.free
         where ends .nodes
+        where ends any Node.blocks
         where ends .blocks.deferredFree
         where ends .metadataPages
         where ends .metadataTouched

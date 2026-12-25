@@ -7,6 +7,7 @@ using Core
 {
     var source: String = "---\ndraft: private metadata\n---\n"
     source += """
+
         # Field *notes*
 
         [Open the map](https://example.invalid/ignored) and ![survey photograph](photo.png).
@@ -18,6 +19,7 @@ using Core
         | Site | Condition |
         | --- | --- |
         | A | **Dry** |
+
         """
     let text     = Markdown.extractText(source.toString())
     let expected = "Field notes\nOpen the map and survey photograph.\nPYTHON\nprint(\"<b>literal</b>\")\nSite Condition\nA Dry"
@@ -28,9 +30,11 @@ using Core
 #test
 {
     let text = Markdown.extractText("""
+
         <div><p>Visible <b>HTML</b> text</p><script>hiddenSource()</script></div>
 
         The following *Markdown* paragraph.
+
         """)
     Swag.require(Utf8.contains(text, "Visible HTML text") and Utf8.contains(text, "The following Markdown paragraph."))
     Swag.require(not Utf8.contains(text, "hiddenSource"))

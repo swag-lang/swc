@@ -5,6 +5,7 @@ using Core
 
 // Allocates while the system loads it, and keeps a thread of the runtime until it is unloaded.
 const Loaded = #raw """
+
     #global public
 
     private var g_Block: Swag.AllocatorRequest
@@ -12,14 +13,14 @@ const Loaded = #raw """
 
     #init
     {
-        g_Block = Swag.AllocatorRequest{size: 100}
-        (unwrap Swag.getContext().allocator).alloc(ref g_Block)
+    g_Block = Swag.AllocatorRequest{size: 100}
+    (unwrap Swag.getContext().allocator).alloc(ref g_Block)
     }
 
     #drop
     {
-        (unwrap Swag.getContext().allocator).free(ref g_Block)
-        if let drops = g_Drops { deref drops += 1 }
+    (unwrap Swag.getContext().allocator).free(ref g_Block)
+    if let drops = g_Drops { deref drops += 1 }
     }
 
     func context()->u64 => cast(u64, Swag.getContext())
@@ -27,83 +28,86 @@ const Loaded = #raw """
 
     func give()->*void
     {
-        var request = Swag.AllocatorRequest{size: 5000}
-        (unwrap Swag.getContext().allocator).alloc(ref request)
-        return unwrap request.address
+    var request = Swag.AllocatorRequest{size: 5000}
+    (unwrap Swag.getContext().allocator).alloc(ref request)
+    return unwrap request.address
     }
 
     func work()->u64
     {
-        var task: Swag.Task!{u64}
-        task.submit(func()->u64 => 6 * 7)
-        return expect task.take()
+    var task: Swag.Task!{u64}
+    task.submit(func()->u64 => 6 * 7)
+    return expect task.take()
     }
 
     func fails()->bool
     {
-        func refuse(code: s32) fail { if code { fail Swag.BaseError{"refused"} } }
-        var failure: Swag.Error
-        discard catch refuse(1) into failure
-        return failure.value() is Swag.BaseError
+    func refuse(code: s32) fail { if code { fail Swag.BaseError{"refused"} } }
+    var failure: Swag.Error
+    discard catch refuse(1) into failure
+    return failure.value() is Swag.BaseError
     }
+
     """
 
 const Loader = #raw """
+
     #[Swag.CallingConvention(.C)]
     alias Entry = func(maybe *void)->maybe *void
 
     #[Swag.Foreign(module: "libc.so.6", callconv: .C)]
     {
-        func dlopen(path: [*] const u8, flags: s32)->maybe *void
-        func dlsym(library: *void, name: [*] const u8)->maybe *void
-        func dlclose(library: *void)->s32
-        func pthread_create(thread: *u64, attributes: maybe *const void, entry: Entry, parameter: maybe *void)->s32
-        func pthread_join(thread: u64, result: maybe *maybe *void)->s32
+    func dlopen(path: [*] const u8, flags: s32)->maybe *void
+    func dlsym(library: *void, name: [*] const u8)->maybe *void
+    func dlclose(library: *void)->s32
+    func pthread_create(thread: *u64, attributes: maybe *const void, entry: Entry, parameter: maybe *void)->s32
+    func pthread_join(thread: u64, result: maybe *maybe *void)->s32
     }
 
     const Library = "@PATH@"
 
     func isShared(library: *void)->bool
     {
-        let context = cast(func()->u64, unwrap dlsym(library, "context".buffer))
-        return context() == cast(u64, Swag.getContext())
+    let context = cast(func()->u64, unwrap dlsym(library, "context".buffer))
+    return context() == cast(u64, Swag.getContext())
     }
 
     #[Swag.CallingConvention(.C)]
     func other(library: maybe *void)->maybe *void
     {
-        return isShared(unwrap library) ? library : null
+    return isShared(unwrap library) ? library : null
     }
 
     #main
     {
-        var drops: s32
-        for 3
-        {
-            let library = unwrap dlopen(Library.buffer, 2)
-            Swag.print(isShared(library))
-            var thread: u64
-            var result: maybe *void
-            discard pthread_create(ref thread, null, ref other, library)
-            discard pthread_join(thread, ref result)
-            Swag.print(" ", result != null)
-            cast(func(*s32), unwrap dlsym(library, "count".buffer))(ref drops)
-            Swag.print(" ", cast(func()->u64, unwrap dlsym(library, "work".buffer))())
-            Swag.print(" ", cast(func()->bool, unwrap dlsym(library, "fails".buffer))())
-            var request = Swag.AllocatorRequest{address: cast(func()->*void, unwrap dlsym(library, "give".buffer))(), size: 5000}
-            discard dlclose(library)
-            if @SHARED@
-            {
-                // The block and its allocator outlive the library.
-                (unwrap Swag.getContext().allocator).free(ref request)
-            }
-
-            var after = Swag.AllocatorRequest{size: 5000}
-            (unwrap Swag.getContext().allocator).alloc(ref after)
-            Swag.print(" ", after.address != null, " ", drops, "\n")
-            (unwrap Swag.getContext().allocator).free(ref after)
-        }
+    var drops: s32
+    for 3
+    {
+    let library = unwrap dlopen(Library.buffer, 2)
+    Swag.print(isShared(library))
+    var thread: u64
+    var result: maybe *void
+    discard pthread_create(ref thread, null, ref other, library)
+    discard pthread_join(thread, ref result)
+    Swag.print(" ", result != null)
+    cast(func(*s32), unwrap dlsym(library, "count".buffer))(ref drops)
+    Swag.print(" ", cast(func()->u64, unwrap dlsym(library, "work".buffer))())
+    Swag.print(" ", cast(func()->bool, unwrap dlsym(library, "fails".buffer))())
+    var request = Swag.AllocatorRequest{address: cast(func()->*void, unwrap dlsym(library, "give".buffer))(), size: 5000}
+    discard dlclose(library)
+    if @SHARED@
+    {
+    // The block and its allocator outlive the library.
+    (unwrap Swag.getContext().allocator).free(ref request)
     }
+
+    var after = Swag.AllocatorRequest{size: 5000}
+    (unwrap Swag.getContext().allocator).alloc(ref after)
+    Swag.print(" ", after.address != null, " ", drops, "\n")
+    (unwrap Swag.getContext().allocator).free(ref after)
+    }
+    }
+
     """
 
 // A library takes the contexts of the program that loads it, and the program goes on when the library is gone. A
@@ -160,18 +164,21 @@ const Loader = #raw """
 
 // What a library and its program both declare, as with a module that both import.
 const Common = #raw """
+
     namespace Shared
     {
-        struct Refused { using base: Swag.BaseError; code: s32 }
-        struct Point { x, y: s32 }
-        struct Other { a, b: s32 }
-        interface Shape { mtd const area()->s32 }
-        struct Square { side: s32 }
-        impl Shape for Square { mtd const impl area()->s32 => .side * .side }
+    struct Refused { using base: Swag.BaseError; code: s32 }
+    struct Point { x, y: s32 }
+    struct Other { a, b: s32 }
+    interface Shape { mtd const area()->s32 }
+    struct Square { side: s32 }
+    impl Shape for Square { mtd const impl area()->s32 => .side * .side }
     }
+
     """
 
 const Raising = #raw """
+
     var P = Shared.Point{3, 4}
     var Q = Shared.Square{9}
     var M: Mine = {{5, 6}, 7}
@@ -183,64 +190,67 @@ const Raising = #raw """
     func nothing()->maybe any => null
     func sees(value: any)->s32
     {
-        switch value
-        {
-        case Shared.Point as p: return p.x
-        case Shared.Refused as r: return r.code
-        case s32 as n: return deref n
-        default: return -1
-        }
+    switch value
+    {
+    case Shared.Point as p: return p.x
+    case Shared.Refused as r: return r.code
+    case s32 as n: return deref n
+    default: return -1
+    }
     }
     func checks(call: func() fail)->s32
     {
-        var failure: Swag.Error
-        discard catch call() into failure
-        if let r = failure.value() is Shared.Refused { return r.code }
-        return failure.value() is Swag.BaseError ? 100 : -1
+    var failure: Swag.Error
+    discard catch call() into failure
+    if let r = failure.value() is Shared.Refused { return r.code }
+    return failure.value() is Swag.BaseError ? 100 : -1
     }
+
     """
 
 const Recognizing = #raw """
+
     #[Swag.Foreign(module: "libc.so.6", callconv: .C)]
     {
-        func dlopen(path: [*] const u8, flags: s32)->maybe *void
-        func dlsym(library: *void, name: [*] const u8)->maybe *void
-        func dlclose(library: *void)->s32
+    func dlopen(path: [*] const u8, flags: s32)->maybe *void
+    func dlsym(library: *void, name: [*] const u8)->maybe *void
+    func dlclose(library: *void)->s32
     }
     func early(value: maybe any)->maybe *const Shared.Point => expect cast(maybe *const Shared.Point, value)
     func raise() fail { fail Shared.Refused{"mine", 55} }
     func use(path: string)
     {
-        let library = unwrap dlopen(path.buffer, 2)
-        let refuse = cast(func(s32) fail, unwrap dlsym(library, "refuse".buffer))
-        for code in [1_s32, 7]
-        {
-            discard catch refuse(code) as error
-            {
-                Swag.print(error is Swag.BaseError, " ", error is Shared.Refused, " ")
-                if let r = error is Shared.Refused { Swag.print(r.code, " ", r.message orelse "", " ") }
-            }
-        }
-        let point = cast(func()->any, unwrap dlsym(library, "point".buffer))()
-        let mine = cast(func()->any, unwrap dlsym(library, "mine".buffer))()
-        let square = cast(func()->any, unwrap dlsym(library, "square".buffer))()
-        let nothing = cast(func()->maybe any, unwrap dlsym(library, "nothing".buffer))()
-        Swag.print("| ", (expect cast(Shared.Point, point)).y, " ", point is Shared.Other, " ")
-        if let p = mine is Shared.Point { Swag.print(p.x, " ") }
-        if let s = square is Shared.Shape { Swag.print(s.area(), " ") }
-        Swag.print(early(nothing) == null, " ")
-        let sees = cast(func(any)->s32, unwrap dlsym(library, "sees".buffer))
-        let checks = cast(func(func() fail)->s32, unwrap dlsym(library, "checks".buffer))
-        Swag.print("| ", sees(Shared.Point{11, 0}), " ", sees(12_s32), " ", sees(Shared.Other{1, 2}), " ", checks(ref raise), "\n")
-        discard dlclose(library)
+    let library = unwrap dlopen(path.buffer, 2)
+    let refuse = cast(func(s32) fail, unwrap dlsym(library, "refuse".buffer))
+    for code in [1_s32, 7]
+    {
+    discard catch refuse(code) as error
+    {
+    Swag.print(error is Swag.BaseError, " ", error is Shared.Refused, " ")
+    if let r = error is Shared.Refused { Swag.print(r.code, " ", r.message orelse "", " ") }
+    }
+    }
+    let point = cast(func()->any, unwrap dlsym(library, "point".buffer))()
+    let mine = cast(func()->any, unwrap dlsym(library, "mine".buffer))()
+    let square = cast(func()->any, unwrap dlsym(library, "square".buffer))()
+    let nothing = cast(func()->maybe any, unwrap dlsym(library, "nothing".buffer))()
+    Swag.print("| ", (expect cast(Shared.Point, point)).y, " ", point is Shared.Other, " ")
+    if let p = mine is Shared.Point { Swag.print(p.x, " ") }
+    if let s = square is Shared.Shape { Swag.print(s.area(), " ") }
+    Swag.print(early(nothing) == null, " ")
+    let sees = cast(func(any)->s32, unwrap dlsym(library, "sees".buffer))
+    let checks = cast(func(func() fail)->s32, unwrap dlsym(library, "checks".buffer))
+    Swag.print("| ", sees(Shared.Point{11, 0}), " ", sees(12_s32), " ", sees(Shared.Other{1, 2}), " ", checks(ref raise), "\n")
+    discard dlclose(library)
     }
     #main
     {
-        use("@ONE@")
-        use("@TWO@")
-        let near: any = Shared.Point{1, 2}
-        Swag.print(near is Shared.Point, "\n")
+    use("@ONE@")
+    use("@TWO@")
+    let near: any = Shared.Point{1, 2}
+    Swag.print(near is Shared.Point, "\n")
     }
+
     """
 
 // A program recognizes the types of the libraries that it loads, one after the other, and they recognize its own.
@@ -267,18 +277,20 @@ const Recognizing = #raw """
 
     // The same text in another module declares other types.
     const Strange = #raw """
+
         #[Swag.Foreign(module: "libc.so.6", callconv: .C)]
         {
-            func dlopen(path: [*] const u8, flags: s32)->maybe *void
-            func dlsym(library: *void, name: [*] const u8)->maybe *void
+        func dlopen(path: [*] const u8, flags: s32)->maybe *void
+        func dlsym(library: *void, name: [*] const u8)->maybe *void
         }
 
         #main
         {
-            let library = unwrap dlopen("@OTHER@".buffer, 2)
-            let point   = cast(func()->any, unwrap dlsym(library, "point".buffer))()
-            Swag.print(point is Shared.Point, "\n")
+        let library = unwrap dlopen("@OTHER@".buffer, 2)
+        let point   = cast(func()->any, unwrap dlsym(library, "point".buffer))()
+        Swag.print(point is Shared.Point, "\n")
         }
+
         """
     var source = String.join("\n", Common, Strange)
     source.replace("@OTHER@", Path.combine(work.directory, "other/lib.so"))

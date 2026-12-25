@@ -52,28 +52,32 @@ using Core, Gui, Viewers
 #test
 {
     const Document = """
+
         <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
-          <w:tbl><w:tblPr><w:tblStyle w:val="Child"/><w:tblBorders><w:left w:val="single" w:sz="6" w:color="45B0E1"/></w:tblBorders></w:tblPr>
-            <w:tr><w:tc><w:tcPr><w:tcW w:w="1440" w:type="dxa"/><w:gridSpan w:val="2"/><w:vMerge w:val="restart"/>
-                <w:shd w:val="clear" w:fill="DAE9F7"/></w:tcPr><w:p><w:r><w:t>Spanned blue cell</w:t></w:r></w:p></w:tc>
-              <w:tc><w:p><w:r><w:t>Inherited cell fill</w:t></w:r></w:p></w:tc></w:tr>
-            <w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/><w:vMerge/></w:tcPr><w:p/></w:tc>
-              <w:tc><w:tcPr><w:tcBorders><w:top w:val="single" w:sz="6" w:color="A1D8E7"/><w:left w:val="nil"/></w:tcBorders>
-                <w:shd w:val="nil"/></w:tcPr><w:p><w:r><w:t>Explicit edge suppression</w:t></w:r></w:p></w:tc></w:tr>
-          </w:tbl>
-          <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Separate plain table</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
-          <w:sectPr/>
-        </w:body></w:document>"""
+        <w:tbl><w:tblPr><w:tblStyle w:val="Child"/><w:tblBorders><w:left w:val="single" w:sz="6" w:color="45B0E1"/></w:tblBorders></w:tblPr>
+        <w:tr><w:tc><w:tcPr><w:tcW w:w="1440" w:type="dxa"/><w:gridSpan w:val="2"/><w:vMerge w:val="restart"/>
+        <w:shd w:val="clear" w:fill="DAE9F7"/></w:tcPr><w:p><w:r><w:t>Spanned blue cell</w:t></w:r></w:p></w:tc>
+        <w:tc><w:p><w:r><w:t>Inherited cell fill</w:t></w:r></w:p></w:tc></w:tr>
+        <w:tr><w:tc><w:tcPr><w:gridSpan w:val="2"/><w:vMerge/></w:tcPr><w:p/></w:tc>
+        <w:tc><w:tcPr><w:tcBorders><w:top w:val="single" w:sz="6" w:color="A1D8E7"/><w:left w:val="nil"/></w:tcBorders>
+        <w:shd w:val="nil"/></w:tcPr><w:p><w:r><w:t>Explicit edge suppression</w:t></w:r></w:p></w:tc></w:tr>
+        </w:tbl>
+        <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Separate plain table</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+        <w:sectPr/>
+        </w:body></w:document>
+        """
     const Styles   = """
+
         <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-          <w:style w:type="table" w:styleId="Base"><w:tblPr><w:tblBorders>
-            <w:top w:val="single" w:sz="4" w:color="auto"/>
-            <w:insideH w:val="single" w:sz="4" w:color="000000"/>
-            <w:insideV w:val="single" w:sz="6" w:color="000000"/>
-          </w:tblBorders></w:tblPr></w:style>
-          <w:style w:type="table" w:styleId="Child"><w:basedOn w:val="Base"/>
-            <w:tblPr><w:shd w:val="clear" w:fill="CAEDFB"/></w:tblPr></w:style>
-        </w:styles>"""
+        <w:style w:type="table" w:styleId="Base"><w:tblPr><w:tblBorders>
+        <w:top w:val="single" w:sz="4" w:color="auto"/>
+        <w:insideH w:val="single" w:sz="4" w:color="000000"/>
+        <w:insideV w:val="single" w:sz="6" w:color="000000"/>
+        </w:tblBorders></w:tblPr></w:style>
+        <w:style w:type="table" w:styleId="Child"><w:basedOn w:val="Base"/>
+        <w:tblPr><w:shd w:val="clear" w:fill="CAEDFB"/></w:tblPr></w:style>
+        </w:styles>
+        """
     let entries: [2] StoredZipFile = [
         {name: "word/document.xml", bytes: cast([..] const u8, Document)},
         {name: "word/styles.xml",   bytes: cast([..] const u8, Styles)}]
@@ -93,31 +97,35 @@ using Core, Gui, Viewers
 #test
 {
     const Source = """
+
         <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
-          <w:tbl><w:tblPr><w:tblStyle w:val="Child"/><w:tblLook w:noHBand="0"/></w:tblPr>
-            <w:tr><w:trPr><w:cnfStyle w:firstRow="1"/></w:trPr>
-              <w:tc><w:p><w:r><w:t>Header</w:t></w:r></w:p></w:tc></w:tr>
-            <w:tr><w:trPr><w:cnfStyle w:oddHBand="1"/><w:trPrChange><w:trPr><w:cnfStyle w:evenHBand="1"/></w:trPr></w:trPrChange></w:trPr>
-              <w:tc><w:p><w:r><w:t>Odd</w:t></w:r></w:p></w:tc>
-              <w:tc><w:tcPr><w:shd w:val="nil"/></w:tcPr><w:p><w:r><w:t>Direct no fill</w:t></w:r></w:p></w:tc></w:tr>
-            <w:tr><w:trPr><w:cnfStyle w:val="000000010000"/></w:trPr>
-              <w:tc><w:p><w:r><w:t>Even</w:t></w:r></w:p></w:tc></w:tr>
-            <w:tr><w:trPr><w:cnfStyle w:val="000000000000"/></w:trPr><w:tc><w:p><w:r><w:t>Plain</w:t></w:r></w:p></w:tc></w:tr>
-          </w:tbl>
-          <w:tbl><w:tblPr><w:tblStyle w:val="Child"/><w:tblLook w:val="0200"/></w:tblPr>
-            <w:tr><w:trPr><w:cnfStyle w:oddHBand="1"/></w:trPr>
-              <w:tc><w:p><w:r><w:t>Disabled</w:t></w:r></w:p></w:tc></w:tr>
-          </w:tbl>
-        </w:body></w:document>"""
+        <w:tbl><w:tblPr><w:tblStyle w:val="Child"/><w:tblLook w:noHBand="0"/></w:tblPr>
+        <w:tr><w:trPr><w:cnfStyle w:firstRow="1"/></w:trPr>
+        <w:tc><w:p><w:r><w:t>Header</w:t></w:r></w:p></w:tc></w:tr>
+        <w:tr><w:trPr><w:cnfStyle w:oddHBand="1"/><w:trPrChange><w:trPr><w:cnfStyle w:evenHBand="1"/></w:trPr></w:trPrChange></w:trPr>
+        <w:tc><w:p><w:r><w:t>Odd</w:t></w:r></w:p></w:tc>
+        <w:tc><w:tcPr><w:shd w:val="nil"/></w:tcPr><w:p><w:r><w:t>Direct no fill</w:t></w:r></w:p></w:tc></w:tr>
+        <w:tr><w:trPr><w:cnfStyle w:val="000000010000"/></w:trPr>
+        <w:tc><w:p><w:r><w:t>Even</w:t></w:r></w:p></w:tc></w:tr>
+        <w:tr><w:trPr><w:cnfStyle w:val="000000000000"/></w:trPr><w:tc><w:p><w:r><w:t>Plain</w:t></w:r></w:p></w:tc></w:tr>
+        </w:tbl>
+        <w:tbl><w:tblPr><w:tblStyle w:val="Child"/><w:tblLook w:val="0200"/></w:tblPr>
+        <w:tr><w:trPr><w:cnfStyle w:oddHBand="1"/></w:trPr>
+        <w:tc><w:p><w:r><w:t>Disabled</w:t></w:r></w:p></w:tc></w:tr>
+        </w:tbl>
+        </w:body></w:document>
+        """
     const Styles = """
+
         <w:styles xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-          <w:style w:type="table" w:styleId="Base"><w:tblStylePr w:type="band1Horz">
-            <w:tcPr><w:shd w:val="clear" w:fill="C1E4F5" w:themeFill="accent1"/></w:tcPr>
-          </w:tblStylePr></w:style>
-          <w:style w:type="table" w:styleId="Child"><w:basedOn w:val="Base"/><w:tblStylePr w:type="band2Horz">
-            <w:tcPr><w:shd w:val="clear" w:fill="F8ECC9"/></w:tcPr>
-          </w:tblStylePr></w:style>
-        </w:styles>"""
+        <w:style w:type="table" w:styleId="Base"><w:tblStylePr w:type="band1Horz">
+        <w:tcPr><w:shd w:val="clear" w:fill="C1E4F5" w:themeFill="accent1"/></w:tcPr>
+        </w:tblStylePr></w:style>
+        <w:style w:type="table" w:styleId="Child"><w:basedOn w:val="Base"/><w:tblStylePr w:type="band2Horz">
+        <w:tcPr><w:shd w:val="clear" w:fill="F8ECC9"/></w:tcPr>
+        </w:tblStylePr></w:style>
+        </w:styles>
+        """
     let entries: [2] StoredZipFile = [
         {name: "word/document.xml", bytes: cast([..] const u8, Source)},
         {name: "word/styles.xml",   bytes: cast([..] const u8, Styles)}]
@@ -453,10 +461,12 @@ private func requireFill(html, label, fill: string)
 #test
 {
     const Source = """
+
         <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
-          <w:tbl><w:tr><w:trPr><w:trHeight w:val="832.3828125" w:hRule="atLeast"/></w:trPr>
-            <w:tc><w:p><w:r><w:t>Tall</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
-        </w:body></w:document>"""
+        <w:tbl><w:tr><w:trPr><w:trHeight w:val="832.3828125" w:hRule="atLeast"/></w:trPr>
+        <w:tc><w:p><w:r><w:t>Tall</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+        </w:body></w:document>
+        """
     let entries: [1] StoredZipFile = [{name: "word/document.xml", bytes: cast([..] const u8, Source)}]
     let path = Gui.Testing.tempFilePath("scope-word-fractional-row-", ".docx")
     defer discard catch File.delete(path)

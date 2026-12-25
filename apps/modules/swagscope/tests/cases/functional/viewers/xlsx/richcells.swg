@@ -10,18 +10,22 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
         {"xl/workbook.xml",            "<workbook><sheets><sheet name='Instructions' id='s'/></sheets></workbook>"},
         {"xl/_rels/workbook.xml.rels", "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/summary.xml'/></Relationships>"},
         {"xl/sharedStrings.xml",       """
+
             <sst><si>
-              <r><t>Voir </t></r><r><rPr><b/></rPr><t>Été &amp; hiver</t></r><r><t>.</t></r>
-            </si><si><t>Ordinary cell</t></si></sst>"""},
+            <r><t>Voir </t></r><r><rPr><b/></rPr><t>Été &amp; hiver</t></r><r><t>.</t></r>
+            </si><si><t>Ordinary cell</t></si></sst>
+            """},
         {"xl/worksheets/summary.xml",  """
+
             <worksheet><sheetData>
-              <row r="1"><c r="A1" t="s"><v>0</v></c>
-                <c r="B1" t="inlineStr"><is>
-                  <r><t>Leave </t></r><r><rPr><i/><u val="double"/></rPr><t>unchanged</t></r><r><t>.</t></r>
-                </is></c>
-              </row>
-              <row r="2"><c r="A2" t="s"><v>0</v></c><c r="B2" t="s"><v>1</v></c></row>
-            </sheetData></worksheet>"""}]
+            <row r="1"><c r="A1" t="s"><v>0</v></c>
+            <c r="B1" t="inlineStr"><is>
+            <r><t>Leave </t></r><r><rPr><i/><u val="double"/></rPr><t>unchanged</t></r><r><t>.</t></r>
+            </is></c>
+            </row>
+            <row r="2"><c r="A2" t="s"><v>0</v></c><c r="B2" t="s"><v>1</v></c></row>
+            </sheetData></worksheet>
+            """}]
     var entries: Array!{ZipFixtureEntry}
     for ref part in parts
     {

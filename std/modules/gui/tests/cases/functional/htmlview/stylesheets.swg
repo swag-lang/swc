@@ -11,16 +11,20 @@ using Core, Pixel
     defer discard catch File.delete(htmlPath)
     defer discard catch File.delete(cssPath)
     expect File.writeAllText(cssPath, """
-#plain { width: 110px }
-@media (max-width: 560px) { #nested { width: 220px } }
-""")
+
+        #plain { width: 110px }
+        @media (max-width: 560px) { #nested { width: 220px } }
+
+        """)
     let cssName = unwrap Path.fileName(cssPath)
     let source  = Format.toString("""
-<style>#plain, #nested { width: 40px }</style>
-<link rel="stylesheet" href="%" media="print">
-<link rel="stylesheet" href="%" media="screen and (min-width: 480px)">
-<div id="plain">Plain</div><div id="nested">Nested</div>
-""", cssName, cssName)
+
+        <style>#plain, #nested { width: 40px }</style>
+        <link rel="stylesheet" href="%" media="print">
+        <link rel="stylesheet" href="%" media="screen and (min-width: 480px)">
+        <div id="plain">Plain</div><div id="nested">Nested</div>
+
+        """, cssName, cssName)
     expect File.writeAllText(htmlPath, source.toString())
 
     var host: Testing.HeadlessHost
@@ -54,15 +58,17 @@ using Core, Pixel
     var host: Testing.HeadlessHost
     host.setup(320, 200)
     let view = HtmlView.createText(ref host.root, """
-<style>
-<!--
-a.copiable-link { visibility: hidden }
--->
-#after { width: 72px }
-</style>
-<h1>Bash Reference Manual<a id="copy" class="copiable-link" href="#copy">¶</a></h1>
-<div id="after">After</div>
-""")
+
+        <style>
+        <!--
+        a.copiable-link { visibility: hidden }
+        -->
+        #after { width: 72px }
+        </style>
+        <h1>Bash Reference Manual<a id="copy" class="copiable-link" href="#copy">¶</a></h1>
+        <div id="after">After</div>
+
+        """)
     view.resize(320, 200)
     view.applyLayout()
     view.rebuild()
@@ -101,22 +107,26 @@ a.copiable-link { visibility: hidden }
     var host: Testing.HeadlessHost
     host.setup(480, 160)
     let escaped = HtmlView.createText(ref host.root, """
-<style>
-#label::before { content: "\\45 scaped\\\";}/*text*/! &amp;" !important; color: red }
-#label::before { content: "wrong" }
-#bad::before { content: "bad
-; color: red }
-#after { width: 72px }
-</style>
-<p id="label"></p><p id="bad"></p><div id="after"></div>
-""")
+
+        <style>
+        #label::before { content: "\\45 scaped\\\";}/*text*/! &amp;" !important; color: red }
+        #label::before { content: "wrong" }
+        #bad::before { content: "bad
+        ; color: red }
+        #after { width: 72px }
+        </style>
+        <p id="label"></p><p id="bad"></p><div id="after"></div>
+
+        """)
     let literal = HtmlView.createText(ref host.root, """
-<style>
-#label::before { content: 'Escaped";}/*text*/! &amp;'; color: red }
-#after { width: 72px }
-</style>
-<p id="label"></p><p id="bad"></p><div id="after"></div>
-""")
+
+        <style>
+        #label::before { content: 'Escaped";}/*text*/! &amp;'; color: red }
+        #after { width: 72px }
+        </style>
+        <p id="label"></p><p id="bad"></p><div id="after"></div>
+
+        """)
     for view in [escaped, literal]
     {
         view.resize(480, 160)

@@ -815,9 +815,11 @@ internal func wslDpiScale()->f32
     }
 
     const command = """
+
         Add-Type -Namespace SwagDpi -Name Monitor -MemberDefinition '[DllImport("user32.dll")] public static extern bool SetProcessDpiAwarenessContext(IntPtr value); [DllImport("user32.dll")] public static extern uint GetDpiForSystem();'
         [SwagDpi.Monitor]::SetProcessDpiAwarenessContext([IntPtr](-4)) | Out-Null
         [SwagDpi.Monitor]::GetDpiForSystem()
+
         """
     const arguments: [6]string = ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-Command", command]
     let info = Env.StartInfo{fileName: "powershell.exe",

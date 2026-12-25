@@ -4,29 +4,31 @@ using Core
 
 // A shader that uses most of the grammar, to cut and to damage.
 const Healthy = """
-                #version 450
-                #extension GL_EXT_nonuniform_qualifier : enable
-                #define SCALE(x) ((x) * 2.0)
-                #if defined(SCALE) && 1 + 1 == 2
-                layout(local_size_x = 4) in;
-                #endif
-                struct Item { vec4 color; uint list[3]; };
-                layout(std430, set = 0, binding = 0) buffer Items { Item items[]; };
-                layout(set = 0, binding = 1) uniform sampler2D pictures[];
-                const float Table[2] = float[](0.5, 1.5e1);
-                float weigh(in vec3 v, inout float sum) { sum += dot(v, v.zyx); return sum > 1.0 ? sum : -v.x; }
-                /* The entry point. */
-                void main()
-                {
-                    uint index = gl_GlobalInvocationID.x;
-                    float sum = Table[index & 1u];
-                    for (int k = 0; k < 3; ++k) { if (k == 1) continue; sum -= SCALE(float(items[index].list[k])); }
-                    switch (index) { case 0u: sum = 1.0; break; default: sum *= 2.0; }
-                    items[index].color.xy = textureLod(pictures[nonuniformEXT(index)], vec2(sum), 0.0).yx; // Done.
-                    items[index].color.w = weigh(items[index].color.xyz, sum);
-                }
 
-                """
+    #version 450
+    #extension GL_EXT_nonuniform_qualifier : enable
+    #define SCALE(x) ((x) * 2.0)
+    #if defined(SCALE) && 1 + 1 == 2
+    layout(local_size_x = 4) in;
+    #endif
+    struct Item { vec4 color; uint list[3]; };
+    layout(std430, set = 0, binding = 0) buffer Items { Item items[]; };
+    layout(set = 0, binding = 1) uniform sampler2D pictures[];
+    const float Table[2] = float[](0.5, 1.5e1);
+    float weigh(in vec3 v, inout float sum) { sum += dot(v, v.zyx); return sum > 1.0 ? sum : -v.x; }
+    /* The entry point. */
+    void main()
+    {
+     uint index = gl_GlobalInvocationID.x;
+     float sum = Table[index & 1u];
+     for (int k = 0; k < 3; ++k) { if (k == 1) continue; sum -= SCALE(float(items[index].list[k])); }
+     switch (index) { case 0u: sum = 1.0; break; default: sum *= 2.0; }
+     items[index].color.xy = textureLod(pictures[nonuniformEXT(index)], vec2(sum), 0.0).yx; // Done.
+     items[index].color.w = weigh(items[index].color.xyz, sum);
+    }
+
+
+    """
 
 // Compiles `text`, which may be invalid: the compiler returns either a module that parses or a
 // diagnostic, and never stops the program.

@@ -124,7 +124,7 @@ impl MemoryChecker
         .heldCases.clear()
         .heldLink = NoValue
         var held: Array!{HeldPlace}
-        for i in .graph.regions.count where .graph.regions[i].up == i and not .graph.regions[i].isEmpty
+        for i in .graph.regions.count where .graph.ups[i] == i and not .graph.regions[i].isEmpty
         {
             var at = .graph.regions[i].firstLink
             while at != NoValue
@@ -279,7 +279,7 @@ impl MemoryChecker
     private mtd hasUnionAt(region: u32)->bool
     {
         let item = ref .graph.regions[region]
-        return item.up == region and item.type != Native.Invalid and .types.hasUnion(item.type)
+        return .graph.ups[region] == region and item.type != Native.Invalid and .types.hasUnion(item.type)
     }
 
     // Notes the fields that can hide what the function has a view of. It takes them as ended by no function silently.
@@ -287,7 +287,7 @@ impl MemoryChecker
     {
         // A region has views inside when a link leads to it.
         .hiddenVisits.start(.graph.regions.count)
-        for i in .graph.regions.count where .graph.regions[i].up == i
+        for i in .graph.regions.count where .graph.ups[i] == i
         {
             var at = .graph.regions[i].firstLink
             while at != NoValue
@@ -302,7 +302,7 @@ impl MemoryChecker
 
         .partsNoted.clear()
         .ownersFound.clear()
-        for i in .graph.regions.count where .graph.regions[i].up == i
+        for i in .graph.regions.count where .graph.ups[i] == i
         {
             var at = .graph.regions[i].firstLink
             while at != NoValue
@@ -424,7 +424,7 @@ impl MemoryChecker
         near.fitsOf.clear()
         reset(ref near.ofLinks, .graph.links.count, 0_u64)
         reset(ref near.unknown, .graph.links.count, false)
-        for i in .graph.regions.count where .graph.regions[i].up == i
+        for i in .graph.regions.count where .graph.ups[i] == i
         {
             var at = .graph.regions[i].firstLink
             while at != NoValue
@@ -465,7 +465,7 @@ impl MemoryChecker
         reset(ref near.lows, count, 0_u32)
         reset(ref near.isOpen, count, false)
         var order: u32
-        for i in count where .graph.regions[i].up == i and near.orders[i] == 0
+        for i in count where .graph.ups[i] == i and near.orders[i] == 0
         {
             .walkNear(cast(u32, i), ref order)
         }

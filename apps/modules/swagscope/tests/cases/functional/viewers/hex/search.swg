@@ -286,3 +286,82 @@ func openHexSearchWindow(host: *Testing.HeadlessHost, fileName: string)->*Viewer
         Swag.require(window.searchMatches[index].offset == place)
     }
 }
+
+// Keeps a worker busy.
+struct Gate
+{
+    entered: Sync.Event
+    task:    Swag.Task!{u32}
+}
+
+// A search typed while the file is still opening keeps the matches that the view cannot show yet.
+#test
+{
+    if not Swag.workerCount()
+    {
+        return
+    }
+
+    let fileName = Testing.tempFilePath("scope-hex-search-loading-", ".txt")
+    defer discard catch File.delete(fileName)
+    expect File.writeAllText(fileName, "01234567MARKabcdefghijMARKxyz")
+
+    var host: Testing.HeadlessHost
+    let window = framedViewerWindow(ref host, fileName, false)
+    completeQueuedViewerFile(ref host, window)
+
+    // Every worker is busy when the hexadecimal view asks for its file.
+    var release: Sync.Event
+    release.init(manual: true, initState: false)
+    var gates: Array!{Gate}
+    gates.resize(Swag.workerCount())
+    for ref gate in gates
+    {
+        gate.entered = Sync.Event.create()
+        gate.task.submit(func|gate, ref release|()->u32
+        {
+            gate.entered.signal()
+            release.wait()
+            return 0
+        })
+    }
+
+    for ref gate in gates
+    {
+        gate.entered.wait()
+    }
+
+    for choice, index in window.choices where choice.key == "hex"
+    {
+        window.selectViewer(cast(u32, index))
+    }
+
+    window.showSearch()
+    window.searchBox.setText("text: MARK")
+    for 3
+    {
+        if window.searchTimer
+        {
+            host.fireTimer(window.searchTimer)
+        }
+    }
+
+    let waited = not window.searchComplete
+    release.signal()
+    for ref gate in gates
+    {
+        gate.task.wait()
+    }
+
+    completeQueuedViewerFile(ref host, window)
+    var steps = 0_u32
+    while window.searchTimer and steps < 8
+    {
+        host.fireTimer(window.searchTimer)
+        steps += 1
+    }
+
+    Swag.require(waited and window.searchComplete)
+    Swag.require(window.searchMatches.count == 2)
+    Swag.require(window.searchMatches[0].offset == 8 and window.searchMatches[1].offset == 22)
+}

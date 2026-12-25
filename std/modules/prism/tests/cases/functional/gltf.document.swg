@@ -37,13 +37,17 @@ func document(properties: string)->String => Format.toString(#raw """{"asset": {
     // A file reference is percent-decoded, then must stay inside the document's directory.
     Swag.require(decodeFailure(document(#raw """"buffers": [{"uri": "a%2", "byteLength": 4}]""")) == "glTF URI \"a%2\" has a malformed percent escape")
     Swag.require(decodeFailure(document(#raw """"buffers": [{"uri": "a%zz", "byteLength": 4}]""")) == "glTF URI \"a%zz\" has a malformed percent escape")
-    let outside: [5] string = ["/root.bin", "C:/disk.bin", "https://host/file.bin", "dir/../../up.bin", "dir%2F..%2Fup.bin"]
+    let outside: [5] string = ["/root.bin", "C:/disk.bin", "https://host/file.bin", "dir/../../up.bin", "dir%2F..%2F..%2Fup.bin"]
     for uri in outside
     {
         let json = document(Format.toString(#raw """"buffers": [{"uri": "%", "byteLength": 4}]""", uri))
         Swag.require(decodeFailure(json, baseDirectory: fixtureDirectory()) ==
                      Format.toString("glTF buffer 0 refers to \"%\", which is not a file next to the document", uri))
     }
+
+    // Dot segments that stay inside are resolved before the file is opened.
+    let inside = decodeFailure(document(#raw """"buffers": [{"uri": "dir/../missing.bin", "byteLength": 4}]"""), baseDirectory: fixtureDirectory())
+    Swag.require(Utf8.startsWith(inside, "glTF buffer 0 cannot read "), inside)
 
     let missing = decodeFailure(document(#raw """"buffers": [{"uri": "missing.bin", "byteLength": 4}]"""), baseDirectory: fixtureDirectory())
     Swag.require(Utf8.startsWith(missing, "glTF buffer 0 cannot read \"missing.bin\": "))
@@ -57,19 +61,23 @@ func document(properties: string)->String => Format.toString(#raw """{"asset": {
     let strides: [3] u32 = [2, 6, 256]
     for stride in strides
     {
-        let json = document(Format.toString(#raw """"buffers": [{"uri": "data:application/octet-stream;base64,AAAA", "byteLength": 3}],
-                                                     "bufferViews": [{"buffer": 0, "byteLength": 3, "byteStride": %}]""", stride))
+        let json = document(Format.toString(#raw """
+            "buffers": [{"uri": "data:application/octet-stream;base64,AAAA", "byteLength": 3}],
+             "bufferViews": [{"buffer": 0, "byteLength": 3, "byteStride": %}]
+            """, stride))
         Swag.require(decodeFailure(json) == Format.toString("glTF buffer view 0 has an invalid byte stride of %", stride))
     }
 }
 
 // The positions of `nodes.bin`, the buffer of the `nodes.gltf` fixture, named through `URI`.
-const ExternalDocument = #raw """{"asset": {"version": "2.0"},
-"buffers": [{"uri": "URI", "byteLength": 840}],
-"bufferViews": [{"buffer": 0, "byteLength": 288}],
-"accessors": [{"bufferView": 0, "componentType": 5126, "count": 24, "type": "VEC3"}],
-"meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
-"nodes": [{"mesh": 0}]}"""
+const ExternalDocument = #raw """
+    {"asset": {"version": "2.0"},
+    "buffers": [{"uri": "URI", "byteLength": 840}],
+    "bufferViews": [{"buffer": 0, "byteLength": 288}],
+    "accessors": [{"bufferView": 0, "componentType": 5126, "count": 24, "type": "VEC3"}],
+    "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+    "nodes": [{"mesh": 0}]}
+    """
 
 // An escaped file name reads the file it spells, within the input limit.
 #test
@@ -97,9 +105,11 @@ const ExternalDocument = #raw """{"asset": {"version": "2.0"},
 
     // A texture without a source reads no image; a reference keeps its coordinate set, up to the
     // sets imported.
-    let scene = expect Scene.decode(document(#raw """"textures": [{}],
-                                                     "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}},
-                                                                    "emissiveTexture": {"index": 0, "texCoord": 1}}]"""), "")
+    let scene = expect Scene.decode(document(#raw """
+        "textures": [{}],
+        "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}},
+                       "emissiveTexture": {"index": 0, "texCoord": 1}}]
+        """), "")
     Swag.require(scene.textures.count == 1 and scene.textures[0].image == NoImage)
     Swag.require(scene.imageOf(scene.materials[0].texture(.BaseColor)) == NoImage)
     Swag.require(scene.materials[0].texture(.Emissive).texCoord == 1)
@@ -141,8 +151,10 @@ const ExternalDocument = #raw """{"asset": {"version": "2.0"},
 // The default scene is shown, else the first one; nodes are numbered depth first from the roots.
 #test
 {
-    const Scenes = #raw """"nodes": [{"name": "A"}, {"name": "B", "children": [2]}, {"name": "C", "rotation": [0, 0.6, 0, 0.8]}],
-                           "scenes": [{"nodes": [0]}, {"nodes": [1]}]"""
+    const Scenes = #raw """
+        "nodes": [{"name": "A"}, {"name": "B", "children": [2]}, {"name": "C", "rotation": [0, 0.6, 0, 0.8]}],
+        "scenes": [{"nodes": [0]}, {"nodes": [1]}]
+        """
 
     let first = expect Scene.decode(document(Scenes), "")
     Swag.require(first.nodes.count == 1 and first.nodes[0].name == "A")

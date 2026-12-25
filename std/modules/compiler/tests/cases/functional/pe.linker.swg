@@ -154,6 +154,7 @@ func addFile(work: *DriverWorkspace, name: string, bytes: [..] const u8)
 func readFile(work: *DriverWorkspace, name: string)->Array!{u8} => expect File.readAllBytes(Path.combine(work.directory, name))
 
 const Provider = """
+
     #global public
     const Names: [3] string = ["zero", "one", "two"]
     var total = 5
@@ -163,22 +164,25 @@ const Provider = """
 
     #[Swag.CallingConvention(.C)]
     {
-        func lengthOf(index: s32)->s32 => cast(s32, Names[index].count)
-        func addTo(value: s32)->s32 { total += abs(value); return total }
+    func lengthOf(index: s32)->s32 => cast(s32, Names[index].count)
+    func addTo(value: s32)->s32 { total += abs(value); return total }
     }
+
     """
 
 const Consumer = """
+
     #[Swag.Foreign("provider", link: "%", callconv: .C)]
     {
-        func lengthOf(index: s32)->s32
-        func addTo(value: s32)->s32
+    func lengthOf(index: s32)->s32
+    func addTo(value: s32)->s32
     }
 
     #[Swag.CallingConvention(.C)]
     public func all()->s32 => addTo(-3) * 100 + lengthOf(2) * 10 + 4
 
     #main { Swag.print(all(), "\\n") }
+
     """
 
 // A program for Windows holds the functions of an archive or of an object that this compiler wrote.
@@ -264,6 +268,7 @@ const Returns: [16] u8 = [0x8B, 0x05, 0, 0, 0, 0, 0xC3, 0x90, 0xE8, 0, 0, 0, 0, 
     addFile(ref work, "ab.lib", buildShortImport("ab", "some.dll").toSlice())
     addFile(ref work, "n.lib", buildShortImport("n", "other.dll", 12).toSlice())
     work.add("use.swg", """
+
         #foreignlib("second.obj")
         #foreignlib("abc.lib")
         #foreignlib("ab.lib")
@@ -271,6 +276,7 @@ const Returns: [16] u8 = [0x8B, 0x05, 0, 0, 0, 0, 0xC3, 0x90, 0xE8, 0, 0, 0, 0, 
         #[Swag.Foreign("x", link: "first.obj", callconv: .C)]
         func run()->s32
         #main { discard run() }
+
         """)
     work.require("build -f use.swg --os windows -od out -s", "exit 0\n")
     let bytes = readFile(ref work, "out/use.exe")
@@ -389,6 +395,7 @@ func listCalled(file: *const PeReader)->Array!{Array!{u64}}
 #test
 {
     const Started = """
+
         #global public
         var total = 5
 
@@ -397,15 +404,18 @@ func listCalled(file: *const PeReader)->Array!{Array!{u64}}
 
         #[Swag.CallingConvention(.C)]
         func count%()->s32 => total
+
         """
 
     const Holder = """
+
         #[Swag.Foreign("a", link: "one.%", callconv: .C)]
         func count1()->s32
         #[Swag.Foreign("b", link: "two.%", callconv: .C)]
         func count2()->s32
 
         #main { Swag.print(count1() + count2()) }
+
         """
 
     var work: DriverWorkspace

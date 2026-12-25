@@ -311,12 +311,12 @@ func saveTMDBCredentials(directory, token, key: string, clear: bool) fail
     try Directory.create(directory, recurse: true)
     if token.count
     {
-        discard try File.writeAllText(tokenPath, token)
+        try File.writeAllTextAtomic(tokenPath, token)
     }
 
     if key.count
     {
-        discard try File.writeAllText(keyPath, key)
+        try File.writeAllTextAtomic(keyPath, key)
     }
 }
 

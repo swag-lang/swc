@@ -51,6 +51,7 @@ private func reveal(host: *Testing.HeadlessHost, view: *Markdown.View, content: 
 #test
 {
     const Source = """
+
         # Main *title*
 
         A [linked](https://example.test/hidden) word.
@@ -66,6 +67,7 @@ private func reveal(host: *Testing.HeadlessHost, view: *Markdown.View, content: 
         ```text
         let value = 1
         ```
+
         """
     let content = readWhole(Source)
     let text    = content.text.toString()

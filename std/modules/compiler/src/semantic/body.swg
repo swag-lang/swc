@@ -168,6 +168,7 @@ struct Body
     isJoining:      bool                         // The left side of an assignment that joins a value to a reduction
     reductions:     Array!{Reduction}            // What the function joins at its end
     isLooking:      bool                         // The value of the expression is not needed, only its type
+    namesGroup:     bool                         // A clause `ends` is read, which can name a group
     isPattern:      bool                         // The signature is that of a generic function, whose types are not known
     isPure:         bool                         // The code run at compile time cannot use the functions of the host
     readsGlobals:   bool                         // The code runs at compile time, with the variables of the program

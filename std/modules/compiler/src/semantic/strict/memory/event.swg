@@ -112,7 +112,7 @@ impl MemoryChecker
     {
         let count = .graph.regions.count
         reset(ref .backStart, count + 1, 0_u32)
-        for ref region, i in .graph.regions where region.up == i
+        for ref region, i in .graph.regions where .graph.ups[i] == i
         {
             var at = region.firstLink
             while at != NoValue
@@ -135,7 +135,7 @@ impl MemoryChecker
         let next = ref .nextOf
         next.opSet(.backStart.toSlice())
         .backLinks.resize(.backStart[count])
-        for ref region, i in .graph.regions where region.up == i
+        for ref region, i in .graph.regions where .graph.ups[i] == i
         {
             var at = region.firstLink
             while at != NoValue
@@ -159,7 +159,7 @@ impl MemoryChecker
     private mtd findNamed()
     {
         .named.clear()
-        for ref region, i in .graph.regions where region.up == i and region.isOutline
+        for ref region, i in .graph.regions where .graph.ups[i] == i and region.isOutline
         {
             var at = region.firstLink
             while at != NoValue
@@ -180,7 +180,7 @@ impl MemoryChecker
     private mtd joinLoose()
     {
         .looseTypes.clear()
-        for ref region, i in .graph.regions where region.up == i and region.isLoose and .graph.hasWords(cast(u32, i))
+        for ref region, i in .graph.regions where .graph.ups[i] == i and region.isLoose and .graph.hasWords(cast(u32, i))
         {
             .looseTypes.set(region.type, 1)
         }
@@ -199,7 +199,7 @@ impl MemoryChecker
 
         .shownFirst.clear()
         .joined.clear()
-        for ref region, i in .graph.regions where region.up == i
+        for ref region, i in .graph.regions where .graph.ups[i] == i
         {
             var at = region.firstLink
             while at != NoValue
@@ -260,34 +260,182 @@ impl MemoryChecker
             return
         }
 
-        // The views that a function keeps often come from the same place. The answer stays once the regions no longer change.
-        let canKeep = .isSettled and allowed.count == 0 and not .isJudging
-        var asked   = 4 * cast(u64, start.region) + cast(u8, .climbGoal)
-        asked = mixed(mixed(asked, start.first), start.size)
-        let known = canKeep ? .climbLists.find(asked) : Swag.U64.Max
-        if known != Swag.U64.Max
+        if .isSettled and allowed.count == 0 and not .isJudging
         {
-            .graph.steps += known & 0xFFFFFFFF
-            .climbed.add(rangeOf(ref .climbKept, cast(u32, known >> 32), known & 0xFFFFFFFF))
+            let found = .climbOnce(ref start, 0)
+            .climbed.clear()
+            .addKeptClimb(ref start, found)
             return
         }
 
-        defer
+        .search(ref start, allowed)
+    }
+
+    // Adds what a search from a place found: the first of it in `climbKept`, and how many follow. What shows the place shows all of it.
+    private mtd addKeptClimb(place: *const MemoryRoot, found: u64)
+    {
+        let first = .climbed.count
+        .climbed.add(rangeOf(ref .climbKept, cast(u32, found >> 32), found & 0xFFFFFFFF))
+        .graph.steps += found & 0xFFFFFFFF
+        for i in first until .climbed.count
         {
-            if canKeep and not .graph.isOver()
+            let root = ref .climbed[i]
+            root.far += place.far
+            if place.shown != NoValue
             {
-                .climbLists.set(asked, .climbKept.count << 32 | .climbed.count)
-                .climbKept.add(.climbed.toSlice())
+                root.shown  = place.shown
+                root.from   = place.from
+                root.length = place.length
+                root.hops += place.hops
+            }
+        }
+    }
+
+    // Returns what a search from a place finds, kept since the views of a function often come from the same places. The regions no longer
+    // change.
+    //
+    // The answer is the one of each place that holds or shows this one, with the nearest first: what they have in common is followed once.
+    private mtd climbOnce(place: *const MemoryRoot, depth: u32)->u64
+    {
+        const MaxDepth = 8_u32
+        var asked = 8 * cast(u64, place.region) + (place.shown != NoValue ? 4_u64 : 0) + cast(u8, .climbGoal)
+        asked = mixed(mixed(asked, place.first), place.size)
+        let known = .climbLists.find(asked)
+        if known != Swag.U64.Max
+        {
+            return known
+        }
+
+        var start = deref place
+        start.hops = 0
+        start.far  = 0
+        if .climbGoal != .All or depth == MaxDepth or not .joinClimbs(ref start, depth)
+        {
+            .climbed.clear()
+            .roots.clear()
+            .search(ref start, [])
+        }
+
+        let result = .climbKept.count << 32 | .climbed.count
+        .climbKept.add(.climbed.toSlice())
+        if not .graph.isOver()
+        {
+            .climbLists.set(asked, result)
+        }
+
+        return result
+    }
+
+    // Finds what a place without a name comes from by what the few places that hold or show it come from. Returns false when it has a name,
+    // or too many of them.
+    private mtd joinClimbs(start: *const MemoryRoot, depth: u32)->bool
+    {
+        const MaxWays = 8
+        let item = .graph.regions[start.region]
+        if item.flags != .Zero
+        {
+            return false
+        }
+
+        var ways: [MaxWays] MemoryRoot
+        var ends: [MaxWays] u64
+        var count = 0_u64
+        var at    = item.firstLink
+        while at != NoValue
+        {
+            if count == MaxWays
+            {
+                return false
+            }
+
+            let part = .graph.links[at]
+            ways[count] = .stepTo(start, ref part)
+            count += 1
+            at = part.next
+        }
+
+        for i in count
+        {
+            ends[i] = .climbOnce(ref ways[i], depth + 1)
+        }
+
+        .climbed.clear()
+        for i in count
+        {
+            .addKeptClimb(ref ways[i], ends[i])
+        }
+
+        .keepNearest()
+        return true
+    }
+
+    // Puts what was found in the order of its distance, each root once.
+    private mtd keepNearest()
+    {
+        var furthest = 0_u32
+        for ref root in .climbed
+        {
+            if root.far > furthest
+            {
+                furthest = root.far
             }
         }
 
-        .roots.add(start)
+        .nearest.clear()
+        .nearestSeen.clear()
+        for far in furthest + 1
+        {
+            for ref root in .climbed where root.far == far
+            {
+                let place = 2_u64 * root.region + (root.shown != NoValue ? 1_u64 : 0)
+                let name  = cast(u64, root.index) << 32 | cast(u32, root.flags)
+                if .nearestSeen.add(mixed(mixed(mixed(place, name), root.first), root.size), 1)
+                {
+                    .nearest.add(root)
+                }
+            }
+        }
+
+        .climbed.clear()
+        .climbed.add(.nearest.toSlice())
+        .graph.steps += .nearest.count
+    }
+
+    // Returns the place that a link leads to.
+    private mtd stepTo(step: *const MemoryRoot, part: *const RegionLink)->MemoryRoot
+    {
+        var next = deref step
+        next.region = .graph.find(part.region)
+        next.far += 1
+        if part.kind != .Same
+        {
+            next.first = part.first
+            next.size  = part.size
+            next.hops  = step.shown != NoValue ? step.hops + 1 : 0_u32
+        }
+
+        let isBehind = part.kind == .Shown or .isJudging and part.kind == .Inside and .isKeptItem(next.region, step.region)
+        if isBehind and next.shown == NoValue
+        {
+            next.shown  = step.region
+            next.from   = step.first
+            next.length = step.size
+        }
+
+        return next
+    }
+
+    // Follows the links of a place, the nearest ones first, up to what has a name.
+    private mtd search(start: *const MemoryRoot, allowed: [..] const MemoryPlace)
+    {
+        .roots.add(deref start)
         .climbs.start(.graph.regions.count)
         .climbCount.resize(.graph.regions.count)
         .climbParts.clear()
         .climbWhole.start(2 * .graph.regions.count)
         .followed.start(2 * .graph.regions.count)
-        discard .addPlace(ref start)
+        var first = deref start
+        discard .addPlace(ref first)
         var at = 0_u64
         while at < .roots.count and not .graph.isOver() and not .hasClimbGoal()
         {
@@ -346,23 +494,7 @@ impl MemoryChecker
                     continue
                 }
 
-                var next = step
-                next.region = .graph.find(part.region)
-                if part.kind != .Same
-                {
-                    next.first = part.first
-                    next.size  = part.size
-                    next.hops  = step.shown != NoValue ? step.hops + 1 : 0_u32
-                }
-
-                let isBehind = part.kind == .Shown or .isJudging and part.kind == .Inside and .isKeptItem(next.region, step.region)
-                if isBehind and next.shown == NoValue
-                {
-                    next.shown  = step.region
-                    next.from   = step.first
-                    next.length = step.size
-                }
-
+                var next = .stepTo(ref step, ref part)
                 .graph.steps += 1
                 if .addPlace(ref next)
                 {
@@ -659,7 +791,7 @@ impl MemoryChecker
         {
             let held = event.isStorage ? place.type : .typeAt(place.type, place.first, place.size)
             .graph.steps += .graph.regions.count / 4
-            for i in .graph.regions.count where .graph.regions[i].up == i and not .graph.isFixed(cast(u32, i))
+            for i in .graph.regions.count where .graph.ups[i] == i and not .graph.isFixed(cast(u32, i))
             {
                 let type = .graph.regions[i].type
                 if .graph.regions[i].isLoose and .graph.regions[i].flags != .Zero
@@ -1036,7 +1168,7 @@ impl MemoryChecker
 
         .listHolders(region)
         .graph.steps += .graph.regions.count / 4
-        for i in .graph.regions.count where .graph.regions[i].up == i and not .graph.regions[i].isShowing
+        for i in .graph.regions.count where .graph.ups[i] == i and not .graph.regions[i].isShowing
         {
             if .outside[i] + kind > 2 and
                .endsRegion(type, cast(u32, i), false) and

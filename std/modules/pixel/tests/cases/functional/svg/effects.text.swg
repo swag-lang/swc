@@ -6,7 +6,7 @@ using Swag, Core
 // baseline and two below it. The expected pixels are those that Chromium paints with the same font.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='200' height='60' font-family='Blocks' font-size='10'>\
         <mask id='m' x='0' y='0' width='1' height='1' maskContentUnits='objectBoundingBox'><rect width='.5' height='1' fill='white'/></mask>\
         <g mask='url(#m)'><text x='10' y='20'>AAAA</text></g>\
@@ -14,7 +14,8 @@ using Swag, Core
         <filter id='f' x='0' y='0' width='1' height='1'><feFlood flood-color='blue'/></filter><text x='150' y='20' filter='url(#f)'>AAA</text>\
         <clipPath id='c' clipPathUnits='objectBoundingBox'><rect width='1' height='.5'/></clipPath>\
         <g clip-path='url(#c)'><text x='10' y='50'>A</text><rect x='20' y='40' width='10' height='20' fill='red'/></g>\
-        <text filter='url(#f)' transform='translate(100 30) rotate(90)'>AA</text></svg>"""
+        <text filter='url(#f)' transform='translate(100 30) rotate(90)'>AA</text></svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {15,  18, 0xFF000000},

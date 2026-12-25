@@ -6,28 +6,30 @@ using Core, Core.Math
 func decode(content: string, options: ImportOptions = {})->Scene fail
 {
     let text = Format.toString("""
-                               ; FBX 7.4.0 project file
-                               FBXHeaderExtension: {
-                                   FBXVersion: 7400
-                               }
-                               GlobalSettings: {
-                                   Properties70: {
-                                       P: "UnitScaleFactor", "double", "Number", "",100
-                                   }
-                               }
-                               Objects: {
-                                   Geometry: 10, "Geometry::G", "NurbsSurface" {
-                                       %
-                                   }
-                                   Model: 20, "Model::M", "NurbsSurface" {
-                                   }
-                               }
-                               Connections: {
-                                   C: "OO",10,20
-                                   C: "OO",20,0
-                               }
 
-                               """, content)
+        ; FBX 7.4.0 project file
+        FBXHeaderExtension: {
+         FBXVersion: 7400
+        }
+        GlobalSettings: {
+         Properties70: {
+             P: "UnitScaleFactor", "double", "Number", "",100
+         }
+        }
+        Objects: {
+         Geometry: 10, "Geometry::G", "NurbsSurface" {
+             %
+         }
+         Model: 20, "Model::M", "NurbsSurface" {
+         }
+        }
+        Connections: {
+         C: "OO",10,20
+         C: "OO",20,0
+        }
+
+
+        """, content)
     return try Scene.decode(cast([..] const u8, text.toString()), "surface.fbx", options: options)
 }
 
@@ -36,21 +38,23 @@ func surface(order, dimensions, step, form: string, points, uKnots, vKnots: stri
     func countOf(numbers: string)->u64 => Tokenize.split(numbers, ",").count
 
     return Format.toString("""
-                           NurbsSurfaceOrder: %
-                           Dimensions: %
-                           Step: %
-                           Form: %
-                           Points: *% {
-                               a: %
-                           }
-                           KnotVectorU: *% {
-                               a: %
-                           }
-                           KnotVectorV: *% {
-                               a: %
-                           }
-                           %
-                           """, order, dimensions, step, form, countOf(points), points, countOf(uKnots), uKnots, countOf(vKnots), vKnots, rest)
+
+        NurbsSurfaceOrder: %
+        Dimensions: %
+        Step: %
+        Form: %
+        Points: *% {
+         a: %
+        }
+        KnotVectorU: *% {
+         a: %
+        }
+        KnotVectorV: *% {
+         a: %
+        }
+        %
+
+        """, order, dimensions, step, form, countOf(points), points, countOf(uKnots), uKnots, countOf(vKnots), vKnots, rest)
 }
 
 func requireReason(content, reason: string, location = #callerlocation)

@@ -797,6 +797,10 @@ func picturedWindowAs(host: *Testing.HeadlessHost, fileName, key: string, light:
 func photographViewer(host: *Testing.HeadlessHost, window: *ViewerWindow, golden: string)
 {
     window.applyLayout()
+
+    // A page fitted to the window is filtered by a worker, which the first paint starts.
+    host.settleAnimations(window)
+    Swag.drainWork()
     var image = host.renderSettled(window)
     Pixel.Testing.assertImageGolden(ref image, golden)
 }

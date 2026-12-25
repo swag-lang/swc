@@ -105,8 +105,10 @@ func near(value, expected: f32, tolerance: f32 = 0.01)->bool => Math.abs(value -
     Swag.require(photo.count > 2 * 1024 * 1024)
 
     const Relations = """
+
         <Relationships><Relationship Id="photo" Target="media/photo.png" Type="urn:test/image"/>
-          <Relationship Id="bitmap" Target="media/small.bmp" Type="urn:test/image"/></Relationships>
+        <Relationship Id="bitmap" Target="media/small.bmp" Type="urn:test/image"/></Relationships>
+
         """
     var entries: Array!{ZipFixtureEntry}
     for name, index in ["ppt/_rels/slide.xml.rels", "ppt/media/photo.png", "ppt/media/small.bmp"]

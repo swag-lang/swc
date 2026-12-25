@@ -6,12 +6,14 @@ using Core
 #test
 {
     const Source  = """
+
         func f()->s32 { Swag.print("f ", 5, " ", -6, " ", 7_u8, " ", 1.5, " ", true, "\\n"); return 1 }
         const A = #run f()
         #[Swag.ConstExpr]
         func g()->s32 { Swag.print("g\\n"); return 2 }
         const B = g()
         #main { Swag.print(A + B, "\\n") }
+
         """
     const Printed = "f 5 -6 7 1.50000000 true\ng\n"
 
@@ -26,9 +28,11 @@ using Core
 #test
 {
     const Source = """
+
         func f()->s32 { Swag.print("f\\n"); return 1 }
         const A = #run f()
         #main { Swag.print(A, "\\n") }
+
         """
 
     var work: DriverWorkspace
@@ -46,6 +50,7 @@ using Core
 #test
 {
     const Source = """
+
         func f()->s32 { Swag.print("f\\n"); return 1 }
         const A = #run f()
         var g_Value = 1
@@ -53,6 +58,7 @@ using Core
         #run { Swag.print("second\\n") }
         #main { Swag.print(A, g_Value, "\\n") }
         #test { Swag.assert(g_Value == 3) }
+
         """
 
     var work: DriverWorkspace

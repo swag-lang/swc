@@ -37,7 +37,7 @@ func clickAddressOverflow(host: *Testing.HeadlessHost, explorer: *Explorer)
     host.click(point)
 }
 
-// The overflow groups its actions beneath hidden parents. Places stays in the same Explorer.
+// The overflow groups its actions beneath hidden parents, in either theme. Places stays in the same Explorer.
 #test
 {
     for hidden in [false, true]
@@ -58,20 +58,18 @@ func clickAddressOverflow(host: *Testing.HeadlessHost, explorer: *Explorer)
         }
 
         Swag.require(not window.sendComputeCommandStateEvent(ViewerCommands.Places).hidden)
-        Swag.require(breadcrumb.overflowAlways)
+
+        // The menu of the pane stands in this header: the path keeps its overflow for hidden levels.
+        Swag.require(not breadcrumb.overflowAlways)
 
         breadcrumb.clear()
         breadcrumb.maxVisibleItems = 1
-        if hidden
-        {
-            breadcrumb.addItem("Parent")
-        }
-
+        breadcrumb.addItem("Parent")
         breadcrumb.addItem("Current", hasArrow: false)
         explorer.address.refreshPath()
 
         var checked: bool
-        host.app.sigFrame += func|host = ref host, window, ref checked, hidden|(_)
+        host.app.sigFrame += func|host = ref host, window, ref checked|(_)
         {
             if checked
             {
@@ -84,11 +82,8 @@ func clickAddressOverflow(host: *Testing.HeadlessHost, explorer: *Explorer)
                 return
             }
 
-            Swag.require(menu.items.count == (hidden ? 6 : 4))
-            if hidden
-            {
-                Swag.require(menu.items[0]!.name.text == "Parent" and menu.items[1]!.separator)
-            }
+            Swag.require(menu.items.count == 6)
+            Swag.require(menu.items[0]!.name.text == "Parent" and menu.items[1]!.separator)
 
             let chooseFolder = unwrap menu.items[menu.items.count - 4]
             Swag.require(chooseFolder.id == ViewerCommands.ChooseFolder and not chooseFolder.separator)
@@ -117,6 +112,53 @@ func clickAddressOverflow(host: *Testing.HeadlessHost, explorer: *Explorer)
         waitMenuExplorer(ref host, window)
         Swag.require(Path.equals(explorer.listing.path, parent))
     }
+}
+
+// The menu of a folder pane holds what its header no longer shows: the history, the pin and the
+// places. The path then has no overflow of its own.
+#test
+{
+    var host: Testing.HeadlessHost
+    let workspace = testWorkspace(ref host, width: 1280, height: 720)
+    defer host.shutdown()
+    let window = workspace.primary
+    window.openExplorer(scopeTestFixtureDirectory())
+    let explorer = unwrap window.explorer
+    explorer.setMode(.Names)
+    waitMenuExplorer(ref host, window)
+    Swag.require(explorer.moreButton.isLocallyVisible() and not explorer.address.breadcrumb.overflowAlways)
+
+    var checked: bool
+    host.app.sigFrame += func|host = ref host, ref checked|(_)
+    {
+        if let menu = host.capturedPopupMenu() where not checked
+        {
+            func holds(menu: *MenuCtrl, id: WndId)->bool
+            {
+                for item in menu.items where item!.id == id
+                {
+                    return true
+                }
+
+                return false
+            }
+
+            for id in [ViewerCommands.Back, ViewerCommands.Forward, ViewerCommands.Up, ViewerCommands.PinFolder,
+                       ViewerCommands.ChooseFolder, ViewerCommands.TreeMode, ViewerCommands.Places]
+            {
+                Swag.require(holds(menu, id))
+            }
+
+            Swag.require(not holds(menu, ViewerCommands.TreeFiles), "only a tree lists files")
+            checked = true
+            Swag.require(host.clickPopupMenuItem(ViewerCommands.Places))
+        }
+    }
+
+    host.clickWnd(explorer.moreButton)
+    host.app.sigFrame.clear()
+    Swag.require(checked)
+    Swag.require(explorer.showingPlaces())
 }
 
 func selectParentInFolderPicker(host: *Testing.HeadlessHost, explorer: *Explorer, current, parent: string)
@@ -497,7 +539,7 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
     }
 }
 
-// The header is one airy line: the navigation of the cell, the path, then the tools at the end.
+// The header is one airy line: the path, then the tools at the end.
 #test
 {
     for width in [ViewerWindow.MinWidth, 1280_f32]
@@ -508,14 +550,10 @@ func requireSortOrder(explorer: *Explorer, column: u32, descending: bool)
         let address  = explorer.address.surfaceRect()
         let tools    = explorer.tools.surfaceRect()
         let header   = explorer.header.surfaceRect()
-        let up       = explorer.upButton.surfaceRect()
         Swag.require(header.height == Explorer.HeaderHeight)
-        Swag.require(header.contains(address) and header.contains(tools) and header.contains(up))
-        Swag.require(address.x - up.right() >= Explorer.HeaderGap - 0.5)
+        Swag.require(header.contains(address) and header.contains(tools))
+        Swag.require(address.x - header.x >= Explorer.HeaderGap - 0.5)
         Swag.require(tools.x - address.right() >= Explorer.HeaderGap - 0.5)
-        Swag.require(explorer.backButton.surfaceRect().right() <= explorer.forwardButton.surfaceRect().x)
-        Swag.require(explorer.forwardButton.surfaceRect().right() <= up.x)
-        Swag.require(explorer.backButton.surfaceRect().x - header.x >= Explorer.HeaderGap - 0.5)
         Swag.require(header.right() - tools.right() >= Explorer.HeaderGap - 0.5)
         Swag.require(explorer.scroll.surfaceRect().y >= header.bottom())
         Swag.require(explorer.modeMenu.isVisible() and

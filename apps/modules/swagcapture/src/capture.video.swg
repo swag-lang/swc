@@ -1,11 +1,5 @@
 using Core, Core.Errors, Gui, Pixel, Audio, Video
 
-func captureExportTemporaryPath(target: string)->String
-{
-    let name = Format.toString(".swag-export-%.tmp", Guid128.random())
-    return Path.combine(Path.directoryName(target), name)
-}
-
 // Copies an unchanged recording without decoding it, then publishes it atomically.
 internal func exportOriginalVideo(source: string, path: string, progress: maybe *CaptureVideoExportProgress = null) fail
 {
@@ -16,8 +10,8 @@ internal func exportOriginalVideo(source: string, path: string, progress: maybe 
         fail BadParameterError{"choose another file for the exported video"}
     }
 
-    let temporary = captureExportTemporaryPath(targetPath)
-    defer #fail discard catch File.delete(temporary)
+    var staged    = File.stage(targetPath.toString())
+    let temporary = staged.path.toString()
 
     let total  = (try File.info(source)).size
     var input  = try File.openRead(source)
@@ -58,7 +52,7 @@ internal func exportOriginalVideo(source: string, path: string, progress: maybe 
     }
 
     output.close()
-    try File.move(path, temporary)
+    try staged.commit()
 }
 
 internal func setVideoExportProgress(progress: *CaptureVideoExportProgress, mode: CaptureVideoExportMode, current, total: u64)
@@ -131,8 +125,8 @@ impl Capture
         }
 
         // Publish only a complete MP4. A failed export leaves an earlier destination intact.
-        let temporary = captureExportTemporaryPath(targetPath)
-        defer #fail discard catch File.delete(temporary)
+        var staged    = File.stage(targetPath.toString())
+        let temporary = staged.path.toString()
 
         // Precise trims and timed annotations keep every unaffected compressed passage.
         // Unsupported imported formats retain the rendering path below; I/O errors do not.
@@ -214,7 +208,7 @@ impl Capture
 
                 if copied
                 {
-                    try File.move(path, temporary)
+                    try staged.commit()
                     return
                 }
             }
@@ -338,7 +332,7 @@ impl Capture
             setVideoExportProgress(progress, .Converting, totalWork, totalWork)
         }
 
-        try File.move(path, temporary)
+        try staged.commit()
     }
 }
 

@@ -3,14 +3,16 @@
 using Core
 
 const Script = """
+
     #import("lib", location: "modules")
     const Text = #include("text.txt")
     #main
     {
-        for text, i in Swag.args() where i != 0 { Swag.print(text, "|") }
-        Swag.print(Lib.twice(21), " ", Text.count, "\\n")
-        Swag.assert(Swag.args().count < 3, "too many")
+    for text, i in Swag.args() where i != 0 { Swag.print(text, "|") }
+    Swag.print(Lib.twice(21), " ", Text.count, "\\n")
+    Swag.assert(Swag.args().count < 3, "too many")
     }
+
     """
 
 const Library = "#global public\nfunc twice(x: s32)->s32 => x * 2\n"

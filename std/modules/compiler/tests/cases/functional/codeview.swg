@@ -2,28 +2,29 @@
 
 using Core
 
-const Source = """\
-               enum Color: s8 { Red = -1, Green }
-               struct Point { x, y: s32; next: maybe *Point }
-               var counter: s64 = 41
+const Source = """
+    enum Color: s8 { Red = -1, Green }
+    struct Point { x, y: s32; next: maybe *Point }
+    var counter: s64 = 41
 
-               #[Swag.NoInline]
-               func work(count: s32, point: Point)->s32
-               {
-                   var total = point.y
-                   let color = Color.Green
-                   for i in count
-                   {
-                       let twice = i * 2
-                       total += twice
-                       counter += twice
-                   }
+    #[Swag.NoInline]
+    func work(count: s32, point: Point)->s32
+    {
+     var total = point.y
+     let color = Color.Green
+     for i in count
+     {
+         let twice = i * 2
+         total += twice
+         counter += twice
+     }
 
-                   return color == .Green ? total : 0
-               }
+     return color == .Green ? total : 0
+    }
 
-               #main { Swag.print(work(3, Point{x: 1})) }
-               """
+    #main { Swag.print(work(3, Point{x: 1})) }
+
+    """
 
 const Structure = 0x1505_u16
 const Fields    = 0x1203_u16

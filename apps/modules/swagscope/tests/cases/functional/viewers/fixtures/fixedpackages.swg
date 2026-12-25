@@ -19,36 +19,48 @@ private func buildFixedPackage(markupNamespace: string, secondMarkup: string = "
 {
     let mime      = markupNamespace == XpsFixtureNamespace ? "application/vnd.ms-package.xps" : "application/vnd.openxps"
     let partTypes = Format.toString("""
+
         <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-          <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-          <Default Extension="fdseq" ContentType="%-fixeddocumentsequence+xml"/>
-          <Default Extension="fdoc" ContentType="%-fixeddocument+xml"/>
-          <Default Extension="fpage" ContentType="%-fixedpage+xml"/>
+        <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+        <Default Extension="fdseq" ContentType="%-fixeddocumentsequence+xml"/>
+        <Default Extension="fdoc" ContentType="%-fixeddocument+xml"/>
+        <Default Extension="fpage" ContentType="%-fixedpage+xml"/>
         </Types>
+
         """, mime, mime, mime)
     let relations = Format.toString("""
+
         <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-          <Relationship Id="fixed" Type="%/fixedrepresentation" Target="/FixedDocumentSequence.fdseq" TargetMode="%"/>
+        <Relationship Id="fixed" Type="%/fixedrepresentation" Target="/FixedDocumentSequence.fdseq" TargetMode="%"/>
         </Relationships>
+
         """, markupNamespace, relationshipMode)
     let sequence  = Format.toString("""
+
         <FixedDocumentSequence xmlns="%"><DocumentReference Source="/Documents/1/Fixed.fdoc"/></FixedDocumentSequence>
+
         """, markupNamespace)
     let document  = Format.toString("""
+
         <FixedDocument xmlns="%">
-          <PageContent Source="%"/>
-          <PageContent Source="Pages/1.fpage"/>
+        <PageContent Source="%"/>
+        <PageContent Source="Pages/1.fpage"/>
         </FixedDocument>
+
         """, markupNamespace, firstPagePath)
     let first     = Format.toString("""
+
         <FixedPage xmlns="%" xml:lang="en-US" Width="480" Height="320">
-          <Path Fill="#FF315D85" Data="M 12,24 L 132,24 132,60 12,60 Z"/>
+        <Path Fill="#FF315D85" Data="M 12,24 L 132,24 132,60 12,60 Z"/>
         </FixedPage>
+
         """, markupNamespace)
     let last      = Format.toString("""
+
         <FixedPage xmlns="%" xml:lang="en-US" Width="320" Height="480">
-          <Path Fill="#FF216A56" Data="M 24,12 L 60,12 60,132 24,132 Z"/>%
+        <Path Fill="#FF216A56" Data="M 24,12 L 60,12 60,132 24,132 Z"/>%
         </FixedPage>
+
         """, markupNamespace, secondMarkup)
     let parts     = [fixedPart("[Content_Types].xml", partTypes),
                      fixedPart("_rels/.rels", relations),

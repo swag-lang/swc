@@ -471,12 +471,11 @@ private func lastSegment(path: string)->string
 // document.
 private func localPath(path: string)->String
 {
-    if not Utf8.isValid(path) or not Obj.isLocalFile(path)
+    var result: #returntype
+    if Utf8.isValid(path)
     {
-        return {}
+        discard Path.resolveContained(ref result, path)
     }
 
-    var result: #returntype = path
-    result.replace('\\', "/")
     return result
 }

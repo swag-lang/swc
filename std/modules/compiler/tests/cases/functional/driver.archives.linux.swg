@@ -8,6 +8,7 @@ alias Total = func()->s32
 
 // Functions for programs of other languages, with data, addresses in it, and functions of the C library.
 const Provider = """
+
     #global public
     const Names: [3] string = ["zero", "one", "two"]
     var total = 5
@@ -19,18 +20,20 @@ const Provider = """
 
     #[Swag.CallingConvention(.C)]
     {
-        func lengthOf(index: s32)->s32 => cast(s32, Names[index].count)
-        func addTo(value: s32)->s32 { total += abs(value); return total }
-        func lowOf(value: f64)->s32 => cast(s32, floor(value))
+    func lengthOf(index: s32)->s32 => cast(s32, Names[index].count)
+    func addTo(value: s32)->s32 { total += abs(value); return total }
+    func lowOf(value: f64)->s32 => cast(s32, floor(value))
     }
+
     """
 
 const Consumer = """
+
     #[Swag.Foreign("provider", link: "%", callconv: .C)]
     {
-        func lengthOf(index: s32)->s32
-        func addTo(value: s32)->s32
-        func lowOf(value: f64)->s32
+    func lengthOf(index: s32)->s32
+    func addTo(value: s32)->s32
+    func lowOf(value: f64)->s32
     }
 
     #[Swag.CallingConvention(.C)]
@@ -38,6 +41,7 @@ const Consumer = """
 
     #main { Swag.print(all(), "\\n") }
     #test { Swag.require(all() == 834) }
+
     """
 
 // A program holds the functions of an archive or of an object, and runs and tests as a file.
@@ -112,6 +116,7 @@ const Consumer = """
 #test
 {
     const Started = """
+
         #global public
         var total = 5
         var table: [4] s32
@@ -121,6 +126,7 @@ const Consumer = """
 
         #[Swag.CallingConvention(.C)]
         func count()->s32 => total + table[2]
+
         """
 
     var work: DriverWorkspace
@@ -146,6 +152,7 @@ const Consumer = """
     }
 
     work.add("both.swg", """
+
         #[Swag.Foreign("a", link: "one.a", callconv: .C)]
         func getone()
         #[Swag.Foreign("b", link: "two.a", callconv: .C)]
@@ -153,6 +160,7 @@ const Consumer = """
         #main { getone(); gettwo(); Swag.print(" main ") }
         #[Swag.CallingConvention(.C)]
         public func use() { getone(); gettwo() }
+
         """)
     work.require("build -f both.swg -od out -s", "exit 0\n")
     let printed = expect Env.runProcess(Env.StartInfo{fileName: Path.combine(work.directory, "out/both"), standardOutput: .Pipe})
@@ -161,20 +169,22 @@ const Consumer = """
     // A library that holds them ends them when it is unloaded, and leaves nothing for the end of the process.
     work.require("build -f both.swg -ak shared-library -od out -s", "exit 0\n")
     work.add("load.swg", Format.toString("""
+
         #[Swag.Foreign("libc.so.6", callconv: .C)]
         {
-            func dlopen(path: *const u8, flags: s32)->maybe *void
-            func dlclose(library: *void)->s32
+        func dlopen(path: *const u8, flags: s32)->maybe *void
+        func dlclose(library: *void)->s32
         }
 
         #main
         {
-            var path: string = "%\\0"
-            let library = unwrap dlopen(ref path[0], 2)
-            Swag.print(" loaded ")
-            discard dlclose(library)
-            Swag.print(" unloaded")
+        var path: string = "%\\0"
+        let library = unwrap dlopen(ref path[0], 2)
+        Swag.print(" loaded ")
+        discard dlclose(library)
+        Swag.print(" unloaded")
         }
+
         """, Path.combine(work.directory, "out/both.so")))
     work.require("build -f load.swg -od out -s", "exit 0\n")
     let loaded = expect Env.runProcess(Env.StartInfo{fileName: Path.combine(work.directory, "out/load"), standardOutput: .Pipe})

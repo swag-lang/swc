@@ -14,17 +14,19 @@ const Message = "error[safety_err_runtime]: value is null"
 {
     var work: DriverWorkspace
     work.add("a.swgs", """
+
         struct Pair { x, y: s32 }
         func read(p: *Pair)->s32
         {
-            return p.y
+        return p.y
         }
 
         #main
         {
-            Swag.print("before\\n")
-            Swag.print(read(cast(*Pair, 4096_u64)), "\\n")
+        Swag.print("before\\n")
+        Swag.print(read(cast(*Pair, 4096_u64)), "\\n")
         }
+
         """)
     work.add("compiler", "1")
     work.options.cacheDirectory = Path.combine(work.directory, "cache")

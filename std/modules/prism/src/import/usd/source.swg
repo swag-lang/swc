@@ -201,12 +201,10 @@ impl FileSource
     // Reads the file `path` of the directory within what is left of the budget.
     private mtd readFile(path: string)->Array!{u8} fail
     {
-        let relative = normalizeAsset(path)
+        var relative: String
         if isExternalAsset(path) or
-           relative.isEmpty() or
-           relative == ".." or
-           relative.startsWith("../") or
-           not Path.isValidPathName(relative)
+           not Path.resolveContained(ref relative, path) or
+           relative.isEmpty()
         {
             fail unsupportedError("USD asset \"%\" is not a file in the directory of the document", path)
         }

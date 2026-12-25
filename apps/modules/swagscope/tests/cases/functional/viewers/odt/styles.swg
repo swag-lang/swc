@@ -17,10 +17,12 @@ using Core, Viewers
 {
     var styles: Odf.StyleCatalog
     expect styles.read("""
-<style name="Body" family="table"><table-properties width="7in" align="margins" margin-left="0.5in" margin-right="0.25in"/></style>
-<style name="Inset" family="table" parent-style-name="Body"><table-properties rel-width="70%" align="center"/></style>
-<style name="Unsupported" family="table"><table-properties width="-1pt" rel-width="9%;color:red" margin-left="unknown"/></style>
-""")
+
+        <style name="Body" family="table"><table-properties width="7in" align="margins" margin-left="0.5in" margin-right="0.25in"/></style>
+        <style name="Inset" family="table" parent-style-name="Body"><table-properties rel-width="70%" align="center"/></style>
+        <style name="Unsupported" family="table"><table-properties width="-1pt" rel-width="9%;color:red" margin-left="unknown"/></style>
+
+        """)
     styles.finish()
 
     let body = styles.lookup("Body", .Table)
@@ -48,10 +50,12 @@ using Core, Viewers
 #test
 {
     var styles: Odf.StyleCatalog
-    expect styles.read("""<styles><default-style family="paragraph"><text-properties font-size="14pt"/><paragraph-properties margin-top="12pt" line-height="150%"/></default-style>
-    <style name="Title" family="paragraph"><text-properties font-size="150%" font-weight="bold" color="#216a56"/></style>
-    <style name="Quiet" family="paragraph" parent-style-name="Title"><text-properties font-weight="normal"/><paragraph-properties margin-top="0pt" line-height="normal"/></style>
-    <style name="Small" family="text"><text-properties font-size="50%" font-style="italic"/></style></styles>""")
+    expect styles.read("""
+        <styles><default-style family="paragraph"><text-properties font-size="14pt"/><paragraph-properties margin-top="12pt" line-height="150%"/></default-style>
+        <style name="Title" family="paragraph"><text-properties font-size="150%" font-weight="bold" color="#216a56"/></style>
+        <style name="Quiet" family="paragraph" parent-style-name="Title"><text-properties font-weight="normal"/><paragraph-properties margin-top="0pt" line-height="normal"/></style>
+        <style name="Small" family="text"><text-properties font-size="50%" font-style="italic"/></style></styles>
+        """)
     styles.finish()
     let title = styles.lookup("Title", .Paragraph)
     Swag.require(title.run.size == 42 and title.run.bold == .On and title.run.color == "216a56")

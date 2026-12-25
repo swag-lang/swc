@@ -282,17 +282,14 @@ func writeCachedParts(path: string, parts: [..] [..] const u8)
         catch Directory.create(directory, recurse: true) { return; }
     }
 
-    let made = Format.toString("%.%", path, Env.Process.currentProcessId())
-    catch writeParts(made, parts)
+    // A lost entry is compiled again: the rename alone keeps a reader from seeing half of one.
+    var staged = File.stage(path)
+    catch writeParts(staged.path, parts)
     {
-        discard catch File.delete(made)
         return
     }
 
-    catch File.move(path, made)
-    {
-        discard catch File.delete(made)
-    }
+    catch staged.commit(durable: false) {}
 }
 
 // Returns the directory of the user that keeps the code of scripts, or nothing when the system names none.

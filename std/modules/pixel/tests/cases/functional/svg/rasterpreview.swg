@@ -26,9 +26,10 @@ using Swag, Core
 // Group ranges retain nested paint-order spans and their parent links.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg width='16' height='16'><g><rect width='4' height='4'/><g>\
-        <rect x='4' width='4' height='4'/></g></g><rect y='8' width='4' height='4'/></svg>"""
+        <rect x='4' width='4' height='4'/></g></g><rect y='8' width='4' height='4'/></svg>
+        """
     let drawing = expect Svg.Drawing.parse(Source)
 
     Swag.require(drawing.items.count == 3 and drawing.groupRanges.count == 3)

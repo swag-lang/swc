@@ -133,10 +133,12 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     const Source = """
+
         <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
-          <w:p><w:r><w:t>First page</w:t></w:r></w:p>
-          <w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>
-          <w:p><w:r><w:t>Incomplete paragraph
+        <w:p><w:r><w:t>First page</w:t></w:r></w:p>
+        <w:sectPr><w:pgSz w:w="12240" w:h="15840"/></w:sectPr>
+        <w:p><w:r><w:t>Incomplete paragraph
+
         """
     let entries: [1] StoredZipFile = [{name: "word/document.xml", bytes: cast([..] const u8, Source)}]
     let path = Gui.Testing.tempFilePath("scope-word-truncated-", ".docx")
@@ -153,30 +155,32 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     const Source = """
+
         <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"
-                    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><w:body>
-          <w:p><w:r><mc:AlternateContent>
-            <mc:Choice Requires="aink"><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:docPr id="1" name="Shape" descr="Shape with names"/></wp:inline></w:drawing></mc:Choice>
-            <mc:Fallback><w:pict><v:rect xmlns:v="urn:schemas-microsoft-com:vml"/></w:pict></mc:Fallback>
-          </mc:AlternateContent></w:r></w:p>
-          <w:p><w:r><mc:AlternateContent>
-            <mc:Choice Requires="w14"><w:t>Choice text</w:t></mc:Choice>
-            <mc:Fallback><w:t>Fallback text</w:t></mc:Fallback>
-          </mc:AlternateContent></w:r></w:p>
-          <w:p><w:r><mc:AlternateContent>
-            <mc:Choice Requires="aink"><w:t>Unread choice</w:t></mc:Choice>
-            <mc:Fallback><w:t>Read fallback</w:t></mc:Fallback>
-          </mc:AlternateContent></w:r></w:p>
-          <w:p><w:r><mc:AlternateContent>
-            <mc:Choice Requires="w14 aink"><w:t>Needs both</w:t></mc:Choice>
-            <mc:Choice Requires="w15"><w:t>Second choice</w:t></mc:Choice>
-            <mc:Fallback><w:t>Never read</w:t></mc:Fallback>
-          </mc:AlternateContent><w:t> after</w:t></w:r></w:p>
-          <w:p><w:r><mc:AlternateContent>
-            <mc:Choice Requires="wpg"><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:docPr id="2" name="Group"/></wp:inline></w:drawing></mc:Choice>
-          </mc:AlternateContent></w:r></w:p>
-          <w:sectPr/>
-        </w:body></w:document>"""
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"><w:body>
+        <w:p><w:r><mc:AlternateContent>
+        <mc:Choice Requires="aink"><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:docPr id="1" name="Shape" descr="Shape with names"/></wp:inline></w:drawing></mc:Choice>
+        <mc:Fallback><w:pict><v:rect xmlns:v="urn:schemas-microsoft-com:vml"/></w:pict></mc:Fallback>
+        </mc:AlternateContent></w:r></w:p>
+        <w:p><w:r><mc:AlternateContent>
+        <mc:Choice Requires="w14"><w:t>Choice text</w:t></mc:Choice>
+        <mc:Fallback><w:t>Fallback text</w:t></mc:Fallback>
+        </mc:AlternateContent></w:r></w:p>
+        <w:p><w:r><mc:AlternateContent>
+        <mc:Choice Requires="aink"><w:t>Unread choice</w:t></mc:Choice>
+        <mc:Fallback><w:t>Read fallback</w:t></mc:Fallback>
+        </mc:AlternateContent></w:r></w:p>
+        <w:p><w:r><mc:AlternateContent>
+        <mc:Choice Requires="w14 aink"><w:t>Needs both</w:t></mc:Choice>
+        <mc:Choice Requires="w15"><w:t>Second choice</w:t></mc:Choice>
+        <mc:Fallback><w:t>Never read</w:t></mc:Fallback>
+        </mc:AlternateContent><w:t> after</w:t></w:r></w:p>
+        <w:p><w:r><mc:AlternateContent>
+        <mc:Choice Requires="wpg"><w:drawing><wp:inline xmlns:wp="http://schemas.openxmlformats.org/drawingml/2006/wordprocessingDrawing"><wp:docPr id="2" name="Group"/></wp:inline></w:drawing></mc:Choice>
+        </mc:AlternateContent></w:r></w:p>
+        <w:sectPr/>
+        </w:body></w:document>
+        """
     let entries: [1] StoredZipFile = [{name: "word/document.xml", bytes: cast([..] const u8, Source)}]
     let path = Gui.Testing.tempFilePath("scope-word-alternate-", ".docx")
     defer discard catch File.delete(path)

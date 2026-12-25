@@ -5,9 +5,11 @@ using Core
 #test
 {
     const Input = """
+
         <div><style scoped>td { color: red; }</style>
         <table border="1"><thead><tr><th></th><th>Header</th></tr></thead>
         <tbody><tr><th>1</th><td> data &vert; A &amp; B<br> café </td></tr></tbody></table></div>
+
         """
     let table = Markdown.tableFromHtml(Input)
     Swag.require(table == "|  | Header |\n| --- | --- |\n| 1 | data &#124; A &#38; B café |\n", table)

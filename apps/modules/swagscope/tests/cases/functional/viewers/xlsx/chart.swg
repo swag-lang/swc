@@ -8,43 +8,51 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     let parts = [
         {part: "xl/workbook.xml",                    source: "<workbook><sheets><sheet name='Chart' id='s'/><sheet name='Source data' id='a'/></sheets></workbook>"},
         {part: "xl/_rels/workbook.xml.rels",         source: """
+
             <Relationships>
-              <Relationship Id='s' Type='local/worksheet' Target='worksheets/CHART.xml'/>
-              <Relationship Id='a' Type='local/worksheet' Target='worksheets/data.xml'/>
-            </Relationships>"""},
+            <Relationship Id='s' Type='local/worksheet' Target='worksheets/CHART.xml'/>
+            <Relationship Id='a' Type='local/worksheet' Target='worksheets/data.xml'/>
+            </Relationships>
+            """},
         {part: "xl/worksheets/chart.xml",            source: "<worksheet><sheetData><row r='2'><c r='B2'><v>1</v></c></row></sheetData><drawing id='d'/></worksheet>"},
         {part: "xl/worksheets/data.xml",             source: """
+
             <worksheet><sheetData>
-              <row r='1'><c r='B1' t='inlineStr'><is><t>Population</t></is></c></row>
-              <row r='2'><c r='A2'><v>1950</v></c><c r='B2'><v>68.155</v></c></row>
-              <row r='3'><c r='A3'><v>1980</v></c></row>
-              <row r='4'><c r='A4'><v>2000</v></c><c r='B4'><v>242.31</v></c></row>
-              <row r='5'><c r='A5'><v>2023</v></c><c r='B5'><v>408.114</v></c></row>
-            </sheetData></worksheet>"""},
+            <row r='1'><c r='B1' t='inlineStr'><is><t>Population</t></is></c></row>
+            <row r='2'><c r='A2'><v>1950</v></c><c r='B2'><v>68.155</v></c></row>
+            <row r='3'><c r='A3'><v>1980</v></c></row>
+            <row r='4'><c r='A4'><v>2000</v></c><c r='B4'><v>242.31</v></c></row>
+            <row r='5'><c r='A5'><v>2023</v></c><c r='B5'><v>408.114</v></c></row>
+            </sheetData></worksheet>
+            """},
         {part: "xl/worksheets/_rels/chart.xml.rels", source: "<Relationships><Relationship Id='d' Type='local/drawing' Target='../DRAWINGS/Drawing.xml'/></Relationships>"},
         {part: "xl/drawings/drawing.xml",            source: """
+
             <xdr:wsDr>
-              <xdr:oneCellAnchor>
-                <xdr:from><xdr:col>1</xdr:col><xdr:row>1</xdr:row></xdr:from>
-                <xdr:ext cx='3810000' cy='1905000'/>
-                <xdr:graphicFrame><a:graphic><a:graphicData><c:chart r:id='c'/></a:graphicData></a:graphic></xdr:graphicFrame>
-              </xdr:oneCellAnchor>
-            </xdr:wsDr>"""},
+            <xdr:oneCellAnchor>
+            <xdr:from><xdr:col>1</xdr:col><xdr:row>1</xdr:row></xdr:from>
+            <xdr:ext cx='3810000' cy='1905000'/>
+            <xdr:graphicFrame><a:graphic><a:graphicData><c:chart r:id='c'/></a:graphicData></a:graphic></xdr:graphicFrame>
+            </xdr:oneCellAnchor>
+            </xdr:wsDr>
+            """},
         {part: "xl/drawings/_rels/drawing.xml.rels", source: "<Relationships><Relationship Id='c' Type='local/chart' Target='../charts/chart.xml'/></Relationships>"},
         {part: "xl/charts/chart.xml",                source: """
+
             <c:chartSpace><c:chart>
-              <c:title><c:tx><c:rich><a:p><a:r><a:t>Belize population</a:t></a:r></a:p></c:rich></c:tx></c:title>
-              <c:plotArea>
-                <c:lineChart><c:ser>
-                  <c:tx><c:strRef><c:f>'Source data'!$B$1</c:f></c:strRef></c:tx>
-                  <c:cat><c:numRef><c:f>'Source data'!$A$2:$A$5</c:f></c:numRef></c:cat>
-                  <c:val><c:numRef><c:f>'Source data'!$B$2:$B$5</c:f></c:numRef></c:val>
-                  <c:marker><c:symbol val='none'/></c:marker>
-                </c:ser></c:lineChart>
-                <c:valAx><c:majorGridlines/></c:valAx>
-              </c:plotArea>
-              <c:legend/>
-            </c:chart></c:chartSpace>"""}]
+            <c:title><c:tx><c:rich><a:p><a:r><a:t>Belize population</a:t></a:r></a:p></c:rich></c:tx></c:title>
+            <c:plotArea>
+            <c:lineChart><c:ser>
+            <c:tx><c:strRef><c:f>'Source data'!$B$1</c:f></c:strRef></c:tx>
+            <c:cat><c:numRef><c:f>'Source data'!$A$2:$A$5</c:f></c:numRef></c:cat>
+            <c:val><c:numRef><c:f>'Source data'!$B$2:$B$5</c:f></c:numRef></c:val>
+            <c:marker><c:symbol val='none'/></c:marker>
+            </c:ser></c:lineChart>
+            <c:valAx><c:majorGridlines/></c:valAx>
+            </c:plotArea>
+            <c:legend/>
+            </c:chart></c:chartSpace>
+            """}]
     var entries: Array!{ZipFixtureEntry}
     for member in parts
     {
@@ -151,27 +159,29 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     let source = """
+
         <c:chartSpace><c:chart>
-          <c:title><c:tx><c:strRef><c:f>'County Ranking'!$B$7</c:f><c:strCache>
-            <c:pt idx="0"><c:v>County ranking</c:v></c:pt>
-          </c:strCache></c:strRef></c:tx></c:title>
-          <c:plotArea>
-            <c:barChart><c:barDir val="bar"/><c:grouping val="clustered"/>
-              <c:ser>
-                <c:spPr><a:solidFill><a:srgbClr val="195A82"/></a:solidFill></c:spPr>
-                <c:cat><c:strLit><c:pt idx="0"><c:v>North</c:v></c:pt><c:pt idx="1"><c:v>South</c:v></c:pt></c:strLit></c:cat>
-                <c:val><c:numLit><c:pt idx="0"><c:v>10</c:v></c:pt><c:pt idx="1"><c:v>6</c:v></c:pt></c:numLit></c:val>
-              </c:ser>
-              <c:ser>
-                <c:spPr><a:solidFill><a:srgbClr val="FFF78C"/></a:solidFill></c:spPr>
-                <c:val><c:numLit><c:pt idx="0"><c:v>4</c:v></c:pt></c:numLit></c:val>
-              </c:ser>
-              <c:gapWidth val="25"/><c:overlap val="100"/>
-            </c:barChart>
-            <c:catAx><c:scaling><c:orientation val="maxMin"/></c:scaling></c:catAx>
-            <c:valAx><c:axPos val="t"/><c:majorGridlines/></c:valAx>
-          </c:plotArea>
+        <c:title><c:tx><c:strRef><c:f>'County Ranking'!$B$7</c:f><c:strCache>
+        <c:pt idx="0"><c:v>County ranking</c:v></c:pt>
+        </c:strCache></c:strRef></c:tx></c:title>
+        <c:plotArea>
+        <c:barChart><c:barDir val="bar"/><c:grouping val="clustered"/>
+        <c:ser>
+        <c:spPr><a:solidFill><a:srgbClr val="195A82"/></a:solidFill></c:spPr>
+        <c:cat><c:strLit><c:pt idx="0"><c:v>North</c:v></c:pt><c:pt idx="1"><c:v>South</c:v></c:pt></c:strLit></c:cat>
+        <c:val><c:numLit><c:pt idx="0"><c:v>10</c:v></c:pt><c:pt idx="1"><c:v>6</c:v></c:pt></c:numLit></c:val>
+        </c:ser>
+        <c:ser>
+        <c:spPr><a:solidFill><a:srgbClr val="FFF78C"/></a:solidFill></c:spPr>
+        <c:val><c:numLit><c:pt idx="0"><c:v>4</c:v></c:pt></c:numLit></c:val>
+        </c:ser>
+        <c:gapWidth val="25"/><c:overlap val="100"/>
+        </c:barChart>
+        <c:catAx><c:scaling><c:orientation val="maxMin"/></c:scaling></c:catAx>
+        <c:valAx><c:axPos val="t"/><c:majorGridlines/></c:valAx>
+        </c:plotArea>
         </c:chart></c:chartSpace>
+
         """
     let theme  = Package.OfficeTheme.defaults()
     var chart  = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
@@ -221,40 +231,50 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 {
     let parts = [
         {part: "xl/workbook.xml",                     source: """
+
             <workbook><bookViews><workbookView activeTab='1'/></bookViews><sheets>
-              <sheet name='Data' id='s'/><sheet name='Chart' id='c'/>
-              <sheet name='Other chart' id='o'/>
-            </sheets></workbook>"""},
+            <sheet name='Data' id='s'/><sheet name='Chart' id='c'/>
+            <sheet name='Other chart' id='o'/>
+            </sheets></workbook>
+            """},
         {part: "xl/_rels/workbook.xml.rels",          source: """
+
             <Relationships>
-              <Relationship Id='s' Type='local/worksheet' Target='worksheets/data.xml'/>
-              <Relationship Id='c' Type='local/chartsheet' Target='chartsheets/chart.xml'/>
-              <Relationship Id='o' Type='local/chartsheet' Target='chartsheets/other.xml'/>
-            </Relationships>"""},
+            <Relationship Id='s' Type='local/worksheet' Target='worksheets/data.xml'/>
+            <Relationship Id='c' Type='local/chartsheet' Target='chartsheets/chart.xml'/>
+            <Relationship Id='o' Type='local/chartsheet' Target='chartsheets/other.xml'/>
+            </Relationships>
+            """},
         {part: "xl/worksheets/data.xml",              source: """
+
             <worksheet><sheetData>
-              <row r='1'><c r='A1'><v>2</v></c></row>
-              <row r='2'><c r='A2'><v>7</v></c></row>
-            </sheetData></worksheet>"""},
+            <row r='1'><c r='A1'><v>2</v></c></row>
+            <row r='2'><c r='A2'><v>7</v></c></row>
+            </sheetData></worksheet>
+            """},
         {part: "xl/chartsheets/chart.xml",            source: "<chartsheet><drawing id='d'/></chartsheet>"},
         {part: "xl/chartsheets/other.xml",            source: "<chartsheet><drawing id='unavailable'/></chartsheet>"},
         {part: "xl/chartsheets/_rels/chart.xml.rels", source: "<Relationships><Relationship Id='d' Type='local/drawing' Target='../drawings/drawing.xml'/></Relationships>"},
         {part: "xl/drawings/drawing.xml",             source: """
+
             <xdr:wsDr>
-              <xdr:absoluteAnchor>
-                <xdr:pos x='95250' y='190500'/><xdr:ext cx='3810000' cy='2381250'/>
-                <xdr:graphicFrame><a:graphic><a:graphicData><c:chart r:id='c'/></a:graphicData></a:graphic></xdr:graphicFrame>
-              </xdr:absoluteAnchor>
-            </xdr:wsDr>"""},
+            <xdr:absoluteAnchor>
+            <xdr:pos x='95250' y='190500'/><xdr:ext cx='3810000' cy='2381250'/>
+            <xdr:graphicFrame><a:graphic><a:graphicData><c:chart r:id='c'/></a:graphicData></a:graphic></xdr:graphicFrame>
+            </xdr:absoluteAnchor>
+            </xdr:wsDr>
+            """},
         {part: "xl/drawings/_rels/drawing.xml.rels",  source: "<Relationships><Relationship Id='c' Type='local/chart' Target='../charts/chart.xml'/></Relationships>"},
         {part: "xl/charts/chart.xml",                 source: """
+
             <c:chartSpace><c:chart><c:plotArea>
-              <c:barChart><c:barDir val='col'/><c:grouping val='clustered'/><c:ser>
-                <c:spPr><a:solidFill><a:srgbClr val='276F52'/></a:solidFill></c:spPr>
-                <c:cat><c:strLit><c:pt idx='0'><c:v>One</c:v></c:pt><c:pt idx='1'><c:v>Two</c:v></c:pt></c:strLit></c:cat>
-                <c:val><c:numRef><c:f>Data!$A$1:$A$2</c:f></c:numRef></c:val>
-              </c:ser></c:barChart><c:valAx/>
-            </c:plotArea></c:chart></c:chartSpace>"""}]
+            <c:barChart><c:barDir val='col'/><c:grouping val='clustered'/><c:ser>
+            <c:spPr><a:solidFill><a:srgbClr val='276F52'/></a:solidFill></c:spPr>
+            <c:cat><c:strLit><c:pt idx='0'><c:v>One</c:v></c:pt><c:pt idx='1'><c:v>Two</c:v></c:pt></c:strLit></c:cat>
+            <c:val><c:numRef><c:f>Data!$A$1:$A$2</c:f></c:numRef></c:val>
+            </c:ser></c:barChart><c:valAx/>
+            </c:plotArea></c:chart></c:chartSpace>
+            """}]
     var entries: Array!{ZipFixtureEntry}
     for ref member in parts
     {
@@ -310,33 +330,35 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     let source = """
+
         <c:chartSpace><c:chart><c:plotArea>
-          <c:scatterChart><c:scatterStyle val="lineMarker"/><c:ser>
-            <c:tx><c:v>Cities</c:v></c:tx>
-            <c:spPr><a:ln><a:noFill/></a:ln></c:spPr>
-            <c:marker><c:symbol val="circle"/><c:size val="6"/>
-              <c:spPr><a:solidFill><a:srgbClr val="2063C4"/></a:solidFill></c:spPr>
-            </c:marker>
-            <c:xVal><c:numLit><c:pt idx="0"><c:v>-105</c:v></c:pt><c:pt idx="2"><c:v>100</c:v></c:pt></c:numLit></c:xVal>
-            <c:yVal><c:numLit><c:pt idx="0"><c:v>45</c:v></c:pt><c:pt idx="1"><c:v>50</c:v></c:pt><c:pt idx="2"><c:v>-30</c:v></c:pt></c:numLit></c:yVal>
-          </c:ser><c:ser>
-            <c:tx><c:v>Average</c:v></c:tx>
-            <c:spPr><a:ln><a:noFill/></a:ln></c:spPr>
-            <c:marker><c:symbol val="diamond"/>
-              <c:spPr><a:solidFill><a:srgbClr val="F89716"/></a:solidFill></c:spPr>
-            </c:marker>
-            <c:xVal><c:numLit><c:pt idx="0"><c:v>-20</c:v></c:pt></c:numLit></c:xVal>
-            <c:yVal><c:numLit><c:pt idx="0"><c:v>-15</c:v></c:pt></c:numLit></c:yVal>
-          </c:ser></c:scatterChart>
-          <c:valAx><c:scaling><c:min val="-180"/><c:max val="180"/></c:scaling><c:axPos val="b"/>
-            <c:title><c:tx><c:rich><a:p><a:r><a:t>Longitude</a:t></a:r></a:p></c:rich></c:tx></c:title>
-            <c:majorGridlines/><c:numFmt formatCode="0&quot;°&quot;"/><c:majorUnit val="60"/>
-          </c:valAx>
-          <c:valAx><c:scaling><c:min val="-90"/><c:max val="90"/></c:scaling><c:axPos val="l"/>
-            <c:title><c:tx><c:rich><a:p><a:r><a:t>Latitude</a:t></a:r></a:p></c:rich></c:tx></c:title>
-            <c:majorGridlines/><c:majorUnit val="30"/>
-          </c:valAx>
-        </c:plotArea><c:legend><c:legendPos val="b"/></c:legend></c:chart></c:chartSpace>"""
+        <c:scatterChart><c:scatterStyle val="lineMarker"/><c:ser>
+        <c:tx><c:v>Cities</c:v></c:tx>
+        <c:spPr><a:ln><a:noFill/></a:ln></c:spPr>
+        <c:marker><c:symbol val="circle"/><c:size val="6"/>
+        <c:spPr><a:solidFill><a:srgbClr val="2063C4"/></a:solidFill></c:spPr>
+        </c:marker>
+        <c:xVal><c:numLit><c:pt idx="0"><c:v>-105</c:v></c:pt><c:pt idx="2"><c:v>100</c:v></c:pt></c:numLit></c:xVal>
+        <c:yVal><c:numLit><c:pt idx="0"><c:v>45</c:v></c:pt><c:pt idx="1"><c:v>50</c:v></c:pt><c:pt idx="2"><c:v>-30</c:v></c:pt></c:numLit></c:yVal>
+        </c:ser><c:ser>
+        <c:tx><c:v>Average</c:v></c:tx>
+        <c:spPr><a:ln><a:noFill/></a:ln></c:spPr>
+        <c:marker><c:symbol val="diamond"/>
+        <c:spPr><a:solidFill><a:srgbClr val="F89716"/></a:solidFill></c:spPr>
+        </c:marker>
+        <c:xVal><c:numLit><c:pt idx="0"><c:v>-20</c:v></c:pt></c:numLit></c:xVal>
+        <c:yVal><c:numLit><c:pt idx="0"><c:v>-15</c:v></c:pt></c:numLit></c:yVal>
+        </c:ser></c:scatterChart>
+        <c:valAx><c:scaling><c:min val="-180"/><c:max val="180"/></c:scaling><c:axPos val="b"/>
+        <c:title><c:tx><c:rich><a:p><a:r><a:t>Longitude</a:t></a:r></a:p></c:rich></c:tx></c:title>
+        <c:majorGridlines/><c:numFmt formatCode="0&quot;°&quot;"/><c:majorUnit val="60"/>
+        </c:valAx>
+        <c:valAx><c:scaling><c:min val="-90"/><c:max val="90"/></c:scaling><c:axPos val="l"/>
+        <c:title><c:tx><c:rich><a:p><a:r><a:t>Latitude</a:t></a:r></a:p></c:rich></c:tx></c:title>
+        <c:majorGridlines/><c:majorUnit val="30"/>
+        </c:valAx>
+        </c:plotArea><c:legend><c:legendPos val="b"/></c:legend></c:chart></c:chartSpace>
+        """
     let theme  = Package.OfficeTheme.defaults()
     var chart  = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
     Swag.require(chart.scatter == .LinesAndMarkers and chart.title.isEmpty() and chart.series.count == 2)
@@ -417,27 +439,29 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     }
 
     let source = """
+
         <c:chartSpace><c:pivotSource><c:name>Data!Pivot</c:name></c:pivotSource><c:chart><c:plotArea>
-          <c:barChart><c:barDir val="col"/><c:grouping val="stacked"/><c:ser>
-            <c:tx><c:v>Costs</c:v></c:tx>
-            <c:spPr><a:solidFill><a:srgbClr val="8044C6"/></a:solidFill>
-              <a:ln w="9525"><a:solidFill><a:srgbClr val="101010"/></a:solidFill></a:ln>
-            </c:spPr>
-            <c:cat><c:multiLvlStrRef><c:f>Data!$A$1:$B$3</c:f><c:multiLvlStrCache><c:ptCount val="2"/>
-              <c:lvl><c:pt idx="0"><c:v>Western</c:v></c:pt><c:pt idx="1"><c:v>Eastern</c:v></c:pt></c:lvl>
-              <c:lvl><c:pt idx="0"><c:v>2024</c:v></c:pt><c:pt idx="1"><c:v>2025</c:v></c:pt></c:lvl>
-            </c:multiLvlStrCache></c:multiLvlStrRef></c:cat>
-            <c:val><c:numRef><c:f>Data!$A$1:$A$3</c:f><c:numCache><c:ptCount val="2"/>
-              <c:pt idx="0"><c:v>5</c:v></c:pt><c:pt idx="1"><c:v>4</c:v></c:pt>
-            </c:numCache></c:numRef></c:val>
-          </c:ser><c:ser>
-            <c:tx><c:v>Fees</c:v></c:tx>
-            <c:spPr><a:solidFill><a:srgbClr val="D28E32"/></a:solidFill></c:spPr>
-            <c:val><c:numLit><c:pt idx="0"><c:v>8</c:v></c:pt><c:pt idx="1"><c:v>-3</c:v></c:pt></c:numLit></c:val>
-          </c:ser></c:barChart>
-          <c:valAx><c:majorGridlines/></c:valAx>
-          <c:spPr><a:solidFill><a:srgbClr val="E0E2E5"/></a:solidFill></c:spPr>
-        </c:plotArea></c:chart></c:chartSpace>"""
+        <c:barChart><c:barDir val="col"/><c:grouping val="stacked"/><c:ser>
+        <c:tx><c:v>Costs</c:v></c:tx>
+        <c:spPr><a:solidFill><a:srgbClr val="8044C6"/></a:solidFill>
+        <a:ln w="9525"><a:solidFill><a:srgbClr val="101010"/></a:solidFill></a:ln>
+        </c:spPr>
+        <c:cat><c:multiLvlStrRef><c:f>Data!$A$1:$B$3</c:f><c:multiLvlStrCache><c:ptCount val="2"/>
+        <c:lvl><c:pt idx="0"><c:v>Western</c:v></c:pt><c:pt idx="1"><c:v>Eastern</c:v></c:pt></c:lvl>
+        <c:lvl><c:pt idx="0"><c:v>2024</c:v></c:pt><c:pt idx="1"><c:v>2025</c:v></c:pt></c:lvl>
+        </c:multiLvlStrCache></c:multiLvlStrRef></c:cat>
+        <c:val><c:numRef><c:f>Data!$A$1:$A$3</c:f><c:numCache><c:ptCount val="2"/>
+        <c:pt idx="0"><c:v>5</c:v></c:pt><c:pt idx="1"><c:v>4</c:v></c:pt>
+        </c:numCache></c:numRef></c:val>
+        </c:ser><c:ser>
+        <c:tx><c:v>Fees</c:v></c:tx>
+        <c:spPr><a:solidFill><a:srgbClr val="D28E32"/></a:solidFill></c:spPr>
+        <c:val><c:numLit><c:pt idx="0"><c:v>8</c:v></c:pt><c:pt idx="1"><c:v>-3</c:v></c:pt></c:numLit></c:val>
+        </c:ser></c:barChart>
+        <c:valAx><c:majorGridlines/></c:valAx>
+        <c:spPr><a:solidFill><a:srgbClr val="E0E2E5"/></a:solidFill></c:spPr>
+        </c:plotArea></c:chart></c:chartSpace>
+        """
     let theme  = Package.OfficeTheme.defaults()
     var chart  = Xlsx.WorksheetChart.parse(source, model, 0, ref theme)
     Swag.require(chart.columns and chart.stack == .Values and chart.pivot and chart.series.count == 2)
@@ -500,24 +524,26 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     let source = """
+
         <c:chartSpace><c:chart><c:plotArea>
-          <c:doughnutChart>
-            <c:varyColors val="1"/><c:firstSliceAng val="90"/><c:holeSize val="65"/>
-            <c:ser>
-              <c:explosion val="12"/>
-              <c:dPt><c:idx val="0"/><c:explosion val="0"/>
-                <c:spPr><a:solidFill><a:srgbClr val="604999"/></a:solidFill></c:spPr>
-              </c:dPt>
-              <c:dPt><c:idx val="1"/>
-                <c:spPr><a:solidFill><a:srgbClr val="A0BA38"/></a:solidFill></c:spPr>
-              </c:dPt>
-              <c:dLbls><c:showPercent val="1"/></c:dLbls>
-              <c:cat><c:strLit><c:pt idx="0"><c:v>March</c:v></c:pt><c:pt idx="1"><c:v>April</c:v></c:pt></c:strLit></c:cat>
-              <c:val><c:numLit><c:pt idx="0"><c:v>25</c:v></c:pt><c:pt idx="1"><c:v>75</c:v></c:pt></c:numLit></c:val>
-            </c:ser>
-            <c:dLbls><c:dLblPos val="ctr"/><c:showVal val="0"/><c:showPercent val="1"/></c:dLbls>
-          </c:doughnutChart>
-        </c:plotArea></c:chart></c:chartSpace>"""
+        <c:doughnutChart>
+        <c:varyColors val="1"/><c:firstSliceAng val="90"/><c:holeSize val="65"/>
+        <c:ser>
+        <c:explosion val="12"/>
+        <c:dPt><c:idx val="0"/><c:explosion val="0"/>
+        <c:spPr><a:solidFill><a:srgbClr val="604999"/></a:solidFill></c:spPr>
+        </c:dPt>
+        <c:dPt><c:idx val="1"/>
+        <c:spPr><a:solidFill><a:srgbClr val="A0BA38"/></a:solidFill></c:spPr>
+        </c:dPt>
+        <c:dLbls><c:showPercent val="1"/></c:dLbls>
+        <c:cat><c:strLit><c:pt idx="0"><c:v>March</c:v></c:pt><c:pt idx="1"><c:v>April</c:v></c:pt></c:strLit></c:cat>
+        <c:val><c:numLit><c:pt idx="0"><c:v>25</c:v></c:pt><c:pt idx="1"><c:v>75</c:v></c:pt></c:numLit></c:val>
+        </c:ser>
+        <c:dLbls><c:dLblPos val="ctr"/><c:showVal val="0"/><c:showPercent val="1"/></c:dLbls>
+        </c:doughnutChart>
+        </c:plotArea></c:chart></c:chartSpace>
+        """
     let theme  = Package.OfficeTheme.defaults()
     var chart  = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
     Swag.require(chart.pie == .Doughnut and chart.pieHole == 65 and chart.pieRotation == 90)
@@ -569,24 +595,26 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     let source = """
+
         <c:chartSpace><c:chart><c:plotArea>
-          <c:areaChart><c:grouping val="standard"/>
-            <c:ser><c:idx val="1"/><c:order val="0"/><c:tx><c:v>Front</c:v></c:tx>
-              <c:spPr><a:solidFill><a:srgbClr val="A74453"/></a:solidFill></c:spPr>
-              <c:val><c:numLit><c:ptCount val="5"/>
-                <c:pt idx="0"><c:v>6</c:v></c:pt><c:pt idx="1"><c:v>-4</c:v></c:pt>
-                <c:pt idx="3"><c:v>5</c:v></c:pt><c:pt idx="4"><c:v>7</c:v></c:pt>
-              </c:numLit></c:val>
-            </c:ser>
-            <c:ser><c:idx val="0"/><c:order val="1"/><c:tx><c:v>Back</c:v></c:tx>
-              <c:spPr><a:solidFill><a:srgbClr val="3C6497"/></a:solidFill></c:spPr>
-              <c:val><c:numLit><c:ptCount val="5"/>
-                <c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>1</c:v></c:pt><c:pt idx="2"><c:v>1</c:v></c:pt>
-                <c:pt idx="3"><c:v>1</c:v></c:pt><c:pt idx="4"><c:v>1</c:v></c:pt>
-              </c:numLit></c:val>
-            </c:ser>
-          </c:areaChart><c:valAx><c:majorGridlines/></c:valAx>
-        </c:plotArea></c:chart></c:chartSpace>"""
+        <c:areaChart><c:grouping val="standard"/>
+        <c:ser><c:idx val="1"/><c:order val="0"/><c:tx><c:v>Front</c:v></c:tx>
+        <c:spPr><a:solidFill><a:srgbClr val="A74453"/></a:solidFill></c:spPr>
+        <c:val><c:numLit><c:ptCount val="5"/>
+        <c:pt idx="0"><c:v>6</c:v></c:pt><c:pt idx="1"><c:v>-4</c:v></c:pt>
+        <c:pt idx="3"><c:v>5</c:v></c:pt><c:pt idx="4"><c:v>7</c:v></c:pt>
+        </c:numLit></c:val>
+        </c:ser>
+        <c:ser><c:idx val="0"/><c:order val="1"/><c:tx><c:v>Back</c:v></c:tx>
+        <c:spPr><a:solidFill><a:srgbClr val="3C6497"/></a:solidFill></c:spPr>
+        <c:val><c:numLit><c:ptCount val="5"/>
+        <c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>1</c:v></c:pt><c:pt idx="2"><c:v>1</c:v></c:pt>
+        <c:pt idx="3"><c:v>1</c:v></c:pt><c:pt idx="4"><c:v>1</c:v></c:pt>
+        </c:numLit></c:val>
+        </c:ser>
+        </c:areaChart><c:valAx><c:majorGridlines/></c:valAx>
+        </c:plotArea></c:chart></c:chartSpace>
+        """
     let theme  = Package.OfficeTheme.defaults()
     var chart  = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
     Swag.require(chart.area and chart.stack == .None and chart.series.count == 2)
@@ -634,24 +662,26 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     let source = """
+
         <c:chartSpace><c:chart>
-          <c:title><c:tx><c:rich><a:p><a:r><a:t>Weekly report</a:t></a:r></a:p></c:rich></c:tx></c:title>
-          <c:plotArea>
-            <c:lineChart><c:grouping val="standard"/>
-              <c:ser><c:idx val="1"/><c:order val="0"/><c:tx><c:v>Observed</c:v></c:tx>
-                <c:spPr><a:ln w="28575"><a:solidFill><a:srgbClr val="58ADCB"/></a:solidFill></a:ln></c:spPr>
-                <c:val><c:numLit><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>5</c:v></c:pt></c:numLit></c:val>
-              </c:ser>
-              <c:ser><c:idx val="0"/><c:order val="1"/><c:tx><c:v>Expected</c:v></c:tx>
-                <c:spPr><a:ln><a:noFill/></a:ln></c:spPr>
-                <c:marker><c:symbol val="none"/></c:marker>
-                <c:val><c:numLit><c:pt idx="0"><c:v>3</c:v></c:pt><c:pt idx="1"><c:v>6</c:v></c:pt></c:numLit></c:val>
-              </c:ser><c:marker val="1"/>
-            </c:lineChart>
-            <c:catAx><c:title><c:tx><c:rich><a:p><a:r><a:t>Week</a:t></a:r></a:p></c:rich></c:tx></c:title></c:catAx>
-            <c:valAx><c:title><c:tx><c:rich><a:p><a:r><a:t>Hours</a:t></a:r></a:p></c:rich></c:tx></c:title><c:majorGridlines/></c:valAx>
-          </c:plotArea>
-        </c:chart></c:chartSpace>"""
+        <c:title><c:tx><c:rich><a:p><a:r><a:t>Weekly report</a:t></a:r></a:p></c:rich></c:tx></c:title>
+        <c:plotArea>
+        <c:lineChart><c:grouping val="standard"/>
+        <c:ser><c:idx val="1"/><c:order val="0"/><c:tx><c:v>Observed</c:v></c:tx>
+        <c:spPr><a:ln w="28575"><a:solidFill><a:srgbClr val="58ADCB"/></a:solidFill></a:ln></c:spPr>
+        <c:val><c:numLit><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>5</c:v></c:pt></c:numLit></c:val>
+        </c:ser>
+        <c:ser><c:idx val="0"/><c:order val="1"/><c:tx><c:v>Expected</c:v></c:tx>
+        <c:spPr><a:ln><a:noFill/></a:ln></c:spPr>
+        <c:marker><c:symbol val="none"/></c:marker>
+        <c:val><c:numLit><c:pt idx="0"><c:v>3</c:v></c:pt><c:pt idx="1"><c:v>6</c:v></c:pt></c:numLit></c:val>
+        </c:ser><c:marker val="1"/>
+        </c:lineChart>
+        <c:catAx><c:title><c:tx><c:rich><a:p><a:r><a:t>Week</a:t></a:r></a:p></c:rich></c:tx></c:title></c:catAx>
+        <c:valAx><c:title><c:tx><c:rich><a:p><a:r><a:t>Hours</a:t></a:r></a:p></c:rich></c:tx></c:title><c:majorGridlines/></c:valAx>
+        </c:plotArea>
+        </c:chart></c:chartSpace>
+        """
     let theme  = Package.OfficeTheme.defaults()
     let chart  = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
     Swag.require(chart.line and
@@ -670,22 +700,24 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     let source = """
+
         <c:chartSpace><c:chart>
-          <c:view3D><c:rotX val="30"/><c:rotY val="35"/><c:depthPercent val="120"/></c:view3D>
-          <c:plotArea>
-            <c:pie3DChart><c:varyColors val="1"/><c:ser>
-              <c:dPt><c:idx val="0"/><c:spPr>
-                <a:gradFill><a:gsLst>
-                  <a:gs pos="0"><a:srgbClr val="A02020"><a:tint val="75000"/></a:srgbClr></a:gs>
-                  <a:gs pos="50000"><a:srgbClr val="A02020"/></a:gs>
-                  <a:gs pos="100000"><a:srgbClr val="A02020"><a:shade val="80000"/></a:srgbClr></a:gs>
-                </a:gsLst><a:lin ang="5400000"/></a:gradFill>
-              </c:spPr></c:dPt>
-              <c:dPt><c:idx val="1"/><c:spPr><a:solidFill><a:srgbClr val="38945C"/></a:solidFill></c:spPr></c:dPt>
-              <c:val><c:numLit><c:pt idx="0"><c:v>20</c:v></c:pt><c:pt idx="1"><c:v>80</c:v></c:pt></c:numLit></c:val>
-            </c:ser></c:pie3DChart>
-          </c:plotArea>
-        </c:chart><c:spPr><a:solidFill><a:srgbClr val="E2EDD5"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr></c:chartSpace>"""
+        <c:view3D><c:rotX val="30"/><c:rotY val="35"/><c:depthPercent val="120"/></c:view3D>
+        <c:plotArea>
+        <c:pie3DChart><c:varyColors val="1"/><c:ser>
+        <c:dPt><c:idx val="0"/><c:spPr>
+        <a:gradFill><a:gsLst>
+        <a:gs pos="0"><a:srgbClr val="A02020"><a:tint val="75000"/></a:srgbClr></a:gs>
+        <a:gs pos="50000"><a:srgbClr val="A02020"/></a:gs>
+        <a:gs pos="100000"><a:srgbClr val="A02020"><a:shade val="80000"/></a:srgbClr></a:gs>
+        </a:gsLst><a:lin ang="5400000"/></a:gradFill>
+        </c:spPr></c:dPt>
+        <c:dPt><c:idx val="1"/><c:spPr><a:solidFill><a:srgbClr val="38945C"/></a:solidFill></c:spPr></c:dPt>
+        <c:val><c:numLit><c:pt idx="0"><c:v>20</c:v></c:pt><c:pt idx="1"><c:v>80</c:v></c:pt></c:numLit></c:val>
+        </c:ser></c:pie3DChart>
+        </c:plotArea>
+        </c:chart><c:spPr><a:solidFill><a:srgbClr val="E2EDD5"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr></c:chartSpace>
+        """
     let theme  = Package.OfficeTheme.defaults()
     var chart  = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
     Swag.require(chart.pie == .Depth and
@@ -730,19 +762,21 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     let source = """
+
         <c:chartSpace><c:chart>
-          <c:view3D><c:rotX val="15"/><c:rotY val="20"/></c:view3D>
-          <c:plotArea>
-            <c:line3DChart><c:grouping val="standard"/>
-              <c:ser><c:idx val="0"/><c:spPr><a:solidFill><a:srgbClr val="A63142"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>
-                <c:val><c:numLit><c:pt idx="0"><c:v>2</c:v></c:pt><c:pt idx="1"><c:v>4</c:v></c:pt><c:pt idx="2"><c:v>3</c:v></c:pt></c:numLit></c:val>
-              </c:ser>
-              <c:ser><c:idx val="1"/><c:spPr><a:solidFill><a:srgbClr val="326197"/></a:solidFill></c:spPr>
-                <c:val><c:numLit><c:pt idx="0"><c:v>7</c:v></c:pt><c:pt idx="1"><c:v>5</c:v></c:pt><c:pt idx="2"><c:v>8</c:v></c:pt></c:numLit></c:val>
-              </c:ser>
-            </c:line3DChart><c:valAx><c:majorGridlines/></c:valAx>
-          </c:plotArea>
-        </c:chart></c:chartSpace>"""
+        <c:view3D><c:rotX val="15"/><c:rotY val="20"/></c:view3D>
+        <c:plotArea>
+        <c:line3DChart><c:grouping val="standard"/>
+        <c:ser><c:idx val="0"/><c:spPr><a:solidFill><a:srgbClr val="A63142"/></a:solidFill><a:ln><a:noFill/></a:ln></c:spPr>
+        <c:val><c:numLit><c:pt idx="0"><c:v>2</c:v></c:pt><c:pt idx="1"><c:v>4</c:v></c:pt><c:pt idx="2"><c:v>3</c:v></c:pt></c:numLit></c:val>
+        </c:ser>
+        <c:ser><c:idx val="1"/><c:spPr><a:solidFill><a:srgbClr val="326197"/></a:solidFill></c:spPr>
+        <c:val><c:numLit><c:pt idx="0"><c:v>7</c:v></c:pt><c:pt idx="1"><c:v>5</c:v></c:pt><c:pt idx="2"><c:v>8</c:v></c:pt></c:numLit></c:val>
+        </c:ser>
+        </c:line3DChart><c:valAx><c:majorGridlines/></c:valAx>
+        </c:plotArea>
+        </c:chart></c:chartSpace>
+        """
     let theme  = Package.OfficeTheme.defaults()
     var chart  = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
     Swag.require(chart.line3D and chart.depthAngle == 15 and chart.depthRotation == 20)
@@ -785,9 +819,11 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     const Series = """
+
         <c:plotArea><c:lineChart><c:ser><c:tx><c:v>Revenue</c:v></c:tx>
-          <c:val><c:numLit><c:pt idx='0'><c:v>12</c:v></c:pt></c:numLit></c:val>
-        </c:ser></c:lineChart></c:plotArea></c:chart>"""
+        <c:val><c:numLit><c:pt idx='0'><c:v>12</c:v></c:pt></c:numLit></c:val>
+        </c:ser></c:lineChart></c:plotArea></c:chart>
+        """
     let theme   = Package.OfficeTheme.defaults()
     let enabled = Xlsx.WorksheetChart.parse(Format.toString("%\n%", "<c:chart><c:title><c:layout/></c:title><c:autoTitleDeleted val='0'/>", Series), [], 0, ref theme)
     let deleted = Xlsx.WorksheetChart.parse(Format.toString("%\n%", "<c:chart><c:title/><c:autoTitleDeleted val='1'/>", Series), [], 0, ref theme)
@@ -905,16 +941,18 @@ func chartInk(frame: Pixel.Image, grid: *Xlsx.Grid, color: u32, index: u64)->u64
     }
 
     let source = """
+
         <c:chartSpace><c:pivotSource><c:name>Analysis!Months</c:name></c:pivotSource><c:chart>
-          <c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>
-            <c:ser><c:tx><c:v>Sales</c:v></c:tx>
-              <c:cat><c:strRef><c:f>Analysis!$A$1:$A$3</c:f><c:strCache><c:ptCount val="2"/>
-                <c:pt idx="0"><c:v>Jan</c:v></c:pt><c:pt idx="1"><c:v>Feb</c:v></c:pt>
-              </c:strCache></c:strRef></c:cat>
-              <c:val><c:numLit><c:pt idx="0"><c:v>14</c:v></c:pt><c:pt idx="1"><c:v>11</c:v></c:pt></c:numLit></c:val>
-            </c:ser>
-          </c:barChart></c:plotArea><c:legend/>
-        </c:chart></c:chartSpace>"""
+        <c:plotArea><c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>
+        <c:ser><c:tx><c:v>Sales</c:v></c:tx>
+        <c:cat><c:strRef><c:f>Analysis!$A$1:$A$3</c:f><c:strCache><c:ptCount val="2"/>
+        <c:pt idx="0"><c:v>Jan</c:v></c:pt><c:pt idx="1"><c:v>Feb</c:v></c:pt>
+        </c:strCache></c:strRef></c:cat>
+        <c:val><c:numLit><c:pt idx="0"><c:v>14</c:v></c:pt><c:pt idx="1"><c:v>11</c:v></c:pt></c:numLit></c:val>
+        </c:ser>
+        </c:barChart></c:plotArea><c:legend/>
+        </c:chart></c:chartSpace>
+        """
     let theme  = Package.OfficeTheme.defaults()
     let chart  = Xlsx.WorksheetChart.parse(source, sheets, 0, ref theme)
     Swag.require(chart.pivot and chart.columns and chart.legend)
@@ -927,19 +965,21 @@ func chartInk(frame: Pixel.Image, grid: *Xlsx.Grid, color: u32, index: u64)->u64
 #test
 {
     let source = """
+
         <c:chart><c:plotArea>
-          <c:lineChart><c:ser>
-            <c:spPr><a:ln w="38100"><a:solidFill><a:srgbClr val="D03060"/></a:solidFill></a:ln></c:spPr>
-            <c:val><c:numLit>
-              <c:pt idx="0"><c:v>20</c:v></c:pt><c:pt idx="1"><c:v>10</c:v></c:pt>
-              <c:pt idx="2"><c:v>-10</c:v></c:pt><c:pt idx="3"><c:v>-20</c:v></c:pt>
-            </c:numLit></c:val><c:marker><c:symbol val="none"/></c:marker>
-          </c:ser><c:axId val="1"/><c:axId val="2"/></c:lineChart>
-          <c:catAx><c:axId val="1"/><c:scaling><c:min val="5"/></c:scaling></c:catAx>
-          <c:valAx><c:axId val="2"/><c:scaling><c:min val="0"/></c:scaling><c:majorGridlines/>
-            <c:tickLblPos val="none"/>
-          </c:valAx>
-        </c:plotArea></c:chart>"""
+        <c:lineChart><c:ser>
+        <c:spPr><a:ln w="38100"><a:solidFill><a:srgbClr val="D03060"/></a:solidFill></a:ln></c:spPr>
+        <c:val><c:numLit>
+        <c:pt idx="0"><c:v>20</c:v></c:pt><c:pt idx="1"><c:v>10</c:v></c:pt>
+        <c:pt idx="2"><c:v>-10</c:v></c:pt><c:pt idx="3"><c:v>-20</c:v></c:pt>
+        </c:numLit></c:val><c:marker><c:symbol val="none"/></c:marker>
+        </c:ser><c:axId val="1"/><c:axId val="2"/></c:lineChart>
+        <c:catAx><c:axId val="1"/><c:scaling><c:min val="5"/></c:scaling></c:catAx>
+        <c:valAx><c:axId val="2"/><c:scaling><c:min val="0"/></c:scaling><c:majorGridlines/>
+        <c:tickLblPos val="none"/>
+        </c:valAx>
+        </c:plotArea></c:chart>
+        """
     let theme  = Package.OfficeTheme.defaults()
     var chart  = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)
     Swag.require(chart.valueBounds.minimum == 0 and not Math.isFinite(chart.valueBounds.maximum))
@@ -1040,27 +1080,29 @@ func chartInk(frame: Pixel.Image, grid: *Xlsx.Grid, color: u32, index: u64)->u64
 #test
 {
     let source = """
+
         <c:chartSpace><c:chart><c:plotArea>
-          <c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>
-            <c:ser><c:idx val="0"/>
-              <c:spPr><a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="195A82"/></a:gs><a:gs pos="100000"><a:srgbClr val="FFFFFF"/></a:gs></a:gsLst><a:lin ang="0"/></a:gradFill></c:spPr>
-              <c:dLbls>
-                <c:dLbl><c:idx val="1"/><c:delete val="1"/></c:dLbl>
-                <c:spPr><a:pattFill prst="pct50"><a:fgClr><a:srgbClr val="000000"/></a:fgClr><a:bgClr><a:srgbClr val="FFFFFF"/></a:bgClr></a:pattFill><a:ln><a:noFill/></a:ln></c:spPr>
-                <c:txPr><a:p><a:pPr><a:defRPr><a:solidFill><a:srgbClr val="C02030"/></a:solidFill></a:defRPr></a:pPr></a:p></c:txPr>
-                <c:showVal val="1"/>
-                <c:extLst><c:ext><c15:spPr><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></c15:spPr></c:ext></c:extLst>
-              </c:dLbls>
-              <c:trendline><c:spPr><a:ln><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln></c:spPr><c:trendlineType val="linear"/></c:trendline>
-              <c:errBars><c:spPr><a:noFill/></c:spPr></c:errBars>
-              <c:val><c:numLit><c:pt idx="0"><c:v>10</c:v></c:pt><c:pt idx="1"><c:v>6</c:v></c:pt></c:numLit></c:val>
-            </c:ser>
-          </c:barChart>
-          <c:spPr><a:noFill/></c:spPr>
+        <c:barChart><c:barDir val="col"/><c:grouping val="clustered"/>
+        <c:ser><c:idx val="0"/>
+        <c:spPr><a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="195A82"/></a:gs><a:gs pos="100000"><a:srgbClr val="FFFFFF"/></a:gs></a:gsLst><a:lin ang="0"/></a:gradFill></c:spPr>
+        <c:dLbls>
+        <c:dLbl><c:idx val="1"/><c:delete val="1"/></c:dLbl>
+        <c:spPr><a:pattFill prst="pct50"><a:fgClr><a:srgbClr val="000000"/></a:fgClr><a:bgClr><a:srgbClr val="FFFFFF"/></a:bgClr></a:pattFill><a:ln><a:noFill/></a:ln></c:spPr>
+        <c:txPr><a:p><a:pPr><a:defRPr><a:solidFill><a:srgbClr val="C02030"/></a:solidFill></a:defRPr></a:pPr></a:p></c:txPr>
+        <c:showVal val="1"/>
+        <c:extLst><c:ext><c15:spPr><a:solidFill><a:srgbClr val="00FF00"/></a:solidFill></c15:spPr></c:ext></c:extLst>
+        </c:dLbls>
+        <c:trendline><c:spPr><a:ln><a:solidFill><a:srgbClr val="FF0000"/></a:solidFill></a:ln></c:spPr><c:trendlineType val="linear"/></c:trendline>
+        <c:errBars><c:spPr><a:noFill/></c:spPr></c:errBars>
+        <c:val><c:numLit><c:pt idx="0"><c:v>10</c:v></c:pt><c:pt idx="1"><c:v>6</c:v></c:pt></c:numLit></c:val>
+        </c:ser>
+        </c:barChart>
+        <c:spPr><a:noFill/></c:spPr>
         </c:plotArea></c:chart>
         <c:spPr><a:gradFill><a:gsLst><a:gs pos="0"><a:srgbClr val="FFFFFF"/></a:gs><a:gs pos="100000"><a:srgbClr val="808080"/></a:gs></a:gsLst>
-          <a:path path="circle"><a:fillToRect l="50000" t="-80000" r="50000" b="180000"/></a:path></a:gradFill></c:spPr>
+        <a:path path="circle"><a:fillToRect l="50000" t="-80000" r="50000" b="180000"/></a:path></a:gradFill></c:spPr>
         </c:chartSpace>
+
         """
     let theme  = Package.OfficeTheme.defaults()
     let chart  = Xlsx.WorksheetChart.parse(source, [], 0, ref theme)

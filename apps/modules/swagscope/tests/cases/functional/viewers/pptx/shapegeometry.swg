@@ -94,9 +94,11 @@ func near(value, expected: f32)->bool => Math.abs(value - expected) <= 0.02
     let theme  = Pptx.SlideTheme.defaults()
     var catalog: Package.ImageCatalog
     let layout = expect Pptx.SlidePage.parse("""
+
         <p:sldLayout><p:spTree><p:sp><p:nvSpPr><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr>
-          <a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="hexagon"/>
+        <a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="hexagon"/>
         </p:spPr></p:sp></p:spTree></p:sldLayout>
+
         """, ref theme, ref catalog)
     var shape:   Pptx.SlideShape
     shape.fill = "336699"

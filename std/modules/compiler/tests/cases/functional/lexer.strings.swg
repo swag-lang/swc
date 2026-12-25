@@ -39,6 +39,23 @@ private func flagsOf(text: string)->TokenFlags
     Swag.require(flagsOf(tripled("a\\tb")) == .Escaped)
 }
 
+// The quotes of a string on several lines stand alone.
+#test
+{
+    const Open   = "text follows the opening '\"\"\"' of a multi-line string; [help] start the text on the next line"
+    const Close  = "text precedes the closing '\"\"\"' of a multi-line string; [help] move the closing quotes to their own line"
+    const Indent = "line does not start with the indentation of the closing '\"\"\"'; [help] indent the line, or move the closing quotes left"
+
+    requireToken(tripled("\n"), .StringMultiLine)
+    requireToken(tripled("  \n  a\n\n \n  "), .StringMultiLine)
+    requireToken(tripled("\r\n\ta\r\n\t"), .StringMultiLine)
+    requireDiagnostic(tripled("ab\n"), .LexErrStringOpenLine, 3, 2, Open)
+    requireDiagnostic(tripled("\\\n"), .LexErrStringOpenLine, 3, 1, Open)
+    requireDiagnostic(tripled("\n a"), .LexErrStringCloseLine, 6, 3, Close)
+    requireDiagnostic(tripled("\n a\n  "), .LexErrStringIndent, 4, 1, Indent)
+    requireDiagnostic(tripled("\n  a\n\t"), .LexErrStringIndent, 4, 2, Indent)
+}
+
 // `#raw` makes the backslashes of the next string plain, whatever trivia separates them.
 #test
 {
@@ -52,7 +69,7 @@ private func flagsOf(text: string)->TokenFlags
         Swag.require(lexed.textOf(1) == Backslash)
     }
 
-    let lines = lexText("#raw \"\"\"\\\n\"\"\"")
+    let lines = lexText("#raw \"\"\"\n\\\n\"\"\"")
     Swag.require(lines.unit.diagnostics.items.isEmpty())
     Swag.require(lines.flagsOf(1) == (.BlankBefore | .Raw | .EolInside))
 

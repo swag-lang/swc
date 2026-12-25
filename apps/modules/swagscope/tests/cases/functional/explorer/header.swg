@@ -40,7 +40,6 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     }
 
     // At full width the sort and match controls have their own anchors.
-    Swag.require(explorer.pinFolder.isLocallyVisible())
     let text  = appStrings()
     let sheet = explorer.createViewOptionsSheet()
     defer sheet.destroy()
@@ -116,7 +115,7 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
                         pinOffered = true
                     }
 
-                    Swag.require(pinOffered == not explorer.pinFolder.isLocallyVisible())
+                    Swag.require(pinOffered)
 
                     let sortVisible = explorer.sortButton.isLocallyVisible()
                     Swag.require(overflow == (mode != .Details and not sortVisible))
@@ -189,12 +188,9 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     window.applyLayout()
     let header = explorer.header.surfaceRect()
     Swag.require(header.height == Explorer.HeaderHeight)
-    Swag.require(explorer.backButton.isVisible() and
-                 explorer.forwardButton.isVisible() and
-                 explorer.upButton.isVisible())
     Swag.require(explorer.modeMenu.isVisible() and explorer.searchButton.isVisible())
     Swag.require(header.contains(explorer.searchButton.surfaceRect()) and explorer.modeMenu.surfaceRect().y >= header.bottom())
-    Swag.require(explorer.upButton.surfaceRect().right() <= explorer.address.surfaceRect().x)
+    Swag.require(explorer.paneForm.surfaceRect().right() <= explorer.address.surfaceRect().x)
     Swag.require(explorer.address.surfaceRect().right() <= explorer.tools.surfaceRect().x)
     if explorer.queryChip.isLocallyVisible()
     {
@@ -202,7 +198,7 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     }
 }
 
-// Each cell navigates its own history through its own buttons.
+// Each cell navigates its own history through its own commands.
 #test
 {
     let root = Testing.tempFilePath("scope-cell-nav-", "")
@@ -225,28 +221,30 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     let second = unwrap right.explorer
     completeExplorer(ref host, first)
     completeExplorer(ref host, second)
-    Swag.require(not first.backButton.isEnabled() and not second.backButton.isEnabled())
-    Swag.require(first.upButton.isEnabled() and second.upButton.isEnabled())
+    func offers(window: *ViewerWindow, id: WndId)->bool => not window.sendComputeCommandStateEvent(id).disabled
+
+    Swag.require(not offers(left, ViewerCommands.Back) and not offers(right, ViewerCommands.Back))
+    Swag.require(offers(left, ViewerCommands.Up) and offers(right, ViewerCommands.Up))
 
     // Entering a folder in one cell enables only that cell's Back.
     first.navigate(Path.combine(root, "left/inner"))
     completeExplorer(ref host, first)
-    Swag.require(first.backButton.isEnabled() and not second.backButton.isEnabled())
+    Swag.require(offers(left, ViewerCommands.Back) and not offers(right, ViewerCommands.Back))
     Swag.require(Path.equals(second.listing.path, Path.combine(root, "right")))
 
-    // The Back button of the cell takes that cell back and leaves the other where it is.
-    host.clickWnd(first.backButton)
+    // Back takes its cell back and leaves the other where it is.
+    Swag.require(left.runCommand(ViewerCommands.Back))
     completeExplorer(ref host, first)
     Swag.require(Path.equals(first.listing.path, Path.combine(root, "left")))
-    Swag.require(first.forwardButton.isEnabled() and not second.forwardButton.isEnabled())
+    Swag.require(offers(left, ViewerCommands.Forward) and not offers(right, ViewerCommands.Forward))
     Swag.require(Path.equals(second.listing.path, Path.combine(root, "right")))
 
-    host.clickWnd(first.forwardButton)
+    Swag.require(left.runCommand(ViewerCommands.Forward))
     completeExplorer(ref host, first)
     Swag.require(Path.equals(first.listing.path, Path.combine(root, "left/inner")))
 
-    // Parent Folder acts on the cell holding the button.
-    host.clickWnd(second.upButton)
+    // Parent Folder acts on the cell it is run in.
+    Swag.require(right.runCommand(ViewerCommands.Up))
     completeExplorer(ref host, second)
     Swag.require(Path.equals(second.listing.path, root))
     Swag.require(Path.equals(first.listing.path, Path.combine(root, "left/inner")))
@@ -295,7 +293,7 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     Swag.require(workspace.scenes.count == scenes + 1)
 }
 
-// The narrowest cell gives up the history, the pin and the tools' words before the folder's name.
+// The narrowest cell gives up the tools' words before the folder's name.
 #test
 {
     var host: Testing.HeadlessHost
@@ -305,8 +303,7 @@ func headerExplorer(host: *Testing.HeadlessHost, names: [..] const string, width
     window.setPosition({window.position.x, window.position.y, 200, window.position.height})
     window.applyLayout()
     explorer.layoutTools()
-    Swag.require(explorer.upButton.isVisible() and not explorer.forwardButton.isVisible())
-    Swag.require(explorer.modeMenu.isVisible() and not explorer.pinFolder.isLocallyVisible())
+    Swag.require(explorer.modeMenu.isVisible())
     Swag.require(explorer.address.isVisible() and explorer.address.position.width >= Explorer.CrumbMinimum)
     Swag.require(explorer.address.surfaceRect().right() <= explorer.tools.surfaceRect().x)
 }

@@ -100,15 +100,17 @@ using Core, Core.Math
 
         var picture = Pixel.Image.create(8, 8, .RGB8, texels.toSlice())
 
-        let resources = Format.toString("""<m:texture2d id="7" path="/3D/a.png" contenttype="image/png"/>
-                                           <m:texture2dgroup id="9" texid="7">
-                                             <m:tex2coord u="0" v="0"/><m:tex2coord u="%" v="0"/><m:tex2coord u="%" v="%"/><m:tex2coord u="0" v="%"/>
-                                           </m:texture2dgroup>
-                                           <object id="1"><mesh><vertices>
-                                             <vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="10" y="0" z="10"/><vertex x="0" y="0" z="10"/>
-                                           </vertices><triangles>
-                                             <triangle v1="0" v2="1" v3="2" pid="9" p1="0" p2="1" p3="2"/><triangle v1="0" v2="2" v3="3" pid="9" p1="0" p2="2" p3="3"/>
-                                           </triangles></mesh></object>""", tile, tile, tile, tile)
+        let resources = Format.toString("""
+            <m:texture2d id="7" path="/3D/a.png" contenttype="image/png"/>
+            <m:texture2dgroup id="9" texid="7">
+              <m:tex2coord u="0" v="0"/><m:tex2coord u="%" v="0"/><m:tex2coord u="%" v="%"/><m:tex2coord u="0" v="%"/>
+            </m:texture2dgroup>
+            <object id="1"><mesh><vertices>
+              <vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="10" y="0" z="10"/><vertex x="0" y="0" z="10"/>
+            </vertices><triangles>
+              <triangle v1="0" v2="1" v3="2" pid="9" p1="0" p2="1" p3="2"/><triangle v1="0" v2="2" v3="3" pid="9" p1="0" p2="2" p3="3"/>
+            </triangles></mesh></object>
+            """, tile, tile, tile, tile)
         var package: TestPackage
         var encoded   = expect picture.encode("texture.png")
         package.addPart("_rels/.rels", TestRelationships3mf)

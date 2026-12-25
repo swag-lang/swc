@@ -5,60 +5,8 @@ using Core, Core.Math
 // Decodes the `%XX` escapes of a URI reference.
 private func percentDecode(uri: string)->String fail
 {
-    var result: #returntype
-    var index = 0_u64
-    while index < uri.count
-    {
-        if uri[index] != '%'
-        {
-            result += uri[index]
-            index  += 1
-            continue
-        }
-
-        let high = index + 1 < uri.count ? Latin1.hexValue(uri[index + 1]) : 0xFF_u8
-        let low  = index + 2 < uri.count ? Latin1.hexValue(uri[index + 2]) : 0xFF_u8
-        if high == 0xFF or low == 0xFF
-        {
-            fail invalidError("glTF URI \"%\" has a malformed percent escape", uri)
-        }
-
-        result += (high << 4) | low
-        index  += 3
-    }
-
-    return result
-}
-
-// Reports whether a decoded URI names a file inside the document's directory.
-private func isLocalFile(path: string)->bool
-{
-    if path.count == 0 or path[0] == '/' or path[0] == '\\'
-    {
-        return false
-    }
-
-    var segmentStart = 0_u64
-    for index in path.count + 1
-    {
-        let atEnd = index == path.count
-        if not atEnd and path[index] == ':'
-        {
-            return false
-        }
-
-        if atEnd or path[index] == '/' or path[index] == '\\'
-        {
-            if path[segmentStart until index] == ".."
-            {
-                return false
-            }
-
-            segmentStart = index + 1
-        }
-    }
-
-    return Path.isValidPathName(path)
+    let bytes = catch Percent.decode(uri) { fail invalidError("glTF URI \"%\" has a malformed percent escape", uri) }
+    return String.from(cast(string, bytes.toSlice()))
 }
 
 // Extensions the importer reads itself, whatever decoders are registered.
@@ -301,8 +249,9 @@ impl Parser
     // Returns the full name of the file next to the document that `uri`, read by `element`, names.
     mtd filePath(uri: string, element: string)->String fail
     {
-        let path = try percentDecode(uri)
-        if not isLocalFile(path)
+        let decoded = try percentDecode(uri)
+        var path: String
+        if not Path.resolveContained(ref path, decoded.toString()) or path.isEmpty()
         {
             fail unsupportedError("glTF % refers to \"%\", which is not a file next to the document", element, uri)
         }
@@ -312,7 +261,7 @@ impl Parser
             fail unsupportedError("glTF % refers to the external file \"%\", but the document has no directory", element, uri)
         }
 
-        return Path.combine(.baseDirectory, path)
+        return Path.combine(.baseDirectory, path.toString())
     }
 
     // Returns the bytes `uri` names: a base64 data URI or a file next to the document.

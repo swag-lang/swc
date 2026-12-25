@@ -7,24 +7,28 @@ const MaxGridRows = 256
 const MaxGridCols = 256
 
 const SampleInput =
-    """MMMSXXMASM
-MSAMXMSMSA
-AMXSXMAAMM
-MSAMASMSMX
-XMASAMXAMM
-XXAMMXXAMA
-SMSMSASXSS
-SAXAMASAAA
-MAMMMXMMMM
-MXMXAXMASX"""
+    """
+        MMMSXXMASM
+        MSAMXMSMSA
+        AMXSXMAAMM
+        MSAMASMSMX
+        XMASAMXAMM
+        XXAMMXXAMA
+        SMSMSASXSS
+        SAXAMASAAA
+        MAMMMXMMMM
+        MXMXAXMASX
+        """
 
 const TinyInput     = "XMAS\nSAMX\n"
 const CoverageInput =
-    """XMASX
-.M.S.
-..A..
-.M.S.
-XMASX"""
+    """
+        XMASX
+        .M.S.
+        ..A..
+        .M.S.
+        XMASX
+        """
 
 enum Direction: u8
 {

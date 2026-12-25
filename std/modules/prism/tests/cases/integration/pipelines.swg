@@ -4,19 +4,23 @@ using Core, Core.Math
 
 // A triangle that covers the viewport at the near plane, whatever the depth image holds.
 const CoverVertex = """
+
     #version 450
     void main()
     {
-        vec2 corner = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
-        gl_Position = vec4(corner * 2.0 - 1.0, -1.0, 1.0);
+    vec2 corner = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
+    gl_Position = vec4(corner * 2.0 - 1.0, -1.0, 1.0);
     }
+
     """
 
 const CoverFragment = """
+
     #version 450
     PRISM_PUSH_CONSTANTS { vec4 color; } push;
     layout(location = 0) out vec4 fragment;
     void main() { fragment = push.color; }
+
     """
 
 // Clears `target`, then draws `pipeline` in `color` in a pass resumed over it, and returns the

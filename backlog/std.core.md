@@ -552,39 +552,6 @@ acting on an entry that proposes a boundary change.
 - Evidence: `jsonText` escapes only quote, backslash, line feed, carriage return and tab, so other
   control characters give invalid JSON. `compiler/src/doc/search.swg` does the same.
 
-### std.core.077 — Publish a file atomically through one operation
-
-- Tags: #bug #refactor #dedup #dataloss #robustness #api
-- Next: add to `Core.File` a publication that writes a temporary peer, flushes it, renames it over
-  the target and removes it on failure, with one naming scheme and an optional no-replace; migrate
-  the copies.
-- Done when: no application or module writes its own temporary-then-rename sequence, direct
-  overwrites of user files (`Pixel.Image.save` included) go through it, and the explorer hides its
-  temporaries by one predicate.
-- Evidence: about 25 copies exist in Capture, Scope, Core, Video and Prism. Only `scc.swg`, the
-  Linux session startup and printing flush before the rename, so a power loss can leave an empty
-  file elsewhere.
-
-### std.core.078 — Resolve untrusted relative paths in one place
-
-- Tags: #refactor #dedup #security #api
-- Next: add dot-segment removal and a contained resolve to `Core.Path` next to `isContainedPath`,
-  then replace the private checks of `resources/bundle.swg`, the Scope explorer extraction and
-  package paths, the Prism glTF, OBJ and USD importers and the GUI HTML images. Give the explorer
-  extraction the size and count limits of `Compress.ExtractPlan`.
-- Done when: one tested rule rejects traversal for every consumer.
-- Evidence: `isContainedPath` has a single user; `Path.normalize` only converts separators.
-
-### std.core.079 — Percent encoding and file URIs in Core
-
-- Tags: #refactor #dedup #conformance #security #api #net
-- Next: move the percent codec below Net and add conversions between a path and a `file://` URI;
-  migrate the glTF, Collada, HTML image, shortcut viewer, Linux drag and drop, clipboard and
-  environment copies.
-- Done when: one decoder and one set of rejection rules remain.
-- Evidence: five decoders and three identical URI encoders exist with different rules for NUL and
-  hosts; the HTML image one allocates per escape.
-
 ### std.core.080 — Encode and decode hexadecimal bytes in Core
 
 - Tags: #refactor #dedup #api

@@ -278,18 +278,7 @@ private func evaluateString(body: *Body, node: NodeId)->Operand
     let token   = body.tree().node(node).token
     let unit    = ref program.units[body.unit]
     let item    = unit.syntax.tokens.items[token]
-    let isLong  = item.kind == .StringMultiLine
-    var column  = 0_u32
-    if isLong and item.flags & .EolInside
-    {
-        let text = unit.source.text()
-        while column < item.start and text[item.start - column - 1] != '\n'
-        {
-            column += 1
-        }
-    }
-
-    let value = decodeString(program.tokenText(body.unit, token), item.flags, isLong, column)
+    let value   = decodeString(program.tokenText(body.unit, token), item.flags, item.kind == .StringMultiLine)
     return program.stringOperand(value.toString())
 }
 
@@ -712,6 +701,14 @@ func symbolOperand(body: *Body, id: SymbolId, node: NodeId)->Operand
 
     case .Attribute:
         return Operand.typeName(attributeType(body.program, id))
+
+    case .Group:
+        if body.namesGroup
+        {
+            return {kind: .Functions, first: id}
+        }
+
+        return body.reject(.SemaErrGroupUse, node, {"sym", body.program.names.get(symbol.name)})
 
     case .Struct, .Enum, .Interface, .Alias:
         return symbol.type == Native.Invalid ? Operand.error() : Operand.typeName(symbol.type)

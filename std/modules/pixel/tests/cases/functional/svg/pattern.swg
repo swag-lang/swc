@@ -5,11 +5,12 @@ using Swag, Core
 // A user-space pattern repeats its vector tile and clips it to the painted geometry.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg width='20' height='12'><defs>\
         <pattern id='bars' patternUnits='userSpaceOnUse' width='4' height='4'>\
         <rect width='2' height='4' fill='#ff0000'/><rect x='2' width='2' height='4' fill='#0000ff'/>\
-        </pattern></defs><rect x='2' y='2' width='16' height='8' fill='url(#bars)'/></svg>"""
+        </pattern></defs><rect x='2' y='2' width='16' height='8' fill='url(#bars)'/></svg>
+        """
 
     var source  = String.from(Source)
     let drawing = expect Svg.Drawing.parse(source.toString())
@@ -32,13 +33,14 @@ using Swag, Core
 // Strokes paint in a tile, over a fill or over nothing, and keep their opacity.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg width='40' height='20'><defs>\
         <pattern id='over' patternUnits='userSpaceOnUse' width='10' height='10'>\
         <rect width='10' height='10' fill='#ff0000'/><path stroke='#0000ff' stroke-width='4' d='M0 5H10'/></pattern>\
         <pattern id='alone' patternUnits='userSpaceOnUse' width='10' height='10'>\
         <path stroke='#0000ff' stroke-opacity='0.5' stroke-width='4' d='M0 5H10'/></pattern></defs>\
-        <rect width='20' height='20' fill='url(#over)'/><rect x='20' width='20' height='20' fill='url(#alone)'/></svg>"""
+        <rect width='20' height='20' fill='url(#over)'/><rect x='20' width='20' height='20' fill='url(#alone)'/></svg>
+        """
 
     let drawing = expect Svg.Drawing.parse(Source)
     let image   = drawing.rasterize(40, 20, 1)
@@ -56,14 +58,15 @@ using Swag, Core
 // The tiles follow the space of the element, the offset of a `use`, and `patternTransform`.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='160' height='60'><defs>\
         <pattern id='p' width='10' height='10' patternUnits='userSpaceOnUse'><rect width='10' height='10' fill='yellow'/><rect width='5' height='5' fill='red'/></pattern>\
         <pattern id='q' href='#p' x='2' patternTransform='rotate(90) scale(2 1)'/>\
         <rect id='r' width='20' height='20' fill='url(#p)'/></defs>\
         <rect width='20' height='20' fill='url(#p)' transform='translate(3 4)'/><use href='#r' x='37' y='6'/>\
         <g transform='translate(100 5) rotate(90)'><rect width='30' height='30' fill='url(#p)'/></g>\
-        <rect x='110' width='40' height='50' fill='url(#q)'/></svg>"""
+        <rect x='110' width='40' height='50' fill='url(#q)'/></svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {4,   5,  0xFFFF0000},
@@ -90,7 +93,7 @@ using Swag, Core
 // Tiles and their content measure the box of the element, or the view box of the pattern.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='180' height='50'>\
         <pattern id='a' x='.1' width='.5' height='.5'><rect width='10' height='10' fill='yellow'/><rect width='5' height='5' fill='red'/></pattern><rect x='10' y='5' width='40' height='40' fill='url(#a)'/>\
         <pattern id='b' width='.5' height='1' patternContentUnits='objectBoundingBox'><rect width='.25' height='.5' fill='lime'/></pattern>\
@@ -98,7 +101,8 @@ using Swag, Core
         <pattern id='c' width='20' height='10' viewBox='0 0 10 10' patternUnits='userSpaceOnUse'><rect width='10' height='10' fill='yellow'/><rect width='5' height='5' fill='red'/></pattern>\
         <rect x='110' width='20' height='20' fill='url(#c)' transform='translate(-10 0)'/>\
         <pattern id='d' width='.5' height='1' viewBox='0 0 10 10' preserveAspectRatio='none'><rect width='10' height='10' fill='yellow'/><rect width='5' height='5' fill='red'/></pattern>\
-        <rect x='135' width='40' height='40' fill='url(#d)'/></svg>"""
+        <rect x='135' width='40' height='40' fill='url(#d)'/></svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {12,  7,  0x00000000},
@@ -128,12 +132,13 @@ using Swag, Core
 // A pattern takes the attributes and the content that it leaves out from the pattern it names.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' xmlns:xlink='http://www.w3.org/1999/xlink' width='70' height='20'>\
         <pattern id='a' href='#b' width='20'/><pattern id='b' height='10' xlink:href='#c'/>\
         <pattern id='c' href='#a' width='10' height='20' patternUnits='userSpaceOnUse'><rect width='10' height='10' fill='yellow'/><rect width='5' height='5' fill='red'/></pattern>\
         <rect width='30' height='20' fill='url(#a)'/>\
-        <pattern id='e' href='#c'><circle cx='5' cy='5' r='5' fill='blue'/></pattern><rect x='40' width='20' height='20' fill='url(#e)'/></svg>"""
+        <pattern id='e' href='#c'><circle cx='5' cy='5' r='5' fill='blue'/></pattern><rect x='40' width='20' height='20' fill='url(#e)'/></svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {2,  2,  0xFFFF0000},
@@ -151,11 +156,12 @@ using Swag, Core
 // A stroke shows the tiles, and keeps its width under a transform that changes them.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='160' height='50' fill='none' stroke-width='10'>\
         <pattern id='p' width='10' height='10' patternUnits='userSpaceOnUse'><rect width='10' height='10' fill='yellow'/><rect width='5' height='5' fill='red'/></pattern><rect x='10' y='10' width='30' height='30' stroke='url(#p)'/>\
         <pattern id='q' href='#p' patternTransform='scale(1 2)'/><path d='M60 10h30v30h-30z' stroke='url(#q)'/>\
-        <path d='M10 0h40' stroke='url(#p)' transform='translate(110 0) rotate(90)' stroke-opacity='.5'/></svg>"""
+        <path d='M10 0h40' stroke='url(#p)' transform='translate(110 0) rotate(90)' stroke-opacity='.5'/></svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {7,   7,  0xFFFFFF00},
@@ -183,7 +189,7 @@ using Swag, Core
 // Each tile hides what it does not hold, and it can show text, pictures, masks and other patterns.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='150' height='30'>\
         <pattern id='o' width='10' height='10' patternUnits='userSpaceOnUse' overflow='visible'><circle r='6' fill='red'/></pattern><rect width='30' height='30' fill='url(#o)'/>\
         <pattern id='i' width='1' height='1' patternContentUnits='objectBoundingBox'><use href='#k' transform='scale(.05 .025)'/></pattern>\
@@ -193,7 +199,8 @@ using Swag, Core
         <pattern id='f' width='4' height='4' patternUnits='userSpaceOnUse'><rect width='2' height='4' fill='red'/></pattern>\
         <mask id='m'><rect width='15' height='8' fill='white'/></mask><rect x='80' width='30' height='30' fill='url(#n)'/>\
         <pattern id='s' width='10' height='10' patternUnits='userSpaceOnUse'><rect width='10' height='10' fill='url(#s)'/><rect width='4' height='4'/></pattern>\
-        <rect x='120' width='30' height='30' fill='url(#s)'/></svg>"""
+        <rect x='120' width='30' height='30' fill='url(#s)'/></svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {2,   2,  0xFFFF0000},
@@ -217,13 +224,14 @@ using Swag, Core
 // A paint server that is missing or not valid leaves its place to the fallback color.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='150' height='20'>\
         <rect width='20' height='20' fill='url(#none)'/><rect x='25' width='20' height='20' fill='url(#none) red'/>\
         <pattern id='e' width='10' height='10' patternUnits='userSpaceOnUse'/><rect x='50' width='20' height='20' fill='url(#e) blue' fill-opacity='.5'/>\
         <pattern id='z'><rect width='10' height='10' fill='yellow'/><rect width='5' height='5' fill='red'/></pattern><rect x='75' width='20' height='20' fill='url(#z) lime'/>\
         <pattern id='p' width='10' height='10' patternUnits='userSpaceOnUse'><rect width='10' height='10' fill='yellow'/><rect width='5' height='5' fill='red'/></pattern><rect x='100' width='20' height='20' fill='url(#p) blue'/>\
-        <path d='M125 10h20' stroke='url(#none) red' stroke-width='10'/></svg>"""
+        <path d='M125 10h20' stroke='url(#none) red' stroke-width='10'/></svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {10,  10, 0x00000000},

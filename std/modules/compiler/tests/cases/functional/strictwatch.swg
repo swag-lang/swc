@@ -46,153 +46,183 @@ private func watch(source: string)->String
 }
 
 private const Programs: [..] const {wanted: string, source: string} = [
-    {"StrictFault.Released at line 6",  """func work()
-{
-    var name = String.from("a")
-    let text = name.toString()
-    name.clear()
-    use(text[0])
-}"""},
-    {"StrictFault.EndedView at line 7", """func work()
-{
-    var list: Array!{u32}
-    list.add(1)
-    let first = ref list[0]
-    list.clear()
-    use(deref first)
-}"""},
-    {"StrictFault.EndedView at line 7", """func work()
-{
-    var list: Array!{u32}
-    list.add(1)
-    let all = list.toSlice()
-    list.clear()
-    use(all[0])
-}"""},
-    {"StrictFault.Released at line 8",  """func work()
-{
-    var list: Array!{String}
-    list.add(String.from("a"))
-    let text = list[0].toString()
-    let same = text
-    list.clear()
-    use(same[0])
-}"""},
-    {"fine",                            """func work()
-{
-    var list: Array!{u32}
-    list.add(1)
-    list.add(2)
-    var first = ref list[0]
-    list.clear()
-    list.add(3)
-    first = ref list[0]
-    deref first += 1
-    use(deref first)
-}"""},
-    {"fine",                            """func work()
-{
-    var list: Array!{String}
-    list.add(String.from("a"))
-    list.add(String.from("b"))
-    for ref item in list
-    {
+    {"StrictFault.Released at line 6",  """
+        func work()
+        {
+        var name = String.from("a")
+        let text = name.toString()
+        name.clear()
+        use(text[0])
+        }
+        """},
+    {"StrictFault.EndedView at line 7", """
+        func work()
+        {
+        var list: Array!{u32}
+        list.add(1)
+        let first = ref list[0]
+        list.clear()
+        use(deref first)
+        }
+        """},
+    {"StrictFault.EndedView at line 7", """
+        func work()
+        {
+        var list: Array!{u32}
+        list.add(1)
+        let all = list.toSlice()
+        list.clear()
+        use(all[0])
+        }
+        """},
+    {"StrictFault.Released at line 8",  """
+        func work()
+        {
+        var list: Array!{String}
+        list.add(String.from("a"))
+        let text = list[0].toString()
+        let same = text
+        list.clear()
+        use(same[0])
+        }
+        """},
+    {"fine",                            """
+        func work()
+        {
+        var list: Array!{u32}
+        list.add(1)
+        list.add(2)
+        var first = ref list[0]
+        list.clear()
+        list.add(3)
+        first = ref list[0]
+        deref first += 1
+        use(deref first)
+        }
+        """},
+    {"fine",                            """
+        func work()
+        {
+        var list: Array!{String}
+        list.add(String.from("a"))
+        list.add(String.from("b"))
+        for ref item in list
+        {
         item.append("c")
         use(item.toString()[0])
-    }
-    let copy = list[1]
-    list.clear()
-    use(copy.toString()[1])
-}"""},
-    {"StrictFault.Released at line 8",  """func work()
-{
-    var list: Array!{u32}
-    list.add(1)
-    for ref item in list
-    {
+        }
+        let copy = list[1]
+        list.clear()
+        use(copy.toString()[1])
+        }
+        """},
+    {"StrictFault.Released at line 8",  """
+        func work()
+        {
+        var list: Array!{u32}
+        list.add(1)
+        for ref item in list
+        {
         list.add(2)
         use(deref item)
-    }
-}"""},
-    {"StrictFault.Race at line 5",      """func work() fail
-{
-    var total = 0_u32
-    var group: Swag.TaskGroup
-    group.spawn(func|ref total|() { total += 1; })
-    total += 1
-    try group.join()
-}"""},
-    {"fine",                            """func work() fail
-{
-    var total = 0_u32
-    var group: Swag.TaskGroup
-    group.spawn(func|ref total|() { total += 1; })
-    try group.join()
-    total += 1
-}"""},
-    {"StrictFault.Race at line 6",      """func work() fail
-{
-    var total = 0_u32
-    var group: Swag.TaskGroup
-    group.spawn(func|ref total|() { total += 1; })
-    group.spawn(func|ref total|() { total += 1; })
-    try group.join()
-}"""},
-    {"StrictFault.Race at line 6",      """func work()
-{
-    var values: [4] u32
-    parallel for |ref values| _ in 4
-    {
+        }
+        }
+        """},
+    {"StrictFault.Race at line 5",      """
+        func work() fail
+        {
+        var total = 0_u32
+        var group: Swag.TaskGroup
+        group.spawn(func|ref total|() { total += 1; })
+        total += 1
+        try group.join()
+        }
+        """},
+    {"fine",                            """
+        func work() fail
+        {
+        var total = 0_u32
+        var group: Swag.TaskGroup
+        group.spawn(func|ref total|() { total += 1; })
+        try group.join()
+        total += 1
+        }
+        """},
+    {"StrictFault.Race at line 6",      """
+        func work() fail
+        {
+        var total = 0_u32
+        var group: Swag.TaskGroup
+        group.spawn(func|ref total|() { total += 1; })
+        group.spawn(func|ref total|() { total += 1; })
+        try group.join()
+        }
+        """},
+    {"StrictFault.Race at line 6",      """
+        func work()
+        {
+        var values: [4] u32
+        parallel for |ref values| _ in 4
+        {
         values[0] += 1
-    }
-}"""},
-    {"fine",                            """func work()
-{
-    var values: [4] u32
-    var total: Swag.AtomicValue!{u32}
-    parallel for |ref values, ref total| index in 4
-    {
+        }
+        }
+        """},
+    {"fine",                            """
+        func work()
+        {
+        var values: [4] u32
+        var total: Swag.AtomicValue!{u32}
+        parallel for |ref values, ref total| index in 4
+        {
         values[index] = 1
         total.add(1)
-    }
-    use(values[1])
-}"""},
-    {"fine",                            """func work() fail
-{
-    var lock: Swag.Mutex
-    var total = 0_u32
-    var group: Swag.TaskGroup
-    group.spawn(func|ref lock, ref total|() { Swag.scopedLock(ref lock); total += 1; })
-    scope
-    {
+        }
+        use(values[1])
+        }
+        """},
+    {"fine",                            """
+        func work() fail
+        {
+        var lock: Swag.Mutex
+        var total = 0_u32
+        var group: Swag.TaskGroup
+        group.spawn(func|ref lock, ref total|() { Swag.scopedLock(ref lock); total += 1; })
+        scope
+        {
         Swag.scopedLock(ref lock)
         total += 1
-    }
-    try group.join()
-}"""},
-    {"StrictFault.Deadlock",            """func work() fail
-{
-    var lock: Swag.Mutex
-    var group: Swag.TaskGroup
-    group.spawn(func|ref lock|() { Swag.scopedLock(ref lock); })
-    Swag.scopedLock(ref lock)
-    try group.join()
-}"""},
-    {"StrictFault.LockOrder",           """func work()
-{
-    var first:  Swag.Mutex
-    var second: Swag.Mutex
-    scope
-    {
+        }
+        try group.join()
+        }
+        """},
+    {"StrictFault.Deadlock",            """
+        func work() fail
+        {
+        var lock: Swag.Mutex
+        var group: Swag.TaskGroup
+        group.spawn(func|ref lock|() { Swag.scopedLock(ref lock); })
+        Swag.scopedLock(ref lock)
+        try group.join()
+        }
+        """},
+    {"StrictFault.LockOrder",           """
+        func work()
+        {
+        var first:  Swag.Mutex
+        var second: Swag.Mutex
+        scope
+        {
         Swag.scopedLock(ref first)
         Swag.scopedLock(ref second)
-    }
-    scope
-    {
+        }
+        scope
+        {
         Swag.scopedLock(ref second)
         Swag.scopedLock(ref first)
-    }
-}"""}]
+        }
+        }
+        """}]
 
 #test
 {
@@ -221,6 +251,18 @@ private struct Campaign
     holes:    [FaultCount] String     // The first accepted function that has this fault
 }
 
+// Returns all that the compiler says of a source.
+private func textOf(list: *const DiagnosticList)->String
+{
+    var result: String
+    for ref item in list.items
+    {
+        result.append(Format.toString("% % % %\n", item.start, item.length, item.id.name(), item.message))
+    }
+
+    return result
+}
+
 // Writes some functions, asks the checkers about them, and runs them all.
 private func attack(campaign: *Campaign, seed, count: u32, isWide: bool)
 {
@@ -235,7 +277,12 @@ private func attack(campaign: *Campaign, seed, count: u32, isWide: bool)
     }
 
     let judged = ParsedSources.from([writer.text.toString(), Swag.makeString(ref Support[0], Support.count)])
-    discard lowerSources(judged.sources.toSlice())
+    discard lowerSources(judged.sources.toSlice(), {workers: 1})
+
+    // Neither the number of threads nor another run changes a word.
+    let again = ParsedSources.from([writer.text.toString(), Swag.makeString(ref Support[0], Support.count)])
+    discard lowerSources(again.sources.toSlice(), {workers: 4})
+    Swag.require(textOf(ref judged.units[0].diagnostics) == textOf(ref again.units[0].diagnostics))
     var isRefused: Array!{bool}
     isRefused.resize(count)
     for ref item in judged.units[0].diagnostics.items where Utf8.startsWith(item.id.name(), "strict_err_")

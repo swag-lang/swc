@@ -195,11 +195,10 @@ impl PaneBar
 
         with bar.address = PathBar.create(bar, "scope.pane.address")
         {
-            .focusPolicy                = .Click
+            .focusPolicy     = .Click
             .breadcrumb.maxVisibleItems = 3
-            .breadcrumb.overflowAlways  = true
-            .position.height            = Explorer.ControlSize
-            .sigNavigate                += func|window|(_, path)
+            .position.height = Explorer.ControlSize
+            .sigNavigate     += func|window|(_, path)
             {
                 window.openExplorer(path)
             }
@@ -317,11 +316,23 @@ impl PaneBar
         // Linked media say how far this one stands from the others beside its name.
         let name  = Path.fileName(path) orelse path
         let label = workspace ? workspace.mediaCaption(window, name) : String.from(name)
-        let key   = Format.toString("%\n%", path, label)
+        let size  = themeRowIconSize(.themeMetrics())
+        var icon: Icon
+        if card or window.isLocationViewer()
+        {
+            icon = window.directoryGlyph(path, size)
+        }
+        else
+        {
+            // The glyph the listing draws for the same name, in the hue of its kind.
+            icon       = window.fileNameIcon(name, size)
+            icon.color = .theme().fileGlyph(path, false, size).color
+        }
+        let key   = Format.toString("%\n%\n%", path, label, icon.color.argb)
         if .shown != key
         {
             .shown = key
-            .fillBreadcrumb(path, label)
+            .fillBreadcrumb(path, label, icon)
         }
 
         .layout()
@@ -342,7 +353,8 @@ impl PaneBar
         .choices.setQuietText(plugin.displayName())
     }
 
-    private mtd fillBreadcrumb(path: string, leaf: string)
+    // Fills the path of the file, its glyph before its name.
+    private mtd fillBreadcrumb(path: string, leaf: string, leafIcon: Icon)
     {
         let breadcrumb = .address.breadcrumb
         breadcrumb.clear()
@@ -365,7 +377,7 @@ impl PaneBar
         {
             left -= 1
             let name = left != 0 ? (Path.fileName(part.toString()) orelse part.toString()) : leaf
-            breadcrumb.addItem(name, hasArrow: left != 0, tag: part.toString())
+            breadcrumb.addItem(name, left != 0 ? Icon{} : leafIcon, hasArrow: left != 0, tag: part.toString())
         }
 
         .address.setText(path)
@@ -499,6 +511,27 @@ impl ViewerWindow
         let card      = not .cardFolder.isEmpty()
         let exploring = .isExploring()
         let archive   = exploring and .explorer and .explorer.listing.isArchive
+        if exploring and .explorer
+        {
+            .explorer.addNavigationItems(menu)
+            menu.addSeparator()
+            menu.addItem(ViewerCommands.PinFolder)
+            menu.addItem(ViewerCommands.ChooseFolder)
+            if .workspace
+            {
+                menu.addItem(ViewerCommands.FolderTree)
+            }
+
+            menu.addItem(ViewerCommands.TreeMode)
+            menu.addItem(ViewerCommands.Places)
+            if .explorer.treeMode
+            {
+                menu.addItem(ViewerCommands.TreeFiles)
+            }
+
+            menu.addSeparator()
+        }
+
         if archive or not exploring and not card and not (.paneBar.choices.isLocallyVisible())
         {
             menu.addItem(ViewerCommands.ViewAs)

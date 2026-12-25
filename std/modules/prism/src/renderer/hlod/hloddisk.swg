@@ -321,15 +321,8 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
         nodes.add(node)
     }
 
-    let temporary = Format.toString("%.%{X016}.tmp", location, Guid64.random().value)
-    var published = false
-    defer
-    {
-        if not published
-        {
-            catch File.delete(temporary)
-        }
-    }
+    var staged    = File.stage(location.toString())
+    let temporary = staged.path.toString()
 
     var stream = try File.openWrite(temporary)
     var parts: Array!{HlodPart}
@@ -446,8 +439,7 @@ internal func writeHlodLevel(path: string, cellSize: u32, scene: *const Scene, p
     }
 
     stream.close()
-    try File.move(location, temporary, false)
-    published = true
+    try staged.commit(replace: false, durable: false)
     if descriptors
     {
         deref descriptors = #move meshes

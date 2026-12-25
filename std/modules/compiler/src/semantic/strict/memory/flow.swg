@@ -31,6 +31,7 @@ struct MemoryFlow
     high:        Array!{u64}
     told:        Array!{bool}     // By bit: a read was already reported
     seen:        Array!{u32}
+    readParts: MarkTable
     known:       RegionVisits     // The same regions
     isActive:    Array!{bool}     // By block: something ends or moves in it
     waiting:     Array!{u32}
@@ -876,6 +877,7 @@ impl MemoryChecker
     private mtd readReachable(at, start: u32, first, size: u64, name: NameId)
     {
         .readRegion(at, .graph.find(start), first, size, name, 0)
+        .flow.readParts.clear()
         .flow.known.start(.graph.regions.count)
         .flow.seen.clear()
         discard .flow.known.add(.graph.find(start))
@@ -900,7 +902,63 @@ impl MemoryChecker
                 .readRegion(at, next, 0, WholeSize, name, 0)
             }
 
+            if k == 0
+            {
+                .readHolders(at, region, name)
+            }
+
+            // What a call found can be a part of it, with addresses that the code gave this part only.
+            for ref part in rangeOf(ref .backLinks, .backStart[region], .backStart[region + 1] - .backStart[region])
+            {
+                let found = .graph.find(part.region)
+                if .graph.regions[found].isLoose and
+                   (k != 0 or meets(part.first, part.size, first, size)) and
+                   .flow.known.add(found)
+                {
+                    .graph.steps += 1
+                    .flow.seen.add(found)
+                    .readRegion(at, found, 0, WholeSize, name, 0)
+                }
+            }
+
             k += 1
+        }
+    }
+
+    // Reads the part of each object that a region found by a call can be: what is there has an address in the object, and not always one in
+    // the region.
+    private mtd readHolders(at, region: u32, name: NameId)
+    {
+        let item = ref .graph.regions[region]
+        var next = item.isLoose ? item.firstLink : NoValue
+        while next != NoValue
+        {
+            let link   = .graph.links[next]
+            let holder = .graph.find(link.region)
+            next = link.next
+            if link.kind != .Inside and link.kind != .Same or
+               link.size == WholeSize or
+               not .flow.readParts.add(mixed(mixed(holder, link.first), link.size), 1)
+            {
+                continue
+            }
+
+            .graph.steps += 1
+            .readRegion(at, holder, link.first, link.size, name, 0)
+            var word = .graph.regions[holder].firstWord
+            while word != NoValue
+            {
+                let inner  = .graph.words[word]
+                let target = .graph.find(inner.target)
+                word = inner.next
+                if inner.use != .None and meets(inner.offset, inner.size, link.first, link.size) and .flow.known.add(target)
+                {
+                    .flow.seen.add(target)
+                    .readRegion(at, target, 0, WholeSize, name, 0)
+                }
+            }
+
+            .readHolders(at, holder, name)
         }
     }
 

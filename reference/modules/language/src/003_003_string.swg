@@ -298,51 +298,70 @@ Equivalent strings can be written using escape sequences or raw notation.
 }
 
 /**
-# Multiline Raw Strings
-
-A raw string spans several lines with the '"""' delimiters. Its lines lose the same
-leading spaces as the lines of an ordinary multiline string, described below:
-re-indentation is layout, not escaping.
-*/
-#test
-{
-    const a = #raw """this is
-                a
-                string
-                """
-}
-
-/**
 # Multiline Strings
 
-Multiline strings start and end with '"""'. Unlike raw strings, escape sequences
-are still processed.
+A string that spans several lines uses the '"""' delimiters. The opening quotes end their
+line, and the closing ones stand alone on theirs. The value is made of the lines between them:
 
-Every line after the first loses its leading spaces up to the column just after the
-opening '"""', so the lines line up under the text that starts the string. Spaces
-beyond that column are kept, which is how a nested block keeps its indentation.
+* each line loses the indentation of the closing quotes, and spaces beyond it are kept, which
+  is how a nested block keeps its own indentation;
+* the line ending after the opening quotes and the one before the closing quotes are not part
+  of the value, so a value that ends with a newline has an empty line before the closing quotes.
+
+The column of the opening quotes plays no part: renaming what holds the string changes
+nothing. A line that holds only blanks may be indented less. Text on the line of either
+delimiter, or a line that does not start with the indentation of the closing quotes, is an
+error. Escape sequences are processed.
+
+A '"""' literal that stays on one line holds what is between the quotes, which is convenient
+for a text that contains quotes.
 */
 #test
 {
-    const a = """this is
-                 a
-                   string
-                 """
-    #assert(a == "this is\na\n  string\n")
+    const a = """
+        this is
+        a
+          string
+        """
+    #assert(a == "this is\na\n  string")
+
+    const b = """
+        one line, then a newline
+
+        """
+    #assert(b == "one line, then a newline\n")
+
+    const c = """say "hi" twice"""
+    #assert(c == "say \"hi\" twice")
 }
 
 /**
 In an ordinary multiline string, ending a line with '\' prevents the following
-end-of-line from being included. A '#raw' string keeps the backslash and line
-break because escape sequences are disabled.
+end-of-line from being included.
 */
 #test
 {
-    const a = """\
-              this is
-              a
-              string
-              """
+    const a = """
+        this \
+        is one \
+        line
+        """
+    #assert(a == "this is one line")
+}
+
+/**
+# Multiline Raw Strings
+
+A '#raw' string follows the same layout, since re-indentation is layout and not escaping.
+It keeps a backslash and the line break after it, because escape sequences are disabled.
+*/
+#test
+{
+    const a = #raw """
+        C:\temp \
+          next
+        """
+    #assert(a == "C:\\temp \\\n  next")
 }
 
 /**

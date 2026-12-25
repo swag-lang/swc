@@ -28,13 +28,15 @@ func runTimeCommand(window: *ViewerWindow, id: string, argument: string = "")
 // Every placed event is counted once in the period that holds it, and empty periods stay in place.
 #test
 {
-    const Source = """2024-05-01 10:00:00,250 INFO ready
-                      2024-05-01 10:00:00,900 WARN slow
-                      2024-05-01 10:00:01,000 ERROR failed
-                      DEBUG untimed
-                      2024-05-01 10:00:09,000 FATAL stopped
-                      2024-05-01 10:00:09,999 no level
-                      Nov 23 08:15:30 another calendar"""
+    const Source = """
+        2024-05-01 10:00:00,250 INFO ready
+        2024-05-01 10:00:00,900 WARN slow
+        2024-05-01 10:00:01,000 ERROR failed
+        DEBUG untimed
+        2024-05-01 10:00:09,000 FATAL stopped
+        2024-05-01 10:00:09,999 no level
+        Nov 23 08:15:30 another calendar
+        """
     let index    = indexOf(Source)
     let events   = index.events.toSlice()
     let timeline = PlainText.LogTimeline.build(events, .All, {})

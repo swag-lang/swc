@@ -6,17 +6,21 @@ using Core, Core.Math
 func bytesOfWords(values: [..] const u32)->[..] const u8 => Swag.makeSlice(cast([*] const u8, values.buffer), cast(u64, values.count) * 4)
 
 const SolidVertex = """
-                    layout(location = 0) in vec2 position;
-                    layout(location = 1) in vec3 color;
-                    layout(location = 0) out vec3 vertexColor;
-                    void main() { gl_Position = vec4(position, 0.0, 1.0); vertexColor = color; }
-                    """
+
+    layout(location = 0) in vec2 position;
+    layout(location = 1) in vec3 color;
+    layout(location = 0) out vec3 vertexColor;
+    void main() { gl_Position = vec4(position, 0.0, 1.0); vertexColor = color; }
+
+    """
 
 const SolidFragment = """
-                      layout(location = 0) in vec3 vertexColor;
-                      layout(location = 0) out vec4 fragmentColor;
-                      void main() { fragmentColor = vec4(vertexColor, 1.0); }
-                      """
+
+    layout(location = 0) in vec3 vertexColor;
+    layout(location = 0) out vec4 fragmentColor;
+    void main() { fragmentColor = vec4(vertexColor, 1.0); }
+
+    """
 
 // Returns the RGBA bytes of pixel (`x`, `y`) of an image, `y` counted from the bottom row.
 func pixelAt(image: *const Pixel.Image, x, y: u32)->[4] u8
@@ -82,18 +86,22 @@ struct QuadPush
 }
 
 const TexturedVertex = """
-                       layout(location = 0) in vec3 position;
-                       layout(location = 1) in vec2 coord;
-                       layout(location = 0) out vec2 vertexCoord;
-                       void main() { gl_Position = vec4(position, 1.0); vertexCoord = coord; }
-                       """
+
+    layout(location = 0) in vec3 position;
+    layout(location = 1) in vec2 coord;
+    layout(location = 0) out vec2 vertexCoord;
+    void main() { gl_Position = vec4(position, 1.0); vertexCoord = coord; }
+
+    """
 
 const TexturedFragment = """
-                         layout(location = 0) in vec2 vertexCoord;
-                         layout(location = 0) out vec4 fragmentColor;
-                         PRISM_PUSH_CONSTANTS { uint textureIndex; uint samplerIndex; } pc;
-                         void main() { fragmentColor = texture(prismTexture2D(none, pc.textureIndex, pc.samplerIndex), vertexCoord); }
-                         """
+
+    layout(location = 0) in vec2 vertexCoord;
+    layout(location = 0) out vec4 fragmentColor;
+    PRISM_PUSH_CONSTANTS { uint textureIndex; uint samplerIndex; } pc;
+    void main() { fragmentColor = texture(prismTexture2D(none, pc.textureIndex, pc.samplerIndex), vertexCoord); }
+
+    """
 
 // A near textured quad hides a far one drawn after it, the depth test decides, and texels are exact.
 #test
@@ -153,11 +161,13 @@ const TexturedFragment = """
 }
 
 const WriteCompute = """
-                     layout(local_size_x = 4) in;
-                     PRISM_PUSH_CONSTANTS { uint slot; } pc;
-                     PRISM_BUFFER(OutWords) { uint words[]; } PRISM_BUFFER_INSTANCE(outBuffers);
-                     void main() { prismBuffer(outBuffers, pc.slot).words[gl_GlobalInvocationID.x] = gl_GlobalInvocationID.x * 3u + 1u; }
-                     """
+
+    layout(local_size_x = 4) in;
+    PRISM_PUSH_CONSTANTS { uint slot; } pc;
+    PRISM_BUFFER(OutWords) { uint words[]; } PRISM_BUFFER_INSTANCE(outBuffers);
+    void main() { prismBuffer(outBuffers, pc.slot).words[gl_GlobalInvocationID.x] = gl_GlobalInvocationID.x * 3u + 1u; }
+
+    """
 
 // A compute dispatch writes a storage buffer through the bindless table.
 #test
@@ -187,11 +197,13 @@ const WriteCompute = """
 }
 
 const FaultCompute = """
-                     layout(local_size_x = 4) in;
-                     PRISM_PUSH_CONSTANTS { uint slot; uint count; } pc;
-                     PRISM_BUFFER(OutWords) { uint words[]; } PRISM_BUFFER_INSTANCE(outBuffers);
-                     void main() { prismBuffer(outBuffers, pc.slot).words[gl_GlobalInvocationID.x % pc.count] = 1u; }
-                     """
+
+    layout(local_size_x = 4) in;
+    PRISM_PUSH_CONSTANTS { uint slot; uint count; } pc;
+    PRISM_BUFFER(OutWords) { uint words[]; } PRISM_BUFFER_INSTANCE(outBuffers);
+    void main() { prismBuffer(outBuffers, pc.slot).words[gl_GlobalInvocationID.x % pc.count] = 1u; }
+
+    """
 
 // A submission fails when a shader that it ran did something undefined, with the pipeline, the
 // operation and the invocation, and the next submission starts again.

@@ -197,16 +197,12 @@ struct Explorer
         status:        *Label
         failure:       *ViewerErrorView
         extractAll:    *IconButton
-        modeMenu:      *IconButton     // Opens the Explorer's view options.
-        sortButton:    *IconButton     // Opens the sort choices for the tiles.
-        pinFolder:     *IconButton
+        modeMenu:      *IconButton       // Opens the Explorer's view options.
+        sortButton:    *IconButton       // Opens the sort choices for the tiles.
         paneForm:      *PaneSelector     // Tree, Folder or File.
         linkButton:    *IconButton       // The link of the pane, which starts its foot.
         moreButton:    *IconButton       // The other actions of the pane, among them adding one.
         closeButton:   *IconButton       // Closes the pane.
-        backButton:    *IconButton
-        forwardButton: *IconButton
-        upButton:      *IconButton
         searchButton:  *IconButton
         kindChip:      *ExplorerChip
         queryChip:     *ExplorerChip     // The name looked for.
@@ -218,7 +214,6 @@ struct Explorer
         compareLink:   *IconButton
         stopLink:      *IconButton
         skippedLink:   *IconButton     // Opens the places a search did not enter.
-        filesLink:     *IconButton     // Lists or hides the files of the tree.
         emptyBelow:    *IconButton     // The two ways out of an empty filter result.
         emptyClear:    *IconButton
         filter:        *EditBox
@@ -624,33 +619,10 @@ impl Explorer
 
         .paneForm = PaneSelector.create(line, .window)
 
-        // The navigation acts on this cell's own history.
-        with .backButton = IconButton.createQuiet(line, menu: false)
-        {
-            .setIcon(theme.icon(.ChevronLeft, iconSize))
-            .resize(ControlSize, ControlSize)
-            .sigPressed += func|view = me|(_) { view.goBack() }
-        }
-
-        with .forwardButton = IconButton.createQuiet(line, menu: false)
-        {
-            .setIcon(theme.icon(.ChevronRight, iconSize))
-            .resize(ControlSize, ControlSize)
-            .sigPressed += func|view = me|(_) { view.goForward() }
-        }
-
-        with .upButton = IconButton.createQuiet(line, menu: false)
-        {
-            .setIcon(theme.icon(.ParentFolder, iconSize))
-            .resize(ControlSize, ControlSize)
-            .sigPressed += func|view = me|(_) { view.goUp() }
-        }
-
         with .address = PathBar.create(line, "scope.explorer.address")
         {
             .focusPolicy                = .Click
             .breadcrumb.maxVisibleItems = 3
-            .breadcrumb.overflowAlways  = true
             .breadcrumb.overflowCommand = ViewerCommands.ChooseFolder
             .position.height            = ControlSize
             .sigNavigate                += func|explorer = me|(_, path)
@@ -787,14 +759,6 @@ impl Explorer
             .layoutSpec.alignY = .Center
             .resize(0, ControlSize)
             .hide()
-        }
-
-        // The command names the pin for menus and the lens: the bar shows its glyph alone.
-        with .pinFolder = IconButton.createQuiet(.tools, ViewerCommands.PinFolder, menu: false)
-        {
-            .updateFlags(add: .IconOnly)
-            .layoutSpec.alignY = .Center
-            .resize(ControlSize, ControlSize)
         }
 
         with .searchButton = IconButton.createQuiet(.tools, menu: false)
@@ -990,10 +954,7 @@ impl Explorer
         }
 
         page.addCommand(ViewerCommands.Refresh, .window, accented: false)
-        if not .pinFolder.isLocallyVisible()
-        {
-            page.addCommand(ViewerCommands.PinFolder, .window, accented: false)
-        }
+        page.addCommand(ViewerCommands.PinFolder, .window, accented: false)
     }
 
     // Reports whether the page lists files in columns the reader can choose. The listing of an

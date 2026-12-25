@@ -3,20 +3,24 @@
 #test
 {
     let source =
-        """func a()->s32 { return 1; let b = 2; return b }
-           #[Swag.Warning("all", .Disable)]
-           func c()->s32 { return 1; let b = 2; return b }
-           #[Swag.Warning("all", .Disable), Swag.Warning("sema_warn_unreachable_code", .Error)]
-           func d()->s32 { return 1; let b = 2; return b }
-           #warning("size ", 4)
-           #test { Swag.assert(a() == 1) }"""
+        """
+            func a()->s32 { return 1; let b = 2; return b }
+            #[Swag.Warning("all", .Disable)]
+            func c()->s32 { return 1; let b = 2; return b }
+            #[Swag.Warning("all", .Disable), Swag.Warning("sema_warn_unreachable_code", .Error)]
+            func d()->s32 { return 1; let b = 2; return b }
+            #warning("size ", 4)
+            #test { Swag.assert(a() == 1) }
+            """
     let expected =
-        """6:1 sema_warn_compiler_warning: compile-time warning: size 4
-           1:27 sema_warn_unreachable_code: unreachable code; [help] remove it, or move it before the statement that stops the flow
-           1:17 sema_note_flow_stops_here: the flow of the block stops here
-           5:27 sema_warn_unreachable_code: unreachable code; [help] remove it, or move it before the statement that stops the flow
-           5:17 sema_note_flow_stops_here: the flow of the block stops here
-           7:14 sema_warn_assert_in_test: 'Swag.assert' states a program invariant, which a safety setting can remove; [help] state what the test verifies with 'Swag.require', or with 'Swag.check' to let it go on"""
+        """
+            6:1 sema_warn_compiler_warning: compile-time warning: size 4
+            1:27 sema_warn_unreachable_code: unreachable code; [help] remove it, or move it before the statement that stops the flow
+            1:17 sema_note_flow_stops_here: the flow of the block stops here
+            5:27 sema_warn_unreachable_code: unreachable code; [help] remove it, or move it before the statement that stops the flow
+            5:17 sema_note_flow_stops_here: the flow of the block stops here
+            7:14 sema_warn_assert_in_test: 'Swag.assert' states a program invariant, which a safety setting can remove; [help] state what the test verifies with 'Swag.require', or with 'Swag.check' to let it go on
+            """
     expectMessages(source, expected)
 }
 
@@ -24,26 +28,28 @@
 #test
 {
     let source =
-        """func a(x: s32)->s32
-           {
-               switch x
-               {
-               case 1: return 1
-               case 2: return 2
-               }
-               return 0
-           }
-           func b(x: s32)->s32
-           {
-               if x == 1 { return 1 }
-               return 0
-           }
-           func c()->s32
-           {
-               scope(Out) { for { break to Out } }
-               return 3
-           }
-           #main { Swag.print(a(1), a(3), b(1), b(2), c()) }"""
+        """
+            func a(x: s32)->s32
+            {
+                switch x
+                {
+                case 1: return 1
+                case 2: return 2
+                }
+                return 0
+            }
+            func b(x: s32)->s32
+            {
+                if x == 1 { return 1 }
+                return 0
+            }
+            func c()->s32
+            {
+                scope(Out) { for { break to Out } }
+                return 3
+            }
+            #main { Swag.print(a(1), a(3), b(1), b(2), c()) }
+            """
     expectOutput(source, "10103")
 }
 
@@ -51,21 +57,25 @@
 #test
 {
     let source =
-        """func a(x: s32)->bool { return x }
-           func b(p: *u8) { discard p }
-           func c(p: maybe *u8) { Swag.assert(p != null); b(p); defer b(p) }
-           func d(x: bool = "no") { discard x }
-           enum E: s32 { A = 1 }
-           const F = cast(E, 2_s32)
-           func g(x: f32) { discard x + #prom 1 }"""
+        """
+            func a(x: s32)->bool { return x }
+            func b(p: *u8) { discard p }
+            func c(p: maybe *u8) { Swag.assert(p != null); b(p); defer b(p) }
+            func d(x: bool = "no") { discard x }
+            enum E: s32 { A = 1 }
+            const F = cast(E, 2_s32)
+            func g(x: f32) { discard x + #prom 1 }
+            """
     let expected =
-        """6:11 sema_err_cannot_cast: cannot cast from 's32' to 'E'
-           1:31 sema_err_cannot_cast: return value has type 's32', but function 'a' returns 'bool'
-           1:31 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional
-           3:62 sema_err_cannot_cast: argument 1 for call to 'b' has type 'maybe *u8', but parameter 'p' needs '*u8'
-           2:8 sema_note_parameter_declared_here: parameter 'p' of 'b' is declared here
-           4:18 sema_err_cannot_cast: cannot cast from 'string' to 'bool'
-           7:30 sema_err_modifier_only_integer: modifier '#prom' needs an integer type, found 'f32'"""
+        """
+            6:11 sema_err_cannot_cast: cannot cast from 's32' to 'E'
+            1:31 sema_err_cannot_cast: return value has type 's32', but function 'a' returns 'bool'
+            1:31 sema_note_cast_explicit: consider an explicit cast if this conversion is intentional
+            3:62 sema_err_cannot_cast: argument 1 for call to 'b' has type 'maybe *u8', but parameter 'p' needs '*u8'
+            2:8 sema_note_parameter_declared_here: parameter 'p' of 'b' is declared here
+            4:18 sema_err_cannot_cast: cannot cast from 'string' to 'bool'
+            7:30 sema_err_modifier_only_integer: modifier '#prom' needs an integer type, found 'f32'
+            """
     expectMessages(source, expected)
 }
 
@@ -73,10 +83,12 @@
 #test
 {
     let source =
-        """var calls = 0
-           func count(x: bool)->bool { calls += 1; return x }
-           func size(p: maybe *s32)->s32 { Swag.assert(p != null); return deref p }
-           #main { var x = 5; Swag.assert(count(false)); Swag.print(calls, size(ref x)) }"""
+        """
+            var calls = 0
+            func count(x: bool)->bool { calls += 1; return x }
+            func size(p: maybe *s32)->s32 { Swag.assert(p != null); return deref p }
+            #main { var x = 5; Swag.assert(count(false)); Swag.print(calls, size(ref x)) }
+            """
     expectOutput(source, "05", {safety: {asserts: false}})
 }
 

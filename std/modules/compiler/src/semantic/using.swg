@@ -94,6 +94,82 @@ func findName(body: *Body, name: NameId)->Found
     return result
 }
 
+// ------------------------------------------------------------------------------------------------
+// Members that fields lend
+//
+// A struct has the members of its `using` fields. The one that crosses the fewest of them is the member, and two
+// that cross as many are refused.
+
+struct Lending
+{
+    first: u32     // Index of the `using` field that leads to the member, or `NoValue`
+    other: u32     // Another one that leads to it across as many fields, or `NoValue`
+    depth: u32     // Number of `using` fields to cross
+}
+
+// Finds the `using` fields of a struct that lead to a member of a name. `declares` tells whether a type has it.
+func findLending(body: *Body, type: TypeId, name: NameId, declares: func(*Body, TypeId, NameId)->bool, level = 0_u32)->Lending
+{
+    let program = body.program
+    let layout  = deref program.types.structOf(type)
+    var result  = Lending{first: NoValue, other: NoValue}
+    for i in layout.fieldCount
+    {
+        let field = deref ref program.types.fields[layout.firstField + i]
+        if not field.isUsing
+        {
+            continue
+        }
+
+        let inner     = lentType(program, field.type)
+        let kind      = program.types.kindOf(inner)
+        let isStruct  = kind == .Struct or kind == .Record
+        let isRunning = isStruct and program.types.structOf(inner).state == .Running
+        if isStruct and not isRunning
+        {
+            completeType(program, inner)
+        }
+
+        var depth = declares(body, inner, name) ? 1_u32 : 0
+        if depth == 0 and isStruct and not isRunning and level < 8
+        {
+            let below = findLending(body, inner, name, declares, level + 1)
+            depth = below.first != NoValue ? below.depth + 1 : 0
+        }
+
+        if depth == 0
+        {
+            continue
+        }
+
+        if result.first == NoValue or depth < result.depth
+        {
+            result = {i, NoValue, depth}
+        }
+        else if depth == result.depth and result.other == NoValue
+        {
+            result.other = i
+        }
+    }
+
+    return result
+}
+
+// Returns the type whose members a `using` field of this type lends.
+func lentType(program: *const Program, type: TypeId)->TypeId
+{
+    return TypeTable.isAddress(program.types.kindOf(type)) ? program.types.get(type).element : type
+}
+
+// Reports a member that two `using` fields of `type` lead to.
+func rejectLending(body: *Body, type: TypeId, name: NameId, lending: Lending, node: NodeId)->Operand
+{
+    let program = body.program
+    let first   = program.types.structOf(type).firstField
+    let text    = program.names.get(name)
+    return body.reject(.SemaErrAmbiguousLentMember, node, {"sym", text}, {"value", program.names.get(program.types.fields[first + lending.first].name)}, {"arg", program.names.get(program.types.fields[first + lending.other].name)})
+}
+
 // Returns whether an enum has a value of this name, for the code of its functions.
 private func namesValue(program: *Program, type: TypeId, name: NameId)->bool
 {

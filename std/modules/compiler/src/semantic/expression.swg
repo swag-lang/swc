@@ -1254,6 +1254,16 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
     let text    = program.names.get(name)
     let isTuple = body.typeOf(subject.type).flags & .Tuple
     let own     = directField(program, layout, name)
+    var lending = Lending{first: NoValue, other: NoValue}
+    if not isTuple and not own
+    {
+        lending = findLending(body, subject.type, name, ref declaresField)
+        if lending.other != NoValue
+        {
+            return rejectLending(body, subject.type, name, lending, node)
+        }
+    }
+
     for i in layout.fieldCount
     {
         // The own field of a struct hides the ones that it borrows.
@@ -1267,7 +1277,7 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
         let isIt  = isTuple ? Format.toString("item%", i) == text : field.name == name
         if not isIt
         {
-            if not field.isUsing or own
+            if not field.isUsing or own or lending.first != NoValue and i != lending.first
             {
                 continue
             }
@@ -1354,6 +1364,21 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
     return Operand.nothing()
 }
 
+// Returns whether a struct has a field of this name, without those that it borrows.
+private func declaresField(body: *Body, type: TypeId, name: NameId)->bool
+{
+    let kind = body.kindOf(type)
+    return (kind == .Struct or kind == .Record) and directField(body.program, body.program.types.structOf(type), name)
+}
+
+// Returns whether a struct has a declaration of this name, without those of what it borrows.
+private func declaresMember(body: *Body, type: TypeId, name: NameId)->bool
+{
+    let program = body.program
+    return program.types.kindOf(type) == .Struct and
+           findVisible(program, body.unit, program.types.structOf(type).symbol, name) != 0
+}
+
 // Returns whether a struct has a field of its own with that name.
 private func directField(program: *const Program, layout: StructLayout, name: NameId)->bool
 {
@@ -1430,30 +1455,27 @@ func placeOfField(body: *Body, subject: Operand, field: *const Field)->Operand
 }
 
 // Returns the member a type gives by name: an enum value, a constant or a function.
-// Finds a name in the types of the fields that a struct declares with `using`, which lend theirs.
-private func lentMember(body: *Body, type: TypeId, name: NameId, depth = 0_u32)->SymbolId
+// Finds a name in the types of the fields that a struct declares with `using`, which lend theirs, or `Nothing`.
+private func lentMember(body: *Body, type: TypeId, name: NameId, node: NodeId, depth = 0_u32)->Operand
 {
     let program = body.program
     completeType(program, type)
-    let layout = deref program.types.structOf(type)
-    for i in layout.fieldCount
+    let lending = findLending(body, type, name, ref declaresMember)
+    if lending.other != NoValue
     {
-        let field = deref ref program.types.fields[layout.firstField + i]
-        let held  = field.isUsing and TypeTable.isAddress(program.types.kindOf(field.type)) ? program.types.get(field.type).element : field.type
-        if not field.isUsing or program.types.kindOf(held) != .Struct or depth == 8
-        {
-            continue
-        }
-
-        let found  = findVisible(program, body.unit, program.types.structOf(held).symbol, name)
-        let result = found != 0 ? found : lentMember(body, held, name, depth + 1)
-        if result != 0
-        {
-            return result
-        }
+        return rejectLending(body, type, name, lending, node)
     }
 
-    return 0
+    if lending.first == NoValue or depth == 8
+    {
+        return Operand.nothing()
+    }
+
+    let layout = program.types.structOf(type)
+    let held   = lentType(program, program.types.fields[layout.firstField + lending.first].type)
+    return declaresMember(body, held, name)
+           ? symbolOperand(body, findVisible(program, body.unit, program.types.structOf(held).symbol, name), node)
+           : lentMember(body, held, name, node, depth + 1)
 }
 
 private func typeMember(body: *Body, type: TypeId, node: NodeId)->Operand
@@ -1511,10 +1533,13 @@ private func typeMember(body: *Body, type: TypeId, node: NodeId)->Operand
         }
     }
 
-    let lent = kind == .Struct ? lentMember(body, type, name) : 0_u32
-    if lent != 0
+    if kind == .Struct
     {
-        return symbolOperand(body, lent, node)
+        let lent = lentMember(body, type, name, node)
+        if lent.kind != .Nothing
+        {
+            return lent
+        }
     }
 
     let what = kind == .Enum ? "enum" : kind == .Struct ? "struct" : kind == .Interface ? "interface" : "type"
@@ -4108,38 +4133,29 @@ private func fieldOfType(body: *Body, node: NodeId)->Operand
 
     completeType(program, owner.type)
     let kind = body.kindOf(owner.type)
-    let type = kind == .Struct or kind == .Record ? typeOfField(program, owner.type, body.nameOf(tree.slot(node, 1))) : Native.Invalid
-    return type == Native.Invalid ? Operand.nothing() : Operand.typeName(type)
+    return kind == .Struct or kind == .Record ? typeOfField(body, owner.type, body.nameOf(tree.slot(node, 1)), node) : Operand.nothing()
 }
 
-// Returns the type of a field of a struct, or of one that it borrows, or `Invalid`.
-private func typeOfField(program: *Program, type: TypeId, name: NameId)->TypeId
+// Returns the type of a field of a struct, or of one that it borrows, or `Nothing`.
+private func typeOfField(body: *Body, type: TypeId, name: NameId, node: NodeId)->Operand
 {
-    let layout = deref program.types.structOf(type)
-    let own    = findField(ref program.types, layout, name)
+    let program = body.program
+    let layout  = deref program.types.structOf(type)
+    let own     = findField(ref program.types, layout, name)
     if own != NoValue
     {
-        return program.types.fields[own].type
+        return Operand.typeName(program.types.fields[own].type)
     }
 
-    for i in layout.firstField until layout.firstField + layout.fieldCount
+    let lending = findLending(body, type, name, ref declaresField)
+    if lending.other != NoValue
     {
-        let field = deref ref program.types.fields[i]
-        if not field.isUsing
-        {
-            continue
-        }
-
-        let inner = TypeTable.isAddress(program.types.kindOf(field.type)) ? program.types.get(field.type).element : field.type
-        completeType(program, inner)
-        let result = typeOfField(program, inner, name)
-        if result != Native.Invalid
-        {
-            return result
-        }
+        return rejectLending(body, type, name, lending, node)
     }
 
-    return Native.Invalid
+    return lending.first == NoValue
+           ? Operand.nothing()
+           : typeOfField(body, lentType(program, program.types.fields[layout.firstField + lending.first].type), name, node)
 }
 
 // Evaluates `#fullnameof`: the name of what an expression refers to, after those of the scopes that hold it.

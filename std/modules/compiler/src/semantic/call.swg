@@ -419,7 +419,12 @@ private func findMethod(body: *Body, site: *CallSite, subject: Operand, node: No
             return ownedOperand(body, owner, found, name, node)
         }
 
-        let next = lender(body, target, name)
+        let next = lender(body, target, name, node)
+        if next.isError()
+        {
+            return next
+        }
+
         if next.kind == .Nothing
         {
             break
@@ -483,7 +488,7 @@ private func lendsCallee(body: *Body, type: TypeId, name: NameId, depth: u32)->b
 }
 
 // Returns the `using` field that lends a function of this name, or `Nothing`.
-func lender(body: *Body, subject: Operand, name: NameId)->Operand
+func lender(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
 {
     let program = body.program
     let kind    = body.kindOf(subject.type)
@@ -493,19 +498,28 @@ func lender(body: *Body, subject: Operand, name: NameId)->Operand
     }
 
     completeType(program, subject.type)
-    let layout = deref program.types.structOf(subject.type)
-    for i in layout.fieldCount
+    let lending = findLending(body, subject.type, name, ref declaresCallee)
+    if lending.other != NoValue
     {
-        let field = deref ref program.types.fields[layout.firstField + i]
-        if field.isUsing and lendsCallee(body, field.type, name, 0)
-        {
-            let place = placeOfField(body, subject, ref field)
-            let known = subject.path == 0 ? place : withPath(body, place, pathOfField(body, subject.path, field.name))
-            return readLate(body, known, 0)
-        }
+        return rejectLending(body, subject.type, name, lending, node)
     }
 
-    return Operand.nothing()
+    if lending.first == NoValue
+    {
+        return Operand.nothing()
+    }
+
+    let field = deref ref program.types.fields[program.types.structOf(subject.type).firstField + lending.first]
+    let place = placeOfField(body, subject, ref field)
+    let known = subject.path == 0 ? place : withPath(body, place, pathOfField(body, subject.path, field.name))
+    return readLate(body, known, 0)
+}
+
+// Returns whether a type has a function of this name of its own.
+private func declaresCallee(body: *Body, type: TypeId, name: NameId)->bool
+{
+    let owner = scopeOfType(body.program, type)
+    return owner != 0 and findOwned(body, owner, name) != 0
 }
 
 // ------------------------------------------------------------------------------------------------

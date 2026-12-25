@@ -387,8 +387,8 @@ func chooseSpecial(body: *Body, site: *CallSite, name: string)->SpecialChoice
             }
         }
 
-        let next = lender(body, target, id)
-        if next.kind == .Nothing
+        let next = lender(body, target, id, site.node)
+        if next.kind == .Nothing or next.isError()
         {
             break
         }

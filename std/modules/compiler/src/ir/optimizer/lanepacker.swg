@@ -67,7 +67,7 @@ private struct LaneNode
 
 private const MinBlock = 16_u32     // Instructions of a block that is worth a look
 private const MaxBlock = 2048_u32
-private const MaxNodes = 48_u64
+private const MaxNodes = 96_u64
 private const MaxReach = 192_u32     // Instructions between the first result and the last
 private const MinGain  = 8_s32
 
@@ -1131,7 +1131,7 @@ private impl LanePacker
             next.a      = mask.isInverted ? b : a
             next.b      = mask.isInverted ? a : b
             next.imm    = mask.result
-            next.detail = packedDetail(.Select, .I32, false)
+            next.detail = packedDetail(.Select, inst.type == .F32 ? .F32 : .I32, false)
 
         default:
 

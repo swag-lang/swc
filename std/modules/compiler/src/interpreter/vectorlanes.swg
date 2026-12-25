@@ -420,9 +420,19 @@ private impl Lanes
             }
 
         case .Select:
+
+            // The last byte of a float has its sign.
+            let last = isFloat(type) ? sizeOf(type) - 1 : 0
             for i in bytes
             {
-                .target[i] = .target[i] & 0x80 ? .first[i] : .second[i]
+                let isFirst = .target[i | last] & 0x80 != 0
+                if i & last == last
+                {
+                    for k in i - last until i + 1
+                    {
+                        .target[k] = isFirst ? .first[k] : .second[k]
+                    }
+                }
             }
 
         case .SignMask:

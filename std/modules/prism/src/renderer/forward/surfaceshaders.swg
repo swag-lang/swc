@@ -53,6 +53,7 @@ private func lightFiles()->string
     result += swagFile("shading.swg", #include("../shaders/shading.swg"))
     result += swagFile("layers.swg", #include("../shaders/layers.swg"))
     result += swagFile("refraction.swg", #include("../shaders/refraction.swg"))
+    result += SwagFog
     result += SwagFogTail
     result += SwagTransparentEmission
     result += SwagAlphaLayers

@@ -2,7 +2,7 @@
 
 | Item | Value |
 |---|---|
-| `swc` | 0.1.1202 in development, commit `ef3caa12d`, not a published release |
+| `swc` | 0.1.1202 in development, commit `2a3f23dda` for `sudoku`, `raster` and `regex`, `ef3caa12d` for the others, not a published release |
 | Date | December 2026 |
 | Host | Intel Xeon at 2.3 GHz, 4 virtual cores, 15 GB, Linux x86-64 |
 | Reference compilers | gcc 13.3.0, clang 18.1.3, rustc 1.97.0, Go 1.27.5 |
@@ -91,25 +91,21 @@ that much.
 | `bigint` | **141** | 152 | 153 | 156 | 153 | 146 | 158 |
 | `huffman` | **254** | 310 | 305 | 297 | 302 | 294 | 327 |
 | `base64` | **254** | 407 | 315 | 340 | 337 | 355 | 543 |
-| `sudoku` | 275 | 285 | **169** | 289 | 196 | 285 | 317 |
-| `raster` | 192 | 203 | 174 | 201 | **128** | 207 | 266 |
+| `sudoku` | **150** | 285 | 169 | 289 | 196 | 285 | 317 |
+| `raster` | **84** | 203 | 174 | 201 | 128 | 207 | 266 |
 | `kmeans` | 215 | 279 | **209** | 250 | 218 | 218 | 603 |
-| `regex` | 203 | 199 | **190** | 196 | 192 | 255 | 294 |
+| `regex` | 199 | 199 | **190** | 196 | 192 | 255 | 294 |
 
 Against the usual builds, gcc and clang at `-O2`, rustc and Go, Swag has the best time of 33 rows out of 40, and is at
 most 4 percent behind the best one on the other seven. With gcc and clang at `-O3` for the same processor, it has the best
-time of 27 rows, and is within 3 percent on ten more. It trails on:
-
-- **`sudoku`**, 1.63 times the time of gcc `-O3` v3 and 1.40 times that of clang `-O3` v3.
-- **`raster`**, 1.50 times the time of clang `-O3` v3 and 1.10 times that of gcc `-O3` v3.
-- **`regex`**, 7 percent behind gcc `-O3` v3.
+time of 29 rows, and is within 3 percent on ten more. It trails on `regex`, 5 percent behind gcc `-O3` v3.
 
 As a geometric mean, Swag takes this part of the time of the other compilers:
 
 | Rows | gcc `-O2` | gcc `-O3` v3 | clang `-O2` | clang `-O3` v3 | rustc `-O` | Go |
 |---|---:|---:|---:|---:|---:|---:|
 | 18 kernels | 0.61 | 0.56 | 0.61 | 0.64 | 0.60 | 0.29 |
-| 22 programs | 0.66 | 0.79 | 0.74 | 0.80 | 0.69 | 0.55 |
+| 22 programs | 0.62 | 0.74 | 0.70 | 0.75 | 0.65 | 0.52 |
 
 A program that the compiler was not worked on with says more than one that it was. The last five programs of the table were
 written for that, and measured once before any change, on the host of the time and against the usual builds: Swag was the

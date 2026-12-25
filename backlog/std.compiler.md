@@ -45,9 +45,12 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   `-O3 -march=x86-64-v3`, and 0.98 times that of the best of clang and gcc with these options. The largest gaps with that
   clang are a search with three tests per byte (292 against 120 ms), Adler-32 (35 against 18), a DCT (30 against 18) and a
   running sum of floats (50 against 40).
-- Evidence: in `bench/codegen-benchmark`, the kernels on vectors and matrices are level with the best C compiler or
-  ahead of it, but for `matmul` (218 against 196 ms) and `sieve` (1961 against 1783). Transposed: 589 against 1572 ms;
-  `saxpy`: 73 against 796 ms.
+- Evidence: the forty programs of `bench/codegen-benchmark` run within 5 percent of the best of gcc and clang at `-O3` for
+  the same processor. The largest gap is `regex`, 199 against 190 ms. It executes 2,345 million instructions, and gcc
+  2,445. A simulated predictor guesses 17.8 million branches wrong instead of 14.3, all the difference on the test
+  `most >= least` before the second loop, which reads `least` from the stack. This was not seen with the counters of a
+  processor. Moving the function by a few bytes changes the time by up to 5 percent.
+- Next: keep `least` in a register in `regex`, and measure the wrong guesses with the counters of a processor.
 - Evidence: clang wins the search by a copy of its loop body four times, which a length known at compile time allows.
   Most real searches do not know theirs, and the copies would make every program larger.
 - Evidence: the short sides of a loop, as in a decoder, all jump to the same end, where clang repeats it.

@@ -172,11 +172,11 @@ touches a checker adds a line. The sources that are measured stay the same from 
 | Only what relied on a field is judged again, only the ways whose regions changed are followed again | 1,818 | | 13,255 | |
 | Ended views are followed from the first event on, what a type has inside is found once | | 12,698 | 12,105 | |
 | The questions on a field are answered once, a store is followed when it ties something new | 1,354 | 10,046 | 11,001 | |
-| The addresses of a type are read in place | 1,348 | 9,781 | 10,997 | |
+| The addresses of a type are read in place | 1,348 | 9,781 | 10,997 | 63,340 |
 
 An empty cell was not measured. The limit of `gui` comes from its analyses of today: 6,519 for the views and 1,629 for the releases.
 
-**The limit is not met**: the checkers are at 2.5 times the limit in `core`, 5.4 times in the compiler and 4.2 times in `swagvault`.
+**The limit is not met**: the checkers are at 2.5 times the limit in `core`, 5.4 times in the compiler, 4.2 times in `swagvault` and 15.5 times in `gui`.
 Every line gives the same errors as the one before it, on the compiler, `pixel`, `swagvault` and `gui`.
 
 **One change was measured in milliseconds**, before and after it: least of three runs, on one thread and a loaded machine.

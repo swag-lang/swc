@@ -94,6 +94,30 @@ const ApplicationId     = "swagvault"
     let mainWindow = MainWindow.create(surface.wnd)
 
     mainWindow.initialize()
+
+    // A newer release is offered by the appearance button. It is not installed over a mounted
+    // vault, whose host runs this program, and the instance lock is left before it starts again.
+    let version = Format.toString("%.%.%", #swcversion, #swcrevision, #swcbuildnum)
+    if let notice = mainWindow.appearanceButton.enableUpdates(Net.selfUpdate({
+        source: func||()->Net.Release fail => try Net.latestGitHubRelease({owner: "swag-lang", repository: "swc", tagPrefix: "swc-"}),
+        application: "swagvault",
+        installed: version.toString()}))
+    {
+        notice.canInstall = func|mainWindow|() fail
+        {
+            if mainWindow.mountedDrives.drives.count
+            {
+                fail Swag.SystemError{appStrings().msg_UnmountBeforeUpdate}
+            }
+        }
+
+        notice.sigInstalled += func|instance = ref instance|(_)
+        {
+            instance.close()
+            g_App.postQuitEvent()
+        }
+    }
+
     if not launchFile.isEmpty()
     {
         mainWindow.resident.activate()

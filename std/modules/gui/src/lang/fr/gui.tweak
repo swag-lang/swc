@@ -52,6 +52,8 @@ print_PrinterUnavailable   L’imprimante est indisponible.
 print_PrinterFailed        L’imprimante n’a pas accepté le travail d’impression.
 print_SameFile             Choisissez un autre fichier pour conserver le document source.
 
+update_Check              Rechercher les mises à jour
+update_Automatic          Rechercher au démarrage
 update_Available          La version % est disponible
 update_Install            Installer
 update_Preparing          Téléchargement de la mise à jour

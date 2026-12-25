@@ -16,6 +16,7 @@ struct AppStrings
     msg_WinFspChoice:         string = "Install WinFsp on this computer to mount vaults without repeated administrator prompts. In portable mode, Windows asks for administrator approval at the first mount each time Swag Vault starts."
     msg_InstallingDriver:     string = "Installing WinFsp…"
     msg_DriverInstalled:      string = "WinFsp is installed."
+    msg_UnmountBeforeUpdate:  string = "Unmount every vault before updating."
     msg_WinFspInstallStopped: string = "WinFsp installation could not finish."
     msg_WinFspRestart:        string = "Restart Windows to finish installing WinFsp."
     ui_WinFspUnmountFirst:    string = "Unmount all vaults before installing WinFsp."

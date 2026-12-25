@@ -261,7 +261,9 @@ one of its pointers shows can.
 A call of a function of another module counts too when this function can come back: an operator such as `opCompare`, a method of an interface,
 or a public method that a generic of an imported module names, since this generic can call it on a value of the module. The answer is the same
 whoever imports the module: a generic of another module cannot name what is not public, and one that the module does not use never runs while
-a function of the module has a view.
+a function of the module has a view. Whoever imports it cannot have a view of what it hides: a function that gives one shows the storage, so
+that the clause is owed in the module and the importer reads it, for a direct call and for a call by its own generic. The functions of the
+module are not judged a second time for this clause in the program of the importer, which does not know what the module hides.
 
 These facts are found once for the module: what the functions show, then what they end without a clause. A function is judged once with the
 thought that nothing ends without a clause, and a second time only if one of its own calls can end one of its own views in this way.

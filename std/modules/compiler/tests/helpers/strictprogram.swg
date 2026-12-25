@@ -56,34 +56,41 @@ struct StrictPlace
     lock: String     // The variable whose lock guards it, or nothing
 }
 
-// The second source of the programs. Its functions end the list of a `Drawer`, and no clause says it.
-const StrictSecond = """#global #[Swag.StrictSafety]
-#global namespace Attack
-#global public
-using Core
-
-struct Drawer
+// The second source of the programs. Its functions end the list of a `Drawer`, and no clause says it. A program that shows the list to others
+// makes these clauses owed, and is judged again with them.
+func strictSecond(isTold: bool)->String
 {
-    internal names: Array!{String}
+    return Format.toString(StrictSecond, isTold ? " where ends drawer.names" : "", isTold ? " where ends any Drawer.names" : "", isTold ? " where ends drawer.names" : "")
 }
 
-struct Desk
-{
-    #[Swag.View]
-    drawer: *Drawer
-}
+private const StrictSecond = """
+    #global #[Swag.StrictSafety]
+    #global namespace Attack
+    #global public
+    using Core
 
-func stash(drawer: *Drawer) { drawer.names.add(String.from("uv")); }
+    struct Drawer
+    {
+        internal names: Array!{String}
+    }
 
-func stashIn(desk: *Desk) { desk.drawer.names.add(String.from("uv")); }
+    struct Stand
+    {
+        #[Swag.View]
+        drawer: *Drawer
+    }
 
-func unstash(drawer: *Drawer) { drawer.names.clear(); }
+    func stash(drawer: *Drawer)% { drawer.names.add(String.from("uv")); }
 
-func counted(drawer: *const Drawer)->u64
-    where never writes => drawer.names.count
+    func stashIn(stand: *Stand)% { stand.drawer.names.add(String.from("uv")); }
 
-func runs(what: func||()) { what(); }
-"""
+    func unstash(drawer: *Drawer)% { drawer.names.clear(); }
+
+    func counted(drawer: *const Drawer)->u64
+        where never writes => drawer.names.count
+
+    func runs(what: func||()) { what(); }
+    """
 
 // What each source starts with.
 const StrictHeader = """
@@ -954,9 +961,9 @@ impl StrictWriter
                 .line(Format.toString("runs(func|ref %|() { stash(ref %); })", place, place))
 
             case 2:
-                let desk = .newName()
-                .line(Format.toString("var % = Desk{ref %}", desk, place))
-                .line(Format.toString("stashIn(ref %)", desk))
+                let stand = .newName()
+                .line(Format.toString("var % = Stand{ref %}", stand, place))
+                .line(Format.toString("stashIn(ref %)", stand))
 
             default:
                 .line(Format.toString("stash(ref %)", place))

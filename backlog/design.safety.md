@@ -189,7 +189,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Right code refused by this rule: a public method counts as one that an imported generic runs as soon as this generic has the same name
   anywhere in its body, whatever it is the name of. A method `add` that ends hidden storage thus makes each generic that names an `add` end
   the views of this storage, if the call can find the object. Exact would be the methods that the instance of the generic calls, which
-  the program knows once the bodies are lowered.
+  the program knows once the bodies are lowered. A method with such a name that ends nothing itself, but calls another module, also makes this
+  call end all that the module ends in silence (`driver.hiddennames.swg` had to rename its `size` for this).
 - Evidence: in a function as large as `Svg.Parser.parseContent`, a local list cannot be told apart from the object that it is moved into
   later, so that a change of its objects before the move asks `ends any`. A private function that builds the list solves it.
 - `Voice.codec` of `audio` can take `Swag.Owns` once `ICodec` has a method that says `drops ICodec`. Each codec has to write it.

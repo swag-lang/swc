@@ -188,13 +188,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Decided: a `*void` will show nothing in a strict source, once only a trusted block can make a typed address from it. A closure or an
   interface that an object keeps still counts as a part of everything. To leave them out was tried and is not chosen, since it accepts
   storage that ended (`tests/strict/memory/memory.kept_unknown.swg`, and "Not chosen" of the design).
-- Question, from `core`: an object with a view of a part of itself, as `ConcatBuffer` with the address of its cursor. After a call that ends this
-  part, the caller cannot read the view, although the method gave it a new value: 37 of the 149 places where the checker reports an ended view
-  in `core` name `me`, not all for this reason. Proposal, without a new notation: a method that ends a part of an object leaves no view that
-  ended in the fields of this object. The method is judged for it at its end, and its callers rely on it
-  (`tests/strict/open/memory.own_view.later.swg`).
+- Agreed, not done: an object with a view of a part of itself, as `ConcatBuffer` with the address of its cursor. A function that ends a part of an
+  object leaves no view that ended in the fields of this object, when others reach it. This holds for methods and functions, at each way out,
+  `fail` and `defer` included, and before a call that can reach the same object. The callers rely on it, and read the object after the call.
+  No notation says it. Before this rule, 37 of the 149 ended views that the checker reports in `core` name `me`, not all for this reason
+  (`tests/strict/open/memory.own_view.swg`).
 - Refused on purpose: `swap` and the sorts of `core`, for a type that owns an object. The two addresses can be the same one, and the elements of a
-  block are not told apart, so that nothing proves that the value read was not moved. These functions are trusted blocks of `core`.
+  block are not told apart, so that nothing proves that the value read was not moved. They need trusted blocks in `core`.
 - Question for the owner, from `gui`: a clause that names a list that nobody outside can see. 175 of the 323 clauses `ends any` of `gui`, counted by
   text, name a private or internal list: 79 for `Application` and its animations, 70 for `FontCache.fonts` and `glyphCaches`, 21 for
   `HtmlDocument`, 5 others. What they end is mostly the storage of the list. Proposal: a list that no signature shows needs no clause. In

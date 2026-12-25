@@ -751,6 +751,9 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | `guide` | 895 for 895 | 56 for 56 | Yes |
 | `contactshadow` | 2637 for 2689 | 303 for 325 | Yes |
 | `cut` | 1499 for 1499 | 123 for 123 | Yes |
+| `gtao` | 12300 for 12350 | 2102 for 2118 | Yes |
+| `hzb` | 941 for 1279 | 64 for 90 | Yes |
+| `hzb`, for the culling | 3771 for 6955 | 236 for 435 | Yes |
 
 These are estimates of the driver, which counts a loop that it keeps for a fixed number of turns, whatever the real one. `bloom` has fewer such loops, so its
 real gain is smaller.

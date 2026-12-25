@@ -32,6 +32,24 @@ const SceneHeight = ScreenScene.Height
             }, [12, 8, 1])
         }
 
+        for scale in 1_u32 to 2
+        {
+            var occlusion: ShaderTwins
+            let size:      Shading.U32x2 = [SceneWidth / scale, SceneHeight / scale]
+            occlusion.tolerance = 2e-3
+            occlusion.add(views)
+            occlusion.addTexture(SceneWidth, SceneHeight, .R32Float, scene.depth.toSlice())
+            occlusion.addTexture(SceneWidth, SceneHeight, .Rgba32Float, scene.normals.toSlice())
+            occlusion.addImage(size.x, size.y, .Rgba16Float)
+            occlusion.compareScreen!{Shading.GtaoPush}("gtao.comp", ScreenSpaceLighting.GtaoSource, {size: size, scale: scale, slices: 2, steps: 4, radius: 0.5, falloff: 0.4, power: 1.5}, func(push: *Shading.GtaoPush, tables: [..] const u32)
+            {
+                push.view        = tables[0]
+                push.depth       = tables[1]
+                push.normals     = tables[2]
+                push.destination = tables[3]
+            }, [12, 8, 1])
+        }
+
         var shadow: ShaderTwins
         shadow.add(views)
         shadow.addTexture(SceneWidth, SceneHeight, .R32Float, scene.depth.toSlice())
@@ -97,4 +115,64 @@ const SceneHeight = ScreenScene.Height
         push.color       = tables[0]
         push.destination = tables[1]
     }, [12, 8, 1])
+}
+
+// The levels of the hierarchical depth: the first four from a depth, then two more from a level whose size is odd.
+#test
+{
+    let scene = ScreenScene.create()
+    let views: [1] Shading.ScreenView = [scene.view]
+    var drawn: Array!{Shading.U32x2}
+    for depth, i in scene.depth
+    {
+        drawn.add([7, i % 5 == 0 ? cast #bit (u32, depth * 0.9) : 0xFFFFFFFF])
+    }
+
+    for kind in 3_u32
+    {
+        let isFirst = kind != 2
+        let read:   Shading.U32x2 = isFirst ? cast(Shading.U32x2, [SceneWidth, SceneHeight]) : cast(Shading.U32x2, [13, 7])
+        let size:   Shading.U32x2 = isFirst ? cast(Shading.U32x2, [64, 32]) : cast(Shading.U32x2, [7, 4])
+        var ranges: Array!{Shading.F32x2}
+        for i in 13 * 7
+        {
+            ranges.add([scene.depth[i * 60] * 0.5, scene.depth[i * 60]])
+        }
+
+        var twins: ShaderTwins
+        twins.add(views)
+        twins.add(drawn.toSlice())
+        twins.addTexture(SceneWidth, SceneHeight, .R32Float, scene.depth.toSlice())
+        twins.addImage(SceneWidth, SceneHeight, .R32Float)
+        twins.addImage(13, 7, .Rg32Float, Swag.makeSlice(cast([*] const u8, ranges.toSlice().buffer), 13 * 7 * 8))
+        for level in 4_u32
+        {
+            twins.addImage(Math.max(size.x >> level, 1), Math.max(size.y >> level, 1), .Rg32Float)
+        }
+
+        // The culling reads a buffer where the lighting writes an image.
+        let push = Shading.HzbPush{level: isFirst ? 0 : 4, levels: isFirst ? 4 : 2, sourceSize: read, size: size, samples: kind}
+        let set  = func(push: *Shading.HzbPush, tables: [..] const u32)
+        {
+            push.view   = tables[0]
+            push.depth  = tables[2]
+            push.linear = push.samples == 1 ? tables[1] : tables[3]
+            push.source = tables[4]
+            for i in 4
+            {
+                push.destination[i] = tables[5 + i]
+            }
+        }
+
+        if kind == 1
+        {
+            let glsl = Renderer.occlusionPyramidSource()
+            twins.compare!{Shading.HzbPush}({glslCompute: glsl, swagCompute: Renderer.OcclusionPyramidSwag, name: "hzb.comp"}, push, set, [8, 4, 1])
+        }
+        else
+        {
+            twins.tolerance = 1e-6
+            twins.compareScreen!{Shading.HzbPush}("hzb.comp", ScreenSpaceLighting.HzbSource, push, set, [8, 4, 1])
+        }
+    }
 }

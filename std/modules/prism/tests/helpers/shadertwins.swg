@@ -176,7 +176,8 @@ impl ShaderTwins
             largest = Math.max(largest, Math.abs(floats[i]))
         }
 
-        for i in count
+        // Integers are among the floats: the same bits are always right.
+        for i in count where cast #bit (u32, floats[i]) != cast #bit (u32, others[i])
         {
             let difference = Math.abs(floats[i] - others[i])
             Swag.require(difference <= largest * .tolerance, Format.toString("float % of the buffer %: % in GLSL, % in Swag", i, index, floats[i], others[i]))

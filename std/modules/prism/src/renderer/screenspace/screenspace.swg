@@ -20,38 +20,6 @@ struct ScreenView
     lens:                   Vector4       // Near plane and depth range of an orthographic view, then those of the previous one; zero ranges in perspective.
 }
 
-// Push constants of `renderer/visibility/shaders/hzb.comp`.
-struct HzbConstants
-{
-    view:        u32
-    depth:       u32
-    source:      u32
-    destination: [4] u32
-    linear:      u32
-    level:       u32
-    levels:      u32
-    sourceSize:  [2] u32
-    size:        [2] u32
-    samples:     u32     // Samples of the depth the occlusion culling pyramid reduces ([[GpuCulling]]).
-    sampler:     u32     // Sampler table entry it reads a single-sampled depth with.
-}
-
-// Push constants of `shaders/gtao.comp`.
-struct GtaoConstants
-{
-    view:        u32
-    depth:       u32
-    normals:     u32
-    destination: u32
-    size:        [2] u32
-    scale:       u32
-    slices:      u32
-    steps:       u32
-    radius:      f32
-    falloff:     f32
-    power:       f32
-}
-
 // Push constants of `shaders/temporal.comp`.
 struct ScreenTemporalConstants
 {
@@ -460,8 +428,6 @@ impl ScreenSpaceLighting
     const ReflectanceFormat = TextureFormat.Rgba8Srgb
 
     private const CommonSource        = #run shaderText(#include("shaders/screenspace.glsl"))
-    private const HzbSource           = #run shaderText(#include("../visibility/shaders/hzb.comp"))
-    private const GtaoSource          = #run shaderText(#include("shaders/gtao.comp"))
     private const TemporalSource      = #run shaderText(#include("shaders/temporal.comp"))
     private const GatherSurfaceSource = #run shaderText(#include("shaders/gathersurface.glsl"))
     private const GatherTraceSource   = #run shaderText(#include("shaders/gathertrace.glsl"))
@@ -488,6 +454,8 @@ impl ScreenSpaceLighting
     private const DepthCopySource      = #run shaderText(#include("shaders/depthcopy.frag"))
 
     // GLSL of the passes that also have a text in Swag.
+    const HzbSource    = #run shaderText(#include("../visibility/shaders/hzb.comp"))
+    const GtaoSource   = #run shaderText(#include("shaders/gtao.comp"))
     const CutSource    = #run shaderText(#include("shaders/cut.comp"))
     const OpaqueSource = #run shaderText(#include("shaders/opaquecopy.comp"))
     const GuideSource  = #run shaderText(#include("shaders/guide.comp"))
@@ -528,6 +496,8 @@ impl ScreenSpaceLighting
     private const CutSwag        = #run screenShader("detectCut", "cut.swg", #include("shaders/cut.swg"))
     private const OpaqueCopySwag = #run screenShader("copyOpaque", "opaquecopy.swg", #include("shaders/opaquecopy.swg"))
     private const GuideSwag      = #run screenShader("writeGuide", "guide.swg", #include("shaders/guide.swg"))
+    private const GtaoSwag       = #run screenShader("traceAmbientOcclusion", "gtao.swg", #include("shaders/gtao.swg"))
+    private const HzbSwag        = #run screenShader("reduceDepth", "hzb.swg", #include("../visibility/shaders/hzb.swg"), [0])
 
     // Returns the Swag text of a pass that has one, whatever its GLSL starts with.
     func swagOf(name: string)->string
@@ -535,7 +505,9 @@ impl ScreenSpaceLighting
         switch name
         {
         case "cut.comp":        return CutSwag
+        case "gtao.comp":       return GtaoSwag
         case "guide.comp":      return GuideSwag
+        case "hzb.comp":        return HzbSwag
         case "opaquecopy.comp": return OpaqueCopySwag
         default:                return ""
         }
@@ -1354,7 +1326,7 @@ impl ScreenSpaceLighting
         {
             let size      = layout.levelSize(level)
             let levels    = Math.min(layout.levels - level, 4)
-            var constants = HzbConstants{view: view, level: level, levels: levels, size: [size.width, size.height]}
+            var constants = Shading.HzbPush{view: view, level: level, levels: levels, size: [size.width, size.height]}
             if level == 0
             {
                 constants.sourceSize = [width, height]
@@ -1368,20 +1340,20 @@ impl ScreenSpaceLighting
             var dispatch = ScreenDispatch.of(.hzbPipeline, constants, size.width, size.height)
             for i in levels
             {
-                dispatch.bind(#offsetof(HzbConstants.destination) + i * #sizeof(u32), hzb, .Storage, level + i)
+                dispatch.bind(#offsetof(Shading.HzbPush.destination) + i * #sizeof(u32), hzb, .Storage, level + i)
             }
 
             let pass = graph.addPass(hzb.isValid() ? "hierarchical depth" : "linear depth", .Compute)
             if level == 0
             {
-                dispatch.bind(#offsetof(HzbConstants.depth), gbuffer, .Depth)
-                dispatch.bind(#offsetof(HzbConstants.linear), linearDepth.current, .Storage)
+                dispatch.bind(#offsetof(Shading.HzbPush.depth), gbuffer, .Depth)
+                dispatch.bind(#offsetof(Shading.HzbPush.linear), linearDepth.current, .Storage)
                 graph.use(pass, gbuffer, .DepthRead)
                 graph.write(pass, linearDepth.current)
             }
             else
             {
-                dispatch.bind(#offsetof(HzbConstants.source), hzb, .Storage, level - 1)
+                dispatch.bind(#offsetof(Shading.HzbPush.source), hzb, .Storage, level - 1)
             }
 
             if hzb.isValid()
@@ -1774,18 +1746,18 @@ private impl ScreenSpaceLighting
     // the depth of the G-buffer.
     mtd horizonOcclusion(occlusion: AmbientOcclusionSettings, raw: GraphResource, size: {width: u32, height: u32, scale: u32})->ScreenDispatch
     {
-        let constants = GtaoConstants{view: .viewDescriptor.index,
-                                      size: [size.width, size.height],
-                                      scale: size.scale,
-                                      slices: Math.max(occlusion.slices, 1),
-                                      steps: Math.max(occlusion.steps, 1),
-                                      radius: occlusion.radius,
-                                      falloff: Math.clamp(occlusion.falloff, 0.01, 1),
-                                      power: occlusion.power}
+        let constants = Shading.GtaoPush{view: .viewDescriptor.index,
+                                         size: [size.width, size.height],
+                                         scale: size.scale,
+                                         slices: Math.max(occlusion.slices, 1),
+                                         steps: Math.max(occlusion.steps, 1),
+                                         radius: occlusion.radius,
+                                         falloff: Math.clamp(occlusion.falloff, 0.01, 1),
+                                         power: occlusion.power}
         var result = ScreenDispatch.of(.gtaoPipeline, constants, size.width, size.height)
-        result.bind(#offsetof(GtaoConstants.depth), .gbuffer, .Depth)
-        result.bind(#offsetof(GtaoConstants.normals), .gbuffer, .Color, 0)
-        result.bind(#offsetof(GtaoConstants.destination), raw, .Storage)
+        result.bind(#offsetof(Shading.GtaoPush.depth), .gbuffer, .Depth)
+        result.bind(#offsetof(Shading.GtaoPush.normals), .gbuffer, .Color, 0)
+        result.bind(#offsetof(Shading.GtaoPush.destination), raw, .Storage)
         return result
     }
 

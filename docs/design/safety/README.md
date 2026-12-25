@@ -189,7 +189,7 @@ mtd const at(index: u64)->*const T
 | Clause | Without it |
 | --- | --- |
 | `result from <place> or <place>`, `result from nothing` | The result of a method shows its receiver, the one of a function its only view parameter. With several, the clause is required |
-| `<place> keeps <parameter>` | The call keeps nothing |
+| `<place> keeps <parameter>`, or a field of one | The call keeps nothing |
 | `ends <place>` | The call ends nothing. A `const` receiver cannot have it |
 | `ends any <type>`, `ends any <type>.<field>` | The call ends no object of this type, and no such field, that others can show |
 | `ends <group>` | The same, for all that the group lists |
@@ -223,6 +223,19 @@ These rules make a call safe without its body:
   clause that the view would need in the place of the object. `desk.last keeps leaf` says that the object that `desk.last` shows can have a
   view of `leaf`, and `desk.notes keeps leaf` says it of the objects that a list shows. `desk keeps leaf` says nothing of what is behind the
   addresses of the desk. `result from leaf` says it of the object that the result shows.
+- `keeps` names what is kept: the object, and what it owns, with the items of its lists. What a view of the object shows has a name of its own.
+  When the object has nothing of the type that is kept, by itself or in what it owns, the clause is about what its views show.
+
+  ```swag
+  mtd start(step: *const Step)
+      where .current keeps step           // This step
+  mtd startAfter(step: *const Step)
+      where .current keeps step.next      // The one that its field shows
+  ```
+
+  A signature that takes a generic type says when it means more. In `Array.add`, `value` has the type `T` of the list, whose fields the signature
+  cannot name: `.buffer keeps value` says that the list then has a copy of the value, with all that the views of the value show. A
+  parameter `value: *T` of a generic function means both, the object and what its views show.
 - A clause has one distance: the place that it names, what this place owns, and the objects that its views show. A store further than that, or
   in an object that the function can also reach by another way, needs another clause. The callers look at this distance and no further.
   The two places are an address and a list:

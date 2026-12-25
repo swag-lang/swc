@@ -425,7 +425,8 @@ impl SceneComparison
     }
 
     mtd paintText(painter: *Painter, area: Math.Rectangle)
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         let colors = .themeColors()

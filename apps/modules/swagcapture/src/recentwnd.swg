@@ -179,7 +179,8 @@ impl RecentView
     // floating ground, which reads over any picture, with a play glyph and the length in the
     // fixed-width family.
     func paintDurationBadge(parent: *Wnd, painter: *Painter, rect: Math.Rectangle, infos: RecentInfos, corner: f32)
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         if not infos.duration

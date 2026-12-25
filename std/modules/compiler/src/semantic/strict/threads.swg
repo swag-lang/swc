@@ -95,9 +95,7 @@ impl ThreadChecker
         .findings = findings
         .start()
         .reportEscape()
-        if .isStated or
-           .executor != 0 or
-           .waited or
+        if .waited or
            not .given.isEmpty() or
            .promises.owesSomething() or
            .needsWalk()
@@ -201,20 +199,33 @@ private impl ThreadChecker
         let function = unwrap .function
         let program  = function.program
         let effects  = function.effects
-        for ref mark in function.marks.fields where effects.levels.guardOf(program, mark.uses) != 0 or effects.executors.boundOf(program, mark.uses) != 0
+        for ref mark in function.marks.fields where mark.uses != 0 and
+                                                    (effects.levels.guardOf(program, mark.uses) != 0 or effects.executors.boundOf(program, mark.uses) != 0)
         {
             return true
         }
 
-        for ref inst in function.code.code
+        // A lock that the callers have changes what each call can take.
+        if needsLock(program, function.index)
         {
+            return true
+        }
+
+        for at in effects.sitesOf(function.index)
+        {
+            let inst = ref function.code.code[at]
             if inst.op == .Call
             {
                 let callee = program.owners[inst.a]
-                if effects.callOf(callee) != .None or
-                   effects.executorOf(callee) != 0 or
-                   effects.of(program, callee).waits or
-                   needsLock(program, callee)
+                let call   = effects.callOf(callee)
+                if call != .None and call != .Request and call != .Stop or effects.executorOf(callee) != 0 or effects.hasCallback(callee) or needsLock(program, callee) or .isMore(effects.of(program, callee))
+                {
+                    return true
+                }
+            }
+            else if inst.op == .CallIndirect
+            {
+                if .isMore(effects.ofIndirect(program, function.index, at))
                 {
                     return true
                 }
@@ -226,6 +237,12 @@ private impl ThreadChecker
         }
 
         return false
+    }
+
+    // Returns whether what a call does can be a mistake, in a function that has no lock.
+    mtd const isMore(effect: ThreadEffect)->bool
+    {
+        return effect.waits or .isStated and not .function!.effects.levels.isWithin(effect.level, .stated.level)
     }
 
     // Reads what the function says of itself.

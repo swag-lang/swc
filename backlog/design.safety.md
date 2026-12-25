@@ -147,6 +147,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `where ends me`, which ends every view of the callers. `where ends any Node.blocks` is accepted and says what is true: propose it.
 - Question, from `Volume` of `swagvault`: a method that commits needs 5 to 8 clauses, one for each private list of what changed. Proposal:
   keep the clauses, and let one name stand for a group of fields later, when more modules show the need.
+- For the Memory agent, from `swagvault`: `theme.createFont(face, 1)` ends `any FontCache.fonts`, and the checker then says that `theme`
+  itself, or the window, shows storage that ended. `spread` takes each region without a type for a part of what ends, since a type that is
+  not known has everything inside. A window always leads to such regions: `Wnd.userData` is a `*void`, its signals keep closures whose
+  captures are not known, and `IWnd` hides the type of the object. So any clause `ends any T.f` ends every window.
+  Question: what do these three show? Proposal: a `*void` shows nothing in a strict source, since only a trusted block can make a typed
+  address from it. A closure or an interface that is kept in an object can show an object, and never an element that a collection can move:
+  the place that keeps it refuses this. Then `ends any T.f` leaves them, and `ends any T` still counts them. Tried on `gui` with every
+  source strict, both rules leave 1,970 errors `strict_err_ended_view` of 2,379, and the corpus passes.
+- Question, from `gui`: a `Theme` is counted by hand in `ThemeStyleRef`, and ends as soon as its last style leaves it, inside a `measure`. So
+  each function that measures a control says `ends any Theme`. Proposal: `Application` releases it between two events, as the windows.
 - For the Memory agent, from `swagvault`: `return result` with a `defer` that closes `result` unless a flag says that it left is refused
   (`tests/strict/open/memory.kept_flag.swg`). `Volume.create`, `Volume.open` and `Volume.createHidden` are written so. The address in a
   `Swag.RWLock` and in a `Swag.Condition` shows nothing now, as the one in a `Swag.Mutex`.
@@ -212,9 +222,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   method that gives a part of what a closure captured by value was no access of the turn: it is one now.
 - Evidence: `reduce sum with +` is in the language, for every source. A read of the part in the loop is `sema_err_reduction_read` and not
   `strict_err_shared_write`: nothing else needs this syntax to be free there.
-- Question: a reduction takes no floating-point number, no minimum, no maximum and no type of the program (language.parallelism.013).
-- Question: `threads.parts.later.swg` writes `parallel for |pixels| row, index in Swag.partsOf(pixels, width)`, which is a new form of the
-  loop. Proposal: leave it out. `parallel for |rows| index in rows.count` with `rows[index]` says the same without new syntax.
+- Evidence: with every source strict, the summaries and the checks of the threads take 88 M instructions in `core` and 178 M in
+  `compiler`, for 284 M and 537 M before. A function whose calls neither lock, wait, start a task nor receive a closure is read once.
+- A reduction takes no floating-point number, since the order of the parts would change a sum. A minimum and a maximum wait for a need
+  (language.parallelism.013).
 - For the Threads agent, from `swagvault`: the message asks for `where waits`, and the parser takes `waits` alone as an expression
   (`tests/strict/open/threads.waits_alone.swg`). The clause of a call that waits for a dialog or for a request has no level to name.
 - For the Threads agent, from `Volume.readPhysicalRun` of `swagvault`: a number that a structure copies counts as lent when the structure

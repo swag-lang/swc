@@ -237,7 +237,8 @@ private impl Sketch
 // and clipped to it; its type is the theme's, set in [[Gui.ThemeMetrics.fileTile_SpecimenTitleSize]]
 // and [[Gui.ThemeMetrics.fileTile_SpecimenTextSize]].
 func paintSpecimen(host: *Wnd, painter: *Painter, rect: Math.Rectangle, specimen: *const Specimen)
-    where ends any FontCache
+    where ends any FontCache.fonts
+    where ends any FontCache.glyphCaches
     where ends any Theme
     where ends painter
 {

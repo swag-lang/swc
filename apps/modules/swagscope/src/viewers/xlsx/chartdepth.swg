@@ -74,7 +74,8 @@ private func paintRibbon(painter: *Painter, projection: *const RibbonProjection,
 impl WorksheetChart
 {
     mtd const paintRibbonChart(painter: *Painter, bounds: Math.Rectangle, labelFont, titleFont: *Font, titleShift: f32)
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         var minimum     = 0_f64

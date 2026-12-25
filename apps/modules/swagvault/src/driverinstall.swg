@@ -48,8 +48,11 @@ impl MainWindow
     }
 
     mtd finishDriverInstall(operationError: maybe any)
-        where ends any Application
         where ends any Timer
+        where ends any Application.timersToDelete
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
+        where ends any Theme.res.icons.lists
     {
         if operationError == null
         {

@@ -289,7 +289,8 @@ impl SubtitleOverlay
     }
 
     mtd applySettings()
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         // Only a distance-field font carries the outline and the shadow; the other effects keep
         // the crisper bitmap glyphs an automatic font draws at small sizes.

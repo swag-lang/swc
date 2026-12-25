@@ -533,7 +533,8 @@ impl RollView
 
     // Creates the title, label, and code fonts from the current theme.
     mtd refreshFonts()
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         .titleFont = .theme().createDefaultFont(24, .Bold)
         .labelFont = .theme().createDefaultFont(11, .Bold)
@@ -582,7 +583,8 @@ impl RollView
     // track in its hue, spread by pitch in the lane's own range, and the names of the tracks pinned
     // at the left. A chosen track keeps its hue and the others recede.
     mtd paintTracks(painter: *Painter)
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         let colors = .themeColors()
@@ -599,7 +601,8 @@ impl RollView
 
     // The opening presentation of the reader, without a dependency on a window or scroll bar.
     mtd paintTrackLanes(painter: *Painter, colors: *const ThemeColors, names, mono: *Font, visible: Math.Rectangle, left, axisY: f32, compact = false)
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         let top        = visible.y
@@ -945,7 +948,8 @@ impl RollView
     // labelling each C when rows are tall enough. Over drums, every row tall enough for a line of
     // text names the sound its key plays, cut to the keyboard's width.
     mtd paintKeyboard(painter: *Painter)
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         let colors     = .themeColors()

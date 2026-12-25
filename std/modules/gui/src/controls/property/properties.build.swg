@@ -181,7 +181,8 @@ internal impl Properties
 
     mtd styleListDescription(label: *Label)
         where label.style keeps me
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         let theme = .theme()
         label.style.setFont(theme.createDefaultFontFamily(Math.max(theme.metrics.defaultFontSize, 2) - 1))

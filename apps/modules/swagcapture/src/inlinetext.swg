@@ -373,7 +373,8 @@ impl EditView
     // Lays the fields over the words, each as wide as its line and standing where the alignment
     // of the form puts it, so the words do not move when they become editable.
     mtd placeTextLines()
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         if not .isEditingText()
         {

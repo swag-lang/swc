@@ -71,7 +71,8 @@ impl HintLabel
     // coordinates of `wnd`. A hint that does not fit is left out whole. The words are drawn in the
     // faint ink, or with the keys in `ink` when given.
     func paint(wnd: *Wnd, painter: *Painter, rect: Math.Rectangle, hints: [..] const HintLineItem, ink: Color = {})
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         let metrics = wnd.themeMetrics()
@@ -97,7 +98,8 @@ impl HintLabel
 
 // Returns the width of one hint: its keys, the air after them, and its words.
 internal func hintWidth(wnd: *Wnd, hint: *const HintLineItem)->f32
-    where ends any FontCache
+    where ends any FontCache.fonts
+    where ends any FontCache.glyphCaches
 {
     let metrics = wnd.themeMetrics()
     let keys    = keyCapsWidth(wnd, hint.key)

@@ -1,7 +1,7 @@
 internal impl Properties
 {
     mtd refreshBool(item: *PropertiesItem)
-        where ends any Application
+        where ends any Application.animator.animations
     {
         if item.checkBox != null
         {

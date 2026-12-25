@@ -243,7 +243,7 @@ internal impl Properties
 
     // Shows the state of the hoisted flag in the header box.
     mtd syncGroupSwitch(group: *PropertiesItem)
-        where ends any Application
+        where ends any Application.animator.animations
     {
         let sw = group.groupSwitch
         if not sw or group.switchCheck == null

@@ -26,7 +26,8 @@ internal impl MathView
     }
 
     mtd preferredHeight()->f32
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         let metrics = .expression.measure(.theme().createDefaultFont(.owner.documentStyle.mathFontSize))
         return Math.max(metrics.height() + 28, 64)

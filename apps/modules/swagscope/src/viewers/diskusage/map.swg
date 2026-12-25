@@ -821,7 +821,8 @@ private impl Map
 }
 
 func flameCaption(title: string, font: *Font, width, scale: f32, file: bool)->String
-    where ends any FontCache
+    where ends any FontCache.fonts
+    where ends any FontCache.glyphCaches
 {
     if not file
     {

@@ -366,7 +366,8 @@ impl WorksheetMath
     }
 
     mtd const paint(painter: *Painter, box: Math.Rectangle, theme: *Theme, size: f32, ink: Color, clip = true)
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         if .isEmpty() or box.isEmpty()

@@ -1,7 +1,7 @@
 #global public
 #global namespace Collada
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Usd
 
 /*
 Imports COLLADA scenes, the built-in [[Prism.ISceneImporter]] for `.dae` files and `.zae`

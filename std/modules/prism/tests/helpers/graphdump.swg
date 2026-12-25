@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // Serializes what the renderer decided to do for its last frame on a [[RecordingDevice]] as text:
 // the render graph (resources, live and dropped passes, the usage each pass makes of each

@@ -5,6 +5,18 @@
 The 'using' statement can bring the scope of a namespace, struct, or enum into
 the current context. This removes the need for full qualification when accessing
 members. For enums, it simplifies code by avoiding repetitive type prefixes.
+
+## A File at a Time
+
+A 'using' lends its names to the file that writes it, and to no other: each file of a
+module says what it uses, even when the files share a namespace. This holds for a
+'using' at the top of a file, inside a namespace or a block, and for '#global using',
+which covers its own file. A 'using' in 'module.swg' serves 'module.swg' alone, and
+there is no form that covers a whole module.
+
+The place of a 'using' is the namespace where it is written. In a file that starts with
+'#global namespace Outer.Inner', the names lent are found from 'Outer.Inner', and
+declarations of the enclosing namespaces come after them.
 */
 #test
 {

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // Returns a clip of one second that turns node 0 sixty degrees about +Y while it moves half a unit along +X.
 func spinClip()->Animation

@@ -1,4 +1,4 @@
-using Core, Core.Errors
+using Core, Core.Errors, Swag
 
 // Selects optional backend capabilities for a new voice.
 #[Swag.EnumFlags]

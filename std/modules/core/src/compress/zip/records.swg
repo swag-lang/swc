@@ -1,7 +1,7 @@
 #global namespace Compress.Zip
 #global public
 
-using Core.Errors
+using Core.Errors, Swag
 
 // Fills `buffer` with the bytes of an archive starting at `offset`, and returns false when the
 // archive does not hold that whole range.

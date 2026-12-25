@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Core.Math
+using Core, Core.Math, Core.Math.Geometry
 
 // One view of the hierarchy of one instance, as the cluster cut pass reads it: the
 // [[MeshClusterView]] of the instance, the mesh whose hierarchy it cuts, where the pass writes the

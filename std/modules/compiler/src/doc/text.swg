@@ -1,7 +1,7 @@
 #global internal
 #global namespace Doc
 
-using Core
+using Core, Swag
 
 // Everything here works on bytes: the pages keep the encoding of the sources, and every character that the
 // generator looks for is ASCII.

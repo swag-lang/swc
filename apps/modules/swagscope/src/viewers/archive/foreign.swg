@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Archive
 
-using Core
+using Core, Swagscope.Viewers.Binary
 
 private const ForeignHeaderLimit = 64_u64 * 1024 * 1024
 private const IsoBlock           = 2048_u64

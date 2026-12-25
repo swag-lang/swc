@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Core.Math
+using Core, Core.Math, Swag
 
 // Push constants of `shaders/bloom.comp`.
 struct BloomConstants

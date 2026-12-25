@@ -1,6 +1,6 @@
 #global private
 
-using Core
+using Core, Pixel
 
 // A disabled headless surface finishes its paint without scheduling a native fade repaint.
 #test

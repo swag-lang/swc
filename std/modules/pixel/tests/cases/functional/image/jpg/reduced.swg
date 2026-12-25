@@ -1,4 +1,4 @@
-using Swag, Core
+using Swag, Core, Core.Errors
 
 // The reduced IDCT keeps each output edge even when a JPEG ends inside an MCU.
 #test

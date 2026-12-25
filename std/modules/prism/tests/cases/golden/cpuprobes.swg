@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // Renders the fixture `name` on `renderer` with `settings`, from its authored camera.
 func renderFixture(gpu: IDevice, renderer: *Renderer, name: string, settings: RenderSettings, frames: u32)->Pixel.Image fail

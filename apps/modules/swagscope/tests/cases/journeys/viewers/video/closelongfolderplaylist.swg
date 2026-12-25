@@ -1,6 +1,6 @@
 #global private
 
-using Audio, Core, Gui
+using Audio, Core, Gui, Swagscope.Viewers
 
 // Let ten-second MP4s play through several folder transitions before closing their tab.
 #[Swag.TestTag("integration.application.journey")]

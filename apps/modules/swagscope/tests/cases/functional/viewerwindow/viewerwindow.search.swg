@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gui, Gui.Testing, Viewers
+using Core, Gui, Gui.Testing, Pixel, Viewers
 
 func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {

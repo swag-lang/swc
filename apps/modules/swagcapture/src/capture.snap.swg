@@ -1,3 +1,5 @@
+using Core
+
 // What a snapped move measures against: the box being moved, in capture pixels, and the
 // coordinates a moved point can snap to on each axis.
 struct SnapTargets

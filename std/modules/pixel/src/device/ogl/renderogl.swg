@@ -1,6 +1,6 @@
 #global public
 
-using Swag, Core, Ogl, Core.Math
+using Swag, Core, Core.Math, Core.StrConv, Ogl
 
 private
 {

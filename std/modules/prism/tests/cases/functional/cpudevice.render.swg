@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // Builds a scene of one square facing +Z, two units wide, drawn with `material`.
 func square(material: Prism.Material)->Prism.Scene

@@ -1,5 +1,7 @@
 #global if #os == Swag.TargetOs.Windows
 
+using Swag
+
 #foreignlib("runtimeobject")
 
 using Core, Core.Errors, Pixel, Win32

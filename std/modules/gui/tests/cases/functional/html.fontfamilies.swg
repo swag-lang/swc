@@ -1,6 +1,6 @@
 #global private
 
-using Core
+using Core, Pixel
 
 // Named CSS font families match without regard to case, including quoted and fallback names.
 #test

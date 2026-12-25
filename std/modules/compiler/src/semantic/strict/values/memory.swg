@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // Finds the reads of memory that give the same value, and the computations made again on the same values.
 //

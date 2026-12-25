@@ -1,4 +1,4 @@
-using Gui
+using Gui, Core, Core.Errors, Pixel
 
 // The commands on capture files: saving and linking images, duplicating, renaming, deleting,
 // and showing where a file lives.

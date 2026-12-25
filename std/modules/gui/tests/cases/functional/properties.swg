@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Gui.Properties, Pixel
 
 struct PropHeadlessData
 {

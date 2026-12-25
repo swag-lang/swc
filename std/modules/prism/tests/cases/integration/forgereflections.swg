@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // Enabling traced reflections must not expose the walls to the sky through the roof.
 #[Swag.TestTag("integration.renderer.vulkan.long")]

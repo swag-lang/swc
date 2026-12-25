@@ -1,5 +1,7 @@
 #global public
 
+using Core
+
 // Names every operation the language spells `Swag.name(...)` and the compiler implements itself.
 //
 // The members follow the byte order of their spelling, which is what the lookup by name relies on.

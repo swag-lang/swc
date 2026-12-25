@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core, Core.Errors, Pixel
+using Swag, Core, Core.Errors, Pixel, Core.Math
 
 const Main12Still = "edited-hevc-main12-still.heic"
 const Main12Grid  = "edited-hevc-main12-grid.heic"

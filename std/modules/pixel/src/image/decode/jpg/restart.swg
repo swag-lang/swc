@@ -3,7 +3,7 @@
 
 #global namespace Jpg
 
-using Swag, Core
+using Swag, Core, Core.Math
 
 // One span of MCU rows that starts after a restart marker.
 internal struct RestartChunk

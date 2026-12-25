@@ -1,6 +1,8 @@
 #global namespace SoftGpu.Image
 #global internal
 
+using Core
+
 // BC6H decoder (Direct3D 11 BPTC, half-float RGB), following the Direct3D 11.3 functional spec.
 //
 // The mode is the first two bits, extended by three more when the second is set. Each of the

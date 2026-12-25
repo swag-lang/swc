@@ -1,7 +1,7 @@
 #global internal
 #global namespace Metafile
 
-using Core
+using Core, Swag
 
 private const LongestDibSide = 32768_s32
 private const DibPixels      = 48 * 1024 * 1024_u64

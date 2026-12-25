@@ -1,7 +1,7 @@
 #global public
 #global namespace Svg
 
-using Core, Core.Math
+using Core, Core.Math, Core.Errors
 
 private const RasterSampleTileSide = 1024_s32
 private const PaintBlockSize       = 64_u64

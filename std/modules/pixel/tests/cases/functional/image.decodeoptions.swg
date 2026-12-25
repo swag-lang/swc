@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core.Errors
+using Swag, Core.Errors, Core
 
 #test
 {

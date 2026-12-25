@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Pixel
 
 // RestoreOrg swaps in the original image and size, clears the forms, and undo brings
 // everything back.

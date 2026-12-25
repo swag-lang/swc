@@ -5,7 +5,7 @@
 #global namespace Avif
 #global internal
 
-using Swag, Core, Core.Errors, Pixel
+using Swag, Core, Core.Errors, Pixel, Audio
 
 private const PictureHandlerId   = Heif.boxType("pict")
 private const AuxiliaryHandlerId = Heif.boxType("auxv")

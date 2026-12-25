@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 #test
 {
     let cb = func(info = #typeof([1, 2.5]))->u64

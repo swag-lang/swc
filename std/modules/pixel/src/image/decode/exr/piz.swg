@@ -4,7 +4,7 @@
 
 #global namespace Exr
 
-using Core, Core.Errors, Core.Math
+using Core, Core.Errors, Core.Math, Swag
 
 const PizCompression = 4_u8
 

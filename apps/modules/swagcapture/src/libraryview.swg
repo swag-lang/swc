@@ -1,4 +1,4 @@
-using Threading, Time
+using Core, Gui, Pixel, Swag, Threading, Time
 
 // Returns the localized wording used where a vector rating glyph cannot be painted.
 func ratingLabel(rating: u8)->String

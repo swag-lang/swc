@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 struct JitFieldVisits
 {
     x: s32 = 10

@@ -1,6 +1,6 @@
 #global namespace SoftGpu.Spirv
 
-using Swag, Core
+using Swag, Core, Prism.SoftGpu.Image
 
 // Operations of the instructions on 8 and 16-bit integers.
 //

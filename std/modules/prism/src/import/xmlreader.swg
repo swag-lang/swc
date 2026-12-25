@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Core.Math
+using Core, Core.Math, Swag
 
 // Reads XML for the formats built on it.
 

@@ -61,7 +61,7 @@ module from the compiler's standard workspace:
 
 An import makes the dependency's public API available and ensures that the
 dependency is built first. It does not import all names into the current lexical
-scope; use qualified names or a targeted 'using' declaration in source files.
+scope; use qualified names, or a 'using' in each source file that needs the short ones.
 
 > NOTE:
 > '#load' includes source selected by the compiler, while '#import' establishes a

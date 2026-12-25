@@ -1,4 +1,4 @@
-using Core
+using Core, Swag
 
 // A missing record uses the registered bindings. A record with no key disables them.
 internal struct ShortcutOverride

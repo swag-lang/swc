@@ -1,6 +1,6 @@
 #global internal
 
-using Core
+using Core, Core.Math
 
 // Returns the offset of each line of a text, by the rule of [[Compiler.SourceFile.locationOf]].
 func indexLines(file: *const SourceFile)->Array!{u32}

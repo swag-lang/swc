@@ -1,7 +1,7 @@
 #global if #os == Swag.TargetOs.Windows or #os == Swag.TargetOs.Linux
 #global private
 
-using Swag, Core
+using Swag, Core, Pixel.Ogl
 
 const CopyRectCount  = 8192
 const CopyRectWidth  = 256

@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Midi
 
-using Core, Gui
+using Core, Gui, Audio
 
 const MuteTrack = "scope.midi.muteTrack"
 const SoloTrack = "scope.midi.soloTrack"

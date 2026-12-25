@@ -1,7 +1,7 @@
 #global if #os == Swag.TargetOs.Windows or #os == Swag.TargetOs.Linux
 #global private
 
-using Swag, Core, Ogl
+using Swag, Core, Core.Math, Ogl
 
 // Repeated shader selection refreshes base uniforms after mutations and ignores caller GL state
 // left between synchronous painter submissions.

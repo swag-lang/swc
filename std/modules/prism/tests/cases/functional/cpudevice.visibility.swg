@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // Renders `scene` on a CPU device forward, then through the visibility buffer, whose fragment shaders write the
 // number of their triangle, and returns the largest difference of a channel. The passes that prove which path drew

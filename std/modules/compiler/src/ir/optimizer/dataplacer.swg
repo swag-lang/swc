@@ -1,6 +1,6 @@
 #global public
 
-using Core
+using Core, Core.Math
 
 // Moves the values of the module data to give the smallest file, and returns how many bytes at the start the
 // program never writes, for [[Compiler.NativeOptions.constantSize]].

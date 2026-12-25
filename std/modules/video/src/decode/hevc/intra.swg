@@ -6,7 +6,7 @@
 #global namespace Hevc
 #global internal
 
-using Core
+using Core, Core.Math
 
 // Table 8-4: above this distance from the horizontal and vertical directions, the neighbouring
 // samples are smoothed before an angular prediction reads them.

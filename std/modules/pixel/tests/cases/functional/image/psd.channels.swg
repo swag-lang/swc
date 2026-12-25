@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Core.Errors
 
 func addResource(target: *ConcatBuffer, id: u16, data: [..] const u8)
 {

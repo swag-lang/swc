@@ -188,8 +188,8 @@ private func fastPackedKind(type: maybe typeinfo, kind: *FastKind)->bool
 // Returns the enum whose declared values a reader must enforce, or null when `type` accepts others.
 private func fastClosedEnum(type: typeinfo)->maybe typeinfo
 {
-    let isOpen = Reflection.hasAttribute(type, Serialization.EnumFlags) or
-                 Reflection.hasAttribute(type, Serialization.Incomplete)
+    let isOpen = Reflection.hasAttribute(type, Swag.EnumFlags) or
+                 Reflection.hasAttribute(type, Swag.Incomplete)
     return isOpen ? null : type
 }
 

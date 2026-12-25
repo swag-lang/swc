@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 // Advent of Code 2024 Day 18: bytes corrupt grid cells over time.
 // Part 1: BFS shortest path from (0,0) to (size-1,size-1) after N corruptions.
 // Part 2: binary-search for the first corruption that blocks all paths.

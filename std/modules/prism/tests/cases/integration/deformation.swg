@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // The offset every variant of the test cube ends up at.
 const CubeOffset = Vector3{1.5, 0.5, 0}

@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Archive
 
-using Core
+using Core, Swagscope.Viewers.Binary
 
 private const LiteralCodes     = 306
 private const DistanceCodes    = 64

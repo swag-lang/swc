@@ -1,6 +1,6 @@
 #global namespace PrintDlg
 
-using Core, Pixel
+using Core, Pixel, Swag
 
 // Opens the standard print workflow for a still image.
 //

@@ -4,7 +4,7 @@
 // The results must not depend on the optimizer, and a value that is not a number must stay one.
 #global #[Swag.StrictFloat]
 
-using Core
+using Core, Core.Math
 
 // One triangle or box of a [[Prism.SoftGpu.Ray.BottomLevel]].
 struct Primitive

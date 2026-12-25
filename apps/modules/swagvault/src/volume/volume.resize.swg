@@ -1,4 +1,7 @@
 #global #[Swag.StrictSafety]
+
+using Core
+
 impl Volume
 {
     // Extends the container to `requestedSize` bytes and gives the new blocks to the free list.

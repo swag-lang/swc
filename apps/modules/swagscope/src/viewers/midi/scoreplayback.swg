@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Midi
 
-using Core
+using Core, Audio
 
 // Plays a score through the synthesizer of the audio module.
 //

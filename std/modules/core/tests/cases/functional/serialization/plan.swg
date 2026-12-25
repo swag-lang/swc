@@ -1,5 +1,7 @@
 #global private
 
+using Core.Math
+
 struct DuplicatePlanKeys
 {
     #[Serialization.Key("shared")]

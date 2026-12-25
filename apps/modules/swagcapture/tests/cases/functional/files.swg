@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core, File
+using Swag, Core, Gui, Pixel, File
 
 func testPrepareSavedCapture(capture: *Capture)->String
 {

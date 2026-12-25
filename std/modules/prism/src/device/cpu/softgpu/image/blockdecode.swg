@@ -1,6 +1,8 @@
 #global namespace SoftGpu.Image
 #global internal
 
+using Core
+
 // Decoders of block-compressed formats, run when a block is uploaded.
 //
 // Each decoder turns one four-by-four block into sixteen `f32` texels, row by row. Color of the

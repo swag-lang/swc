@@ -1,7 +1,7 @@
 #global internal
 #global namespace SoftGpu
 
-using Core
+using Core, Core.Math
 
 // A vertex after the viewport transform.
 struct WindowVertex

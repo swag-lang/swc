@@ -1,6 +1,6 @@
 #global internal
 
-using Core.Math
+using Core.Math, Core
 
 struct TransparentVisibilityFilterConstants
 {

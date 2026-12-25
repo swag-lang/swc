@@ -1,6 +1,6 @@
 #global public
 
-using Core, Pixel
+using Core, Pixel, Swag
 
 // Groups: the rows of a nested structure. In every presentation a group is a header row with a
 // chevron and the structure's name over its fields, which stand one step in. A pale guide runs

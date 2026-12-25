@@ -1,3 +1,5 @@
+using Core, Gui
+
 var g_Library: Library
 const VideoRecoveryBatchSize = 4_u64
 

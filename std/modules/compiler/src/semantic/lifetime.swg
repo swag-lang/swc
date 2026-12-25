@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // States what happens to a value of a type besides the copy of its bytes.
 #[Swag.EnumFlags]

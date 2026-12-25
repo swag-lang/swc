@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Core.Math, Swag
 
 // Returns where an element or a field of a constant is in the module data, or `Nothing`.
 private func constantPlace(body: *Body, node: NodeId)->Operand

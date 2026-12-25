@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // The clauses of the signatures: what a function says after `where` about its views, its locks and its effects.
 //

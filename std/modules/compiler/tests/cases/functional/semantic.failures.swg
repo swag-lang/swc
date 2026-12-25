@@ -1,3 +1,5 @@
+using Core
+
 // Functions that can fail.
 
 #test

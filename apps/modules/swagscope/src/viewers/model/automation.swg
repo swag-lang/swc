@@ -1,6 +1,6 @@
 #global namespace Viewers.Model
 
-using Core, Core.Errors
+using Core, Core.Errors, Gui
 
 struct DiagnosticRequest
 {

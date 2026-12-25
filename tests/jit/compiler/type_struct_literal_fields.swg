@@ -1,3 +1,5 @@
+using Swag
+
 struct TypeStructLiteralJitPoint
 {
     x: s32

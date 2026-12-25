@@ -1,6 +1,6 @@
 #global internal
 
-using Core.Math
+using Core.Math, Core
 
 // Full-resolution exit paths for smooth, visible volumes in a bounded part of the view.
 struct GlassRefractionPass

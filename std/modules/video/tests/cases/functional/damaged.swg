@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Errors
+using Core, Core.Errors, Pixel
 
 struct Unit
 {

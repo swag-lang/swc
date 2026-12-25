@@ -6,7 +6,7 @@
 #global namespace Matroska
 #global internal
 
-using Core, Core.Errors
+using Core, Core.Errors, Audio.Matroska
 
 private const EditionEntryId        = 0x45B9_u32
 private const EditionFlagDefaultId  = 0x45DB_u32

@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Code
 
-using Core
+using Core, Gui
 
 private const OutlineByteLimit = 8 * 1024 * 1024_u64
 private const OutlineRowLimit  = 4096_u64

@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Pixel
 
 // Group tags the selected forms with a shared id, ungroup clears it, and both are
 // fully undoable. Selecting one member expands the selection to the whole group.

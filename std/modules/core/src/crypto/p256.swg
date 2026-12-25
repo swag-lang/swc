@@ -2,6 +2,8 @@
 #global namespace Crypto
 #global #[Swag.Safety(.Overflow, false)]
 
+using Core.Math.Simd
+
 // P-256 private scalar and coordinate size in bytes.
 public const P256ScalarSize = 32
 

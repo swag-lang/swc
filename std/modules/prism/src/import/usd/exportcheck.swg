@@ -1,6 +1,6 @@
 #global namespace Usd
 
-using Core, Core.Math
+using Core, Core.Math, Swag
 
 // Deepest node hierarchy the exporter writes. Readers bound the nesting of prims, and the prims of
 // meshes, skeletons and prototypes nest a few levels below their node.

@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Pixel
 
 const PopupHeadless_Item2 = "PopupHeadless.Item2"
 

@@ -1,6 +1,6 @@
 #global private
 
-using Audio, Core, Gui
+using Audio, Core, Gui, Swagscope.Viewers
 
 // Cycle a folder playlist, then close its tab and restore the Explorer tab underneath it.
 #[Swag.TestTag("integration.application.journey")]

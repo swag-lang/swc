@@ -55,8 +55,7 @@ struct CodeSearch
     backs:     Array!{CodeBack}
     backStart: Array!{u32}     // By region: where its own ones start in `backs`
     next:      Array!{u32}
-    state:     u64     // Grows with the graph: what it was when `backs` was read
-    isRead:    bool
+    state:     u64     // Grows with the graph: what it was when `backs` was read, or 0
     runs:      Array!{CodeRun}
     madeAt:    MarkTable     // By function: the first instruction that makes a closure of it
     lists:     HashTable!{u64, CodeFound}     // By place: what the last searches found, as long as `backs` holds
@@ -66,8 +65,8 @@ struct CodeSearch
 
 impl MemoryChecker
 {
-    // Lists the closures that a part of a region has, or leads to. With `isOwn`, only the ones that the part itself has.
-    private mtd findClosures(start: u32, first, size: u64, found: *Array!{MemoryClosure}, isOwn = false)
+    // Lists the closures that a part of a region has, or leads to.
+    private mtd findClosures(start: u32, first, size: u64, found: *Array!{MemoryClosure})
     {
         let search = ref .codeSearch
         .readBacks()
@@ -80,13 +79,13 @@ impl MemoryChecker
             let step = search.steps[at]
             at += 1
             .graph.steps += 1
-            .readCodeWords(ref step, found, isOwn)
+            .readCodeWords(ref step, found)
             .followCodeLinks(ref step, found)
         }
     }
 
     // Reads the addresses of a place: the closures are found, and the others can lead to one.
-    private mtd readCodeWords(step: *const CodeStep, found: *Array!{MemoryClosure}, isOwn: bool)
+    private mtd readCodeWords(step: *const CodeStep, found: *Array!{MemoryClosure})
     {
         var word = .graph.regions[step.region].firstWord
         while word != NoValue
@@ -106,9 +105,8 @@ impl MemoryChecker
                     addClosure(found, {step.region, item.offset})
                 }
             }
-            else if item.use != .None and (not isOwn or .graph.regions[target].type == Native.Invalid)
+            else if item.use != .None
             {
-                // The code of a closure has no type.
                 .addCodeStep({target, 0, WholeSize})
             }
         }
@@ -184,13 +182,12 @@ impl MemoryChecker
     {
         let search = ref .codeSearch
         let state  = .graph.links.count + .graph.words.count + .graph.unions + .kept.count
-        if search.isRead and search.state == state
+        if search.state == state
         {
             return
         }
 
-        search.isRead = true
-        search.state  = state
+        search.state = state
         search.lists.clear()
         search.listed.clear()
         .graph.steps += state
@@ -358,7 +355,7 @@ impl CodeSearch
     // Forgets the last function.
     mtd start()
     {
-        .isRead = false
+        .state = 0
         .runs.clear()
         .madeAt.clear()
     }

@@ -154,7 +154,7 @@ impl MemoryChecker
         let start = .graph.find(.regionOf[last])
         let first = .shiftOf[last] == AnyOffset ? AnyOffset : .shiftOf[last] - #wrap 8
         var found: Array!{MemoryClosure}
-        .findClosures(start, first, 8, ref found, isOwn: true)
+        .findClosures(start, first, 8, ref found)
         if found.isEmpty()
         {
             .endCaptured(at, MemoryPlace{region: start, first: first, size: ClosureCaptureSize + 8})

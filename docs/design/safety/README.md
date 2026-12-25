@@ -387,20 +387,19 @@ closure stays quiet when none of them has a call that could run it:
 
 - A closure runs only by a call through an address, so each such call counts as one that runs it. The only exception is a method of
   `Swag.IAllocator`: an allocator belongs to the runtime, whoever writes it.
-- A function of the system counts too, since it can run what the program gave to it before. So does a function whose body is not known.
-- A function of the runtime whose calls the compiler writes counts when one of its parameters is a function.
+- A function of the system counts too, since it can run what the program gave to it before.
 - The end of a value counts as a call to the code that runs then. The release of a closure does not run it.
-- What a callee does before it stops the program is nothing for its caller, unless what stops the program can receive a closure.
+- What a callee does before it stops the program is nothing for its caller, whose code does not go on.
 
 This leaves out no closure that runs. To give a function to somebody, or to store it, runs nothing. What runs it is a call through an
-address: it is in one of these bodies, or in a function of the system or of the runtime, and all of these count. For the callees that are
+address: it is in one of these bodies, which are all read, or in a function of the system, and both count. For the callees that are
 not quiet, each closure that they can reach runs during the call.
 
 A closure that stayed quiet can run later, so the checker must find it where the code calls it. It looks for the closures of a place in
 all that can be the same storage: the place itself, the whole that it is a part of, the parts that have it, and what the calls put there.
 A choice between two variables, or a part that a function gave, is such a part of each. The search starts when all the code of the
 function is read, since a loop can store a closure after the call that runs it. A closure that no instruction has made yet, outside of a
-loop, does not run.
+loop, does not run. Where the code of a closure can be one that a function gave, nothing tells what it does: the closure ends what it shows.
 
 Two shapes are still missed. Two parameters can be the same object: a closure stored in the first and run by the second is not seen
 (`tests/strict/open/memory.closure_two_params.swg`). And a caller does not know the code of a closure that a function put in a struct

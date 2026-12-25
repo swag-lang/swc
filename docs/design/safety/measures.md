@@ -402,3 +402,7 @@ No test sees these thirteen:
 "No error changes" is for `core`, the compiler, `swagvault` and `pixel`. `isIndex`, `findNamed` and `bindWord` go, or get a case, with the
 next change of their sources. `pushItem`, further in the list, is seen by no error of `core`,
 the compiler, `gui`, `pixel`, `swagvault` and `swagscope`, and by no case that was tried.
+
+`quiet.swg` and `reach.swg` were broken in another way, one condition at a time: 29 breaks, all seen by a case but two, on the lists that the search
+of closures keeps. They are made again for each function, and when a call keeps one more closure. Each is a part of the key of these lists, which
+has to say all that they are made from.

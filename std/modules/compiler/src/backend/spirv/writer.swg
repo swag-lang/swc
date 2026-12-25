@@ -209,7 +209,7 @@ private impl SpirvWriter
         for i in .function.paramCount
         {
             let memory = shader.parameters[i].memory
-            let root: PlaceRoot = memory == .Constants ? .Constants : memory == .Inputs ? .Input : .Output
+            let root: PlaceRoot = memory == .Constants ? .Constants : memory == .Specialization ? .Specialization : memory == .Inputs ? .Input : .Output
             .placeOf[i] = i
             .places.add(SpirvPlace{root: root, index: i})
         }
@@ -1259,6 +1259,7 @@ private impl SpirvWriter
         switch call
         {
         case .Dot:             return .words.compute(.Dot, type, given.toSlice())
+        case .ReverseBits:     return .words.compute(.BitReverse, type, given.toSlice())
         case .Any:             return .words.compute(.Any, type, given.toSlice())
         case .All:             return .words.compute(.All, type, given.toSlice())
         case .DerivativeX:     return .words.compute(.DPdx, type, given.toSlice())
@@ -1281,9 +1282,11 @@ private impl SpirvWriter
 
         switch call
         {
-        case .Fetch:  return .images.fetch(texture, .wholeOf(.argumentOf(inst, 1)), .wholeOf(.argumentOf(inst, 2)))
-        case .Extent: return .images.extent(texture, .wholeOf(.argumentOf(inst, 1)), type)
-        default:      break
+        case .Fetch:       return .images.fetch(texture, .wholeOf(.argumentOf(inst, 1)), .wholeOf(.argumentOf(inst, 2)))
+        case .Extent:      return .images.extent(texture, inst.imm > 1 ? .wholeOf(.argumentOf(inst, 1)) : 0_u32, type)
+        case .LevelCount:  return .images.count(.ImageQueryLevels, texture)
+        case .SampleCount: return .images.count(.ImageQuerySamples, texture)
+        default:           break
         }
 
         let sampler = .sumOf(.argumentOf(inst, 1))
@@ -1293,15 +1296,20 @@ private impl SpirvWriter
             return .words.constantOf(.ConstantNull, type)
         }
 
+        let last = .argumentOf(inst, 3)
         if call == .Sample
         {
-            return .images.sample(texture, sampler, at)
+            let bias     = .needs.definitionOf(last)
+            let isAbsent = bias and bias.op == .Const and bias.imm == 0
+            return .images.sample(texture, sampler, at, isAbsent ? 0_u32 : .wholeOf(last))
         }
 
-        let last = .argumentOf(inst, 3)
-        if call == .SampleLevel
+        switch call
         {
-            return .images.sampleLevel(texture, sampler, at, .wholeOf(last))
+        case .SampleLevel:    return .images.sampleLevel(texture, sampler, at, .wholeOf(last))
+        case .SampleGradient: return .images.sampleGradient(texture, sampler, at, .wholeOf(last), .wholeOf(.argumentOf(inst, 4)))
+        case .SampleCompare:  return .images.sampleCompare(texture, sampler, at, .wholeOf(last), .wholeOf(.argumentOf(inst, 4)))
+        default: break
         }
 
         let channel = .needs.definitionOf(last)
@@ -1384,7 +1392,7 @@ private impl SpirvWriter
             let isCompared = call == .AtomicCompare
             let last       = .wholeOf(.argumentOf(inst, inst.imm - 1))
             let given      = [last, isCompared ? .wholeOf(.argumentOf(inst, 1)) : 0_u32]
-            id = .memory.change(atomicOf(call), .sumOf(.argumentOf(inst, 0)), isCompared, given[0 until isCompared ? 2_u64 : 1])
+            id = .memory.change(atomicOf(call), .sumOf(.argumentOf(inst, 0)), inst.type, isCompared, given[0 until isCompared ? 2_u64 : 1])
         }
 
         if inst.dst != NoValue and id != 0
@@ -1469,34 +1477,44 @@ private func functionOf(call: IrDeviceCall)->SpvExt
 {
     switch call
     {
-    case .Cross:     return .Cross
-    case .Length:    return .Length
-    case .Normalize: return .Normalize
-    case .MinF:      return .FMin
-    case .MaxF:      return .FMax
-    case .MinS:      return .SMin
-    case .MaxS:      return .SMax
-    case .MinU:      return .UMin
-    case .MaxU:      return .UMax
-    case .AbsF:      return .FAbs
-    case .AbsS:      return .SAbs
-    case .Sin:       return .Sin
-    case .Cos:       return .Cos
-    case .Tan:       return .Tan
-    case .ASin:      return .Asin
-    case .ACos:      return .Acos
-    case .ATan:      return .Atan
-    case .ATan2:     return .Atan2
-    case .SinH:      return .Sinh
-    case .CosH:      return .Cosh
-    case .TanH:      return .Tanh
-    case .Pow:       return .Pow
-    case .Exp:       return .Exp
-    case .Exp2:      return .Exp2
-    case .Log:       return .Log
-    case .Log2:      return .Log2
-    case .RoundEven: return .RoundEven
-    default:         return .None
+    case .Cross:        return .Cross
+    case .Length:       return .Length
+    case .Normalize:    return .Normalize
+    case .MinF:         return .FMin
+    case .MaxF:         return .FMax
+    case .MinS:         return .SMin
+    case .MaxS:         return .SMax
+    case .MinU:         return .UMin
+    case .MaxU:         return .UMax
+    case .AbsF:         return .FAbs
+    case .AbsS:         return .SAbs
+    case .Sin:          return .Sin
+    case .Cos:          return .Cos
+    case .Tan:          return .Tan
+    case .ASin:         return .Asin
+    case .ACos:         return .Acos
+    case .ATan:         return .Atan
+    case .ATan2:        return .Atan2
+    case .SinH:         return .Sinh
+    case .CosH:         return .Cosh
+    case .TanH:         return .Tanh
+    case .Pow:          return .Pow
+    case .Exp:          return .Exp
+    case .Exp2:         return .Exp2
+    case .Log:          return .Log
+    case .Log2:         return .Log2
+    case .RoundEven:    return .RoundEven
+    case .PackHalf2:    return .PackHalf2x16
+    case .PackUnorm2:   return .PackUnorm2x16
+    case .PackSnorm2:   return .PackSnorm2x16
+    case .PackUnorm4:   return .PackUnorm4x8
+    case .PackSnorm4:   return .PackSnorm4x8
+    case .UnpackHalf2:  return .UnpackHalf2x16
+    case .UnpackUnorm2: return .UnpackUnorm2x16
+    case .UnpackSnorm2: return .UnpackSnorm2x16
+    case .UnpackUnorm4: return .UnpackUnorm4x8
+    case .UnpackSnorm4: return .UnpackSnorm4x8
+    default:            return .None
     }
 }
 

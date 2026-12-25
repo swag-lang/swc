@@ -93,6 +93,7 @@ internal struct OptimizationPlan
     isDone:     Array!{bool}          // Functions that stay as they are, or nothing
     code:       maybe *KeptCode       // Code that some of them had the last time
     places:     Array!{KeptPlace}     // Where the values of the data are, by offset
+    addresses:  ConstantAddresses     // Those that the constants hold
 }
 
 internal impl OptimizationPlan
@@ -115,6 +116,7 @@ internal impl OptimizationPlan
         .kept.start(module)
         .signatures.start(module)
         .parameters.start(module)
+        .addresses.read(module)
         .code = code
         for ref it in module.variables
         {
@@ -149,6 +151,7 @@ internal struct Optimizer
     zeros:     ZeroTrimmer
     webs:      WebRenamer
     numbers:   ValueNumbering
+    starter:   VectorStarter
     textures:  TextureGrouper
     sums:      SumOrderer
     splitter:  SlotSplitter
@@ -988,27 +991,18 @@ internal impl Optimizer
         .graph.forgetValues()
         .graph.build(function)
         .webs.run(function, ref .graph)
-        .numbers.run(module, function, ref .graph, ref .webs.definitions, ref .plan!.signatures, .callees)
+        .numbers.run(module, function, ref .graph, ref .webs.definitions, ref .plan!.signatures, .callees, ref .plan.addresses)
         .deadCode.run(module, function)
         .graph.forgetValues()
     }
 
-    // Does it for a device, once each vector that is written lane by lane starts from a value.
-    //
-    // The first of these lanes is written in something that nothing defines, whose lanes can hold any number.
+    // Does it for a device, once each vector that is written lane by lane starts from its first lane.
     mtd numberVectors(module: *IrModule, function: *IrFunction)
     {
         .graph.forgetValues()
         .graph.build(function)
         .webs.run(function, ref .graph)
-        for ref inst in function.code where inst.op == .Insert and inst.a == inst.dst and .webs.definitions.writes[inst.dst] == 1
-        {
-            inst.op     = .Spread
-            inst.a      = inst.b
-            inst.b      = NoValue
-            inst.detail = 0
-        }
-
+        .starter.run(function, ref .webs.definitions)
         .numberValues(module, function)
     }
 

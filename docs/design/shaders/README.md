@@ -297,6 +297,8 @@ architecture whether its registers have lanes and whether it is a device, so a n
 - A product that is only added to something is written as `Fma` when the sum starts with something else than a product,
   or when every invocation finds the same number. A driver moves the start of such a sum to its end, which costs one more
   operation, and misses the products that read three scalar registers. It finds the other ones, and chooses better.
+- A vector that a loop fills again at each turn starts from its first lane, not from what it held before, and goes out of the
+  loop when its lanes do. The fog of `textures` gains 8% of inverse throughput on `navi31` and 10% on `navi21`.
 - It leaves out what is shaped for x64: wide loop counters, merged copies, vectorization and constant splitting. The
   IR of the check above had a counter of 64 bits and two floats copied as one `I64`.
 - In step 1.2 every call is expanded: `lights.comp` needs it to match a GLSL compiler. Large functions then stay calls,
@@ -390,7 +392,9 @@ func shadeMaterial!{Pass: ShadingPass}(input: SurfaceVaryings, push: DrawPush, #
 }
 ```
 
-Its words become specialization constants of SPIR-V, and the conditions are ordinary ones. Prism gives the key of the
+Each 32 bits of it become a specialization constant of SPIR-V, whose id is their place and whose value is zero until
+the program gives it. The conditions are ordinary ones. An element whose index is only known on the GPU is read in an
+array made of these constants. Prism gives the key of the
 material to the specializer, which sets the constants, folds the conditions that depend on them and removes the code
 and the inputs that nothing uses. The driver then gets a module as small as today. The result is cached with the hash
 of the module and the key, as `Prism.ShaderCache` does now.
@@ -489,6 +493,43 @@ None spills a register.
 | | `navi21` | 201 against 201 | 264 against 330 | 472 against 583 | 32 against 32 |
 | [tonemap](measures/tonemap.swg), the fragment | `navi31` | 903 against 929 | 282 against 292 | 1244 against 1247 | 36 against 48 |
 | | `navi21` | 771 against 802 | 406 against 426 | 1309 against 1321 | 40 against 40 |
+| [material](measures/material.swg), a painted metal | `navi31` | 412 against 408 | 281 against 281 | 2355 against 2340 | 48 against 48 |
+| | `navi21` | 340 against 339 | 422 against 420 | 2400 against 2392 | 32 against 32 |
+| material, a cutout with ten features | `navi31` | 637 against 629 | 414 against 413 | 3232 against 3814 | 48 against 48 |
+| | `navi21` | 523 against 523 | 612 against 612 | 3296 against 3880 | 32 against 32 |
+| material, a flat color | `navi31` | 227 against 231 | 202 against 202 | 578 against 609 | 36 against 36 |
+| | `navi21` | 188 against 188 | 278 against 278 | 643 against 638 | 32 against 32 |
+| [textures](measures/textures.swg), the fog of a volume | `navi31` | 150 against 152 | 358 against 380 | 4235 against 4234 | 24 against 24 |
+| | `navi21` | 126 against 127 | 550 against 593 | 4256 against 4263 | 24 against 24 |
+| textures, the pyramid of depths | `navi31` | 277 against 275 | 435 against 435 | 6956 against 6955 | 24 against 24 |
+| | `navi21` | 256 against 255 | 690 against 690 | 11037 against 11036 | 24 against 24 |
+| textures, the light of the surroundings | `navi31` | 240 against 243 | 403 against 423 | 2410 against 2585 | 36 against 36 |
+| | `navi21` | 198 against 197 | 646 against 677 | 2593 against 2775 | 32 against 32 |
+| textures, the samples of a pixel | `navi31` | 74 against 75 | 202 against 203 | 3237 against 3245 | 24 against 24 |
+| | `navi21` | 67 against 67 | 392 against 392 | 6275 against 6275 | 16 against 16 |
+| textures, a soft shadow | `navi31` | 1246 against 117 | 528 against 384 | 8448 against 6148 | 24 against 36 |
+| | `navi21` | 1077 against 95 | 718 against 430 | 8487 against 6182 | 24 against 24 |
+
+`material` is the G-buffer pass of `forward.frag`. **One module serves the three materials.** Its specialization gives
+the key of each, while each reference is compiled from the GLSL with the macros of this key, as Prism does today. So a
+choice left to the driver costs nothing on the GPU.
+
+**The soft shadow does not pass [the rule](#the-rule) as it is written.** It reads a map in 16 turns. `swc` writes them one
+after the other. RADV does the same with the reference of Prism, and keeps the loop of the one of `glslang`, which has the
+better values. The two shapes cannot be compared with these numbers:
+
+- RADV does not know the number of turns. The same GLSL loop gets a latency of 6148 on `navi31` with 8 turns and with 16.
+  With its 8 turns written out, it gets 4131, so a loop costs more than its copies as soon as the turns are counted right.
+- With the same shape, the Swag version is the better one when the turns are written out: 1246 instructions against 1359 and
+  a latency of 8448 against 8511 on `navi31`, 1077 against 1158 and 8487 against 8576 on `navi21`. As a loop, it stays
+  within 1% on `navi31`, but it takes 97 instructions against 95 and 32 registers against 24 on `navi21`.
+- The copies make the code ten times as long, and RADV does not count what it costs to fetch it. Only the time on a GPU
+  can tell whether 16 copies of this size are the right choice.
+
+One other value is above the limit: the instructions of the cutout on `navi31`, by 1.3%. The two
+versions have the same number of computations and of reads there. The eight others are hints of the scheduler of Mesa,
+such as `s_delay_alu` and `s_clause`, whose number depends on the order of the instructions. `navi21`, which has fewer
+of them, gives the same number for both.
 
 With the order of the sums, `lights` also gains 4% of inverse throughput, and the other shaders of step 1.2 stay within
 two instructions of their results.

@@ -275,3 +275,55 @@ func program(entry: u32)->NativeOptions => NativeOptions{output: .Executable, en
         Swag.require(process.exitCode() == SignalExit + Segmentation)
     }
 }
+
+// Each function finds its own table, wherever its code is, in a program that can move or not.
+#test
+{
+    const FunctionCount = 500_u32
+    const CaseCount     = 6_u32
+    let directory = ElfDirectory.create()
+    var module: IrModule
+    for i in FunctionCount
+    {
+        var b = IrWriter.start(ref module, "switch", .I32, [.I32])
+        for k in CaseCount
+        {
+            let own   = b.addBlock()
+            let other = b.addBlock()
+            b.branch(b.op(.Eq, .I32, 0, b.integer(.I32, k)), own, other)
+            b.begin(own)
+            b.ret(b.integer(.I32, (i * 7 + k * k * 3) % 101))
+            b.begin(other)
+        }
+
+        b.ret(b.integer(.I32, 1))
+    }
+
+    var b      = IrWriter.start(ref module, "main", .I32, [.I32, .I64])
+    let letter = b.op(.ExtendU, .I32, b.op(.Load, .I8, b.op(.Load, .I64, 1, imm: 8)))
+    let number = b.op(.Sub, .I32, letter, b.integer(.I32, 'a'))
+    var sum    = b.integer(.I32, 0)
+    for i in FunctionCount
+    {
+        sum = b.op(.Add, .I32, b.op(.Mul, .I32, sum, b.integer(.I32, 31)), b.call(.Call, .I32, i, [number]))
+    }
+
+    b.ret(b.op(.And, .I32, sum, b.integer(.I32, 127)))
+    for number in CaseCount + 1
+    {
+        var expected = 0_u32
+        for i in FunctionCount
+        {
+            expected = expected * #wrap 31 + #wrap (number < CaseCount ? (i * 7 + number * number * 3) % 101 : 1)
+        }
+
+        let argument: [1] u8 = [cast(u8, 'a') + cast(u8, number)]
+        for isMovable in [false, true]
+        {
+            var options = program(FunctionCount)
+            options.isPositionIndependent = isMovable
+            let process = directory.run(ref module, options, [cast(string, argument)])
+            Swag.require(process.exitCode() == cast(s32, expected & 127))
+        }
+    }
+}

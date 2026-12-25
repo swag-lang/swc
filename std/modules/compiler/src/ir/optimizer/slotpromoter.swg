@@ -179,7 +179,7 @@ private impl SlotPromoter
         }
 
         let inst = ref function.code[.definition[value]]
-        return inst.op == .GlobalAddress and inst.detail == 1
+        return inst.op == .GlobalAddress and inst.detail != 0
     }
 
     // Finds the scalars of each slot, and the slots whose address goes elsewhere.

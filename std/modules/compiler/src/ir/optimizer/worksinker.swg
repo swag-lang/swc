@@ -219,7 +219,7 @@ private impl WorkSinker
             let inst = ref .code[home]
             if inst.op != .Add
             {
-                return inst.op == .GlobalAddress and inst.detail == 1
+                return inst.op == .GlobalAddress and inst.detail != 0
             }
 
             let other   = .homes[inst.b]

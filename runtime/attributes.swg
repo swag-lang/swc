@@ -701,6 +701,15 @@ namespace Swag
     #[AttrUsage(AttributeUsage.FunctionParameter)]
     attr StageInput()
 
+    // Tells that a parameter of a [[Swag.Shader]] holds what the program chooses when it makes a pipeline, rather than when
+    // it draws.
+    //
+    // The device compiles the shader for these values, so a choice between them costs nothing. Each 32 bits of the
+    // structure are a specialization constant of the module, whose id is their place: 0 for the first ones, then 1. One
+    // that the program does not give is zero.
+    #[AttrUsage(AttributeUsage.FunctionParameter)]
+    attr Specialize()
+
     // Makes the depth test before a fragment [[Swag.Shader]] runs, even when it discards or writes to a memory.
     #[AttrUsage(AttributeUsage.Function)]
     attr EarlyDepthTest()
@@ -708,11 +717,12 @@ namespace Swag
     // Holds the code of a function that [[Swag.Shader]] marks, for the program to give to a device.
     struct ShaderCode
     {
-        name:         string             // Name of the function, and of the entry point of the module.
-        words:        [..] const u32     // SPIR-V module for Vulkan 1.3. It is empty in what runs at compile time.
-        stage:        ShaderStage        // What starts it.
-        workgroup:    [3] u32            // Number of invocations of a workgroup in each direction.
-        constantSize: u32                // Size of the push constants, in bytes, or zero.
+        name:               string             // Name of the function, and of the entry point of the module.
+        words:              [..] const u32     // SPIR-V module for Vulkan 1.3. It is empty in what runs at compile time.
+        stage:              ShaderStage        // What starts it.
+        workgroup:          [3] u32            // Number of invocations of a workgroup in each direction.
+        constantSize:       u32                // Size of the push constants, in bytes, or zero.
+        specializationSize: u32                // Size of what [[Swag.Specialize]] marks, in bytes, or zero.
     }
 
     // Tells how many invocations of a compute [[Swag.Shader]] run together in each direction.

@@ -65,10 +65,16 @@ impl SpirvImages
     }
 
     // Reads the four channels of a texture between its texels, in the mip level that the coordinates of the neighbor
-    // fragments give.
-    mtd sample(texture, sampler: SpirvPlace, at: u32)->u32
+    // fragments give, plus `bias` unless it is zero.
+    mtd sample(texture, sampler: SpirvPlace, at, bias: u32)->u32
     {
-        return .words!.compute(.ImageSampleImplicitLod, .texelType(), [.combine(texture, sampler), at])
+        var given: Array!{u32} = [.combine(texture, sampler), at]
+        if bias != 0
+        {
+            given.add([SpvBiasOperand, bias])
+        }
+
+        return .words!.compute(.ImageSampleImplicitLod, .texelType(), given.toSlice())
     }
 
     // Does the same in the mip level `level`.
@@ -77,23 +83,47 @@ impl SpirvImages
         return .words!.compute(.ImageSampleExplicitLod, .texelType(), [.combine(texture, sampler), at, SpvLodOperand, level])
     }
 
+    // Does the same in the mip level that the changes `dx` and `dy` of the coordinates give.
+    mtd sampleGradient(texture, sampler: SpirvPlace, at, dx, dy: u32)->u32
+    {
+        return .words!.compute(.ImageSampleExplicitLod, .texelType(), [.combine(texture, sampler), at, SpvGradOperand, dx, dy])
+    }
+
+    // Compares the texels around some coordinates with `reference`, in the mip level `level`.
+    mtd sampleCompare(texture, sampler: SpirvPlace, at, reference, level: u32)->u32
+    {
+        return .words!.compute(.ImageSampleDrefExplicitLod, .words.floatType(), [.combine(texture, sampler), at, reference, SpvLodOperand, level])
+    }
+
     // Reads one channel of four texels.
     mtd gather(texture, sampler: SpirvPlace, at, channel: u32)->u32
     {
         return .words!.compute(.ImageGather, .texelType(), [.combine(texture, sampler), at, channel])
     }
 
-    // Reads a texel of a texture.
-    mtd fetch(texture: SpirvPlace, at, level: u32)->u32
+    // Reads a texel of a texture. `part` is its mip level, or its sample when it has several.
+    mtd fetch(texture: SpirvPlace, at, part: u32)->u32
     {
-        return .words!.compute(.ImageFetch, .texelType(), [.load(texture), at, SpvLodOperand, level])
+        let resource = ref .module!.device.resources[texture.index]
+        let type     = resource.isInteger ? .words!.vectorType(.words.uintType(), 4) : .texelType()
+        let which    = resource.shape == .Samples ? SpvSampleOperand : SpvLodOperand
+        return .words!.compute(.ImageFetch, type, [.load(texture), at, which, part])
     }
 
-    // Returns the size of a mip level of a texture, as a value of type `type`.
+    // Returns the size of a texture or of an image, as a value of type `type`. `level` is zero for one without mip levels.
     mtd extent(texture: SpirvPlace, level, type: u32)->u32
     {
         .words!.use(.ImageQuery)
-        return .words.compute(.ImageQuerySizeLod, type, [.load(texture), level])
+        return level == 0
+               ? .words.compute(.ImageQuerySize, type, [.load(texture)])
+               : .words.compute(.ImageQuerySizeLod, type, [.load(texture), level])
+    }
+
+    // Returns the number that `op` gives of a texture.
+    mtd count(op: SpvOp, texture: SpirvPlace)->u32
+    {
+        .words!.use(.ImageQuery)
+        return .words.compute(op, .words.uintType(), [.load(texture)])
     }
 
     // Reads a texel of an image.
@@ -125,26 +155,37 @@ private impl SpirvImages
             return cast(u32, i)
         }
 
-        const Plane    = 1_u32     // Dimension of an image
-        const Sampled  = 1_u32     // Read with or without a sampler, and never written
-        const Storage  = 2_u32
-        const NoFormat = 0_u32
-
-        // The other operands tell that it is not a depth image, that it has one layer and one sample.
         let words    = unwrap .words
-        let resource = .module!.device.resources[table]
-        let float    = words.floatType()
-        let type     = resource.kind == .Sampler
-                       ? words.typeOf(.TypeSampler)
-                       : resource.kind == .Texture
-                       ? words.typeOf(.TypeImage, [float, Plane, 0, 0, 0, Sampled, NoFormat])
-                       : words.typeOf(.TypeImage, [float, Plane, 0, 0, 0, Storage, .formatOf(resource.format)])
+        let resource = ref .module!.device.resources[table]
+        let type     = resource.kind == .Sampler ? words.typeOf(.TypeSampler) : .imageTypeOf(resource)
         words.use(.RuntimeDescriptorArray)
         let id = words.newGlobal(.UniformConstant, words.typeOf(.TypeRuntimeArray, [type]))
         words.decorate(id, .DescriptorSet, [resource.set])
         words.decorate(id, .Binding, [resource.binding])
         .views.add(ImageView{table: table, id: id, type: type})
         return cast(u32, .views.count - 1)
+    }
+
+    mtd imageTypeOf(resource: *const IrResource)->u32
+    {
+        const Sampled = 1_u32     // Read with or without a sampler, and never written
+        const Storage = 2_u32
+        const Dimensions: [#typeof(IrImageShape).values.count] u32 = [1, 1, 2, 3, 1]
+
+        // The zero tells that nothing is known of a depth.
+        let words     = unwrap .words
+        let texel     = resource.isInteger ? words.uintType() : words.floatType()
+        let dimension = Dimensions[cast(u8, resource.shape)]
+        let hasPlanes = resource.shape == .Planes ? 1_u32 : 0
+        let isSampled = resource.shape == .Samples ? 1_u32 : 0
+        let isImage   = resource.kind == .Image
+        return words.typeOf(.TypeImage, [texel,
+                                         dimension,
+                                         0,
+                                         hasPlanes,
+                                         isSampled,
+                                         isImage ? Storage : Sampled,
+                                         isImage ? .formatOf(resource.format) : 0_u32])
     }
 
     // Returns the number that SPIR-V gives to a format.

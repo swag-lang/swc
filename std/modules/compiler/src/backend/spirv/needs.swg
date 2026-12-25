@@ -244,7 +244,7 @@ private impl ValueNeeds
         // Each value starts as the same everywhere, and stays so when nothing that makes it differs.
         let function = unwrap .function
         reset(ref .sameness, function.values.count, Sameness.Always)
-        for i in function.paramCount where shader.parameters[i].memory != .Constants
+        for i in function.paramCount where shader.parameters[i].memory > .Specialization
         {
             .sameness[i] = .Varies
         }
@@ -382,7 +382,16 @@ private impl ValueNeeds
         case .Device:
             for i in inst.imm
             {
-                .askArgument(function.arguments[inst.b + i], .Whole)
+                // The memory comes first, then numbers.
+                let argument = function.arguments[inst.b + i]
+                if i == 0
+                {
+                    .askArgument(argument, .Whole)
+                }
+                else
+                {
+                    .ask(argument, .Whole)
+                }
             }
 
             return
@@ -562,7 +571,7 @@ private impl ValueNeeds
 
     mtd askPlace(value: u32) { .ask(value, .definitions!.isVariable[value] ? .Low : .Place); }
 
-    // Asks for an argument of a function of the device, whose only numbers of 64 bits are addresses.
+    // Asks for an argument of a function of the device that is an address, or a number of 32 bits.
     mtd askArgument(value: u32, form: ValueForm)
     {
         if .function!.values[value] == .I64

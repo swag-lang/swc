@@ -8,11 +8,13 @@ private const DeviceSource: [..] const u8 = #include("../../../../../runtime/gpu
 // Holds a table of descriptors, with the type of the elements of its buffers.
 struct DeviceTable
 {
-    kind:    IrResourceKind     // How a shader uses its buffers
-    set:     u32                // Its descriptor set
-    binding: u32                // Its binding there
-    element: TypeId             // Type of an element of a buffer
-    format:  IrImageFormat      // How the texels of an image are
+    kind:      IrResourceKind     // How a shader uses its buffers
+    set:       u32                // Its descriptor set
+    binding:   u32                // Its binding there
+    element:   TypeId             // Type of an element of a buffer
+    format:    IrImageFormat      // How the texels of an image are
+    shape:     IrImageShape       // How the texels of a texture or of an image are found
+    isInteger: bool               // The texels are integers
 }
 
 // Names a function of `Swag.Gpu` that has no body.
@@ -35,6 +37,17 @@ private const DeviceNames = [
     {"isFrontFacing", .IsFrontFacing},
     {"primitiveIndex", .PrimitiveIndex},
     {"roundEven", .RoundEven},
+    {"reverseBits", .ReverseBits},
+    {"packHalf2x16", .PackHalf2},
+    {"packUnorm2x16", .PackUnorm2},
+    {"packSnorm2x16", .PackSnorm2},
+    {"packUnorm4x8", .PackUnorm4},
+    {"packSnorm4x8", .PackSnorm4},
+    {"unpackHalf2x16", .UnpackHalf2},
+    {"unpackUnorm2x16", .UnpackUnorm2},
+    {"unpackSnorm2x16", .UnpackSnorm2},
+    {"unpackUnorm4x8", .UnpackUnorm4},
+    {"unpackSnorm4x8", .UnpackSnorm4},
     {"dFdx", .DerivativeX},
     {"dFdy", .DerivativeY},
     {"fwidth", .DerivativeWidth},
@@ -44,9 +57,13 @@ private const DeviceNames = [
     {"workgroupBarrier", .ControlBarrier},
     {"memoryBarrier", .MemoryBarrier},
     {"sampleLevel", .SampleLevel},
+    {"sampleGradient", .SampleGradient},
+    {"sampleCompare", .SampleCompare},
     {"gather", .Gather},
     {"fetch", .Fetch},
     {"extent", .Extent},
+    {"levelCount", .LevelCount},
+    {"sampleCount", .SampleCount},
     {"load", .ImageLoad},
     {"store", .ImageStore},
     {"atomicAdd", .AtomicAdd},
@@ -63,16 +80,24 @@ private const DeviceNames = [
 // Names a function of `Swag.Gpu` that gives what a table of descriptors holds.
 private struct TableName
 {
-    name: string             // Its name there
-    kind: IrResourceKind     // What the table holds
+    name:      string             // Its name there
+    kind:      IrResourceKind     // What the table holds
+    shape:     IrImageShape       // How the texels are found
+    isInteger: bool               // The texels are integers
 }
 
 private const TableNames = [
     TableName{"buffer", .Buffer},
     {"readBuffer", .ReadBuffer},
     {"texture2D", .Texture},
+    {"texture2DArray", .Texture, .Planes},
+    {"texture2DMultisampled", .Texture, .Samples},
+    {"texture2DInteger", .Texture, isInteger: true},
+    {"texture3D", .Texture, .Volume},
+    {"textureCube", .Texture, .Cube},
     {"sampler", .Sampler},
-    {"image2D", .Image}]
+    {"image2D", .Image},
+    {"image3D", .Image, .Volume}]
 
 // Reads the declarations of `Swag.Gpu`, unless they are already known.
 func loadDevice(program: *Program)->bool
@@ -246,9 +271,9 @@ func callDevice(body: *Body, function: u32, values: [..] const Operand, result: 
         return result == Native.Void ? Operand.nothing() : body.isAggregate(result) ? body.addStorage(result) : Operand.value(result, builder.constant(body.irType(result), 0))
     }
 
-    for item in TableNames where item.name == name
+    for ref item in TableNames where item.name == name
     {
-        return callTable(body, item.kind, values, result, site)
+        return callTable(body, item, values, result, site)
     }
 
     var arguments: Array!{IrValue}
@@ -275,7 +300,7 @@ func callDevice(body: *Body, function: u32, values: [..] const Operand, result: 
 }
 
 // Gives the address of what a table of descriptors holds: the first element of a buffer, or an image.
-private func callTable(body: *Body, kind: IrResourceKind, values: [..] const Operand, result: TypeId, site: *const CallSite)->Operand
+private func callTable(body: *Body, name: *const TableName, values: [..] const Operand, result: TypeId, site: *const CallSite)->Operand
 {
     let program = body.program
     if values[0].kind != .Constant or values[1].kind != .Constant
@@ -283,7 +308,8 @@ private func callTable(body: *Body, kind: IrResourceKind, values: [..] const Ope
         return refuse(body, site.node, "a descriptor set or a binding that is not a constant")
     }
 
-    var table = DeviceTable{kind, cast(u32, values[0].bits), cast(u32, values[1].bits), Native.Invalid}
+    let kind  = name.kind
+    var table = DeviceTable{kind, cast(u32, values[0].bits), cast(u32, values[1].bits), Native.Invalid, shape: name.shape, isInteger: name.isInteger}
     if kind == .Image
     {
         if values[3].kind != .Constant or values[3].bits >= #typeof(IrImageFormat).values.count

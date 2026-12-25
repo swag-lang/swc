@@ -213,11 +213,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   A region with an outline has the words of this one after its own, from a head without a use (`HeadOffset`), so a walk of the
   words has to test their use. `climb` follows the links of a region once. The tables use `MarkTable`, which forgets its keys at once.
 - Speed: what is left is the limit of the design, 530, 1,795 and 2,638 M instructions of `checkStrict` for `core`, `compiler` and
-  `swagvault`, and 4,074 for `gui` ([measures](../docs/design/safety/measures.md#5-the-time-of-each-change-of-a-checker)). `tieWays` follows
-  again only the ways whose regions changed, and is still 60% of `swagvault`; `readAll`, `followViews` and `findSelfStores` are half of
-  `compiler`. No approximation: one that left objects apart lost 34 errors in `gui` and `swagvault`. Ideas not tried: open the fields of
-  an object only when the code names one of them, and do not compare a pair of regions twice before it waits. Tried without a gain: a
-  shorter search of a region or of a key, and one answer for the stores that say the same of a field.
+  `swagvault`, and 4,074 for `gui` ([measures](../docs/design/safety/measures.md#5-the-time-of-each-change-of-a-checker)). `tieWays` is the
+  least fixed point of rules that only add: each turn finds from the start which regions can be at which place, as sets of bits
+  (`memory/cover.swg`), and what the code writes there (`memory/written.swg`), then adds the ties that miss. Its result does not depend on the order of
+  the regions.
+- Speed, tried without a gain: a shorter search of a region or of a key; one answer for the stores that say the same of a field; opening the
+  fields of an object only when the code names one of them, whose errors changed. No approximation: one that left objects apart lost 34 errors
+  in `gui` and `swagvault`.
 - For the Memory agent: no function of `swagvault` is too large now. Once the first walk is done, `RegionGraph.trim` leaves one link of
   those that say the same, `climb` keeps its answers (`climbLists`), and stops at the first place that its caller looks for
   (`climbGoal`). `joinLoose` walks the links once. Three functions of `gui` that were too large are judged too.

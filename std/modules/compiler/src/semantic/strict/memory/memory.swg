@@ -271,7 +271,6 @@ struct MemoryChecker
     climbGoal:    ClimbGoal
     nearest:      Array!{MemoryRoot}
     nearestSeen:  MarkTable
-    climbWork:    u64           // Places that the searches of the function went through
     climbLists:   MarkTable     // By what a search asked: the first of what it found in `climbKept`, and how many follow
     climbKept:    Array!{MemoryRoot}
     isSettled:    bool                   // The regions no longer change

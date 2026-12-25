@@ -53,7 +53,6 @@ impl MemoryChecker
     {
         .tieRegions()
         .climbLists.clear()
-        .climbWork = 0
         .climbKept.clear()
         .isSettled = true
         .hasRoots  = false
@@ -295,12 +294,10 @@ impl MemoryChecker
     // Returns what a search from a place finds, kept since the views of a function often come from the same places. The regions no longer
     // change.
     //
-    // Once the searches of a function are long, the answer is the one of each place that holds or shows this one, with the nearest first:
-    // what they have in common is then followed once.
+    // The answer is the one of each place that holds or shows this one, with the nearest first: what they have in common is followed once.
     private mtd climbOnce(place: *const MemoryRoot, depth: u32)->u64
     {
         const MaxDepth = 8_u32
-        const LongWork = 20_000_u64
         var asked = 8 * cast(u64, place.region) + (place.shown != NoValue ? 4_u64 : 0) + cast(u8, .climbGoal)
         asked = mixed(mixed(asked, place.first), place.size)
         let known = .climbLists.find(asked)
@@ -312,12 +309,11 @@ impl MemoryChecker
         var start = deref place
         start.hops = 0
         start.far  = 0
-        if .climbWork < LongWork or .climbGoal != .All or depth == MaxDepth or not .joinClimbs(ref start, depth)
+        if .climbGoal != .All or depth == MaxDepth or not .joinClimbs(ref start, depth)
         {
             .climbed.clear()
             .roots.clear()
             .search(ref start, [])
-            .climbWork += .roots.count
         }
 
         let result = .climbKept.count << 32 | .climbed.count

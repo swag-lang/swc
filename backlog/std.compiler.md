@@ -1040,3 +1040,16 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   the same bits 6 to 21, and the constant is then accepted.
 - Next: place the data of the second evaluation at a chosen distance from that of the first in its low bits.
 - Done when: the two evaluations cannot give the same digits, and the test passes in a thousand runs.
+
+### std.compiler.122 — Run a strict script by a part of it before all of it is compiled
+
+- Tags: #bug #crash #safety #compiler #startup
+- Evidence: from `6568192d87`, which made sources of `core` and `pixel` strict, to the release fix of 2026-12-25, every
+  example script with a window stopped at once when run as `swc script.swgs`, with "value is null" from several threads
+  or `0xC0000005`. `swc run -f`, `swc smoke -f` and the built executable worked, so no pass saw it. One strict source
+  was enough. `driver/earlystart.swg` now starts no strict program early, so every script that imports `core` waits for
+  all of its functions.
+- Next: find what the first part of a split program lacks when a source is strict (the trigger is
+  `Lowering.split`), and add a pass that runs a windowed script as a script.
+- Done when: a strict program starts early again, the example scripts run that way, and a test covers both.
+- Related: std.compiler.098

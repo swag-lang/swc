@@ -175,16 +175,29 @@ touches a checker adds a line. The sources that are measured stay the same from 
 | The addresses of a type are read in place | 1,348 | 9,781 | 10,997 | 63,340 |
 | `8d764955c7`, on the sources of that day | 1,391 | 22,506 | 11,908 | 77,492 |
 | What a call found is tied as sets, and each search is done once | 1,382 | 11,537 | 6,641 | 75,783 |
+| `f0ab319433`: objects made by a function carry what they show | 1,399 | 11,549 | 6,669 | 81,780 |
+| No clause for storage that no signature shows | 1,598 | 14,078 | 8,471 | 86,905 |
 
 An empty cell was not measured. The limit of `gui` comes from its analyses of today: 6,519 for the views and 1,629 for the releases.
 
-The sources that are measured changed once, since the language did and old ones no longer compile: a line compares with the one before it, and the two
+The sources that are measured changed once, since the language did and old ones no longer compile: a line compares with the one before it, and the four
 last ones have the same sources. The compiler has five more functions that give all the state of the checkers to a closure, which took close to half of
 its 22,506.
 
-**The limit is not met**: the checkers are at 2.6 times the limit in `core`, 6.4 times in the compiler, 2.5 times in `swagvault` and 18.6 times in `gui`.
-Every line but the last gives the same errors as the one before it, on the compiler, `pixel`, `swagvault` and `gui`. The last one closes three
-holes, and its other changes keep the errors:
+**The limit is not met**: the checkers are at 3.0 times the limit in `core`, 7.8 times in the compiler, 3.2 times in `swagvault` and 21.3 times in `gui`.
+
+**The rule on hidden storage made the checkers slower**: 14% in `core`, 22% in the compiler, 27% in `swagvault` and 6% in `gui`. It closes a hole,
+and its cost was accepted. In the compiler it adds 2,529 M:
+
+- 1,486 M in the second judgments: 852 more functions have a call that can end a view of theirs;
+- 993 M in the first ones. In both, what a function shows takes 490 M, the calls that can end what it holds 698 M, and what it ends in
+  silence 262 M.
+
+On the whole `sema` this is 3,612 to 3,725 M in `core`, 11,739 to 13,086 in the compiler, 11,785 to 12,628 in `swagvault` and 51,263 to 53,840 in
+`gui`: 3%, 11%, 7% and 5%.
+
+The two last lines change the errors, since each closes a hole. The others give the same ones as the line before them, on the compiler, `pixel`,
+`swagvault` and `gui`, but the one where what a call found is tied as sets. It closes three holes, and its other changes keep the errors:
 
 - What is stored through the result of a call is in the variable that this result is a part of (`memory.found_variable.swg`), and what one
   name of an object received is read by a call that has another name (`memory.stored_in_owned.swg`).

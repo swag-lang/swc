@@ -263,6 +263,7 @@ struct MemoryChecker
     sources:      RegionVisits          // The regions that are perhaps the one that a store writes, or a part of it
     hiddenShown:  Array!{SelfPlace}     // Fields whose storage the functions of the source show to others
     shownKnown:   MarkTable             // These
+    partsShown:   Array!{u32}           // By place of a list in `partHiders`: how many of its first fields are in these
     hiddenRelied: Array!{SelfPlace}     // Fields that the functions of the source take as hidden
     hiddenKnown:  MarkTable             // These
     hiddenSilent: Array!{SilentEnd}     // Fields whose storage they end without saying it

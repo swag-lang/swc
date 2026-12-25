@@ -1390,7 +1390,7 @@ impl MemoryChecker
     // not behind what the part owns.
     private mtd showFields(type: TypeId, first, size: u64, goal: TypeId, isPlace: bool)
     {
-        if not .fieldsShown.add(mixed(mixed(mixed(cast(u64, type) << 32 | goal, first), size), cast(u64, isPlace)), 1)
+        if .isShownWhole(.hidersOfPart(type, first, size)) or not .fieldsShown.add(mixed(mixed(mixed(cast(u64, type) << 32 | goal, first), size), cast(u64, isPlace)), 1)
         {
             return
         }
@@ -1462,6 +1462,31 @@ impl MemoryChecker
         }
 
         return false
+    }
+
+    // Returns whether each field of a list of [[MemoryChecker.partHiders]] is already known to be shown. Shown fields stay shown, so that a list
+    // is only read on from where the last question stopped.
+    private mtd isShownWhole(part: u64)->bool
+    {
+        let count = part & Swag.U32.Max
+        if count == 0
+        {
+            return true
+        }
+
+        let start = cast(u32, part >> 32)
+        if start >= .partsShown.count
+        {
+            .partsShown.resize(.partHiders.count)
+        }
+
+        let at = ref .partsShown[start]
+        while deref at < count and .shownKnown.contains(keyOf(ref .program!.types, ref .partHiders[start + deref at]))
+        {
+            deref at += 1
+        }
+
+        return deref at == count
     }
 
     private mtd showField(type: TypeId, index: u32)

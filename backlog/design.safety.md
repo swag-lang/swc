@@ -191,6 +191,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the views of this storage, if the call can find the object. Exact would be the methods that the instance of the generic calls, which
   the program knows once the bodies are lowered. A method with such a name that ends nothing itself, but calls another module, also makes this
   call end all that the module ends in silence (`driver.hiddennames.swg` had to rename its `size` for this).
+- Time of this rule, to take back: `checkStrict` went from 11,549 to 14,078 M instructions in the compiler, from 6,669 to 8,471 in
+  `swagvault`, from 1,399 to 1,598 in `core` and from 81,780 to 86,905 in `gui`. In the compiler, the second judgments take 1,486 M of
+  the 2,529. What a function shows takes 490 M, and what its calls can end 698 M, in both judgments. Next: judge the second time only the
+  parts of a body that hold a view across such a call, if no error is lost.
 - Evidence: in a function as large as `Svg.Parser.parseContent`, a local list cannot be told apart from the object that it is moved into
   later, so that a change of its objects before the move asks `ends any`. A private function that builds the list solves it.
 - `Voice.codec` of `audio` can take `Swag.Owns` once `ICodec` has a method that says `drops ICodec`. Each codec has to write it.

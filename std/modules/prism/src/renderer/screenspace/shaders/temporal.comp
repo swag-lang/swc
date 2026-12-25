@@ -199,7 +199,10 @@ vec4 gatherNeighborhood(ScreenView view, ivec2 cell, SignalGuide center, vec4 va
         // Translation can carry distant taps past an occluder. Keep the
         // wider footprint on turns and where the viewport cuts off taps.
         vec2 room = min(p, view.viewport.xy - p);
-        float radius = isEyeStill(view) ? 896.0 : mix(896.0, 160.0, smoothstep(16.0, 32.0, min(room.x, room.y)));
+        // At grazing angles a pixel spans more of the receiver. Limit the
+        // footprint there to avoid blending across local shadows.
+        float localRadius = mix(176.0, 384.0, smoothstep(0.5, 0.9, abs(n.z)));
+        float radius = isEyeStill(view) ? 896.0 : mix(896.0, localRadius, smoothstep(16.0, 32.0, min(room.x, room.y)));
         spatial = mix(spatial, 4.0 * exp2(-radius2 / radius), moving);
         // Keep taps on the signal grid as the camera starts or stops.
         vec2 tap = mix(abs(vec2(offset)), vec2(quadrant), moving);

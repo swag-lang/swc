@@ -5,7 +5,7 @@
 // release is public, and nothing else changes it.
 const CompilerVersion  = 0
 const CompilerRevision = 1
-const CompilerBuildNum = 1201
+const CompilerBuildNum = 1202
 
 // What follows the version for a reader: `-dev`, except for a release, then the commit of the sources and its date.
 // `python tools/tool.py swc` gives it.

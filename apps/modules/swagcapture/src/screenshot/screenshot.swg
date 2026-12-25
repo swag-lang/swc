@@ -206,7 +206,7 @@ func waitForCapture()->bool
     g_GrabDone = false
     while not g_Exit
     {
-        g_App.runFrame()
+        g_App.runModalFrame()
     }
 
     return g_GrabDone

@@ -141,3 +141,22 @@ func startWorker(host: *Testing.HeadlessHost)->*Worker
     host.pumpPostedEvents()
     Swag.require(g_TaskEvents == 2)
 }
+
+// A handler that waits keeps what closes meanwhile. The cycle that sent its event releases it.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(200, 120)
+    g_Released = 0
+    let window = Wnd.create!{PlainWindow}(ref host.root)
+    window.destroy()
+    for 3
+    {
+        host.app.runModalFrame()
+        Swag.require(g_Released == 0 and window.isPendingDestroy)
+        Swag.require(not host.app.isInModalLoop())
+    }
+
+    host.app.runFrame()
+    Swag.require(g_Released == 1)
+}

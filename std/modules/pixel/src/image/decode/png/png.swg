@@ -408,6 +408,7 @@ impl Decoder
     // Every sequence number must follow the previous one, so a missing or moved chunk is noticed.
     mtd readAnimationChunk(ch: ChunkHeader, state: *AnimationState, seenIDAT: bool)->bool fail
         where state.payload keeps me
+        where state.payload keeps .stream
         where ends .animation.frames
     {
         var isIntact: bool

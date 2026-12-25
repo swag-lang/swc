@@ -410,6 +410,9 @@ impl MemoryTypes
     mtd endsWith(type, item: TypeId)->bool
         where ends .waiting => .find(ref .ended, type, item, false, false, true)
 
+    // Returns whether something runs at the end of the values of a type.
+    mtd const hasRelease(type: TypeId)->bool => .facts!.isResetByMove(ref .program!.types, type)
+
     // Returns whether a value of a type cannot be read once it is moved.
     mtd const isLost(type: TypeId)->bool => .hasObject(type) or not .facts!.isResetByMove(ref .program!.types, type)
 

@@ -75,10 +75,11 @@ struct Node7
     other: maybe *void
 }
 
-func tie(first, second: *Node0)
-    where first keeps second
+// The links are no node, so that the clause means the nodes that they show.
+func tie(first: *Node0, links: *Links)
+    where first keeps links
 {
-    first.p.nodes.a = second.p.nodes.a
+    first.p.nodes.a = links.nodes.a
 }
 
 // Four nodes, tied to each other and to another one. Each call has nodes of its own.
@@ -89,11 +90,11 @@ func tieFour(last: *Node0)
     var node1 = Node0{id: 1}
     var node2 = Node0{id: 2}
     var node3 = Node0{id: 3}
-    tie(ref node0, ref node1)
-    tie(ref node1, ref node2)
-    tie(ref node2, ref node3)
-    tie(ref node3, ref node0)
-    tie(ref node1, last)
+    tie(ref node0, ref node1.p)
+    tie(ref node1, ref node2.p)
+    tie(ref node2, ref node3.p)
+    tie(ref node3, ref node0.p)
+    tie(ref node1, ref last.p)
 }
 
 #[Swag.Macro]

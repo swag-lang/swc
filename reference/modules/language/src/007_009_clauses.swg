@@ -22,18 +22,49 @@ A place is a parameter, `me`, a global, or a field of one. `.items` is a field o
 | --- | --- |
 | `result from a or b` | The result refers to what `a` or `b` refers to |
 | `result from nothing` | The result refers to nothing that the caller gave |
-| `.first keeps value` | After the call, `.first` refers to what `value` refers to |
+| `.first keeps value` | After the call, `.first` refers to the object `value`, or to something that it owns |
+| `.first keeps value.next` | The same, for the object that the field `next` shows |
 | `ends .items` | The call can release `.items`, or move it |
 | `ends any Pool`, `ends any Pool.items` | The same, for any object of this type |
 | `ends released` | The same, for each clause of the group `released` |
 | `ends tls` | The call can run other code of this thread, which changes its `tls` variables |
 | `drops T` | The call can end a value of type `T` |
+
+A clause `keeps` names what is kept, and not what this leads to. When the object has nothing of the type that is kept, by itself or
+in what it owns, the clause means what the object shows: a pair of views has no text of its own, so `line keeps pair` is about the texts that
+the pair shows. In a generic function, `keeps value` with a `value` of type `*T` means both, since the signature cannot name the fields of `T`.
 */
 
 struct Pool
 {
     items: maybe [..] const s32
     first: maybe *const s32
+}
+
+struct Step
+{
+    next: maybe *const Step
+    rank: s32
+}
+
+struct Path
+{
+    current: maybe *const Step
+}
+
+impl Path
+{
+    mtd start(step: *const Step)
+        where .current keeps step
+    {
+        .current = step
+    }
+
+    mtd startAfter(step: *const Step)
+        where .current keeps step.next
+    {
+        .current = step.next
+    }
 }
 
 impl Pool
@@ -88,6 +119,13 @@ var Answer = 42_s32
     pool.clear()
     Swag.require(pool.first == null)
     Swag.require(longest("one", "three") == "three")
+
+    let last  = Step{rank: 2}
+    let first = Step{next: ref last, rank: 1}
+    var path: Path
+    path.start(ref first)
+    path.startAfter(ref first)
+    Swag.require(path.current != null and path.current.rank == 2)
 }
 
 /**

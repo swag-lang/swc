@@ -392,7 +392,8 @@ impl Application
     // platform called, and `screenPos` is in physical screen pixels, like every other position
     // crossing the platform boundary.
     internal mtd dragUpdate(surface: *Surface, screenPos: Math.Point, data: *DragData, allowed: DropEffect, modifiers: Input.KeyModifiers)->DropEffect
-        where .dragEnterWnd keeps surface => .dragUpdateTo(skipDisabled(surface.windowAt(screenPos)), screenPos, data, allowed, modifiers)
+        where .dragEnterWnd keeps surface
+        where .dragEnterWnd keeps surface.wnd => .dragUpdateTo(skipDisabled(surface.windowAt(screenPos)), screenPos, data, allowed, modifiers)
 
     // Moves the drag to `target`, already resolved, and returns the effect it commits to.
     //

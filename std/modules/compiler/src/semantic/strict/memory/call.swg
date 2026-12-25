@@ -217,10 +217,14 @@ impl MemoryChecker
             for ref written in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
             {
                 let place  = placeOf(program, info, written)
-                let source = .resolve(ref place, params.toSlice())
+                var source = .resolve(ref place, params.toSlice())
                 if source.region != NoValue and target.region != NoValue
                 {
+                    // The clause names what is kept, and not what this leads to.
+                    source.isValue = isGenericValue(program, info, ref place)
+                    .isNarrow = true
                     .keep(at, target, [source], callee, subject.count != 0 ? KeptAt.Both : KeptAt.Any)
+                    .isNarrow = false
                 }
             }
         }
@@ -404,7 +408,9 @@ impl MemoryChecker
                                 not (types.get(other.type).flags & .Const)
                     if isSet and params[k].region != NoValue and .types.leadsTo(other.type, param.type)
                     {
+                        .isNarrow = true
                         .keep(at, params[k], [params[i]], callee)
+                        .isNarrow = false
                     }
                 }
 
@@ -1011,7 +1017,7 @@ impl MemoryChecker
             .graph.regions[shown].isEmpty = true
             if .showParts(shown, word.target, .types.goalOf(word.type, word.target), sources, false)
             {
-                .stores.add(MemoryStore{at: at, target: place, source: shown, first: 0, size: WholeSize, callee: callee, given: sources.count == 1 ? sources[0].base : NoValue, type: word.target})
+                .stores.add(MemoryStore{at: at, target: place, source: shown, first: 0, size: WholeSize, callee: callee, given: sources.count == 1 ? sources[0].base : NoValue, type: word.target, named: .isNarrow and sources.count == 1 ? .namedObject(sources[0], word.target) : Swag.U64.Max})
                 .joinWord(index, place.region, shown, word.target != Native.Invalid ? 0_u64 : AnyOffset)
             }
 
@@ -1401,6 +1407,70 @@ impl MemoryChecker
         }
     }
 
+    // Returns whether an object of a type can have something of another type, by itself or in what it owns.
+    private mtd hasPart(type, goal: TypeId)->bool
+    {
+        let kind = .program!.types.storageKind(type)
+        return type == Native.Invalid or
+               goal == Native.Invalid or
+               .types.holds(type, goal) or
+               not (TypeTable.isAddress(kind) or TypeTable.isPair(kind)) and .types.ownsInside(type, goal) or
+               (goal == TextBytes or isByte(goal)) and .areNumbers(type)
+    }
+
+    // Returns the origin of the object that a clause names by a place, or `U64.Max` when this object has nothing of a type.
+    private mtd namedObject(place: *const MemoryPlace, type: TypeId)->u64
+    {
+        if place.isHeld or place.type == Native.Invalid
+        {
+            return Swag.U64.Max
+        }
+
+        let kind = .program!.types.storageKind(place.type)
+        if not (TypeTable.isAddress(kind) or TypeTable.isPair(kind))
+        {
+            return place.base != NoValue and .hasPart(place.type, type) ? cast(u64, place.base) : Swag.U64.Max
+        }
+
+        // The place has the address of the object.
+        return .hasPart(.types.targetOf(place.type), type) ? wordSource(.graph.wordAt(place.region, place.first, ref .types)) : Swag.U64.Max
+    }
+
+    // Lists what the addresses of a value show, and those of what it owns. Returns false when it owns objects too deep.
+    private mtd addHeld(source: MemoryPlace, type: TypeId, parts: *Array!{ShownPart}, depth: u32)->bool
+    {
+        if depth == MaxDepth
+        {
+            return false
+        }
+
+        var words: Array!{AddressWord}
+        .listWords(source.type, 0, ref words)
+        for word in words
+        {
+            let index = .graph.wordAt(source.region, shifted(source.first, word.offset), ref .types)
+            let known = .graph.words[index]
+            if known.use == .Owned
+            {
+                if word.target != Native.Invalid and
+                   .types.hasView(word.target) and
+                   not .addHeld({region: known.target, type: word.target, isHeld: true}, type, parts, depth + 1)
+                {
+                    return false
+                }
+
+                continue
+            }
+
+            if .hasPart(word.target, type)
+            {
+                parts.add({known.target, known.shift, WholeSize, false})
+            }
+        }
+
+        return true
+    }
+
     private mtd addParts(source: MemoryPlace, type: TypeId, parts: *Array!{ShownPart})
     {
         if source.bytes != Native.Invalid
@@ -1443,13 +1513,7 @@ impl MemoryChecker
                 return
             }
 
-            if source.type == Native.Invalid or
-               type == Native.Invalid or
-               .types.holds(source.type, type) or
-               not isAddress and
-               .types.ownsInside(source.type, type) or
-               (type == TextBytes or isByte(type)) and
-               .areNumbers(source.type)
+            if .hasPart(source.type, type)
             {
                 let isSame = source.type != Native.Invalid and
                              source.type == (type == TextBytes ? Native.U8 : type) and
@@ -1459,7 +1523,17 @@ impl MemoryChecker
             }
         }
 
-        .addPartsBehind(source, type, parts)
+        if .isNarrow and (source.isHeld or source.isValue) and source.type != Native.Invalid and not .addHeld(source, type, parts, 0)
+        {
+            // Too deep to name each one.
+            parts.resize(start)
+        }
+
+        if not .isNarrow or parts.count == start
+        {
+            .addPartsBehind(source, type, parts)
+        }
+
         if parts.count > 1
         {
             for i in start until parts.count

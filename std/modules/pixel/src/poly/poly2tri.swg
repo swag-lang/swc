@@ -43,7 +43,6 @@ public struct Tessellate
 
     private
     {
-        basin:     Basin         // Basin being filled by the current sweep event.
         edgeEvent: EdgeEvent     // Constrained edge the current sweep event follows.
 
         triangles:  Array!{*Triangle}     // Triangles produced so far.
@@ -120,7 +119,6 @@ struct EdgeEvent
 struct Basin
 {
     leftNode:    maybe *Node
-    bottomNode:  maybe *Node
     rightNode:   maybe *Node
     width:       f64
     leftHighest: bool
@@ -913,7 +911,6 @@ impl Tessellate
     // Discards the registered polylines and the last triangulation, keeping pooled storage.
     public mtd clear()
     {
-        Swag.init(ref .basin, 1)
         Swag.init(ref .edgeEvent, 1)
         .polyStart   = 0
         .failedSweep = false
@@ -1835,29 +1832,26 @@ impl Tessellate
     }
 
     mtd fillBasin(node: *Node)
-        where .basin.bottomNode keeps node
-        where .basin.leftNode keeps node
-        where .basin.rightNode keeps node
         where ends .triangles
     {
+        var basin: Basin
         let next = nnNode(node.next)
         if orient2d(node.point, next.point, nnNode(next.next).point) == .CCW
         {
-            .basin.leftNode = next.next
+            basin.leftNode = next.next
         }
         else
         {
-            .basin.leftNode = node.next
+            basin.leftNode = node.next
         }
 
-        let leftNode   = nnNode(.basin.leftNode)
+        let leftNode   = nnNode(basin.leftNode)
         var bottomNode = leftNode
         while bottomNode.next and bottomNode.point.y >= nnNode(bottomNode.next).point.y
         {
             bottomNode = nnNode(bottomNode.next)
         }
 
-        .basin.bottomNode = bottomNode
         if bottomNode == leftNode
         {
             return
@@ -1869,35 +1863,35 @@ impl Tessellate
             rightNode = nnNode(rightNode.next)
         }
 
-        .basin.rightNode = rightNode
+        basin.rightNode = rightNode
         if rightNode == bottomNode
         {
             return
         }
 
-        .basin.width       = rightNode.point.x - leftNode.point.x
-        .basin.leftHighest = leftNode.point.y > rightNode.point.y
+        basin.width       = rightNode.point.x - leftNode.point.x
+        basin.leftHighest = leftNode.point.y > rightNode.point.y
 
-        .fillBasinReq(bottomNode)
+        .fillBasinReq(bottomNode, ref basin)
     }
 
-    mtd fillBasinReq(n: *Node)
+    mtd fillBasinReq(n: *Node, basin: *const Basin)
         where ends .triangles
     {
         var node = n
-        if .isShallow(node)
+        if isShallow(node, basin)
         {
             return
         }
 
         .fill(nnNode(node))
 
-        if node.prev == .basin.leftNode and node.next == .basin.rightNode
+        if node.prev == basin.leftNode and node.next == basin.rightNode
         {
             return
         }
 
-        if node.prev == .basin.leftNode
+        if node.prev == basin.leftNode
         {
             let next = nnNode(node.next)
             let o    = orient2d(node.point, next.point, nnNode(next.next).point)
@@ -1908,7 +1902,7 @@ impl Tessellate
 
             node = next
         }
-        else if node.next == .basin.rightNode
+        else if node.next == basin.rightNode
         {
             let prev = nnNode(node.prev)
             let o    = orient2d(node.point, prev.point, nnNode(prev.prev).point)
@@ -1931,22 +1925,22 @@ impl Tessellate
             }
         }
 
-        .fillBasinReq(node)
+        .fillBasinReq(node, basin)
     }
 
-    mtd isShallow(node: *Node)->bool
+    func isShallow(node: *Node, basin: *const Basin)->bool
     {
         var height: f64
-        if .basin.leftHighest
+        if basin.leftHighest
         {
-            height = nnNode(.basin.leftNode).point.y - node.point.y
+            height = nnNode(basin.leftNode).point.y - node.point.y
         }
         else
         {
-            height = nnNode(.basin.rightNode).point.y - node.point.y
+            height = nnNode(basin.rightNode).point.y - node.point.y
         }
 
-        return .basin.width > height
+        return basin.width > height
     }
 
     func basinAngle(node: *Node)->f64

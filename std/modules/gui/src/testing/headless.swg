@@ -314,7 +314,9 @@ impl HeadlessHost
     // options) while events flow through the host; both applications then share the host's
     // CPU renderer, theme, and style instead of rebuilding resources.
     mtd bindApplication(app: *Application)
-        where app keeps me
+        where app.renderer keeps .app.renderer
+        where app.style keeps .app.style.refr
+        where app.theme keeps .theme
     {
         app.setRenderer(.app.renderer)
         app.theme = .theme

@@ -8,7 +8,6 @@ struct ViewerRecentFile
 }
 
 const ViewerRecentLifetime          = 30 * Time.TicksPerDay
-private const RecentCaptionMinWidth = 600.0_f32
 private const RecentDateWidth       = 104.0_f32
 
 struct ViewerRecentPanel
@@ -98,21 +97,6 @@ impl ViewerWindow
         return false
     }
 
-    mtd refreshRecentCaption()
-    {
-        if not .canRefreshCaption() or .recentCaptionButton == null
-        {
-            return
-        }
-
-        // Keep the command in the File menu and Lens when the title has too little room.
-        let width = .surface!.wnd.clientRect().width
-        .recentCaptionButton.show(.recentViewerKey().count != 0 and not .fullScreen and width >= RecentCaptionMinWidth)
-        .recentCaptionButton.enable(.acceptsViewCommands())
-        .recentCaptionButton.setChecked(not .recentKey.isEmpty())
-        .recentCaptionButton.toolTip = appStrings().cmd_ViewerRecent
-    }
-
     mtd showViewerRecent()
     {
         if .recentKey.count
@@ -138,7 +122,6 @@ impl ViewerWindow
         history.recentPopupOwner = me
         .refreshViewerRecent()
         pane.panel.bringToFront()
-        .recentCaptionButton.setChecked(true)
         if pane.filter.isLocallyVisible()
         {
             pane.filter.setFocus()
@@ -156,7 +139,7 @@ impl ViewerWindow
             return
         }
 
-        .recentCaptionButton.hidePopup()
+        .windowMenuCaptionButton.hidePopup()
         if restoreFocus
         {
             .viewerFocusTarget()?.setFocus()
@@ -277,7 +260,7 @@ impl ViewerWindow
         let root     = .topView()
         let room     = root.clientRect()
         let inset    = metrics.menuPopup_AnchorGap
-        let anchor   = .recentCaptionButton.isLocallyVisible() ? .recentCaptionButton : .commandsCaptionButton
+        let anchor   = .windowMenuCaptionButton.isLocallyVisible() ? .windowMenuCaptionButton : .commandsCaptionButton
         let anchored = anchor.isLocallyVisible()
         let rect     = anchor.surfaceRect()
         let origin   = root.surfaceToLocal({rect.horzCenter(), rect.bottom()})
@@ -296,7 +279,7 @@ impl ViewerWindow
 
     private mtd createViewerRecentPanel()->*ViewerRecentPanel
     {
-        let popup   = .recentCaptionButton.createAnchorPopup(0, 0)
+        let popup   = .windowMenuCaptionButton.createAnchorPopup(0, 0)
         let pane    = Wnd.create!{ViewerRecentPanel}(popup, id: "scope.viewer.recent.panel")
         let metrics = .themeMetrics()
         let side    = themeActionButtonSize(metrics)

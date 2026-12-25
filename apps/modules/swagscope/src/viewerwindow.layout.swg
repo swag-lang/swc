@@ -21,6 +21,9 @@ impl ViewerWindow
         {
             window.showAbout()
         }
+
+        // The strip keeps one menu for the window; the theme and language open from it.
+        .appearanceButton.hide()
     }
 
     // Builds the shared search row. The host reserves its space above the document.

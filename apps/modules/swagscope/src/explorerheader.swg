@@ -177,7 +177,7 @@ impl Explorer
             .searchButton.hide()
         }
 
-        .moreButton.show(acting and .window.workspace != null)
+        .moreButton.show(acting and (.window.workspace != null or space >= 420))
         .closeButton.show(acting and (.window.workspace?.scene()?.views.count orelse 0) > 1)
         // A field or a filter chip needs the room the names of the forms would take.
         let filtering = listing and (open or query.count != 0 or .hasKindFilter())

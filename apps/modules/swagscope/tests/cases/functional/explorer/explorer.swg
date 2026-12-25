@@ -417,7 +417,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
         let path = fixture(name)
         window.openExplorer(unwrap Path.directoryName(path))
         completeExplorer(ref host, explorer)
-        Swag.require(not window.viewerCaptionButton.isLocallyVisible())
+        Swag.require(not window.paneBar.isLocallyVisible())
 
         let fileName = Path.fileName(path) orelse ""
         var selected = Swag.U64.Max
@@ -434,7 +434,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
         Swag.require(window.currentView == window.instances[window.activeChoiceIndex].view, name)
         window.closeFile()
         completeViewerRetirement(ref host, window)
-        Swag.require(window.isExploring() and not window.viewerCaptionButton.isLocallyVisible())
+        Swag.require(window.isExploring() and not window.paneBar.isLocallyVisible())
     }
 }
 
@@ -506,7 +506,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
         window.openFile(file)
         completeQueuedViewerFile(ref host, window)
         Swag.require(window.choices[window.activeChoiceIndex].key == native)
-        Swag.require(window.paneBar.choices.isLocallyVisible() and not window.viewerCaptionButton.isLocallyVisible())
+        Swag.require(window.paneBar.choices.isLocallyVisible())
         Swag.require(not window.paneBar.choices.isChecked)
 
         var archiveChoice = Swag.U32.Max
@@ -520,9 +520,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
         let explorer = unwrap window.explorer
         completeExplorer(ref host, explorer)
         Swag.require(window.isExploring() and explorer.listing.isArchive)
-        Swag.require(window.viewerCaptionButton.isLocallyVisible())
-        Swag.require(not window.viewerCaptionButton.isChecked)
-        Swag.require(window.viewerCaptionButton.iconColor == window.themeColors().signature)
+        Swag.require(explorer.moreButton.isLocallyVisible())
         window.openFile(file)
         completeQueuedViewerFile(ref host, window)
         completeExplorer(ref host, explorer)
@@ -546,7 +544,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
         menu.destroyNow()
 
         host.clickPopupMenuItemWhenShown("scope.viewer.choice.0")
-        window.viewerCaptionButton.sigPressed.call(cast(*Button, window.viewerCaptionButton))
+        Swag.require(window.runCommand(ViewerCommands.ViewAs))
         completeQueuedViewerFile(ref host, window)
         Swag.require(not window.isExploring() and window.choices[window.activeChoiceIndex].key == native)
         Swag.require(not window.paneBar.choices.isChecked)
@@ -557,7 +555,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 
     window.openExplorer(fixture("zip/archive.zip"))
     completeExplorer(ref host, unwrap window.explorer)
-    Swag.require(window.viewerCaptionButton.isLocallyVisible() and not window.viewerCaptionButton.isChecked)
+    Swag.require(window.explorer.moreButton.isLocallyVisible())
 }
 
 // A later location wins even when the preceding enumeration has not returned yet.
@@ -622,8 +620,8 @@ internal func archivePage(host: *Testing.HeadlessHost, light: bool)->*ViewerWind
 
     // The Commands glyph opens the strip's leading group; the traversal is in the folder's header.
     Swag.require(window.commandsCaptionButton.isLocallyVisible())
-    Swag.require(window.informationCaptionButton.isLocallyVisible())
-    Swag.require(window.informationCaptionButton.position.x > window.clientRect().width / 2)
+    Swag.require(window.windowMenuCaptionButton.isLocallyVisible())
+    Swag.require(window.windowMenuCaptionButton.position.x > window.clientRect().width / 2)
     Swag.require(not back.isEnabled() and not forward.isEnabled())
     explorer.navigate(explorer.listing.path, "docs/")
     completeExplorer(ref host, explorer)

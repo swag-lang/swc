@@ -540,6 +540,7 @@ scene_ViewRecommended  Recommandé pour ce fichier
 scene_ViewBytes  Octets et structure
 scene_ViewRaw  Contenu brut
 scene_PaneAdd  Ajouter un volet
+scene_WindowMenu  Menu de la fenêtre
 scene_PaneFollow  Suivre un volet
 scene_PaneOpen  Ouvrir dans un volet
 scene_PaneListFolder  Lister le dossier

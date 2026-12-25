@@ -650,6 +650,18 @@ impl ViewerWindow
 
     // Offers every compatible reader at the file itself. The first entry restores the
     // registry's original choice, even after the Archive alternative opened an explorer page.
+    // Reports whether the document can be read another way: a file with several viewers, or an
+    // archive listed as a folder, which its own reader can open back.
+    private mtd offersViewerChoice()->bool
+    {
+        if .isExploring()
+        {
+            return .explorer and .explorer.listing.isArchive and .explorer.listingMatchesRequest
+        }
+
+        return .choices.count >= 2
+    }
+
     internal mtd createViewerChoicesMenu()->*MenuCtrl
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
@@ -688,10 +700,10 @@ impl ViewerWindow
     {
         // Opens under the button of the pane bar, or else its path, or the caption button.
         let menu   = .createViewerChoicesMenu()
-        var button: *IconButton = .viewerCaptionButton
-        if .paneBar.isLocallyVisible()
+        var button: *IconButton = .paneBar.choices
+        if .isExploring() and .explorer
         {
-            button = .paneBar.choices
+            button = .explorer.moreButton
         }
 
         var selected: maybe string
@@ -1907,7 +1919,7 @@ impl ViewerWindow
         case ViewerCommands.ViewAs:
             name     = texts.cmd_ViewerMenu
             icon     = .commandGlyph(.Duplicate)
-            hidden   = .isExploring() or .choices.count < 2
+            hidden   = not .offersViewerChoice()
             disabled = not .acceptsViewCommands()
 
         case ViewerCommands.TreeFiles:
@@ -2713,7 +2725,7 @@ impl ViewerWindow
             tree.collapseAll()
 
         case ViewerCommands.ViewAs:
-            if .isExploring() or .choices.count < 2
+            if not .offersViewerChoice()
             {
                 return false
             }

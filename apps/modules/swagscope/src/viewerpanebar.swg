@@ -12,6 +12,9 @@ func setMenuArguments!{T}(item: *PopupMenuItem, values: T)
 // The room the picture over a column of the add pane menu takes.
 const PaneArtSize = Math.Vector2{47, 26}
 
+// The row of the window menu that opens the appearance sheet.
+const WindowAppearanceItem = "scope.window.appearance"
+
 // Thickness of the line marking the focused pane.
 const PaneFocusLine = 2.0
 
@@ -445,13 +448,30 @@ impl ViewerWindow
         painter.fillRect({0, 0, wnd.position.width, PaneFocusLine}, wnd.themeColors().arc)
     }
 
+    // Offers what applies to the window: the files read lately, full screen and the appearance.
+    mtd showWindowMenu()
+    {
+        let menu = MenuCtrl.createPopup(me, owner: me)
+        menu.addItem(ViewerCommands.ViewerRecent)
+        menu.addItem(ViewerCommands.FullScreen)
+        menu.addItem(Gui.strings().appearance_ToolTip, WindowAppearanceItem, .theme().icon(.Appearance, .themeMetrics().menuPopup_IconSize))
+
+        // The other rows are commands the menu posts itself; the appearance opens its own sheet.
+        let button = .windowMenuCaptionButton
+        if (menu.doModal(button.button, autoDestroy: true) orelse "") == WindowAppearanceItem
+        {
+            .appearanceButton.showOptions(button.button)
+        }
+    }
+
     // Offers what else applies to the pane.
     mtd showPaneMenu(anchor: *Wnd)
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
         let card = not .cardFolder.isEmpty()
         let exploring = .isExploring()
-        if not exploring and not card and not (.paneBar.choices.isLocallyVisible())
+        let archive = exploring and .explorer and .explorer.listing.isArchive
+        if archive or not exploring and not card and not (.paneBar.choices.isLocallyVisible())
         {
             menu.addItem(ViewerCommands.ViewAs)
         }

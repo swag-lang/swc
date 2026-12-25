@@ -18,7 +18,7 @@ using Core, Gui, Pixel
 
     var options: OptionSheet.Page
     workspace.describeTransport(ref options)
-    Swag.require(options.rows.count == SceneCommands.LayoutValues.count + 3)
+    Swag.require(options.rows.count == SceneCommands.LayoutValues.count + 4)
     for index in 0 until SceneCommands.LayoutValues.count
     {
         Swag.require(options.rows[index].kind == .Choice)
@@ -31,6 +31,8 @@ using Core, Gui, Pixel
                  options.rows[divider + 1].label == appStrings().scene_ExplorerFile)
     Swag.require(options.rows[divider + 2].kind == .Action and
                  options.rows[divider + 2].label == appStrings().scene_ExplorerExplorerFile)
+    Swag.require(options.rows[divider + 3].kind == .Action and
+                 options.rows[divider + 3].label == appStrings().scene_PaneAdd)
 }
 
 // Folder / File starts from a chosen folder on a blank tab and opens selected files in its reader.
@@ -51,7 +53,7 @@ using Core, Gui, Pixel
 
     var options: OptionSheet.Page
     workspace.describeTransport(ref options)
-    Swag.require(options.rows.count == SceneCommands.LayoutValues.count + 3)
+    Swag.require(options.rows.count == SceneCommands.LayoutValues.count + 4)
     for index in 0 until SceneCommands.LayoutValues.count
     {
         Swag.require(options.rows[index].kind == .Choice)

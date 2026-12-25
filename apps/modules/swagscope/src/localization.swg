@@ -50,6 +50,7 @@ struct AppStrings
     scene_ViewBytes:            string = "Bytes and structure"
     scene_ViewRaw:              string = "Raw content"
     scene_PaneAdd:              string = "Add Pane"
+    scene_WindowMenu:           string = "Window Menu"
     scene_PaneFollow:           string = "Follow Pane"
     scene_PaneOpen:             string = "Open in Pane"
     scene_PaneListFolder:       string = "List Folder"

@@ -533,7 +533,7 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     host.keyPress(.F11)
     Swag.require(not picture.fullScreen and
                  not pdf.fullScreen and
-                 picture.fullScreenCaptionButton.isLocallyVisible())
+                 picture.windowMenuCaptionButton.isLocallyVisible())
 }
 
 #test
@@ -718,7 +718,6 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     host.surface.surfaceToScreen(ref title)
     host.click(title)
     Swag.require(workspace.focusOnGrid and workspace.hasFocus())
-    Swag.require(not listing.informationCaptionButton.isEnabled())
     Swag.require(listing.sendComputeCommandStateEvent(ViewerCommands.Close).disabled)
     Swag.require(not listing.sendComputeCommandStateEvent(SceneCommands.OpenGrid).disabled)
     host.shortcut(.W, .Control)
@@ -749,7 +748,6 @@ func isInkedNear(image: *const Pixel.Image, x, y: f32, ink: Color)->bool
     Swag.require(workspace.focusOnGrid and not workspace.vacancy)
     host.clickWnd(code.paneBar.close)
     Swag.require(workspace.documentCount() == 1 and not workspace.focusOnGrid)
-    Swag.require(listing.informationCaptionButton.isEnabled())
     host.click(title)
     Swag.require(not workspace.focusOnGrid)
 }

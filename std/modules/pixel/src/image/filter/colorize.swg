@@ -46,7 +46,7 @@ public impl Image
             }
 
             var context = cast([*] u8, ref colorByLightness[0, 0])
-            .visitPixels(ref context)
+            .transformPixels(ref context)
             {
                 let colors    = deref cast(*[*] u8, unwrap userData)
                 let lowest    = Math.min(pix[0], pix[1], pix[2])
@@ -86,7 +86,7 @@ public impl Image
         }
 
         var context = {colors: cast([*] f32, ref colorByLightness[0, 0]), strength: clampedStrength}
-        .visitPixels(ref context)
+        .transformPixels(ref context)
         {
             let params    = cast(*#decltype(context), unwrap userData)
             let lowest    = Math.min(pix[0], pix[1], pix[2])

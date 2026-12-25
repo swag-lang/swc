@@ -74,14 +74,18 @@ impl Image
 
         if not .hasStraightByteColors() or filterAlpha
         {
-            var context = {kernel: kernelValues, dstImage: dstImage, filterAlpha: filterAlpha}
-            .visitPixels(ref context)
+            var context = {kernel: kernelValues, source: cast(*const Image, me), filterAlpha: filterAlpha}
+            dstImage.transformPixels(ref context)
             {
                 let params       = deref cast(*const #decltype(context), unwrap userData)
+                let image        = params.source
                 let radius       = params.kernel[0] / 2
                 var coefficients = params.kernel.buffer + 2
                 var sum          = PixelValue{0, 0, 0, 0}
                 var alphaSum: f32
+
+                // The same pixel of the source.
+                let own = image.pixels.storage() + cast(u64, y) * cast(u64, image.rowStride) + cast(u64, x) * image.bytesPerPixel
 
                 // The buffer is bottom-up, so the top kernel row reads the highest buffer row.
                 for var dy = -radius; dy <= radius; dy += 1
@@ -123,7 +127,7 @@ impl Image
                     }
                     else
                     {
-                        let current = readLogicalPixelValue(pix, image.pixelFormat, image.alphaMode)
+                        let current = readLogicalPixelValue(own, image.pixelFormat, image.alphaMode)
                         sum.r = current.r
                         sum.g = current.g
                         sum.b = current.b
@@ -141,27 +145,24 @@ impl Image
                     }
                 }
 
-                let current = readLogicalPixelValue(pix, image.pixelFormat, image.alphaMode)
-                sum.a = current.a
-                let destination = params.dstImage.pixels.storage() +
-                                  cast(u64, y) * cast(u64, params.dstImage.rowStride) +
-                                  cast(u64, x) * params.dstImage.bytesPerPixel
-                writeLogicalPixelValue(destination, params.dstImage.pixelFormat, params.dstImage.alphaMode, sum)
+                sum.a = readLogicalPixelValue(own, image.pixelFormat, image.alphaMode).a
+                writeLogicalPixelValue(pix, layout.pixelFormat, layout.alphaMode, sum)
             }
 
             return
         }
 
-        var context = {kernel: cast([..] const s32, kernel), dstImage: dstImage}
-        .visitPixels(ref context)
+        var context = {kernel: cast([..] const s32, kernel), source: cast(*const Image, me)}
+        dstImage.transformPixels(ref context)
         {
-            let params        = cast(*#decltype(context), unwrap userData)
+            let params        = cast(*const #decltype(context), unwrap userData)
+            let image         = params.source
             let radius        = params.kernel[0] / 2
             let bytesPerPixel = image.bytesPerPixel
             let rowStride     = image.rowStride
             let width         = image.width
             let height        = image.height
-            let pixels        = cast([*] u8, image.pixels.storage())
+            let pixels        = cast([*] const u8, image.pixels.storage())
             var coefficients  = params.kernel.buffer + 2
 
             var channel0Sum, channel1Sum, channel2Sum: s32
@@ -212,13 +213,12 @@ impl Image
                 channel0Sum, channel1Sum, channel2Sum /= divisor
             }
 
-            var destination = params.dstImage.pixels.storage() + (x * bytesPerPixel) + (y * rowStride)
-            destination[0] = cast(u8, Math.clamp(channel0Sum, 0, 255))
-            destination[1] = cast(u8, Math.clamp(channel1Sum, 0, 255))
-            destination[2] = cast(u8, Math.clamp(channel2Sum, 0, 255))
-            if image.bitsPerPixel == 32
+            pix[0] = cast(u8, Math.clamp(channel0Sum, 0, 255))
+            pix[1] = cast(u8, Math.clamp(channel1Sum, 0, 255))
+            pix[2] = cast(u8, Math.clamp(channel2Sum, 0, 255))
+            if bytesPerPixel == 4
             {
-                destination[3] = pix[3]
+                pix[3] = pixels[(x * bytesPerPixel) + (y * rowStride) + 3]
             }
         }
     }

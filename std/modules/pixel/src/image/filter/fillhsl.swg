@@ -93,10 +93,10 @@ public impl Image
         switch #complete fillType
         {
         case .HueVert:
-            .visitPixels(ref swapRB)
+            .transformPixels(ref swapRB)
             {
                 let swapRB  = deref cast(*const bool, unwrap userData)
-                let factor0 = (image.height - y - 1) / cast(f32, image.height)
+                let factor0 = (layout.height - y - 1) / cast(f32, layout.height)
                 let col     = Color.fromHsl(factor0, 1, 0.5)
                 if swapRB
                 {
@@ -111,7 +111,7 @@ public impl Image
                     pix[2] = col.r
                 }
 
-                if image.pixelFormat.hasAlpha()
+                if layout.pixelFormat.hasAlpha()
                 {
                     pix[3] = 255
                 }
@@ -148,11 +148,11 @@ public impl Image
 
         case .SaturationVert:
             var pms = {hsl: hsl, swapRB: swapRB}
-            .visitPixels(ref pms)
+            .transformPixels(ref pms)
             {
                 let params  = deref cast(*const #decltype(pms), unwrap userData)
                 let swapRB  = params.swapRB
-                let factor0 = y / cast(f32, image.height)
+                let factor0 = y / cast(f32, layout.height)
                 let col     = Color.fromHsl(params.hsl.h, factor0, 0.5)
                 if swapRB
                 {
@@ -167,7 +167,7 @@ public impl Image
                     pix[2] = col.r
                 }
 
-                if image.pixelFormat.hasAlpha()
+                if layout.pixelFormat.hasAlpha()
                 {
                     pix[3] = 255
                 }
@@ -204,11 +204,11 @@ public impl Image
 
         case .LightnessVert:
             var pms = {hsl: hsl, swapRB: swapRB}
-            .visitPixels(ref pms)
+            .transformPixels(ref pms)
             {
                 let params  = deref cast(*const #decltype(pms), unwrap userData)
                 let swapRB  = params.swapRB
-                let factor0 = y / cast(f32, image.height)
+                let factor0 = y / cast(f32, layout.height)
                 let col     = Color.fromHsl(params.hsl.h, 1, factor0)
                 if swapRB
                 {
@@ -223,7 +223,7 @@ public impl Image
                     pix[2] = col.r
                 }
 
-                if image.pixelFormat.hasAlpha()
+                if layout.pixelFormat.hasAlpha()
                 {
                     pix[3] = 255
                 }
@@ -260,11 +260,11 @@ public impl Image
 
         case .HueSaturation:
             var pms = {hsl: hsl, swapRB: swapRB}
-            .visitPixels(ref pms)
+            .transformPixels(ref pms)
             {
                 let params  = deref cast(*const #decltype(pms), unwrap userData)
-                let factor0 = x / cast(f32, image.width)
-                let factor1 = y / cast(f32, image.height)
+                let factor0 = x / cast(f32, layout.width)
+                let factor1 = y / cast(f32, layout.height)
                 let col     = Color.fromHsl(factor0, factor1, 0.5)
                 if params.swapRB
                 {
@@ -279,7 +279,7 @@ public impl Image
                     pix[2] = col.r
                 }
 
-                if image.pixelFormat.hasAlpha()
+                if layout.pixelFormat.hasAlpha()
                 {
                     pix[3] = 255
                 }
@@ -287,11 +287,11 @@ public impl Image
 
         case .HueLightness:
             var pms = {hsl: hsl, swapRB: swapRB}
-            .visitPixels(ref pms)
+            .transformPixels(ref pms)
             {
                 let params  = deref cast(*const #decltype(pms), unwrap userData)
-                let factor0 = x / cast(f32, image.width)
-                let factor1 = y / cast(f32, image.height)
+                let factor0 = x / cast(f32, layout.width)
+                let factor1 = y / cast(f32, layout.height)
                 let col     = Color.fromHsl(factor0, 1, factor1)
                 if params.swapRB
                 {
@@ -306,7 +306,7 @@ public impl Image
                     pix[2] = col.r
                 }
 
-                if image.pixelFormat.hasAlpha()
+                if layout.pixelFormat.hasAlpha()
                 {
                     pix[3] = 255
                 }
@@ -314,11 +314,11 @@ public impl Image
 
         case .SaturationLightness:
             var pms = {hsl: hsl, swapRB: swapRB}
-            .visitPixels(ref pms)
+            .transformPixels(ref pms)
             {
                 let params  = deref cast(*const #decltype(pms), unwrap userData)
-                let factor0 = x / cast(f32, image.width)
-                let factor1 = y / cast(f32, image.height)
+                let factor0 = x / cast(f32, layout.width)
+                let factor1 = y / cast(f32, layout.height)
                 var l       = 0.5 + ((1 - factor0) * 0.5)
                 l = Math.lerp(0, l, factor1)
                 let col = Color.fromHsl(params.hsl.h, factor0, l)
@@ -335,7 +335,7 @@ public impl Image
                     pix[2] = col.r
                 }
 
-                if image.pixelFormat.hasAlpha()
+                if layout.pixelFormat.hasAlpha()
                 {
                     pix[3] = 255
                 }
@@ -343,11 +343,11 @@ public impl Image
 
         case .GreenBlue:
             var pms = {fixedRed: color.r / 255.0, swapRB: swapRB}
-            .visitPixels(ref pms)
+            .transformPixels(ref pms)
             {
                 let params  = deref cast(*const #decltype(pms), unwrap userData)
-                let factor0 = x / cast(f32, image.width)
-                let factor1 = 1 - (y / cast(f32, image.height))
+                let factor0 = x / cast(f32, layout.width)
+                let factor1 = 1 - (y / cast(f32, layout.height))
                 let col     = Color.fromRgbF32(params.fixedRed, factor0, factor1)
                 if params.swapRB
                 {
@@ -362,7 +362,7 @@ public impl Image
                     pix[2] = col.r
                 }
 
-                if image.pixelFormat.hasAlpha()
+                if layout.pixelFormat.hasAlpha()
                 {
                     pix[3] = 255
                 }
@@ -370,11 +370,11 @@ public impl Image
 
         case .RedBlue:
             var pms = {fixedGreen: color.g / 255.0, swapRB: swapRB}
-            .visitPixels(ref pms)
+            .transformPixels(ref pms)
             {
                 let params  = deref cast(*const #decltype(pms), unwrap userData)
-                let factor0 = x / cast(f32, image.width)
-                let factor1 = 1 - (y / cast(f32, image.height))
+                let factor0 = x / cast(f32, layout.width)
+                let factor1 = 1 - (y / cast(f32, layout.height))
                 let col     = Color.fromRgbF32(factor0, params.fixedGreen, factor1)
                 if params.swapRB
                 {
@@ -389,7 +389,7 @@ public impl Image
                     pix[2] = col.r
                 }
 
-                if image.pixelFormat.hasAlpha()
+                if layout.pixelFormat.hasAlpha()
                 {
                     pix[3] = 255
                 }
@@ -397,11 +397,11 @@ public impl Image
 
         case .RedGreen:
             var pms = {fixedBlue: color.b / 255.0, swapRB: swapRB}
-            .visitPixels(ref pms)
+            .transformPixels(ref pms)
             {
                 let params  = deref cast(*const #decltype(pms), unwrap userData)
-                let factor0 = x / cast(f32, image.width)
-                let factor1 = 1 - (y / cast(f32, image.height))
+                let factor0 = x / cast(f32, layout.width)
+                let factor1 = 1 - (y / cast(f32, layout.height))
                 let col     = Color.fromRgbF32(factor0, factor1, params.fixedBlue)
                 if params.swapRB
                 {
@@ -416,7 +416,7 @@ public impl Image
                     pix[2] = col.r
                 }
 
-                if image.pixelFormat.hasAlpha()
+                if layout.pixelFormat.hasAlpha()
                 {
                     pix[3] = 255
                 }

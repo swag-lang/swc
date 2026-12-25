@@ -25,6 +25,8 @@ struct AppearanceButton
         }
     }
 
+    updates:             maybe *UpdateNotice
+    commandLens:         maybe *Lens.View     // Where the update commands go, once both are known.
     offersDocumentTheme: bool
     documentTheme:       AppearanceTheme = .System
 }
@@ -34,6 +36,9 @@ private const AppearanceLightCommand          = "gui.appearance.theme.light"
 private const AppearanceSystemCommand         = "gui.appearance.theme.system"
 private const AppearanceDocumentCommand       = "gui.appearance.theme.document"
 private const AppearanceSystemLanguageCommand = "gui.appearance.language.followSystem"
+private const UpdateCheckCommand              = "gui.update.check"
+private const UpdateAutomaticCommand          = "gui.update.automatic"
+private const UpdateStartupDelay              = 3
 private const DocumentThemeValues             = [AppearanceTheme.Dark, .Light, .System, .Document]
 
 private struct AppearanceLanguageCommand
@@ -51,6 +56,8 @@ internal struct ActionAppearance {}
 internal impl IActionUI for ActionAppearance
 {
     mtd impl accept(cxt: ActionContext)->bool => appearanceThemeCommandIndex(cxt.id) != Swag.U32.Max or
+                                                 cxt.id == UpdateCheckCommand or
+                                                 cxt.id == UpdateAutomaticCommand or
                                                  cxt.id == AppearanceSystemLanguageCommand or
                                                  appearanceLanguageForCommand(cxt.id) != null
 
@@ -60,6 +67,15 @@ internal impl IActionUI for ActionAppearance
         if not button
         {
             return false
+        }
+
+        if cxt.id == UpdateCheckCommand or cxt.id == UpdateAutomaticCommand
+        {
+            evt.updatedFields |= .Name | .Checked
+            evt.hidden        = not button.updates
+            evt.name          = cxt.id == UpdateCheckCommand ? strings().update_Check : strings().update_Automatic
+            evt.checked       = cxt.id == UpdateAutomaticCommand and button.app().checkForUpdates
+            return true
         }
 
         evt.updatedFields |= .Name | .Checked | .RenderingHint
@@ -109,6 +125,18 @@ internal impl IActionUI for ActionAppearance
             return false
         }
 
+        if cxt.id == UpdateCheckCommand
+        {
+            button.updates?.check(quiet: false)
+            return true
+        }
+
+        if cxt.id == UpdateAutomaticCommand
+        {
+            button.toggleAutomaticUpdates()
+            return true
+        }
+
         let themeIndex = appearanceThemeCommandIndex(cxt.id)
         if themeIndex != Swag.U32.Max
         {
@@ -144,6 +172,15 @@ impl IWnd for AppearanceButton
         }
 
         .button.IWnd.onDestroyEvent(evt)
+    }
+
+    mtd impl onTimerEvent(evt: *TimerEvent)
+    {
+        .removeTimer(evt.timer)
+        if .app().checkForUpdates
+        {
+            .updates?.check()
+        }
     }
 
     mtd impl onNotifyEvent(evt: *NotifyEvent)
@@ -260,6 +297,51 @@ impl AppearanceButton
 
     private mtd showAppearanceOptions() => .showOptions(me)
 
+    // Gives the program its updates in one call, and returns the notice that carries them out, or
+    // null where `steps` says that this build cannot update itself.
+    //
+    // The options and the lens then hold `Check for Updates` and the startup setting, kept with
+    // [[Gui.Application.saveState]]. Unless the user turned it off, a quiet check runs shortly
+    // after startup, and the button bears a dot while a version waits.
+    //
+    // ```swag
+    // appearance.enableUpdates(Net.selfUpdate({source: source, application: "myapp", installed: "1.2.0"}))
+    // ```
+    #[Swag.Discardable]
+    mtd enableUpdates(steps: Env.UpdateSteps)->maybe *UpdateNotice
+    {
+        if not steps.available
+        {
+            return null
+        }
+
+        let notice = UpdateNotice.create(unwrap .parent, steps)
+        notice.setMarkTarget(ref me.button)
+        .updates = notice
+        if let lens = .commandLens
+        {
+            .addUpdateCommands(lens)
+        }
+
+        discard .addTimer(Time.Duration.fromSeconds(UpdateStartupDelay))
+        return notice
+    }
+
+    private mtd addUpdateCommands(lens: *Lens.View)
+        where ends lens.commands
+    {
+        lens.addCommands(func()->string => strings().lens_Application,
+                         [UpdateCheckCommand, UpdateAutomaticCommand],
+                         menuSection: 2,
+                         inLens: false)
+    }
+
+    private mtd toggleAutomaticUpdates()
+    {
+        .app().checkForUpdates = not .app().checkForUpdates
+        catch .app().saveState()
+    }
+
     internal mtd describeAppearance(page: *OptionSheet.Page)
     {
         let texts    = strings()
@@ -296,6 +378,12 @@ impl AppearanceButton
                      },
                      .theme().icon(.Information, iconSize))
 
+        if .updates
+        {
+            page.addAction(texts.update_Check, func|button = me|() { button.updates?.check(quiet: false) }, closesSheet: true)
+            page.addChoice(texts.update_Automatic, .app().checkForUpdates, func|button = me|() { button.toggleAutomaticUpdates() })
+        }
+
         if not .sigAboutRequested.isEmpty()
         {
             page.addAction(texts.appearance_About, func|button = me|() { button.sigAboutRequested.call(button) }, closesSheet: true)
@@ -313,6 +401,12 @@ impl AppearanceButton
         where ends lens.commands
         where ends lens.sources
     {
+        .commandLens = lens
+        if .updates
+        {
+            .addUpdateCommands(lens)
+        }
+
         lens.addSource(.None, func|button = me|(results) { button.describeLens(results) })
         lens.addCommands(func()->string => strings().lens_Application,
                          [AppearanceDarkCommand, AppearanceLightCommand, AppearanceSystemCommand],
@@ -402,6 +496,23 @@ impl AppearanceButton
             {
                 .checked = one.tag == me.language
                 .run     = func|button = me, tag|() { discard catch button.setAppearanceLanguage(tag, notify: true) }
+            }
+        }
+
+        if .updates and lensAnswers(results.folded, texts.update_Check, texts.lens_Application)
+        {
+            with let entry = results.addSection(texts.lens_Application).addEntry(texts.update_Check)
+            {
+                .run = func|button = me|() { button.updates?.check(quiet: false) }
+            }
+        }
+
+        if .updates and lensAnswers(results.folded, texts.update_Automatic, texts.lens_Application)
+        {
+            with let entry = results.addSection(texts.lens_Application).addEntry(texts.update_Automatic)
+            {
+                .checked = me.app().checkForUpdates
+                .run     = func|button = me|() { button.toggleAutomaticUpdates() }
             }
         }
 

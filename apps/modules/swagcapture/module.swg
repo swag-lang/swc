@@ -7,6 +7,7 @@
 #import("video", location: "swag@std")
 #import("audio", location: "swag@std")
 #import("screen", location: "swag@std")
+#import("net", location: "swag@std")
 
 #static if not #hastag("Swag.AllocatorDiagnostics") and
            (#hastag("capture.track-memory") or

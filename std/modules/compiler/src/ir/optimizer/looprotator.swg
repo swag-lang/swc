@@ -17,7 +17,9 @@ struct LoopRotator
         nextOf:    Array!{u32}
         stack:     Array!{u32}
         newIndex:  Array!{u32}
-        writes:    Array!{u32}     // Number of definitions of each value
+        writes:    Array!{u32}      // Number of definitions of each value
+        homes:     Array!{u32}      // Block of the last one
+        isFixed:   Array!{bool}     // Instructions of the headers that give the same result at each turn
         code:      Array!{IrInst}
         blocks:    Array!{IrBlock}
     }
@@ -95,12 +97,7 @@ private impl LoopRotator
     mtd rebuild(function: *IrFunction, graph: *const FlowGraph)
     {
         .placeBlocks(function)
-        reset(ref .writes, function.values.count, 0)
-        for ref inst in function.code where writesValue(inst)
-        {
-            .writes[inst.dst] += 1
-        }
-
+        .findFixed(function, graph)
         .code.clear()
         for ref it in .blocks
         {
@@ -111,10 +108,10 @@ private impl LoopRotator
             let first   = cast(u32, .code.count)
             for at in block.first until block.first + block.count
             {
-                // The guard comes before everything else: a second definition of a constant would
+                // The guard comes before everything else: a second definition of what never changes would
                 // make a variable of it.
                 let inst = function.code[at]
-                if inst.op != .Const or isGuard or .guards[old] == NoValue or .writes[inst.dst] != 1
+                if isGuard or .guards[old] == NoValue or not .isFixed[at]
                 {
                     deref append(ref .code) = inst
                 }
@@ -136,6 +133,81 @@ private impl LoopRotator
 
         swap(ref function.code, ref .code)
         swap(ref function.blocks, ref .blocks)
+    }
+
+    // Finds what the headers of the rotated loops compute from values that their loop never changes.
+    mtd findFixed(function: *IrFunction, graph: *const FlowGraph)
+    {
+        reset(ref .writes, function.values.count, 0)
+        reset(ref .homes, function.values.count, NoValue)
+        reset(ref .isFixed, function.code.count, false)
+        for ref block, i in function.blocks
+        {
+            for ref inst in function.code.toSlice()[block.first until block.first + block.count] where writesValue(inst)
+            {
+                .writes[inst.dst] += 1
+                .homes[inst.dst]  = cast(u32, i)
+            }
+        }
+
+        for loop, i in graph.loops where .guards[loop.header] != NoValue
+        {
+            let block = function.blocks[loop.header]
+            for at in block.first until block.first + block.count - 1
+            {
+                let inst = ref function.code[at]
+                if not writesValue(inst) or .writes[inst.dst] != 1 or traitsOf(inst.op) & .Effect
+                {
+                    continue
+                }
+
+                var isFixed = not (traitsOf(inst.op) & .LoadsMemory) or
+                              (inst.op == .Load and not hasEffect(function, graph, cast(u32, i)))
+                visitReads(function, inst)
+                {
+                    isFixed = isFixed and not .changesIn(function, graph, cast(u32, i), deref operand)
+                }
+
+                .isFixed[at] = isFixed
+            }
+        }
+    }
+
+    // Tells whether `loop` changes `value`.
+    mtd changesIn(function: *IrFunction, graph: *const FlowGraph, loop, value: u32)->bool
+    {
+        let home = .homes[value]
+        if home == NoValue
+        {
+            return false
+        }
+
+        if graph.isInLoop(home, loop)
+        {
+            // What its header computes from the same values stays the same.
+            let header = function.blocks[graph.loops[loop].header]
+            for at in header.first until header.first + header.count where .isFixed[at] and function.code[at].dst == value
+            {
+                return false
+            }
+
+            return true
+        }
+
+        if .writes[value] == 1
+        {
+            return false
+        }
+
+        for ref block, i in function.blocks where graph.isInLoop(cast(u32, i), loop)
+        {
+            for ref inst in function.code.toSlice()[block.first until block.first + block.count] where writesValue(inst) and inst.dst == value
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Lists the blocks in their new order.
@@ -184,4 +256,18 @@ private impl LoopRotator
         let isBack = graph.dominates(target, from) and not (isGuard and from == target)
         return isBack ? .newIndex[target] : .guards[target]
     }
+}
+
+// Tells whether something in `loop` can write the memory.
+private func hasEffect(function: *IrFunction, graph: *const FlowGraph, loop: u32)->bool
+{
+    for ref block, i in function.blocks where graph.isInLoop(cast(u32, i), loop)
+    {
+        for ref inst in function.code.toSlice()[block.first until block.first + block.count - 1] where traitsOf(inst.op) & .Effect
+        {
+            return true
+        }
+    }
+
+    return false
 }

@@ -58,7 +58,7 @@ struct GatherPlace
 // Returns whether the tangent frames of two normals line up, within the cosine `cosine`.
 //
 // With nearly vertical normals the tangent frame can rotate even when the normals agree. Reject sectors that no longer line up.
-private func isSameChart(normal, other: F32x3, cosine: f32)->bool
+func isSameChart(normal, other: F32x3, cosine: f32)->bool
 {
     return (Swag.abs(normal.z) < 0.999) == (Swag.abs(other.z) < 0.999) and
            Swag.vecDot(TangentFrame.of(normal).tangent, TangentFrame.of(other).tangent) >= cosine

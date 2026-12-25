@@ -359,13 +359,13 @@ impl ScreenSpaceLighting
     const GuideSource  = #run shaderText(#include("shaders/guide.comp"))
 
     // Definitions of the variants of the temporal filter, the resolve and the trace.
-    const OcclusionTemporal         = "#define TEMPORAL_COLORS false\n#define TEMPORAL_FILTER true\n"
-    const ReflectionTemporal        = "#define REFLECTIONS\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER false\n"
-    const DiffuseTemporal           = "#define INDIRECT_DIFFUSE\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER true\n"
-    const GatherTemporal            = "#define SURFACE_GATHER\n#define INDIRECT_DIFFUSE\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER true\n"
-    private const WorldGatherUpdate = "#define WORLD_GATHER_UPDATE\n"
-    const DiffuseResolve            = "#define INDIRECT_DIFFUSE\n"
-    const DiffuseTrace              = "#define INDIRECT_DIFFUSE\n#define SCREEN_PROBES\n"
+    const OcclusionTemporal  = "#define TEMPORAL_COLORS false\n#define TEMPORAL_FILTER true\n"
+    const ReflectionTemporal = "#define REFLECTIONS\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER false\n"
+    const DiffuseTemporal    = "#define INDIRECT_DIFFUSE\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER true\n"
+    const GatherTemporal     = "#define SURFACE_GATHER\n#define INDIRECT_DIFFUSE\n#define TEMPORAL_COLORS true\n#define TEMPORAL_FILTER true\n"
+    const WorldGatherUpdate  = "#define WORLD_GATHER_UPDATE\n"
+    const DiffuseResolve     = "#define INDIRECT_DIFFUSE\n"
+    const DiffuseTrace       = "#define INDIRECT_DIFFUSE\n#define SCREEN_PROBES\n"
 
     // Reports whether a device with `features` runs the screen-space passes.
     func supports(features: DeviceFeatures)->bool
@@ -407,6 +407,11 @@ impl ScreenSpaceLighting
     private const GatherFilterSwag = #run kept(swagStage("filterGather", [SwagCommon, SwagScreenSpace, SwagGatherProbe, swagFile("gatherfilter.swg", #include("shaders/gatherfilter.swg"))]))
     private const SwagGatherProbe  = #run swagFile("gatherprobe.swg", #include("shaders/gatherprobe.swg"))
 
+    private const SwagGatherPoint = #run swagFile("gatherpoint.swg", #include("shaders/gatherpoint.swg"))
+    private const SwagWorldGather = #run swagFile("worldgather.swg", #include("shaders/worldgather.swg"))
+    private const WorldGatherSwag = #run kept(swagStage("publishGather", [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagWorldGather]))
+    private const GatherPlaceSwag = #run kept(swagStage("placeGather", [SwagCommon, SwagScreenSpace, SwagProbes, SwagGatherProbe, SwagGatherPoint, SwagWorldGather, swagFile("gatherplace.swg", #include("shaders/gatherplace.swg"))]))
+
     // The variants of the temporal filter.
     private const SwagTemporal           = #include("shaders/temporal.swg")
     private const OcclusionTemporalSwag  = #run screenShader("accumulateSignal", "temporal.swg", SwagTemporal, [cast(u64, Shading.TemporalSignal.Occlusion)])
@@ -441,12 +446,14 @@ impl ScreenSpaceLighting
         case "gtao.comp":         return GtaoSwag
         case "guide.comp":        return GuideSwag
         case "gatherfilter.comp": return GatherFilterSwag
+        case "gatherplace.comp":  return GatherPlaceSwag
         case "hzb.comp":          return HzbSwag
         case "opaquecopy.comp":   return OpaqueCopySwag
         case "taa.comp":          return TaaSwag
         case "temporal.comp":     return temporalSwag(defines)
         case "trace.comp":        return defines == DiffuseTrace ? DiffuseTraceSwag : TraceSwag
         case "resolve.comp":      return defines == DiffuseResolve ? DiffuseResolveSwag : ResolveSwag
+        case "worldgather.comp":  return WorldGatherSwag
         default:                  return ""
         }
     }
@@ -509,7 +516,7 @@ impl ScreenSpaceLighting
 
     // Both passes compare the distance atlas with rays through the same scene as the volume.
     // `hardware` selects the traversal of the rays of the gather and of its refresh.
-    private func gatherSource(diagnostics: bool, placement: bool = false, refresh: bool = false, hardware: bool = false)->String
+    func gatherSource(diagnostics: bool, placement: bool = false, refresh: bool = false, hardware: bool = false)->String
     {
         var result = String.from("#version 450\n")
         if not diagnostics and not placement
@@ -643,7 +650,7 @@ impl ScreenSpaceLighting
     }
 
     // Returns the body of the pass that publishes the gathered light into the world cache.
-    private func worldGatherBody()->String
+    func worldGatherBody()->String
     {
         var result = String.from(GatherProbeSource)
         result += #run shaderText(#include("shaders/worldgather.comp"))

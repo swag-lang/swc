@@ -157,6 +157,7 @@ internal struct Optimizer
     rotator:   LoopRotator
     unroller:  LoopUnroller
     jammer:    LoopJammer
+    tester:    DifferenceTester
     early:     EarlyLoader
     edges:     EdgeSplitter
     columns:   ColumnPacker
@@ -348,6 +349,11 @@ internal impl Optimizer
 
             .graph.build(function)
             .graph.findLoops()
+            if .tester.run(function, ref .graph)
+            {
+                .graph.forgetValues()
+            }
+
             if .work.run(function, ref .graph)
             {
                 .graph.forgetValues()

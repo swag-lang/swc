@@ -1277,10 +1277,13 @@ impl MemoryChecker
                     continue
                 }
 
-                if not .endSilently(ref event)
+                let isSilent = .endSilently(ref event)
+                if not isSilent or .isFirstTime()
                 {
-                    let text = .placeText(root)
+                    let known = .findings!.count
+                    let text  = .placeText(root)
                     .report(.StrictErrMissingClause, event.at, {"value", String.from(.eventName(ref event))}, {"what", Format.toString("ends %", text)})
+                    .keepSilent(isSilent, known)
                 }
 
                 break
@@ -1362,10 +1365,14 @@ impl MemoryChecker
             place.steps[0] = {event.place.first, event.place.size}
         }
 
-        if .endSilently(event)
+        let isSilent = .endSilently(event)
+        if isSilent
         {
             .hasSilentEnd = true
-            return
+            if .isInferred() or not .isFirstTime()
+            {
+                return
+            }
         }
 
         if .isInferred()
@@ -1374,7 +1381,9 @@ impl MemoryChecker
             return
         }
 
+        let known = .findings!.count
         .report(.StrictErrMissingClause, event.at, {"value", String.from(.eventName(event))}, {"what", Format.toString("ends any %", .classText(ref place))})
+        .keepSilent(isSilent, known)
     }
 
     // Returns whether what a call ends hangs from variables of the function, which nobody else can reach.

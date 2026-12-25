@@ -342,6 +342,14 @@ struct HiddenWay
     size:   u64
 }
 
+// Holds an error about a clause that is owed when each of some fields is shown.
+struct SilentFinding
+{
+    finding:    StrictFinding
+    firstHider: u32     // In the list of these fields
+    hiderCount: u32
+}
+
 // Adds a field to a list, once.
 func addHidden(types: *const TypeTable, list: *Array!{SelfPlace}, known: *MarkTable, place: *const SelfPlace)
     where ends list
@@ -386,7 +394,11 @@ impl MemoryChecker
 
             if .signatures!.hidden.canHide(.program, step.type, index) and not .signatures.hidden.isShown(types, ref place)
             {
-                addHidden(types, ref .hiddenRelied, ref .hiddenKnown, ref place)
+                if .isInferred() or .program.checksClauses
+                {
+                    addHidden(types, ref .hiddenRelied, ref .hiddenKnown, ref place)
+                }
+
                 return place
             }
 
@@ -479,6 +491,23 @@ impl MemoryChecker
         }
 
         return isFound
+    }
+
+    // Returns whether no function was judged yet with what the module shows and ends.
+    private mtd const isFirstTime()->bool => not .signatures!.hidden.isAnySilent() and not .program!.checksClauses
+
+    // Puts apart the last error, about a clause that is owed only when some function shows the storage. The fields that can hide this storage are
+    // the last ones that were found.
+    private mtd keepSilent(isSilent: bool, known: u64)
+    {
+        let findings = unwrap .findings
+        if not isSilent or known == findings.count
+        {
+            return
+        }
+
+        .silentFindings.add(SilentFinding{findings.popBack(), cast(u32, .silentHiders.count), cast(u32, .hiders.count)})
+        .silentHiders.add(.hiders.toSlice())
     }
 
     // Notes the fields that an event ends without a clause, when nobody else can have a view of them.
@@ -603,17 +632,15 @@ impl MemoryChecker
             return true
         }
 
-        var result = item.firstType != NoValue
-        var at     = item.firstType
+        var at = item.firstType
         while at != NoValue
         {
             let known = .graph.regionTypes[at]
             .addHiders(known.type, offset, size)
-            result = result and known.type != Native.Invalid
-            at     = known.next
+            at = known.next
         }
 
-        return result
+        return item.firstType != NoValue
     }
 
     private mtd addHider(type: TypeId, index: u32)

@@ -263,7 +263,16 @@ struct MemoryChecker
     silentKnown:  MarkTable             // These
     hiddenHeld:   Array!{SelfPlace}     // Fields that they have a view of, and take as ended by no function silently
     heldKnown:    MarkTable             // These
-    isHeldFar:    bool                  // One of them has a view of something, and which fields are around it is not known
+    silentFindings: Array!{SilentFinding}   // What the functions of the source owe if some fields are shown
+    silentHiders: Array!{SelfPlace}     // These fields
+    heldCallees:  Array!{u32}           // What the calls run that can end them, or `NoValue` for code that nothing tells
+    heldParts:    Array!{HeldPart}      // Where these views are, when not every object around them is known
+    heldGoals:    Array!{TypeId}        // Types of what they show there, when no type tells the place
+    goalsNoted:   MarkTable             // The ones of this function
+    farAsked:     MarkTable             // By type or part: the types whose objects end it, in the next list plus one, or zero
+    farEnds:      Array!{NearRange}
+    farOwners:    Array!{TypeId}
+    calleesFind:  MarkTable             // By function and type: whether a call of this function can find such an object
     isFar:        bool                  // The same, for the view under judgment
     hasSilentEnd: bool                  // The function ends hidden storage itself, and says it to nobody
     moduleCalls:  Array!{u32}           // Calls that can run a function of the module that no clause tells
@@ -291,6 +300,7 @@ struct MemoryChecker
     callees:      Array!{u32}     // By instruction: function of the program that it calls, or `NoValue`
     loads:        Array!{u32}     // By value: the only instruction that writes it, when it reads the memory, or `NoValue`
     firstFinding: u64             // Findings of the other functions
+    firstSilent:  u64             // The same in `silentFindings`
     drops:        Array!{MemoryDrop}
     shownTypes:   Array!{ShownType}         // For one call
     shownCode:    Array!{MemoryClosure}     // For one call: the closures that its sources lead to
@@ -398,7 +408,7 @@ impl MemoryChecker
         .findings   = findings
         .types.start(function.program, ref function.signatures.structs)
         .firstFinding = findings.count
-        .firstFinding = findings.count
+        .firstSilent  = .silentFindings.count
         .graph.clear()
         .tolds.clear()
         .toldAt.clear()
@@ -464,6 +474,7 @@ impl MemoryChecker
         var finding = StrictFinding{unit: info.unit, start: place.start, length: place.length, id: .StrictErrFunctionTooLarge}
         finding.args[0] = {"sym", String.from(name)}
         .findings!.resize(.firstFinding)
+        .silentFindings.resize(.firstSilent)
         .findings.add(#move finding)
     }
 

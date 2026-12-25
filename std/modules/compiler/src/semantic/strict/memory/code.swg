@@ -36,6 +36,7 @@ impl MemoryChecker
             .circles.clear()
             .drops.clear()
             .findings!.resize(.firstFinding)
+            .silentFindings.resize(.firstSilent)
             .readCode()
             let count = .countKnown()
             if count == known

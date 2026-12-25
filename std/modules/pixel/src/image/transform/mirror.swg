@@ -44,6 +44,7 @@ impl Image
 
     // Mirrors the image left to right, in place.
     public mtd mirror()
+        where ends .pixels
     {
         Swag.assert(.pixels.buffer != null)
         .allocWorkingBuffer()

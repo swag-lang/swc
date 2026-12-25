@@ -283,6 +283,7 @@ impl Image
 
     // Rotates the image clockwise by a predefined angle.
     public mtd rotate(angle: Rotation)
+        where ends .pixels
     {
         Swag.assert(.pixels.buffer != null)
         if angle == .HalfTurn

@@ -33,13 +33,15 @@ impl Decoder
     // [[Core.Errors.UnsupportedFormatError]]. Malformed or out-of-sequence packets fail
     // with [[Core.Errors.InvalidFormatError]]. A decode error requires a fresh key picture.
     mtd decodeFrame(source: [..] const u8, width, height: s32)->YuvPlanarView fail
-        => try .decodePacket(source, width, height, true)
+        where ends me
+            => try .decodePacket(source, width, height, true)
 
     // Decodes one VP8 packet in order and updates the decoder's references.
     //
     // The packet may be an undisplayed key or predicted picture. `width` and `height` follow
     // [[Pixel.Vp8.Decoder.decodeFrame]]. A decode error requires a fresh key picture.
     mtd advanceFrame(source: [..] const u8, width, height: s32) fail
+        where ends me
     {
         discard try .decodePacket(source, width, height, false)
     }

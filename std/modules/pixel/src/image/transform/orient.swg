@@ -10,6 +10,7 @@ impl Image
     // the image carries an EXIF Orientation field, it is reset to 1 after the pixels are turned.
     // Set `keepWorkingBuffer` to false for an image ready to display or export.
     public mtd orient(orientation: u32, keepWorkingBuffer = true)
+        where ends .pixels
     {
         switch orientation
         {

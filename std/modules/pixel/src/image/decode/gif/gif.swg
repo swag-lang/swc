@@ -70,7 +70,8 @@ public impl Decoder
     //
     // The decoder owns a copy of `buffer`; the caller may release its input after this call.
     mtd open(buffer: [..] const u8) fail
-        where ends .frame
+        where .reader keeps buffer
+        where ends me
     {
         var reader = try ImageReader.decodeAnimationWith!{SetDecoder}(buffer, {})
         Swag.drop(me, 1)
@@ -132,6 +133,7 @@ public impl Decoder
     // The image is allocated or reconfigured as needed. Returns false after the GIF
     // trailer has been reached.
     mtd nextFrame(img: *Image)->bool fail
+        where ends img
     {
         Swag.assert(.reader.isOpen())
         if .nextIndex >= .reader.info.frames.count

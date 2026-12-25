@@ -6,12 +6,13 @@ using Core
 // Writes functions that return early for some arguments, and that call another one for the other ones.
 struct EarlyWriter
 {
-    dice:   IrDice
-    b:      IrBuilder
-    values: Array!{u32}
-    shared: u32     // Block that returns `result`
-    result: u32
-    total:  u32     // Starts by a constant, and changes later
+    dice:    IrDice
+    b:       IrBuilder
+    values:  Array!{u32}
+    shared:  u32     // Block that returns `result`
+    result:  u32
+    total:   u32     // Starts by a constant, and changes later
+    hasLoop: bool
 }
 
 impl EarlyWriter
@@ -47,6 +48,34 @@ impl EarlyWriter
             .values.add(.b.constant(.I64, 0x1234_5678_9ABC_DEF1))
         }
 
+        // The start can be the first turn of a loop, that the rest closes.
+        let hasLoop = .hasLoop
+        let loop    = .b.newBlock()
+        let turn    = .b.value(.I64)
+        if hasLoop
+        {
+            .compute()
+            if .dice.chance(50)
+            {
+                .b.copy(turn, .b.constant(.I64, 0))
+            }
+            else
+            {
+                .b.raw(.Const, .I64, turn, NoValue, NoValue, 0)
+            }
+
+            // A copy of the variable, of a parameter, or of what a parameter gives.
+            for .dice.below(3)
+            {
+                let name = .b.value(.I64)
+                .b.copy(name, .dice.chance(50) ? .total : .wide(.pick()))
+                .values.add(name)
+            }
+        }
+
+        .b.jump(loop)
+        .b.enter(loop)
+        let kept = .values.count
         let others: [2] u32 = [.b.newBlock(), .b.newBlock()]
         for 1 + .dice.below(4)
         {
@@ -72,8 +101,10 @@ impl EarlyWriter
         // Few of the values computed on the short way are used after it.
         if .dice.chance(75)
         {
-            .values.resize(count)
+            .values.resize(hasLoop and .dice.chance(50) ? kept : count)
         }
+
+        let seen = .values.count
 
         for i in 3
         {
@@ -88,7 +119,20 @@ impl EarlyWriter
             }
 
             .b.copy(.result, .b.binary(.Xor, .I64, .b.load(.I64, memory), .wide(.pick())))
-            .values.resize(count)
+            if hasLoop and .dice.chance(70)
+            {
+                let last = .b.newBlock()
+                for k in kept where .dice.chance(50) and .b.current().values[.values[k]] == .I64
+                {
+                    .b.copy(.values[k], .wide(.pick()))
+                }
+
+                .b.copy(turn, .b.binary(.Add, .I64, turn, .b.constant(.I64, 1)))
+                .b.branch(.b.compare(.LtU, .I64, turn, .b.constant(.I64, 3)), loop, last)
+                .b.enter(last)
+            }
+
+            .values.resize(Math.min(seen, kept))
             .b.jump(.shared)
             if i < 2
             {
@@ -179,10 +223,11 @@ impl EarlyWriter
     for isWindows in [false, true]
     {
         let seeds = seedCount(300)
-        var cut   = 0_u32
-        for seed in seeds
+        var cuts: [2] u32     // Without a loop, then with one
+        for seed in seeds * 2
         {
             var writer: EarlyWriter
+            writer.hasLoop = seed >= seeds
             writer.write(seed)
             let source = ref writer.b.module
             let state  = verifyModule(source)
@@ -198,14 +243,14 @@ impl EarlyWriter
 
             let count = module.functions.count
             splitEntries(ref module, isWindows)
-            cut += cast(u32, module.functions.count - count)
+            cuts[seed / seeds] += cast(u32, module.functions.count - count)
             module.functions.add(#move main)
             let after = verifyModule(ref module)
             Swag.require(after.isValid(), after.message.toString())
             Swag.require(checkModule(ref module, source), Format.toString("seed %", seed).toString())
         }
 
-        Swag.require(cut > seeds / 3, Format.toString("% of %", cut, seeds).toString())
+        Swag.require(cuts[0] > seeds / 3 and cuts[1] > seeds / 8, Format.toString("% % of %", cuts[0], cuts[1], seeds).toString())
     }
 }
 

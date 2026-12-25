@@ -162,6 +162,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   address from it. A closure or an interface that is kept in an object can show an object, and never an element that a collection can move:
   the place that keeps it refuses this. Then `ends any T.f` leaves them, and `ends any T` still counts them. Tried on `gui` with every
   source strict, both rules leave 1,970 errors `strict_err_ended_view` of 2,379, and the corpus passes.
+- Evidence against the second half of this proposal (`tests/strict/memory/memory.kept_unknown.swg`): the corpus had no case for it, and
+  the trial accepted wrong programs. `ends any Panel.things` also releases the objects that the list owns, which a kept closure can
+  show. And the place that keeps a closure cannot refuse an element: a function that receives `first: *Thing` and keeps it in a closure
+  does not know that its caller gave `list[0]`, and the caller does not see the closure. It would need both: the default left as it is when the
+  field owns objects, and an error at each call that gives an element, or a text, to what is kept by a type that can hold a
+  closure or an interface.
 - Question, from `gui`: a `Theme` is counted by hand in `ThemeStyleRef`, and ends as soon as its last style leaves it, inside a `measure`. So
   each function that measures a control says `ends any Theme`. Proposal: `Application` releases it between two events, as the windows.
 - For the Memory agent, from `swagvault`: `return result` with a `defer` that closes `result` unless a flag says that it left is refused

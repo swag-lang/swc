@@ -19,6 +19,7 @@ func familyOf(kind: SymbolKind)->string
     case .Global:           return "variable"
     case .Function:         return "function"
     case .Attribute:        return "attribute"
+    case .Group:            return "group"
     default:                return ""
     }
 }

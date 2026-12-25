@@ -433,6 +433,7 @@ private impl ClauseWriter
     mtd write(result: *ClauseProposal)
     {
         let program = .program
+        var groups: GroupTexts
         for ref draft in .drafts
         {
             result.unknown += draft.isUnknown ? 1 : 0
@@ -459,14 +460,25 @@ private impl ClauseWriter
 
             Slice.sort(draft.keeps.toSlice())
             Slice.sort(draft.ends.toSlice())
+            let said = endsAnyOf(program, ref info)
             for ref text in draft.keeps where not draft.isUnknown and not hasClause(ref written, text.toString())
             {
                 item.texts.add(text.toString())
             }
 
-            for ref text, i in draft.ends where not draft.isUnknown and not isIncluded(ref draft.ends, i) and not hasClause(ref written, text.toString())
+            var ended: Array!{String}
+            for ref text, i in draft.ends where not draft.isUnknown and
+                                                not isIncluded(ref draft.ends, i) and
+                                                not hasClause(ref written, text.toString()) and
+                                                not says(ref said, text.toString())
             {
-                item.texts.add(text.toString())
+                ended.add(text.toString())
+            }
+
+            groups.fold(program, draft.function, ref ended)
+            for ref text in ended
+            {
+                item.texts.add(#move text)
             }
 
             if draft.isQuiet and not hasClause(ref written, "never writes")
@@ -680,7 +692,7 @@ private func addName(program: *Program, info: *const FunctionInfo, type: TypeId,
 }
 
 // Returns whether a name alone means a declaration.
-private func names(body: *Body, name: NameId, symbol: SymbolId)->bool
+func names(body: *Body, name: NameId, symbol: SymbolId)->bool
 {
     let found = findName(body, name)
     return found.symbol == symbol and not found.isMany

@@ -108,3 +108,28 @@ private func clausesOf(program: *const Semantic.Program, name: string)->String
         Swag.require(info.never == .Panics | .Disk)
     }
 }
+
+// The strict checkers keep the clauses as they read them: a signature that they resolve later adds its own to the program, whose list then
+// moves.
+#test
+{
+    var file = SourceFile.fromText("t.swg", "func same(a: string)->string where result from a => a\n#main { discard same(\"a\") }")
+    var unit: SyntaxUnit
+    unit.parse(ref file)
+    var lowering = Lowering{}
+    lowering.start([LoweringSource{ref file, ref unit}], {})
+    let program = ref lowering.program
+    Swag.require(program.errors == 0)
+    var signatures: Semantic.StrictSignatures
+    signatures.read(program)
+    var function = NoValue
+    for ref info, i in program.functions where info.symbol != 0 and program.names.get(program.symbols[info.symbol].name) == "same"
+    {
+        function = cast(u32, i)
+    }
+
+    Swag.require(function != NoValue and program.functions[function].clauseCount == 1)
+    program.clauses[program.functions[function].firstClause].kind = .Locks
+    let known = signatures.of(function).clauses
+    Swag.require(known.count == 1 and known[0].kind == .Result)
+}

@@ -104,3 +104,38 @@ const Missing = [
     // The sources are not strict: nothing is said without the option.
     Swag.require(not Utf8.contains(cast([..] const u8, work.run("sema --module m")), "strict_err"))
 }
+
+// Several clauses that a group says are asked for by its name.
+#test
+{
+    const Release = """
+        #global public
+
+        struct Window { public size: u32 }
+        struct Theme  { public size: u32 }
+        struct Timer  { public size: u32 }
+
+        #[Swag.EndsGroup]
+        func released()
+            where ends any Window
+            where ends any Theme
+            where ends any Timer
+        {}
+
+        func closeWindow() where ends any Window {}
+        func closeTheme() where ends any Theme {}
+        func closeTimer() where ends any Timer {}
+        func three() { closeWindow(); closeTheme(); closeTimer() }
+        func two() { closeWindow(); closeTheme() }
+        func said() where ends released { closeWindow(); closeTheme(); closeTimer() }
+        """
+
+    var work: DriverWorkspace
+    work.add("m/module.swg", "#run {}\n")
+    work.add("m/src/a.swg", Release)
+    let result = work.run("sema --module m --check-clauses")
+    Swag.require(Utf8.contains(cast([..] const u8, result), "'M.three' does not say 'ends released', which its body does"), result.toString())
+    Swag.require(Utf8.contains(cast([..] const u8, result), "help: add 'where ends released' to it"), result.toString())
+    Swag.require(Utf8.contains(cast([..] const u8, result), "'M.two' does not say 'ends any Theme' and 'ends any Window', which its body does"), result.toString())
+    Swag.require(not Utf8.contains(cast([..] const u8, result), "'M.said'"), result.toString())
+}

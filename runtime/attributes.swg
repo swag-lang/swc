@@ -610,6 +610,22 @@ namespace Swag
     #[AttrUsage(AttributeUsage.File)]
     attr NeverLocks()
 
+    // Gives one name to a list of clauses `ends any`.
+    //
+    // The function is a group: it has a name, its clauses and an empty body, and nothing can call it. A function that says
+    // `where ends released` says each clause of the group `released`, for its body and for its callers. A group can also say
+    // `ends` with another group.
+    // ```swag
+    // // All that the application changes or releases between two events.
+    // #[Swag.EndsGroup]
+    // func released()
+    //     where ends any Wnd
+    //     where ends any Timer
+    // {}
+    // ```
+    #[AttrUsage(AttributeUsage.Function)]
+    attr EndsGroup()
+
     // Marks a function or a block whose safety somebody read instead of the compiler.
     //
     // `reason` says why it is right, for the next reader, and cannot be empty. `swc audit` lists these

@@ -223,6 +223,7 @@ struct AttrCounterWidget
 | 'Trusted(reason: string)' | Say why a function or a block is right, where the compiler cannot know it |
 | 'StrictSafety()' | Ask for the strict safety rules in a file |
 | 'NeverLocks()' | Give 'never locks' to each function of a file that says nothing about locks |
+| 'EndsGroup()' | Give a name to a list of clauses 'ends any', for the clauses 'ends' of other functions |
 | 'BorrowSummary(returns, stores = 0, into = 0, frees = 0, reallocates = 0, returnsPayload = 0, ..., returnsFields = "", freesFields = "", resetsFields = "", writesFields = "", writesFieldsComplete = false)' | Describe pointer escape, payload borrowing, and invalidation behavior |
 
 'View', 'Up' and 'Trusted' prepare the strict safety rules, and 'swc audit' counts them. In a file with

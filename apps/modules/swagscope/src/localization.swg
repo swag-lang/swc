@@ -44,8 +44,11 @@ struct AppStrings
     scene_FormFolder:           string = "Folder"
     scene_FormFile:             string = "File"
     scene_Following:            string = "Follows %"
-    scene_AddLeft:              string = "Left:"
-    scene_AddRight:             string = "Right:"
+    scene_AddLeft:              string = "On the Left"
+    scene_AddRight:             string = "On the Right"
+    scene_ViewRecommended:      string = "Recommended for this file"
+    scene_ViewBytes:            string = "Bytes and structure"
+    scene_ViewRaw:              string = "Raw content"
     scene_PaneAdd:              string = "Add Pane"
     scene_PaneFollow:           string = "Follow Pane"
     scene_PaneOpen:             string = "Open in Pane"
@@ -516,7 +519,6 @@ struct AppStrings
     ui_ViewerError:                     string = "This viewer could not decode the file."                             // Heading above a viewer's exact decoder error.
     ui_ViewerRenderError:               string = "A graphics error stopped 3D rendering."                             // Heading above a 3D render failure.
     ui_ViewAsChoice:                    string = "View as %"                                                          // Action under a viewer's failure showing the file in another viewer, named after it.
-    ui_DefaultViewerChoice:             string = "% (Default)"                                                        // First viewer in the selector, restoring the file kind's original reader.
     ui_FailureNotFound:                 string = "The file could not be found."                                       // A file that is gone, above the technical detail.
     ui_FailureUnreadable:               string = "The file could not be read."                                        // A file the system or a decoder could not read, above the technical detail.
     ui_FailureFormat:                   string = "The file contains invalid or incomplete data."                      // A malformed or incomplete file.

@@ -275,7 +275,6 @@ lens_Find Rechercher
 lens_View Affichage
 lens_ViewAs Voir comme
 ui_ViewAsChoice Voir comme %
-ui_DefaultViewerChoice % (par défaut)
 lens_Playback Lecture
 lens_Folder Dossier
 lens_InFolder Dans ce dossier
@@ -535,8 +534,11 @@ scene_FormTree  Arbre
 scene_FormFolder  Dossier
 scene_FormFile  Fichier
 scene_Following  Suit %
-scene_AddLeft  À gauche :
-scene_AddRight  À droite :
+scene_AddLeft  À gauche
+scene_AddRight  À droite
+scene_ViewRecommended  Recommandé pour ce fichier
+scene_ViewBytes  Octets et structure
+scene_ViewRaw  Contenu brut
 scene_PaneAdd  Ajouter un volet
 scene_PaneFollow  Suivre un volet
 scene_PaneOpen  Ouvrir dans un volet

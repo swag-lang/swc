@@ -322,12 +322,7 @@ impl Explorer
         if not .addButton.isLocallyVisible() and .window.workspace.canAddPane()
         {
             menu.addSeparator()
-            for side in [PaneSide.Right, .Left]
-            {
-                let icon = .window.paneFormIcon(.Folder, .themeMetrics().menuPopup_IconSize)
-                let item = menu.addItem(side == .Left ? text.scene_AddLeft : text.scene_AddRight, PaneCommands.Add, icon)
-                setMenuArguments!{PaneAddOptions}(item, {side: side, kind: PaneForm.Folder})
-            }
+            menu.addPopup(text.scene_PaneAdd, .window.createAddPaneMenu(), .theme().icon(.Plus, .themeMetrics().menuPopup_IconSize))
         }
     }
 }

@@ -9,6 +9,27 @@ func setMenuArguments!{T}(item: *PopupMenuItem, values: T)
     item.setArguments(CommandLine.argumentViews(tokens.toSlice()).toSlice())
 }
 
+// The room the picture over a column of the add pane menu takes.
+const PaneArtSize = Math.Vector2{47, 26}
+
+// Draws the two panes of a split over a column of the add pane menu, the new one marked with a
+// cross on its side.
+func paintAddPaneArt(menu: *Wnd, painter: *Painter, rect: Math.Rectangle, left: bool)
+{
+    let colors = menu.themeColors()
+    let corner = menu.themeMetrics().corner_Chip * 0.5
+    let height = rect.height - 4
+    let old    = Math.Rectangle{left ? rect.x + 23 : rect.x, rect.y, rect.width - 23, height}
+    let added  = Math.Rectangle{left ? rect.x : rect.right() - 20, rect.y, 20, height}
+    painter.setAntialiased(true)
+    painter.drawRoundRect(old, corner, corner, Pen.createSolid(colors.faintText))
+    painter.fillRoundRect(added, corner, corner, colors.selection)
+    painter.drawRoundRect(added, corner, corner, Pen.createSolid(colors.arc))
+    let center = Math.Point{Math.floor(added.horzCenter()) + 0.5, Math.floor(added.vertCenter()) + 0.5}
+    painter.drawLine(center.x - 3, center.y, center.x + 4, center.y, Pen.createSolid(colors.arc))
+    painter.drawLine(center.x, center.y - 3, center.x, center.y + 4, Pen.createSolid(colors.arc))
+}
+
 // The Tree, Folder and File choice that starts the top bar of every pane.
 struct PaneSelector
 {
@@ -426,29 +447,39 @@ impl ViewerWindow
         }
     }
 
-    // Offers the three forms of a new pane on either side.
-    mtd showAddPaneMenu(anchor: *Wnd)
+    // Builds the menu that adds a pane: a column for each side, under a picture of where the new
+    // pane will stand, holding the three forms.
+    mtd createAddPaneMenu()->*MenuCtrl
     {
-        let text = appStrings()
-        let menu = MenuCtrl.createPopup(me, owner: me)
+        let text  = appStrings()
+        let menu  = MenuCtrl.createPopup(me, owner: me)
         let names = [text.scene_FormTree, text.scene_FormFolder, text.scene_FormFile]
         let size  = .themeMetrics().menuPopup_IconSize
-        for side, sideIndex in [PaneSide.Right, .Left]
+        for side, sideIndex in [PaneSide.Left, .Right]
         {
             if sideIndex
             {
-                menu.addSeparator()
+                menu.addColumnBreak()
             }
 
-            let label = side == .Left ? text.scene_AddLeft : text.scene_AddRight
+            let art: MenuArtPainter = side == .Left ?
+                                      func(menu, painter, rect) { paintAddPaneArt(menu, painter, rect, left: true) } :
+                                      func(menu, painter, rect) { paintAddPaneArt(menu, painter, rect, left: false) }
+            menu.addColumnHeader(side == .Left ? text.scene_AddLeft : text.scene_AddRight, PaneArtSize, art)
             for form, index in PaneSelector.Forms
             {
-                let item = menu.addItem(Format.toString("% %", label, names[index]), PaneCommands.Add, .paneFormIcon(form, size))
+                let item = menu.addItem(names[index], PaneCommands.Add, .paneFormIcon(form, size))
                 setMenuArguments!{PaneAddOptions}(item, {side: side, kind: form})
             }
         }
 
-        discard menu.doModal(anchor.localToSurface(Math.Point{0, anchor.position.height}), autoDestroy: true)
+        return menu
+    }
+
+    // Offers the three forms of a new pane on either side.
+    mtd showAddPaneMenu(anchor: *Wnd)
+    {
+        discard .createAddPaneMenu().doModal(anchor.localToSurface(Math.Point{0, anchor.position.height}), autoDestroy: true)
     }
 
     // Offers the browsing panes this one can follow, numbered from the left.

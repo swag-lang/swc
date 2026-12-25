@@ -190,6 +190,19 @@ private struct ExplorerFolderTreeReading
     visible: bool
 }
 
+// Says what reading a file with the viewer `key` gives, for the second line of its choice.
+private func viewerChoiceDetail(key: string, recommended: bool)->string
+{
+    let text = appStrings()
+    switch
+    {
+    case recommended:                      return text.scene_ViewRecommended
+    case key == "binary" or key == "hex": return text.scene_ViewBytes
+    case key == "code" or key == "text":  return text.scene_ViewRaw
+    default:                               return ""
+    }
+}
+
 impl ViewerWindow
 {
     // Registers the commands of the views on screen: this document first, so that a name runs on
@@ -665,14 +678,9 @@ impl ViewerWindow
 
             let plugin = ref .index.plugins[choice.pluginIndex]
             let name   = plugin.displayName()
-            var label  = String.from(name)
-            if index == 0
-            {
-                label = Format.toString(appStrings().ui_DefaultViewerChoice, name)
-            }
-
-            let item = menu.addRadioItem(label, Format.toString("scope.viewer.choice.%", index), checked: choice.key == active)
-            item.icon = .pluginIcon(plugin)
+            let item   = menu.addRadioItem(name, Format.toString("scope.viewer.choice.%", index), checked: choice.key == active)
+            item.icon   = .pluginIcon(plugin)
+            item.detail = viewerChoiceDetail(choice.key.toString(), recommended: index == 0)
         }
     }
 

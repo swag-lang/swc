@@ -59,6 +59,12 @@ func sampler(set, binding, index: u32)->*const Sampler
 // Returns an image that a table of descriptors holds. `format` is a constant, which must be the one of the image.
 func image2D(set, binding, index: u32, format: ImageFormat)->*Image2D
 
+// Reads a texture between its texels, at the coordinates `at` that go from zero to one.
+//
+// The mip level is the one whose texels have the size of a pixel, from the way the coordinates change between neighbor
+// pixels. Only a fragment has some: see [[Swag.Gpu.dFdx]]. `bias` is added to it, so a negative one reads smaller texels.
+func sample(texture: *const Texture2D, sampler: *const Sampler, at: #simd [2] f32, bias: f32 = 0)->#simd [4] f32
+
 // Reads a texture between its texels, at the coordinates `at` that go from zero to one, in the mip level `level`.
 // ```swag
 // let color = Gpu.sampleLevel(Gpu.texture2D(0, 0, push.color), Gpu.sampler(0, 1, push.linear), uv, 0)
@@ -140,6 +146,58 @@ func workgroupId()->#simd [3] u32
 
 // Returns the number of workgroups of the dispatch in each direction.
 func workgroupCount()->#simd [3] u32
+
+// Returns the place of the vertex in its draw. In an indexed draw, it is the index, with the offset of the vertices.
+func vertexIndex()->u32
+
+// Returns the instance that is drawn, with the first instance of the draw.
+func instanceIndex()->u32
+
+// Returns the center of the pixel on the screen, in pixels, then its depth, then the inverse of the last coordinate that
+// the vertices gave.
+func fragmentPosition()->#simd [4] f32
+
+// Tells whether the triangle of the fragment faces the camera.
+func isFrontFacing()->bool
+
+// Returns the place of the triangle in its draw.
+func primitiveIndex()->u32
+
+// Rounds to the nearest integer, halfway cases to the even one.
+//
+// It is one instruction, where [[Swag.round]] needs several to go away from zero.
+func roundEven(value: f32)->f32
+func roundEven(value: #simd [2] f32)->#simd [2] f32
+func roundEven(value: #simd [3] f32)->#simd [3] f32
+func roundEven(value: #simd [4] f32)->#simd [4] f32
+
+// Returns how much a value changes between two neighbor pixels of a row.
+//
+// Fragments run by squares of two pixels, which compute it together. All of them must thus come there: in a choice that
+// they do not answer alike, the result is not known.
+func dFdx(value: f32)->f32
+func dFdx(value: #simd [2] f32)->#simd [2] f32
+func dFdx(value: #simd [3] f32)->#simd [3] f32
+func dFdx(value: #simd [4] f32)->#simd [4] f32
+
+// Returns how much a value changes between two neighbor pixels of a column, as [[Swag.Gpu.dFdx]] does for a row.
+func dFdy(value: f32)->f32
+func dFdy(value: #simd [2] f32)->#simd [2] f32
+func dFdy(value: #simd [3] f32)->#simd [3] f32
+func dFdy(value: #simd [4] f32)->#simd [4] f32
+
+// Returns the size of [[Swag.Gpu.dFdx]] plus the one of [[Swag.Gpu.dFdy]].
+func fwidth(value: f32)->f32
+func fwidth(value: #simd [2] f32)->#simd [2] f32
+func fwidth(value: #simd [3] f32)->#simd [3] f32
+func fwidth(value: #simd [4] f32)->#simd [4] f32
+
+// Ends the invocation of a fragment, which writes no color and no depth.
+#[Swag.NoReturn]
+func discardFragment()
+
+// Makes the fragment write nothing from there on, but goes on, for its neighbors to compute how values change.
+func demoteFragment()
 
 // Waits for every invocation of the workgroup to come there. What they wrote before in the memory that they share is then
 // seen by all.

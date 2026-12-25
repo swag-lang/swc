@@ -19,6 +19,26 @@ private func shaders(text: string)->ShaderReport
     return compileShaders(source.toString())
 }
 
+// Returns the number that each decoration of a kind gives, in ascending order.
+private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->Array!{u32}
+{
+    var result: #returntype
+    var at = 5_u64
+    while at < shader.words.count
+    {
+        let words = shader.words.toSlice()[at until shader.words.count]
+        if words[0] & 0xFFFF == cast(u32, SpvOp.Decorate) and words[2] == cast(u32, decoration)
+        {
+            result.add(words[3])
+        }
+
+        at += words[0] >> 16
+    }
+
+    result.sort()
+    return result
+}
+
 // A copied element is read at once, and a vector stays one value.
 #test
 {
@@ -295,10 +315,10 @@ private func shaders(text: string)->ShaderReport
             }
         """)
 
-    // Each sum is a fused operation, and the last read needs them.
-    let sums    = report.placesOf(.ExtInst)
+    // The last read needs the first two sums. The driver chooses which products to fuse, since nothing else is added.
+    let sums    = report.placesOf(.FAdd)
     let fetches = report.placesOf(.ImageFetch)
-    Swag.require(fetches.count == 4 and sums.count == 2)
+    Swag.require(fetches.count == 4 and sums.count == 3)
     Swag.require(fetches[2] < sums[0] and sums[1] < fetches[3])
 }
 
@@ -376,12 +396,357 @@ private func shaders(text: string)->ShaderReport
     Swag.require(cost.earlyExits == 0 and cost.exitFlags == 0 and report.count(.Switch) == 0)
 }
 
+// `Swag.StrictFloat` rounds each operation on a number and on lanes, in a function, a block and what is copied in them.
+#test
+{
+    let report = shaders("""
+            #[Swag.StrictFloat]
+            func exact(a, b: f32)->f32 => a * b + a
+            func free(a, b: f32)->f32 => a * b + a
+            #[Swag.StrictFloat]
+            func around(a, b: f32)->f32 => free(b, a)
+
+            #[Swag.Shader(.Compute)]
+            func round(push: Push)
+            {
+                let index  = Gpu.globalInvocationId().x
+                let target = Gpu.buffer!{F32x4}(0, 2, push.target)
+                let value  = target[index]
+                var result = value * value.x + value
+                #[Swag.StrictFloat]
+                {
+                    result = result * value.y + value
+                }
+
+                target[index + 1] = [exact(value.x, value.y), free(value.z, value.x), around(value.w, value.y), 1]
+                target[index]     = result
+            }
+        """)
+
+    // A product and a sum for each of the three that are strict, and one operation for each of the other two.
+    Swag.require(report.countDecorated(.NoContraction) == 6)
+    Swag.require(report.count(.ExtInst) == 2)
+}
+
+// The members of a structure stay values beside an array that is read at an index known when it runs.
+#test
+{
+    let report = shaders("""
+            struct State { planes: [4] F32x4; count: u32; isOpen: bool; low: [3] f32 }
+
+            #[Swag.Shader(.Compute)]
+            func split(push: Push)
+            {
+                let index  = Gpu.globalInvocationId().x
+                let target = Gpu.buffer!{F32x4}(0, 2, push.target)
+                var state: State
+                for i in 4_u32 { state.planes[i] = target[i]; }
+                state.count  = push.count
+                state.isOpen = push.count > 3
+                state.low[0] = cast(f32, index)
+                target[index] = state.isOpen ? state.planes[index & 3] * state.low[0] : state.planes[state.count & 3]
+            }
+        """)
+
+    // The array alone has a variable.
+    Swag.require(report.shaders[0].statistics.wordAccesses == 0)
+    Swag.require(report.count(.Variable) == 4, Format.toString("%", report.count(.Variable)).toString())
+}
+
+// A program that ends in a choice has no scope to leave for that: Mesa makes a loop of each one.
+#test
+{
+    let report = shaders("""
+            #[Swag.Shader(.Compute)]
+            func leave(push: Push)
+            {
+                let index  = Gpu.globalInvocationId().x
+                let target = Gpu.buffer!{u32}(0, 2, push.target)
+                if target[index] == 0 { return; }
+                if push.count > 2
+                {
+                    target[index] = 3
+                    if target[index + 1] == 4 { return; }
+                    target[index + 1] = 5
+                }
+
+                target[index + 2] = 6
+            }
+        """)
+    Swag.require(report.shaders[0].statistics.earlyExits == 0 and report.count(.Switch) == 0)
+}
+
+// A loop with few turns is written once for each, with the calls and the choices that it has.
+#test
+{
+    let report = shaders("""
+            #[Swag.Shader(.Compute)]
+            func turns(push: Push)
+            {
+                let index  = Gpu.globalInvocationId().x
+                let source = Gpu.buffer!{F32x4}(0, 2, push.source)
+                let target = Gpu.buffer!{f32}(0, 2, push.target)
+                var isIn   = true
+                for i in 6_u32
+                {
+                    let plane = source[index + i]
+                    if Swag.vecDot(plane, source[index]) < -Swag.abs(plane.w) { isIn = false; }
+                }
+
+                target[index] = isIn ? 1 : 0
+            }
+        """)
+    Swag.require(report.count(.LoopMerge) == 0)
+}
+
+// Each field that goes from a stage to the next one is a variable of its own, with what the device must know of it.
+#test
+{
+    let report = shaders("""
+            struct Vertex { position: F32x3; #[Swag.ShaderField(.Smooth, 5)] weights: [2] f32; kind: u32 }
+            struct Varyings
+            {
+                #[Swag.ShaderField(.StrictPosition)]
+                position: F32x4
+                ray:      F32x3
+                #[Swag.ShaderField(.Linear)]
+                shade:    f32
+                #[Swag.ShaderField(.Sample)]
+                edge:     f32
+                kind:     u32
+            }
+
+            #[Swag.Shader(.Vertex)]
+            func place(#[Swag.StageInput] input: Vertex, push: Push)->Varyings
+            {
+                let shift = cast(f32, Gpu.vertexIndex() + Gpu.instanceIndex())
+                return {
+                    position: [input.position + push.matrix[0].xyz, 1],
+                    ray: input.position * shift,
+                    shade: input.weights[push.count & 1],
+                    edge: input.weights[1],
+                    kind: input.kind}
+            }
+
+            #[Swag.Shader(.Fragment)]
+            func paint(input: Varyings, push: Push)->F32x4
+            {
+                let light = input.kind == Gpu.primitiveIndex() and Gpu.isFrontFacing() ? input.shade : input.edge
+                return [input.ray * light, Gpu.fragmentPosition().z * push.scale]
+            }
+
+            struct Painted { color: F32x4; #[Swag.ShaderField(.Depth)] depth: f32 }
+
+            #[Swag.Shader(.Fragment), Swag.EarlyDepthTest]
+            func paintDepth(input: Varyings)->Painted => {color: [input.ray, 1], depth: input.shade}
+        """)
+    Swag.require(report.shaders.count == 3)
+    for ref shader in report.shaders
+    {
+        Swag.require(shader.statistics.wordAccesses == 0 and shader.statistics.splitVectors == 0)
+    }
+
+    // The three fields of the vertex and its two numbers, then what the next stage gets. The gap at the end of the
+    // structure is not written.
+    let vertex = ref report.shaders[0]
+    Swag.require(report.countDecorated(.Invariant) == 1 and
+                 report.countDecorated(.NoPerspective) == 0 and
+                 report.countDecorated(.Flat) == 0 and
+                 report.count(.Store) == 5)
+    Swag.require(Slice.equals(numbersOf(vertex, .Location).toSlice(), [0_u32, 0, 1, 2, 3, 5, 7]))
+
+    let fragment = ShaderReport{shaders: [report.shaders[1]]}
+    Swag.require(fragment.countDecorated(.NoPerspective) == 1 and
+                 fragment.countDecorated(.Sample) == 1 and
+                 fragment.countDecorated(.Flat) == 2 and
+                 fragment.countDecorated(.Invariant) == 0 and
+                 fragment.count(.ExecutionMode) == 1)
+
+    let depth = ShaderReport{shaders: [report.shaders[2]]}
+    Swag.require(depth.count(.ExecutionMode) == 3 and depth.count(.Store) == 2)
+}
+
+// A sum of floats adds what is not a product first, so that each product goes with a sum. A strict one keeps its order.
+#test
+{
+    const Text =
+        """
+            % #[Swag.Shader(.Compute)]
+            func gather(push: Push)
+            {
+                let i      = Gpu.globalInvocationId().x
+                let source = Gpu.buffer!{Item}(0, 2, push.source)
+                let a      = source[i]
+                let b      = source[i + 1]
+                let sum    = a.position * b.size + b.color * a.size - a.color
+                let shift  = b.size - (a.size * b.position.x + a.position.x * b.color.y)
+                Gpu.buffer!{F32x4}(0, 2, push.target)[i] = [sum, shift]
+            }
+        """
+    let free = shaders(Format.toString(Text, "").toString())
+    Swag.require(free.count(.ExtInst) == 1 and free.count(.FAdd) == 0 and free.count(.FSub) == 3)
+
+    let strict = shaders(Format.toString(Text, "#[Swag.StrictFloat]").toString())
+    Swag.require(strict.count(.ExtInst) == 0 and strict.count(.FAdd) == 2 and strict.count(.FSub) == 2)
+}
+
+// Every fragment of a square comes to what they compute together, and to nothing else once some of them are gone.
+#test
+{
+    let report = shaders("""
+            struct Varyings { uv: #simd [2] f32; low: f32 }
+
+            #[Swag.Shader(.Fragment)]
+            func paint(#[Swag.StageInput] input: Varyings, push: Push)->F32x4
+            {
+                let change = Gpu.dFdx(input.uv) + Gpu.dFdy(input.uv)
+                let size   = Gpu.fwidth(input.low)
+                let color  = Gpu.sample(Gpu.texture2D(0, 0, push.source), Gpu.sampler(0, 1, push.count), input.uv)
+                if input.low < 0
+                {
+                    Gpu.discardFragment()
+                }
+
+                if color.w > 0.5
+                {
+                    return color * size
+                }
+
+                if color.x == 0
+                {
+                    Gpu.demoteFragment()
+                }
+
+                return [change.x, change.y, 0, 1]
+            }
+        """)
+    for op in [SpvOp.DPdx, .DPdy, .Fwidth, .ImageSampleImplicitLod, .TerminateInvocation, .DemoteToHelper]
+    {
+        Swag.require(report.count(op) == 1)
+    }
+
+    let test = report.placesOf(.BranchConditional)[0]
+    for op in [SpvOp.DPdx, .DPdy, .Fwidth, .ImageSampleImplicitLod]
+    {
+        Swag.require(report.placesOf(op)[0] < test)
+    }
+}
+
+// What a parameter chooses for a pipeline is made of specialization constants, one for each 32 bits, and no memory.
+#test
+{
+    let report = shaders("""
+            struct Key { flags: u32; scale: f32; mode: u8; isFast: bool; table: [4] f32; tint: F32x3 }
+
+            #[Swag.Shader(.Compute), Swag.Workgroup(64)]
+            func choose(push: Push, #[Swag.Specialize] key: Key)
+            {
+                let i      = Gpu.globalInvocationId().x
+                let source = Gpu.readBuffer!{f32}(0, 2, push.source)
+                var value  = source[i] * key.scale
+                if key.flags & 1 != 0
+                {
+                    value += key.tint.y
+                }
+
+                if key.isFast and key.mode == 3
+                {
+                    value *= 2
+                }
+
+                Gpu.buffer!{f32}(0, 2, push.target)[i] = value
+            }
+        """)
+    let shader = ref report.shaders[0]
+    Swag.require(shader.constantSize == #sizeof([4] #simd [4] f32) + 4 * #sizeof(u32))
+    Swag.require(shader.specializationSize >= 8 * #sizeof(u32))
+
+    // Only what the shader reads is there.
+    let places = numbersOf(shader, .SpecId)
+    Swag.require(places.count == 4 and report.count(.SpecConstant) == 4)
+    Swag.require(places[0] == 0 and places[1] == 1 and places[2] == 2)
+    Swag.require(report.count(.SpecConstantComposite) == 0)
+}
+
+// An element of a specialization can be found while the shader runs.
+#test
+{
+    let report = shaders("""
+            struct Key { table: [6] u32 }
+
+            #[Swag.Shader(.Compute), Swag.Workgroup(64)]
+            func choose(push: Push, #[Swag.Specialize] key: Key)
+            {
+                let i = Gpu.globalInvocationId().x
+                Gpu.buffer!{u32}(0, 2, push.target)[i] = key.table[i % 6]
+            }
+        """)
+    Swag.require(report.count(.SpecConstant) == 6)
+    Swag.require(report.count(.SpecConstantComposite) == 1)
+}
+
+// A level that a shader adds goes with the reading, unless it adds nothing.
+#test
+{
+    let report  = shaders("""
+            struct Varyings { uv: #simd [2] f32 }
+
+            #[Swag.Shader(.Fragment)]
+            func paint(#[Swag.StageInput] input: Varyings, push: Push)->F32x4
+            {
+                let texture = Gpu.texture2D(0, 0, push.source)
+                let sampler = Gpu.sampler(0, 1, push.count)
+                return Gpu.sample(texture, sampler, input.uv) + Gpu.sample(texture, sampler, input.uv, push.scale)
+            }
+        """)
+    let lengths = report.lengthsOf(.ImageSampleImplicitLod)
+    Swag.require(lengths.count == 2)
+    Swag.require(lengths[0] == 5 and lengths[1] == 7)
+}
+
+// The programs that the design measures compile, with every address followed.
+#test
+{
+    let lights     = #include("../../../../../../docs/design/shaders/measures/lights.swg")
+    let cull       = #include("../../../../../../docs/design/shaders/measures/cull.swg")
+    let taa        = #include("../../../../../../docs/design/shaders/measures/taa.swg")
+    let clustercut = #include("../../../../../../docs/design/shaders/measures/clustercut.swg")
+    let forward    = #include("../../../../../../docs/design/shaders/measures/forward.swg")
+    let grid       = #include("../../../../../../docs/design/shaders/measures/grid.swg")
+    let tonemap    = #include("../../../../../../docs/design/shaders/measures/tonemap.swg")
+    let material   = #include("../../../../../../docs/design/shaders/measures/material.swg")
+    for text in [
+        cast(string, lights),
+        cast(string, cull),
+        cast(string, taa),
+        cast(string, clustercut),
+        cast(string, forward),
+        cast(string, grid),
+        cast(string, tonemap),
+        cast(string, material)]
+    {
+        let report = compileShaders(text)
+        for ref shader in report.shaders
+        {
+            Swag.require(shader.statistics.wordAccesses == 0)
+        }
+    }
+}
+
 // What a device cannot do is told, with its name.
 #test
 {
     for it in [
         ("#[Swag.Shader(.Compute)] func f()->u32 { return 1 }", "a shader cannot have a compute entry point that returns a value"),
-        ("#[Swag.Shader(.Compute)] func f(x: u32) { discard x }", "a shader cannot have an entry point with another parameter than the structure of its push constants")]
+        ("#[Swag.Shader(.Compute)] func f(x: u32) { discard x }", "a shader cannot have a parameter that is not a structure in its entry point"),
+        ("struct P { x: u32 }\n#[Swag.Shader(.Compute)] func f(a, b: P) { discard a; discard b }", "a shader cannot have two parameters for its push constants"),
+        ("struct P { x: u32 }\n#[Swag.Shader(.Compute)] func f(#[Swag.Specialize] a: P, #[Swag.Specialize] b: P) { discard a; discard b }", "a shader cannot have two parameters for its specialization"),
+        ("struct P { x: *u32 }\n#[Swag.Shader(.Compute)] func f(#[Swag.Specialize] a: P) { discard a }", "a shader cannot have a specialization with something else than numbers, vectors, arrays and structures"),
+        ("struct P { x: u32 }\n#[Swag.Shader(.Compute)] func f(#[Swag.StageInput] a: P) { discard a }", "a shader cannot have what a previous stage gives, since nothing comes before a compute entry point"),
+        ("struct P { x: u32 }\n#[Swag.Shader(.Vertex)] func f()->P => {1}", "a shader cannot have a vertex entry point that gives no position"),
+        ("#[Swag.Shader(.Vertex)] func f() {}", "a shader cannot have a vertex entry point that gives no position"),
+        ("struct P { #[Swag.ShaderField(.Position)] x: u32 }\n#[Swag.Shader(.Vertex)] func f()->P => {1}", "a shader cannot have a position that is not a vector of four floats"),
+        ("struct P { x: f64 }\n#[Swag.Shader(.Fragment)] func f(#[Swag.StageInput] a: P) { discard a }", "a shader cannot have a field that goes from a stage to another one and is not a number of 32 bits, a vector or an array of them")]
     {
         let report = lowerShaderText(it.item0)
         Swag.require(report.message == it.item1, report.message.toString())
@@ -392,6 +757,8 @@ private func shaders(text: string)->ShaderReport
         ("Gpu.buffer!{F32x4}(0, 2, 0)[0] = Gpu.gather(Gpu.texture2D(0, 0, 0), Gpu.sampler(0, 1, 0), [0, 0], push.count)", "a channel that is not a constant"),
         ("Gpu.memoryBarrier(cast(Swag.Gpu.MemoryKind, push.count))", "a barrier whose memories are not a constant"),
         ("var x = 1_u32; Gpu.atomicAdd(ref x, push.count)", "an atomic on something else than a buffer or a 'groupshared' variable"),
+        ("discard push; Gpu.discardFragment()", "a function of 'Swag.Gpu' that its stage does not have"),
+        ("Gpu.buffer!{f32}(0, 2, 0)[0] = Gpu.dFdx(push.scale)", "a function of 'Swag.Gpu' that its stage does not have"),
         ("Local += 1", "a shader cannot have a 'tls' variable")]
     {
         let text   = Format.toString("%\ntls var Local: u32\n#[Swag.Shader(.Compute)] func f(push: Push) { %; }", Header, it.item0)

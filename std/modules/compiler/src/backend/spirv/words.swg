@@ -120,6 +120,16 @@ impl SpirvWords
         return id
     }
 
+    // Declares a number of 32 bits that the program gives when it makes a pipeline, and that is zero otherwise.
+    mtd newChoice(index: u32)->u32
+    {
+        let type = .uintType()
+        let id   = .newId()
+        .globals.add([headOf(.SpecConstant, 4), type, id, 0])
+        .decorate(id, .SpecId, [index])
+        return id
+    }
+
     // Declares a variable of the module, which the entry point uses.
     mtd newGlobal(storage: SpvStorage, type: u32, initializer: u32 = 0)->u32
     {
@@ -162,13 +172,19 @@ impl SpirvWords
     }
 
     // Declares the entry point `function`, once the variables that it uses are.
-    mtd declareCompute(function: u32, name: string, workgroup: [3] u32)
+    mtd declareEntry(function: u32, name: string, model: SpvModel)
     {
         let words = textWords(name)
-        .entry.add([headOf(.EntryPoint, words.count + .inputs.count + 3), SpvGLCompute, function])
+        .entry.add([headOf(.EntryPoint, words.count + .inputs.count + 3), cast(u32, model), function])
         .entry.add(words.toSlice())
         .entry.add(.inputs.toSlice())
-        .entry.add([headOf(.ExecutionMode, 6), function, SpvLocalSize, workgroup[0], workgroup[1], workgroup[2]])
+    }
+
+    // Tells how an entry point that was declared runs.
+    mtd execute(function: u32, mode: SpvMode, operands: [..] const u32 = [])
+    {
+        .entry.add([headOf(.ExecutionMode, operands.count + 3), function, cast(u32, mode)])
+        .entry.add(operands)
     }
 
     // --------------------------------------------------------------------------------------------

@@ -339,6 +339,7 @@ struct MemoryChecker
     rootsOf:      Array!{u64}      // By region, twice, with one more behind a view: the parameters that it leads to, as bits
     isQueued:     Array!{bool}     // The same: it waits in `queue`
     tied:         TiedGraphs       // Regions of the functions that can be judged again
+    innerStores:  Array!{MemoryStore}      // What a call leaves in an object that a place shows, with the region of this one
     lostFrom:     Array!{u32}              // Beside each type: the region that has it
     lost:         Array!{TypeId}           // What the store being judged gives as bytes, as [[Compiler.Semantic.MemoryChecker.readLost]]
     toldStores:   MarkTable        // By instruction, place and parameter: a store of this instruction was refused for it
@@ -500,6 +501,7 @@ impl MemoryChecker
         .seen.clear()
         .events.clear()
         .stores.clear()
+        .innerStores.clear()
         .items.clear()
         .gives.clear()
         .moved.clear()

@@ -204,6 +204,7 @@ struct Inliner
         isKnown:     Array!{bool}     // Values of a callee that the constants of a call give
         isCopied:    bool             // The calls to look at come from copies, for a part
         bringsCalls: bool             // A function chosen in a loop makes calls
+        isRounded:   bool             // A device rounds each operation of the copies, as in the caller
     }
 }
 
@@ -264,7 +265,7 @@ impl Inliner
         return true
     }
 
-    // Replaces every call of function `index` to one that does not reach it. Tells whether there was one.
+    // Replaces every call of function `index` to one that does not reach it, for a device. Tells whether there was one.
     mtd runAll(module: *IrModule, index: u32, links: *const CallOrder, reads: *Array!{u32})->bool
     {
         let function = ref module.functions[index]
@@ -297,7 +298,9 @@ impl Inliner
 
         if found
         {
+            .isRounded = function.isStrictFloat
             .replaceCalls(function)
+            .isRounded = false
         }
 
         return found
@@ -773,6 +776,10 @@ private impl Inliner
             }
 
             .blocks.add(IrBlock{start, cast(u32, .code.count) - start})
+            if .isRounded
+            {
+                roundFloats(.code.toSlice()[start until .code.count])
+            }
         }
     }
 

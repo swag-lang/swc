@@ -10,7 +10,7 @@ rest of the program, and no other tool is needed.
 /**
 # The Entry Point
 
-The parameter of a shader is the structure of its push constants. 'Swag.Workgroup' tells
+The parameter of a compute shader is the structure of its push constants. 'Swag.Workgroup' tells
 how many invocations run together in each direction.
 
 What only a device has is in 'Swag.Gpu'. A buffer is named by its descriptor set, its
@@ -89,6 +89,127 @@ func halveImage(push: CopyPush)
 }
 
 /**
+# Drawing
+
+A '.Vertex' shader runs for each vertex of a draw, and a '.Fragment' shader for each pixel
+that a triangle covers. What the first one returns goes to the second one, which takes it as
+a parameter. Its other parameter is the structure of the push constants, and each of them can
+be left out.
+
+'Swag.ShaderField' tells what a field of such a structure is. The '.Position' is the place of
+the vertex in clip space. The other fields are what the two stages share: a float changes
+smoothly between the vertices, and an integer is the one of the first vertex.
+*/
+
+struct DiscVarying
+{
+    #[Swag.ShaderField(.Position)]
+    position: #simd [4] f32
+    local:    #simd [2] f32     // From -1 to 1 across the square
+}
+
+struct DiscPush
+{
+    center, size: #simd [2] f32
+    color:        #simd [4] f32
+}
+
+#[Swag.Shader(.Vertex)]
+func placeDisc(push: DiscPush)->DiscVarying
+{
+    const Corners: [4] #simd [2] f32 = [[-1, -1], [1, -1], [-1, 1], [1, 1]]
+    let local = Corners[Swag.Gpu.vertexIndex() % 4]
+    let place = push.center + local * push.size
+    return {position: [place.x, place.y, 0, 1], local: local}
+}
+
+/**
+A number or a vector that a fragment returns is its first color. A structure gives several
+colors, and a '.Depth' field gives the depth of the fragment.
+
+Fragments run by squares of two pixels. 'Swag.Gpu.dFdx' and 'dFdy' tell how much a value
+changes to the next pixel of the square, and 'fwidth' adds their sizes. 'Swag.Gpu.sample' uses
+them to choose the size of the texels that it reads. The four fragments must all come there:
+such a call is made before a choice that they can answer differently, not after.
+
+'Swag.Gpu.discardFragment' ends a fragment that writes nothing. 'demoteFragment' writes
+nothing either, but goes on for the other fragments of its square.
+*/
+
+#[Swag.Shader(.Fragment)]
+func paintDisc(varying: DiscVarying, push: DiscPush)->#simd [4] f32
+{
+    let distance = Swag.sqrt(varying.local.x * varying.local.x + varying.local.y * varying.local.y)
+    let edge     = Swag.Gpu.fwidth(distance)
+    if distance > 1
+    {
+        Swag.Gpu.discardFragment()
+    }
+
+    return push.color * Swag.min((1 - distance) / edge, 1)
+}
+
+/**
+An input structure whose fields have no 'Swag.ShaderField' is marked with
+'#[Swag.StageInput]' on the parameter. For a vertex, it is what the buffers of vertices hold.
+'#[Swag.EarlyDepthTest]' on a fragment makes the depth test before it runs.
+*/
+
+struct MeshVertex
+{
+    position: #simd [3] f32
+    uv:       #simd [2] f32
+}
+
+#[Swag.Shader(.Vertex)]
+func placeMesh(#[Swag.StageInput] vertex: MeshVertex)->DiscVarying
+{
+    return {position: [vertex.position.x, vertex.position.y, vertex.position.z, 1], local: vertex.uv}
+}
+
+#test
+{
+    Swag.require(Swag.shaderOf(placeDisc).stage == .Vertex)
+    Swag.require(Swag.shaderOf(paintDisc).stage == .Fragment)
+    Swag.require(Swag.shaderOf(placeMesh).constantSize == 0)
+}
+
+/**
+# Specialization
+
+A parameter marked with '#[Swag.Specialize]' holds what the program chooses when it makes a
+pipeline, not when it draws. The device compiles the shader for these values, so the code of a
+choice that is not made costs nothing. One shader then serves every material of a scene.
+
+Each 32 bits of the structure are a specialization constant of SPIR-V, whose id is their place.
+One that the program does not give is zero.
+*/
+
+struct PaperKey
+{
+    hasPattern: bool
+    contrast:   f32
+}
+
+#[Swag.Shader(.Fragment)]
+func paintPaper(varying: DiscVarying, push: DiscPush, #[Swag.Specialize] key: PaperKey)->#simd [4] f32
+{
+    if not key.hasPattern
+    {
+        return push.color
+    }
+
+    let texture = Swag.Gpu.texture2D(0, 0, 0)
+    return push.color * Swag.Gpu.sample(texture, Swag.Gpu.sampler(0, 1, 0), varying.local) * key.contrast
+}
+
+#test
+{
+    Swag.require(Swag.shaderOf(paintPaper).specializationSize == #sizeof(PaperKey))
+    Swag.require(Swag.shaderOf(paintDisc).specializationSize == 0)
+}
+
+/**
 # Invocations That Work Together
 
 A 'groupshared' variable has one copy for each workgroup. 'Swag.Gpu.workgroupBarrier' waits
@@ -128,6 +249,28 @@ func countPositive(push: CountPush)
     {
         Swag.Gpu.atomicAdd(ref Swag.Gpu.buffer!{u32}(0, 2, push.total)[0], GroupCount)
     }
+}
+
+/**
+# Exact Floats
+
+In a shader, the compiler can change the order of a sum, and the driver of the device can merge
+a product with a sum, which rounds once where the program rounds twice. Two shaders that must find the same number, such as two passes over the same
+geometry, use '#[Swag.StrictFloat]' on a function or on a block. In a shader, a block only
+covers its own operations. When that number is the position of a vertex, its field is a
+'.StrictPosition', for the device to keep all of its bits too.
+*/
+
+#[Swag.StrictFloat]
+func distanceTo(plane: #simd [4] f32, point: #simd [3] f32)->f32
+    => plane.x * point.x + plane.y * point.y + plane.z * point.z + plane.w
+
+/**
+A strict function gives the same number on the processor too.
+*/
+#test
+{
+    Swag.require(distanceTo([0, 1, 0, -2], [5, 3, 1]) == 1)
 }
 
 /**

@@ -12,6 +12,14 @@ enum ValueForm: u8
     Mask      // As one truth value for each lane, rather than as lanes whose bits are all the same
 }
 
+// Tells whether the invocations of a dispatch or of a draw have the same value.
+enum Sameness: u8
+{
+    Varies
+    Likely     // A variable, or a number of a memory that another invocation can write meanwhile
+    Always
+}
+
 // Finds the forms of the values of a function.
 //
 // The IR counts addresses in 64 bits, which a device rarely has and never does fast. Starting from what the program
@@ -20,6 +28,7 @@ struct ValueNeeds
 {
     forms:     Array!{ValueForm}
     isBoolean: Array!{bool}     // Values of 8 bits that are always 0 or 1
+    sameness:  Array!{Sameness}
     slots:     Array!{bool}     // Stack variables that are read or written
 
     private
@@ -33,7 +42,7 @@ struct ValueNeeds
 
 impl ValueNeeds
 {
-    mtd build(function: *IrFunction, definitions: *Definitions)
+    mtd build(module: *const IrModule, shader: *const IrShader, function: *IrFunction, definitions: *Definitions)
         where .function keeps function
         where .definitions keeps definitions
     {
@@ -42,6 +51,7 @@ impl ValueNeeds
         reset(ref .forms, function.values.count, cast(ValueForm, 0))
         reset(ref .slots, function.slots.count, false)
         .findBooleans()
+        .compareInvocations(module, shader)
         reset(ref .reads, function.values.count, 0)
         for ref inst in function.code
         {
@@ -147,13 +157,42 @@ impl ValueNeeds
         return {inst.a, NoValue}
     }
 
-    // Returns the product that an instruction adds to something else and that nothing else reads, or null.
+    // Returns the product to write in one operation with the sum that `inst` makes, or null.
     //
-    // A device has one operation for both. In a sum of products, this is each one that is added to what comes before.
+    // It is each product of a sum that starts with something else, when nothing else reads it: a driver moves this start
+    // to the end, where it costs an operation of its own. The driver finds the others, and knows better which one of two
+    // products to take. It only misses the ones that read three numbers that all the invocations share.
     mtd productIn(inst: *const IrInst)->maybe *IrInst
     {
-        let isEach = inst.op == .Each
-        if (isEach ? eachOpOf(inst.detail) : inst.op) != .AddF or isRounded(inst)
+        let product = .addedProduct(inst)
+        var added   = product
+        var sum     = inst
+        while added
+        {
+            let rest = .definitionOf(added.dst == sum.b ? sum.a : sum.b)
+            if not rest
+            {
+                return product
+            }
+
+            if laneOpOf(rest) == .MulF
+            {
+                return .sameness[inst.dst] == .Varies ? null : product
+            }
+
+            sum   = rest
+            added = .addedProduct(sum)
+        }
+
+        return product
+    }
+
+    // Returns the product that a sum adds and that nothing else reads, or null.
+    //
+    // The driver fuses a difference as well, and the order it finds costs less than one more operation to negate a factor.
+    mtd addedProduct(inst: *const IrInst)->maybe *IrInst
+    {
+        if laneOpOf(inst) != .AddF or isRounded(inst)
         {
             return null
         }
@@ -165,8 +204,8 @@ impl ValueNeeds
 
             // An operation on lanes reads its first operand again as the third one, when it has no other.
             if product and
-               .reads[value] == (isEach and value == inst.a ? 2_u32 : 1) and
-               (isEach ? product.op == .Each and eachOpOf(product.detail) == .MulF : product.op == .MulF) and
+               .reads[value] == (inst.op == .Each and value == inst.a ? 2_u32 : 1) and
+               laneOpOf(product) == .MulF and
                not isRounded(product) and
                not isVariable[product.a] and
                not isVariable[product.b]
@@ -199,6 +238,66 @@ impl ValueNeeds
 
 private impl ValueNeeds
 {
+    // Finds the values that do not depend on the invocation.
+    mtd compareInvocations(module: *const IrModule, shader: *const IrShader)
+    {
+        // Each value starts as the same everywhere, and stays so when nothing that makes it differs.
+        let function = unwrap .function
+        reset(ref .sameness, function.values.count, Sameness.Always)
+        for i in function.paramCount where shader.parameters[i].memory > .Specialization
+        {
+            .sameness[i] = .Varies
+        }
+
+        .hasChanged = true
+        while .hasChanged
+        {
+            .hasChanged = false
+            for ref inst in function.code where writesValue(inst)
+            {
+                var same = .samenessOf(module, inst)
+                visitReads(function, inst)
+                {
+                    let other = .sameness[deref operand]
+                    same = other < same ? other : same
+                }
+
+                if same < .sameness[inst.dst]
+                {
+                    .sameness[inst.dst] = same
+                    .hasChanged         = true
+                }
+            }
+        }
+    }
+
+    // Returns the same for an instruction whose operands do not depend on the invocation.
+    mtd samenessOf(module: *const IrModule, inst: *const IrInst)->Sameness
+    {
+        // The choices that lead to each write can differ.
+        if .definitions!.isVariable[inst.dst]
+        {
+            return .Likely
+        }
+
+        switch inst.op
+        {
+        case .ResourceAddress:
+            let kind = module.device.resources[inst.detail].kind
+            return kind == .Workgroup ? .Varies : kind == .Buffer or kind == .Image ? .Likely : .Always
+
+        case .Compute:
+            let call = deviceCallOf(inst.detail)
+            return call < FirstDeviceInput or call == .WorkgroupId or call == .WorkgroupCount ? .Always : .Varies
+
+        case .Load:
+            return .Always
+
+        default:
+            return traitsOf(inst.op) & (.Effect | .LoadsMemory) or inst.op == .SlotAddress ? .Varies : .Always
+        }
+    }
+
     mtd findBooleans()
     {
         let function = unwrap .function
@@ -251,7 +350,15 @@ private impl ValueNeeds
         let function = unwrap .function
         switch inst.op
         {
-        case .Nop, .Jump, .Return, .Trap, .Prefetch, .Breakpoint:
+        case .Nop, .Jump, .Trap, .Prefetch, .Breakpoint:
+            return
+
+        case .Return:
+            if inst.type != .Void
+            {
+                .ask(inst.a, .Whole)
+            }
+
             return
 
         case .Branch:

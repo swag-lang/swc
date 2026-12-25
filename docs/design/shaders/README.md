@@ -124,10 +124,13 @@ let sources = ShaderSources{name: "points", vertex: Swag.shaderOf(pointVertex), 
 - **Matrices.** `Matrix4x4` transforms row vectors and is stored by rows. GLSL reads the same bytes by columns and
   transforms column vectors. The data does not change; `m * v` in GLSL becomes the transform of `v` by `m` of
   `Core.Math`.
+- **Positions.** `.StrictPosition` is the `invariant` of GLSL. A strict transform that calls `Swag.fusedMulAdd` costs
+  nothing more than the free one, and both passes over a geometry then find the same bits.
 - **Global variables.** `groupshared var` is shared by a workgroup. `tls var`, one copy for each thread on a CPU, is
   one copy for each invocation on a GPU. A plain `var` can only be read.
-- **Floats.** A product and a sum may be fused, as in GLSL. `#[Swag.StrictFloat]`, on a function or a block, replaces
-  `precise`: its operations get `NoContraction`.
+- **Floats.** A product and a sum may be fused, as in GLSL, and a sum may change its order. `#[Swag.StrictFloat]`, on a function or a block, replaces
+  `precise`: its operations get `NoContraction`, on numbers and on lanes. A block only covers what it holds, and a
+  function also covers the calls that it makes.
 
 ### Additions to the language
 
@@ -274,8 +277,15 @@ architecture whether its registers have lanes and whether it is a device, so a n
   folding, loop invariants and dead code.
 - Cheap tests joined by `and` and `or` are computed as one truth value, and a choice between two numbers is a
   selection, since the invocations of a group often go through both ways.
-- A loop is rotated only when its first test is known, and unrolled when it makes few turns. The guard that another
-  loop would need costs 5 instructions to `lights.comp`.
+- A structure on the stack gives a variable of its own to each member when an index known at run time reaches one of its
+  arrays. Only this array stays in memory, as the global variables of a GLSL shader would.
+- A loop of few turns is written once for each, up to 1,024 instructions, with its choices and its reads of textures.
+  The limits of x64 stop at 96 for a loop with a choice, and gave the occlusion test of `clustercut.comp` 39% more latency
+  than its references.
+- A program that ends in the middle of a choice ends there. As a jump to its last block, it leaves a scope early, which
+  Mesa turns into a loop around the whole program.
+- A loop is rotated only when its first test is known. The guard that another loop would need costs 5 instructions to
+  `lights.comp`.
 - What does not change in a loop leaves it: `lights.comp` gains 11% of inverse throughput on `navi31` and 12% on
   `navi21`.
 - Each `and` and `or` ends in one block that chooses by one truth value. As jumps, several of them reach the same block,
@@ -283,8 +293,10 @@ architecture whether its registers have lanes and whether it is a device, so a n
 - The reads of textures that do not wait for one another are put side by side. The driver does it only when that costs
   no register: `taa.comp` loses 6% of latency to it on `navi31`, for 4% of inverse throughput.
 - A read of a texture never runs for a choice that does not need it.
-- A product that is only added to something is written as `Fma`. The late fusion of a driver misses the ones that read
-  three scalar registers.
+- The terms of a sum change their order: what is not a product comes first, then each product goes with one operation.
+- A product that is only added to something is written as `Fma` when the sum starts with something else than a product,
+  or when every invocation finds the same number. A driver moves the start of such a sum to its end, which costs one more
+  operation, and misses the products that read three scalar registers. It finds the other ones, and chooses better.
 - It leaves out what is shaped for x64: wide loop counters, merged copies, vectorization and constant splitting. The
   IR of the check above had a counter of 64 bits and two floats copied as one `I64`.
 - In step 1.2 every call is expanded: `lights.comp` needs it to match a GLSL compiler. Large functions then stay calls,
@@ -294,8 +306,9 @@ architecture whether its registers have lanes and whether it is a device, so a n
   passed by address and only read becomes values, and a result by address becomes a returned structure.
 - It takes over what the optimizer of the GLSL compiler learned on 251 shaders, such as a negation that stays beside
   the branch that uses it.
-- `IrTraits` gets `Convergent`, for barriers, derivatives and samples with an implicit level. No pass may move such an
-  instruction under another condition, nor merge two of them, nor copy one.
+- A barrier has an effect, which keeps it in place. A derivative or a sample with an implicit level gives the same value
+  twice, so two of them can merge. No pass may move one under a condition: this plan has none that moves a computation
+  there, and a test looks for it.
 
 ### Operations of the GPU
 
@@ -377,7 +390,9 @@ func shadeMaterial!{Pass: ShadingPass}(input: SurfaceVaryings, push: DrawPush, #
 }
 ```
 
-Its words become specialization constants of SPIR-V, and the conditions are ordinary ones. Prism gives the key of the
+Each 32 bits of it become a specialization constant of SPIR-V, whose id is their place and whose value is zero until
+the program gives it. The conditions are ordinary ones. An element whose index is only known on the GPU is read in an
+array made of these constants. Prism gives the key of the
 material to the specializer, which sets the constants, folds the conditions that depend on them and removes the code
 and the inputs that nothing uses. The driver then gets a module as small as today. The result is cached with the hash
 of the module and the key, as `Prism.ShaderCache` does now.
@@ -419,8 +434,8 @@ give them what they get today.
 
 ### Results of step 1.2
 
-`swc` against the better reference of each value, for the shaders that are written in Swag so far. `lights`
-and `cull` give the same results as their references on SoftGpu, to the last bit for `cull`, and `spirv-val` accepts them.
+`swc` against the better reference of each value, for the four test shaders. `spirv-val` accepts them, none spills a
+register, and all of them pass the rule.
 
 | Shader | GPU | Instructions | Inverse throughput | Latency | Vector registers |
 | --- | --- | --- | --- | --- | --- |
@@ -430,10 +445,70 @@ and `cull` give the same results as their references on SoftGpu, to the last bit
 | | `navi21` | 320 against 320 | 283 against 283 | 1499 against 1499 | 40 against 40 |
 | [taa](measures/taa.swg) | `navi31` | 1899 against 1913 | 439 against 435 | 3951 against 3912 | 84 against 84 |
 | | `navi21` | 1715 against 1724 | 682 against 690 | 4092 against 4137 | 80 against 80 |
+| [clustercut](measures/clustercut.swg), the cut | `navi31` | 11398 against 11442 | 3907 against 16225 | 23440 against 81124 | 120 against 120 |
+| | `navi21` | 9940 against 10249 | 5970 against 20523 | 23880 against 82090 | 128 against 128 |
+| clustercut, the occlusion test | `navi31` | 641 against 700 | 341 against 897 | 4088 against 10763 | 60 against 60 |
+| | `navi21` | 573 against 628 | 518 against 1359 | 4142 against 10870 | 64 against 64 |
+| clustercut, the reset | `navi31` | 49 against 49 | 25 against 25 | 398 against 398 | 12 against 12 |
+| | `navi21` | 43 against 43 | 25 against 25 | 399 against 399 | 8 against 8 |
 
-`taa` is compiled and measured, and its image was not compared with the one of its reference yet. SoftGpu takes 14.2 ms for 4,096 blocks of `cull` and 11.8 ms for the reference. It runs `Fma` through the library of
+**The latency and the throughput of `clustercut` do not promise a shader four times as fast.** RADV counts the blocks of a
+loop 8 times, and those of a choice for a part. The three versions of the cut have the same cost when each block counts
+once: 130,000 cycles. The references have more loops, among them those that Mesa makes for the calls that return early.
+The number of instructions is the safe comparison, and a GPU gives the real one.
+
+The results were compared too, on SoftGpu:
+
+- `cull` gives the same bytes as its reference, and `lights` the same results.
+- `taa` rounds in another order than its reference. In the 31 frames of the test of the temporal accumulation, 1.4% of
+  the bytes that it writes differ. Most differ by a few steps of a half float, but some pixels by up to 0.9: the shader
+  compares neighbors that are equal but for a rounding, and then takes another one. The two GLSL compilers differ from
+  each other in the same way, for 0.7% of the bytes and by up to 0.83.
+- `clustercut` gives the same bytes as its reference in the 2,859 dispatches of the seven scenes of
+  `cpudevice.meshclusters.swg`. These scenes do not run every step, so the other ones ran on the same memory with other
+  push constants: 7,140 dispatches of the cut and 1,560 of the occlusion test, with the same bytes too. Four steps had
+  nothing to write there, those that raise the priorities, clear the bits, test a hidden group and queue one again: the
+  comparison says nothing about them.
+
+No frame ran on a GPU with these shaders yet. The time on the Arc and the RTX is the part of the rule that is left.
+
+SoftGpu takes 14.2 ms for 4,096 blocks of `cull` and 11.8 ms for the reference. It runs `Fma` through the library of
 functions and has one instruction for the product of a matrix and a vector. `lights` is faster than its references
 there.
+
+### Results of step 1.3
+
+The two stages of a mesh, the grid of Prism and the last pass of its image, against the better reference of each value.
+None spills a register.
+
+| Shader | GPU | Instructions | Inverse throughput | Latency | Vector registers |
+| --- | --- | --- | --- | --- | --- |
+| [forward](measures/forward.swg), the vertex | `navi31` | 270 against 283 | 119 against 121 | 1487 against 1539 | 48 against 48 |
+| | `navi21` | 475 against 485 | 292 against 292 | 1813 against 1986 | 48 against 48 |
+| [grid](measures/grid.swg), the vertex | `navi31` | 94 against 97 | 46 against 47 | 741 against 753 | 12 against 12 |
+| | `navi21` | 262 against 267 | 97 against 105 | 633 against 645 | 24 against 24 |
+| grid, the fragment | `navi31` | 232 against 235 | 161 against 199 | 392 against 489 | 48 against 48 |
+| | `navi21` | 201 against 201 | 264 against 330 | 472 against 583 | 32 against 32 |
+| [tonemap](measures/tonemap.swg), the fragment | `navi31` | 903 against 929 | 282 against 292 | 1244 against 1247 | 36 against 48 |
+| | `navi21` | 771 against 802 | 406 against 426 | 1309 against 1321 | 40 against 40 |
+| [material](measures/material.swg), a painted metal | `navi31` | 412 against 408 | 281 against 281 | 2355 against 2340 | 48 against 48 |
+| | `navi21` | 340 against 339 | 422 against 420 | 2400 against 2392 | 32 against 32 |
+| material, a cutout with ten features | `navi31` | 637 against 629 | 414 against 413 | 3232 against 3814 | 48 against 48 |
+| | `navi21` | 523 against 523 | 612 against 612 | 3296 against 3880 | 32 against 32 |
+| material, a flat color | `navi31` | 227 against 231 | 202 against 202 | 578 against 609 | 36 against 36 |
+| | `navi21` | 188 against 188 | 278 against 278 | 643 against 638 | 32 against 32 |
+
+`material` is the G-buffer pass of `forward.frag`. **One module serves the three materials.** Its specialization gives
+the key of each, while each reference is compiled from the GLSL with the macros of this key, as Prism does today. So a
+choice left to the driver costs nothing on the GPU.
+
+One value is above the limit of [the rule](#the-rule): the instructions of the cutout on `navi31`, by 1.3%. The two
+versions have the same number of computations and of reads there. The eight others are hints of the scheduler of Mesa,
+such as `s_delay_alu` and `s_clause`, whose number depends on the order of the instructions. `navi21`, which has fewer
+of them, gives the same number for both.
+
+With the order of the sums, `lights` also gains 4% of inverse throughput, and the other shaders of step 1.2 stay within
+two instructions of their results.
 
 ### The rule
 
@@ -617,7 +692,7 @@ depends on it.
 | Step | Content | Done when |
 | --- | --- | --- |
 | 1.1 Vectors (done) | `#simd` with two and three lanes, swizzles, the functions of `Swag` on vectors, for x64 only | The tests of the language and the reference cover them, and programs without vectors compile to the same code in the same time |
-| 1.2 Compute | Vectors and typed buffers in the IR, `Swag.Shader`, `shaderOf`, push constants, `groupshared`, atomics, images, GPU plan, SPIR-V backend, `--shaders-dir`, `--shader-stats` | The four test shaders pass the rule |
+| 1.2 Compute (done) | Vectors and typed buffers in the IR, `Swag.Shader`, `shaderOf`, push constants, `groupshared`, atomics, images, GPU plan, SPIR-V backend, `--shaders-dir`, `--shader-stats` | The four test shaders pass the rule |
 | 1.3 Other stages | Vertex and fragment, varyings, derivatives, ray queries, task and mesh stages, specialization constants | One test shader of each kind passes the rule |
 
 - **It is useful alone.** Step 1.1 gives vectors to every Swag program. After step 1.2, any program that uses Vulkan
@@ -650,7 +725,7 @@ same commit.
 
 | Risk | Answer |
 | --- | --- |
-| A pass of the optimizer moves a derivative or a barrier, and the picture is wrong only on some drivers | The trait `Convergent`, a verifier rule, and tests that look for each forbidden move |
+| A pass of the optimizer moves a derivative or a barrier, and the picture is wrong only on some drivers | A plan without a pass that moves a computation under a condition, and tests that look for it |
 | RADV hides a loss that another driver has | The time on an Arc and an RTX is part of the rule, and the SPIR-V keeps the shape that a GLSL compiler gives |
 | A pass takes a vector apart, or an access loses its type | `--shader-stats` counts them, and the kept statistics fail |
 | Cooking is too slow for a first launch | Known at the end of phase 1, with a limit in the rule. A baked set avoids it, and a shader saved as Swag is not cooked |

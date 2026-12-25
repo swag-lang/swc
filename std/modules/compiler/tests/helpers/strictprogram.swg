@@ -339,7 +339,15 @@ impl StrictWriter
         .isPlain = .dice.chance(50)
         if .dice.chance(12)
         {
-            .made(number)
+            if .dice.chance(75)
+            {
+                .made(number)
+            }
+            else
+            {
+                .shown(number)
+            }
+
             return
         }
 
@@ -606,6 +614,51 @@ impl StrictWriter
         if not isResult
         {
             .close()
+        }
+
+        .close()
+        .text.append("\n")
+    }
+
+    // Writes a function that gives a view to a note that its caller has, and this caller, which reads the note by its own name or through the desk.
+    private mtd shown(number: u32)
+    {
+        let isList    = .dice.chance(50)
+        let isPrivate = .dice.chance(40)
+        let isLater   = .dice.chance(50)
+        .indent = 0
+        .line(Format.toString("%func post%(desk: *Desk, name: *const String)", isPrivate ? "private " : "", number))
+        if not isPrivate and .dice.chance(80)
+        {
+            .line(isList == .dice.chance(80) ? "    where desk.notes keeps name" : "    where desk.last keeps name")
+        }
+
+        .open()
+        .line(isList ? "let note = desk.notes.count ? desk.notes[0] : null" : "let note = desk.last")
+        .line("if note")
+        .open()
+        .line("note.text = name.toString()")
+        .close()
+        .close()
+        .line(Format.toString("func work%(seed: u32) fail", number))
+        .open()
+        .line("g_Dice.store(seed)")
+        .line("var note: Note")
+        .line("var desk: Desk")
+        .line(isList ? "desk.notes.add(ref note)" : "desk.last = ref note")
+        .line("scope")
+        .open()
+        .line("var name = String.from(\"a text that is long enough to have its own storage\")")
+        .line(Format.toString("post%(ref desk, ref name)", number))
+        if not isLater
+        {
+            .line("use(note.text.count ? note.text[0] : 0)")
+        }
+
+        .close()
+        if isLater
+        {
+            .line(.dice.chance(50) ? "use(note.text.count ? note.text[0] : 0)" : "discard note.text.count")
         }
 
         .close()

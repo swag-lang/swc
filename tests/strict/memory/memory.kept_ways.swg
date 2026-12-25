@@ -343,7 +343,7 @@ func readsBehindTheList()->u64
         behindTheListHere(ref desk, ref note)
     }
 
-    let next = first.next
+    let next = first.next     // swc-expected-error {{strict_err_ended_view}}
     return next ? countOf(next) : 0     // swc-expected-error {{strict_err_ended_view}}
 }
 

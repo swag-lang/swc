@@ -189,7 +189,7 @@ private impl FlowStructure
         while child != NoValue
         {
             let isHere = kind != .Loop or not graph.isInLoop(child, loop)
-            if isHere and .entriesOf(child) > 1 and not .isTarget(child)
+            if isHere and .entriesOf(child) > 1 and not .isTarget(child) and not .isEnd(child)
             {
                 var at = .frames.count
                 .frames.add(Frame{NoValue, child, NoValue})
@@ -243,7 +243,7 @@ private impl FlowStructure
             .join(ref list, {node, node})
 
         case .Return:
-            .join(ref list, .listOf({kind: .Return}))
+            .join(ref list, .listOf({kind: .Return, block: block}))
 
         default:
             .join(ref list, .listOf({kind: .Stop}))
@@ -279,6 +279,10 @@ private impl FlowStructure
 
         return .place(block, next)
     }
+
+    // Tells whether a block only ends the program. Each way to it does the same by itself: leaving a scope early for
+    // that costs more, because the drivers of Mesa make a loop of such a scope.
+    mtd const isEnd(block: u32)->bool => .function!.blocks[block].count == 1 and .function.terminatorOf(block).op == .Return
 
     mtd const isTarget(block: u32)->bool
     {

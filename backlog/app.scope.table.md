@@ -8,6 +8,7 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
 
 ### app.scope.table.001 — Keep navigation and analysis responsive while large tables index
 
+- Tags: #optim #concurrency #ui
 - Evidence: large CSV and TSV files open on complete rows from the first chunk. The worker
   publishes batches of completed record ranges, so the row count grows and newly indexed rows
   can be reached while focus, selection and scroll position stay in place. A worker prepares
@@ -26,6 +27,7 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
 
 ### app.scope.table.002 — Most table import decisions cannot be corrected
 
+- Tags: #feature #ui
 - Evidence: table detection picks comma, semicolon, tab or pipe. A lens action switches the first
   record between headings and data in the current view. On the headerless published Abalone data,
   data mode shows all 4,177 records across nine columns, matching VisiData with `--header 0`.
@@ -41,6 +43,7 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
 
 ### app.scope.table.004 — Add declared types and precise sorting for table columns
 
+- Tags: #bug #feature #i18n
 - Evidence: the first 128 rows infer text, integer, decimal or year-first date. The information
   sheet reports contradictory cells and the displayed values keep their original spelling. Numeric
   sort keys and sums go through `f64`. Distinct large integers can share a primary key and fall
@@ -54,6 +57,7 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
 
 ### app.scope.table.005 — Add bounded cell-range copying to tables
 
+- Tags: #feature #ui
 - Evidence: clipboard commands act on whole rows, or on one column, of the lines and columns
   shown. The visible rows stream to a CSV, TSV or JSON Lines file on a worker. Column ranges,
   rectangles, disjoint cells, a copy budget and a plain text export remain open.
@@ -64,6 +68,7 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
 
 ### app.scope.table.006 — Extend frequency reports into table exploration
 
+- Tags: #feature #optim #ui
 - Evidence: the Column Frequencies lens reports exact counts and percentages for one column
   over all analyzed source rows, including empty cells, and a value reveals its first source
   row after sorting. The scope names its row count. The scan stops at 100,000 rows or 2 MiB of
@@ -83,6 +88,7 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
 
 ### app.scope.table.007 — Table navigation has no cell cursor and no history
 
+- Tags: #feature #ui
 - Evidence: `:` in the lens takes a row, `R:C`, or a column by number or heading, and names the
   shown row and the source row apart once they differ. The readout keeps both. The current column
   only follows such a jump: neither the arrow keys nor a click move it, and a jump cannot be undone.
@@ -92,6 +98,7 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
 
 ### app.scope.table.008 — Fixed-width and whitespace-aligned records have no table view
 
+- Tags: #feature #ui
 - Evidence: tables require comma, semicolon, tab, or pipe delimiters. Fixed-width exports, aligned
   command output, and space-delimited scientific data therefore remain plain text even when a
   stable column layout is visible, and naïve whitespace splitting would corrupt empty or padded
@@ -105,6 +112,7 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
 
 ### app.scope.table.009 — Navigate parse diagnostics and inspect the original record
 
+- Tags: #feature #robustness #ui
 - Evidence: `parseDocument` stores ranges in a normalized cell buffer, removing quoting and
   normalizing embedded CRLF. An unclosed quote can abort the table, and excess or short fields
   have no navigable source diagnostics. Normalized cell copy cannot reconstruct the original row.
@@ -117,6 +125,7 @@ Reference product: [Modern CSV](https://www.moderncsv.com/documentation/basics/)
 
 ### app.scope.table.010 — Compare tables by explicitly selected key columns
 
+- Tags: #feature #ui
 - Evidence: `viewercomparison.swg` has no route for two delimited tables. The Table viewer cannot
   align records by business key or locate additions, deletions and cell changes.
   [csvkit](https://github.com/wireservice/csvkit/blob/master/docs/scripts/csvjoin.rst) supports

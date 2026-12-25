@@ -90,12 +90,8 @@ struct ViewerWindow
         outlineCaptionButton:        *CaptionButton
         returnExplorerCaptionButton: *CaptionButton
         findCaptionButton:           *CaptionButton
-        fullScreenCaptionButton:     *CaptionButton
-        informationCaptionButton:    *CaptionButton
-        viewerCaptionButton:         *CaptionButton
         contentsCaptionButton:       *CaptionButton
-        recentCaptionButton:         *CaptionButton
-        explorerPaneCaptionButton:   *CaptionButton
+        windowMenuCaptionButton:     *CaptionButton
         lens:                        *Lens.View
         commandsCaptionButton:       *CaptionButton
         information:                 *ViewerInformation
@@ -1266,7 +1262,6 @@ impl ViewerWindow
         if .isWorkspacePrimary()
         {
             .outlineCaptionButton.button.setIcon(.scopeIcon(.DocumentOutline, captionSize))
-            .explorerPaneCaptionButton.button.setIcon(.scopeIcon(.LinkedExplorer, captionSize))
         }
 
         .returnExplorerCaptionButton.button.setIcon(theme.icon(.ChevronLeft, captionSize))
@@ -1335,51 +1330,20 @@ impl ViewerWindow
         let selected = .acceptsViewCommands()
         .outlineCaptionButton.enable(selected)
         .returnExplorerCaptionButton.enable(selected)
-        .viewerCaptionButton.enable(selected)
         .contentsCaptionButton.enable(selected)
-        .informationCaptionButton.enable(selected or (.workspace?.wantsComparisonSheet() orelse false))
-        let exploring = .isExploring() and not .fullScreen
-        let folder    = exploring and not .explorer!.showingPlaces()
         .findCaptionButton.hide()
         .commandsCaptionButton.show(not .fullScreen)
-        .fullScreenCaptionButton.show(not .fullScreen)
-        // A pane that reads a file offers these on its own bar; the strip keeps them for what
-        // has no such bar.
+        .windowMenuCaptionButton.show(not .fullScreen)
+        .windowMenuCaptionButton.toolTip = text.scene_WindowMenu
         let barred = .hasPaneBar()
-        let both   = .workspace?.wantsComparisonSheet() orelse false
-        .informationCaptionButton.show(folder or (not .currentFile.isEmpty() and (not barred or both) and not .fullScreen))
-        let archiveFile = folder and .explorer and .explorer.listing.isArchive and .explorer.listingMatchesRequest
-        let openFile    = not .isExploring() and not .currentFile.isEmpty()
-        .viewerCaptionButton.show((openFile and not barred or archiveFile) and not .fullScreen)
 
         // One place goes into a document and comes back out of it.
         let inContents = .exploredDocument().count != 0
         .contentsCaptionButton.show((inContents or .holdsContents() and not barred) and not .fullScreen)
         .contentsCaptionButton.setChecked(inContents)
         .contentsCaptionButton.setToolTip(.captionFileAction(inContents ? text.cmd_ReadDocument : text.cmd_ExploreContents), Input.formatKeyShortcut(.Alt, .Down))
-        .refreshRecentCaption()
-        let linkedPane = .workspace?.canToggleExplorerPane(me) orelse false
-        .explorerPaneCaptionButton.toolTip = text.scene_LinkedExplorer
-        .explorerPaneCaptionButton.enable(selected)
-        .explorerPaneCaptionButton.show(not .isExploring() and linkedPane and not barred and not .fullScreen)
-        .explorerPaneCaptionButton.setChecked(.workspace?.explorerPaneOpen(me) orelse false)
-
-        var alternateViewer = openFile and .activeChoiceIndex < .choices.count and .activeChoiceIndex != 0
-        if archiveFile
-        {
-            let choices = .index.choices((unwrap .explorer).listing.path)
-            alternateViewer = not choices.isEmpty() and choices[0].key != "archive"
-        }
-
-        .viewerCaptionButton.setIconColor(alternateViewer ? .themeColors().signature : Color{})
         .findCaptionButton.toolTip        = text.ui_FilterFiles
         .commandsCaptionButton.toolTip    = Gui.strings().lens_Commands
-        .fullScreenCaptionButton.setToolTip(text.cmd_FullScreen, Input.formatKeyShortcut(.None, .F11))
-        .informationCaptionButton.toolTip = (.workspace?.wantsComparisonSheet() orelse false) ?
-                                            String.from(text.scene_ComparisonSheet) : .captionFileAction(text.cmd_Information)
-        .viewerCaptionButton.toolTip = .captionFileAction(text.lens_ViewAs)
-        .fullScreenCaptionButton.setChecked(.fullScreen)
-        .informationCaptionButton.setChecked(.informationOpen())
         if .workspace and .workspace.tabs != null
         {
             .refreshPaneBar()
@@ -1648,7 +1612,6 @@ impl ViewerWindow
     // Places the floating commands and hint, then sizes the reserved search strip.
     mtd layoutFloatingParts()
     {
-        .refreshRecentCaption()
         .layoutViewerRecent()
         .layoutViewerBar()
         .layoutSearchBar()
@@ -2121,36 +2084,10 @@ impl ViewerWindow
 
             // Trailing actions are registered from the window controls toward the title.
             result.createAppearanceChrome()
-            with result.fullScreenCaptionButton = CaptionButton.create(result.surface, .FullScreen, ViewerCommands.FullScreen)
+            with result.windowMenuCaptionButton = CaptionButton.create(result.surface, .More, "scope.window.menu")
             {
-                .updateFlags(.Toggle)
-                .setCheckIndicator(.Frame)
-                .sigPressed += func|window = result|(_) { window.captionDocument().postCommandEvent(ViewerCommands.FullScreen) }
-            }
-
-            with result.informationCaptionButton = CaptionButton.create(result.surface, .Information, ViewerCommands.Information)
-            {
-                .toolTip = appStrings().cmd_Information
-                .updateFlags(.Toggle)
-                .setCheckIndicator(.Frame)
-                .sigCheckedChanged += func|window = result|(_) { discard window.captionDocument().runCommand(ViewerCommands.Information) }
-                .hide()
-            }
-
-            with result.explorerPaneCaptionButton = CaptionButton.create(result.surface, .Columns)
-            {
-                .updateFlags(.Toggle)
-                .setCheckIndicator(.Frame)
-                .sigPressed += func|window = result|(_) { window.captionDocument().postCommandEvent(SceneCommands.ExplorerPane) }
-                .hide()
-            }
-
-            with result.viewerCaptionButton = CaptionButton.create(result.surface, .Duplicate, "scope.viewer.choices")
-            {
-                .toolTip = appStrings().lens_ViewAs
-                .setIconColor(Color{})
-                .sigPressed += func|window = result|(_) { window.captionDocument().showViewerChoicesMenu() }
-                .hide()
+                .sigPressed     += func|window = result|(_) { window.captionDocument().showWindowMenu() }
+                .sigPopupClosed += func|window = result|(_) { window.recentPopupOwner?.viewerRecentClosed() }
             }
 
             with result.contentsCaptionButton = CaptionButton.create(result.surface, .ExploreFolder, ViewerCommands.ExploreContents)
@@ -2160,30 +2097,17 @@ impl ViewerWindow
                 .sigPressed += func|window = result|(_) { window.captionDocument().postCommandEvent(ViewerCommands.ExploreContents) }
                 .hide()
             }
-
-            with result.recentCaptionButton = CaptionButton.create(result.surface, .History)
-            {
-                .updateFlags(.Toggle)
-                .setCheckIndicator(.Frame)
-                .sigPressed     += func|window = result|(_) { window.captionDocument().postCommandEvent(ViewerCommands.ViewerRecent) }
-                .sigPopupClosed += func|window = result|(_) { window.recentPopupOwner?.viewerRecentClosed() }
-                .hide()
-            }
         }
         else
         {
             let primary = workspace!.primary
-            result.recentCaptionButton         = primary.recentCaptionButton
+            result.windowMenuCaptionButton     = primary.windowMenuCaptionButton
             result.commandsCaptionButton       = primary.commandsCaptionButton
             result.returnExplorerCaptionButton = primary.returnExplorerCaptionButton
             result.findCaptionButton           = primary.findCaptionButton
             result.outlineCaptionButton        = primary.outlineCaptionButton
             result.appearanceButton            = primary.appearanceButton
-            result.fullScreenCaptionButton     = primary.fullScreenCaptionButton
-            result.informationCaptionButton    = primary.informationCaptionButton
-            result.viewerCaptionButton         = primary.viewerCaptionButton
             result.contentsCaptionButton       = primary.contentsCaptionButton
-            result.explorerPaneCaptionButton   = primary.explorerPaneCaptionButton
         }
 
         with result.mainSplitter = SplitterCtrl.create(result)

@@ -41,6 +41,7 @@ runtime dependencies.
 
 ### app.scope.epub.001 — Track EPUB print-page labels at the reading position
 
+- Tags: #feature #conformance #ui #html
 - Evidence: print-page list entries already select spine fragments through the outline. The
   viewer does not track inline `epub:type="pagebreak"` or `role="doc-pagebreak"` markers or
   indicate the print page currently in view. [Thorium Reader](https://github.com/edrlab/thorium-reader#readme)
@@ -52,6 +53,7 @@ runtime dependencies.
 
 ### app.scope.epub.002 — Display EPUB fixed-layout spreads
 
+- Tags: #feature #conformance #ui #rendering #html
 - Evidence: `planSpreads` handles fixed-page hints and direction, but the panel still presents one
   spine item. The fixed-page view already uses a declared viewport. Flow and bounded horizontal
   pagination are available for suitable reflowable chapters.
@@ -63,6 +65,7 @@ runtime dependencies.
 
 ### app.scope.epub.003 — Highlight authored media-overlay cues during playback
 
+- Tags: #feature #conformance #ui #a11y #audio #html
 - Evidence: the player follows a cue's fragment and its SMIL clip times. No active text range
   or chapter-scoped cue follows the playback state visually. EPUB specifies active classes for
   [Media Overlays](https://www.w3.org/TR/epub-33/#sec-overlay-docs).
@@ -73,6 +76,7 @@ runtime dependencies.
 
 ### app.scope.epub.004 — Load spine items and their resources on demand
 
+- Tags: #optim #memory #startup #html
 - Evidence: narration audio is prepared on the playback worker. Other resources and chapters
   still extract before the first chapter appears, and the worker checks every chapter for
   optional viewports, notes and Media Overlays. The HTML reader and whole-book search read
@@ -88,6 +92,7 @@ runtime dependencies.
 
 ### app.scope.epub.005 — Preserve CJK typography and complete paged layout
 
+- Tags: #feature #test #conformance #rendering #i18n #font #html
 - Evidence: line spacing control, vertical writing and ruby layout are unavailable. Paged layout
   falls back to Flow for tables, floats, positioned content, nested scrolling regions and oversized
   replacements. Fonts published as WOFF2 fall back on the reader's own faces.
@@ -98,6 +103,7 @@ runtime dependencies.
 
 ### app.scope.epub.006 — Keep named reading locations with the book's app state
 
+- Tags: #feature #ui #html
 - Evidence: resume stores a same-file spine, source offset and reading line. `Panel` holds one temporary return
   bookmark. [The calibre viewer manual](https://manual.calibre-ebook.com/viewer.html#bookmarks)
   documents multiple bookmarks and explicit reference locations.
@@ -109,6 +115,7 @@ runtime dependencies.
 
 ### app.scope.epub.007 — Surface declared publication accessibility
 
+- Tags: #feature #ui #a11y #html
 - Evidence: `BookMetadata` currently retains title, creators, language, publisher and date.
   [The calibre viewer](https://manual.calibre-ebook.com/viewer.html#accessibility-information)
   shows publisher-provided reading modes, features and accessibility hazards.
@@ -120,6 +127,7 @@ runtime dependencies.
 
 ### app.scope.epub.008 — Extend authored SVG publication covers beyond Calibre raster wrappers
 
+- Tags: #feature #conformance #rendering #image #html
 - Evidence: Scope shows the two distinct JPEG jackets from the original releases of *A Byte of
   Python*, as Foliate JS does. The marked, first-spine Calibre XHTML keeps its authored SVG,
   including a single div wrapper, and fits the view box in the reading area. Relative raster
@@ -141,6 +149,7 @@ runtime dependencies.
 
 ### app.scope.epub.009 — Address whole-book reading locations independently of spine order
 
+- Tags: #feature #ui #html
 - Evidence: the reading line and outline now identify authored chapter and subsection names.
   On the same published [A Byte of Python](https://github.com/swaroopch/byte-of-python/releases/download/v84f4dd8d6f09836fa58226eaafe922b8a7baabc6/byte-of-python.epub),
   the reading line identifies “Basics” and “Functions.” The separate numeric jump addresses
@@ -157,6 +166,7 @@ runtime dependencies.
 
 ### app.scope.epub.010 — Reopen an EPUB flow at the line it was left on
 
+- Tags: #bug #investigate #ui #html
 - Evidence: in `tests/cases/functional/viewerresume.swg`, the flow position of
   `epub/navigation.epub` read after scrolling to 45% of the range in a 604 px tall view reports a
   fraction of 0 within its line, and 0.022 after the reopen: the source and text offsets match. A
@@ -165,3 +175,9 @@ runtime dependencies.
   the restore rounds it.
 - Done when: the same scroll position is restored whatever the height of the view.
 
+### app.scope.epub.011 — Orient EPUB covers as comic covers are
+
+- Tags: #bug #dedup #rendering #image #html
+- Next: share the cover reduction with the comic viewer, EXIF orientation included.
+- Done when: a rotated JPEG cover is upright, with a test.
+- Evidence: only the comic path applies the orientation.

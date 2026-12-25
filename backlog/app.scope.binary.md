@@ -9,6 +9,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.001 — Structured reports cannot be filtered by field semantics
 
+- Tags: #feature #ui
 - Evidence: the hierarchical text and regex filter has no explicit column scope, numeric or
   offset ranges, warning or row-kind predicates, or independent result list.
 - Next: add typed predicates to `applyFilter` within the bounded report model.
@@ -17,6 +18,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.002 — Report navigation has no address spaces or landmarks
 
+- Tags: #feature #ui
 - Evidence: the compact report menu jumps to a file offset through the shared
   `parseFileOffset` grammar and walks visited rows backward or forward. Format rows can display
   addresses, but navigation cannot accept an RVA or VA, enumerate archive members, sections or
@@ -30,6 +32,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.003 — One report row cannot expose its exact raw bytes and decoded alternatives
 
+- Tags: #feature #ui
 - Evidence: a row has offset and length but selection only highlights text. There is no inline byte
   sample, endian/scalar reinterpretation, string decode, bit-field expansion, or safe handoff to a
   focused hexadecimal range.
@@ -45,6 +48,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.004 — Structured reports have no professional export formats
 
+- Tags: #feature #memory
 - Evidence: commands copy one line or the whole indented report as presentation text. There is no
   JSON/CSV tree export, selected-subtree export, schema/version marker, raw offset/length fields, or
   warning inventory suitable for automation.
@@ -56,6 +60,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.005 — Compare structured reports using format-specific identities
 
+- Tags: #feature #design #ui
 - Evidence: structured comparison aligns rows by ancestor labels and field labels. It cannot
   distinguish a moved section from unrelated content or apply a format-specific offset policy.
 - Next: define stable field and section identities for PE, ELF and Mach-O before widening to
@@ -66,6 +71,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.006 — Parser damage and suspicious structures are not summarized as findings
 
+- Tags: #feature #security #robustness #ui
 - Evidence: readers can emit local meanings and truncated states, but there is no severity model,
   consolidated warning list, overlapping-range check, impossible-count/budget report, checksum
   status, or link from a finding to its row and bytes. AR object decoding checks the member's
@@ -80,6 +86,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.007 — Executable reports stop before dependency and symbol analysis
 
+- Tags: #feature #security #ui
 - Evidence: PE, ELF, Mach-O, COFF, and archives expose many imports, exports, sections, libraries,
   and symbols, but cannot demangle names, group dependencies, resolve forwarded/re-exported
   symbols, or map symbols to containing code/data. The report lacks a consolidated hardening
@@ -92,6 +99,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.009 — Previews cannot be selected, enlarged, copied, or traced to their source
 
+- Tags: #feature #ui #image
 - Evidence: decoded ICO/SCC previews appear in a band, but they have no selection model, full-size
   view, metadata, source-range link, copy/save command, or indication that a preview was transformed.
 - Next: make each preview a named report asset with source rows/ranges and a route into Image or the
@@ -102,6 +110,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.011 — MP4 and Matroska containers are only identified
 
+- Tags: #feature #dedup #conformance #video
 - Evidence: the `Binary` viewer matches only the Matroska and `ftyp` signatures
   (`viewers/binary/document.swg`), while `std/video` already parses ISO-BMFF boxes and EBML
   elements for playback. [Bento4](https://github.com/axiomatic-systems/Bento4#included-applications)
@@ -114,6 +123,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.012 — SQLite table records and remaining catalog layouts are not inspected
 
+- Tags: #feature #conformance #security
 - Evidence: Binary reads the database header and walks the page-1 `sqlite_schema` b-tree.
   It lists UTF-8 objects whose schema records fit in a reachable page, with each object's
   name byte range, owning table and root page. The published Dive Sites Open catalog has
@@ -133,6 +143,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.013 — Certificates and keys are not decoded
 
+- Tags: #feature #conformance #security
 - Evidence: `.pem`, `.der`, `.crt`, `.cer` and `.p12` show base64 or bytes; the `Binary`
   viewer has no ASN.1 reader. [OpenSSL](https://github.com/openssl/openssl/blob/master/doc/man1/openssl-asn1parse.pod)
   exposes structural inspection of both PEM and DER inputs.
@@ -143,6 +154,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.014 — A program database is only identified
 
+- Tags: #feature #conformance
 - Evidence: `.pdb` matches only the MSF 7.00 signature. The PE report already shows the CodeView
   GUID and age a PDB must match, and this repository writes PDBs (`std/modules/compiler/src/backend/native/pdb.swg`).
   [llvm-pdbutil](https://github.com/llvm/llvm-project/blob/main/llvm/tools/llvm-pdbutil/llvm-pdbutil.cpp)
@@ -154,6 +166,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.016 — Open compound file streams and extend directory allocation coverage
 
+- Tags: #feature #conformance #security
 - Evidence: Binary reads v3 and v4 Compound File Binary directories whose FAT references fit in
   the header and loaded prefix. It reports storage hierarchy, stored names, declared stream sizes
   and directory record offsets. The official 7-Zip 25.01 x64 MSI has 38 matching stream records
@@ -177,6 +190,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.017 — Inspect managed bytecode metadata in Java class and Android DEX files
 
+- Tags: #feature #conformance
 - Evidence: `.class` and `.dex` have Binary selectors and signatures, but no structural dispatch.
   [JADX](https://github.com/skylot/jadx#readme) inspects both JVM classes and DEX entries from
   standalone files and archives.
@@ -188,6 +202,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.018 — Inspect XZ stream metadata and block ranges
 
+- Tags: #feature #conformance #archive
 - Evidence: Binary identifies the published XZ Utils 5.8.1 release TAR.XZ by its signature.
   XZ Utils lists one stream and one block, 1,461,872 packed bytes, 11,571,200 declared
   decoded bytes, and a SHA-256 block check. The block occupies `[12, 1461844)`. Its
@@ -205,6 +220,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.019 — Decode BSD AR member names and object byte ranges
 
+- Tags: #bug #conformance #archive
 - Evidence: the macOS arm64 NumPy 2.3.2 wheel contains `numpy/_core/lib/libnpymath.a`.
   Scope shows BSD markers such as `#1/36` as member names. GNU ar lists
   `meson-generated_ieee754.c.o` at a payload size of 2,424 bytes. The Scope group
@@ -225,6 +241,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.020 — Inspect the Android APK Signing Block and v2 signers
 
+- Tags: #feature #conformance #security #archive
 - Evidence: Scope Binary lists 1,584 ZIP entries from Fossify Calculator 1.4.0.
   The APK Signing Block at `[0x69B950, 0x69C950)` and its v2 signer are absent
   from the report. Android `apksigner verify --verbose --print-certs` verifies v2
@@ -246,6 +263,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.021 — Inspect ISO 9660 volume and El Torito boot metadata
 
+- Tags: #feature #conformance #archive
 - Evidence: Scope displays the published UEFI Shell 2.2 26H2 release ISO as
   unrecognized binary. `isoinfo` identifies ISO 9660 volume `UEFI SHELL 2.2
   26H2v2 RELEASE`, 10,895 logical blocks of 2,048 bytes, a root directory
@@ -267,6 +285,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.022 — Stop GNU AR member names at the string-table delimiter
 
+- Tags: #bug #conformance #archive
 - Evidence: GNU `ar` 2.44 lists 16 object names in the published SDL 2.32.10
   MinGW x64 `libSDL2_test.a`. Thirteen use the GNU `//` string table at
   `[2368, 2654)`. Scope Binary joins adjacent names, displaying the first as
@@ -289,6 +308,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.023 — Show WebAssembly memory import limits
 
+- Tags: #bug #conformance
 - Evidence: in the published SQLite Wasm 3.55.0-build1 module, Scope Binary
   reports `env.memory` at `0x2E6` with an empty value. WABT `wasm-objdump`
   1.0.36 reports the first memory import with 128 initial and 32,768 maximum
@@ -310,6 +330,7 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
 
 ### app.scope.binary.024 — Show the Mach-O code signature byte range
 
+- Tags: #feature #conformance
 - Evidence: Scope Binary expands `LC_CODE_SIGNATURE` at `0x830` in the
   published fd v10.3.0 macOS ARM64 executable, showing only `cmd` and
   `cmdsize`. LLVM `llvm-objdump` 19.1.7 reports data offset `0x2CFD40` and
@@ -329,3 +350,11 @@ Reference product: [010 Editor templates](https://www.sweetscape.com/010editor/t
   universal slices select their own signature bytes, and invalid ranges
   produce a bounded diagnostic. Signature decoding and verification remain separate.
 - Related: app.scope.binary.003, app.scope.binary.006, app.scope.binary.013
+
+### app.scope.binary.025 — Build the ZIP report from Core records
+
+- Tags: #bug #refactor #dedup #conformance #archive
+- Next: use `Compress.Zip` directory records and add the raw offsets the report needs.
+- Done when: a ZIP64 archive shows its real sizes and counts, and an invalid DOS date is rejected.
+- Evidence: `format.zip.swg` parses the directory again and reads only the ZIP64 offset.
+- Related: std.core.087

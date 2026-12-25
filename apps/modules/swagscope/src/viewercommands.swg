@@ -190,6 +190,19 @@ private struct ExplorerFolderTreeReading
     visible: bool
 }
 
+// Says what reading a file with the viewer `key` gives, for the second line of its choice.
+private func viewerChoiceDetail(key: string, recommended: bool)->string
+{
+    let text = appStrings()
+    switch
+    {
+    case recommended:                      return text.scene_ViewRecommended
+    case key == "binary" or key == "hex": return text.scene_ViewBytes
+    case key == "code" or key == "text":  return text.scene_ViewRaw
+    default:                               return ""
+    }
+}
+
 impl ViewerWindow
 {
     // Registers the commands of the views on screen: this document first, so that a name runs on
@@ -637,6 +650,18 @@ impl ViewerWindow
 
     // Offers every compatible reader at the file itself. The first entry restores the
     // registry's original choice, even after the Archive alternative opened an explorer page.
+    // Reports whether the document can be read another way: a file with several viewers, or an
+    // archive listed as a folder, which its own reader can open back.
+    private mtd offersViewerChoice()->bool
+    {
+        if .isExploring()
+        {
+            return .explorer and .explorer.listing.isArchive and .explorer.listingMatchesRequest
+        }
+
+        return .choices.count >= 2
+    }
+
     internal mtd createViewerChoicesMenu()->*MenuCtrl
     {
         let menu = MenuCtrl.createPopup(me, owner: me)
@@ -665,14 +690,9 @@ impl ViewerWindow
 
             let plugin = ref .index.plugins[choice.pluginIndex]
             let name   = plugin.displayName()
-            var label  = String.from(name)
-            if index == 0
-            {
-                label = Format.toString(appStrings().ui_DefaultViewerChoice, name)
-            }
-
-            let item = menu.addRadioItem(label, Format.toString("scope.viewer.choice.%", index), checked: choice.key == active)
-            item.icon = .pluginIcon(plugin)
+            let item   = menu.addRadioItem(name, Format.toString("scope.viewer.choice.%", index), checked: choice.key == active)
+            item.icon   = .pluginIcon(plugin)
+            item.detail = viewerChoiceDetail(choice.key.toString(), recommended: index == 0)
         }
     }
 
@@ -680,10 +700,10 @@ impl ViewerWindow
     {
         // Opens under the button of the pane bar, or else its path, or the caption button.
         let menu   = .createViewerChoicesMenu()
-        var button: *IconButton = .viewerCaptionButton
-        if .paneBar.isLocallyVisible()
+        var button: *IconButton = .paneBar.choices
+        if .isExploring() and .explorer
         {
-            button = .paneBar.choices
+            button = .explorer.moreButton
         }
 
         var selected: maybe string
@@ -1899,7 +1919,7 @@ impl ViewerWindow
         case ViewerCommands.ViewAs:
             name     = texts.cmd_ViewerMenu
             icon     = .commandGlyph(.Duplicate)
-            hidden   = .isExploring() or .choices.count < 2
+            hidden   = not .offersViewerChoice()
             disabled = not .acceptsViewCommands()
 
         case ViewerCommands.TreeFiles:
@@ -2228,6 +2248,14 @@ impl ViewerWindow
 
         case ViewerCommands.Information:
             .toggleInformation()
+
+        case ViewerCommands.ViewAs:
+            if not .offersViewerChoice()
+            {
+                return false
+            }
+
+            .showViewerChoicesMenu()
 
         case ViewerCommands.CopyFileFacts:
             let facts = .information.copyableFileFacts()
@@ -2703,14 +2731,6 @@ impl ViewerWindow
             }
 
             tree.collapseAll()
-
-        case ViewerCommands.ViewAs:
-            if .isExploring() or .choices.count < 2
-            {
-                return false
-            }
-
-            .showViewerChoicesMenu()
 
         case ViewerCommands.TreeFiles:
             if not .isExploring() or not .explorer.treeMode

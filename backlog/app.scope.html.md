@@ -7,6 +7,7 @@ Reference product: [Firefox Reader View](https://support.mozilla.org/en-US/kb/fi
 
 ### app.scope.html.001 — HTML encoding decisions have no override or conflict warnings
 
+- Tags: #feature #ui #i18n #html
 - Evidence: the information sheet names the encoding in force and what decided it (byte-order
   mark, declared label, or the bytes) from `HtmlView.encoding` and `encodingSource`. There is no
   manual override, no warning for a late or conflicting declaration, and no byte mapping for
@@ -19,6 +20,7 @@ Reference product: [Firefox Reader View](https://support.mozilla.org/en-US/kb/fi
 
 ### app.scope.html.002 — HTML has no DOM outline or element-to-page inspection
 
+- Tags: #feature #ui #html
 - Evidence: `HtmlView` is hosted as one rendered surface. A reader cannot browse element hierarchy,
   inspect tag/id/class/attributes, or select an element and see its box and source range.
   [Chrome DevTools DOM inspection](https://developer.chrome.com/docs/devtools/dom/) pairs a
@@ -31,6 +33,7 @@ Reference product: [Firefox Reader View](https://support.mozilla.org/en-US/kb/fi
 
 ### app.scope.html.003 — HTML source and rendered views have no shared position or split layout
 
+- Tags: #feature #ui #html
 - Evidence: choosing Code or Basic text discards the rendered position, active link, search match,
   and DOM node. There is no formatted source, line address, or live element mapping.
   [File Viewer Plus 7](https://fileviewerplus.com/open/html) documents page and source views,
@@ -43,6 +46,7 @@ Reference product: [Firefox Reader View](https://support.mozilla.org/en-US/kb/fi
 
 ### app.scope.html.004 — HTML resource loading and blocking are invisible
 
+- Tags: #feature #security #ui #html #net
 - Evidence: local pages may reference stylesheets, images, fonts, frames, media, data URLs, and
   remote URLs, but the viewer has no resource list, status, size, origin, cache, or reason a resource
   was not rendered. A web page adds resources that `HtmlView` refuses silently past its budgets.
@@ -55,6 +59,7 @@ Reference product: [Firefox Reader View](https://support.mozilla.org/en-US/kb/fi
 
 ### app.scope.html.005 — HTML links have no visited state or broken-target overview
 
+- Tags: #feature #ui #html
 - Evidence: Back and Forward return to the pages and passages left through links and the outline, and
   the search reads the page on screen. A link to a missing local file is explained only once it is
   activated, and nothing tells an external, visited or missing target apart before that.
@@ -65,6 +70,7 @@ Reference product: [Firefox Reader View](https://support.mozilla.org/en-US/kb/fi
 
 ### app.scope.html.006 — Expose HTML parser and layout diagnostics
 
+- Tags: #feature #robustness #ui #html
 - Evidence: `HtmlView.documentFacts` and `DocumentOutline.bindHtml` expose document facts and
   headings separately. The viewer has no standards/quirks indicator or parser or layout warning list.
 - Next: surface parser and layout diagnostics alongside metadata, headings and landmarks. Evaluate
@@ -74,6 +80,7 @@ Reference product: [Firefox Reader View](https://support.mozilla.org/en-US/kb/fi
 
 ### app.scope.html.007 — Preview authored HTML at a chosen viewport size
 
+- Tags: #feature #ui #rendering #html
 - Evidence: `HtmlView` follows the width of Scope's content pane. Scope exposes zoom and a reading
   outline, but lacks explicit preview dimensions or breakpoint inspection. `Panel.setZoom` changes
   default font sizes and the reading measure, leaving author-specified absolute CSS lengths at
@@ -89,6 +96,7 @@ Reference product: [Firefox Reader View](https://support.mozilla.org/en-US/kb/fi
 
 ### app.scope.html.008 — Open a web address typed in the Explorer breadcrumb
 
+- Tags: #feature #dedup #ui #api #html #net
 - Evidence: the breadcrumb is edited by hand and takes paths only. `HtmlView.setRemotePage`,
   `Http.FetchQueue` and the example `web1` already load a page and its resources.
 - Next: give the page loader of `web1` a place that Scope and the example share, then accept an
@@ -100,6 +108,7 @@ Reference product: [Firefox Reader View](https://support.mozilla.org/en-US/kb/fi
 
 ### app.scope.html.009 — Move between web pages as a reader expects
 
+- Tags: #feature #robustness #ui #html #net
 - Evidence: `web1` follows a link and keeps no history. It shows nothing while a page is on its
   way, and its address field keeps the address that was typed.
 - Next: add back, forward, reload and stop as named commands, with a history that keeps the reading
@@ -111,6 +120,7 @@ Reference product: [Firefox Reader View](https://support.mozilla.org/en-US/kb/fi
 
 ### app.scope.html.010 — State what a web page is allowed to do
 
+- Tags: #design #security #ui #html #net
 - Evidence: a remote page reads no local file and runs no script. Nothing yet says how long its
   cookies live, whether it can name hosts of the local network, or how a page read over `http` is
   told apart. Proposed and not yet decided: cookies stay in memory until Scope closes.
@@ -122,6 +132,7 @@ Reference product: [Firefox Reader View](https://support.mozilla.org/en-US/kb/fi
 
 ### app.scope.html.011 — Open and save what a link leads to that is not a page
 
+- Tags: #feature #security #ui #html #net
 - Evidence: `web1` answers any other media type with a message. Scope has viewers for images, PDF
   files and many other formats, which read files.
 - Next: stream such a response to a bounded temporary file and open it in its viewer, with an
@@ -132,6 +143,7 @@ Reference product: [Firefox Reader View](https://support.mozilla.org/en-US/kb/fi
 
 ### app.scope.html.012 — Keep the HTML tools working on a web page
 
+- Tags: #test #validate #ui #html #net
 - Evidence: find, outline, information sheet, source view, printing and encoding facts of the HTML
   viewer were written for a file on disk; none was exercised on a page set by
   `HtmlView.setRemotePage`.

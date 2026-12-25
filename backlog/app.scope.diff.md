@@ -5,6 +5,7 @@ comparison of explicitly selected local text sources.
 
 ### app.scope.diff.001 — Add side-by-side views and source gutters for patches
 
+- Tags: #feature #ui #a11y
 - Evidence: the Code viewer highlights unified patch file headers, hunk headers, added and
   removed lines, and common Git metadata. The filterable outline indexes files and hunks from
   bounded UTF-8 unified and Git patches and opens their source offsets. The original Black
@@ -20,6 +21,7 @@ comparison of explicitly selected local text sources.
 
 ### app.scope.diff.002 — Extend text comparison to clipboard snapshots and moved changes
 
+- Tags: #feature #design #memory #ui
 - Evidence: local comparison offers whitespace and line-ending policies and bounded alignment.
   It accepts file paths only, caps each file at 8 MiB and does not identify moved blocks. The
   surface can request cancellation, but the file read and alignment run without cancellation
@@ -32,6 +34,7 @@ comparison of explicitly selected local text sources.
 
 ### app.scope.diff.003 — Compare two folders and open individual differences
 
+- Tags: #feature #ui
 - Evidence: `viewercomparison.swg` opens comparison surfaces for document pairs, while Explorer
   navigates a single folder at a time. [Meld](https://github.com/GNOME/meld/blob/master/help/C/folder-mode.page)
   compares directory trees before opening a selected file pair in its detailed viewer.

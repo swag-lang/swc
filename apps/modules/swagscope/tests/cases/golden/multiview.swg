@@ -117,7 +117,7 @@ using Core, Gui, Pixel, Audio
     var point = host.surfaceWnd.localToSurface(strip.center())
     host.surface.surfaceToScreen(ref point)
     host.click(point)
-    Swag.require(workspace.focusOnGrid and not workspace.activeDocument().paneBar.facts.isEnabled())
+    Swag.require(workspace.focusOnGrid and not workspace.activeDocument().paneBar.choices.isEnabled())
     let image = host.renderSettled(ref host.surfaceWnd)
     assertScopeImageGolden(ref image, "scene.unselected.encre")
 }

@@ -279,7 +279,7 @@ using Core, Gui, Pixel
     let document = workspace.activeDocument()
     let grid     = workspace.mediaTransport
     let newTab   = workspace.newTabButton
-    let recent   = document.recentCaptionButton
+    let recent   = document.windowMenuCaptionButton
 
     Swag.require(grid.isVisible() and grid.isEnabled() and recent.isVisible())
     var point = grid.presentationRect().center()
@@ -440,18 +440,14 @@ using Core, Gui, Pixel
     let reader   = unwrap scene.views[1].document
     completeExplorer(ref host, unwrap explorer.explorer)
 
-    let facts       = reader.informationCaptionButton
     let layout      = workspace.mediaTransport
     let newTab      = workspace.newTabButton
     let start       = layout.position.x
     let startNewTab = newTab.position.x
-    Swag.require(facts.isVisible())
     host.setReducedMotion(false)
     host.clickWnd(reader.readingLine)
     Swag.require(workspace.activeDocument() == reader)
 
-    // The file's pane carries its own facts, so the folder's glyph leaves the strip.
-    Swag.require(not facts.isVisible())
     Swag.require(layout.position.x >= start)
     Swag.require(Math.abs(newTab.surfaceRect().x - workspace.tabs.surfaceRect().right() - SceneTabs.Gap) < 0.5)
     var point = layout.presentationRect().center()
@@ -463,7 +459,6 @@ using Core, Gui, Pixel
 
     host.clickWnd(explorer.documentPanel)
     Swag.require(workspace.activeDocument() == explorer)
-    Swag.require(facts.isVisible())
     Swag.require(layout.presentationRect().x == start and newTab.presentationRect().x == startNewTab)
 }
 

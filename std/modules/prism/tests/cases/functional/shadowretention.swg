@@ -36,6 +36,31 @@ func addSpotOver(world: *RenderWorld, ground: Vector3)
     discard world.addLight({kind: .Spot, intensity: 10, range: 6, outerConeAngle: Angle.fromDegrees(25)}, place)
 }
 
+// A mask arriving on already resident geometry changes all the shadow
+// levels of its instances. The atlas and the pages consume it separately.
+#test
+{
+    var scene = expect Scene.load(testFixturePath("cube.glb"))
+    var world: RenderWorld
+    world.extract(ref scene)
+    var device: RecordingDevice
+    let gpu: IDevice = ref device
+    var renderer = expect Renderer.create(gpu, {quality: .Reference})
+    expect renderer.upload(ref scene)
+    Swag.require(not renderer.meshStreaming)
+    renderer.shadows.virtual.serial = 1
+    let material = renderer.primitives[0].material
+    renderer.retextureCaster(material)
+    renderer.retextureCaster(material)
+    renderer.streamedCasterChanges(ref world)
+    Swag.require(renderer.shadows.virtual.streamed.count == 1)
+    Swag.require(renderer.shadows.virtual.streamedParts.count == 1)
+    Swag.require(renderer.shadows.virtual.streamedParts[0].levels == Swag.U32.Max)
+    Swag.require(renderer.retexturedCasters.contains(material))
+    renderer.streamedCasterChanges(ref world)
+    Swag.require(not renderer.shadows.virtual.streamedParts.count)
+}
+
 // A streamed scene at rest retains its shadow views although its streaming stays active. The
 // casters keep asking for their levels while no view draws them: none leaves over several times
 // the plans an unused level stays. A change of the geometry of one caster draws again only the

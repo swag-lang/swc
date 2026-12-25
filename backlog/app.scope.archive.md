@@ -8,6 +8,7 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 
 ### app.scope.archive.001 — Extend archive browsing to large compressed TAR and streaming decoders
 
+- Tags: #feature #conformance #memory #archive
 - Evidence: Archive and Explorer share ZIP/ZIP64, Version 7 TAR, ustar/PAX, GZIP, Zstandard, bzip2 and
   xz readers, plus 7z, RAR, CAB, ISO 9660 and cpio listings (see app.scope.archive.005, .012 and .013).
   For the Libarchive 3.8.1 release TAR.GZ, Scope and GNU tar agree on 1,510 Version 7 member
@@ -29,6 +30,7 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 
 ### app.scope.archive.002 — Decide which encrypted and split ZIP variants to support
 
+- Tags: #feature #design #conformance #security #archive
 - Evidence: preview, extraction and Test Archive compare ZIP local names, methods, flags, CRCs
   and sizes with the central directory. Bit 3 entries accept deferred local fields and validate
   signed or unsigned ZIP32 and ZIP64 descriptors at the end of the packed member. Test Archive
@@ -43,6 +45,7 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 
 ### app.scope.archive.003 — Reuse expanded TAR.GZ content across Archive reads
 
+- Tags: #optim #dedup #memory #archive
 - Evidence: Scope verifies each GZIP member through Core, and TAR records may cross GZIP
   boundaries. Explorer retains one expanded and indexed TAR.GZ revision up to 16 MiB under
   the shared preview budget. Larger archives and the embedded Archive panel can inflate the
@@ -55,6 +58,7 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 
 ### app.scope.archive.004 — Expose archive member integrity and capability status
 
+- Tags: #feature #conformance #robustness #ui #archive
 - Evidence: Explorer Details reads exact packed and unpacked bytes, compression methods and
   recorded POSIX permissions from member metadata. The archive information sheet exposes those
   values at compact widths. Explorer's Test Archive command adds the ZIP verification outcome
@@ -70,6 +74,7 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 
 ### app.scope.archive.005 — Cover common package and alternate archive families
 
+- Tags: #feature #conformance #security #archive
 - Evidence: Archive reads bzip2, TAR.BZ2, CAB (stored, MSZIP and LZX folders), ISO 9660 with Joliet
   names or Rock Ridge names, modes and symbolic links, and newc and odc cpio. The CAB and cpio
   fixtures were checked against cabextract and bsdtar. `.msi` stays a Binary selector, Quantum
@@ -88,6 +93,7 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 
 ### app.scope.archive.006 — Read legacy GNU TAR long-link records
 
+- Tags: #feature #conformance #security #archive
 - Evidence: the TAR reader accepts ustar symbolic and hard links and PAX `linkpath` overrides.
   The Libexpat 2.7.3 TAR.GZ records `README.md` as a symbolic link to `expat/README.md`.
   Legacy GNU TAR `K` records carry a long target before the link header and remain unsupported.
@@ -100,6 +106,7 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 
 ### app.scope.archive.007 — Preserve extended TAR member modification dates
 
+- Tags: #feature #conformance #archive
 - Evidence: the PCRE2 10.46 release TAR.GZ records octal Unix seconds for files and
   directories. GNU tar and Scope can inspect these times through the member listing
   and information sheet. Scope leaves the date unknown when the field uses GNU
@@ -116,6 +123,7 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 
 ### app.scope.archive.008 — Browse nested Debian package contents in place
 
+- Tags: #feature #conformance #ui #archive
 - Evidence: Archive lists the outer members of Debian 2.x packages in read-only Details.
   On the Debian `hello` 2.10-3 amd64 package, GNU ar lists `debian-binary` (4 bytes),
   `control.tar.xz` (1,868 bytes), and `data.tar.xz` (51,020 bytes). The Debian marker
@@ -133,6 +141,7 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 
 ### app.scope.archive.009 — Use recorded UTC modification times in ZIP listings
 
+- Tags: #bug #conformance #i18n #archive
 - Evidence: the official curl 8.15.0 source ZIP records a DOS modification time of
   `2025-07-15 23:21:06` and an extended UTC modification time of `2025-07-16 06:21:07Z` in
   its central directory. For `.gitattributes` and the root directory, Info-ZIP shows
@@ -150,6 +159,7 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 
 ### app.scope.archive.010 — Browse Alpine APK v2 control and data sections
 
+- Tags: #feature #conformance #archive
 - Evidence: the publisher's chezmoi 2.75.0 Alpine package has two complete GZIP
   members. The control section holds `.PKGINFO` at source range `[0, 320)`.
   The data section occupies `[320, 17535173)` and begins with `usr/`.
@@ -172,6 +182,7 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 
 ### app.scope.archive.011 — Inspect RPM package headers and payload ranges
 
+- Tags: #feature #conformance #security #archive
 - Evidence: Scope displays the published nFPM 2.49.1 x86_64 RPM as unrecognized
   binary. RPM 4.20.1 reports package `nfpm`, version `2.49.1`, release `1`,
   architecture `x86_64`, and a GZIP-compressed CPIO payload. The source lead
@@ -192,6 +203,7 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 
 ### app.scope.archive.012 — Extend RAR decoding beyond independent RAR5 members
 
+- Tags: #feature #conformance #security #archive
 - Evidence: Archive lists and reads stored RAR4 and RAR5 members. Independent, unencrypted,
   single-volume RAR5 members with method 1–5, algorithm version 0 and a recorded CRC-32 use the
   bounded LZ77/Huffman decoder. Packed and decoded members are capped at 256 MiB and the
@@ -208,6 +220,7 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 
 ### app.scope.archive.013 — Cover the remaining 7z, xz, CAB and ISO variants
 
+- Tags: #feature #conformance #archive
 - Evidence: 7z reads single-chain folders (copy, LZMA, LZMA2, Deflate, bzip2) behind BCJ x86, PowerPC,
   ARM, ARM Thumb, SPARC, ARM64 and delta filters, with encoded headers and CRC-32 verification; xz
   reads delta and branch filter chains and verifies CRC-32, CRC-64 and SHA-256 checks. Not covered:
@@ -222,6 +235,7 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 
 ### app.scope.archive.014 — Explore embedded items through the standard viewers
 
+- Tags: #feature #ui #image #office #archive
 - Evidence: Explorer addresses retain a native root, its revision, and the indexed container
   members. An archive item can open in its own tab or a linked content pane, and the Explorer
   breadcrumb follows the parent containers. The archive worker publishes decoded members in
@@ -246,9 +260,19 @@ Reference product: [7-Zip](https://www.7-zip.org/). It is feature evidence for t
 
 ### app.scope.archive.015 — A thumbnail refused by a busy archive pool keeps its failure
 
+- Tags: #bug #robustness #memory #concurrency #ui #archive
 - Evidence: one GZIP member reserves 768 MiB of the 1 GiB of decode work a window shares, so two previews
   prepared together are enough to refuse the second one. The information sheet now tries again, but
   an Explorer thumbnail records `ThumbnailFailure.Limit` and shows "limit reached" until the folder is
   listed again.
 - Next: use `ExplorerPreview.poolBusy` in the Explorer to requeue the entry when a preview releases its work.
 - Done when: a folder view over several GZIP members shows every thumbnail, whatever the order of the workers.
+
+### app.scope.archive.016 — Walk MP4 and Matroska with the Audio readers
+
+- Tags: #refactor #dedup #audio #video #archive
+- Next: replace the private box and EBML walkers of `contents.media.swg` and use the format
+  detectors of Pixel and Audio for extracted names.
+- Done when: the archive view has no container parser of its own for these formats.
+- Evidence: the Audio readers are public and already shared with Video.
+- Related: std.core.090

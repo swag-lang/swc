@@ -214,12 +214,10 @@ func checkIconRows(file: string)
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, scopeTestFixturePath("md/comprehensive.md"), true)
     defer host.shutdown()
-    let full    = window.fullScreenCaptionButton
-    let theme   = window.appearanceButton
+    let full    = window.windowMenuCaptionButton
+    let theme   = window.commandsCaptionButton
     let metrics = window.themeMetrics()
-    let gap     = metrics.action_Gap
     Swag.require(full.position.width == Viewer.ReadingCellSize and theme.position.width == Viewer.ReadingCellSize)
-    Swag.require(theme.position.x - full.position.right() == gap)
     Swag.require(full.icon.sizeX == themeRowIconSize(metrics) and theme.icon.sizeX == themeRowIconSize(metrics))
 
     let options = unwrap Viewer.outerChild(unwrap window.currentActions, trailing: true)

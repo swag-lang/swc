@@ -7,6 +7,7 @@ Related entries track the behavior behind the design.
 
 ### design.multiview.007 — Meet the linked media grid’s half-frame drift target
 
+- Tags: #optim #concurrency #rendering #video
 - Evidence: nine 1920 × 1080 H.264 streams at 24 fps under Xvfb/Mesa on four CPUs reached
   frame 102 or later in four 4.3 s runs with a worst displayed skew of nine frames.
   Behind reports delayed followers. Software decoding still reconstructs source-size images.
@@ -19,6 +20,7 @@ Related entries track the behavior behind the design.
 
 ### design.multiview.008 — Compare a text baseline and two revisions in one scene
 
+- Tags: #feature #ui
 - Evidence: `ViewerWorkspace.openScene` activates comparison only for two paths. Three files can
   share a layout, but their changes have no aligned reading rows or common navigation. Meld
   supports side-by-side comparisons of two or three texts. [Meld comparison guide](https://github.com/GNOME/meld/blob/main/help/C/file-mode.page).
@@ -31,6 +33,7 @@ Related entries track the behavior behind the design.
 
 ### design.multiview.009 — Check the pane drags on a real desktop
 
+- Tags: #validate #ui #linux #windows
 - Evidence: folders drag from the listing, the tree, breadcrumb segments and tabs, and the hovered
   pane names what releasing does. Starting those drags has only run headless.
 - Next: drag each source onto each zone on Windows and on Linux.

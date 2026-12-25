@@ -399,6 +399,10 @@ enum DiagnosticId: u16
     SemaErrClauseLevel
     SemaErrClauseEffect
     SemaErrClauseConstReceiver
+    SemaErrGroupUse
+    SemaErrGroupClause
+    SemaErrGroupShape
+    SemaErrGroupCircle
     SemaErrGenericTypeDeductionConflict
     SemaErrGenericValueDeductionConflict
     SemaNoteGenericContext
@@ -1084,9 +1088,15 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrGenericFunctionInstantiationFailed,   "sema_err_generic_function_instantiation_failed",    .Error,   "cannot instantiate generic function '{sym}' from the provided arguments"},
     {.SemaErrGenericParameterNotDeduced,           "sema_err_generic_parameter_not_deduced",            .Error,   "cannot deduce generic parameter '{value}' from the provided arguments; [help] specify '{value}' explicitly, or pass an argument that determines it"},
     {.SemaErrClausePlace,                          "sema_err_clause_place",                             .Error,   "clause '{tok}' needs a parameter, a global, or a field of one"},
+    {.SemaErrClausePlace,                          "sema_err_clause_place",                             .Error,   "clause 'ends' needs a place or a group, and '{sym}' is a function; [help] name what the function ends"},
     {.SemaErrClauseLevel,                          "sema_err_clause_level",                             .Error,   "clause '{tok}' needs a name"},
     {.SemaErrClauseEffect,                         "sema_err_clause_effect",                            .Error,   "clause '{tok}' accepts {values}, found '{value}'"},
     {.SemaErrClauseConstReceiver,                  "sema_err_clause_const_receiver",                    .Error,   "a 'const' method cannot end what its receiver holds; [help] remove 'const' from the method, or this clause"},
+    {.SemaErrGroupUse,                             "sema_err_group_use",                                .Error,   "group '{sym}' can only be named by a clause 'ends'"},
+    {.SemaErrGroupClause,                          "sema_err_group_clause",                             .Error,   "group '{sym}' only accepts clauses 'ends any', and 'ends' with another group"},
+    {.SemaErrGroupShape,                           "sema_err_group_shape",                              .Error,   "group '{sym}' does not accept {what}; [help] keep its name, its clauses and an empty body"},
+    {.SemaErrGroupShape,                           "sema_err_group_shape",                              .Error,   "group '{sym}' needs a clause 'ends any'"},
+    {.SemaErrGroupCircle,                          "sema_err_group_circle",                             .Error,   "group '{sym}' lists itself"},
     {.SemaErrGenericStructMissingArg,              "sema_err_generic_struct_missing_arg",               .Error,   "generic struct '{sym}' needs a generic argument for '{value}'; [help] add it to the specialization, or give '{value}' a default in the struct"},
     {.SemaErrGenericStructNeedsArgs,               "sema_err_generic_struct_needs_args",                .Error,   "generic struct '{sym}' needs generic arguments to be the type of a value; [help] specialize it with its generic arguments"},
     {.SemaErrGenericStructTooManyArgs,             "sema_err_generic_struct_too_many_args",             .Error,   "generic struct '{sym}' accepts {what}, found {value}; [help] remove the extra generic arguments"},

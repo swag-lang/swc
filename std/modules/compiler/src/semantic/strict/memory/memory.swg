@@ -892,6 +892,7 @@ impl MemoryChecker
             finding.args[k] = args[k]
         }
 
+        finding.owner = .index
         .findings!.add(#move finding)
     }
 

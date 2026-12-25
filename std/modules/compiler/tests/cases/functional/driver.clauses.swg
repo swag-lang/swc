@@ -134,6 +134,68 @@ const Expected = [
     Swag.require(Utf8.contains(cast([..] const u8, again), "Clauses: 0 in 0 files"), again.toString())
 }
 
+// A group takes the place of its clauses when a function lacks at least three of them, and a function that names it lacks none.
+#test
+{
+    const Release = """using Core
+
+                       struct Window { name: String }
+                       struct Theme  { name: String }
+                       struct Timer  { name: String }
+                       struct App
+                       {
+                           #[Swag.View]
+                           window: maybe *Window
+                           #[Swag.View]
+                           theme: maybe *Theme
+                           #[Swag.View]
+                           timer: maybe *Timer
+                       }
+
+                       #[Swag.EndsGroup]
+                       func released()
+                           where ends any Window
+                           where ends any Theme
+                           where ends any Timer
+                       {}
+
+                       func three(app: *App) { Memory.delete(app.window); Memory.delete(app.theme); Memory.delete(app.timer) }
+                       func two(app: *App) { Memory.delete(app.window); Memory.delete(app.theme) }
+                       func hasOne(app: *App)
+                           where ends any Window
+                       {
+                           three(app)
+                       }
+
+                       func hasAll(app: *App)
+                           where ends released
+                       {
+                           three(app)
+                       }
+
+                       // The parameter hides the short name of the group.
+                       func hides(released: *App) { three(released) }
+                       """
+
+    var work = DriverWorkspace{root: rootOfSources()}
+    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
+    work.add("m/src/a.swg", Release)
+    let done  = work.run("fix --clauses --module m")
+    let after = work.text("m/src/a.swg")
+    Swag.require(Utf8.contains(cast([..] const u8, done), "Clauses: 6 in 1 file"), done.toString())
+    for lines in ["func three(app: *App)\n    where ends released {",
+                  "func two(app: *App)\n    where ends any Theme\n    where ends any Window {",
+                  "    where ends any Window\n    where ends any Theme\n    where ends any Timer\n{\n    three(app)",
+                  "    where ends released\n{\n    three(app)",
+                  "func hides(released: *App)\n    where ends M.released {"]
+    {
+        Swag.require(Utf8.contains(cast([..] const u8, after), lines), after.toString())
+    }
+
+    let again = work.run("fix --clauses --module m")
+    Swag.require(Utf8.contains(cast([..] const u8, again), "Clauses: 0 in 0 files"), again.toString())
+}
+
 // A module with an error stays as it is, and the clauses need a module.
 #test
 {

@@ -823,6 +823,7 @@ func addFunction(program: *Program, info: FunctionInfo)->u32
     else if info.kind == .Foreign or
             info.kind == .Prototype or
             info.kind == .Attribute or
+            info.kind == .Group or
             (info.isLazy and (info.kind == .Normal or info.kind == .Fields))
     {
         // Its first call gives it one, or its calls give one to each list of argument types.
@@ -908,6 +909,7 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
         receiver: isInType ? owner.type : receiverAround(program, item.parent),
         attributes: item.attributes}
 
+    let isGroup = item.attributes.uses != 0 and hasAttribute(program, ref item.attributes, "EndsGroup")
     if info.isMethod and info.receiver == Native.Invalid
     {
         program.report(item.unit, .SemaErrMethodOutsideImpl, item.node)
@@ -934,7 +936,7 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
             return
         }
     }
-    else if not hasBody and not isShape and not program.units[item.unit].isHost
+    else if not hasBody and not isShape and not isGroup and not program.units[item.unit].isHost
     {
         // It only announces a function that another declaration gives, or an operation of the compiler.
         if program.units[item.unit].isOwn or program.units[item.unit].isLazy
@@ -945,8 +947,9 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
         info.kind = .Prototype
     }
 
+    info.kind = isGroup ? .Group : info.kind
     var added = item
-    added.kind  = .Function
+    added.kind  = isGroup ? .Group : .Function
     added.state = .Done
     added.token = tree.child(item.node, Slot.FunctionDecl.Name)
     added.name  = program.nameOf(item.unit, added.token)
@@ -2719,7 +2722,11 @@ func resolveSignature(program: *Program, index: u32)
     resolved.isInferred     = isInferred
     resolved.signatureState = info.bindings != 0 and program.errors != hadErrors ? .Failed : .Done
 
-    if isPlain and tree.child(info.node, Slot.FunctionDecl.Constraints) != 0 and not body.isPattern
+    if info.kind == .Group
+    {
+        readGroup(ref body, index)
+    }
+    else if isPlain and tree.child(info.node, Slot.FunctionDecl.Constraints) != 0 and not body.isPattern
     {
         readClauses(ref body, index)
     }

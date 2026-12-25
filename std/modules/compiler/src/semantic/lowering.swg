@@ -948,7 +948,7 @@ internal impl Lowering
                 result.entries.add(LoweredEntry{program.units[first.unit].isLazy ? .Need : .Init, first.target, module: program.units[first.unit].module})
 
             case .Normal, .Host, .Foreign, .PreMain, .Drop, .Equal, .Preset, .View,
-                 .Hook, .End, .Judged, .Compute, .Prototype, .Attribute, .Fields, .Entry:
+                 .Hook, .End, .Judged, .Compute, .Prototype, .Attribute, .Fields, .Entry, .Group:
                 break
             }
         }

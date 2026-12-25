@@ -713,6 +713,14 @@ func symbolOperand(body: *Body, id: SymbolId, node: NodeId)->Operand
     case .Attribute:
         return Operand.typeName(attributeType(body.program, id))
 
+    case .Group:
+        if body.namesGroup
+        {
+            return {kind: .Functions, first: id}
+        }
+
+        return body.reject(.SemaErrGroupUse, node, {"sym", body.program.names.get(symbol.name)})
+
     case .Struct, .Enum, .Interface, .Alias:
         return symbol.type == Native.Invalid ? Operand.error() : Operand.typeName(symbol.type)
 

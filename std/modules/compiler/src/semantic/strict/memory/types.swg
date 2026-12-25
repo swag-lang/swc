@@ -292,14 +292,6 @@ struct TypeWay
     isExact:  bool     // What it shows is the object, and nothing else in it can be
 }
 
-// Holds the ways from a type to another one, as a part of the list of all of them.
-struct TypeWays
-{
-    first:    u32
-    end:      u32
-    isShared: bool     // The regions of the type can share the list of their words
-}
-
 // Tells what all the addresses of a type have in common, and what they show.
 private struct WholeWord
 {
@@ -358,12 +350,7 @@ struct MemoryTypes
         words:   Array!{AddressWord}
         placed:  MarkTable     // By type and offset: the place of the address in `facts`
         found:   Array!{AddressWord}
-        pairs:   MarkTable     // By type and type searched: the place of the ways from one to the other
-    }
-
-    readonly
-    {
-        ways: Array!{TypeWay}
+        alike:   MarkTable     // By type: 1 when its regions can share the list of their words
     }
 }
 
@@ -392,8 +379,7 @@ impl MemoryTypes
             .words.clear()
             .placed.clear()
             .found.clear()
-            .pairs.clear()
-            .ways.clear()
+            .alike.clear()
         }
 
         .program = program
@@ -1193,46 +1179,33 @@ impl MemoryTypes
             isAny or .leadsTo(word.target, goal),
             isGoal and goal != Native.Invalid and not .ownsInside(word.target, goal)}
     }
-
-    // Lists the ways from the addresses of a type to an object of type `goal`, or to anything when `goal` is `Invalid`.
-    mtd waysOf(type, goal: TypeId)->TypeWays
-        where ends .waiting
-        where ends .ways
+    // Tells whether the regions of a type can share the list of their words. An address without a type shows not the same thing from one
+    // region to the next.
+    mtd isShareable(type: TypeId)->bool
         where ends .words
     {
-        const Shared = 0x80000000_u64
-        let key   = cast(u64, type) << 32 | goal
-        let known = .pairs.find(key)
+        let known = .alike.find(type)
         if known != Swag.U64.Max
         {
-            let start = cast(u32, known >> 32)
-            return {start, start + cast(u32, known & (Shared - 1)), known & Shared != 0}
+            return known != 0
         }
 
-        var words: Array!{AddressWord}
-        .addWords(type, 0, ref words)
-        let start = cast(u32, .ways.count)
-        var isTold, isSome, isFixed: bool
-        isTold  = true
-        isFixed = words.count <= MaxWords
-        for word in words where word.use != .None
+        let words   = .placeWords(type)
+        var isTold  = true
+        var isSome  = false
+        var isFixed = (words & 0xFFFFFFFF) <= MaxWords
+        for i in words >> 32 until (words >> 32) + (words & 0xFFFFFFFF) where .words[i].use != .None
         {
-            isTold  = isTold and word.target != Native.Invalid
-            isSome  = isSome or word.target != Native.Invalid
-            isFixed = isFixed and word.offset != AnyOffset
-            let way = .wayOf(word, goal)
-            if way.isShown or way.isPassed
-            {
-                .ways.add(way)
-            }
+            isTold  = isTold and .words[i].target != Native.Invalid
+            isSome  = isSome or .words[i].target != Native.Invalid
+            isFixed = isFixed and .words[i].offset != AnyOffset
         }
 
-        // An address without a type shows not the same thing from one region to the next.
-        let isShared = isTold or isSome and isFixed
-        let count    = cast(u32, .ways.count) - start
-        .pairs.set(key, cast(u64, start) << 32 | (isShared ? Shared : 0) | count)
-        return {start, start + count, isShared}
+        let result = isTold or isSome and isFixed
+        .alike.set(type, result ? 1_u64 : 0)
+        return result
     }
+
 
     private mtd const listWords(type: TypeId, offset: u64, words: *Array!{AddressWord}, isUnion = false)
         where ends words

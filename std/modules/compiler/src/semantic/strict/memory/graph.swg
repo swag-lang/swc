@@ -127,6 +127,35 @@ struct RegionGraph
     private wordsAt:   MarkTable     // By region and offset: the word, for the regions that have more than [[Compiler.Semantic.FewWords]]
 }
 
+// Remembers for which types a search reached each region, each one being a bit.
+struct RegionGoals
+{
+    private goals:  Array!{u64}
+    private visits: RegionVisits
+}
+
+impl RegionGoals
+{
+    // Starts a new search among `count` regions.
+    mtd start(count: u64)
+    {
+        .visits.start(count)
+    }
+
+    // Remembers a region for some types. Returns those that did not have it.
+    mtd add(region: u32, goals: u64)->u64
+    {
+        if region >= .goals.count
+        {
+            .goals.resize(Math.max(region + 1_u64, 2 * .goals.count))
+        }
+
+        let known = .visits.add(region) ? 0_u64 : .goals[region]
+        .goals[region] = known | goals
+        return goals & ~known
+    }
+}
+
 // Tells which regions a search already met, and forgets them all at once.
 struct RegionVisits
 {

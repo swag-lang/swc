@@ -251,11 +251,14 @@ struct MemoryChecker
     isCodeShown:  bool                      // They were searched
     keptOnce:     MarkTable                 // What `kept` has
     steps:        Array!{ShownStep}
-    stepped:      RegionVisits
+    stepped:      RegionGoals
+    found:        Array!{GoalPart}          // By the last search
+    goals:        MemoryGoals
+    shownCall:    u32                       // Its number
     shownLists:   MarkTable     // By what a search asked: its place in `lists`
     lists:        Array!{ShownList}
     listed:       Array!{ShownPart}
-    isListed:     bool             // The search only read types, so that its answer stays the same
+    unlisted:     u64              // Types for which the search read more than types, so that its answer can change
     shared:       RegionVisits     // Outlines that another region took during the same search
     far:          MarkTable        // By type: region of the objects that no name leads to
     visits:       RegionVisits

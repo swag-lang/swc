@@ -7,6 +7,10 @@ runner splits each module into batches of files, has the compiler build and run 
 batch, and resumes with the files that have not started after a failure. A single pass therefore
 reports every failing file. The compiler selects tests when it builds, so an executable never holds
 more than the files and tags of its batch. A batch that starts no test of its own files fails.
+
+The time that each module took is kept in .output/batch-costs.json. The next pass splits an expensive
+module into more batches, gives a cheap one a single batch, and starts the longest batches first, so
+that no long batch runs alone at the end. A module without a kept time is split by the worker count.
 The functional tests run by default and the goldens, in Release, with --goldens. --vulkan runs the
 Vulkan integrations, in Release, on Linux with the lavapipe driver unless the caller chose one;
 --long runs those too slow for a software driver. The other integrations keep their own pass.
@@ -14,6 +18,8 @@ Vulkan integrations, in Release, on Linux with the lavapipe driver unless the ca
 
 import argparse
 import ctypes
+import json
+import math
 import os
 from pathlib import Path
 import queue
@@ -30,6 +36,11 @@ WORKSPACES = ('std', 'apps')
 HOST_DIRECTORIES = {'integration', 'journeys', 'desktop'}
 MINIMUM_FREE_MEMORY = 1536 * 1024 * 1024
 BATCHES_PER_WORKER = 2
+# What one batch takes at its largest, by program configuration. Devmode batches that fill the memory swap, and
+# the pass then takes longer than with fewer of them.
+WORKER_MEMORY = {'release': 2 * 1024 * 1024 * 1024, 'devmode': 3 * 1024 * 1024 * 1024}
+MAXIMUM_BATCHES_PER_WORKER = 6
+BATCH_SECONDS = 30      # What one batch should take, its build included
 BUILD_ONLY_TAG = 'batches.build-only'
 # The compiler reports a selection without any test, which the build-only pass asks for.
 NO_TEST = 'cmd_err_test_filter_no_match'
@@ -39,24 +50,52 @@ MESSAGE = re.compile(r'^message: (.*)$', re.MULTILINE)
 GOLDEN = re.compile(r'Swag\.TestTag\(\s*"golden"\s*\)')
 
 
-def free_memory():
-    """Return the memory a new process can still commit, or None when the host does not say."""
-    if sys.platform == 'win32':
-        class Status(ctypes.Structure):
-            _fields_ = [('length', ctypes.c_ulong), ('load', ctypes.c_ulong)] + [
-                (name, ctypes.c_ulonglong) for name in
-                ('total', 'available', 'commit_total', 'commit_free', 'virtual_total', 'virtual_free', 'extended')]
-        status = Status()
-        status.length = ctypes.sizeof(status)
-        ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
-        return min(status.commit_free, status.available * 2)
+def windows_memory():
+    """Return the memory status of a Windows host."""
+    class Status(ctypes.Structure):
+        _fields_ = [('length', ctypes.c_ulong), ('load', ctypes.c_ulong)] + [
+            (name, ctypes.c_ulonglong) for name in
+            ('total', 'available', 'commit_total', 'commit_free', 'virtual_total', 'virtual_free', 'extended')]
+    status = Status()
+    status.length = ctypes.sizeof(status)
+    ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status))
+    return status
+
+
+def linux_memory(field):
+    """Return one size of /proc/meminfo, or None when the host does not say."""
     try:
         for line in Path('/proc/meminfo').read_text(encoding='ascii').splitlines():
-            if line.startswith('MemAvailable:'):
+            if line.startswith(field + ':'):
                 return int(line.split()[1]) * 1024
     except OSError:
         pass
     return None
+
+
+def free_memory():
+    """Return the memory a new process can still commit, or None when the host does not say."""
+    if sys.platform == 'win32':
+        status = windows_memory()
+        return min(status.commit_free, status.available * 2)
+    return linux_memory('MemAvailable')
+
+
+def total_memory():
+    """Return the memory of the host that programs can use, or None when it does not say."""
+    return windows_memory().total if sys.platform == 'win32' else linux_memory('MemTotal')
+
+
+def default_workers(cores, memory, configuration, *, vulkan=False):
+    """Return the batches to run side by side: tests run jobs of their own, and each batch takes memory."""
+    if vulkan:
+        # Those tests mostly wait for one another.
+        return max(1, min(5, cores * 3 // 4))
+    workers = cores * 2 // 5
+    if memory is not None:
+        # The system keeps a part of the memory that the host reports.
+        workers = min(workers, round(memory / WORKER_MEMORY[configuration]))
+    return max(1, min(8, workers))
 
 
 def test_files(module, *, windows, tag=None):
@@ -87,12 +126,26 @@ def foreign_module(module, *, windows):
     return module == ('linux' if windows else 'win32')
 
 
-def batches(files, workers):
+def batch_count(files, workers, cost):
+    """Return how many batches a module makes, from the seconds it took when that is known."""
+    wanted = workers * BATCHES_PER_WORKER if cost is None else \
+        min(math.ceil(cost / BATCH_SECONDS), workers * MAXIMUM_BATCHES_PER_WORKER)
+    return max(1, min(len(files), wanted))
+
+
+def read_costs(path):
+    try:
+        costs = json.loads(path.read_text(encoding='utf-8'))
+        return costs if isinstance(costs, dict) else {}
+    except (OSError, ValueError):
+        return {}
+
+
+def batches(files, count):
     """Split the files. Events name a test by its base name, so a batch never repeats one.
 
     Files are dealt round robin, so that neighbors, which often share a subject and a cost, spread out.
     """
-    count = max(1, min(len(files), workers * BATCHES_PER_WORKER))
     result = [[] for _ in range(count)]
     names = [set() for _ in range(count)]
     for index, file in enumerate(files):
@@ -137,7 +190,8 @@ def unstarted(files, started):
 
 
 class Runner:
-    def __init__(self, source_root, compiler, configuration, workers, logs, timeout, tag=None, environment=None):
+    def __init__(self, source_root, compiler, configuration, workers, logs, timeout, tag=None, environment=None,
+                 costs=None):
         self.compiler, self.tag, self.environment = compiler, tag, environment
         self.source_root, self.configuration, self.workers = source_root, configuration, workers
         self.logs, self.timeout = logs, timeout
@@ -145,12 +199,16 @@ class Runner:
         self.lock = threading.Lock()
         self.count = 0
         self.passed, self.failures, self.silent = {}, {}, {}
+        self.costs, self.spent, self.pending = costs or {}, {}, []
 
     def add(self, workspace, module):
         files = test_files(self.source_root / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=self.tag)
         self.passed[workspace, module], self.failures[workspace, module], self.silent[workspace, module] = 0, 0, []
-        for batch in batches(files, self.workers):
-            self.jobs.put((workspace, module, batch))
+        cost = self.costs.get(f'{workspace}/{module}')
+        split = batches(files, batch_count(files, self.workers, cost))
+        for batch in split:
+            expected = math.inf if cost is None else cost / len(split)
+            self.pending.append((expected, (workspace, module, batch)))
         return len(files)
 
     def command(self, workspace, module, files, options):
@@ -189,11 +247,14 @@ class Runner:
         while files:
             while (free := free_memory()) is not None and free < MINIMUM_FREE_MEMORY:
                 time.sleep(2)
+            begin = time.monotonic()
             status, output = self.launch(workspace, module, files)
+            elapsed = time.monotonic() - begin
             started, passed, failed = read_events(output)
             ran = started_files(files, started)
             with self.lock:
                 self.count += 1
+                self.spent[workspace, module] = self.spent.get((workspace, module), 0) + elapsed
                 log = self.logs / f'{module}-{self.count}.log'
                 log.write_text(output, encoding='utf-8')
                 self.passed[workspace, module] += len(passed)
@@ -227,6 +288,8 @@ class Runner:
             self.run_batch(*job)
 
     def run(self):
+        for _, job in sorted(self.pending, key=lambda entry: -entry[0]):
+            self.jobs.put(job)
         threads = [threading.Thread(target=self.work, name=f'worker{index}') for index in range(self.workers)]
         for thread in threads:
             thread.start()
@@ -267,9 +330,7 @@ def main(arguments=None):
     args.build_cfg = args.build_cfg or ('release' if args.goldens or args.vulkan else 'devmode')
     tag = 'golden' if args.goldens else (LONG_VULKAN_TAG if args.long else VULKAN_TAG) if args.vulkan else None
     if args.workers is None:
-        # The headless tests run parallel jobs of their own. Those of Vulkan mostly wait for one another.
-        cores = os.cpu_count() or 1
-        args.workers = max(1, min(5, cores * 3 // 4 if args.vulkan else cores // 4))
+        args.workers = default_workers(os.cpu_count() or 1, total_memory(), args.build_cfg, vulkan=args.vulkan)
     if args.workers < 1 or args.timeout < 1:
         raise ValueError('--workers and --timeout need a positive count')
     root = Path(__file__).resolve().parent.parent
@@ -281,8 +342,11 @@ def main(arguments=None):
     logs = (args.log_dir or Path(tempfile.mkdtemp(prefix='swag-batches-'))).absolute()
     logs.mkdir(parents=True, exist_ok=True)
     begin = time.monotonic()
+    costs_path = root / '.output/batch-costs.json'
+    costs = read_costs(costs_path)
+    pass_name = f'{tag or "functional"}-{args.build_cfg}{"-dm" if devmode else ""}'
     runner = Runner(root, compiler, args.build_cfg, args.workers, logs, args.timeout, tag,
-                    vulkan_environment(os.environ) if args.vulkan else None)
+                    vulkan_environment(os.environ) if args.vulkan else None, costs.get(pass_name))
     broken = 0
     for workspace, module in select_modules(root, args.module):
         if not test_files(root / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=tag):
@@ -297,6 +361,13 @@ def main(arguments=None):
         runner.add(workspace, module)
     print(f'built in {time.monotonic() - begin:.0f} s', flush=True)
     runner.run()
+    # A module that failed stopped early, so its time says nothing.
+    times = costs.setdefault(pass_name, {})
+    for (workspace, module), spent in runner.spent.items():
+        if not runner.failures[workspace, module]:
+            times[f'{workspace}/{module}'] = round(spent, 1)
+    costs_path.parent.mkdir(parents=True, exist_ok=True)
+    costs_path.write_text(json.dumps(costs, indent=1, sort_keys=True), encoding='utf-8')
     for (workspace, module), passed in runner.passed.items():
         silent = runner.silent[workspace, module]
         print(f'{workspace}/{module}: {passed} passed, {runner.failures[workspace, module]} failed')

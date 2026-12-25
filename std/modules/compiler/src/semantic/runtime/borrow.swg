@@ -493,6 +493,7 @@ private const DeepestForward = 64_u32
 private struct BorrowReview
 {
     program: *Program
+    missing: HashSet!{u32}    // Functions of the module whose code comes later, about which nothing is known
     writes:  Array!{bool}     // For each function of the module, whether it can write what its caller sees
     early:   HashTable!{u64, bool}     // What is known of the parameters, by function and by number
     depth:   u32     // Number of functions being looked at
@@ -546,7 +547,7 @@ private impl BorrowReview
         for ref code, i in functions
         {
             // One without code is not known.
-            .writes[i] = code.code.isEmpty()
+            .writes[i] = code.code.isEmpty() or .missing.contains(cast(u32, i))
             origins[i].find(code)
         }
 
@@ -576,7 +577,7 @@ private impl BorrowReview
             return known.value
         }
 
-        if .program.keptParams.contains(key) or .program.latest.contains(target)
+        if .program.keptParams.contains(key) or .program.latest.contains(target) or .missing.contains(target)
         {
             return false
         }
@@ -805,6 +806,16 @@ func settleBorrows(program: *Program)
     judge.enter = borrowFunction(program, "__openBorrow")
     judge.guard = borrowFunction(program, "__guardWrite")
     judge.leave = hookTarget(program, libraryType(program, "__BorrowRecord"), .Drop)
+    for index in program.later.items where program.function(index).bodyState == .Waiting
+    {
+        discard judge.missing.add(program.function(index).target)
+    }
+
+    for ref end in program.ends where end.waiting != 0
+    {
+        discard judge.missing.add(program.function(end.function).target)
+    }
+
     judge.findWrites()
     for ref code in program.module.functions
     {

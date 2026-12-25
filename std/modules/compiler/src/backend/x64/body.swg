@@ -248,6 +248,7 @@ struct Body
     tables:       Array!{JumpTable}
     tableEntries: Array!{u32}     // Blocks that the tables lead to
 
+    isFixed:    bool             // An instruction can add an index to an address in the module data
     hasVectors: bool             // Some values are vectors
     hasWide:    bool             // Some of them have 32 bytes
     wideBlocks: Array!{bool}     // The blocks where the high half of a vector register can be in use, if any
@@ -262,6 +263,7 @@ struct Body
         splitter:   TestSplitter
         combiner:   Combiner
         zeroJoiner: ZeroJoiner
+        rootPairer: RootPairer
         overflows:  OverflowFlags
         stepper:    IndexStepper
         order:      Array!{u32}     // IR block at each position of the layout
@@ -330,6 +332,7 @@ impl Body
         .packer.setTarget(me, function.hasNewResult)
         .joiner.run(me, ref .packer, 4, false)
         .vectorizer.run(me)
+        .rootPairer.run(me, ref .packer)
         .packer.run()
         .joiner.run(me, ref .packer, 8, true)
         .unroller.run(me)
@@ -1617,10 +1620,11 @@ private impl Body
     }
 
     // Takes the start of an array of the module data from a register when a loop indexes it: an
-    // instruction cannot add an index to an address relative to itself.
+    // instruction cannot add an index to an address relative to itself. It can when the program has a fixed address.
     mtd keepBase(address: *Address)
     {
         if address.kind != .Data or
+           .isFixed or
            address.index == NoValue or
            .dataBase == NoValue or
            .values[.dataBase].depth >= .depth

@@ -233,6 +233,7 @@ func emitFunctions(emitter: *Emitter, workers: u32)
     {
         var writer = Emitter{module: emitter.module, abi: emitter.abi, isNative: emitter.isNative, hasPlaces: emitter.hasPlaces, isPart: true, isOpen: emitter.isOpen,
                              checkStack: emitter.checkStack, trap: emitter.trap, split: emitter.split}
+        writer.asm.isFixed = emitter.asm.isFixed
         writer.functions.resize(emitter.module.functions.count)
         writer.sizes.resize(emitter.module.functions.count)
         for

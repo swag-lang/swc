@@ -301,6 +301,8 @@ private enum SearchShape
 {
     Plain
     Inverted     // The test is the opposite of the one of the search
+    Copied       // What is read first has a name of its own, and the variable takes it
+    Changed      // It takes it again after the test, with something else
     Other        // It compares with another number
     Written      // One of the ways out writes what was read
     Late         // The join does
@@ -334,8 +336,19 @@ private func addSearch(module: *IrModule, shape: SearchShape)
     let found  = b.addBlock()
     let leave  = shape == .Written ? b.addBlock() : join
     b.copy(index, b.op(.And, .I64, 0, b.integer(.I64, 3)))
-    read(ref b, place, index, item)
-    b.branch(b.op(.Eq, .I64, item, zero), join, blocks[0])
+    if shape == .Copied or shape == .Changed
+    {
+        let first = b.op(.Load, .I64, b.op(.Add, .I64, place, b.op(.Shl, .I64, index, b.integer(.I64, 3))))
+        let test  = b.op(.Eq, .I64, first, zero)
+        b.copy(item, shape == .Copied ? first : b.op(.Xor, .I64, first, b.integer(.I64, 1)))
+        b.branch(test, join, blocks[0])
+    }
+    else
+    {
+        read(ref b, place, index, item)
+        b.branch(b.op(.Eq, .I64, item, zero), join, blocks[0])
+    }
+
     b.begin(blocks[0])
     b.branch(b.op(.Eq, .I64, item, key), leave, blocks[1])
     b.begin(blocks[1])
@@ -389,6 +402,15 @@ private func addSearch(module: *IrModule, shape: SearchShape)
         let isThreaded = threader.run(ref module.functions[0], ref graph)
         Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
         Swag.require(isThreaded == (shape < .Other or shape == .Written), Format.toString("%", shape).toString())
+        if isThreaded
+        {
+            // The first test of the search goes to its end without the other one.
+            const Join = 4
+            let last  = module.functions[0].terminatorOf(0)
+            let tests = last.a == Join or last.b == Join
+            Swag.require(tests == (shape == .Changed), Format.toString("%", shape).toString())
+        }
+
         optimizeModule(ref module)
 
         let expected = expect JitProgram.compile(ref source)

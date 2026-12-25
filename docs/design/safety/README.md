@@ -156,7 +156,7 @@ mtd const at(index: u64)->*const T
 | `ends any <type>`, `ends any <type>.<field>` | The call ends no object of this type, and no such field, that others can show |
 | `drops <type>` | The call releases no value of this generic type |
 | `lends <place> to <group>` | The call leaves nothing to a task, not even until its end |
-| `holds <lock>`, `ends tls` | The call needs no lock, and does not run another task here |
+| `holds <lock>`, `ends tls` | The call needs no lock. One with a clause `locks` or `never locks` does not run another task here |
 | `<condition>` on values | No condition |
 | `locks <level>`, `never locks` | The call may take any lock, so nobody can make it with a lock held |
 | `waits <level>`, or `waits` for what has no level | The call waits for nothing, except for a lock |
@@ -173,6 +173,10 @@ written is checked, and is then what the callers see.
 
 These rules make a call safe without its body:
 
+- `ends <place>` ends what the place owns. What a field there only shows belongs to somebody else, and its end is
+  another place (`ends pair.item`), or `ends any <type>`.
+- A function that ends a part of an object of its caller leaves no view that ended in the fields of this object, at each
+  way out and before a call that can reach the object. The caller reads the object after the call.
 - What a call ends must not be reached by another of its arguments. Two locals are apart. Two pointers that can lead
   to the same type, by what their types hold, are not. The body can then use its parameters without asking whether
   they are the same.
@@ -257,7 +261,8 @@ A task is what runs on its own: a child of a `TaskGroup`, a `Task`, a partition 
 
 There is no other case, so that a write that another task can see at the same time cannot be written. A mutable global
 is atomic, guarded, bound to an executor or `tls`. `tls` belongs to a thread and not to a task: no view of it stays
-across a `join`, which can run another task on the same thread.
+across a `join`, which can run another task on the same thread. The same holds for a call that starts a task, for one through a value
+whose code is not known, and for a function that does not say what it locks, since it could do any of these.
 
 The compiler finds from its fields whether a type can be moved to another task, and whether it can be read by several.
 A view of local storage cannot be moved, a counter that is not atomic cannot be shared, a handle of the system that
@@ -359,6 +364,11 @@ level that `Swag.Level` gives to what holds its ends decides:
 - who receives from one channel sends to a higher one, whichever of the two it waits for;
 - who has the sending ends of several channels can wait to send to each one;
 - who has the receiving ends of several channels cannot wait to receive from one of them.
+
+The last two cannot both be right. One task sends to `first` then to `second`, and another one receives from `second` then from
+`first`: when `first` is full, both wait. No level tells them apart, since each task only follows its own order. So a stage spreads
+its work over several channels, and a stage with two sources is written in another way: the values of both kinds go through one
+channel, or each source has its own task.
 
 Follow a circle of such waits. A wait to send leads to who receives there, which can only wait to send, and higher. A
 wait to receive leads to who sends there, which can wait to receive from lower, or to send. So the levels go down, then

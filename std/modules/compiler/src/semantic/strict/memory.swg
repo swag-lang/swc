@@ -63,6 +63,14 @@ struct MemoryEvent
     partCount:   u32
     firstInner:  u32               // The same for the addresses of the values of a case, in [[Compiler.Semantic.MemoryFlow.inner]]
     innerCount:  u32
+    guarded:     TypeId = Native.Invalid     // Type of the field that ends too, wherever the struct with it is
+}
+
+// Holds the region of a variable of the program.
+struct KnownGlobal
+{
+    symbol: SymbolId
+    region: u32
 }
 
 // Holds a region that stands for an object and for what a call found inside it.
@@ -146,6 +154,7 @@ struct MemoryChecker
     signatures: maybe *const StrictSignatures
     code:       maybe *const IrFunction
     marks:      maybe *const KeptMarks
+    effects:    maybe *const ThreadEffects
     info:       maybe *const FunctionInfo
     index:      u32
     findings:   maybe *Array!{StrictFinding}
@@ -167,6 +176,7 @@ struct MemoryChecker
     result:     u32     // Region of the result, or `NoValue`
     error:      u32     // Region of the error, or `NoValue`
     globals:    MarkTable
+    globalList: Array!{KnownGlobal}     // The variables that `globals` has
     loose:      MarkTable
     many:       MarkTable     // By what a list of places is: the region that is any of them
     events:     Array!{MemoryEvent}
@@ -224,6 +234,7 @@ struct MemoryChecker
     given:        Array!{u32}            // By value: function of the program that it is the address of, or `NoValue`
     uses:         Array!{StrictMark}     // What statements read without an instruction, in the order of the code
     nextUse:      u64
+    threads:      Array!{StrictMark}     // Addresses of the variables `tls`
 
     // Used by the search of what an event ends.
     backStart: Array!{u32}
@@ -266,6 +277,7 @@ impl MemoryChecker
         where .code keeps function
         where .info keeps function
         where .marks keeps function
+        where .effects keeps function
         where .program keeps function
         where .signatures keeps function
         where .types keeps function
@@ -276,6 +288,7 @@ impl MemoryChecker
         .signatures = function.signatures
         .code       = function.code
         .marks      = function.marks
+        .effects    = function.effects
         .info       = function.info
         .index      = function.index
         .findings   = findings
@@ -290,6 +303,7 @@ impl MemoryChecker
         .readAll()
         .readScopes()
         .readCases()
+        .readShared()
         .nameOwnViews()
         .finish()
         if not .graph.isOver()
@@ -344,6 +358,7 @@ impl MemoryChecker
         let count = code.values.count
         .graph.limit = MinSteps + code.code.count * StepsPerInstruction
         .globals.clear()
+        .globalList.clear()
         .loose.clear()
         .many.clear()
         .far.clear()
@@ -360,6 +375,7 @@ impl MemoryChecker
         .ownViews.clear()
         .leaves = 0
         .uses.clear()
+        .threads.clear()
         .kept.clear()
         .captured.clear()
         .captures = NoValue
@@ -419,6 +435,11 @@ impl MemoryChecker
         {
             .uses.add(mark)
             .uses.backPtr().first = .valueAt(mark.first, mark.last)
+        }
+
+        for mark in .marks.strict where mark.kind == .Thread
+        {
+            .threads.add(mark)
         }
 
         for mark in .marks.strict where mark.kind == .Trusted
@@ -569,6 +590,7 @@ impl MemoryChecker
 
         let region = .graph.add(.Global, symbol, .program!.types.plainOf(.program.symbols[symbol].type))
         .globals.set(symbol, region)
+        .globalList.add({symbol, region})
         return region
     }
 

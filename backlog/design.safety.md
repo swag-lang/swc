@@ -115,9 +115,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   that leads there, `way.plain keeps name`, and the caller then follows the object that this field shows (`memory.keeps_behind.swg`).
 - Decided: a plain value that leaves an element of a block, as in a `swap` or a sort, says nothing of the other elements, and may stay out of its
   place at the end of the function. The elements of a block are not told apart, so a read of the element itself is accepted.
-- Refusals of right programs (`memory.stream_through.swg`): a value that writes through the list that it shows cannot write twice. So the
-  functions of `Core.ByteStream` that write have no clause `ends .writeBuffer.buffer`, and a strict caller can read a view of the list
-  that they released.
 - Evidence: an event can end some addresses of a region and not the others (`memorycase.swg`): those of the case of a union, and those
   that a call found inside an object that the same variable can show (`memory.found_part.swg`). The end of a value with an `opDrop` reads
   what this value shows (`memorydrop.swg`). The result is read again at the end of the function (`memory.deferred_end.swg`).
@@ -131,6 +128,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   to the local that it shows (`tests/strict/open/memory.two_ways.swg`). With the real `Array`, the program reads storage that was
   released in `release`, `devmode` and `release-safe`. With one such field, the error comes. A parameter is judged by its type, and is not
   concerned.
+- Decided: `ends pair` covers in the body what `pair` owns, and nothing that a field of it only shows. The body needs `ends pair.item` or
+  `ends any Item` for this, as the caller knows that `pair` does not own it (`memory.behind_a_view.swg`).
 - Evidence: a closure is one value for the checker, with its code and its captures, whatever holds it (`memoryclosure.swg`). The cases are
   `memory.closure_value.swg`, `memory.closure_values.swg`, `memory.closure_capture.swg`, `memory.closure_argument.swg`,
   `memory.taken_again.swg` and `memory.move_capture.swg`. `strictwatch.swg` with 40 seeds and every form accepts none of 342 with an
@@ -188,11 +187,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Decided: a `*void` will show nothing in a strict source, once only a trusted block can make a typed address from it. A closure or an
   interface that an object keeps still counts as a part of everything. To leave them out was tried and is not chosen, since it accepts
   storage that ended (`tests/strict/memory/memory.kept_unknown.swg`, and "Not chosen" of the design).
-- Agreed, not done: an object with a view of a part of itself, as `ConcatBuffer` with the address of its cursor. A function that ends a part of an
-  object leaves no view that ended in the fields of this object, when others reach it. This holds for methods and functions, at each way out,
-  `fail` and `defer` included, and before a call that can reach the same object. The callers rely on it, and read the object after the call.
-  No notation says it. Before this rule, 37 of the 149 ended views that the checker reports in `core` name `me`, not all for this reason
-  (`tests/strict/open/memory.own_view.swg`).
+- Decided: a function that ends a part of an object of its caller leaves no view that ended in the fields of this object, at each way out and
+  before a call that can reach the object. Its callers rely on it, and read the object after the call (`memoryown.swg`,
+  `memory.own_view.swg`, `memory.stream_through.swg`). A private function without a clause is not held to it: its callers know which objects
+  it leaves so. Only the fields of the object itself count, and not what is in the storage that it owns.
+- Refusals of right programs: a field that shows bytes from elsewhere, in an object that owns a list of bytes. Nothing says that the field never
+  shows this list, so the method that adds to the list must give the field a value again. `.input` of `tagbin/reader.swg`, `.origin` of
+  `ByteSink` and `.escapedKeys` of the reader of JSON are so.
 - Refused on purpose: `swap` and the sorts of `core`, for a type that owns an object. The two addresses can be the same one, and the elements of a
   block are not told apart, so that nothing proves that the value read was not moved. They need trusted blocks in `core`.
 - Question for the owner, from `gui`: a clause that names a list that nobody outside can see. 175 of the 323 clauses `ends any` of `gui`, counted by
@@ -269,9 +270,14 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   its own `send` or `receive` can wait while no other end is left in the function.
 - Decided: `Swag.Level` on the field, the parameter or the variable that holds an end gives its channel a level (`threads.channel_levels.swg`).
   Who receives from one channel sends to a higher one, and an end that goes to a place with another level is refused.
-- Question for the owner: a function with several sending ends can wait for each one, and a function with several receiving ends cannot wait
-  to receive. One of the two has to be refused, or a circle could turn at each of them. A stage that spreads its work seemed more useful than
-  one that joins several channels, which can use one channel for all of them once an end that sends can be cloned.
+- Decided: a function with several sending ends can wait for each one, and a function with several receiving ends cannot wait to receive.
+  The design has the example of the two tasks that both do it. A stage with two sources receives both kinds from one channel, or has a task
+  for each source, as the message says.
+- Evidence: a view of guarded storage ends with the lock (`threads.guarded_views.swg`, `threads.guarded_places.swg`), and one of a `tls`
+  variable ends when another task can run on the thread (`threads.tls.swg`). A function that takes the lock of a variable itself does not
+  need `ends` for it: nobody who calls it can have a view.
+- Decided meanwhile: a function without `locks` nor `never locks` counts as one that can run another task, instead of asking for `ends tls` on
+  each function that calls a function value. Only a function that says what it locks has to say `ends tls` as well.
 - Limit: an end inside an array or a generic type, and one given through a function value or an interface, has no level or is refused.
 - Limit: a call that receives an end by pointer and waits is refused in the function that has this end, since nothing tells that it waits for
   this channel only. The helper takes the end with `#move`.

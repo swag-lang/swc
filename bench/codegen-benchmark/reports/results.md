@@ -107,6 +107,65 @@ As a geometric mean, Swag takes this part of the time of the other compilers:
 | 18 kernels | 0.61 | 0.56 | 0.61 | 0.64 | 0.60 | 0.29 |
 | 22 programs | 0.62 | 0.74 | 0.70 | 0.75 | 0.65 | 0.52 |
 
+### Distance to the best of the others
+
+Each row against the fastest of the six other builds, in milliseconds. A negative number means that Swag takes less time.
+
+At least 5 percent ahead, 18 rows:
+
+| Row | Swag | Best other | Swag against it |
+|---|---:|---:|---:|
+| `life` | 16 | 233, gcc `-O3` v3 | -93% |
+| saxpy | 47 | 538, rustc `-O` | -91% |
+| `blur` | 27 | 79, clang `-O3` v3 | -66% |
+| Matrix multiply, transposed | 257 | 551, gcc `-O3` v3 | -53% |
+| Spectral norm | 196 | 378, gcc `-O2` | -48% |
+| `paths` | 177 | 319, clang `-O3` v3 | -45% |
+| Vector structs passed by value | 6 | 10, gcc `-O2` | -40% |
+| `raster` | 84 | 128, clang `-O3` v3 | -34% |
+| `base64` | 254 | 315, gcc `-O3` v3 | -19% |
+| Collatz, 6M starts | 742 | 904, clang `-O2` | -18% |
+| Integer reductions | 23 | 27, gcc `-O3` v3 | -15% |
+| `huffman` | 254 | 294, rustc `-O` | -14% |
+| `sudoku` | 150 | 169, gcc `-O3` v3 | -11% |
+| Complex rotation, split arrays | 65 | 73, clang `-O3` v3 | -11% |
+| N-body, 10M steps | 308 | 345, rustc `-O` | -11% |
+| Integer mix over three arrays | 37 | 41, gcc `-O3` v3 | -10% |
+| Byte arithmetic | 10 | 11, gcc `-O3` v3 | -9% |
+| `edit` | 206 | 220, clang `-O3` v3 | -6% |
+
+Within 4 percent, 21 rows, where the order can change from one pass to the next:
+
+| Row | Swag | Best other | Swag against it |
+|---|---:|---:|---:|
+| `bigint` | 141 | 146, rustc `-O` | -3% |
+| Sieve of Eratosthenes, 100M | 657 | 676, rustc `-O` | -3% |
+| Matrix multiply, 1024x1024 f32 | 147 | 151, gcc `-O2` | -3% |
+| `rays` | 155 | 159, gcc `-O3` v3 | -3% |
+| Mandelbrot, 2400x2400 | 469 | 477, clang `-O2` | -2% |
+| Trial division | 191 | 194, clang `-O2` | -2% |
+| `json` | 228 | 231, clang `-O2` | -1% |
+| `fft` | 99 | 100, rustc `-O` | -1% |
+| Quicksort | 764 | 765, gcc `-O2` | 0% |
+| `lu` | 98 | 98, gcc `-O3` v3 | 0% |
+| `words` | 300 | 300, clang `-O3` v3 | 0% |
+| FNV-1a hash | 781 | 779, rustc `-O` | 0% |
+| `queens` | 152 | 151, gcc `-O3` v3 | +1% |
+| Matrix multiply, rows as slices | 147 | 146, clang `-O3` v3 | +1% |
+| Recursive Fibonacci | 362 | 359, gcc `-O2` | +1% |
+| `sha256` | 208 | 206, gcc `-O3` v3 | +1% |
+| `hashmap` | 216 | 212, gcc `-O2` | +2% |
+| `lz` | 315 | 309, clang `-O3` v3 | +2% |
+| `vm` | 489 | 476, rustc `-O` | +3% |
+| `kmeans` | 215 | 209, gcc `-O3` v3 | +3% |
+| `treap` | 282 | 274, gcc `-O3` v3 | +3% |
+
+Behind, 1 row:
+
+| Row | Swag | Best other | Swag against it |
+|---|---:|---:|---:|
+| `regex` | 199 | 190, gcc `-O3` v3 | +5% |
+
 A program that the compiler was not worked on with says more than one that it was. The last five programs of the table were
 written for that, and measured once before any change, on the host of the time and against the usual builds: Swag was the
 first on `base64` and `raster`, and behind the best compiler on `kmeans` (10 percent), `sudoku` (15 percent) and `regex`

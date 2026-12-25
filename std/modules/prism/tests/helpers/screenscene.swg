@@ -20,6 +20,10 @@ impl ScreenScene
     const Width  = 96_u32
     const Height = 64_u32
 
+    // First level of the hierarchical depth, half of the next power of two of each side.
+    const PyramidWidth  = 64_u32
+    const PyramidHeight = 32_u32
+
     // Returns the bytes of a matrix as the shaders have them.
     private func columnsOf(matrix: Matrix4x4)->Shading.Columns4x4
     {
@@ -122,4 +126,67 @@ impl ScreenScene
         .motion.add([motion.x, motion.y, Math.log2(past), 0])
         .previous.add(past)
     }
+}
+
+// Returns the levels of the hierarchical depth of a scene, the largest first, as [[reduceDepth]] makes them.
+func pyramidOf(scene: *const ScreenScene, levels: u32)->Array!{Shading.F32x4}
+{
+    var result: #returntype
+    var width  = ScreenScene.PyramidWidth
+    var height = ScreenScene.PyramidHeight
+    var before = 0_u64
+    for level in levels
+    {
+        let start = result.count
+        for y in height
+        {
+            for x in width
+            {
+                var range: Shading.F32x4 = [1, 0, 0, 0]
+                for corner in 4_u32
+                {
+                    let u = x * 2 + (corner & 1)
+                    let v = y * 2 + (corner >> 1)
+                    if level == 0
+                    {
+                        let depth = scene.depth[cast(u64, Swag.min(v, ScreenScene.Height - 1)) * ScreenScene.Width + Swag.min(u, ScreenScene.Width - 1)]
+                        range = [Swag.min(range.x, depth), Swag.max(range.y, depth), 0, 0]
+                    }
+                    else
+                    {
+                        let child = result[before + cast(u64, v) * width * 2 + u]
+                        range = [Swag.min(range.x, child.x), Swag.max(range.y, child.y), 0, 0]
+                    }
+                }
+
+                result.add(range)
+            }
+        }
+
+        before = start
+        width  = Swag.max(width / 2, 1)
+        height = Swag.max(height / 2, 1)
+    }
+
+    return result
+}
+
+// Returns a guide at the resolution of the rays, as [[writeGuide]] makes it.
+func guideOf(scene: *const ScreenScene, scale: u32)->Array!{Shading.F32x4}
+{
+    var result: #returntype
+    let offset = scene.view.signalOffset(scale)
+    for y in ScreenScene.Height / scale
+    {
+        for x in ScreenScene.Width / scale
+        {
+            let p      = scene.view.signalPixel([cast(s32, x), cast(s32, y)], scale, offset)
+            let index  = cast(u64, p.y) * ScreenScene.Width + cast(u64, p.x)
+            let stored = scene.depth[index]
+            let normal = scene.normals[index]
+            result.add([stored >= 1 ? 0.0_f32 : scene.view.linearDepth(stored), normal.x, normal.y, normal.z])
+        }
+    }
+
+    return result
 }

@@ -104,16 +104,6 @@ internal struct LightSlice
     indices: Array!{u32}         // GPU light indices, cluster by cluster.
 }
 
-// Push constants of the passes that build the cluster lists on the GPU
-// (`shaders/lightclusters.comp`).
-internal struct LightClusterConstants
-{
-    lightData:  u32     // Entry of the light data in the buffer table.
-    inputWord:  u32     // Word of the light data where the build inputs start.
-    boundCount: u32     // Local lights with a bound.
-    unused:     u32
-}
-
 // One buffer of light data, in upload memory, mapped while it lives.
 internal struct LightBuffer
 {
@@ -262,6 +252,7 @@ impl LightGrid
 
     private const LightsSource   = #run shaderText(#include("shaders/lights.glsl"))
     private const ClustersSource = #run shaderText(#include("shaders/lightclusters.comp"))
+    private const ClustersFile   = #include("shaders/lightclusters.swg")
 
     // Returns the GLSL functions that read the lights of the grid at a surface point.
     //
@@ -1025,6 +1016,29 @@ internal impl LightGrid
         }
     }
 
+    // The passes count the lights of each cluster, give it its first entry, then list them.
+    const ClusterPassCount = 3_u32
+
+    // Returns the GLSL text of a pass.
+    func clusterSource(pass: u32)->String
+    {
+        const Names: [ClusterPassCount] string = ["COUNT", "OFFSETS", "LIST"]
+        var result = String.from("#version 450\n#define LIGHT_CLUSTERS_")
+        result += Names[pass]
+        result += "\n"
+        result += ClustersSource
+        return result
+    }
+
+    // Returns the stage of a pass, from its GLSL text.
+    func clusterShaders(pass: u32, glsl: string)->ShaderSources
+    {
+        const Swags: [ClusterPassCount] string = [#run swagShader("countClusterLights", "lightclusters.swg", ClustersFile),
+                                                  #run swagShader("placeClusterLists", "lightclusters.swg", ClustersFile),
+                                                  #run swagShader("listClusterLights", "lightclusters.swg", ClustersFile)]
+        return {glslCompute: glsl, swagCompute: Swags[pass], name: "lightclusters.comp"}
+    }
+
     // Creates on `device` the compute pipelines of [[LightGrid.recordClusters]], once.
     mtd prepareClusters(device: IDevice) fail
     {
@@ -1042,14 +1056,10 @@ internal impl LightGrid
             }
         }
 
-        let passes: [3] string = ["LIGHT_CLUSTERS_COUNT", "LIGHT_CLUSTERS_OFFSETS", "LIGHT_CLUSTERS_LIST"]
-        for pass, index in passes
+        for pass in ClusterPassCount
         {
-            var source = String.from("#version 450\n#define ")
-            source += pass
-            source += "\n"
-            source += ClustersSource
-            .clusterPipelines[index] = try device.createComputePipeline({shaders: {glslCompute: source, name: "lightclusters.comp"}, pushConstantBytes: cast(u32, #sizeof(LightClusterConstants))})
+            let source = clusterSource(pass)
+            .clusterPipelines[pass] = try device.createComputePipeline({shaders: clusterShaders(pass, source), pushConstantBytes: cast(u32, #sizeof(Shading.LightClusterPush))})
         }
     }
 
@@ -1241,7 +1251,7 @@ internal struct LightClusterPass
     data:      GraphResource     // The light data, imported.
     buffer:    BufferHandle
     groups:    u32
-    constants: LightClusterConstants
+    constants: Shading.LightClusterPush
     pipelines: [3] PipelineHandle
 }
 

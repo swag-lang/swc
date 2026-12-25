@@ -20,50 +20,50 @@ using Core, Core.Math
 #[Swag.NoCopy]
 struct GlobalIllumination
 {
-    volume:          ProbeVolume
-    constants:       GpuProbeVolume
-    irradiance:      TextureHandle     // Irradiance maps with the emission history below, Rgba16Float.
-    visibility:      TextureHandle     // Mean and mean square distance maps of every probe, Rg16Float.
-    irradianceEntry: Descriptor
-    visibilityEntry: Descriptor
-    sampler:         SamplerHandle     // Bilinear, clamped, without mips.
-    samplerEntry:    Descriptor
-    data:            BufferHandle     // Three texels per probe: offset and state, grid coordinate and updates, blend frames and excess (`shaders/probes.glsl`).
-    dataEntry:       Descriptor
-    schedule:        BufferHandle     // The probes a frame updates and the arguments of its dispatches (`shaders/probecommon.glsl`).
-    scheduleEntry:   Descriptor
-    constantBuffer:  BufferHandle     // The GpuProbeVolume of the frame.
-    constantEntry:   Descriptor
-    rays:            BufferHandle     // Two texels per ray a frame traces: its result, then its geometric offset and emitted radiance.
-    raysEntry:       Descriptor
-    cache:           RadianceCache      // Persistent world-space radiance gathered by probe rays.
-    irradianceStore: Descriptor         // The irradiance atlas as a storage image.
-    visibilityStore: Descriptor         // The distance atlas as a storage image.
-    trace:           TraceConstants     // Tables of the traced scene of the frame, for the trace.
-    hits:            BufferHandle       // Hits of the hardware trace whose light waits for the lighting pass, after its dispatch.
-    hitsEntry:       Descriptor
-    pipelines:       [7] PipelineHandle     // By ProbeStage.
-    tracePipelines:  [4] PipelineHandle     // Each ProbeTraceVariant is built on its first use.
-    lightPipelines:  [2] PipelineHandle     // Lighting of the deferred hits, for the general then the diffuse hardware trace.
-    defersLight:     bool     // Whether the trace of the frame leaves the light of its hits to a pass of its own.
-    traceVariant:    ProbeTraceVariant
-    traceRayQuery:   bool
-    passes:          [7] ProbePass
-    graphicsHandoff: GraphBarrierPass
-    debug:           ProbeDebug     // The debug view of the settings.
-    active:          bool           // Whether the shading of the frame reads the probes.
-    updated:         bool           // Whether a frame updated the probes since their layout was set.
-    lightingHash:    u64            // Hash of the lights, environment and geometry of the last frame.
-    lightingKnown:   bool           // Whether `lightingHash` holds a frame's lighting.
-    gatherFrame:     u32            // The directional cache can outlive a probe layout.
-    gridFrame:       u32            // Last frame that replaced a large part of the probes: a first layout, a cut, or a new spacing.
-    scrollFrame:     u32            // Last frame whose grid was not the one of the frame before.
-    lightingFrame:   u32            // Frame of the last edit of the lighting, zero before any.
-    lightingMoving:  bool           // Whether that edit followed another one by a few frames.
-    geometryRevision: u64           // Streamed geometry seen by the fixed rays.
-    geometryFrame:    u32           // Last batch, pending a sweep without another arrival.
-    placementHash:   u64            // Rigid geometry, instance transforms and material coverage used by the fixed rays.
-    placementFrame:  u32            // First frame that can supply a current placement for that geometry.
+    volume:           ProbeVolume
+    constants:        GpuProbeVolume
+    irradiance:       TextureHandle     // Irradiance maps with the emission history below, Rgba16Float.
+    visibility:       TextureHandle     // Mean and mean square distance maps of every probe, Rg16Float.
+    irradianceEntry:  Descriptor
+    visibilityEntry:  Descriptor
+    sampler:          SamplerHandle     // Bilinear, clamped, without mips.
+    samplerEntry:     Descriptor
+    data:             BufferHandle     // Three texels per probe: offset and state, grid coordinate and updates, blend frames and excess (`shaders/probes.glsl`).
+    dataEntry:        Descriptor
+    schedule:         BufferHandle     // The probes a frame updates and the arguments of its dispatches (`shaders/probecommon.glsl`).
+    scheduleEntry:    Descriptor
+    constantBuffer:   BufferHandle     // The GpuProbeVolume of the frame.
+    constantEntry:    Descriptor
+    rays:             BufferHandle     // Two texels per ray a frame traces: its result, then its geometric offset and emitted radiance.
+    raysEntry:        Descriptor
+    cache:            RadianceCache      // Persistent world-space radiance gathered by probe rays.
+    irradianceStore:  Descriptor         // The irradiance atlas as a storage image.
+    visibilityStore:  Descriptor         // The distance atlas as a storage image.
+    trace:            TraceConstants     // Tables of the traced scene of the frame, for the trace.
+    hits:             BufferHandle       // Hits of the hardware trace whose light waits for the lighting pass, after its dispatch.
+    hitsEntry:        Descriptor
+    pipelines:        [7] PipelineHandle     // By ProbeStage.
+    tracePipelines:   [4] PipelineHandle     // Each ProbeTraceVariant is built on its first use.
+    lightPipelines:   [2] PipelineHandle     // Lighting of the deferred hits, for the general then the diffuse hardware trace.
+    defersLight:      bool     // Whether the trace of the frame leaves the light of its hits to a pass of its own.
+    traceVariant:     ProbeTraceVariant
+    traceRayQuery:    bool
+    passes:           [7] ProbePass
+    graphicsHandoff:  GraphBarrierPass
+    debug:            ProbeDebug     // The debug view of the settings.
+    active:           bool           // Whether the shading of the frame reads the probes.
+    updated:          bool           // Whether a frame updated the probes since their layout was set.
+    lightingHash:     u64            // Hash of the lights, environment and geometry of the last frame.
+    lightingKnown:    bool           // Whether `lightingHash` holds a frame's lighting.
+    gatherFrame:      u32            // The directional cache can outlive a probe layout.
+    gridFrame:        u32            // Last frame that replaced a large part of the probes: a first layout, a cut, or a new spacing.
+    scrollFrame:      u32            // Last frame whose grid was not the one of the frame before.
+    lightingFrame:    u32            // Frame of the last edit of the lighting, zero before any.
+    lightingMoving:   bool           // Whether that edit followed another one by a few frames.
+    geometryRevision: u64            // Streamed geometry seen by the fixed rays.
+    geometryFrame:    u32            // Last batch, pending a sweep without another arrival.
+    placementHash:    u64            // Rigid geometry, instance transforms and material coverage used by the fixed rays.
+    placementFrame:   u32            // First frame that can supply a current placement for that geometry.
 }
 
 enum ProbeTraceVariant
@@ -86,19 +86,6 @@ enum ProbeStage
     Visibility     // Blends the distances of the rays into the distance maps.
 }
 
-// Push constants of the probe passes: see `shaders/probecommon.glsl`.
-struct ProbePushConstants
-{
-    volume:     u32
-    rays:       u32
-    data:       u32
-    target:     u32
-    cache:      u32
-    maxFull:    u32
-    maxPartial: u32
-    maxListed:  u32
-}
-
 // Records one stage of the update of the probes.
 struct ProbePass
 {
@@ -111,7 +98,7 @@ impl IRenderPass for ProbePass
     mtd impl record(_: *const RenderGraph, commands: *CommandList, _: GraphItems)
     {
         let probes = unwrap .probes
-        var push   = ProbePushConstants{probes.constantEntry.index, probes.raysEntry.index, probes.dataEntry.index, 0, probes.cache.descriptor.index}
+        var push   = Shading.ProbePush{probes.constantEntry.index, probes.raysEntry.index, probes.dataEntry.index, 0, probes.cache.descriptor.index}
         switch .stage
         {
         case .Trace: commands.setPipeline(probes.tracePipelines[cast(u32, probes.traceVariant)])
@@ -189,6 +176,13 @@ struct ProbeResources
     constants:  GraphResource     // The constants passed between queues during an asynchronous update.
 }
 
+// What the shaders that read the probes share in Swag, then their passes alone.
+const SwagProbes = #run swagFile("probes.swg", #include("shaders/probes.swg"))
+private const SwagProbeCommon   = #run swagFile("probecommon.swg", #include("shaders/probecommon.swg"))
+private const SwagRadianceCache = #run swagFile("radiancecache.swg", #include("shaders/radiancecache.swg"))
+
+#assert(#sizeof(GpuProbeVolume) == #sizeof(Shading.ProbeConstants))
+
 impl GlobalIllumination
 {
     // Three placement and scheduling texels, then two directional radiance texels per probe.
@@ -259,39 +253,39 @@ impl GlobalIllumination
         device.destroyBuffer(.constantBuffer)
         device.destroyBuffer(.rays)
         device.destroyBuffer(.hits)
-        .irradiance      = {}
-        .visibility      = {}
-        .sampler         = {}
-        .data            = {}
-        .schedule        = {}
-        .constantBuffer  = {}
-        .rays            = {}
-        .irradianceEntry = {}
-        .visibilityEntry = {}
-        .samplerEntry    = {}
-        .dataEntry       = {}
-        .scheduleEntry   = {}
-        .constantEntry   = {}
-        .raysEntry       = {}
-        .hits            = {}
-        .hitsEntry       = {}
-        .irradianceStore = {}
-        .visibilityStore = {}
-        .pipelines       = [{}, {}, {}, {}, {}, {}, {}]
-        .tracePipelines  = [{}, {}, {}, {}]
-        .lightPipelines  = [{}, {}]
-        .defersLight     = false
-        .traceVariant    = .Software
-        .traceRayQuery   = false
-        .active          = false
-        .updated         = false
-        .volume          = {}
-        .lightingKnown   = false
-        .lightingFrame   = 0
-        .lightingMoving  = false
-        .placementFrame  = 0
-        .geometryRevision = 0
-        .geometryFrame    = 0
+        .irradiance            = {}
+        .visibility            = {}
+        .sampler               = {}
+        .data                  = {}
+        .schedule              = {}
+        .constantBuffer        = {}
+        .rays                  = {}
+        .irradianceEntry       = {}
+        .visibilityEntry       = {}
+        .samplerEntry          = {}
+        .dataEntry             = {}
+        .scheduleEntry         = {}
+        .constantEntry         = {}
+        .raysEntry             = {}
+        .hits                  = {}
+        .hitsEntry             = {}
+        .irradianceStore       = {}
+        .visibilityStore       = {}
+        .pipelines             = [{}, {}, {}, {}, {}, {}, {}]
+        .tracePipelines        = [{}, {}, {}, {}]
+        .lightPipelines        = [{}, {}]
+        .defersLight           = false
+        .traceVariant          = .Software
+        .traceRayQuery         = false
+        .active                = false
+        .updated               = false
+        .volume                = {}
+        .lightingKnown         = false
+        .lightingFrame         = 0
+        .lightingMoving        = false
+        .placementFrame        = 0
+        .geometryRevision      = 0
+        .geometryFrame         = 0
         .constants.cascades[3] = 0
     }
 
@@ -425,15 +419,15 @@ impl GlobalIllumination
         .irradianceStore = try device.createStorageTextureDescriptor(.irradiance, 0)
         .visibilityStore = try device.createStorageTextureDescriptor(.visibility, 0)
 
-        .pipelines[cast(u32, ProbeStage.Schedule)] = try compile(device, "probeschedule.comp", "", ScheduleSource, false)
+        .pipelines[cast(u32, ProbeStage.Schedule)] = try compile(device, .Schedule)
         if settings.useRadianceCache
         {
-            .pipelines[cast(u32, ProbeStage.Cache)] = try compile(device, "probecache.comp", "", CacheSource, false)
+            .pipelines[cast(u32, ProbeStage.Cache)] = try compile(device, .Cache)
         }
 
-        .pipelines[cast(u32, ProbeStage.Relocate)]   = try compile(device, "proberelocate.comp", "", RelocateSource, false)
-        .pipelines[cast(u32, ProbeStage.Irradiance)] = try compile(device, "probeupdate.comp", "#define PROBE_IRRADIANCE\n", UpdateSource, false)
-        .pipelines[cast(u32, ProbeStage.Visibility)] = try compile(device, "probeupdate.comp", "", UpdateSource, false)
+        .pipelines[cast(u32, ProbeStage.Relocate)]   = try compile(device, .Relocate)
+        .pipelines[cast(u32, ProbeStage.Irradiance)] = try compile(device, .Irradiance)
+        .pipelines[cast(u32, ProbeStage.Visibility)] = try compile(device, .Visibility)
         .passes = [{me, .Schedule}, {me, .Trace}, {me, .Light}, {me, .Cache}, {me, .Relocate}, {me, .Irradiance}, {me, .Visibility}]
     }
 
@@ -454,11 +448,42 @@ impl GlobalIllumination
         return result
     }
 
-    private func compile(device: IDevice, name, define: string, stage: string, traces: bool)->PipelineHandle fail
+    private func compile(device: IDevice, stage: ProbeStage)->PipelineHandle fail
     {
-        let source    = stageSource(define, stage, traces)
-        let constants = traces ? #sizeof(TraceConstants) : #sizeof(ProbePushConstants)
-        return try device.createComputePipeline({shaders: {glslCompute: source, name: name}, pushConstantBytes: cast(u32, constants)})
+        let source  = passSource(stage)
+        var shaders = passShaders(stage)
+        shaders.glslCompute = source
+        return try device.createComputePipeline({shaders: shaders, pushConstantBytes: cast(u32, #sizeof(Shading.ProbePush))})
+    }
+
+    // Returns the GLSL of a pass that traces no ray, with what it shares.
+    func passSource(stage: ProbeStage)->String
+    {
+        return stageSource(stage == .Irradiance ? "#define PROBE_IRRADIANCE\n" : "", passShaders(stage).glslCompute, false)
+    }
+
+    // Returns the shaders of a pass that traces no ray, the GLSL without what it shares.
+    func passShaders(stage: ProbeStage)->ShaderSources
+    {
+        const ScheduleSwag   = #run probeShader("scheduleProbes", "probeschedule.swg", #include("shaders/probeschedule.swg"))
+        const RelocateSwag   = #run probeShader("relocateProbes", "proberelocate.swg", #include("shaders/proberelocate.swg"))
+        const IrradianceSwag = #run probeShader("updateProbeIrradiance", "probeupdate.swg", #include("shaders/probeupdate.swg"))
+        const VisibilitySwag = #run probeShader("updateProbeVisibility", "probeupdate.swg", #include("shaders/probeupdate.swg"))
+        const CacheSwag      = #run kept(swagStage("collectProbeRays", [SwagCommon, SwagProbes, SwagProbeCommon, SwagRadianceCache, swagFile("probecache.swg", #include("shaders/probecache.swg"))]))
+        switch stage
+        {
+        case .Schedule:   return {glslCompute: ScheduleSource, swagCompute: ScheduleSwag, name: "probeschedule.comp"}
+        case .Cache:      return {glslCompute: CacheSource, swagCompute: CacheSwag, name: "probecache.comp"}
+        case .Relocate:   return {glslCompute: RelocateSource, swagCompute: RelocateSwag, name: "proberelocate.comp"}
+        case .Irradiance: return {glslCompute: UpdateSource, swagCompute: IrradianceSwag, name: "probeupdate.comp"}
+        case .Visibility: return {glslCompute: UpdateSource, swagCompute: VisibilitySwag, name: "probeupdate.comp"}
+        default:          return {}     // The trace and its light have no text here.
+        }
+    }
+
+    private func probeShader(entry, name: string, source: [..] const u8)->string
+    {
+        return kept(swagStage(entry, [SwagCommon, SwagProbes, SwagProbeCommon, swagFile(name, source)]))
     }
 
     // Returns the definitions of the probe trace, which has ray queries only with `rayQuery`.
@@ -506,17 +531,13 @@ impl GlobalIllumination
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        func prepare(device: *VulkanDevice, name, define: string, stage: string)
+        for stage in [ProbeStage.Schedule, .Cache, .Relocate, .Irradiance, .Visibility]
         {
-            let text = stageSource(define, stage, false)
-            device.prepareComputePipeline({shaders: {glslCompute: text, name: name}})
+            let source  = passSource(stage)
+            var shaders = passShaders(stage)
+            shaders.glslCompute = source
+            device.prepareComputePipeline({shaders: shaders})
         }
-
-        prepare(device, "probeschedule.comp", "", ScheduleSource)
-        prepare(device, "probecache.comp", "", CacheSource)
-        prepare(device, "proberelocate.comp", "", RelocateSource)
-        prepare(device, "probeupdate.comp", "#define PROBE_IRRADIANCE\n", UpdateSource)
-        prepare(device, "probeupdate.comp", "", UpdateSource)
     }
 
     // Places the cascades using the scene bounds and eye, then counts the frame.
@@ -656,8 +677,8 @@ impl GlobalIllumination
             let started  = beginViewPipeline(activity, .traceRayQuery ? "Probe trace (hardware)" : "Probe trace (software)")
             var compiled = false
             defer endViewPipeline(activity, started, compiled)
-            let defines = traceDefines(.traceRayQuery, diffuse)
-            deref pipeline = try compile(device, "probetrace.comp", defines, TraceSource, traces: true)
+            let source = stageSource(traceDefines(.traceRayQuery, diffuse), TraceSource, true)
+            deref pipeline = try device.createComputePipeline({shaders: {glslCompute: source, name: "probetrace.comp"}, pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
             compiled       = true
         }
 

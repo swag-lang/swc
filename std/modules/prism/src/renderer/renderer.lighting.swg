@@ -669,7 +669,8 @@ private impl Renderer
             // A dense primitive casts the clusters of a cut of its hierarchy where that is cheaper,
             // cut on the GPU when the frame cuts there, through the paged pipeline that decodes
             // their packed pages.
-            let paged = not moving and not filters and not deformed and .clusterCasters(item.primitive) ? try .pipelineFor(gpu, .Shadow, false, false, paged: true) : PipelineCache.Missing
+            let mirrored = material.frontFaceShadow and world.mirrored[item.instance]
+            let paged = not moving and not filters and not material.frontFaceShadow and not deformed and .clusterCasters(item.primitive) ? try .pipelineFor(gpu, .Shadow, false, false, paged: true) : PipelineCache.Missing
             if paged != PipelineCache.Missing and try .materialPipelineReady(paged, cache, optional: true)
             {
                 if .gpuCulling.cutsOnGpu and .queueShadowClusterCut(world, view, index, deref item, paged)
@@ -696,7 +697,7 @@ private impl Renderer
                 continue
             }
 
-            let pipeline = try .pipelineFor(gpu, filters ? .ShadowFilter : .Shadow, false, deformed)
+            let pipeline = try .pipelineFor(gpu, filters ? .ShadowFilter : .Shadow, mirrored, deformed)
             if try .materialPipelineReady(pipeline, cache)
             {
                 let level = .shadowLevel(world, view, item.instance, item.primitive)

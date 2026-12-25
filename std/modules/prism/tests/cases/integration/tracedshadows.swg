@@ -61,7 +61,7 @@ func shadowReadsHistory(renderer: *const Prism.Renderer)->bool
     let filter = screen.temporalPipelines[cast(u32, ScreenTemporalSignal.Occlusion)]
     for ref dispatch in screen.dispatches where dispatch.pipeline.id == filter.id
     {
-        let flags = cast(ScreenTemporalFlags, dispatch.constants[#offsetof(ScreenTemporalConstants.flags) / 4])
+        let flags = cast(ScreenTemporalFlags, dispatch.constants[#offsetof(Shading.TemporalPush.flags) / 4])
         return (flags & ScreenTemporalFlags.HistoryValid) != 0
     }
 

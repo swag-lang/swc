@@ -66,7 +66,10 @@ internal impl Renderer
                 rows.add({inverse.m[0, axis], inverse.m[1, axis], inverse.m[2, axis], inverse.m[3, axis]})
             }
 
-            rows.add({cast(f32, decal.material), cast(f32, placeholder), 0, 0})
+            // The first inverse row measures signed depth, including the projector scale.
+            let axis = Vector3{inverse.m[0, 0], inverse.m[1, 0], inverse.m[2, 0]}
+            let facing = decal.facing > 0 ? -1 / (axis.length() * decal.facing) : 0
+            rows.add({cast(f32, decal.material), cast(f32, placeholder), facing, 0})
         }
 
         // Keep offsets and indices as integers even for tables beyond float precision.

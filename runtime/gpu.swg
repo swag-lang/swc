@@ -18,6 +18,12 @@ func buffer!{T}(set, binding, index: u32)->[*] T
 // A device can then read it once for many invocations, and in another order than the program.
 func readBuffer!{T}(set, binding, index: u32)->[*] const T
 
+// Does the same for a buffer that several invocations read and write at the same time: each one sees what the others wrote.
+//
+// It tells nothing about the order in which they see it: see [[Swag.Gpu.memoryBarrier]]. A device goes further to find such
+// memory, and has nothing to gain from it when an invocation reads only what it wrote.
+func coherentBuffer!{T}(set, binding, index: u32)->[*] T
+
 // Image of two dimensions that a shader reads, which only an address names.
 struct Texture2D
 {

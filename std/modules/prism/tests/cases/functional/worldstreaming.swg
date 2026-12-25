@@ -291,7 +291,7 @@ impl Streaming.ISource for CatalogReadSource
     camera.distance *= 3
 
     // Draws a frame and returns the coverage it measures for the image.
-    let coverageOf = func|ref renderer, ref world, camera, target|()->f32
+    let coverageOf = func|ref renderer, ref world, ref camera, target|()->f32
     {
         expect renderer.render(ref world, camera, target, {})
         let streaming = unwrap renderer.imageStreaming

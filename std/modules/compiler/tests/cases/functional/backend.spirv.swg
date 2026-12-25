@@ -250,6 +250,27 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     Swag.require(wrong.shaders[0].failure == "a write to a buffer that 'Gpu.readBuffer' gives", wrong.message)
 }
 
+// A buffer where each invocation sees what the others write says so, whether the shader writes it or not.
+#test
+{
+    let text   = """
+            #[Swag.Shader(.Compute)]
+            func claim(push: Push)
+            {
+                let index  = Gpu.globalInvocationId().x
+                let source = Gpu.%!{u32}(0, 2, push.source)
+                let target = Gpu.buffer!{F32x4}(0, 2, push.target)
+                if Gpu.atomicExchange(ref source[index], 1) == 0
+                {
+                    target[index] = [1, 2, 3, 4]
+                }
+            }
+        """
+    let alone  = shaders(Format.toString(text, "buffer"))
+    let shared = shaders(Format.toString(text, "coherentBuffer"))
+    Swag.require(shared.count(.MemberDecorate) == alone.count(.MemberDecorate) + 1)
+}
+
 // Textures and images: the format says what can be read without being named in the capabilities.
 #test
 {
@@ -1146,4 +1167,85 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
             func f(push: Push) { Swag.Gpu.buffer!{u32}(0, 2, push.target)[0] = climb(push.depth); }
         """)
     Swag.require(report.shaders[0].failure == "a call to a function that is not known when it is compiled, or that calls itself")
+}
+
+// A loop that a turn can leave is not copied when its turns make much code, since most of them may never run.
+#test
+{
+    let report = shaders("""
+            #[Swag.Shader(.Compute)]
+            func find(push: Push)
+            {
+                let key    = Gpu.globalInvocationId().x
+                let source = Gpu.coherentBuffer!{u32}(0, 2, push.source)
+                var place  = 0_u32
+                for i in 16_u32
+                {
+                    let at    = (key * #wrap 7919 + #wrap i) & 1023
+                    let state = Gpu.atomicAdd(ref source[at], 0)
+                    let mixed = (state ^ (state >> 7) ^ (state >> 13)) * #wrap 73856093
+                    let other = (mixed ^ (mixed >> 5) ^ (mixed >> 11)) * #wrap 19349663
+                    if other == key or state == 0 or (other ^ mixed) % 77 == key % 77
+                    {
+                        place = at + 1
+                        break
+                    }
+                }
+
+                Gpu.buffer!{u32}(0, 2, push.target)[key] = place
+            }
+        """)
+    Swag.require(report.count(.LoopMerge) == 1 and report.count(.AtomicIAdd) == 1)
+}
+
+// What gives the same result at each turn leaves a short loop, but not a long one, where it would hold a register for the time
+// of many operations. What gives the address of a load leaves both.
+#test
+{
+    const Start =
+        """
+            #[Swag.Shader(.Compute)]
+            func follow(push: Push)
+            {
+                let source = Gpu.buffer!{f32}(0, 2, push.source)
+                let id     = Gpu.globalInvocationId()
+                let width  = cast(f32, id.x) + push.scale
+                var sum    = id.y
+                var total  = 0.0
+                var i      = 0_u32
+                while true
+                {
+                    total += source[(id.z ^ id.x) & 15]
+                    total += Swag.sqrt(width) * cast(f32, sum & 7)
+        """
+    const Turn = "\nsum = (sum ^ (sum >> 3)) * #wrap 73856093 + #wrap i\n"
+    const End  =
+        """
+                    i += 1
+                    if i >= push.count
+                    {
+                        break
+                    }
+                }
+
+                Gpu.buffer!{f32}(0, 2, push.target)[id.x] = total
+            }
+        """
+    for turns in [1_u32, 200]
+    {
+        var text = String.from(Start)
+        for turns
+        {
+            text += Turn
+        }
+
+        text += End
+        let report = shaders(text.toString())
+        let loop   = report.placesOf(.LoopMerge)
+        let roots  = report.placesOf(.ExtInst)     // The root comes before the other ones.
+        let xors   = report.placesOf(.BitwiseXor)
+        Swag.require(loop.count == 1)
+        Swag.require((roots[0] < loop[0]) == (turns == 1))
+        Swag.require(xors[0] < loop[0])
+    }
 }

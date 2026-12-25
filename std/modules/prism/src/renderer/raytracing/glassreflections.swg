@@ -11,28 +11,6 @@ struct GlassReflectionConstants
     motion:      u32
 }
 
-struct GlassHistoryConstants
-{
-    samples:            u32
-    motion:             u32
-    previous:           u32
-    previousPlacements: u32
-    destination:        u32
-    placements:         u32
-    origin:             u32
-    previousOrigin:     u32
-    checkTarget:        u32
-    cut:                u32
-}
-
-struct GlassSpatialConstants
-{
-    samples:     u32
-    placements:  u32
-    destination: u32
-    depth:       u32
-}
-
 struct GlassReflectionFilter
 {
     color: GraphResource
@@ -144,16 +122,18 @@ struct GlassReflectionPass
 
 impl GlassReflectionPass
 {
-    private const ScreenSource  = #run shaderText(#include("../screenspace/shaders/screenspace.glsl"))
-    private const HistorySource = #run shaderText(#include("shaders/glassreflections.temporal.comp"))
-    private const SpatialSource = #run shaderText(#include("shaders/glassreflections.spatial.comp"))
+    private const ScreenSource = #run shaderText(#include("../screenspace/shaders/screenspace.glsl"))
 
     // Narrower lobes trace a mirror ray. Wider lobes use probes and the environment.
     const GlossyThreshold = 0.1_f32
     const MaxRoughness    = 0.3_f32
 
+    // The filters in the two languages.
+    const HistoryShaders = ShaderSources{glslCompute: #run shaderText(#include("shaders/glassreflections.temporal.comp")), swagCompute: #run screenShader("accumulateGlassReflections", "temporal.swg", #include("shaders/glassreflections.temporal.swg")), name: "glassreflections.temporal.comp"}
+    const SpatialShaders = ShaderSources{glslCompute: #run shaderText(#include("shaders/glassreflections.spatial.comp")), swagCompute: #run screenShader("filterGlassReflections", "spatial.swg", #include("shaders/glassreflections.spatial.swg")), name: "glassreflections.spatial.comp"}
+
     // Returns the compute stage of the filter `sourceCode`.
-    private func filterSource(sourceCode: string)->String
+    func filterSource(sourceCode: string)->String
     {
         var result = String.from("#version 450\n")
         result += #run shaderText(#include("../shaders/depthguide.glsl"))
@@ -167,16 +147,16 @@ impl GlassReflectionPass
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        let history = filterSource(HistorySource)
-        let spatial = filterSource(SpatialSource)
-        device.prepareComputePipeline({shaders: {glslCompute: history, name: "glassreflections.temporal.comp"}})
-        device.prepareComputePipeline({shaders: {glslCompute: spatial, name: "glassreflections.spatial.comp"}})
+        let history = filterSource(HistoryShaders.glslCompute)
+        let spatial = filterSource(SpatialShaders.glslCompute)
+        device.prepareComputePipeline({shaders: {glslCompute: history, swagCompute: HistoryShaders.swagCompute, name: HistoryShaders.name}})
+        device.prepareComputePipeline({shaders: {glslCompute: spatial, swagCompute: SpatialShaders.swagCompute, name: SpatialShaders.name}})
     }
 
-    private func filterPipeline(device: IDevice, interactive: maybe *VulkanDevice, name, sourceCode: string)->PipelineHandle fail
+    private func filterPipeline(device: IDevice, interactive: maybe *VulkanDevice, shaders: ShaderSources)->PipelineHandle fail
     {
-        let source = filterSource(sourceCode)
-        let desc   = ComputePipelineDesc{shaders: {glslCompute: source, name: name}, pushConstantBytes: ScreenDispatch.PushConstantBytes}
+        let source = filterSource(shaders.glslCompute)
+        let desc   = ComputePipelineDesc{shaders: {glslCompute: source, swagCompute: shaders.swagCompute, name: shaders.name}, pushConstantBytes: ScreenDispatch.PushConstantBytes}
         return interactive ? interactive.adoptCompute(desc) : try device.createComputePipeline(desc)
     }
 
@@ -185,18 +165,18 @@ impl GlassReflectionPass
     {
         if not history.isValid()
         {
-            deref history = try filterPipeline(device, interactive, "glassreflections.temporal.comp", HistorySource)
+            deref history = try filterPipeline(device, interactive, HistoryShaders)
         }
 
         if not spatial.isValid()
         {
-            deref spatial = try filterPipeline(device, interactive, "glassreflections.spatial.comp", SpatialSource)
+            deref spatial = try filterPipeline(device, interactive, SpatialShaders)
         }
 
         return history.isValid() and spatial.isValid()
     }
 
-    func createSpatialPipeline(device: IDevice)->PipelineHandle fail => try filterPipeline(device, null, "glassreflections.spatial.comp", SpatialSource)
+    func createSpatialPipeline(device: IDevice)->PipelineHandle fail => try filterPipeline(device, null, SpatialShaders)
 
     // Projects a conservative box of the glass into a grid of at most 960 by 540 cells.
     // Keep an extra cell for the forward pass's filter and use the whole view at the eye plane.
@@ -281,12 +261,12 @@ impl GlassReflectionPass
         let height     = .extent[1]
         let history    = graph.createReprojectedHistory("glass reflection history", {width: width, height: height, format: .Rgba32Float, mipmaps: false, storage: true})
         let placements = graph.createReprojectedHistory("glass reflection placements", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
-        let constants  = GlassHistoryConstants{origin: .grid[0], previousOrigin: previousOrigin, checkTarget: cast(u32, checkTarget)}
+        let constants  = Shading.GlassHistoryPush{origin: .grid[0], previousOrigin: previousOrigin, checkTarget: cast(u32, checkTarget)}
         deref dispatch = ScreenDispatch.of(pipeline, constants, width, height)
-        dispatch.bind(#offsetof(GlassHistoryConstants.samples), .output, .Texture)
-        dispatch.bind(#offsetof(GlassHistoryConstants.motion), .motion, .Texture)
-        dispatch.bind(#offsetof(GlassHistoryConstants.destination), history.current, .Storage)
-        dispatch.bind(#offsetof(GlassHistoryConstants.placements), placements.current, .Storage)
+        dispatch.bind(#offsetof(Shading.GlassHistoryPush.samples), .output, .Texture)
+        dispatch.bind(#offsetof(Shading.GlassHistoryPush.motion), .motion, .Texture)
+        dispatch.bind(#offsetof(Shading.GlassHistoryPush.destination), history.current, .Storage)
+        dispatch.bind(#offsetof(Shading.GlassHistoryPush.placements), placements.current, .Storage)
         let pass = graph.addPass("glass reflection history", .Compute)
         graph.read(pass, .output)
         graph.read(pass, .motion)
@@ -298,12 +278,12 @@ impl GlassReflectionPass
         {
             graph.read(pass, history.previous)
             graph.read(pass, placements.previous)
-            dispatch.bind(#offsetof(GlassHistoryConstants.previous), history.previous, .Texture)
-            dispatch.bind(#offsetof(GlassHistoryConstants.previousPlacements), placements.previous, .Texture)
+            dispatch.bind(#offsetof(Shading.GlassHistoryPush.previous), history.previous, .Texture)
+            dispatch.bind(#offsetof(Shading.GlassHistoryPush.previousPlacements), placements.previous, .Texture)
             if cut.isValid()
             {
                 graph.read(pass, cut)
-                dispatch.bind(#offsetof(GlassHistoryConstants.cut), cut, .Texture)
+                dispatch.bind(#offsetof(Shading.GlassHistoryPush.cut), cut, .Texture)
             }
         }
 
@@ -317,11 +297,11 @@ impl GlassReflectionPass
         let height = .extent[1]
         let color  = graph.createTexture("filtered glass radiance", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
         let depth  = graph.createTexture("filtered glass depth", {width: width, height: height, format: .R32Float, mipmaps: false, storage: true})
-        deref dispatch = ScreenDispatch.of(pipeline, GlassSpatialConstants{}, width, height)
-        dispatch.bind(#offsetof(GlassSpatialConstants.samples), samples, .Texture)
-        dispatch.bind(#offsetof(GlassSpatialConstants.placements), placements, .Texture)
-        dispatch.bind(#offsetof(GlassSpatialConstants.destination), color, .Storage)
-        dispatch.bind(#offsetof(GlassSpatialConstants.depth), depth, .Storage)
+        deref dispatch = ScreenDispatch.of(pipeline, Shading.GlassSpatialPush{}, width, height)
+        dispatch.bind(#offsetof(Shading.GlassSpatialPush.samples), samples, .Texture)
+        dispatch.bind(#offsetof(Shading.GlassSpatialPush.placements), placements, .Texture)
+        dispatch.bind(#offsetof(Shading.GlassSpatialPush.destination), color, .Storage)
+        dispatch.bind(#offsetof(Shading.GlassSpatialPush.depth), depth, .Storage)
         let pass = graph.addPass("glass reflection filter", .Compute)
         graph.read(pass, samples)
         graph.read(pass, placements)

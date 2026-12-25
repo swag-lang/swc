@@ -30,7 +30,7 @@ impl Renderer
         if device.shaders().canCompile() and AlphaResources.supports(features, 1, 1)
         {
             let alpha = alphaShaders()
-            compute(device, "alphaclear.comp", alpha.clear)
+            device.prepareComputePipeline({shaders: alphaClearShaders(alpha.clear)})
             device.preparePipeline(alphaResolveDesc(alpha.resolveVertex, alpha.resolveFragment))
         }
 
@@ -180,6 +180,11 @@ internal impl Renderer
         if textures & (1_u64 << cast(u32, TextureSlot.BaseColor))
         {
             bits &= ~ShaderKey.SharedTransmissionColorBit
+        }
+
+        if pass == .Shadow and not .materials[gpu.material].frontFaceShadow
+        {
+            bits |= ShaderKey.DoubleSidedBit
         }
 
         var key = ShaderKey.forPass(bits, pass, mirrored, .multisample)
@@ -376,15 +381,14 @@ internal impl Renderer
             attributeCount += 1
         }
 
-        // A shadow view draws both faces of its casters, so that open meshes and the back faces
-        // of closed ones cast, with the depth bias of the settings.
+        // Shadow maps keep both faces unless the material requests front faces only.
         let shadow    = pass == .Shadow
         let paneDepth = pass == .TransmissionDepth
         let gbuffer   = pass == .GBuffer
         var desc      = PipelineDesc{shaders: {shaders.vertex, shaders.fragment, name: MaterialPipelineNames[cast(u64, pass)]},
                                      fallback: {neutral.vertex, neutral.fragment},
                                      attributes: attributes[0 until attributeCount],
-                                     cullMode: shadow or key.has(ShaderKey.DoubleSidedBit) ? .None : .Back,
+                                     cullMode: key.has(ShaderKey.DoubleSidedBit) ? .None : .Back,
                                      frontFace: key.has(ShaderKey.MirroredBit) ? .Clockwise : .CounterClockwise,
                                      depthCompare: pass == .Opaque ? .Equal : .Less,
                                      depthWrite: pass == .Depth or
@@ -522,11 +526,29 @@ internal impl Renderer
     mtd createAlphaPipelines() fail
     {
         let shaders = alphaShaders()
-        let clear   = try .device.createComputePipeline({shaders: {glslCompute: shaders.clear, name: "alphaclear.comp"},
-                                                         pushConstantBytes: cast(u32, #sizeof(AlphaClearConstants))})
+        let clear   = try .device.createComputePipeline({shaders: alphaClearShaders(shaders.clear), pushConstantBytes: cast(u32, #sizeof(Shading.AlphaClearPush))})
         defer #fail .device.destroyPipeline(clear)
         .alphaResolvePipeline = try .device.createPipeline(alphaResolveDesc(shaders.resolveVertex, shaders.resolveFragment))
         .alphaClearPipeline   = clear
+    }
+}
+
+impl Renderer
+{
+    // Returns the GLSL text of the stage that empties the exact alpha layers.
+    func alphaClearSource()->String
+    {
+        var result = String.from(AlphaShaderHeader)
+        result += AlphaLayerSource
+        result += #run shaderText(#include("shaders/alphaclear.comp"))
+        return result
+    }
+
+    // Returns the stage that empties the exact alpha layers, from its GLSL text.
+    func alphaClearShaders(glsl: string)->ShaderSources
+    {
+        const Clear = #run swagShader("clearAlphaLayers", "alphaclear.swg", #include("shaders/alphaclear.swg"))
+        return {glslCompute: glsl, swagCompute: Clear, name: "alphaclear.comp"}
     }
 }
 
@@ -547,15 +569,13 @@ private impl Renderer
     {
         var header = String.from(AlphaShaderHeader)
         header += AlphaLayerSource
-        var clear = header
-        clear += #run shaderText(#include("shaders/alphaclear.comp"))
         var resolveVertex = String.from("#version 450\n")
         resolveVertex += AlphaResolveConstants.ShaderLayout
         resolveVertex += #run shaderText(#include("shaders/alpharesolve.vert"))
         var resolveFragment = #move header
         resolveFragment += AlphaResolveConstants.ShaderLayout
         resolveFragment += #run shaderText(#include("shaders/alpharesolve.frag"))
-        return {#move clear, #move resolveVertex, #move resolveFragment}
+        return {alphaClearSource(), #move resolveVertex, #move resolveFragment}
     }
 
     const VertexShader = #run shaderText(#include("shaders/forward.vert"))

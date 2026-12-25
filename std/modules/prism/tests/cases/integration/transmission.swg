@@ -1157,7 +1157,7 @@ func glassPanelScene(roughness: f32)->Prism.Scene
     commands.barrier(Prism.Barrier.ofTexture(filtered, .ShaderRead, .ShaderWrite))
     commands.barrier(Prism.Barrier.ofTexture(depth, .ShaderRead, .ShaderWrite))
     commands.setPipeline(pipeline)
-    commands.setPushConstants(Prism.GlassSpatialConstants{sampleEntry.index, identityEntry.index, filteredEntry.index, depthEntry.index})
+    commands.setPushConstants(Prism.Shading.GlassSpatialPush{sampleEntry.index, identityEntry.index, filteredEntry.index, depthEntry.index})
     commands.dispatch(2)
     commands.barrier(Prism.Barrier.ofTexture(filtered, .ShaderWrite, .ShaderRead))
     commands.barrier(Prism.Barrier.ofTexture(depth, .ShaderWrite, .ShaderRead))

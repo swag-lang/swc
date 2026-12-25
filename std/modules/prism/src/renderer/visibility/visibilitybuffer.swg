@@ -2,42 +2,9 @@
 
 using Core, Core.Math
 
-// What the passes of the visibility buffer read of one draw of the visibility pass, by its
-// position in the frame's opaque draws, then of each bucket of the instances culled on the GPU,
-// as `shaders/visibilitydraws.glsl` declares it.
-struct VisibilityDraw
-{
-    instance:    u32     // Draw record of its instance; for a bucket, the word of the culled buffer where the slots of its instances or clusters start.
-    material:    u32     // Material record.
-    vertices:    u32     // Buffer table entry of the first vertex stream.
-    indices:     u32     // Buffer table entry of the indices.
-    extras:      u32     // Buffer table entry of the second vertex stream, zero for none.
-    extraStride: u32     // Floats per vertex of the second stream.
-    group:       u32     // Resolve permutation that shades it, from one; zero when the forward pass does.
-    firstChunk:  u32     // First chunk of its triangles in a software-rasterized frame ([[VisibilityRaster]]); for a bucket, of the triangles of its first instance or cluster.
-    triangles:   u32     // Triangles of its primitive, for a draw the resolve shades; for a bucket of clusters, the most of a cluster.
-    flags:       u32     // `Mirrored`, `DoubleSided`, `Software`, `Second` and `Masked`.
-    firstEntry:  u32     // Of a bucket, the first identifier of its instances or clusters past the CPU draws ([[VisibilityPass]]).
-    commands:    u32     // Of a bucket of clusters, the word of the culled buffer where the indirect arguments of its draws start; zero otherwise.
-    live:        u32     // Of a bucket, the word of the culled buffer that counts the instances or clusters of its first list.
-    capacity:    u32     // Of a bucket, the most instances or clusters a list of it holds.
-    secondLive:  u32     // Of a bucket whose second list is rasterized in software, the word that counts that list,
-    secondList:  u32     // and the word where the slots of its instances, or the arguments of its clusters' draws, start.
-    firstIndex:  u32     // First index of its triangles in `indices`: that of the level of detail it draws, zero for the buffers of its primitive.
-    meshTail:    u32     // Of a bucket of clusters rasterized in software whose large clusters the mesh stages draw, the word of the mesh tail where its list starts, past the first ([[VisibilityRaster]]); zero for none.
-    unused:      [2] u32
-}
+alias VisibilityDraw = Shading.VisibilityDraw
 
 #assert(#sizeof(VisibilityDraw) == 5 * #sizeof(Vector4))
-
-impl VisibilityDraw
-{
-    const Mirrored    = 1_u32      // Front faces wind clockwise on screen.
-    const DoubleSided = 2_u32      // Back faces are drawn.
-    const Software    = 4_u32      // A bucket whose first list the software rasterization draws ([[VisibilityRaster]]),
-    const Second      = 8_u32      // and whose second list of occlusion it draws too.
-    const Masked      = 16_u32     // Its material tests its alpha against a cutoff.
-}
 
 // The push constants of one resolve of the visibility buffer: the forward constants, then where
 // the visibility buffer and its draws are, and the permutation the resolve shades.

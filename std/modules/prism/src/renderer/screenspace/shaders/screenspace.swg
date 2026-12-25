@@ -9,8 +9,6 @@
 // `ndc.z = d * 2 - 1`. View space looks down -Z; a linear depth is the positive distance along the view axis. Normals of
 // the G-buffer are in world space.
 
-const Pi = 3.14159265358979_f32
-
 // The frame as the screen-space passes see it, one record of the view buffer per frame in flight.
 struct ScreenView
 {

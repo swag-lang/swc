@@ -107,6 +107,7 @@ private struct TableName
 private const TableNames = [
     TableName{"buffer", .Buffer},
     {"readBuffer", .ReadBuffer},
+    {"coherentBuffer", .CoherentBuffer},
     {"texture2D", .Texture},
     {"texture2DArray", .Texture, .Planes},
     {"texture2DMultisampled", .Texture, .Samples},
@@ -420,7 +421,7 @@ private func callTable(body: *Body, name: *const TableName, values: [..] const O
         let code = cast(u8, values[3].bits)
         table.format = deref cast(*const IrImageFormat, ref code)
     }
-    else if kind == .Buffer or kind == .ReadBuffer
+    else if kind == .Buffer or kind == .ReadBuffer or kind == .CoherentBuffer
     {
         table.element = body.typeOf(result).element
         if layoutOf(program, table.element) == NoValue

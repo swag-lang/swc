@@ -239,6 +239,67 @@ func countGuardBlocks(hasEffect, isOr: bool)->u64
     Swag.require(countGuardBlocks(hasEffect: true, isOr: false) > 1)
 }
 
+// Tells what `x = 5; if a ? b and c ? d { x += 3 }` is made of.
+struct OnlySide
+{
+    op:       IrOp
+    isOr:     bool
+    isTurned: bool     // The first test leads to the other way when it holds
+    isReal:   bool     // The variable is a float
+}
+
+// Returns how many blocks are left of this function.
+func countOnlySideBlocks(test: OnlySide)->u64
+{
+    #[Swag.CallingConvention(.C)]
+    alias Side = func(u64, u64, u64, u64)->u64
+
+    var module: IrModule
+    let type   = test.isReal ? IrType.F64 : .I64
+    var b      = IrWriter.start(ref module, "side", .I64, [.I64, .I64, .I64, .I64])
+    let result = b.value(type)
+    let inner  = b.addBlock()
+    let side   = b.addBlock()
+    let end    = b.addBlock()
+    let near   = test.isOr ? side : inner
+    let far    = test.isOr ? inner : end
+    b.copy(result, test.isReal ? b.float(5) : b.integer(type, 5))
+    b.branch(b.op(test.op, .I64, 0, 1), test.isTurned ? far : near, test.isTurned ? near : far)
+    b.begin(inner)
+    b.branch(b.op(test.op, .I64, 2, 3), side, end)
+    b.begin(side)
+    b.copy(result, test.isReal ? b.float(8) : b.op(.Add, type, result, b.integer(type, 3)))
+    b.jump(end)
+    b.begin(end)
+    b.ret(test.isReal ? b.op(.FloatToIntS, .I64, result) : result)
+    Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+    let source = module
+    optimizeModule(ref module)
+    let expected = expect JitProgram.compile(ref source)
+    let found    = expect JitProgram.compile(ref module)
+    for i in 81_u64
+    {
+        let x = cast(Side, expected.address(0))(i % 3, i / 3 % 3, i / 9 % 3, i / 27)
+        let y = cast(Side, found.address(0))(i % 3, i / 3 % 3, i / 9 % 3, i / 27)
+        Swag.require(x == y)
+    }
+
+    return module.functions[0].blocks.count
+}
+
+// Two tests before one short side are a single choice, but not when the choice of a float needs the flags of one of them.
+#test
+{
+    for op in [IrOp.Ne, .LtS, .LeU]
+    {
+        for bits in 4_u32
+        {
+            Swag.require(countOnlySideBlocks(OnlySide{op, bits & 1 != 0, bits & 2 != 0, false}) == 1, Format.toString("% %", op, bits).toString())
+            Swag.require(countOnlySideBlocks(OnlySide{op, bits & 1 != 0, bits & 2 != 0, true}) > 2, Format.toString("float % %", op, bits).toString())
+        }
+    }
+}
+
 // Returns how many comparisons and branches are left in the test of `values`, joined by `or`.
 func countTests(type: IrType, values: [..] const u64, hasEffect = false)->u32
 {

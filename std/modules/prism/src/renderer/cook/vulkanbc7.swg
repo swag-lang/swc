@@ -14,18 +14,13 @@ struct VulkanBc7Encoder
     pipeline:   PipelineHandle
 }
 
-private struct VulkanBc7Constants
-{
-    source:      u32
-    destination: u32
-    width:       u32
-    height:      u32
-}
-
 impl VulkanBc7Encoder
 {
     private const Source        = #run shaderText(#include("shaders/texturecook.bc7.comp"))
+    private const SwagSource    = #run swagShader("fitBlock", "texturecook.bc7.swg", #include("shaders/texturecook.bc7.swg"))
     private const WorkgroupSize = 8_u32
+
+    const Shaders = ShaderSources{glslCompute: Source, swagCompute: SwagSource, name: "texturecook.bc7.comp"}
 
     // Separates experimental packs when the shader changes.
     func identity()->u64 => Hash.xxHash64(Source)
@@ -79,7 +74,7 @@ impl VulkanBc7Encoder
         let device    = try VulkanDevice.open({cacheDirectory: directory, validation: .validation, shaderFallbacks: false})
         defer #fail VulkanDevice.close(device)
         let gpu: IDevice = device
-        let pipeline     = try gpu.createComputePipeline({shaders: {glslCompute: Source, name: "texturecook.bc7.comp"}, pushConstantBytes: cast(u32, #sizeof(VulkanBc7Constants))})
+        let pipeline     = try gpu.createComputePipeline({shaders: Shaders, pushConstantBytes: cast(u32, #sizeof(Shading.CookPush))})
         .pipeline = pipeline
         .device   = device
     }
@@ -101,7 +96,7 @@ impl VulkanBc7Encoder
         var commands: CommandList
         commands.barrier(Barrier.ofBuffer(output, .AnyRead, .ShaderWrite))
         commands.setPipeline(.pipeline)
-        commands.setPushConstants(VulkanBc7Constants{sourceEntry.index, outputEntry.index, cast(u32, image.width), cast(u32, image.height)})
+        commands.setPushConstants(Shading.CookPush{sourceEntry.index, outputEntry.index, cast(u32, image.width), cast(u32, image.height)})
         commands.dispatch(groupsX, groupsY)
         commands.barrier(Barrier.ofBuffer(output, .ShaderWrite, .CopySource))
         commands.copyBuffer(output, 0, readback, 0, outputSize)

@@ -191,6 +191,7 @@ internal struct Optimizer
     chains:    ChainShortener
     hoister:   BranchHoister
     storer:    StoreCarrier
+    delayer:   StoreSinker
     sinker:    AddressSinker
     ranges:    RangeSplitter
     threader:  JumpThreader
@@ -525,6 +526,7 @@ internal impl Optimizer
 
         .rotator.isForDevice  = true
         .unroller.isForDevice = true
+        .mover.isForDevice    = true
         if .rotateLoops(function)
         {
             .numberVectors(module, function)
@@ -873,6 +875,16 @@ internal impl Optimizer
         .graph.build(function)
         .graph.findLoops()
         if .places.run(function, .plan.places.toSlice(), ref .graph)
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .numberValues(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
+        if .delayer.run(function, .plan.places.toSlice(), ref .graph)
         {
             .graph.forgetValues()
             discard .cfg.run(function)

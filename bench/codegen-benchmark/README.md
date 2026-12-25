@@ -70,6 +70,10 @@ application would, and mixes calls, branches, tables and structs:
 | `median` | Removes the noise of an image of 3 million bytes, 20 times: a network of `min` and `max` on nine neighbours |
 | `btree` | Puts a million numbers in a B-tree whose nodes hold 31 keys, finds a million others, then goes through it |
 | `csv` | Reads 600,000 lines of a table 8 times: fields between quotes, integers, decimal numbers, totals by name |
+| `fannkuch` | Turns over the start of all the orders of ten numbers until the first one is in its place |
+| `trie` | Puts 200,000 words in a tree with a branch per letter, looks for 1.6 million others, then goes through it |
+| `hull` | Finds the polygon around 200,000 points, six times: a heap sort of pairs of f64, then a stack of corners |
+| `suffix` | Sorts all the ends of a text of 200,000 letters by doubling their length, 12 times, with what they share |
 
 Run from a Linux checkout, with a Release `swc`. This one command measures everything that
 [the performance page](../../reference/modules/web/src/performance.md) reports:

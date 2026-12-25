@@ -109,6 +109,7 @@ func showLocal(body: *Body, local: *Local)
         let slot  = isDirect ? own : builder.target.addSlot(size, Math.min(align, 16))
         index = cast(u32, builder.target.shown.count)
         builder.target.slots[slot].isShown = true
+        builder.target.slots[slot].isCopy  = not isDirect
         builder.target.shown.add(IrShownVariable{
             name: String.from(body.program.names.get(local.name)),
             type: value.type,

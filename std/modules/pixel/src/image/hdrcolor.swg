@@ -187,13 +187,19 @@ public impl HdrColor
     mtd const storeRow(image: *Image, y: s32, red, green, blue: [*] const f32)
     {
         Swag.assert(y >= 0 and y < image.height, "HDR row is outside the image")
+        let layout = image.layout()
         let stride = cast(u64, image.rowStride)
         let start  = cast(u64, image.height - 1 - y) * stride
-        .writeRow(image.pixels.toSlice()[start until start + stride], image, red, green, blue)
+        .writeRow(image.pixels.toSlice()[start until start + stride], ref layout, red, green, blue)
     }
 
-    // Converts one row of coded samples into `output`, one row of `image`.
-    internal mtd const writeRow(output: [..] u8, image: *const Image, red, green, blue: [*] const f32)
+    // Converts one row of coded samples into `output`, the bytes of one row of an image that `image` describes.
+    //
+    // Use this in place of [[Pixel.HdrColor.storeRow]] when several tasks convert the rows of one image: each task gets only the
+    // bytes of its own row, for example with [[Swag.partsOf]]. The rows of an image are stored from the bottom to the top.
+    //
+    // Panics when the format is not .RGBF16 or .GrayF16, or when `output` is shorter than a row.
+    mtd const writeRow(output: [..] u8, image: *const ImageLayout, red, green, blue: [*] const f32)
     {
         Swag.assert(image.pixelFormat == .RGBF16 or image.pixelFormat == .GrayF16, "HDR rows need a binary16 image without alpha")
         Swag.assert(output.count >= cast(u64, image.rowStride), "HDR row is shorter than one of the image")
@@ -228,7 +234,7 @@ public impl HdrColor
         image.convertTo(gray ? .Gray16 : .RGB16)
         var result = Image.create(image.width, image.height, gray ? .GrayF16 : .RGBF16)
         let color  = me
-        let output = result.geometry()
+        let output = result.layout()
         let source: *const Image = image
         let rows   = result.storedRows()
         parallel for |color, source, const output, rows| row in rows.count()

@@ -500,8 +500,7 @@ private func appendChunks(output: *ConcatBuffer, source: *const ConcatBuffer)
 private struct ComponentWriteWork
 {
     plan:          *const WritePlan
-    planes:        [*] Array!{s32}
-    packets:       [*] ConcatBuffer
+    allocator:     maybe IAllocator
     width, height: u32
 }
 
@@ -531,36 +530,41 @@ private func encodePackets(output: *ConcatBuffer, plan: *const WritePlan, planes
     // Components are processed independently but emitted in resolution/component order.
     const MaximumResolutions = 11
     var packets: [4 * MaximumResolutions] ConcatBuffer
-    let work  = ComponentWriteWork{plan, (deref planes).buffer, packets.buffer, width, height}
-    let input = ref work
+    var planeLanes  = Swag.lanesOf((deref planes)[until plan.channels], 1, workers)
+    var packetLanes = Swag.lanesOf(packets[until plan.channels * MaximumResolutions], MaximumResolutions, workers)
+    let work        = ComponentWriteWork{plan, allocator, width, height}
+    let input       = ref work
     var tasks:   Swag.TaskGroup
-    for lane in workers
+    for lane in planeLanes.count()
     {
-        tasks.spawn(func|input, lane, workers, allocator|() fail
+        let inputs  = planeLanes.take()
+        let outputs = packetLanes.take()
+        let first   = cast(u32, planeLanes.firstRow(lane))
+        tasks.spawn(func|inputs, outputs, first, input|() fail
         {
-            Memory.withAllocator(allocator)
+            Memory.withAllocator(input.allocator)
             {
                 let format = input.plan
-                var c      = lane
-                while c < format.channels
+                for i in cast(u32, inputs.count)
                 {
-                    let plane = input.planes[c].toSlice()
-                    transformTileComponent(plane, input.width, input.height, c, format)
+                    let plane = inputs[i].toSlice()
+                    transformTileComponent(plane, input.width, input.height, first + i, format)
                     for r in format.levels + 1
                     {
-                        try encodeComponentPacket(ref input.packets[r * format.channels + c], format, plane, input.width, input.height, r, c)
+                        try encodeComponentPacket(ref outputs[i * MaximumResolutions + r], format, plane, input.width, input.height, r, first + i)
                     }
-
-                    c += workers
                 }
             }
         })
     }
 
     try tasks.join()
-    for at in (plan.levels + 1) * plan.channels
+    for r in plan.levels + 1
     {
-        appendChunks(output, ref packets[at])
+        for c in plan.channels
+        {
+            appendChunks(output, ref packets[c * MaximumResolutions + r])
+        }
     }
 }
 

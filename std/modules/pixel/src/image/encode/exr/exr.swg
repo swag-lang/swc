@@ -178,23 +178,20 @@ func writeScanlinePlanes!{T, CHANNELS: u64}(destination: [*] u8, source: [*] con
     }
 }
 
-private func writeScanlineRange!{T, CHANNELS: u64}(destination: [*] u8, source: *const Image, fileOffset, first, end: u64)
+// Writes rows from the row `first` on, each after its number and size. `chunks` holds whole rows.
+private func writeScanlineRange!{T, CHANNELS: u64}(chunks: [..] u8, source: *const Image, first: u64)
 {
     let width      = cast(u64, source.width)
     let rows       = cast(u64, source.height)
     let rowBytes   = width * #sizeof(T) * CHANNELS
     let chunkBytes = rowBytes + 8
-    let offsets    = cast([*] u64, destination)
-    let tableBytes = 8 * rows
-    let chunks     = destination + tableBytes
     let pixels     = source.pixels.storage()
     let stride     = cast(u64, source.rowStride)
 
-    for y in first until end
+    for index in chunks.count / chunkBytes
     {
-        let chunkOffset = y * chunkBytes
-        offsets[y] = Math.nativeToLittleEndian(fileOffset + tableBytes + chunkOffset)
-        let chunk  = chunks + chunkOffset
+        let y      = first + index
+        let chunk  = chunks.buffer + index * chunkBytes
         let header = cast([*] u32, chunk)
         header[0] = Math.nativeToLittleEndian(cast(u32, y))
         header[1] = Math.nativeToLittleEndian(cast(u32, rowBytes))
@@ -219,26 +216,29 @@ func writeScanlines!{T, CHANNELS: u64}(destination: [*] u8, source: *const Image
     const ParallelOutputBytes = 64_u64 * 1024 * 1024
     let rows     = cast(u64, source.height)
     let rowBytes = cast(u64, source.width) * #sizeof(T) * CHANNELS
+    let offsets  = cast([*] u64, destination)
+    for y in rows
+    {
+        offsets[y] = Math.nativeToLittleEndian(fileOffset + 8 * rows + y * (rowBytes + 8))
+    }
+
+    let chunks = Swag.makeSlice(destination + 8 * rows, rows * (rowBytes + 8))
     if rows >= 8 and rowBytes * rows >= ParallelOutputBytes
     {
         let workers = Swag.workerCount()
         if workers > 1
         {
-            // Each worker owns the table entries and output bytes for its rows.
-            let rowsPerBlock = (rows + workers - 1) / workers
-            let blocks       = (rows + rowsPerBlock - 1) / rowsPerBlock
-            parallel for |destination, source, fileOffset, rowsPerBlock, rows| block in blocks
+            let lanes = Swag.lanesOf(chunks, rowBytes + 8, workers)
+            parallel for |lanes, source| lane in lanes.count()
             {
-                let first = block * rowsPerBlock
-                let end   = Math.min(first + rowsPerBlock, rows)
-                writeScanlineRange!{T, CHANNELS}(destination, source, fileOffset, first, end)
+                writeScanlineRange!{T, CHANNELS}(lanes[lane], source, lanes.firstRow(lane))
             }
 
             return
         }
     }
 
-    writeScanlineRange!{T, CHANNELS}(destination, source, fileOffset, 0, rows)
+    writeScanlineRange!{T, CHANNELS}(chunks, source, 0)
 }
 
 // Writes the offset table and the rows, each after its row number and size.
@@ -263,7 +263,6 @@ struct CompressedBlock
 // Work that the threads compressing an image share.
 private struct BlockJob
 {
-    blocks:    [..] CompressedBlock
     stored:    [..] const u8
     planes:    [..] const ChunkPlane
     rowBytes:  u64
@@ -275,11 +274,14 @@ private struct BlockJob
 
 private impl BlockJob
 {
-    mtd const compress(first, end: u64)
+    // Compresses the blocks from `first` on, one for each element of `blocks`.
+    mtd const compress(blocks: [..] CompressedBlock, first: u64)
     {
         var scratch: CompressScratch
-        for block in first until end
+        for ref target, index in blocks
         {
+            let block = first + index
+
             // Rows follow the offset table, and each one starts with its number and size.
             let firstRow = block * .blockRows
             let rows     = Math.min(.blockRows, .height - firstRow)
@@ -294,8 +296,8 @@ private impl BlockJob
             catch
             {
                 let packed = try compressBlock(ref scratch, .planes, rows, .options, .dwa)
-                .blocks[block].bytes.add(packed)
-            } into .blocks[block].error
+                target.bytes.add(packed)
+            } into target.error
         }
     }
 }
@@ -324,20 +326,21 @@ private func writeCompressedBlocks(result: *ConcatBuffer, stored: [..] const u8,
 
     const ParallelBytes = 128_u64 * 1024
     let workers        = Swag.workerCount()
-    let work: BlockJob = {blocks.toSlice(), stored, planes.toSlice(), rowBytes, height, blockRows, options, ref dwa}
+    let work: BlockJob = {stored, planes.toSlice(), rowBytes, height, blockRows, options, ref dwa}
     if workers > 1 and count >= 2 and height * rowBytes >= ParallelBytes
     {
         // Several batches per worker balance blocks of unequal cost.
         let batches = Math.min(count, cast(u64, workers) * 4)
         let job     = ref work
-        parallel for |job, batches| batch in batches
+        let lanes   = Swag.lanesOf(blocks.toSlice(), 1, batches)
+        parallel for |job, lanes| lane in lanes.count()
         {
-            job.compress(job.blocks.count * batch / batches, job.blocks.count * (batch + 1) / batches)
+            job.compress(lanes[lane], lanes.firstRow(lane))
         }
     }
     else
     {
-        work.compress(0, count)
+        work.compress(blocks.toSlice(), 0)
     }
 
     var offset = result.count() + count * 8

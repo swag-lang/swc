@@ -97,7 +97,7 @@ internal impl ReconstructedPlane
                 filterPlane!{false}(low, stream, .columns, .rows)
             }
 
-            inverseHighpass(.samples.storage(), low.buffer, width, height)
+            inverseHighpass(.samples.toSlice()[until width * height], low.buffer, width, height)
             .lowpass.free()
         }
 
@@ -136,13 +136,14 @@ internal func writeSpatialMacroblock(start: [*]s64, width, columns, rows: u64, l
     }
 }
 
-private func inverseHighpassRows(samples: [*]s64, lows: [*] const s64, width, first, last: u64)
+// `samples` starts with the row `first` of blocks.
+private func inverseHighpassRows(samples: [..]s64, lows: [*] const s64, width, first: u64)
 {
     let columns = width / 4
-    for row in first until last
+    for row in samples.count / (width * 4)
     {
-        let target = samples + row * width * 4
-        let low    = lows + row * columns
+        let target = samples.buffer + row * width * 4
+        let low    = lows + (first + row) * columns
         for col in columns
         {
             let blockStart = target + col * 4
@@ -165,28 +166,30 @@ private func inverseHighpassRows(samples: [*]s64, lows: [*] const s64, width, fi
     }
 }
 
-private func inverseHighpass(samples: [*]s64, lows: [*] const s64, width, height: u64)
+private func inverseHighpass(samples: [..]s64, lows: [*] const s64, width, height: u64)
 {
     let rows  = height / 4
     let lanes = Math.min(rows, Math.min(cast(u64, Swag.workerCount()) + 1, 4_u64))
     if lanes < 2 or width * height < 600_000
     {
-        inverseHighpassRows(samples, lows, width, 0, rows)
+        inverseHighpassRows(samples, lows, width, 0)
         return
     }
 
+    var parts = Swag.lanesOf(samples, width * 4, lanes)
+    let mine  = parts.take()
     var jobs: Swag.TaskGroup
-    for lane in 1 until lanes
+    for lane in 1 until parts.count()
     {
-        let first = rows * lane / lanes
-        let last  = rows * (lane + 1) / lanes
-        jobs.spawn(func|samples, lows, width, first, last|()
+        let part  = parts.take()
+        let first = parts.firstRow(lane)
+        jobs.spawn(func|part, lows, width, first|()
         {
-            inverseHighpassRows(samples, lows, width, first, last)
+            inverseHighpassRows(part, lows, width, first)
         })
     }
 
-    inverseHighpassRows(samples, lows, width, 0, rows / lanes)
+    inverseHighpassRows(mine, lows, width, 0)
 }
 
 #[Swag.Inline]

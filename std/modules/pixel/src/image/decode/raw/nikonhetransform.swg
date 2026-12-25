@@ -322,14 +322,22 @@ internal func reconstructNikonHe(target: [*] u16, planes: [*] s32, layout: *cons
 
     if samples >= 250_000 and Swag.workerCount() >= 2
     {
+        const Components = 4
+        var parts = Swag.lanesOf(Swag.makeSlice(planes, samples * Components), samples, Components)
         var group: Swag.TaskGroup
-        for component in [0_u32, 1, 3]
+        for component in Components
         {
-            let plane = planes + cast(u64, component) * samples
-            let sizes = ref widths
+            // The difference of the greens has no transform.
+            let plane = parts.take()
+            if component == 2
+            {
+                continue
+            }
+
+            let sizes = cast(*const ([6] u32), ref widths)
             group.spawn(func|plane, width, height, sizes|() fail
             {
-                try restoreNikonComponent(plane, width, height, sizes)
+                try restoreNikonComponent(plane.buffer, width, height, sizes)
             })
         }
 

@@ -6220,18 +6220,21 @@ private impl RenderCpu
 
     func resolveTexture(source: *const Image, target: *Image, factor: s32)
     {
-        func resolveRows(source: *const Image, target: *Image, factor, firstRow, endRow: s32)
+        // `rows` starts with the row `firstRow` of the target.
+        func resolveRows(source: *const Image, rows: [..] u8, width, factor, firstRow: s32)
         {
+            let stride = cast(u64, width) * 4
             var previousTop, previousBottom: u64
             var previousColor: u32
             var hasPrevious:   bool
 
             // Keep the shader's normalized additions in the same top-to-bottom sample order.
             // Integer averaging changes truncation at byte boundaries, even for opaque mattes.
-            for y in firstRow until endRow
+            for row in cast(s32, rows.count / stride)
             {
-                let destination = target.pixels.storage() + cast(u64, y) * cast(u64, target.rowStride)
-                for x in target.width
+                let y = firstRow + row
+                let destination = rows.buffer + cast(u64, row) * stride
+                for x in width
                 {
                     let pixel = destination + cast(u64, x) * 4
                     if factor == 2
@@ -6283,15 +6286,15 @@ private impl RenderCpu
            target.height <= CpuBandRows or
            Swag.workerCount() <= 1
         {
-            resolveRows(source, target, factor, 0, target.height)
+            resolveRows(source, target.pixels.toSlice(), target.width, factor, 0)
         }
         else
         {
-            let bandCount = (target.height - 1) / CpuBandRows + 1
-            parallel for |source, target, factor| index in cast(u64, bandCount)
+            let width = target.width
+            let bands = target.storedBands(CpuBandRows)
+            parallel for |source, bands, width, factor| index in bands.count()
             {
-                let firstRow = cast(s32, index) * CpuBandRows
-                resolveRows(source, target, factor, firstRow, Math.min(firstRow + CpuBandRows, target.height))
+                resolveRows(source, bands[index], width, factor, cast(s32, index) * CpuBandRows)
             }
         }
     }
@@ -6400,11 +6403,11 @@ private impl RenderCpu
         let width        = maxX - minX
 
         // The RGB-only Alpha path shares the triangle kernel's exact byte blend for vectors and scalar tails.
-        func drawRows(batch: *RasterBatch, minX, width, firstY, endY: s32, alphaBlend, writeBlue, writeGreen, writeRed, writeAlpha: bool, color: Color, mask, fill, alphaWeights: Math.Simd.U8x16)
+        func drawRows(rows: [..] u8, stride: u64, minX, width: s32, alphaBlend, writeBlue, writeGreen, writeRed, writeAlpha: bool, color: Color, mask, fill, alphaWeights: Math.Simd.U8x16)
         {
-            for y in firstY until endY
+            for row in rows.count / stride
             {
-                var pixel = batch.pixels + cast(u64, batch.height - y - 1) * cast(u64, batch.rowStride) + cast(u64, minX) * 4
+                var pixel = rows.buffer + row * stride + cast(u64, minX) * 4
                 for width / 4
                 {
                     if alphaBlend
@@ -6450,14 +6453,14 @@ private impl RenderCpu
             }
         }
 
+        let stride     = cast(u64, batch.rowStride)
+        let rows       = Swag.makeSlice(batch.pixels + cast(u64, batch.height - maxY) * stride, cast(u64, maxY - minY) * stride)
         let pixelCount = cast(u64, width) * cast(u64, maxY - minY)
         if pixelCount >= CpuBandPixelThreshold and maxY - minY > CpuBandRows and Swag.workerCount() > 1
         {
-            let bandCount = (maxY - minY - 1) / CpuBandRows + 1
-            parallel for |batch, minX, width, minY, maxY, alphaBlend,
-                writeBlue, writeGreen, writeRed, writeAlpha, color| index in cast(u64, bandCount)
+            let bands = Swag.partsOf(rows, CpuBandRows * stride)
+            parallel for |bands, stride, minX, width, alphaBlend, writeBlue, writeGreen, writeRed, writeAlpha, color| index in bands.count()
             {
-                let firstY   = minY + cast(s32, index) * CpuBandRows
                 let blue     = writeBlue ? 255_u8 : 0_u8
                 let green    = writeGreen ? 255_u8 : 0_u8
                 let red      = writeRed ? 255_u8 : 0_u8
@@ -6467,11 +6470,10 @@ private impl RenderCpu
                 let bandFill = cast(Math.Simd.U8x16, [color.b, color.g, color.r, color.a, color.b, color.g, color.r, color.a,
                                                       color.b, color.g, color.r, color.a, color.b, color.g, color.r, color.a])
                 let bandWeights = Math.Simd.splat(color.a)
-                drawRows(batch,
+                drawRows(bands[index],
+                         stride,
                          minX,
                          width,
-                         firstY,
-                         Math.min(firstY + CpuBandRows, maxY),
                          alphaBlend,
                          writeBlue,
                          writeGreen,
@@ -6485,7 +6487,7 @@ private impl RenderCpu
         }
         else
         {
-            drawRows(batch, minX, width, minY, maxY, alphaBlend, writeBlue, writeGreen, writeRed, writeAlpha, color, mask, fill, alphaWeights)
+            drawRows(rows, stride, minX, width, alphaBlend, writeBlue, writeGreen, writeRed, writeAlpha, color, mask, fill, alphaWeights)
         }
 
         return true

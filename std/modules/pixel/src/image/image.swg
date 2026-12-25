@@ -781,11 +781,12 @@ impl Image
             return
         }
 
-        let first = cast([..] const u8, pixels[until stride])
-        let rows  = Swag.partsOf(pixels[stride until], stride)
-        parallel for |first, rows| row in rows.count()
+        var first: Array!{u8}
+        first.add(pixels[until stride])
+        let rows = Swag.partsOf(pixels[stride until], stride)
+        parallel for |const first, rows| row in rows.count()
         {
-            Memory.copy(rows[row].buffer, first.buffer, first.count)
+            Memory.copy(rows[row].buffer, first.storage(), first.count)
         }
     }
 
@@ -812,13 +813,13 @@ impl Image
         parallel for |const shape, rows, opaque| row in rows.count()
         {
             let image: *const Image = ref shape
-            var pixel = rows[row].buffer
+            let start = rows[row].buffer
             for column in image.width
             {
+                let pixel   = start + cast(u64, column) * image.bytesPerPixel
                 var logical = readLogicalPixelValue(pixel, image.pixelFormat, image.alphaMode)
                 #inject(stmt, value = ref logical, image = image, x = column, y = cast(s32, row), userData = opaque)
                 writeLogicalPixelValue(pixel, image.pixelFormat, image.alphaMode, logical)
-                pixel += image.bytesPerPixel
             }
         }
     }

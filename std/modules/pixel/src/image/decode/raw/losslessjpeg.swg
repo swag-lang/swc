@@ -716,6 +716,7 @@ private impl LosslessFrame
         return #move result
     }
 
+    // `destination` starts with the first row of the range `first`.
     mtd const reconstructRestartRanges(destination: [*] u16, ranges: [..] const ByteRange, rows: u32, first, last: u64) fail
     {
         let rowSamples = cast(u64, .width) * .components
@@ -729,7 +730,7 @@ private impl LosslessFrame
             let range = ranges[interval]
             decoder.height  = Math.min(rows, .height - row)
             decoder.entropy = {bytes: bytes[range.offset until range.offset + range.length]}
-            try decoder.reconstructInterval(destination + row * rowSamples)
+            try decoder.reconstructInterval(destination + (interval - first) * rows * rowSamples)
         }
     }
 
@@ -755,18 +756,22 @@ private impl LosslessFrame
 
         // Each interval resets its predictors and writes a disjoint span of rows.
         let frame = me
+        let unit  = cast(u64, rows) * .width * .components
+        var parts = Swag.lanesOf(Swag.makeSlice(destination, samples), unit, lanes)
+        let mine  = parts.take()
         var group: Swag.TaskGroup
-        for lane in 1 until lanes
+        for lane in 1 until parts.count()
         {
-            let first = ranges.count * lane / lanes
-            let last  = ranges.count * (lane + 1) / lanes
-            group.spawn(func|frame, destination, spans, rows, first, last|() fail
+            let part  = parts.take()
+            let first = parts.firstRow(lane)
+            let last  = parts.firstRow(lane + 1)
+            group.spawn(func|frame, part, spans, rows, first, last|() fail
             {
-                try frame.reconstructRestartRanges(destination, spans, rows, first, last)
+                try frame.reconstructRestartRanges(part.buffer, spans, rows, first, last)
             })
         }
 
-        try .reconstructRestartRanges(destination, spans, rows, 0, ranges.count / lanes)
+        try .reconstructRestartRanges(mine.buffer, spans, rows, 0, parts.firstRow(1))
         try group.join()
     }
 

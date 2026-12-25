@@ -208,18 +208,71 @@ private impl ThreadChecker
     {
         let function = unwrap .function
         let program  = function.program
-        for ref inst in function.code.code where inst.op == .Call
+        for ref inst in function.code.code where inst.op == .Call and inst.imm != 0
         {
-            let info = ref program.functions[program.owners[inst.a]]
-            if inst.imm != 0 and
-               isErrorEnd(program, info) and
-               isWithin(function.code, address, offset, function.code.arguments[inst.b])
+            if isOfError(program, ref program.functions[program.owners[inst.a]], "opDrop") and isWithin(function.code, address, offset, function.code.arguments[inst.b])
             {
                 return true
             }
         }
 
-        return false
+        // A variable that only receives what `Swag.Error.value` returns.
+        var places: ThreadPlaces
+        places.read(function.code, function.effects.testCalls())
+        var place = places.placeOf(address).at(offset)
+        for ref inst in function.code.code where inst.op == .Load and inst.dst == address
+        {
+            // The code only names what the value shows, which is its first word.
+            place = places.placeOf(inst.a).at(inst.imm)
+        }
+
+        if place.root != .Slot
+        {
+            return false
+        }
+
+        var isGiven = false
+        for ref inst in function.code.code
+        {
+            switch inst.op
+            {
+            case .Store, .MemCopy, .Vector, .AtomicStore, .AtomicExchange:
+                let target = places.placeOf(inst.a)
+                if target.root == .Slot and target.index == place.index
+                {
+                    return false
+                }
+
+            case .Call, .CallIndirect, .CallHost:
+                for i in cast(u32, inst.imm)
+                {
+                    let target = places.placeOf(function.code.arguments[inst.b + i])
+                    let callee = inst.op == .Call ? program.owners[inst.a] : NoValue
+                    if target.root != .Slot or
+                       target.index != place.index or
+                       callee != NoValue and
+                       function.effects.callOf(callee) == .Test
+                    {
+                        continue
+                    }
+
+                    if i != 0 or
+                       callee == NoValue or
+                       not target.isSame(place) or
+                       not isOfError(program, ref program.functions[callee], "value")
+                    {
+                        return false
+                    }
+
+                    isGiven = true
+                }
+
+            default:
+                break
+            }
+        }
+
+        return isGiven
     }
 
     // Reports a closure that can run after the call, where the signature does not say it.
@@ -1382,15 +1435,15 @@ private func isScopedLock(program: *const Program, function: u32)->bool
     return isBase and (name == "scopedLock" or name == "scopedLockShared" or name == "sharedLock" or name == "lockAll")
 }
 
-// Returns whether a function is the end of `Swag.Error`.
-private func isErrorEnd(program: *const Program, info: *const FunctionInfo)->bool
+// Returns whether a function is a method of `Swag.Error`.
+private func isOfError(program: *const Program, info: *const FunctionInfo, name: string)->bool
 {
     let layout = program.types.kindOf(info.receiver) == .Struct ? program.types.structOf(info.receiver).symbol : 0_u32
     return layout != 0 and
            info.symbol != 0 and
            program.names.get(program.symbols[layout].name) == "Error" and
            moduleOf(program, program.symbols[layout].unit) == RuntimeModule and
-           program.names.get(program.symbols[info.symbol].name) == "opDrop"
+           program.names.get(program.symbols[info.symbol].name) == name
 }
 
 // Returns whether an address is the one of the content of an error, which the code computes from the address of this error.

@@ -99,6 +99,18 @@ func givesItAgain() fail
 
 var g_Seen: Swag.AtomicValue!{u32}
 
+// Right: the same, from an error that the function kept.
+func givesItLater() fail
+{
+    var kept: Swag.Error
+    catch givesAMessage() into kept
+    if not kept.isEmpty()
+    {
+        g_Seen.store(1)
+        fail kept.value()
+    }
+}
+
 // Right: the error ends here, under the lock.
 func drops()
 {

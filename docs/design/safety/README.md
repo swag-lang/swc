@@ -355,6 +355,9 @@ The proof needs that a task that has started owes each thing that is waited for:
   a struct that carries it too. It cannot be in a global, under a lock, in an executor or in a message, where nobody
   would owe it. A type tells it: a closure that captured a promise goes to a task, or stays in the function that made it.
 - A function gives the promise that a parameter handed over, or moves it, before it returns: its caller counts on that.
+- `never writes` keeps what is known of memory across a call. A call that starts a task, runs a loop in parallel, joins or waits can let
+  another one run, on this thread for the `tls` storage, or under the lock that `waitUntil` gives back. So none of these can be made under
+  `never writes`, and what was known of the `tls` and of the guarded storage is forgotten. A view of what the lock guards ends there too.
 - What an error owns ends wherever a caller drops this error, under any lock. So the end of a value given to `fail` takes no lock and waits
   for nothing: this is judged at the `fail`, for a type that is known there. An error of a `catch` can fail again.
 - A task ends what its closure owns, and a `join` waits for this too.

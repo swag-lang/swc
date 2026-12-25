@@ -74,6 +74,7 @@ private struct FoundEffect
     lendCount:    u32           // Number of these
     firstWrite:   u32           // First of its writes through what it captured
     writeCount:   u32           // Number of these
+    hasWrites:    bool          // These are known
     executor:     SymbolId      // The executor that it runs on, or zero
     submitted:    u32           // The lowest level of the executors that it gives tasks to, or `NoLevel`
     callbacks:    u64           // Parameters whose closure it runs during its call, one bit for each
@@ -347,10 +348,14 @@ impl ThreadEffects
         where ends .writes
     {
         let item = .items.opIndexPtr(function)
+        item.hasWrites  = true
         item.firstWrite = cast(u32, .writes.count)
         item.writeCount = cast(u32, writes.count)
         .writes.add(writes.toSlice())
     }
+
+    // Returns whether a closure can write through the value captured at a place. One that was not read yet can.
+    mtd const canWriteAt(function: u32, capture, size: u64)->bool => not .items[function].hasWrites or .writeOf(function, capture, size) != NoValue
 
     // Returns the position of the first write that a closure makes through the value captured at a place, or `NoValue`.
     mtd const writeOf(function: u32, capture, size: u64)->u32

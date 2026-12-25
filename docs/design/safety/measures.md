@@ -270,3 +270,28 @@ address read or called, an argument that the runtime refuses, and a value read o
 - The memory checker had taken over the moved values only for a type that owns one object, as `Own` does. With `ValueAnalyzer` left
   out, the six sources of `tests/sanity` about moved values, made strict, had none of their 22 errors. Since then it also refuses
   an address read after its value moved (`tests/strict/memory/memory.moved_address.swg`), and this count was not taken again.
+
+## 7. What the tests see of the memory checker
+
+Each function of `memory*.swg` that returns nothing or a `bool` is broken on purpose, one at a time: it returns at once, or always
+true, or always false. The strict cases then run, and the programs that `strictwatch` and `strictways` write. This gives 516 breaks, of
+which 75 were tried on 2026-12-25, in the order of the sources. 140 functions return something else and are not covered.
+
+63 of the 75 were seen at once. Six more are seen since by a case that was written for them:
+
+| Part | Case |
+| --- | --- |
+| `isWithoutResult`, `copyClosure`, `addKept`, `keepClosures` | `memory.closure_returned.swg` |
+| `addCaptured` | `memory.closure_copied.swg` |
+| `readCases` | `memory.union_replaced.swg` |
+
+Nothing sees these six:
+
+| Part | Broken to | What it does |
+| --- | --- | --- |
+| `isIn`, `isInside`, `isWritten`, `isCapture` | true | Each leaves something out: without it, more would be refused, or more work done |
+| `joinFar` | nothing | Bounds the work. Without it, errors change in the compiler, `swagvault` and `pixel` |
+| `bindWord` | nothing | Tells what the words of an interface show. No error changes in `core`, the compiler, `swagvault` and `pixel` |
+
+`bindWord` goes, or gets a case, with the next change of this source. `pushItem`, further in the list, is seen by no error of `core`,
+the compiler, `gui`, `pixel`, `swagvault` and `swagscope`, and by no case that was tried.

@@ -282,6 +282,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the function that calls it, even by its name: `let kid = root.create()`, `let end = func|ref root|() { root.clear(); }`, `end()`, then
   `kid.name.length` is accepted, where `root.clear()` in place of `end()` is refused.
 - Evidence: right code is refused: `node.name = value` on the result of `Memory.new!{Node}()` asks for `ends any Node.name`.
+- Evidence: right code is refused: a variable that can have one of two closures joins what they captured, so that a call of one of them ends
+  what the other captured too (`tests/strict/open/memory.two_closures.swg`).
 - Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
 - Related: design.safety.003, design.safety.007

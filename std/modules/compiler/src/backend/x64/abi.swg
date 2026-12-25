@@ -88,19 +88,40 @@ private const Conventions: [2] Abi = #run {
 
 func abiOf(kind: AbiKind)->Abi => Conventions[cast(u8, kind)]
 
+// Registers of [[Compiler.IrFunction.carried]]. The calls keep them in both conventions, and none is the one of a frame.
+const CarriedRegs: [MaxCarried] Reg = [Rbx, R12, R13, R14, R15]
+
 // Gives each argument of a call its place, in order.
 struct ArgumentCursor
 {
-    ints:   u32
-    floats: u32
-    stack:  u32     // Number of arguments on the stack so far
+    carried: [MaxCarried] u8     // That of the function which is called
+    count:   u32     // Number of arguments so far
+    ints:    u32
+    floats:  u32
+    stack:   u32     // Number of arguments on the stack so far
 }
 
 impl ArgumentCursor
 {
+    // Starts a call to `function`, or a call to code that follows the convention only.
+    mtd start(function: maybe *const IrFunction)
+    {
+        deref me = {}
+        if function
+        {
+            .carried = function.carried
+        }
+    }
+
     // Returns the register of the next argument, or `NoReg` when it is stack argument `stack - 1`.
     mtd next(abi: *const Abi, type: IrType)->Reg
     {
+        .count += 1
+        for parameter, i in .carried where parameter == .count
+        {
+            return CarriedRegs[i]
+        }
+
         // The Microsoft convention numbers both kinds together.
         let float = isFloat(type)
         let index = float ? .floats : .ints

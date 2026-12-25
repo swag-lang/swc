@@ -19,6 +19,9 @@ struct JumpTable
 // Each test reads one integer and constants only, so the block that every value of the integer reaches
 // can be found here. A test can also hold for two values that differ by one bit. Past the constants of the tests,
 // all the values reach the same one.
+//
+// A test that another place of the code also leads to is not one of them: the tests from there on become a table on their
+// own. The ones before then lead to this table, and a second look gives them a table for all the values.
 struct Switcher
 {
     private
@@ -35,10 +38,12 @@ struct Switcher
         newIndex:     Array!{u32}
         insts:        Array!{Inst}
         blocks:       Array!{Block}
+        isAgain:      bool     // The tests can lead to a table that is already there
     }
 }
 
 private const MinTests       = 4_u64
+private const MinTestsBefore = 2_u64     // The same, for the ones that lead to a table
 private const MinTargets     = 3_u32
 private const MaxTests       = 64_u64
 private const MaxTestSize    = 12_u32     // Instructions of a block that holds one, removed ones included
@@ -61,6 +66,25 @@ impl Switcher
             return
         }
 
+        .isAgain = false
+        .convert(body)
+        if not body.tables.isEmpty()
+        {
+            .isAgain = true
+            .convert(body)
+        }
+    }
+}
+
+private impl Switcher
+{
+    mtd convert(body: *Body)
+        where .target keeps body
+        where ends .chain
+        where ends .chainOf
+        where ends .planned
+        where ends .predecessors
+    {
         .target = body
         .countPredecessors()
         .chainOf.clear()
@@ -131,12 +155,34 @@ private impl Switcher
                 .predecessors[last.b] += 1
             }
         }
+
+        for block in .body().tableEntries
+        {
+            .predecessors[block] += 1
+        }
     }
 
     // Finds the tests of one integer that start with the one of block `head`.
     mtd findTests(head: u32)->bool
     {
         let last = .lastOf(head)
+        if last.op == .Jump and last.form == .Table and .isAgain
+        {
+            // The values that this table has nothing for can go to another one.
+            .value = last.c
+            .type  = last.type
+            if not .isTable(last.a) or last.a == head
+            {
+                return false
+            }
+
+            .chain.clear()
+            .chain.add([head, last.a])
+            .chainOf[head]   = head
+            .chainOf[last.a] = head
+            return true
+        }
+
         if last.op != .Branch or last.a == last.b or not .findValue(head)
         {
             return false
@@ -151,13 +197,27 @@ private impl Switcher
             return false
         }
 
-        var i = 0_u64
+        var hasTable = false
+        var i        = 0_u64
         while i < .chain.count
         {
             let test = .lastOf(.chain[i])
-            for block in [test.a, test.b] where .chain.count < MaxTests and .isTest(block)
+            i += 1
+            if test.op != .Branch
+            {
+                continue
+            }
+
+            for block in [test.a, test.b] where .chain.count < MaxTests and (.isTest(block) or .isTable(block))
             {
                 .chain.add(block)
+                if .lastOf(block).op != .Branch
+                {
+                    .chainOf[block] = head
+                    hasTable        = true
+                    continue
+                }
+
                 .chainOf[block] = head
                 if not .conditionOf(block, 0).isKnown
                 {
@@ -165,11 +225,9 @@ private impl Switcher
                     .chainOf[block] = NoValue
                 }
             }
-
-            i += 1
         }
 
-        if .chain.count >= MinTests
+        if hasTable ? .chain.count > MinTestsBefore : not .isAgain and .chain.count >= MinTests
         {
             return true
         }
@@ -215,6 +273,30 @@ private impl Switcher
         }
 
         return .type != .F32 and .type != .F64
+    }
+
+    // Tells whether `block` is only a jump through a table for the integer, that several blocks lead to.
+    mtd const isTable(block: u32)->bool
+    {
+        let last = .lastOf(block)
+        if not .isAgain or
+           .predecessors[block] < 2 or
+           .chainOf[block] != NoValue or
+           last.op != .Jump or
+           last.form != .Table or
+           last.c != .value or
+           last.type != .type
+        {
+            return false
+        }
+
+        let info = .body().blocks[block]
+        for i in info.first until info.end - 1 where .body().insts[i].op != .Nop or .body().insts[i].flags & .Vector
+        {
+            return false
+        }
+
+        return true
     }
 
     // Tells whether `inst` only does what its operation says, on values and constants.
@@ -444,6 +526,17 @@ private impl Switcher
         for block in .chain
         {
             let last = .lastOf(block)
+            if last.op != .Branch
+            {
+                let table = .body().tables[last.b]
+                for i in table.entryCount + 1
+                {
+                    .addLimit(table.first + #wrap i)
+                }
+
+                continue
+            }
+
             .findLimits((last.flags & .Fused) ? ref .body().insts[last.c] : .body().onlyDef(last.c), 0)
         }
 
@@ -529,9 +622,26 @@ private impl Switcher
 
         // Nothing reads the conditions any more.
         body.values[.value].uses += 1
+        var tests = 0_u64
         for block in .chain
         {
-            let last  = .lastOf(block)
+            let last = .lastOf(block)
+            if last.op != .Branch and block != head
+            {
+                // Something else leads to this table.
+                .chainOf[block] = NoValue
+                continue
+            }
+
+            .chain[tests] = block
+            tests         += 1
+            if last.op != .Branch
+            {
+                body.tables[last.b].entryCount = 0
+                body.values[last.c].uses       -= 1
+                continue
+            }
+
             let test  = last.c
             let fused = last.flags & .Fused != .Zero
             deref last = Inst{op: .Nop, dst: NoValue}
@@ -545,6 +655,7 @@ private impl Switcher
             }
         }
 
+        .chain.resize(tests)
         let table = cast(u32, body.tables.count)
         body.tables.add({first, firstEntry, cast(u32, entries)})
         deref .lastOf(head) = Inst{op: .Jump, type: .type, form: .Table, dst: NoValue, a: other, b: table, c: .value}
@@ -607,14 +718,23 @@ private impl Switcher
         var block = head
         for
         {
-            let test = .conditionOf(block, number, isOutside)
-            if not test.isKnown
-            {
-                return NoValue
-            }
-
             let last = .lastOf(block)
-            block = test.bits & 1 ? last.a : last.b
+            if last.op == .Branch
+            {
+                let test = .conditionOf(block, number, isOutside)
+                if not test.isKnown
+                {
+                    return NoValue
+                }
+
+                block = test.bits & 1 ? last.a : last.b
+            }
+            else
+            {
+                let table = .body().tables[last.b]
+                let index = zeroExtend(.type, number - #wrap table.first)
+                block = index < table.entryCount ? .body().tableEntries[table.firstEntry + cast(u32, index)] : last.a
+            }
 
             // The first block can read another integer each time: a loop that goes back there leaves the tests.
             if block == head or .chainOf[block] != head

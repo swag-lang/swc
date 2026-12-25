@@ -150,15 +150,17 @@ struct Allocator
 
 impl Allocator
 {
-    // Finds a place for the values of `body`, whose parameters are where `entry` puts them.
-    mtd run(body: *Body, abi, entry: *const Abi)
+    // Finds a place for the values of `body`, the code of function `index`, whose parameters are where `entry` puts them.
+    mtd run(module: *const IrModule, index: u32, body: *Body, abi, entry: *const Abi)
     {
+        let function = ref module.functions[index]
         .reset(body)
         .estimateCosts(body)
-        .findCrossing(body, abi)
+        .findCrossing(module, body, abi)
         .solveLiveness(body)
-        .buildRanges(body, abi)
-        .hintParameters(body, entry)
+        .buildRanges(module, body, abi)
+        .hintParameters(function, body, entry)
+        .holdParameters(function, body)
         .mergeCopies(body)
         .scan(body, abi)
         .retrySpilled(body, abi)
@@ -166,13 +168,16 @@ impl Allocator
         .splitAtLoops(body, abi)
         .recomputeSpilled(body)
         .leaveInMemory(body)
-        .assignSlots(body, entry)
+        .assignSlots(function, body, entry)
         .placeMerged()
         .findWidened(body)
     }
 
     // Returns whether the place of `value` on the stack must hold zeros above its 32 bits.
     mtd const isWidened(value: u32)->bool => .intervals[.ownerOf(value)].isWidened
+
+    // Returns how often `block` runs for one run of the function, more or less.
+    mtd const costOf(block: u32)->f32 => .costs[block]
 
     // Returns whether parameter `value` is read before it is written.
     mtd const isLiveAtEntry(value: u32)->bool => .intervals[value].atEntry
@@ -352,7 +357,7 @@ private impl Allocator
     }
 
     // Finds the values that live across blocks, and the registers the instructions destroy.
-    mtd findCrossing(body: *const Body, abi: *const Abi)
+    mtd findCrossing(module: *const IrModule, body: *const Body, abi: *const Abi)
     {
         let values = body.values.storage()
         for block, index in body.blocks
@@ -389,7 +394,7 @@ private impl Allocator
                     .noteReference(inst.dst, k, true)
                 }
 
-                let mask = clobbersOf(body, inst, abi)
+                let mask = clobbersOf(module, body, inst, abi)
                 if mask
                 {
                     .clobbers.add(Clobber{i * 4 + 2, mask, .costs[index]})
@@ -411,7 +416,7 @@ private impl Allocator
         return (inst.flags & .Fused) and inst.op != .Branch and inst.op != .Select
     }
 
-    func clobbersOf(body: *const Body, inst: *const Inst, abi: *const Abi)->u32
+    func clobbersOf(module: *const IrModule, body: *const Body, inst: *const Inst, abi: *const Abi)->u32
     {
         switch inst.op
         {
@@ -426,7 +431,7 @@ private impl Allocator
         case .Call, .CallHost, .CallIndirect:
 
             // Nothing is left to keep when the function ends by a jump to the other one.
-            return inst.form == .Last ? 0_u32 : abi.callerSaved | highClobbers(body)
+            return inst.form == .Last ? 0_u32 : abi.callerSaved | highClobbers(body) | body.writtenByCall(module, inst)
 
         case .DivS, .DivU, .RemS, .RemU:
             if not (inst.flags & .ImmB) or dividesByWideProduct(body, inst)
@@ -660,7 +665,7 @@ private impl Allocator
         .addRange(value, at, at + 1)
     }
 
-    mtd buildRanges(body: *const Body, abi: *const Abi)
+    mtd buildRanges(module: *const IrModule, body: *const Body, abi: *const Abi)
     {
         let values = body.values.storage()
         var k      = body.blocks.count
@@ -714,7 +719,7 @@ private impl Allocator
 
                 switch inst.op
                 {
-                case .Call, .CallHost, .CallIndirect: .addArguments(body, inst, abi, from, i, cost)
+                case .Call, .CallHost, .CallIndirect: .addArguments(module, body, inst, abi, from, i, cost)
                 case .Nop: .addVectorArguments(body, inst, from, i, cost)
                 default:   .hint(inst)
                 }
@@ -733,9 +738,10 @@ private impl Allocator
         }
     }
 
-    mtd addArguments(body: *const Body, inst: *const Inst, abi: *const Abi, from, at: u32, cost: f32)
+    mtd addArguments(module: *const IrModule, body: *const Body, inst: *const Inst, abi: *const Abi, from, at: u32, cost: f32)
     {
         var cursor: ArgumentCursor
+        cursor.start(inst.op == .Call ? ref module.functions[inst.a] : null)
         for a in cast(u32, inst.imm)
         {
             let value = body.arguments[inst.b + a]
@@ -827,9 +833,24 @@ private impl Allocator
         }
     }
 
-    mtd hintParameters(body: *const Body, abi: *const Abi)
+    // Keeps a parameter where it arrives for the whole function, when nothing else can be there.
+    mtd holdParameters(function: *const IrFunction, body: *const Body)
+    {
+        for parameter, i in function.carried where parameter != 0 and body.held & (1_u32 << CarriedRegs[i])
+        {
+            let value    = cast(u32, parameter) - 1
+            let interval = ref .intervals[value]
+            interval.range = NoValue
+            interval.end   = 0
+            .addRange(value, 0, cast(u32, body.insts.count) * 4)
+            .places[value] = CarriedRegs[i]
+        }
+    }
+
+    mtd hintParameters(function: *const IrFunction, body: *const Body, abi: *const Abi)
     {
         var cursor: ArgumentCursor
+        cursor.start(function)
         for value, i in body.values
         {
             if not value.isParam
@@ -1142,6 +1163,11 @@ private impl Allocator
 
     mtd allocate(value, now: u32, float: bool, abi: *const Abi)
     {
+        if .places[value] != NoPlace
+        {
+            return
+        }
+
         let interval  = ref .intervals[value]
         let forbidden = .forbiddenOf(interval) | abi.reserved
         let order: [..] const Reg = float ? abi.floatOrder : abi.intOrder
@@ -1614,9 +1640,10 @@ private impl Allocator
     }
 
     // Gives the spilled values their stack slots, shared by those that are never alive together.
-    mtd assignSlots(body: *const Body, abi: *const Abi)
+    mtd assignSlots(function: *const IrFunction, body: *const Body, abi: *const Abi)
     {
         var cursor: ArgumentCursor
+        cursor.start(function)
         for value, i in body.values
         {
             if not value.isParam

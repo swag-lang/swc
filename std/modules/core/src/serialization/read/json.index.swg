@@ -36,7 +36,7 @@ public impl Json
     // input or with [[Core.Errors.UnsupportedFormatError]] if the index would exceed `nodeLimit`.
     mtd indexValues(input: [..] const u8, nodeLimit: u64)->Array!{JsonNode} fail
         where .input keeps input
-        where .stream.readBuffer keeps input
+        where .stream keeps input
         where ends me
     {
         try .startRead(input)

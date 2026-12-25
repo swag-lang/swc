@@ -236,7 +236,7 @@ public impl Xml
 
     // Starts decoding from borrowed XML bytes and resets reusable state.
     mtd startRead(input: [..] const u8) fail
-        where .stream.readBuffer keeps input
+        where .stream keeps input
         where ends .stackTags
     {
         .stream = ByteStream.openRead(input)

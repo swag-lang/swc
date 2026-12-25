@@ -381,6 +381,7 @@ impl Serialization.ISerialize for DateTime
     // Writes the value as [[Core.Time.DateTimeFormat.DateTimeIsoMs]] text; a binary encoder writes the fields instead.
     mtd impl write(encoder: Serialization.IEncoder)->bool fail
         where ends encoder
+        where ends any ConcatBuffer.firstBucket
     {
         if not encoder.isTextual()
         {

@@ -28,6 +28,8 @@ private struct TargetCommandList
 // `input` is a JSON object with an optional `target` identifier. Omitting it lists every target.
 // Each command comes with the name, type, accepted values and help of its declared arguments.
 public func listTargetCommands(catalog: *const Commands.Catalog, input: string)->String fail
+    where ends any Array!{Serialization.UnknownField}
+    where ends any ConcatBuffer.firstBucket
 {
     let request = try decode!{TargetCommandQuery}(input)
     defer Memory.delete(request)
@@ -47,6 +49,8 @@ public func listTargetCommands(catalog: *const Commands.Catalog, input: string)-
 // the command's result record encoded as JSON, or an empty JSON object when it supplies no result.
 // A result of a non-record type fails.
 public func runTargetCommand(catalog: *const Commands.Catalog, input: string)->String fail
+    where ends any Array!{Serialization.UnknownField}
+    where ends any ConcatBuffer.firstBucket
 {
     let request = try decode!{TargetCommandCall}(input, ["target", "name"])
     defer Memory.delete(request)
@@ -85,6 +89,7 @@ public func callArguments(input: string)->Array!{String} fail
 //
 // Fails when `value` is not a record, the only kind of result JSON carries as an object.
 public func encodeResult(value: any)->String fail
+    where ends any ConcatBuffer.firstBucket
 {
     if not Reflection.isStruct(Swag.kindOf(value))
     {

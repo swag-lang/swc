@@ -59,6 +59,7 @@ interface ISerialize
     // Writes the whole value to `encoder` and returns true, or returns false to have the encoder write it field by field.
     mtd write(encoder: IEncoder)->bool fail
         where ends encoder
+        where ends any ConcatBuffer.firstBucket
 
     // Reads the field `type` into `data` and returns true, or returns false to have the decoder read it.
     mtd readElement(type: TypeValue, data: maybe *void, decoder: IDecoder)->bool fail
@@ -168,6 +169,7 @@ impl Serializer
     // Finishes the write or the read.
     mtd end() fail
         where ends .encode
+        where ends any ConcatBuffer.firstBucket
     {
         if .named
         {
@@ -196,6 +198,7 @@ impl Serializer
     mtd beginSection(kind = SectionKind.Unordered) fail
         where ends .decode
         where ends .encode
+        where ends any ConcatBuffer.firstBucket
     {
         if .named
         {
@@ -222,6 +225,7 @@ impl Serializer
     mtd endSection() fail
         where ends .decode
         where ends .encode
+        where ends any ConcatBuffer.firstBucket
     {
         if .named
         {

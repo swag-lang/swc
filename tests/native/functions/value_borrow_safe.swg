@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 struct Value
 {
     a, b, c: u64

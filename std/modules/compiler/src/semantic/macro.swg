@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // Tells where code is written, and so what its names refer to.
 struct CodeSite

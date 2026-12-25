@@ -1,6 +1,6 @@
 #global namespace ThreeDs
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Usd
 
 // Bytes of the identifier and the length that start a chunk.
 private const HeaderBytes = 6_u64

@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // Returns whether the nodes after `before`, up to `last`, can change something in memory.
 func actsBetween(body: *Body, before, last: NodeId)->bool

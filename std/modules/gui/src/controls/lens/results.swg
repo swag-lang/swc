@@ -1,7 +1,7 @@
 #global public
 #global namespace Lens
 
-using Core
+using Core, Pixel
 
 // Selects which sources answer a query, from the character the query starts with.
 //

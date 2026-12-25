@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Archive
 
-using Core, Gui
+using Core, Gui, Swagscope.Viewers.Binary
 
 // A compressed TAR stores one stream; the listed lengths are decoded TAR member bytes.
 func memberHasPackedSize(member: *const ZipEntry)->bool => not member.isCompressedTar() and

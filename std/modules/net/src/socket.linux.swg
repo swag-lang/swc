@@ -2,6 +2,8 @@
 #global internal
 #global namespace NativeSocket
 
+using Core
+
 /*
 Berkeley socket calls behind the portable TCP, UDP and DNS types. Every function reports a failed
 call as a [[Net.NetworkError]] carrying `errno`; callers check that their socket is open.

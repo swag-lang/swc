@@ -1,3 +1,5 @@
+using Core, Gui
+
 impl ViewerWindow
 {
     // Returns the progress rendering and shuffle choice to their neutral state.

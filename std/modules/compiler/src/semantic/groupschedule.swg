@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // Groups that a thread takes at once.
 private const TakenTogether = 16

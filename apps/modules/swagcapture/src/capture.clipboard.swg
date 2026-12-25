@@ -1,4 +1,4 @@
-using Core, Core.Errors
+using Core, Core.Errors, Gui
 
 // Distance, in capture pixels, between a duplicated form and its original.
 const DuplicateOffset = 16_s32

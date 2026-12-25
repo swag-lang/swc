@@ -5,7 +5,7 @@
 //
 #global namespace Mp4
 
-using Core, Core.Errors, Pixel, Audio, Audio.Mp4
+using Core, Core.Errors, Pixel, Audio, Audio.Mp4, Swag
 
 const PictureHandlerId   = fourCc('p'_u32, 'i'_u32, 'c'_u32, 't'_u32)
 const VideoHandlerId     = fourCc('v'_u32, 'i'_u32, 'd'_u32, 'e'_u32)

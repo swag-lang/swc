@@ -1,7 +1,7 @@
 #global internal
 #global namespace Vulkan.Shader.Glsl
 
-using Core
+using Core, Core.Math
 
 // Open `#if` groups glslang accepts.
 private const MaxGroupDepth = 65

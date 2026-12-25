@@ -1,4 +1,4 @@
-using Serialization
+using Core, Gui, Pixel, Video, Serialization
 
 // What a mouse drag on the capture is doing.
 enum MouseMode

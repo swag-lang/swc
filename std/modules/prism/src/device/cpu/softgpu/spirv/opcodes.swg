@@ -1,6 +1,6 @@
 #global namespace SoftGpu.Spirv
 
-using Swag
+using Swag, Core
 
 // SPIR-V opcodes that the decoder knows by name, so a rejected module reports the opcode and
 // not a number. The values are those of the SPIR-V specification.

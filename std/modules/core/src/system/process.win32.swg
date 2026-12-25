@@ -2,7 +2,7 @@
 #global public
 #global namespace Env
 
-using Win32, StrConv, Core.Errors
+using Win32, Core.Errors, StrConv
 
 // Windows environment names compare without regard to case.
 internal func processEnvironmentStoredName(name: string)->String => String.toUpper(name)

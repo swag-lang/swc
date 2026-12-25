@@ -1,3 +1,5 @@
+using Core
+
 internal impl Properties
 {
     // Dynamic per-value filter of an enum field (IPropertyNotify.isEnumValueVisible):

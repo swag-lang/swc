@@ -1,6 +1,8 @@
 #global namespace SoftGpu.Image
 #global internal
 
+using Core
+
 // ASTC decoder, 4x4 blocks, low dynamic range profile (Khronos Data Format Specification, section
 // "ASTC"; decode mode as the Vulkan default: half-float output).
 //

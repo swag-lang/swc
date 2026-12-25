@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 struct InlineBug10VisitBytes
 {
     values: [5] u8

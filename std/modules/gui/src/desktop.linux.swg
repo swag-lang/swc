@@ -1,7 +1,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace LinuxDesktop
 
-using Core
+using Core, Core.Errors
 
 // One GUI event connection belongs to its creating thread. Core desktop services and clipboard
 // selection transfers use separate connections, so each pump owns every event it consumes.

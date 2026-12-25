@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // Refuses to write from an old value: one read under a lock that was given back since, or the split update of an atomic.
 //

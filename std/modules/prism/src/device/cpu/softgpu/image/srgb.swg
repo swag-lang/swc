@@ -1,6 +1,8 @@
 #global namespace SoftGpu.Image
 #global internal
 
+using Core
+
 // Conversion between 8-bit sRGB codes and linear light.
 //
 // Decoding reads a table of the exact IEC 61966-2-1 curve rounded once to `f32`. Encoding is

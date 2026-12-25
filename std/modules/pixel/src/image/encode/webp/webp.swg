@@ -6,7 +6,7 @@
 //
 #global namespace Webp
 
-using Core, Core.Errors
+using Core, Core.Errors, Core.Math.Simd
 
 const WEBP_ENCODE_MAX_DIMENSION        = 16384
 const WEBP_FOURCC_ICCP                 = 0x50434349_u32

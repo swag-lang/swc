@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Core.Math
 
 // Compares two strings. A null one is equal to an empty one.
 private func lowerStringCmp(body: *Body, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand

@@ -10,7 +10,7 @@
 // values are the ASTC unquantization of each endpoint range.
 #global namespace Uastc
 
-using Core
+using Core, Core.Math
 
 const BlockBytes = 16_u64
 const ModeCount  = 19_u32

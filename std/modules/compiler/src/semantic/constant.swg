@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Core.Math, Swag
 
 // Holds an integer constant whose type is not settled: a sign and a magnitude.
 //

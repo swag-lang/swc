@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Gui, Pixel, Audio
+using Core, Gui, Pixel, Audio, Swagscope.Viewers
 
 enum SceneTimeMode { Absolute, Relative, Leader }
 enum SceneEndMode { Shortest, Independent, LoopLeader }

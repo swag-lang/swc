@@ -1,6 +1,8 @@
 #global private
 #global #[Swag.Safety(.Overflow, false)]
 
+using Swag
+
 #[Swag.NoInline]
 func add(p: *u64, a: u64)->u64 => deref p * a + deref p
 #[Swag.NoInline]

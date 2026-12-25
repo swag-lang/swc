@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Table
 
-using Core, Gui
+using Core, Gui, Pixel
 
 // Named values the column commands read. Columns, places and filters count from one.
 struct ColumnOptions

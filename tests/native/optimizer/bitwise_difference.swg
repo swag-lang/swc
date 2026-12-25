@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 #[Swag.NoInline]
 func difference(a, b: u64)->u64 => (a | b) - (a & b)
 #[Swag.NoInline]

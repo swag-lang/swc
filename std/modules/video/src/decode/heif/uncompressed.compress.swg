@@ -4,7 +4,7 @@
 #global namespace Heif
 #global internal
 
-using Swag, Core, Core.Errors
+using Swag, Core, Core.Errors, Audio
 
 private const DeflateCompressionId = boxType("defl")
 private const ZlibCompressionId    = boxType("zlib")

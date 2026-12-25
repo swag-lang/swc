@@ -1,5 +1,7 @@
-#global if WINDOWS
+#global if Core.WINDOWS
 #global #[Swag.StrictSafety]
+
+using Core
 
 namespace WinFsp
 {

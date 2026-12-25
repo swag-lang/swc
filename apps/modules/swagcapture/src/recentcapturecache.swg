@@ -1,3 +1,5 @@
+using Core
+
 // A decoded picture is owned by the recent window while it is away from the editor.
 struct RecentCachedCapture
 {

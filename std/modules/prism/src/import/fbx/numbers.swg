@@ -1,6 +1,6 @@
 #global namespace Fbx
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan.Shader
 
 // Reads the arrays of numbers a document leaves encoded: the values of a binary array, and the text
 // of an ASCII one.

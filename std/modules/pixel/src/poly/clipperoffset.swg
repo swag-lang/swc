@@ -5,7 +5,7 @@
 
 #global namespace Clipper
 
-using Core
+using Core, Core.Math
 
 const DefaultArcTolerance = 0.25_f64     // Default tolerance for arc approximation in polygon offsetting
 

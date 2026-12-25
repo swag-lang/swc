@@ -1,3 +1,5 @@
+using Core, Gui, Pixel
+
 // A preset is a small picture of the shape it draws, in its own colours, painted by the painter
 // of the canvas. Its IconButton supplies the same chosen ground and ring as the tool dock.
 //

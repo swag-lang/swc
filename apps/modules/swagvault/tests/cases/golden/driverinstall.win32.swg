@@ -1,4 +1,4 @@
-#global if WINDOWS
+#global if Core.WINDOWS
 #global private
 
 // The first-mount choice fits at the window's minimum size in French.

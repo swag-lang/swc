@@ -1,4 +1,4 @@
-using Gui
+using Gui, Core
 
 // The command that shows the about box.
 struct ActionAbout {}

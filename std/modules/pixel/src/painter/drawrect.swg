@@ -1,6 +1,6 @@
 #global public
 
-using Core
+using Core, Core.Math
 
 impl Painter
 {

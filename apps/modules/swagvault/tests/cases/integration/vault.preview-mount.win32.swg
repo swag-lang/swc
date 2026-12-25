@@ -1,4 +1,4 @@
-#global if WINDOWS and #hastag("vault.integration")
+#global if Core.WINDOWS and #hastag("vault.integration")
 
 using Core
 

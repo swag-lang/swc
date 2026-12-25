@@ -1,3 +1,5 @@
+using Swag
+
 struct TypeInfoArrayLiteralPoint
 {
     x: s32

@@ -1,4 +1,4 @@
-using Core, Pixel
+using Core, Pixel, Gui
 
 // The recording controls stand beside the frame, outside the recorded area. Their readouts,
 // progress and choices use GUI widgets so one theme and event model owns the whole bar.

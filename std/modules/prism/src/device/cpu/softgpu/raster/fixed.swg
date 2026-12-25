@@ -1,7 +1,7 @@
 #global internal
 #global namespace SoftGpu
 
-using Core
+using Core, Core.Math
 
 // Reinterprets the bits of a 32-bit float.
 union FloatBits

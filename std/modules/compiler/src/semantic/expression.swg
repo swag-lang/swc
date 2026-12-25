@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // Reports an expression that nests more than [[DepthLimit]] allows.
 func rejectDepth(body: *Body, node: NodeId)->Operand

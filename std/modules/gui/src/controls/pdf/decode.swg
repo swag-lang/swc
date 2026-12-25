@@ -1,6 +1,6 @@
 #global namespace Pdf
 
-using Core, Core.Errors, Core.Math, Pixel
+using Core, Core.Errors, Core.Math, Pixel, Core.Directory
 
 // What a page decode keeps of its content stream.
 //

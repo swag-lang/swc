@@ -1,3 +1,5 @@
+using Core, Gui, Pixel
+
 impl ViewerWindow
 {
     mtd isExploring()->bool => .explorerActive and .explorer and .explorer.isLocallyVisible()

@@ -5,7 +5,7 @@
 //
 #global namespace Mp4
 
-using Core, Core.Errors, Pixel
+using Core, Core.Errors, Pixel, Audio.Mp4
 
 const MovieHeaderId            = fourCc('m'_u32, 'v'_u32, 'h'_u32, 'd'_u32)
 const VideoMediaHeaderId       = fourCc('v'_u32, 'm'_u32, 'h'_u32, 'd'_u32)

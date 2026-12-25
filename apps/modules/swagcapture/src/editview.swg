@@ -1,3 +1,5 @@
+using Core, Gui, Pixel
+
 // How much the desktop around the zone of the in-place editor is darkened, out of 255.
 const InPlaceDimAlpha = 110_u8
 

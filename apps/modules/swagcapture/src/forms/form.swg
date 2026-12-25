@@ -1,3 +1,5 @@
+using Core, Gui, Pixel
+
 // How a form is painted: its zoom, its render scale, whether it is a quick-style preview, and
 // whether the pass only tests hits.
 struct FormPaintContext

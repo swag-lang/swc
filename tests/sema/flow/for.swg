@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 const ForRangeUpperBound = 5
 
 func semaTest001()

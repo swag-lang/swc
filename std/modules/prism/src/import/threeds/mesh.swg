@@ -1,6 +1,6 @@
 #global namespace ThreeDs
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Usd
 
 // Longest list of vertices walked at one position. Beyond, a corner makes a vertex of its own.
 private const MaxPositionEntries = 64_u32

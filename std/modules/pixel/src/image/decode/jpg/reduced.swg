@@ -4,7 +4,7 @@
 
 #global namespace Jpg
 
-using Swag, Core, Core.Errors
+using Swag, Core, Core.Errors, Core.Math
 
 private const ReducedWeightBits = 13_u32
 

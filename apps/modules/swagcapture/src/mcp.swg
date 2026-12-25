@@ -1,4 +1,4 @@
-using Core, Core.Errors, Pixel, Video
+using Core, Core.Errors, Pixel, Video, Gui
 
 private struct CaptureRequest
 {

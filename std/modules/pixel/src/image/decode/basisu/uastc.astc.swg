@@ -15,7 +15,7 @@
 // their endpoints and mirror their weights.
 #global namespace Uastc
 
-using Core
+using Core, Core.Errors
 
 // The 11-bit ASTC block mode of each UASTC mode: weight grid, weight range and planes.
 const AstcBlockModes: [19] u16 = [0x242, 0x42, 0x53, 0x42, 0x42, 0x53, 0x442, 0x42, 0, 0x42, 0x242, 0x442, 0x53, 0x441, 0x42, 0x242, 0x42, 0x442, 0x253]

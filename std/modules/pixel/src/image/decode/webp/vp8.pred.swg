@@ -5,7 +5,7 @@
 //
 #global namespace Webp
 
-using Core
+using Core, Core.Math.Simd
 
 const VP8_PRED_DC      = 0_u8
 const VP8_PRED_TM      = 1_u8

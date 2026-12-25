@@ -6,7 +6,7 @@
 //
 #global namespace Webp
 
-using Core, Core.Errors
+using Core, Core.Errors, Core.Math.Simd
 
 const WEBP_FOURCC_RIFF = 0x46464952_u32
 const WEBP_FOURCC_WEBP = 0x50424557_u32

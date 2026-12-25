@@ -1,3 +1,5 @@
+using Core, Gui, Pixel
+
 // Geometry of the sample a line-end glyph draws.
 const CapPlainStroke  = 6.0     // Stroke a plain end is drawn on: heavy enough to show its shape.
 const CapAnchorStroke = 2.0     // Stroke an anchor is drawn on.

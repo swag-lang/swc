@@ -1,3 +1,5 @@
+using Core
+
 // Returns the shortest fixed-point text that reads back as `value`.
 //
 // Formatting widens an `f32` to `f64` first, which writes the binary error of the narrower type:

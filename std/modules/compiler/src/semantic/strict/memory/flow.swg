@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // The second walk: which addresses are still good, and which values went elsewhere, at each instruction.
 //

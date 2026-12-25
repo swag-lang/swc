@@ -6,7 +6,7 @@
 // References: RFC 6386 for VP8 coding, RFC 9649 for RIFF, and ITU-R BT.601-7 for color.
 #global namespace Webp
 
-using Core, Core.Errors
+using Core, Core.Errors, Core.Math.Simd
 
 #[Swag.Inline]
 private func vp8BoolSplit(width: u32, probability: u8)->u32 => 1 + (((width - 1) * probability) >> 8)

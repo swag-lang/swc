@@ -75,6 +75,8 @@ struct Region
     isOutline:  bool     // It only has the words of several others, which are each one a place
     firstAlias: u32      // Other variables and parameters that it stands for, as in [[Compiler.Semantic.RegionAlias]]
     firstCode:  u32      // Functions that it is the code of, as in [[Compiler.Semantic.RegionCode]]
+    changed:    u32      // Last time that it became another region, or that it stopped being a constant
+    linked:     u32      // Last time that it received a link
 }
 
 // Holds one of the types of the objects that a region stands for.
@@ -115,6 +117,7 @@ struct RegionGraph
     codes:       Array!{RegionCode}
     steps:       u64     // Work done for the function, which has a limit
     unions: u64     // Times that two regions became one
+    clock:       u32     // Counts what changes in the regions
     limit:       u64
 
     private outlines:  MarkTable     // By type: the region with the words of those that the code does not name
@@ -233,6 +236,7 @@ impl RegionGraph
         .wordsAt.clear()
         .outlines.clear()
         .steps = 0
+        .clock = 0
     }
 
     // Returns whether the function needs more work than its size allows. What is known of it is then not whole.
@@ -244,7 +248,7 @@ impl RegionGraph
     {
         let index = cast(u32, .regions.count)
         .steps += 1
-        .regions.add(Region{index, type, flags, root, NoValue, 0, NoValue, NoValue, false, false, false, false, false, false, false, NoValue, false, NoValue, NoValue})
+        .regions.add(Region{index, type, flags, root, NoValue, 0, NoValue, NoValue, false, false, false, false, false, false, false, NoValue, false, NoValue, NoValue, 0, 0})
         return index
     }
 
@@ -337,6 +341,7 @@ impl RegionGraph
         }
 
         .regions[start].isMixed = true
+        .touch(start)
         var at = .regions[start].firstWord
         while at != NoValue
         {
@@ -393,6 +398,19 @@ impl RegionGraph
         added.next = .regions[start].firstLink
         .regions[start].firstLink = cast(u32, .links.count)
         .links.add(added)
+        .clock                += 1
+        .regions[start].linked = .clock
+        if .regions[start].flags == .Fixed
+        {
+            .regions[start].changed = .clock
+        }
+    }
+
+    // Remembers that a region is not what it was.
+    mtd touch(region: u32)
+    {
+        .clock                  += 1
+        .regions[region].changed = .clock
     }
 
     // Leaves one link of those that say the same, now that no region joins another one.
@@ -991,6 +1009,8 @@ impl RegionGraph
             let item = .regions[from]
             .regions[from].up = into
             .unions += 1
+            .touch(into)
+            .regions[into].linked = .clock
             let kept = ref .regions[into]
             let head = item.outline != NoValue ? .regions[item.outline].firstWord : NoValue
             if kept.outline == NoValue and item.outline != NoValue

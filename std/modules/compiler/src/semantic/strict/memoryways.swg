@@ -32,6 +32,7 @@ private struct WaySorted
     after:      u32
     firstOwn:   u32     // Those that own what they show, and those that can, in `owned`
     afterOwn:   u32
+    time:       u32      // When they were read
     hasLoose:   bool     // One of them can be at any offset, or show any type
 }
 
@@ -42,12 +43,26 @@ private struct WayEntry
     isLoose: bool     // It can be at any offset, or show any type
 }
 
+// Holds a way that was followed, and when what it looked at was read.
+private struct WayDone
+{
+    way:  WayPair
+    time: u32
+}
+
 // Something that the code writes in a place that a call found, by the number of its store.
 private struct WayStore
 {
     region: u32
     first:  u64
     store:  u32
+}
+
+// Holds a store that was tied, and when.
+private struct WayWritten
+{
+    store: WayStore
+    time:  u32
 }
 
 // Holds three lists of what addresses show, one after the other in `shown`, each region once in each list.
@@ -59,6 +74,7 @@ private struct WaySide
     afterPlain: u32     // The others
     firstKind:  u32     // What these others are, in `kinds`
     afterKind:  u32
+    time:       u32     // When they were read
 }
 
 impl WaySide
@@ -102,7 +118,15 @@ struct WayTable
         waiting: Array!{WayPair}   // Those whose place leads to none of the function yet
         waits:   MarkTable         // The ways of these
         stores:  Array!{WayStore}
-        known:   MarkTable         // Ways that were already followed
+        known:   MarkTable         // Ways that were already followed, and when for those of a store
+        done:    Array!{WayDone}   // Those that tie the addresses of two regions
+        older:   Array!{WayDone}   // Those of the last time
+        doneOf:  MarkTable         // By way: 1 once it is in `done`, for this time
+        wrote:   Array!{WayWritten}
+        wroteOf: MarkTable         // What a store writes in one more region, by region, store and offset
+        changed: Array!{u32}       // By region: when it, or what its addresses show, last became something else, as this time began
+        begin:   u32               // When this time began
+        time:    u32               // When the oldest list that the way being followed uses was made
         own:     Array!{u32}       // Addresses of the region being looked at
         shown:   Array!{u32}       // What the addresses of regions and places show
         kinds:   Array!{WayKind}
@@ -153,7 +177,14 @@ impl MemoryChecker
         ways.nearLinks.clear()
         ways.changes = 0
         ways.isMore  = false
-        .forgetWays()
+        ways.begin   = 0
+        ways.known.clear()
+        ways.toldNear.clear()
+        ways.done.clear()
+        ways.wrote.clear()
+        ways.wroteOf.clear()
+        reset(ref ways.changed, .graph.regions.count, 0_u32)
+        .forgetLists()
         .graph.trim()
 
         // Most functions have no such region.
@@ -174,7 +205,8 @@ impl MemoryChecker
         .findNear()
 
         // What is written reaches the places of a region that was only tied to them after it, so this goes on until nothing new comes. The
-        // last time starts again with nothing known, since what two regions became can have ways that each one alone did not have.
+        // last time follows again each way whose regions became something else since, or whose lists were read before that: what two
+        // regions became can have ways that each one alone did not have.
         reset(ref ways.readOf, .graph.regions.count, 0_u32)
         var known = 0_u64
         var state = Swag.U64.Max
@@ -191,7 +223,10 @@ impl MemoryChecker
                 }
 
                 state = now
-                .forgetWays()
+                .forgetLists()
+                .findChanged()
+                .followAgain()
+                .tieAgain()
             }
 
             // The ways that were followed did not look at what is read since: only the regions that lead to it start again.
@@ -224,21 +259,114 @@ impl MemoryChecker
                 }
             }
 
-            while not ways.stores.isEmpty() and not .graph.isOver()
+            .tieStores()
+        }
+    }
+
+    // Finds when each region, or what its addresses show, last became something else.
+    private mtd findChanged()
+    {
+        let ways = ref .ways
+        ways.begin = .graph.clock
+        for ref region, i in .graph.regions where region.up == i
+        {
+            var last = region.changed
+            var at   = region.firstWord
+            while at != NoValue
             {
-                let store = ways.stores.popBack()
-                .tieStore(ref store)
+                last = Math.max(last, .graph.regions[.graph.find(.graph.words[at].target)].changed)
+                at   = .graph.words[at].next
+            }
+
+            ways.changed[i] = last
+        }
+
+        .graph.steps += .graph.regions.count
+    }
+
+    // Follows again the ways whose regions changed since.
+    private mtd followAgain()
+    {
+        let ways = ref .ways
+        swap(ref ways.done, ref ways.older)
+        ways.done.clear()
+        ways.doneOf.clear()
+        for i in ways.older.count where not .graph.isOver()
+        {
+            var way = ways.older[i].way
+            let time = ways.older[i].time
+            way.region = .graph.find(way.region)
+            way.place  = .graph.find(way.place)
+            .graph.steps += 1
+            let key = keyOfWay(way.region, way.place, way.first, way.size)
+            if way.region == way.place or ways.doneOf.contains(key)
+            {
+                continue
+            }
+
+            if .graph.regions[way.place].linked > time
+            {
+                .followPlace(ref way, true)
+            }
+
+            if Math.max(ways.changed[way.region], ways.changed[way.place]) > time
+            {
+                ways.doneOf.set(key, 1)
+                .followWay(ref way)
+            }
+            else
+            {
+                ways.done.add({way, ways.begin})
+            }
+
+            .followPairs()
+        }
+    }
+
+    // Ties again the stores of which a place changed since.
+    private mtd tieAgain()
+    {
+        let ways  = ref .ways
+        let count = ways.wrote.count
+        for i in count where not .graph.isOver()
+        {
+            let time   = ways.wrote[i].time
+            var store  = ways.wrote[i].store
+            let source = .graph.find(.stores[store.store].source)
+            store.region = .graph.find(store.region)
+            .listNear(store.region)
+            var last = Math.max(.graph.regions[store.region].linked, Math.max(ways.changed[store.region], ways.changed[source]))
+            for k in ways.nearFrom until ways.nearUntil
+            {
+                last = Math.max(last, ways.changed[.graph.find(ways.nearLinks[k].region)])
+            }
+
+            .graph.steps += 1 + ways.nearUntil - ways.nearFrom
+            if last > time
+            {
+                .tieStoreNear(ref store)
+                ways.wrote.opIndexPtr(i).time = ways.time
                 .followPairs()
+                .tieStores()
             }
         }
     }
 
-    // Forgets the ways that were followed, and the lists that they made.
-    private mtd forgetWays()
+    private mtd tieStores()
     {
         let ways = ref .ways
-        ways.known.clear()
-        ways.toldNear.clear()
+        while not ways.stores.isEmpty() and not .graph.isOver()
+        {
+            let store = ways.stores.popBack()
+            .tieStore(ref store)
+            .followPairs()
+        }
+    }
+
+    // Forgets the lists that the ways made.
+    private mtd forgetLists()
+    {
+        let ways = ref .ways
         ways.sorted.clear()
         ways.entries.clear()
         ways.owned.clear()
@@ -334,9 +462,18 @@ impl MemoryChecker
             }
             else if isFirstWay(ref ways.known, pair.region, pair.place, mixed(pair.first, ways.readOf[pair.region]), pair.size)
             {
-                .tieWords(ref pair)
+                .followPlace(ref pair, false)
+                .followWay(ref pair)
             }
         }
+    }
+
+    // Ties the addresses of a way, and remembers when the lists that this uses were read.
+    private mtd followWay(pair: *const WayPair)
+    {
+        .ways.time = .graph.clock
+        .tieWords(pair)
+        .ways.done.add({deref pair, .ways.time})
     }
 
     // Returns whether a place has an address of something that it does not own, which a store can change.
@@ -465,6 +602,7 @@ impl MemoryChecker
         if not .ways.isNear[found]
         {
             .ways.isNear[found] = true
+            .graph.touch(found)
             .ways.queue.add(found)
         }
     }
@@ -506,6 +644,7 @@ impl MemoryChecker
         if not .ways.isRead[found]
         {
             .ways.isRead[found] = true
+            .graph.touch(found)
             .ways.reads += 1
             .ways.queue.add(found)
         }
@@ -516,24 +655,41 @@ impl MemoryChecker
     {
         let ways   = ref .ways
         let region = .graph.find(store.region)
+        .listNear(region)
+        if isFirstWay(ref ways.toldNear, cast(u32, ways.nearFrom), store.store, store.first, region)
+        {
+            .tieStoreNear(store)
+            ways.wrote.add({deref store, ways.time})
+        }
+    }
+
+    // Does so for the places that [[Compiler.Semantic.MemoryChecker.listNear]] found.
+    private mtd tieStoreNear(store: *const WayStore)
+    {
+        let ways   = ref .ways
+        let region = .graph.find(store.region)
         let source = .stores[store.store].source
         let shift  = .stores[store.store].first
-        .listNear(region)
-        if not isFirstWay(ref ways.toldNear, cast(u32, ways.nearFrom), store.store, store.first, region)
-        {
-            return
-        }
-
+        ways.time = .graph.clock
         for i in ways.nearFrom until ways.nearUntil
         {
             let link  = ways.nearLinks[i]
             let place = .graph.find(link.region)
             .graph.steps += 1
-            if place == region or not isFirstWay(ref ways.known, ~region, place, store.first, cast(u64, store.store) + 1)
+            if place == region
             {
                 continue
             }
 
+            let key   = keyOfWay(~region, place, store.first, cast(u64, store.store) + 1)
+            let known = ways.known.find(key)
+            if known != Swag.U64.Max and Math.max(ways.changed[region], Math.max(ways.changed[place], ways.changed[.graph.find(source)])) <= known
+            {
+                ways.time = Math.min(ways.time, cast(u32, known))
+                continue
+            }
+
+            ways.known.set(key, .graph.clock)
             let pair    = WayPair{region, place, link.first, link.size}
             let isExact = .isWhole(ref pair)
             .listWords(place, ref ways.others)
@@ -561,7 +717,8 @@ impl MemoryChecker
                     ways.pairs.add({word.target, source, 0, WholeSize})
                 }
 
-                if .graph.regions[.graph.find(place)].isLoose
+                let holder = .graph.find(place)
+                if .graph.regions[holder].isLoose and isFirstWay(ref ways.wroteOf, holder, store.store, word.offset, 0)
                 {
                     ways.stores.add({place, word.offset, store.store})
                 }
@@ -614,6 +771,7 @@ impl MemoryChecker
         let isExact = .isWhole(pair)
         let number  = .sortWords(pair.place, isExact)
         let sorted  = ways.sorted[number]
+        ways.time = Math.min(ways.time, sorted.time)
 
         // The region can also be something that the place owns.
         let type = .graph.regions[pair.region].type
@@ -624,8 +782,6 @@ impl MemoryChecker
             ways.pairs.add({pair.region, target, 0, WholeSize})
         }
 
-        .followPlace(pair)
-
         // The events look by type at what others reach.
         if .outside[pair.place] != OnlyLocal or sorted.first == sorted.after
         {
@@ -634,6 +790,7 @@ impl MemoryChecker
 
         // Nothing is tied to what the code never has an address of.
         let own = .readOwnSide(pair.region, isExact)
+        ways.time = Math.min(ways.time, own.time)
         if own.first == own.afterPlain
         {
             return
@@ -663,7 +820,11 @@ impl MemoryChecker
             return
         }
 
-        let other = .readPlaceSide(pair, number, isExact)
+        // Which of the three lists of the place are of use.
+        let needs = (own.first != own.afterFree ? 1_u64 : 0) |
+                    (own.afterFree != own.afterBlank ? 2_u64 : 0) |
+                    (own.afterBlank != own.afterPlain and sorted.hasLoose ? 4_u64 : 0)
+        let other = .readPlaceSide(pair, number, isExact, needs)
         .tieSides(own.first, own.afterFree, other.first, other.afterFree)
         .tieSides(own.afterFree, own.afterBlank, other.afterFree, other.afterBlank)
         .tieSides(own.afterBlank, own.afterPlain, other.afterBlank, other.afterPlain)
@@ -685,6 +846,7 @@ impl MemoryChecker
         .listWords(region, ref ways.own)
         .graph.steps += ways.own.count
         var side: WaySide
+        side.time      = .graph.clock
         side.first     = cast(u32, ways.shown.count)
         side.firstKind = cast(u32, ways.kinds.count)
         for kind in 3_u32
@@ -730,12 +892,12 @@ impl MemoryChecker
     }
 
     // Lists what the addresses of a place show, where a region of a type can be: all of them, those that an address of a type that is not
-    // known can be, and those that can be any address.
-    private mtd readPlaceSide(pair: *const WayPair, number: u32, isExact: bool)->WaySide
+    // known can be, and those that can be any address. `needs` has a bit for each of the three that is made.
+    private mtd readPlaceSide(pair: *const WayPair, number: u32, isExact: bool, needs: u64)->WaySide
     {
         let ways  = ref .ways
         let type  = .graph.regions[pair.region].type
-        let key   = mixed(mixed(~(cast(u64, number) << 32 | type), pair.first), pair.size)
+        let key   = mixed(mixed(mixed(~(cast(u64, number) << 32 | type), pair.first), pair.size), needs)
         let known = ways.sideOf.find(key)
         if known != Swag.U64.Max
         {
@@ -743,13 +905,14 @@ impl MemoryChecker
         }
 
         let sorted = ways.sorted[number]
-        .graph.steps += sorted.after - sorted.first
         var side: WaySide
         side.first = cast(u32, ways.shown.count)
         for kind in 3_u32
         {
             ways.met.clear()
-            for i in sorted.first until sorted.after
+            let isNeeded = needs & 1_u64 << kind != 0
+            .graph.steps += isNeeded ? cast(u64, sorted.after - sorted.first) : 0
+            for i in sorted.first until sorted.after where isNeeded
             {
                 let word = ref .graph.words[ways.entries[i].word]
                 if (isExact or meets(word.offset, 8, pair.first, pair.size)) and (kind != 1 or .canBeBlank(pair, word)) and (kind != 2 or ways.entries[i].isLoose)
@@ -779,9 +942,8 @@ impl MemoryChecker
     private mtd addShown(region: u32)
     {
         let ways = ref .ways
-        if not ways.met.contains(region)
+        if ways.met.add(region, 1)
         {
-            ways.met.set(region, 1)
             ways.shown.add(region)
         }
     }
@@ -880,16 +1042,19 @@ impl MemoryChecker
     }
 
     // Goes to the places that a place can itself be a part of, where its addresses are.
-    private mtd followPlace(pair: *const WayPair)
+    private mtd followPlace(pair: *const WayPair, isAgain: bool)
     {
         // Which part of the place it is only matters when another region stands for the same place.
         let ways    = ref .ways
         let key     = keyOfWay(pair.region, ~pair.place, ways.readOf[pair.region], 0)
-        let isFirst = not ways.known.contains(key)
-        if not isFirst and ways.known.find(key) == 0
+        let known   = ways.known.find(key)
+        let isFirst = isAgain ? not ways.doneOf.contains(key) : known == Swag.U64.Max
+        if not isFirst and known == 0
         {
             return
         }
+
+        ways.doneOf.set(key, 1)
 
         var hasSame: u64
         var at = .graph.regions[pair.place].firstLink
@@ -927,7 +1092,7 @@ impl MemoryChecker
         }
 
         let number = cast(u32, ways.sorted.count)
-        var sorted = WaySorted{first: cast(u32, ways.entries.count), firstOwn: cast(u32, ways.owned.count)}
+        var sorted = WaySorted{first: cast(u32, ways.entries.count), firstOwn: cast(u32, ways.owned.count), time: .graph.clock}
         .listWords(place, ref ways.others)
         .graph.steps += ways.others.count
         for other in ways.others
@@ -1006,10 +1171,14 @@ impl MemoryChecker
             return
         }
 
-        if not isFirstWay(ref .ways.known, ~one, ~other, 0, 0)
+        let key   = keyOfWay(~one, ~other, 0, 0)
+        let known = .ways.known.find(key)
+        if known != Swag.U64.Max and Math.max(.graph.regions[one].changed, .graph.regions[other].changed) <= known
         {
             return
         }
+
+        .ways.known.set(key, .graph.clock)
 
         if .ways.known.contains(keyOfWay(~other, ~one, 0, 0)) and .graph.regions[one].type == .graph.regions[other].type
         {
@@ -1039,12 +1208,5 @@ private func keyOfWay(region, place: u32, first, size: u64)->u64 => mixed(mixed(
 // Returns whether a way was not followed yet, and remembers it.
 private func isFirstWay(known: *MarkTable, region, place: u32, first, size: u64)->bool
 {
-    let key = keyOfWay(region, place, first, size)
-    if known.contains(key)
-    {
-        return false
-    }
-
-    known.set(key, 1)
-    return true
+    return known.add(keyOfWay(region, place, first, size), 1)
 }

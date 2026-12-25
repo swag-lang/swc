@@ -45,6 +45,7 @@ func lowerProgram(program: *Program, first = 0_u32)
         program.forgetTokenNames()
     }
 
+    checkSharedRuns(program)
     runAtBuild(program)
 }
 

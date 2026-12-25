@@ -375,15 +375,20 @@ func chooseSpecial(body: *Body, site: *CallSite, name: string)->SpecialChoice
                 return result
             }
 
-            result.function = bestSpecial(body, site, first)
+            result.function = bestSpecial(body, site, first, ref result.isWrong)
+            if result.isWrong
+            {
+                return result
+            }
+
             if result.function != NoValue
             {
                 return result
             }
         }
 
-        let next = lender(body, target, id)
-        if next.kind == .Nothing
+        let next = lender(body, target, id, site.node)
+        if next.kind == .Nothing or next.isError()
         {
             break
         }
@@ -394,14 +399,21 @@ func chooseSpecial(body: *Body, site: *CallSite, name: string)->SpecialChoice
     return result
 }
 
-// Returns the function that suits the arguments best, or `NoValue` when none accepts them.
-private func bestSpecial(body: *Body, site: *CallSite, first: SymbolId)->u32
+// Returns the function that suits the arguments best, or `NoValue` when none accepts them. Sets `isWrong`
+// when two functions each suit an argument better, which is reported.
+private func bestSpecial(body: *Body, site: *CallSite, first: SymbolId, isWrong: *bool)->u32
 {
-    let program = body.program
-    var best    = NoValue
-    var symbol  = first
-    var order   = program.takeList()
-    defer program.giveList(#move order)
+    let program  = body.program
+    var best     = NoValue
+    var symbol   = first
+    var order    = program.takeList()
+    var accepted = program.takeList()
+    defer
+    {
+        program.giveList(#move order)
+        program.giveList(#move accepted)
+    }
+
     while symbol != 0
     {
         let item = deref ref program.symbols[symbol]
@@ -432,6 +444,14 @@ private func bestSpecial(body: *Body, site: *CallSite, first: SymbolId)->u32
         }
 
         best = best == NoValue or isBetter(body, site, index, best) ? index : best
+        accepted.add(index)
+    }
+
+    for other in accepted where other != best and splitsArguments(body, site, best, other)
+    {
+        discard rejectAmbiguous(body, site.node, program.symbols[first].name, [program.function(best).symbol, program.function(other).symbol])
+        deref isWrong = true
+        return NoValue
     }
 
     return best

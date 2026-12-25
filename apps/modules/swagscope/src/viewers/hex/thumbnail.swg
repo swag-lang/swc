@@ -14,7 +14,7 @@ func renderThumbnail(path: string, side: u32, colors: *const ThemeColors)->Image
         return {}
     }
 
-    let data = doc.read(0, Math.min(doc.fileSize, Rows * BytesPerRow))
+    let data = doc.read(0, Math.min(doc.fileSize, cast(u64, Rows * BytesPerRow)))
     if data.isEmpty()
     {
         return {}

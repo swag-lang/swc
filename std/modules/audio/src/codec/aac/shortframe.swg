@@ -104,7 +104,7 @@ private var g_LongBands:    [SampleRates.count] u8
     {
         for offset, index in swbLong(rate)
         {
-            g_LongOffsets[rate, index] = cast(u16, Math.min(offset, ShortFrameSamples))
+            g_LongOffsets[rate, index] = cast(u16, Math.min(offset, cast(u16, ShortFrameSamples)))
             if offset < ShortFrameSamples
             {
                 g_LongBands[rate] = cast(u8, index + 1)
@@ -113,7 +113,7 @@ private var g_LongBands:    [SampleRates.count] u8
 
         for offset, index in swbShort(rate)
         {
-            g_BlockOffsets[rate, index] = cast(u16, Math.min(offset, ShortBlockSamples))
+            g_BlockOffsets[rate, index] = cast(u16, Math.min(offset, cast(u16, ShortBlockSamples)))
         }
     }
 }

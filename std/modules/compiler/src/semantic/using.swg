@@ -6,18 +6,19 @@ using Core
 // Tells what a name refers to.
 struct Found
 {
-    symbol: SymbolId     // Declaration, or zero
-    other:  SymbolId     // Functions of the same name that another scope lends, or zero
-    owner:  TypeId       // Enum that has a value of this name, or `Invalid`
-    name:   NameId       // Name
-    isMany: bool         // Several scopes lend the name for different things
+    symbol:   SymbolId     // Declaration, or zero
+    other:    SymbolId     // Functions of the same name that another scope lends, or zero
+    declared: SymbolId     // Declaration around the code that the lent name would hide, or zero
+    owner:    TypeId       // Enum that has a value of this name, or `Invalid`
+    name:     NameId       // Name
+    isMany:   bool         // The name stands for different things
 }
 
 // Finds what a name refers to in the scopes around the code.
 //
-// A scope is searched before those that lend it their names, and both before the scope around. What a source lends to
-// itself alone only comes after its own names, and hides those that the other sources declare in the same scope,
-// except the namespaces.
+// A scope is searched before those that lend it their names, and both before the scope around. A lent name that
+// would hide a declaration, of the scope itself in another source or of a scope around, stands for both, which is
+// an error.
 func findName(body: *Body, name: NameId)->Found
 {
     let program = body.program
@@ -55,7 +56,7 @@ func findName(body: *Body, name: NameId)->Found
                 let near = ownNamespace(program, body.unit, lent.symbol, name)
                 if near == 0 or isVain(program, body.unit, near)
                 {
-                    return lent
+                    return withDeclared(program, body.unit, parent, 0, lent)
                 }
 
                 result.symbol = near
@@ -71,7 +72,7 @@ func findName(body: *Body, name: NameId)->Found
                               (program.symbols[own].kind != .Function or program.symbols[lent.symbol].kind != .Function)
             if isElsewhere and lendsAlone(program, body.unit, parent, name)
             {
-                return lent
+                return withDeclared(program, body.unit, parent, own, lent)
             }
 
             let isShared = own != 0 and
@@ -92,6 +93,153 @@ func findName(body: *Body, name: NameId)->Found
 
     result.symbol = vain
     return result
+}
+
+// ------------------------------------------------------------------------------------------------
+// Members that fields lend
+//
+// A struct has the members of its `using` fields. The one that crosses the fewest of them is the member, and two
+// that cross as many are refused.
+
+struct Lending
+{
+    first: u32     // Index of the `using` field that leads to the member, or `NoValue`
+    other: u32     // Another one that leads to it across as many fields, or `NoValue`
+    depth: u32     // Number of `using` fields to cross
+}
+
+// Finds the `using` fields of a struct that lead to a member of a name. `declares` tells whether a type has it.
+func findLending(body: *Body, type: TypeId, name: NameId, declares: func(*Body, TypeId, NameId)->bool, level = 0_u32)->Lending
+{
+    let program = body.program
+    let layout  = deref program.types.structOf(type)
+    var result  = Lending{first: NoValue, other: NoValue}
+    for i in layout.fieldCount
+    {
+        let field = deref ref program.types.fields[layout.firstField + i]
+        if not field.isUsing
+        {
+            continue
+        }
+
+        let inner     = lentType(program, field.type)
+        let kind      = program.types.kindOf(inner)
+        let isStruct  = kind == .Struct or kind == .Record
+        let isRunning = isStruct and program.types.structOf(inner).state == .Running
+        if isStruct and not isRunning
+        {
+            completeType(program, inner)
+        }
+
+        var depth = declares(body, inner, name) ? 1_u32 : 0
+        if depth == 0 and isStruct and not isRunning and level < 8
+        {
+            let below = findLending(body, inner, name, declares, level + 1)
+            depth = below.first != NoValue ? below.depth + 1 : 0
+        }
+
+        if depth == 0
+        {
+            continue
+        }
+
+        if result.first == NoValue or depth < result.depth
+        {
+            result = {i, NoValue, depth}
+        }
+        else if depth == result.depth and result.other == NoValue
+        {
+            result.other = i
+        }
+    }
+
+    return result
+}
+
+// Returns the type whose members a `using` field of this type lends.
+func lentType(program: *const Program, type: TypeId)->TypeId
+{
+    return TypeTable.isAddress(program.types.kindOf(type)) ? program.types.get(type).element : type
+}
+
+// Reports a member that two `using` fields of `type` lead to.
+func rejectLending(body: *Body, type: TypeId, name: NameId, lending: Lending, node: NodeId)->Operand
+{
+    let program = body.program
+    let first   = program.types.structOf(type).firstField
+    let text    = program.names.get(name)
+    return body.reject(.SemaErrAmbiguousLentMember, node, {"sym", text}, {"value", program.names.get(program.types.fields[first + lending.first].name)}, {"arg", program.names.get(program.types.fields[first + lending.other].name)})
+}
+
+// Returns what a scope lends under a name, marked when it would hide a declaration: `own`, the one of the scope,
+// or the nearest one around.
+//
+// Namespaces lend their members together, the functions of a name are all candidates of a call, and an attribute
+// only counts where one is named.
+private func withDeclared(program: *const Program, unit: u32, place: SymbolId, own: SymbolId, lent: Found)->Found
+{
+    let isSymbol = lent.symbol != 0
+    if isSymbol and program.symbols[lent.symbol].kind == .Namespace
+    {
+        return lent
+    }
+
+    var declared = own
+    var around   = place
+    while declared == 0
+    {
+        around = scopeAround(program, unit, around)
+        if around == 0
+        {
+            return lent
+        }
+
+        declared = findVisible(program, unit, around, lent.name)
+    }
+
+    let kind = program.symbols[declared].kind
+    if declared == lent.symbol or
+       kind == .Namespace or
+       isSymbol and
+       kind == .Function and
+       program.symbols[lent.symbol].kind == .Function or
+       isSymbol and
+       isAttributeName(program, declared) != isAttributeName(program, lent.symbol)
+    {
+        return lent
+    }
+
+    var result = lent
+    result.declared = declared
+    result.isMany   = true
+    return result
+}
+
+// Reports a name that a `using` lends although a declaration around the code has it.
+private func rejectHiding(body: *Body, found: Found, node: NodeId)->Operand
+{
+    let program = body.program
+    let text    = program.names.get(found.name)
+    var lent: String
+    if found.symbol != 0
+    {
+        lent = program.fullName(found.symbol)
+    }
+    else
+    {
+        lent = Format.toString("%.%", program.typeName(found.owner), text)
+    }
+
+    let declared = program.fullName(found.declared)
+    body.report(.SemaErrAmbiguousLentName, node, {"sym", text}, {"value", lent.toString()}, {"arg", declared.toString()})
+    let item = deref ref program.symbols[found.declared]
+    let what = familyOf(item.kind)
+    if item.token != NoToken and what.count != 0
+    {
+        program.reportToken(item.unit, .SemaNoteCouldBe, item.token, {"sym", text}, {"a-sym-fam", articleOf(item.kind)})
+    }
+
+    return Operand.error()
 }
 
 // Returns whether an enum has a value of this name, for the code of its functions.
@@ -394,6 +542,11 @@ private func findLentBy(program: *Program, unit: u32, place: SymbolId, name: Nam
 func foundOperand(body: *Body, found: Found, node: NodeId)->Operand
 {
     let program = body.program
+    if found.declared != 0
+    {
+        return rejectHiding(body, found, node)
+    }
+
     if found.isMany
     {
         if found.owner != Native.Invalid

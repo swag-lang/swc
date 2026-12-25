@@ -32,7 +32,7 @@ impl Body
             if entry.kind == .Function
             {
                 let symbol = ref globals.functions[entry.index]
-                for i in Math.min(symbol.count, MaxArguments)
+                for i in Math.min(symbol.count, cast(u32, MaxArguments))
                 {
                     if globals.parameters[symbol.first + i].mode >= .Out
                     {

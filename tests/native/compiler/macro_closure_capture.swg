@@ -158,7 +158,7 @@ func macroClosureCaptureRef(payload: MacroClosurePayload)->s32
         {
             var state = MacroClosureState{total: seed, step: 2}
             let bias  = 1
-            return func|state, bias|()->s32
+            return func|var state, bias|()->s32
             {
                 state.total += state.step
                 return state.total + bias
@@ -178,7 +178,7 @@ func macroClosureCaptureRef(payload: MacroClosurePayload)->s32
         func makeCounter(seed: s32)->func||()->s32
         {
             var state = MacroClosureState{total: seed, step: 2}
-            return func|state|()->s32
+            return func|var state|()->s32
             {
                 state.total += state.step
                 return state.total

@@ -80,7 +80,7 @@ func scalarChaCha20Xor(key, nonce, source: [..] const u8, destination: [..] u8, 
     {
         let block = expect Crypto.chacha20Block(key, cast(u32, (1 + index)), nonce)
         let start = index * Crypto.ChaCha20BlockSize
-        let count = Math.min(Count - start, Crypto.ChaCha20BlockSize)
+        let count = Math.min(Count - start, cast(u32, Crypto.ChaCha20BlockSize))
         for i in count
         {
             Swag.require(data[start + i] == original[start + i] ^ block[i])

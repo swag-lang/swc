@@ -190,7 +190,7 @@ impl Edge
             return 0
         }
 
-        return Math.max(cast(f64, .width) / 15, .style == .Double ? 3.0 : 1.0)
+        return Math.max(cast(f64, .width) / 15, cast(f64, .style == .Double ? 3.0 : 1.0))
     }
 
     mtd const css(colors: [..] const String)->String

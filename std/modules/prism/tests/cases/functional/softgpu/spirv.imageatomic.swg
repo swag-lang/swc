@@ -3,7 +3,7 @@
 using Swag, Core, SoftGpu.Image
 
 // Requires that a texel holds `value`.
-func requireUint(texture: *const Texture, x, y, z: s32, level, layer, value: u32, loc: Swag.SourceCodeLocation = #callerlocation)
+func requireUint(texture: *const Image.Texture, x, y, z: s32, level, layer, value: u32, loc: Swag.SourceCodeLocation = #callerlocation)
 {
     let got = texture.fetchUint(x, y, z, level, layer, 0)[0]
     if got != value
@@ -17,13 +17,13 @@ func requireUint(texture: *const Texture, x, y, z: s32, level, layer, value: u32
 // their descriptor. Two workgroups of four invocations run them one after the other.
 func atomicEverywhere(checked: bool)
 {
-    var plain   = expect Texture.create({format: .R32Uint, width: 4, height: 2})
-    var layered = expect Texture.create({format: .R32Uint, dimension: .Array2D, width: 2, height: 2, layers: 2})
-    var volume  = expect Texture.create({format: .R32Uint, dimension: .Texture3D, width: 2, height: 2, depth: 2})
-    var line    = expect Texture.create({format: .R32Uint, width: 8, height: 1, levels: 2})
-    var lines   = expect Texture.create({format: .R32Uint, dimension: .Array2D, width: 4, height: 1, layers: 2})
-    var cube    = expect Texture.create({format: .R32Uint, dimension: .Cube, width: 2, height: 2})
-    var cubes   = expect Texture.create({format: .R32Uint, dimension: .CubeArray, width: 2, height: 2, layers: 2})
+    var plain   = expect Image.Texture.create({format: .R32Uint, width: 4, height: 2})
+    var layered = expect Image.Texture.create({format: .R32Uint, dimension: .Array2D, width: 2, height: 2, layers: 2})
+    var volume  = expect Image.Texture.create({format: .R32Uint, dimension: .Texture3D, width: 2, height: 2, depth: 2})
+    var line    = expect Image.Texture.create({format: .R32Uint, width: 8, height: 1, levels: 2})
+    var lines   = expect Image.Texture.create({format: .R32Uint, dimension: .Array2D, width: 4, height: 1, layers: 2})
+    var cube    = expect Image.Texture.create({format: .R32Uint, dimension: .Cube, width: 2, height: 2})
+    var cubes   = expect Image.Texture.create({format: .R32Uint, dimension: .CubeArray, width: 2, height: 2, layers: 2})
     plain.storeUint(2, 0, 0, 0, 0, 0, [1000, 0, 0, 0])
     plain.storeUint(1, 1, 0, 0, 0, 0, [0xFFFF, 0, 0, 0])
     plain.storeUint(3, 1, 0, 0, 0, 0, [2, 0, 0, 0])
@@ -77,7 +77,7 @@ func atomicEverywhere(checked: bool)
 // Runs a case of `image-atomic-fault.comp` in a checked module.
 func runAtomicFault(which: u32, guarded: bool)->SoftGpu.Spirv.Module
 {
-    var plain  = expect Texture.create({format: .R32Uint, width: 4, height: 2})
+    var plain  = expect Image.Texture.create({format: .R32Uint, width: 4, height: 2})
     var module = loadModule("image-atomic-fault.spv", checked: true)
     var binds  = TestBindings{}
     binds.addTexture(0, 0, 0, ref plain)
@@ -110,7 +110,7 @@ func runAtomicFault(which: u32, guarded: bool)->SoftGpu.Spirv.Module
 // A texture whose texels are not a 32-bit word is left alone.
 #test
 {
-    var plain  = expect Texture.create({format: .Rgba32Float, width: 4, height: 2})
+    var plain  = expect Image.Texture.create({format: .Rgba32Float, width: 4, height: 2})
     var module = loadModule("image-atomic-fault.spv", checked: true)
     var binds  = TestBindings{}
     binds.addTexture(0, 0, 0, ref plain)

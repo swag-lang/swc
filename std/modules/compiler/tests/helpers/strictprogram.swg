@@ -18,6 +18,7 @@ struct StrictWriter
     isTask:  bool       // Writes the body of a task, which starts no other one
     isPlain: bool       // This function has no lock and no task, so a fault about them hides no other one
     isWide:  bool       // Also writes what the checkers are known to miss: closures as values, and what they give or keep (design.safety.004)
+    hasPart: bool       // Writes a function that receives nodes, and its caller
     held:    String     // The structure whose own lock is held here, or nothing
 }
 
@@ -31,12 +32,14 @@ enum StrictKind: u8
     Item         // An owner that an interface can show
     Registry     // An owner of objects, which gives handles to them. Its variable has one, named with an `h` after it
     Shared       // An owner whose fields are guarded by its lock
+    Tree         // An owner of nodes, each made by a call that says nothing of where it goes
     Text         // A view: `string`
     One          // A view: `*u32`
     Row          // A view: `*String`
     Some         // A view: `[..] u32`
     Shown        // A structure with a view
     Found        // A view: `*Item`, that a handle found
+    Node         // A view: `*Node`, that a call made
     Seen         // A view: `IText`
     Link         // A structure whose field shows a `Box`
     Fork         // A structure with two fields that lead to a `Box`, the same one or not
@@ -179,6 +182,54 @@ impl Registry
     }
 }
 
+struct Node
+{
+    name: String
+    #[Swag.Owns]
+    nodes: Array!{*Node}
+}
+
+impl Node
+{
+    mtd opDrop()
+        where ends .nodes
+        where drops Node
+    {
+        .clear()
+    }
+
+    mtd create()->*Node
+        where ends .nodes
+    {
+        let node = Memory.new!{Node}()
+        .nodes.add(node)
+        return node
+    }
+
+    mtd clear()
+        where ends .nodes
+        where drops Node
+    {
+        while not .nodes.isEmpty()
+        {
+            Memory.delete(.nodes.popBack())
+        }
+    }
+}
+
+struct Keeper
+{
+    #[Swag.View]
+    node: *Node
+}
+
+func clearNode(node: *Node)
+    where ends any Node
+    where drops Node
+{
+    node.clear()
+}
+
 var g_Sum:  Swag.AtomicValue!{u32}
 var g_Dice: Swag.AtomicValue!{u32}
 
@@ -249,10 +300,10 @@ func shows(shown: *Shown, text: string)
 
 """
 
-private const Owners: [8] StrictKind = [.Name, .Numbers, .Names, .Box, .Item, .Registry, .Shared, .Shared]
+private const Owners: [9] StrictKind = [.Name, .Numbers, .Names, .Box, .Item, .Registry, .Shared, .Shared, .Tree]
 private const LinkWays: [..] const string = ["%.box", "boxIn(ref %)"]
 private const ForkWays: [..] const string = ["%.left.box", "%.right.box", "linkOf(ref %).box", "boxOf(ref %)"]
-private const Views:  [6] StrictKind = [.Text, .One, .Row, .Some, .Shown, .Seen]
+private const Views:  [7] StrictKind = [.Text, .One, .Row, .Some, .Shown, .Seen, .Node]
 
 impl StrictWriter
 {
@@ -266,13 +317,38 @@ impl StrictWriter
         .indent  = 0
         .budget  = 6 + .dice.below(14)
         .isPlain = .dice.chance(50)
+        .hasPart = .dice.chance(20)
+        if .hasPart
+        {
+            .part(number)
+        }
+
         .line(Format.toString("func work%(seed: u32) fail", number))
         .line("    where ends any Item")
+        if .hasPart
+        {
+            .line("    where ends any Node")
+            .line("    where drops Node")
+        }
+
         .open()
         .line("g_Dice.store(seed)")
         .line("var locks: Locks")
         .line("discard locks")
-        if .dice.chance(30)
+        if .hasPart
+        {
+            // The caller keeps its objects apart, so that it is right, and only the other function is judged.
+            .budget = 0
+            .line("var root = Node{name: String.from(\"wx\")}")
+            .line("var held = Node{name: String.from(\"yz\")}")
+            .line("let low = held.create()")
+            .line("discard low.create()")
+            .line("discard root.create()")
+            .line("var keeper = Keeper{low}")
+            .line(Format.toString("try part%(ref root, ref keeper)", number))
+            .line("use(cast(u32, root.nodes.count))")
+        }
+        else if .dice.chance(30)
         {
             // Nearly all that such a function does is about the box, by one way or by another.
             .isPlain = true
@@ -281,6 +357,10 @@ impl StrictWriter
             {
                 .fork()
             }
+        }
+        else if .dice.chance(30)
+        {
+            .nodes()
         }
         else
         {
@@ -294,6 +374,50 @@ impl StrictWriter
 
         .close()
         .text.append("\n")
+    }
+
+    // Makes objects by calls, one below the other or not, and ends some of them.
+    private mtd nodes()
+    {
+        .isPlain = true
+        .budget  = 6 + .dice.below(6)
+        if .find(.Node).isEmpty()
+        {
+            .declare(.Tree)
+        }
+
+        for 2 + .dice.below(2)
+        {
+            .declare(.Node)
+        }
+
+        .declare(.dice.chance(50) ? .Text : .Node)
+        let place = .pick()
+        .change(place.text, place.kind)
+    }
+
+    // Writes a function that receives nodes, and one that something else shows too, so that what ends there is found by its type.
+    private mtd part(number: u32)
+    {
+        .line(Format.toString("func part%(top: *Node, keeper: *Keeper) fail", number))
+        .line("    where ends any Item")
+        .line("    where ends any Node")
+        .line("    where drops Node")
+        .open()
+        .line("use(cast(u32, top.nodes.count + keeper.node.nodes.count))")
+        .add("top", .Node)
+        .add("keeper.node", .Node)
+        .nodes()
+        while .budget != 0
+        {
+            .statement()
+        }
+
+        .close()
+        .text.append("\n")
+        .places.clear()
+        .group = ""
+        .names = 0
     }
 
     private mtd line(text: string)
@@ -368,7 +492,7 @@ impl StrictWriter
     {
         .places.add(StrictPlace{text: text, kind: kind, base: text})
         let lock = kind == .Shared ? text : ""
-        if kind == .Box or kind == .Shared or kind == .Item or kind == .Found
+        if kind == .Box or kind == .Shared or kind == .Item or kind == .Found or kind == .Tree or kind == .Node
         {
             .places.add(StrictPlace{text: Format.toString("%.name", text), kind: .Name, base: text, lock: lock})
         }
@@ -447,6 +571,10 @@ impl StrictWriter
             let numbers = .find(.Numbers)
             return numbers.isEmpty() ? "" : Format.toString("%.toSlice()", numbers)
 
+        case .Node:
+            let from = .find(.dice.chance(50) ? .Node : .Tree)
+            return from.isEmpty() ? "" : Format.toString("%.create()", from)
+
         case .Seen:
             let item = .find(.Item)
             return item.isEmpty() ? "" : Format.toString("cast(IText, ref %)", item)
@@ -499,6 +627,9 @@ impl StrictWriter
         case .Shared:
             .line(Format.toString("var %: Shared", name))
 
+        case .Tree:
+            .line(Format.toString("var % = Node{name: String.from(\"wx\")}", name))
+
         case .Link:
             let box = .find(.Box)
             if box.isEmpty()
@@ -547,6 +678,7 @@ impl StrictWriter
         case .Row:            .line(Format.toString("use(cast(u32, %.length))", place))
         case .Item:           .line(Format.toString("if %.name.length { use(%.name.toString()[0]); }", place, place))
         case .Seen:           .line(Format.toString("use(cast(u32, %.size()))", place))
+        case .Tree, .Node:    .line(Format.toString("use(cast(u32, %.name.length + %.nodes.count))", place, place))
         case .Found:          .line(Format.toString("use(cast(u32, %.name.length))", place))
         case .Registry:       .line(Format.toString("if let found = %.find(%h) { use(cast(u32, found.name.length)); }", place, place))
         case .Shared:         .guarded(place)
@@ -607,6 +739,15 @@ impl StrictWriter
 
         case .Found:
             .line(Format.toString("%.name.clear()", place))
+
+        case .Tree, .Node:
+            switch choice
+            {
+            case 0: .line(Format.toString("%.clear()", place))
+            case 1: .line(Format.toString(kind == .Node and .hasPart ? "clearNode(%)" : "%.clear()", place))
+            case 2: .line(Format.toString("%.name.clear()", place))
+            default: .line(Format.toString("discard %.create()", place))
+            }
 
         case .Seen:
             .line(Format.toString("%.empty()", place))
@@ -872,6 +1013,12 @@ impl StrictWriter
             return
         }
 
+        // The checkers do not see yet that a closure drops the objects of a list (design.safety.004).
+        if kind == .Tree or kind == .Node
+        {
+            return
+        }
+
         let name = .newName()
         .line(Format.toString(kind >= .Text ? "let % = func|%|()" : "let % = func|ref %|()", name, place.base))
         .open()
@@ -916,9 +1063,9 @@ impl StrictWriter
             base = place.base
         }
 
-        // The object that a handle found is a pointer.
+        // The object that a handle found or that a call made is a pointer.
         let kind = .kindOf(base)
-        if kind == .Found or kind == .Shared
+        if kind == .Found or kind == .Node or kind == .Shared
         {
             return
         }

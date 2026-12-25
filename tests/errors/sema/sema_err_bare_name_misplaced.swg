@@ -14,8 +14,8 @@ struct Box {name: string = "", width, height: s32 = 0}
 
 #test
 {
-    let x = 1
-    let y = 2
+    let x       = 1
+    let y       = 2
     let v: Vec2 = {y, x}     // swc-expected-error {{sema_err_bare_name_misplaced}} {{sema_err_bare_name_misplaced}}
     discard v
 }

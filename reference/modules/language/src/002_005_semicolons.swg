@@ -54,11 +54,11 @@ read as a chain, so it is reported.
 {
     let width = 10
     let total = width
-        - 2
+                - 2
     Swag.require(total == 8)
 
     let sum = width +
-        total
+              total
     Swag.require(sum == 18)
 }
 

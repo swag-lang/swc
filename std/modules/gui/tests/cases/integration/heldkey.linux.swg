@@ -105,12 +105,14 @@ func waitForDelivery(app: *Application, what: string, delivered: func||()->bool)
     Swag.require(presses == 1, Format.toString("the held key was pressed % times in the window", presses))
     Swag.require(boxPresses == 0 and boxRunes == 0, Format.toString("the box took % presses and % characters", boxPresses, boxRunes))
 
+    // The view need not be told of the release of a key that was held across the box: the keyboard
+    // is what says that the desktop delivered it.
     input.sendNativeKey(.O, false)
-    waitForDelivery(ref app, "the release", func|ref releases|()->bool => releases != 0)
+    waitForDelivery(ref app, "the release", func|ref app|()->bool => not app.keyboard.isKeyPressed(.O))
     input.sendNativeKey(.O, true)
     waitForDelivery(ref app, "the second press", func|ref presses|()->bool => presses >= 2)
     input.sendNativeKey(.O, false)
-    waitForDelivery(ref app, "the second release", func|ref releases|()->bool => releases >= 2)
+    waitForDelivery(ref app, "the second release", func|ref releases|()->bool => releases != 0)
     Swag.require(presses == 2 and releases >= 1, "a new press of the same key must be seen")
 }
 

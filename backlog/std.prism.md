@@ -1246,13 +1246,6 @@ headless callers. The viewer side is tracked in [app.scope.model.md](app.scope.m
   with its neighbors. A clock at its floor points to power; a full clock points to the memory traffic.
 - Done when: the cause is known, and Prism avoids it if its submissions trigger it.
 
-### std.prism.203 — Explain the difference of the `cpu.temporal` golden
-
-- Evidence: on Windows, on 2026-12-24, `python tools/tool.py batches --goldens` fails in every run on
-  `tests/golden/cpu.temporal.swg:65`: the pixels differ from the image.
-- Next: look at the difference, and tell whether the renderer or the image is wrong.
-- Done when: the golden passes on an image that was looked at.
-
 ## Previous entry identifiers
 
 Moved entries have file-scoped identifiers. Use this index to find references that still use their previous identifiers.

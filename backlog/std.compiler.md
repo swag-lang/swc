@@ -862,9 +862,11 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   `Swag.catchPanic` or not: no handler runs. `native/runtime/allocator_stale_access.swg`, in `devmode`, ends the
   whole `native` suite this way. On Linux `Fault.handle` of `runtimesource.swg` sends the thread to the routine that
   stops the program, which `catchPanic` catches.
+- Evidence: the published release 0.1.1200 has the same limit. The three cases of that file that fault are skipped on
+  Windows since 2026-12-25, by the choice of the owner.
 - Next: register a vectored exception handler at the start of a test program, which does with the registers of the
   Windows `CONTEXT` what `Fault.handle` does with those of the Linux signal.
-- Done when: `python tools/tool.py unittests native -bc devmode` passes on Windows.
+- Done when: a Windows test stops on such a fault, and those three cases run on Windows again.
 - Related: std.compiler.017, std.compiler.036
 
 ### std.compiler.111 — See that a function of another module always fails
@@ -883,11 +885,3 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   the same bits 6 to 21, and the constant is then accepted.
 - Next: place the data of the second evaluation at a chosen distance from that of the first in its low bits.
 - Done when: the two evaluations cannot give the same digits, and the test passes in a thousand runs.
-
-### std.compiler.113 — End the two panics of the compiler tests in devmode
-
-- Evidence: on Windows, on 2026-12-24, `python tools/tool.py batches -bc devmode` fails on `driver.levels.swg:85` and
-  `strictwatch.swg:296`, both with `panic: lower bound out of range` in `core/src/collections/array.swg`. Release does
-  not check this bound, and passes.
-- Next: find the two callers, which belong to the levels and to the watcher of the strict programs.
-- Done when: the two tests pass in devmode.

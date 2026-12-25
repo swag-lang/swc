@@ -255,17 +255,3 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   `explorer.swg` tests finish closing the viewer.
 - Next: run `video.swg` and its goldens thirty times, two runs at a time, without pinning a processor.
 - Done when: the tests pass repeatedly under load.
-
-### app.scope.044 — Click in a pane again in the test of the replaced video
-
-- Evidence: `tests/cases/desktop/replacegridvideowithkeyboard.swg:7` fails every time since the panes have a top bar, with
-  the compiler of `master` too: `desktopinput.swg:105`, `desktop click target did not become stable and actionable`. It clicks
-  in the middle of `documentPanel` of the left of two panes. Only the integrations run it (`integration.desktop.input`).
-- Evidence: on Windows, on 2026-12-24, `tests/cases/desktop/replacegridvideowithkeyboard.swg` passed before the merge of
-  the pane design and hangs after it, in release and in devmode, after ten minutes, in `Testing.DesktopInput.click` on
-  the left pane. The center of `documentPanel` is now covered by the text view it holds, and the click waits for the
-  point to land on the panel itself.
-- Evidence: when the helper also accepts a descendant of the target, the click returns, but the left pane never becomes
-  the active one, and the workspace hook sees no `Pressed` event. A click on `paneBar` hangs too.
-- Next: see what covers or moves that target, and whether a person has the same trouble.
-- Done when: the test passes with the pane design.

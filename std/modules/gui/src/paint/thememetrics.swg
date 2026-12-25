@@ -163,6 +163,8 @@ struct ThemeMetrics
         menuPopup_ShortcutSize:    u32 = 11     // Size of the fixed-width face a shortcut is written in.
         menuPopup_AnchorGap:       f32 = 6      // Clear space between an anchored popup body and its opener.
         menuPopup_WindowMargin:    f32 = 8      // Air between a popup menu and the edge of its window.
+        menuPopup_DetailSize:      u32 = 11     // Size of the second line of an entry.
+        menuPopup_DetailOverlap:   f32 = 4      // How far that line rises into the air of the line above it.
 
         // An option sheet: one row per setting, the pages of its choices sliding inside one frame.
         optionSheet_Width:           f32 = 300     // Width of an anchored sheet, and of the column of a bottom sheet.

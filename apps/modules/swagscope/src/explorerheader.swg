@@ -165,8 +165,20 @@ impl Explorer
         .sortButton.toolTip = Format.toString("% · %", sortCommandName(.sortColumn), direction)
         .sortButton.setQuietText(.sortLabel())
         .searchButton.show(listing)
-        .addButton.show(.window.workspace?.canAddPane() orelse false)
-        .closeButton.show((.window.workspace?.scene()?.views.count orelse 0) > 1)
+        // Among several panes, only the one the keys act on, or under the pointer, offers its
+        // actions; an open search keeps its own.
+        let acting = .window.paneActsShown() or open
+        if not acting
+        {
+            .pinFolder.hide()
+            .extractAll.hide()
+            .modeMenu.hide()
+            .sortButton.hide()
+            .searchButton.hide()
+        }
+
+        .moreButton.show(acting and (.window.workspace != null or space >= 420))
+        .closeButton.show(acting and (.window.workspace?.scene()?.views.count orelse 0) > 1)
         // A field or a filter chip needs the room the names of the forms would take.
         let filtering = listing and (open or query.count != 0 or .hasKindFilter())
         .paneForm.refresh(space < (filtering ? 960 : 640))
@@ -227,7 +239,7 @@ impl Explorer
         // offers.
         if space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth < wanted
         {
-            .addButton.hide()
+            .moreButton.hide()
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
         }
 
@@ -236,7 +248,7 @@ impl Explorer
             .paneForm.hide()
         }
 
-        .searchButton.show(listing and (open or space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted))
+        .searchButton.show(listing and acting and (open or space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted))
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
         .tools.setPosition({Math.max(space - toolsWidth, 0), top, toolsWidth, ControlSize})
         .tools.computeLayout()
@@ -256,7 +268,7 @@ impl Explorer
             room = right - HeaderGap - .navigationWidth(navCount)
         }
 
-        for button in [.searchButton, .addButton, .modeMenu, .closeButton] where open and room < fieldMinimum
+        for button in [.searchButton, .moreButton, .modeMenu, .closeButton] where open and room < fieldMinimum
         {
             button.hide()
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)

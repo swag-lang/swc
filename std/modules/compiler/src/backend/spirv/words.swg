@@ -242,6 +242,13 @@ impl SpirvWords
             result.add([headOf(.Capability, 2), cast(u32, it)])
         }
 
+        if .capabilities.contains(SpvCapability.RayQuery)
+        {
+            let words = textWords("SPV_KHR_ray_query")
+            result.add(headOf(.Extension, words.count + 1))
+            result.add(words.toSlice())
+        }
+
         if .extended != 0
         {
             let words = textWords(GlslLibrary)

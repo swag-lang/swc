@@ -327,6 +327,7 @@ private impl ValueNeeds
         case .Copy:    return .isBoolean[inst.a]
         case .And, .Or, .Xor, .Select: return .isBoolean[inst.a] and .isBoolean[inst.b]
         case .Compute: return true
+        case .Device:  return followsRay(deviceCallOf(inst.detail))
         default:       return (traitsOf(inst.op) & .Compares) != 0
         }
     }

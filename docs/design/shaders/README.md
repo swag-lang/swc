@@ -509,6 +509,10 @@ None spills a register.
 | | `navi21` | 67 against 67 | 392 against 392 | 6275 against 6275 | 16 against 16 |
 | textures, a soft shadow | `navi31` | 1246 against 117 | 528 against 384 | 8448 against 6148 | 24 against 36 |
 | | `navi21` | 1077 against 95 | 718 against 430 | 8487 against 6182 | 24 against 24 |
+| [rays](measures/rays.swg), the nearest hit | `navi31` | 1484 against 1481 | 9082 against 9086 | 72654 against 72686 | 84 against 72 |
+| | `navi21` | 1338 against 1334 | 12633 against 12651 | 75798 against 75905 | 80 against 80 |
+| rays, the light through the transparent surfaces | `navi31` | 1346 against 1351 | 7887 against 7912 | 63097 against 63298 | 72 against 72 |
+| | `navi21` | 1236 against 1237 | 8035 against 8028 | 64279 against 64222 | 64 against 64 |
 
 `material` is the G-buffer pass of `forward.frag`. **One module serves the three materials.** Its specialization gives
 the key of each, while each reference is compiled from the GLSL with the macros of this key, as Prism does today. So a
@@ -525,6 +529,16 @@ better values. The two shapes cannot be compared with these numbers:
   within 1% on `navi31`, but it takes 97 instructions against 95 and 32 registers against 24 on `navi21`.
 - The copies make the code ten times as long, and RADV does not count what it costs to fetch it. Only the time on a GPU
   can tell whether 16 copies of this size are the right choice.
+
+**The nearest hit takes more registers on `navi31`**, 84 against 72, which is above the limit too. Mesa needs 69 of them
+before it orders the instructions, against 66, and gives them by groups of 12. Three values that `swc` computes before a
+loop make the difference. RADV finds the same throughput for both, since 84 registers still leave room for all the
+invocations that `navi31` runs at once. When these three values stay in the loop, the shader takes 72 registers, but the
+same choice costs `lights` up to 18% of its throughput.
+
+The second shader of `rays` first took 80 registers on `navi21`, and a third of its throughput. It read a row of a
+material whose last lane told which coordinates to use, then kept the other lanes while it read them. `swc` now reads
+these lanes again when they serve, as the GLSL version does.
 
 One other value is above the limit: the instructions of the cutout on `navi31`, by 1.3%. The two
 versions have the same number of computations and of reads there. The eight others are hints of the scheduler of Mesa,

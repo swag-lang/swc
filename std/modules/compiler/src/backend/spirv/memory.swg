@@ -215,6 +215,21 @@ impl SpirvMemory
         .records.clear()
     }
 
+    // Returns the variable that holds a ray, or zero when `place` is not the one of such a variable.
+    mtd rayOf(place: SpirvPlace)->u32
+    {
+        let isRay = place.root == .Slot and
+                    not place.isUnknown and
+                    .function!.slots[place.index].layout != NoValue and
+                    .layouts[.function!.slots[place.index].layout].kind == .Ray
+        if not isRay
+        {
+            .refuse("a ray that is not in a variable of its own")
+        }
+
+        return isRay ? .slotIds[place.index] : 0
+    }
+
     // Forgets what was read, since the memory can have changed.
     mtd forgetReads() { .records.clear() }
 
@@ -684,6 +699,10 @@ private impl SpirvMemory
         var id    = 0_u32
         switch it.kind
         {
+        case .Ray:
+            words.use(.RayQuery)
+            id = words.typeOf(.TypeRay)
+
         case .Scalar:
             id = .typeOfIr(it.type)
 
@@ -836,6 +855,9 @@ private impl SpirvMemory
 
             switch layout.kind
             {
+            case .Ray:
+                return path
+
             case .Scalar:
                 path.isFound = left == 0 and offset == 0 and sizeOf(layout.type) == size and not hasLanes(type)
                 path.leaf    = layout.type

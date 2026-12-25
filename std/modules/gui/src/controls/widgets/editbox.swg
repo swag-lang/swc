@@ -1444,8 +1444,8 @@ impl EditBox
     // Creates a single-line edit box.
     #[Swag.Discardable]
     func create(parent: *Wnd, content: maybe string, position: Math.Rectangle = {}, id: maybe WndId = null, flags: EditBoxFlags = .None)->*EditBox
-        where result from nothing
         where ends parent.children
+        where result keeps parent
     {
         Swag.assert(parent != null)
         var pos = position

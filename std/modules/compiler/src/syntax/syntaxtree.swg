@@ -38,6 +38,7 @@ namespace NodeFlag
     const FuncParallelBody     = 0x40_u8     // ClosureExpr: made by a `parallel for`
     const ClauseAny            = 0x01_u8     // ClauseDecl: `ends any Type`
     const ClauseTls            = 0x02_u8     // ClauseDecl: `ends tls`, which names no place
+    const ClauseNew            = 0x04_u8     // ClauseDecl: `result keeps place`, whose result is a new object
     const MeConst              = 0x01_u8     // FunctionParamMe: `const me`
     const LambdaParamNamed     = 0x01_u8     // LambdaParam: the node token is its name
     const LambdaParamGenerated = 0x02_u8     // LambdaParam: made by a `parallel for`

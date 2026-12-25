@@ -275,6 +275,18 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: right code is refused: `node.name = value` on the result of `Memory.new!{Node}()` asks for `ends any Node.name`.
 - Evidence: right code is refused: a variable that can have one of two closures joins what they captured, so that a call of one of them ends
   what the other captured too (`tests/strict/open/memory.two_closures.swg`).
+- Evidence: `result keeps y` says what a new object shows (`memory.result_keeps.swg`, `memory.result_keeps_made.swg`, `memory.result_owned.swg`).
+  It is written in `gui` for `Application.addTimer`, `ListCtrl.createLine` with a parent line, `ListCtrl.setItem`, `MenuCtrl.addWidget`,
+  `MenuCtrl.createBar`, `ToolDock.addTool`, `EditBox.create`, `Header.addColumn` and `Tab.addItem`. The other functions of `gui` and
+  `swagvault` that return a new object wait for one of these:
+  - A tree whose nodes have views, where one region stands for all the windows (`tests/strict/open/memory.tree_views.swg`): `Wnd.create` and
+    the `create` of the controls, dialogs and pages that call it, `createSurface`, `createPopup`, `createCommandMenu`, `addNoteRow`,
+    `addButton`, `addRowAction`, `addTextField`, and `ListCtrl.createLine` with an icon, for the tree of the lines.
+  - The result is an object that the graph already has, so the clause is `result from`: `TaskGraph.spawn` and `TaskGraph.spawnCaller`.
+  - `id` shows a string of the new item itself: `addItem` of `MenuCtrl`, `PopupListCtrl` and `ComboBox`, and `MenuCtrl.addPopup`.
+  - The result is an old object or a new one, held by a table as a pointer without a type: `FontCache.getGlyphMetrics`.
+- Evidence: right code is refused: a new object that gets an `Own!{T}` whose object shows `y` is refused with `result keeps y`, though the clause
+  says it. The way through the owner is not followed as a part of the new object.
 - Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
 - Related: design.safety.003, design.safety.007

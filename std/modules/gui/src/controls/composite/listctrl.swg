@@ -285,6 +285,9 @@ impl ListLine
     mtd setItem(column: u32, name: string, icon: Icon = {})->*ListItem
         where .items keeps icon
         where ends .items
+        where result from .items
+        where result keeps .items
+        where result keeps icon
     {
         for itemIt in .items
         {
@@ -2251,6 +2254,8 @@ impl ListCtrl
         where ends .lines
         where ends .toFreeLines
         where ends parentLine.lines
+        where result keeps parentLine
+        where result keeps .toFreeLines
     {
         Swag.assert(not .isVirtual, "createLine cannot be called on a virtual list")
 

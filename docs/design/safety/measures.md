@@ -184,6 +184,8 @@ touches a checker adds a line. The sources that are measured stay the same from 
 | `x keeps y` names `y` and what it owns, and not what its views show, on the same ones | 1,645 | 23,044 | 7,904 | 53,704 |
 | Each thread has its own checkers, on the same ones | 1,648 | 23,295 | 7,995 | 54,078 |
 | The same, on the sources of this push | | 12,012 | | |
+| The changes of the other checkers since then, on the sources of `559c2545a2` | 1,653 | 23,335 | 8,011 | 54,360 |
+| `result keeps y`: what the object that a function gives keeps, on the same ones | 1,654 | 23,354 | 8,020 | 54,405 |
 
 An empty cell was not measured. The limit of `gui` comes from its analyses of today: 6,519 for the views and 1,629 for the releases.
 

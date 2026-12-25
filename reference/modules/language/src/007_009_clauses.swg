@@ -22,6 +22,8 @@ A place is a parameter, `me`, a global, or a field of one. `.items` is a field o
 | --- | --- |
 | `result from a or b` | The result refers to what `a` or `b` refers to |
 | `result from nothing` | The result refers to nothing that the caller gave |
+| `result keeps value` | The result is a new object, which refers to `value` |
+| `result keeps value.next` | The same, for the object that the field `next` shows, or for what it owns |
 | `.first keeps value` | After the call, `.first` refers to the object `value`, or to something that it owns |
 | `.first keeps value.next` | The same, for the object that the field `next` shows |
 | `ends .items` | The call can release `.items`, or move it |
@@ -33,6 +35,9 @@ A place is a parameter, `me`, a global, or a field of one. `.items` is a field o
 A clause `keeps` names what is kept, and not what this leads to. When the object has nothing of the type that is kept, by itself or
 in what it owns, the clause means what the object shows: a pair of views has no text of its own, so `line keeps pair` is about the texts that
 the pair shows. In a generic function, `keeps value` with a `value` of type `*T` means both, since the signature cannot name the fields of `T`.
+
+`result keeps` names one object in each clause: this object itself, and not what it owns or shows, which has its own name. A function
+that returns a new object or one that `value` has says both `result from value` and `result keeps value`.
 */
 
 struct Pool
@@ -103,6 +108,24 @@ func runRound(pool: *Pool, counter: *Counter)
     counter.value = 0
 }
 
+struct Walker
+{
+    step:  maybe *const Step
+    total: s32
+}
+
+// The walker is new, and shows the step.
+func makeWalker(step: *const Step)->*Walker
+    where result keeps step
+{
+    let allocator = unwrap Swag.getContext().allocator
+    var request   = Swag.AllocatorRequest{size: #sizeof(Walker)}
+    allocator.alloc(ref request)
+    let walker = cast(*Walker, unwrap request.address)
+    deref walker = {step: step}
+    return walker
+}
+
 func longest(a, b: string)->string
     where result from a or b
 {
@@ -126,6 +149,11 @@ var Answer = 42_s32
     path.start(ref first)
     path.startAfter(ref first)
     Swag.require(path.current != null and path.current.rank == 2)
+
+    let walker = makeWalker(ref last)
+    Swag.require(walker.step != null and walker.step.rank == 2)
+    var request = Swag.AllocatorRequest{address: walker, size: #sizeof(Walker)}
+    (unwrap Swag.getContext().allocator).free(ref request)
 }
 
 /**

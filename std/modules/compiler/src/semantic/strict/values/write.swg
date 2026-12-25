@@ -244,11 +244,12 @@ private impl WriteReader
             return false
         }
 
+        var isSaid: bool
         for ref clause in .signatures!.of(callee).clauses where clause.kind == .Result
         {
             for ref place in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount)
             {
-                if place.root != .Param or not .isOwnedField(callee, place)
+                if clause.isNew or place.root != .Param or not .isOwnedField(callee, place)
                 {
                     return false
                 }
@@ -260,10 +261,10 @@ private impl WriteReader
                 }
             }
 
-            return clause.placeCount != 0
+            isSaid = isSaid or clause.placeCount != 0
         }
 
-        return false
+        return isSaid
     }
 
     // Returns whether a place of a clause is a pointer that its struct owns, to something that shows nothing else.
@@ -374,6 +375,7 @@ private impl WriteReader
             return false
         }
 
+        var isNothing: bool
         for ref clause in .signatures!.of(program.owners[target]).clauses where clause.kind == .Result
         {
             for ref place in rangeOf(ref program.clausePlaces, clause.firstPlace, clause.placeCount) where place.root != .Nothing
@@ -381,9 +383,9 @@ private impl WriteReader
                 return false
             }
 
-            return clause.placeCount != 0
+            isNothing = isNothing or clause.placeCount != 0
         }
 
-        return false
+        return isNothing
     }
 }

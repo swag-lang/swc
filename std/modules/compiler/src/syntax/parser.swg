@@ -3417,6 +3417,11 @@ private impl SyntaxParser
         var subject, target: NodeId
         switch .textOf(word)
         {
+        case "result" where .isWord("keeps"):
+            discard .consume()
+            flags = NodeFlag.ClauseNew
+            .pushNode(.parsePostfix())
+
         case "result":
             .expectWord("from")
             .pushNode(.parsePostfix())

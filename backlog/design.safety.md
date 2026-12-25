@@ -228,7 +228,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Refused on purpose: `swap` and the sorts of `core`, for a type that owns an object. The two addresses can be the same one, and the elements of a
   block are not told apart, so that nothing proves that the value read was not moved. They need trusted blocks in `core`.
 - Decided: `Swag.Owns` is accepted on a list of pointers, which then owns their objects (`memorylist.swg`, `memory.owned_list.swg`).
-  `ends .items` says nothing of the objects: with `drops Item` they end too, and `ends any Item.text` says what ends inside them. A pointer
+  `ends .items` says nothing of the objects: with `drops Item` they end too. `ends .items.text` says what ends inside the objects of this
+  list, and `ends any Item.text` inside any object of this type. A pointer
   goes in the list once, from a call that makes the object or takes it out of such a list, and only such a pointer can be deleted.
   A loop that deletes the elements in place is refused: `while not .items.isEmpty()` with `popBack` is the way, or `ArrayPtr`.
 - Decided: `ends item` with `drops T`, for a parameter `*T`, says that the call releases the object itself, as `Memory.delete`
@@ -246,6 +247,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   - a view of the list that leaves by a result, or in a field of a public type, makes the clause needed again, with a message where the
     clause is missing;
   - inside the module, a callback, a method of an interface and a stored closure are calls that can write.
+- Evidence: four functions of `pixel`, `Svg.parseImageSize` and the three `Drawing.parse`, say `ends any LinePath.elements` for the paths of
+  a local list that is then moved into the drawing. No caller has a view of them. 266 functions of `gui` would have to say it too. Such a
+  list is only told apart from the drawing once it is moved: `isStillNew` does it for an object, and not for the objects of a list.
+- `Voice.codec` of `audio` can take `Swag.Owns` once `ICodec` has a method that says `drops ICodec`. Each codec has to write it.
 - Refused on purpose: `Memory.delete(.item)` then `.item = Memory.new!{Item}()`, for a field with `Swag.Owns`. The program can have a handle or
   a closure that leads to the struct, so that the second call could read the field. Make the new object first, or write null before.
 - Question for the owner, from `gui`: the functions that run the loop of the events, as `Application.runFrame` and a modal box, can end each

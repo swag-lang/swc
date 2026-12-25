@@ -251,7 +251,7 @@ impl CursorWriter
     var allocator: X64.Allocator
     let abi = X64.abiOf(.SystemV)
     body.build(ref module, 0)
-    allocator.run(ref body, ref abi, ref abi)
+    allocator.run(ref module, 0, ref body, ref abi, ref abi)
     Swag.require(body.values[old].uses == 0)
     Swag.require(allocator.places[at] == allocator.places[next] and allocator.places[at] == allocator.places[shown])
 

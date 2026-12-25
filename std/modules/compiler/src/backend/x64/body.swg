@@ -255,6 +255,7 @@ struct Body
     isFixed:    bool             // An instruction can add an index to an address in the module data
     hasVectors: bool             // Some values are vectors
     hasWide:    bool             // Some of them have 32 bytes
+    held:       u32              // Registers that a parameter arrives in, and that no code of the function writes
     wideBlocks: Array!{bool}     // The blocks where the high half of a vector register can be in use, if any
 
     private

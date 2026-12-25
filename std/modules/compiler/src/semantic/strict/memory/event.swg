@@ -59,7 +59,7 @@ impl MemoryChecker
         .findNamed()
         .hasLeading = false
         .lentOut.clear()
-        if .events.isEmpty() and .stores.isEmpty() and .items.isEmpty() and not .canEndHeld()
+        if .events.isEmpty() and .stores.isEmpty() and .items.isEmpty() and .graph.codes.isEmpty() and not .canEndHeld()
         {
             // Nothing ends, and nothing is written: only the reads of what the caller has are left, which ask none of this.
             reset(ref .outside, .graph.regions.count, OnlyLocal)
@@ -582,6 +582,15 @@ impl MemoryChecker
         .climbed.add(root)
     }
 
+    // Searches what a result shows, outside of the places that its clauses name, which `said` has as the clauses say them.
+    private mtd climbResult(region: u32, first, size: u64, places: [..] const MemoryPlace, said: #move Array!{StrictPlace}, base: IrValue = NoValue)
+    {
+        let ended = #move .allowedPlace
+        .allowedPlace = #move said
+        .climb(region, first, size, places, base)
+        .allowedPlace = #move ended
+    }
+
     // Returns whether each object that the way of a clause goes through is the one that the clause names.
     //
     // A region can stand for the objects of two parameters, or of two fields, when a variable has the one or the other.
@@ -827,8 +836,9 @@ impl MemoryChecker
             }
 
             .pushWords(region, place.first, place.size, event)
+            let owned = .queue.count
             .pushParts(region, place.first, place.size, place.type)
-            .pushOthers(region, place.type)
+            .pushOthers(region, place.type, owned)
         }
 
         .spreadDown(event)
@@ -930,6 +940,30 @@ impl MemoryChecker
         }
 
         return false
+    }
+
+    // Does the same for the place that the caller knows. A parameter of the type itself is one value, and the clause says nothing of what
+    // it leads to.
+    private mtd isDropSaidIn(event: *const MemoryEvent, root: *const MemoryRoot)->bool
+    {
+        let info  = unwrap .info
+        let types = ref .program!.types
+        if root.flags & .Param and root.index < info.paramCount
+        {
+            let given = types.plainOf(.program.params[info.firstParam + root.index].type)
+            if TypeTable.isAddress(types.kindOf(given))
+            {
+                for ref clause in .signatures!.of(.index).clauses where clause.kind == .Drops
+                {
+                    if types.plainOf(.program.clausePlaces[clause.firstPlace].type) == given
+                    {
+                        return false
+                    }
+                }
+            }
+        }
+
+        return .isDropSaid(event)
     }
 
     // Returns whether `drops` names the type of a union that gets another case, or a type around it.
@@ -1158,8 +1192,49 @@ impl MemoryChecker
         }
     }
 
+    // Returns whether a region is only in an object that one of the first `owned` regions of the queue has: an owner is not in itself, so that this
+    // region is none of them.
+    private mtd isBelow(region: u32, owned: u64, depth: u32)->bool
+    {
+        const MaxDepth = 6_u32
+        let item = ref .graph.regions[region]
+        if depth == MaxDepth or
+           item.flags != .Zero or
+           item.isLoose or
+           item.isLost or
+           item.isOutline or
+           item.firstAlias != NoValue
+        {
+            return false
+        }
+
+        var isKnown: bool
+        var at = item.firstLink
+        while at != NoValue
+        {
+            let link   = .graph.links[at]
+            let holder = .graph.find(link.region)
+            at            = link.next
+            .graph.steps += 1
+            if link.kind == .Shown
+            {
+                // A view does not tell where the object is.
+                continue
+            }
+
+            if link.kind != .Inside or not Slice.contains(.queue.toSlice()[0 until owned], holder) and not .isBelow(holder, owned, depth + 1)
+            {
+                return false
+            }
+
+            isKnown = true
+        }
+
+        return isKnown
+    }
+
     // Adds what others can show of the content that ends.
-    private mtd pushOthers(region: u32, type: TypeId)
+    private mtd pushOthers(region: u32, type: TypeId, owned: u64)
     {
         let kind = Slice.contains(.lentOut.toSlice(), region) ? OfOthers : .outside[region]
         if kind == OnlyLocal
@@ -1175,7 +1250,8 @@ impl MemoryChecker
             if .outside[i] + kind > 2 and
                .endsRegion(type, cast(u32, i), false) and
                (i != region or kind == OfOthers) and
-               not .isApart(cast(u32, i), 0)
+               not .isApart(cast(u32, i), 0) and
+               not .isBelow(cast(u32, i), owned, 0)
             {
                 .push(cast(u32, i))
             }
@@ -1234,12 +1310,12 @@ impl MemoryChecker
                     continue
                 }
 
-                if root.flags & .Param and root.shown == NoValue and .isDropSaid(ref event)
+                if root.flags & .Param and root.shown == NoValue and .isDropSaidIn(ref event, root)
                 {
                     continue
                 }
 
-                if event.effect != NoValue and (.isHanded(root) or .isDropSaid(ref event)) or root.flags == .Global and (.takesItsLock(root.index) or event.given != NoValue and .isShared(event.at, root.index))
+                if event.effect != NoValue and (.isHanded(root) or .isDropSaidIn(ref event, root)) or root.flags == .Global and (.takesItsLock(root.index) or event.given != NoValue and .isShared(event.at, root.index))
                 {
                     continue
                 }
@@ -1532,6 +1608,7 @@ impl MemoryChecker
         .hasCarried = false
         .walks.clear()
         .resultShows.clear()
+        .madeAt = NoValue
         for i in .stores.count where not .graph.isOver()
         {
             if not .isJudged(cast(u32, i))
@@ -1896,6 +1973,7 @@ impl MemoryChecker
         }
 
         .carriedTo.set(key, 1)
+
         // A view that is judged replaces the source of this store.
         var one = deref store
         one.size   = WholeSize
@@ -2296,10 +2374,16 @@ impl MemoryChecker
             return
         }
 
+        if signature.makesResult and not .followsResult(store)
+        {
+            return
+        }
+
         var places: Array!{MemoryPlace}
+        var said:   Array!{StrictPlace}
         if signature.hasResult
         {
-            for ref clause in signature.clauses where clause.kind == .Result
+            for ref clause in signature.clauses where clause.kind == .Result and not clause.isNew
             {
                 for ref written in rangeOf(ref .program!.clausePlaces, clause.firstPlace, clause.placeCount)
                 {
@@ -2308,6 +2392,7 @@ impl MemoryChecker
                     if place.region != NoValue
                     {
                         places.add(place)
+                        said.add(known)
                     }
                 }
             }
@@ -2325,10 +2410,10 @@ impl MemoryChecker
             places.clear()
         }
 
-        .climb(store.source, store.first, store.size, places.toSlice(), store.base)
+        .climbResult(store.source, store.first, store.size, places.toSlice(), #move said, store.base)
         for ref root in .climbed where root.flags & .Param or root.flags == .Global and root.index != 0
         {
-            .report(.StrictErrWrongResult, store.at, {"value", .placeText(root)})
+            .report(.StrictErrWrongResult, store.at, {"value", .shownText(root)})
             return
         }
     }
@@ -2741,37 +2826,6 @@ impl MemoryChecker
         }
     }
 
-    // Compares the clauses of a method with those of its interface, which are what the calls follow.
-    private mtd judgePrototype()
-    {
-        let program = unwrap .program
-        let method  = .signatures!.prototypeOf(.index)
-        if method == NoValue
-        {
-            return
-        }
-
-        let info   = unwrap .info
-        let stated = .signatures.of(method)
-        for ref clause in .signatures.of(.index).clauses where clause.kind == .Ends or clause.kind == .Keeps
-        {
-            let place = placeOf(program, info, clause.kind == .Ends ? ref program.clausePlaces[clause.firstPlace] : ref clause.subject)
-            var isSaid: bool
-            for ref other in stated.clauses where other.kind == clause.kind
-            {
-                let goal = placeOf(program, ref program.functions[method], other.kind == .Ends ? ref program.clausePlaces[other.firstPlace] : ref other.subject)
-                isSaid = isSaid or goal.root == place.root and goal.index == place.index and (goal.root != .Class or goal.type == place.type) and goal.count <= place.count and startsPlace(ref goal, ref place)
-            }
-
-            if not isSaid
-            {
-                let name = program.names.get(program.symbols[info.symbol].name)
-                .reportAt(.StrictErrMissingClause, positionOf(program, info.unit, info.node), {"sym", String.from(name)}, {"tok", String.from(clause.kind == .Ends ? "ends" : "keeps")})
-                return
-            }
-        }
-    }
-
     private mtd const isInferred()->bool => .signatures!.of(.index).isInferred
 
     // Adds something that a function without clause does, once.
@@ -2935,9 +2989,7 @@ impl MemoryChecker
         while first != AnyOffset and size != WholeSize
         {
             let kind = types.kindOf(item)
-            if kind != .Struct and kind != .Record or
-               not text.isEmpty() and
-               (types.sizeOf(item) == size and rest == 0 or .isOtherOwner(item))
+            if kind != .Struct and kind != .Record or not text.isEmpty() and (types.sizeOf(item) == size and rest == 0 or .isOtherOwner(item))
             {
                 if step
                 {
@@ -3030,9 +3082,9 @@ impl MemoryChecker
                         continue
                     }
 
-                    place.type               = .typeAt(type, step.first, step.size)
+                    place.type  = .typeAt(type, step.first, step.size)
                     place.steps[place.count] = step
-                    place.count              += 1
+                    place.count += 1
                 }
 
                 var isSeen: bool

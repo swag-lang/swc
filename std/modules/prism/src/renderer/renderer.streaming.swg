@@ -148,8 +148,8 @@ internal impl Renderer
 
         if not .streamDepth.isValid()
         {
-            .streamDepth = try .optionalCompute({shaders: {glslCompute: StreamingOcclusion.Source, name: "streamingdepth.comp"},
-                                                 pushConstantBytes: cast(u32, #sizeof(StreamingDepthConstants))})
+            .streamDepth = try .optionalCompute({shaders: StreamingOcclusion.DepthShaders,
+                                                 pushConstantBytes: cast(u32, #sizeof(Shading.StreamingDepthPush))})
             if not .streamDepth.isValid()
             {
                 return null

@@ -47,6 +47,8 @@ struct CpuDeviceOptions
         // through which a renderer may then draw its mesh clusters.
         meshShaders: bool = false
 
+        shaderLanguage: ShaderLanguage     // Language of the shaders, while Prism has them in GLSL and in Swag.
+
         // Bytes of the one memory heap the device reports ([[Prism.IDevice.memoryStatus]]), which
         // sizes the streaming budgets of a renderer. Resources take the memory of the process
         // whatever this says.
@@ -317,6 +319,7 @@ struct CpuDevice
         shaderCache:    ShaderCache
         identity:       String     // Identity the features report.
         shaderPath:     String
+        shaderLanguage: ShaderLanguage
         shaderFeatures: String          // Device features in every shader key.
         threads:        bool = true     // Whether draws and dispatches share their work between the threads of the pool; the pixels are the same either way.
         prelude:        String          // Version line and prelude inserted in every stage.
@@ -463,6 +466,7 @@ internal impl CpuDevice
             tiers.add(Cook.Tier{path: options.sharedShaders, shared: true})
         }
 
+        .shaderLanguage = ShaderLanguage.chosen(options.shaderLanguage)
         .shaderCache.open({cook: {tiers: tiers.toSlice()}, compile: options.compileShaders})
         try .createPrelude()
     }

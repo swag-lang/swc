@@ -104,6 +104,8 @@ private struct StrictUnit
     parts:     Array!{HeldPart}          // Where the views are around which they do not know every object
     goals:     Array!{TypeId}            // What these views show, when no type tells the place
     isDone:    bool
+    weight:    u64                       // About how long the thread that has it takes
+    thread:    u32                       // Number of this thread
 }
 
 // Tells what a function relied on, and what was said of it.
@@ -126,6 +128,7 @@ private struct StrictJudged
     goalCount:    u32
     firstSilent:  u32     // In `owed` of the source
     silentCount:  u32
+    steps:        u64     // Of the checker of the memory
     isAgain:      bool     // It relied on something false
 }
 
@@ -245,10 +248,18 @@ func checkStrict(program: *Program, workers = 0_u32)
     readLends(program, ref signatures, ref effects)
     signatures.completeStructs(program)
 
-    // Each thread takes the sources that have its number in turn.
     let threads = Math.max(Math.min(cast(u32, units.count), workers ? workers : Hardware.processorCount()), 1)
     var founds: Array!{StrictFound}
     founds.resize(threads)
+    for ref unit in units
+    {
+        for index in unit.functions
+        {
+            unit.weight += program.module.functions[program.functions[index].target].code.count
+        }
+    }
+
+    deal(ref units, threads)
     checkUnits(program, ref founds, ref units, ref signatures, ref effects)
 
     for ref found in founds
@@ -366,23 +377,41 @@ private func orderFunctions(program: *const Program, list: *Array!{u32})
     }
 }
 
-// Runs the checkers on the sources that are not done, each one by one thread.
+// Gives the sources to the threads, the heaviest one first and each to the thread that has the least. The weights are known before, so that a
+// source always has the same thread.
+private func deal(units: *Array!{StrictUnit}, threads: u32)
+{
+    var order: Array!{u32}
+    var loads: Array!{u64}
+    loads.resize(threads)
+    for i in units.count
+    {
+        order.add(cast(u32, i))
+    }
+
+    order.sort(func|units|(left, right) => units[left].weight != units[right].weight ? units[right].weight <=> units[left].weight : left <=> right)
+    for index in order
+    {
+        var thread = 0_u32
+        for i in 1 until threads
+        {
+            thread = loads[i] < loads[thread] ? i : thread
+        }
+
+        units[index].thread = thread
+        loads[thread]       += units[index].weight
+    }
+}
+
+// Runs the checkers on the sources, each one by one thread.
 private func checkUnits(program: *const Program, founds: *Array!{StrictFound}, units: *Array!{StrictUnit}, signatures: *StrictSignatures, effects: *const ThreadEffects)
 {
     let threads = cast(u32, founds.count)
     Driver.forEachIndex(threads, threads, func|program, founds, units, signatures, effects|(number: u64)
     {
         var state: StrictWorker
-        var at = number
-        while at < units.count
+        for ref unit in units where unit.thread == number
         {
-            let unit = ref units[at]
-            at += founds.count
-            if unit.isDone
-            {
-                continue
-            }
-
             unit.findings.clear()
             state.memory.startUnit()
             state.sort(program, signatures, ref unit.functions)
@@ -409,6 +438,7 @@ private func checkUnits(program: *const Program, founds: *Array!{StrictFound}, u
                                           firstCallee: cast(u32, state.memory.heldCallees.count), firstPart: cast(u32, state.memory.heldParts.count),
                                           firstGoal: cast(u32, state.memory.heldGoals.count), firstSilent: cast(u32, state.memory.silentFindings.count)}
                 state.judge(program, signatures, index, effects, ref unit.findings)
+                judged.steps        = state.memory.graph.steps
                 judged.reliedCount  = cast(u32, state.memory.relied.count) - judged.firstRelied
                 judged.findingCount = cast(u32, unit.findings.count) - judged.firstFinding
                 judged.hiddenCount  = cast(u32, state.memory.hiddenRelied.count) - judged.firstHidden
@@ -550,22 +580,34 @@ private func checkClausesAgain(program: *const Program, unit: *StrictUnit, signa
 private func checkAgain(program: *const Program, founds: *Array!{StrictFound}, units: *Array!{StrictUnit}, signatures: *StrictSignatures, effects: *const ThreadEffects)
 {
     let threads = cast(u32, founds.count)
-    Driver.forEachIndex(threads, threads, func|program, founds, units, signatures, effects|(number: u64)
+    Driver.forEachIndex(threads, threads, func|program, founds, units, signatures|(number: u64)
+    {
+        // The numbers of `held` are those of the thread that judged the source.
+        var memory: MemoryChecker
+        memory.startAgain(program, signatures)
+        memory.partHiders = #move founds[number].hiders
+        for ref unit in units where unit.thread == number
+        {
+            markAgain(program, signatures, ref memory, unit)
+        }
+    })
+
+    for ref unit in units
+    {
+        unit.weight = 0
+        for ref judged in unit.judged where judged.isAgain
+        {
+            unit.weight += judged.steps
+        }
+    }
+
+    deal(units, threads)
+    Driver.forEachIndex(threads, threads, func|program, units, signatures, effects|(number: u64)
     {
         var state: StrictWorker
         state.memory.startAgain(program, signatures)
-        state.memory.partHiders = #move founds[number].hiders
-        var at = number
-        while at < units.count
+        for ref unit in units where unit.thread == number and not unit.isDone
         {
-            let unit = ref units[at]
-            at += founds.count
-            markAgain(program, signatures, ref state.memory, unit)
-            if unit.isDone
-            {
-                continue
-            }
-
             var findings: Array!{StrictFinding}
             state.memory.startUnit()
             state.memory.tied = #move unit.tied

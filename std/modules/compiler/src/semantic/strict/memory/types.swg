@@ -394,6 +394,39 @@ impl MemoryTypes
     mtd holds(type, item: TypeId)->bool
         where ends .waiting => .find(ref .owned, type, item, false, false, false)
 
+    // Returns whether a value of `type` is one of type `item`, or has one in its own bytes.
+    mtd const hasInline(type, item: TypeId)->bool
+    {
+        let types  = ref .program!.types
+        let first  = types.plainOf(type)
+        let record = types.get(first)
+        if first == types.plainOf(item)
+        {
+            return true
+        }
+
+        switch record.kind
+        {
+        case .Array:
+            return .hasInline(record.element, item)
+
+        case .Struct, .Record:
+            let layout = types.structOf(first)
+            for i in layout.firstField until layout.firstField + layout.fieldCount
+            {
+                if .hasInline(types.fields[i].type, item)
+                {
+                    return true
+                }
+            }
+
+            return false
+
+        default:
+            return false
+        }
+    }
+
     // Returns the same for what a value owns behind an address, the value itself left out.
     mtd ownsInside(type, item: TypeId)->bool
         where ends .waiting => .find(ref .content, type, item, true, false, false)

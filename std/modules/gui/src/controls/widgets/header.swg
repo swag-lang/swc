@@ -593,6 +593,8 @@ impl Header
     #[Swag.Discardable]
     mtd addColumn(name: string, width = 100_f32, icon: Icon = {}, align = StringHorzAlignment.Left)->*HeaderItem
         where ends .items
+        where result keeps .items
+        where result keeps icon
     {
         let item = .items.allocate()
         item.name      = name

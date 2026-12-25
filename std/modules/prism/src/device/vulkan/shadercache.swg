@@ -329,6 +329,11 @@ internal impl ShaderCache
         recipe.addParameter("stage", source.stage.name())
         recipe.addParameter("entry", source.entryPoint)
         recipe.addNumber("dialect", cast(u64, source.dialect))
+        if source.dialect == .Swag
+        {
+            recipe.addParameter("swc", swagShaderIdentity())
+        }
+
         recipe.addNumber("optimization", cast(u64, source.compileOptions.optimization))
         recipe.addNumber("debug info", source.compileOptions.debugInfo ? 1 : 0)
         recipe.addNumber("auto bind uniforms", source.compileOptions.autoBindUniforms ? 1 : 0)

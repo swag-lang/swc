@@ -292,10 +292,10 @@ func showPainted(gpu: IDevice, renderer: *Renderer, graph: *RenderGraph, display
         let sourceEntry = expect gpu.createTextureDescriptor(source)
         defer gpu.destroyDescriptor(sourceEntry)
 
-        var constants: HistogramConstants
+        var constants: Shading.HistogramPush
         constants.tables = [post.histogramEntry.index, sourceEntry.index, post.samplerEntry.index, 0]
         constants.size   = [cast(s32, Width), cast(s32, Height), 0, 0]
-        constants.range  = {PostProcess.MinLog2, PostProcess.RangeLog2, PostProcess.HistogramWeightBase, PostProcess.HistogramWeightAccent}
+        constants.range  = [PostProcess.MinLog2, PostProcess.RangeLog2, PostProcess.HistogramWeightBase, PostProcess.HistogramWeightAccent]
         var commands: CommandList
         commands.barrier(Barrier.ofBuffer(post.histogram, .AnyRead, .ShaderWrite))
         commands.setPipeline(post.histogramPipeline)

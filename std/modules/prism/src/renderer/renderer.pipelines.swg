@@ -36,13 +36,13 @@ impl Renderer
 
         if features.compute and features.storageTextures and TextureFormat.Rgba16Float.supportsStorage()
         {
-            compute(device, "downsample.comp", DownsampleShader)
-            compute(device, "transmissionrefresh.comp", TransmissionRefreshShader)
+            device.prepareComputePipeline({shaders: DownsampleShaders})
+            device.prepareComputePipeline({shaders: TransmissionRefreshShaders})
         }
 
         if features.sampledDepth
         {
-            compute(device, "streamingdepth.comp", StreamingOcclusion.Source)
+            device.prepareComputePipeline({shaders: StreamingOcclusion.DepthShaders})
         }
 
         prepareVisibilityPipelines(device)
@@ -51,7 +51,7 @@ impl Renderer
 
         if features.compute and features.storageBuffers
         {
-            compute(device, "jointpalette.comp", DeformationResources.PaletteSource)
+            device.prepareComputePipeline({shaders: DeformationResources.PaletteShaders})
         }
 
         if PostProcess.isSupported(device)
@@ -62,7 +62,8 @@ impl Renderer
         if ScreenSpaceLighting.supports(features)
         {
             ScreenSpaceLighting.preparePipelines(device, FullScreenShader)
-            compute(device, "contactshadow.comp", cast(string, ScreenContactShadows.source()))
+            let contactShadow = ScreenContactShadows.source()
+            device.prepareComputePipeline({shaders: {glslCompute: contactShadow, swagCompute: ScreenContactShadows.ShadowSwag, name: "contactshadow.comp"}})
             GlassReflectionPass.preparePipelines(device)
         }
 
@@ -87,9 +88,15 @@ impl Renderer
 
 internal impl Renderer
 {
-    const DownsampleShader = #run shaderText(#include("shaders/downsample.comp"))
+    const DownsampleShaders = ShaderSources{
+        glslCompute: #run shaderText(#include("shaders/downsample.comp")),
+        swagCompute: #run swagShader("downsampleLevel", "downsample.swg", #include("shaders/downsample.swg")),
+        name: "downsample.comp"}
 
-    const TransmissionRefreshShader = #run shaderText(#include("shaders/transmissionrefresh.comp"))
+    const TransmissionRefreshShaders = ShaderSources{
+        glslCompute: #run shaderText(#include("shaders/transmissionrefresh.comp")),
+        swagCompute: #run swagShader("refreshTransmission", "transmissionrefresh.swg", #include("shaders/transmissionrefresh.swg")),
+        name: "transmissionrefresh.comp"}
 
     const FullScreenShader = #run shaderText(#include("shaders/fullscreen.vert"))
 

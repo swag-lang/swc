@@ -312,7 +312,7 @@ impl MemoryChecker
             }
 
             result = true
-            if .hasListOf(source.type, target)
+            if not isPointer and .hasListOf(source.type, target)
             {
                 // The whole owner goes there, with its list.
                 continue

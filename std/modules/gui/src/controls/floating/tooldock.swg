@@ -159,6 +159,9 @@ impl ToolDock
     mtd addTool(icon: Icon, id: maybe WndId = null, toolTip: maybe string = null)->*IconButton
         where ends .children
         where ends .tools
+        where result keeps me
+        where result keeps .wnd
+        where result keeps icon
     {
         let metrics = .themeMetrics()
         var glyph   = icon

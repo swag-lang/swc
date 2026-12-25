@@ -189,6 +189,7 @@ mtd const at(index: u64)->*const T
 | Clause | Without it |
 | --- | --- |
 | `result from <place> or <place>`, `result from nothing` | The result of a method shows its receiver, the one of a function its only view parameter. With several, the clause is required |
+| `result keeps <place>` | The line above stays as it is. With this clause alone, the result is a new object, tied to these places only |
 | `<place> keeps <parameter>`, or a field of one | The call keeps nothing |
 | `ends <place>` | The call ends nothing. A `const` receiver cannot have it |
 | `ends any <type>`, `ends any <type>.<field>` | The call ends no object of this type, and no such field, that others can show |
@@ -236,6 +237,20 @@ These rules make a call safe without its body:
   A signature that takes a generic type says when it means more. In `Array.add`, `value` has the type `T` of the list, whose fields the signature
   cannot name: `.buffer keeps value` says that the list then has a copy of the value, with all that the views of the value show. A
   parameter `value: *T` of a generic function means both, the object and what its views show.
+- `result keeps leaf` says that the function made the object that it returns, and that this object, or what it owns, shows `leaf`. The body is
+  followed by its values, from the `return` to the call that made the object, then for each address that goes in it: an object that can be an
+  old one is refused, even when it is in the same list. What cannot be followed is refused too. The caller then ties the result to `leaf`
+  alone. When the function also puts the object in a list of a parameter, a clause `keeps` says it, and the end of this list ends the result.
+
+  ```swag
+  func makePage(leaf: *const Leaf)->*Page
+      where result keeps leaf             // A new page, that shows this leaf
+  func firstPage(window: *Window)->*Page
+      where result from window            // The page that the window has,
+      where result keeps window           // or a new one that shows the window
+      where ends window.pages
+  ```
+
 - A clause has one distance: the place that it names, what this place owns, and the objects that its views show. A store further than that, or
   in an object that the function can also reach by another way, needs another clause. The callers look at this distance and no further.
   The two places are an address and a list:
@@ -928,7 +943,9 @@ On 2026-12-25, by the owner:
     show, since the signature cannot name the fields of `T`. A clause that names the wrong object no longer passes.
 16. **`where result keeps y` says that the result is a new object that shows `y`**, as a page that its function makes for a window.
     `result from y` still says that the result is `y` or something that `y` leads to: a wider meaning of it would refuse 259 functions.
-    Accepted. It comes to `master` once the functions of this kind, about 50, have a correct clause and its cost is measured.
+    A clause has one distance here: the new object, or what it owns, shows `y` itself. What `y` owns has its own name
+    (`result keeps y.items`), as has what a view of `y` shows (`result keeps y.style`). What the new object only shows must show nothing
+    that a clause would have to name. A function that returns a new object or an old one writes both `result keeps y` and `result from y`.
 
 On the same day, by the lead of the work, from the questions of the agents:
 

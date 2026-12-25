@@ -1,3 +1,5 @@
+using Gui
+
 // Swag Capture-specific property editors, plugged into the std Properties editor registry:
 // the generated panel builds these rows like any other field, undo included.
 

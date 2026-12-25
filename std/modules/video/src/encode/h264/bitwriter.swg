@@ -6,7 +6,7 @@
 #global namespace H264
 #global internal
 
-using Core
+using Core, Core.Math
 
 struct EncoderBits
 {

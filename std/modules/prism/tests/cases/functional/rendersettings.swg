@@ -1,5 +1,7 @@
 #global private
 
+using Core.Math
+
 // The quality presets preserve both indirect-lighting paths even when reducing their budgets.
 #test
 {

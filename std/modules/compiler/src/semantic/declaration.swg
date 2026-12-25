@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // Collects the declarations of a source in the root scope.
 //
@@ -1822,8 +1822,16 @@ private func resolveVariable(program: *Program, id: SymbolId)
 
     let place = init != 0 ? init : symbol.node
     discard requireWholeAddresses(ref body, type, offset, record.size, place) and requireKnownDefaults(ref body, type, offset, record.size, place)
-    let isShared = tree.node(symbol.node).modifiers & NodeModifier.StoreTls == 0
-    let key      = isShared ? 0_u64 : reserveThreadLocal(program, symbol, type)
+    let storage = tree.node(symbol.node).modifiers
+    let isGroup = storage & NodeModifier.StoreGroup != 0
+    if isGroup and init != 0
+    {
+        program.reportToken(symbol.unit, .SemaErrGroupSharedInit, symbol.token)
+    }
+
+    // Outside a device, each thread runs its own workgroup.
+    let isShared = storage & (NodeModifier.StoreTls | NodeModifier.StoreGroup) == 0
+    let key      = isShared ? 0_u64 : isGroup and program.machine.isDevice ? reserveWorkgroup(program, id, type) : reserveThreadLocal(program, symbol, type)
     program.symbols[id].type  = type
     program.symbols[id].value = {kind: .Place, flags: .Mutable, type: type, bits: offset, count: key}
     if isShared
@@ -2051,7 +2059,7 @@ private func collectFields(body: *Body, children: [..] const u32, fields: *Array
             body.openNode = field.init != 0 ? typeNode : 0
             field.type    = typeNode != 0 ? resolveStorage(body, typeNode) : Native.Invalid
             field.isLate  = tree.node(child).modifiers & NodeModifier.StoreLate != 0
-            if tree.node(child).modifiers & NodeModifier.StoreTls != 0
+            if tree.node(child).modifiers & (NodeModifier.StoreTls | NodeModifier.StoreGroup) != 0
             {
                 rejectThreadLocal(body, child)
             }

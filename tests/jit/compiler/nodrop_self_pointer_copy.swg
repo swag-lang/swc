@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 var LastInlineBufferTextDropAddr:       maybe [*] void
 var LastInlineBufferTextDropBuffer:     maybe [*] u8
 var ExpectedInlineBufferTextDropAddr:   maybe [*] void

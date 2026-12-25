@@ -1,7 +1,7 @@
 #global public
 #global namespace DebugDraw
 
-using Core, Core.Math
+using Core, Core.Math, Swag
 
 // Where a panel of a [[Prism.DebugDraw.Hud]] sits on the view.
 enum HudAnchor: u8

@@ -1,6 +1,6 @@
 #global public
 
-using Core, Core.Math
+using Core, Core.Math, Core.Threading
 
 internal var g_ViewGeneration: u64 = 1
 

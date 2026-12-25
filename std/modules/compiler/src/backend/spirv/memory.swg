@@ -8,6 +8,7 @@ enum PlaceRoot: u8
     None          // A number, which is not an address
     Constants     // The push constants
     Resource      // What is behind a descriptor
+    Workgroup     // A variable of the workgroup
     Slot          // A stack variable
     Data          // The data of the module, which never changes
 }
@@ -28,7 +29,7 @@ struct SpirvPlace
     isUniform:  bool     // Every invocation has the same descriptor
     isUnknown:  bool     // The address cannot be written that way
     termCount:  u8
-    index:      u32     // Table of the descriptor, or stack variable
+    index:      u32     // Table of the descriptor or of the variable, or stack variable
     descriptor: u32     // Id of the index in the table
     offset:     s64     // Constant part
     terms:      [MaxPlaceTerms] PlaceTerm
@@ -124,6 +125,7 @@ struct SpirvMemory
         views:     Array!{ResourceView}
         slotIds:   Array!{u32}
         slotTypes: Array!{u32}     // Layout of each stack variable
+        groupIds:  Array!{u32}     // Variable of the workgroup that each table gives, or zero
         tables:    Array!{DataTable}
         constants: u32     // Variable of the push constants, or zero
         pushed:    u32     // Its layout
@@ -135,6 +137,7 @@ struct SpirvMemory
 // Holds a variable for the buffers of a table, whose elements have one type.
 private struct ResourceView
 {
+    kind:         IrResourceKind
     set, binding: u32
     layout:       u32     // Layout of an element
     list:         u32     // Layout of the array of them
@@ -189,6 +192,7 @@ impl SpirvMemory
         reset(ref .plains, .layouts.count, 0)
         reset(ref .slotIds, function.slots.count, 0)
         reset(ref .slotTypes, function.slots.count, NoValue)
+        reset(ref .groupIds, module.device.resources.count, 0)
     }
 
     // Forgets the indexes that the code before has computed: it does not always run.
@@ -259,8 +263,18 @@ impl SpirvMemory
     // Says which memories the shader never writes, once it is whole.
     mtd finish()
     {
-        for view in .views where not view.isWritten
+        for view in .views
         {
+            if view.isWritten
+            {
+                if view.kind == .ReadBuffer
+                {
+                    .refuse("a write to a buffer that 'Gpu.readBuffer' gives")
+                }
+
+                continue
+            }
+
             .words!.decorateMember(view.block, 0, .NonWritable)
         }
     }
@@ -420,6 +434,33 @@ impl SpirvMemory
 
         let word = type == .I32 ? id : words.compute(.Bitcast, words.uintType(), [id])
         words.emit(.Store, [.pointWord(place, isWritten: true), word])
+    }
+
+    // Changes a number of 32 bits in one step that no other invocation cuts, and returns what it was.
+    //
+    // `given` holds what follows the memory in the instruction `op`.
+    mtd change(op: SpvOp, place: SpirvPlace, isCompared: bool, given: [..] const u32)->u32
+    {
+        let words = unwrap .words
+        let uint  = words.uintType()
+        if .refuses(place) or place.root == .Data or place.root == .Constants or place.root == .Slot
+        {
+            .refuse("an atomic on something else than a buffer or a 'groupshared' variable")
+            return words.uint(0)
+        }
+
+        let path    = .findPath(place, .I32)
+        let isWhole = path.isFound and path.leaf == .I32
+        let pointer = isWhole ? .point(place, ref path, path.count, uint, isWritten: true) : .pointWord(place, isWritten: true)
+        let relaxed = words.uint(0)
+        var operands: Array!{u32} = [pointer, words.uint(SpvDeviceScope), relaxed]
+        if isCompared
+        {
+            operands.add(relaxed)
+        }
+
+        operands.add(given)
+        return words.compute(op, uint, operands.toSlice())
     }
 
     // Clears bytes, as words.
@@ -662,13 +703,16 @@ private impl SpirvMemory
     mtd viewOf(table, layout: u32)->u32
     {
         let resource = .module!.device.resources[table]
-        for view, i in .views where view.set == resource.set and view.binding == resource.binding and view.layout == layout
+        for view, i in .views where view.kind == resource.kind and
+                                    view.set == resource.set and
+                                    view.binding == resource.binding and
+                                    view.layout == layout
         {
             return cast(u32, i)
         }
 
         let words = unwrap .words
-        var view  = ResourceView{set: resource.set, binding: resource.binding, layout: layout}
+        var view  = ResourceView{kind: resource.kind, set: resource.set, binding: resource.binding, layout: layout}
         view.list  = .addLayout(IrLayout{.Array, .Void, 0, .layouts[layout].size, layout, 0, 0, ""})
         view.block = words.newType(.TypeStruct, [.typeOf(view.list)])
         words.decorate(view.block, .Block)
@@ -694,6 +738,17 @@ private impl SpirvMemory
         return .constants
     }
 
+    // Returns the variable of the workgroup that a table gives.
+    mtd groupId(table: u32)->u32
+    {
+        if .groupIds[table] == 0
+        {
+            .groupIds[table] = .words!.newGlobal(.Workgroup, .typeOf(.module!.device.resources[table].layout, isPlain: true))
+        }
+
+        return .groupIds[table]
+    }
+
     // Follows the types from the variable to the value of type `type` that is at a place.
     mtd findPath(place: SpirvPlace, type: IrType)->AccessPath
     {
@@ -704,6 +759,9 @@ private impl SpirvMemory
 
         case .Slot:
             return .followPath(.slotTypes[place.index], place, type, true)
+
+        case .Workgroup:
+            return .followPath(.module!.device.resources[place.index].layout, place, type, true)
 
         case .Resource:
             let layout = .module!.device.resources[place.index].layout
@@ -831,6 +889,10 @@ private impl SpirvMemory
 
         case .Slot:
             base = .slotIds[place.index]
+
+        case .Workgroup:
+            from = .Workgroup
+            base = .groupId(place.index)
 
         default:
             let view = ref .views[.viewOf(place.index, .module!.device.resources[place.index].layout)]

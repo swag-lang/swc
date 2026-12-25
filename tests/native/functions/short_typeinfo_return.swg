@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 func makeArrayInfo() => #typeof(#type [3] u16)
 func makeSliceInfo() => #typeof(#type maybe [..] bool)
 

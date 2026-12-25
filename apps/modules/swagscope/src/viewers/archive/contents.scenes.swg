@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Archive
 
-using Core
+using Core, Swagscope.Viewers.Binary
 
 // Above this size, a model whose format cannot be read in part is taken to hold several objects:
 // telling for certain would mean loading it a second time beside its viewer.

@@ -10,6 +10,8 @@ using Core
 // loads, divisions nor calls.
 struct IfConverter
 {
+    isForDevice: bool     // Every test that is cheap is computed: a device goes through both ways when its invocations differ
+
     private
     {
         kinds:       Array!{Conversion}     // What to do with each block that branches
@@ -119,7 +121,7 @@ private impl IfConverter
     {
         let last = deref function.terminatorOf(block)
         let kind = .shapeOf(function, graph, block, last)
-        if kind != .None and .endsSwitch(function, graph, block)
+        if kind != .None and not .isForDevice and .endsSwitch(function, graph, block)
         {
             return .None
         }
@@ -203,7 +205,9 @@ private impl IfConverter
             }
 
             let it = function.blocks[side == 0 ? last.a : last.b]
-            if .isRare(function, last, side == 0) and (.isLate or .hasSlowUpdate(function, it) or .movesCursor(function, it, last))
+            if not .isForDevice and
+               .isRare(function, last, side == 0) and
+               (.isLate or .hasSlowUpdate(function, it) or .movesCursor(function, it, last))
             {
                 return .None
             }
@@ -229,7 +233,7 @@ private impl IfConverter
                 if .definitions[inst.dst] > 1
                 {
                     let type = function.values[inst.dst]
-                    if isVector(type)
+                    if isVector(type) or hasLanes(type)
                     {
                         return .None
                     }
@@ -247,7 +251,7 @@ private impl IfConverter
         // The machine has no conditional move of floats: only the choice between two values is short, unless
         // a test of floats of the same type makes a mask.
         let limit       = kind == .Both or kind == .Returns ? MaxResults * 2 : MaxResults
-        let maxComputed = not hasFloat ? MaxComputed : isMasked ? MaxMasked : 0
+        let maxComputed = not hasFloat or .isForDevice ? MaxComputed : isMasked ? MaxMasked : 0
         return computed <= maxComputed and results <= limit ? kind : Conversion.None
     }
 
@@ -413,7 +417,7 @@ private impl IfConverter
     }
 
     // Tells whether `if a and b { x } else { y }` starts at `block`, as two branches with the same `y`,
-    // when both sides can become selections once the branches are one.
+    // when both sides can become selections once the branches are one. A device needs no such reason.
     mtd isGuard(function: *IrFunction, graph: *const FlowGraph, block: u32)->bool
     {
         let first = function.terminatorOf(block)
@@ -429,6 +433,11 @@ private impl IfConverter
                not .isTest(function, graph, inner)
             {
                 continue
+            }
+
+            if .isForDevice
+            {
+                return true
             }
 
             let far = last.a == other ? last.b : last.a
@@ -451,10 +460,11 @@ private impl IfConverter
     // Tells whether `block`, which has one predecessor, only computes the condition it branches on.
     mtd isTest(function: *IrFunction, graph: *const FlowGraph, block: u32)->bool
     {
-        const MaxSize = 3_u32
+        const MaxSize       = 3_u32
+        const MaxDeviceSize = 6_u32
 
         let it = function.blocks[block]
-        if it.count > MaxSize or graph.predecessorsOf(block).count != 1
+        if it.count > (.isForDevice ? MaxDeviceSize : MaxSize) or graph.predecessorsOf(block).count != 1
         {
             return false
         }
@@ -465,6 +475,8 @@ private impl IfConverter
             if traitsOf(inst.op) & (.Effect | .LoadsMemory | .Divides) or
                inst.op == .SqrtF or
                inst.op == .DivF or
+               inst.op == .Compute and
+               readsTexture(deviceCallOf(inst.detail)) or
                isOptional(inst) or
                (inst.op != .Nop and .definitions[inst.dst] > 1)
             {
@@ -517,6 +529,8 @@ private impl IfConverter
             if traits & (.Effect | .LoadsMemory | .Divides) or
                inst.op == .SqrtF or
                inst.op == .DivF or
+               inst.op == .Compute and
+               readsTexture(deviceCallOf(inst.detail)) or
                isOptional(inst)
             {
                 return false
@@ -579,7 +593,15 @@ private impl IfConverter
         .code.add(rangeOf(ref function.code, it.first, it.count - 1))
 
         // `inner` runs when one condition holds, and goes on to its own side when the other one does.
-        let far   = last.a == other ? last.b : last.a
+        let far = last.a == other ? last.b : last.a
+        if not isFirst and last.a == other
+        {
+            let either = function.addValue(.I8)
+            .code.add(IrInst{.Or, .I8, either, first.dst, last.dst, first.position})
+            .code.add(IrInst{.Branch, first.type, either, other, far, first.position})
+            return
+        }
+
         let left  = isFirst ? first.dst : .opposite(function, first.dst, first.position)
         let right = last.a == far ? last.dst : .opposite(function, last.dst, first.position)
         let both  = function.addValue(.I8)

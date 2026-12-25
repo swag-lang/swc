@@ -1,4 +1,4 @@
-using Core, Pixel
+using Core, Pixel, Gui
 
 // The tool the in-place editor draws with.
 enum InPlaceEditMode

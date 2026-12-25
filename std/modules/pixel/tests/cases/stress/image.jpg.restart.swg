@@ -1,4 +1,4 @@
-using Swag, Core
+using Swag, Core, Core.Errors
 
 // Odd dimensions and a three-MCU interval put some restart markers inside rows.
 // Alternating the luma predictor at interval boundaries detects shifted output.

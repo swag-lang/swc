@@ -2,6 +2,8 @@
 //
 #global internal
 
+using Core
+
 // Where the picture of a sample is shown among the others of its group.
 struct SampleOrder
 {

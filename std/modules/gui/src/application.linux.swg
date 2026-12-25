@@ -1,6 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 
-using Core, Pixel
+using Core, Pixel, Swag
 
 // Linux application state. Native windows share one GUI-thread event connection.
 #[Swag.Opaque]

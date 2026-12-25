@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Archive
 
-using Core
+using Core, Swagscope.Viewers.Binary
 
 // Pages searched for a picture before deciding whether a document offers its contents.
 const ContentsProbePages = 48_u64

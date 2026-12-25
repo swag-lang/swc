@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // Returns the shadow views of the last frame of `renderer` that it drew.
 func drawnShadowViews(renderer: *const Renderer)->u32

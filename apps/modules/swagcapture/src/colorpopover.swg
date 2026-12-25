@@ -1,3 +1,5 @@
+using Core, Gui, Pixel
+
 // The colour popover of the editor: the colours used last, a palette of eight hues in four tints,
 // the exact value in hex, and the opacity. It opens under the swatch it changes, from the inspector
 // or from the mini-bar.

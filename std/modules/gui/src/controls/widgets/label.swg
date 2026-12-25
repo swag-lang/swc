@@ -1,6 +1,6 @@
 #global public
 
-using Core, Pixel
+using Core, Pixel, Core.Directory, Gui.Properties, Swag
 
 // Configures label text layout and theme emphasis.
 #[Swag.EnumFlags]

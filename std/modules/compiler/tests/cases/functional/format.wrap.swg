@@ -1,3 +1,5 @@
+using Core
+
 // Bitwise chains inside cast.
 #test
 {

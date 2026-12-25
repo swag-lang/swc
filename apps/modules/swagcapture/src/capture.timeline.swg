@@ -1,3 +1,5 @@
+using Core, Core.Errors, Pixel, Video
+
 impl Capture
 {
     // Writes `time`, in microseconds, as minutes and two-digit seconds, with the hours in front past

@@ -1,7 +1,7 @@
 #global internal
 #global namespace Pe
 
-using Core
+using Core, Swag
 
 // Names the records that describe the code, in a `.pdb` as in an object.
 enum SymbolKind: u16

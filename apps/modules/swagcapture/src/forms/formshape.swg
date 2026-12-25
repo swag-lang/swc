@@ -1,3 +1,5 @@
+using Core, Gui, Pixel
+
 // The outline of a shape form.
 enum FormShapeKind
 {

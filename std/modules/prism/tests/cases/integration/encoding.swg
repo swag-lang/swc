@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Core.Errors
 
 // Push constants of the cell shaders.
 struct CellConstants

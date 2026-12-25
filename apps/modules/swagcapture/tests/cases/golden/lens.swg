@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Gui, Pixel
 
 // The lens over the editor, answering a query with commands of several families, in Papier.
 #[Swag.TestTag("golden")]

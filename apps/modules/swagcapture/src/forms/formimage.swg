@@ -1,3 +1,5 @@
+using Core, Gui, Pixel
+
 // What an image form shows: a picture, a blurred, pixelated, or magnified view of the capture
 // under it, or a copy of that capture.
 enum FormImageKind

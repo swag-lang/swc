@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Film
 
-using Core, Pixel, Gui, Video, Audio
+using Core, Pixel, Gui, Video, Audio, Core.Errors
 
 // How far subtitles may be shifted either way, in seconds.
 const MaxSubtitleDelay = 60.0

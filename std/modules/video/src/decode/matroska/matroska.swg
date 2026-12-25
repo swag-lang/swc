@@ -5,7 +5,7 @@
 //
 #global namespace Matroska
 
-using Core, Core.Errors, Pixel, Audio, Audio.Matroska
+using Core, Core.Errors, Pixel, Audio, Audio.Matroska, Swag
 
 // The pixel module has an `Element` of its own.
 internal alias Element = Audio.Matroska.Element

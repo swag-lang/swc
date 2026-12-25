@@ -1,4 +1,4 @@
-#global if WINDOWS
+#global if Core.WINDOWS
 
 using Core, Win32
 

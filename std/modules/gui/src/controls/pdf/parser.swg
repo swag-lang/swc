@@ -1,6 +1,6 @@
 #global namespace Pdf
 
-using Core, Core.Errors
+using Core, Core.Errors, Pixel
 
 private func imageCodecForFilter(filter: string)->string
 {

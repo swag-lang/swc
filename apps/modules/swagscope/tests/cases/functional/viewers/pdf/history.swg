@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gui, Gui.Testing, Viewers
+using Core, Gui, Gui.Testing, Pixel, Viewers
 
 // A bookmark jump can be undone and redone, each return restoring the place and the zoom the
 // reader had; a new jump after a return drops the branch that return had left ahead.

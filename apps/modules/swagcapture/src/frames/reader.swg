@@ -1,5 +1,7 @@
 #global namespace Frames
 
+using Core, Pixel
+
 // Reads the frames of a frame file by index or by time.
 //
 // Opening reads the index from the trailer, or rebuilds it by scanning the records of a file

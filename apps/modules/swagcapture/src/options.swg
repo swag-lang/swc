@@ -1,3 +1,5 @@
+using Core, Gui, Pixel
+
 // Recording cadences offered by the capture options.
 enum AnimationRate
 {

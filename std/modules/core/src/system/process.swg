@@ -1,7 +1,7 @@
 #global public
 #global namespace Env
 
-using Core.Errors
+using Core.Errors, Core.Math
 
 // Opaque platform handle of a process or of one of its pipes.
 alias ProcessHandle = maybe *const void

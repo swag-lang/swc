@@ -1,4 +1,4 @@
-using Core, Pixel, Video
+using Core, Pixel, Video, Gui
 
 const RecordCountdown = 3_000_000_u64     // Wait before the first frame when the option asks for it, in microseconds.
 

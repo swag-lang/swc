@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Pixel
 
 // A recording written frame by frame reads back with the same pictures and timing, by index,
 // out of order and by time; an unchanged frame costs a record without pixels.

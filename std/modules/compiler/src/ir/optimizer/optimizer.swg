@@ -149,6 +149,7 @@ internal struct Optimizer
     zeros:     ZeroTrimmer
     webs:      WebRenamer
     numbers:   ValueNumbering
+    textures:  TextureGrouper
     deadCode:  DeadCodeEliminator
     recursion: RecursionRemover
     tests:     ConditionMerger
@@ -452,12 +453,14 @@ internal impl Optimizer
     mtd optimizeForDevice(module: *IrModule, function: *IrFunction, index: u32)
     {
         let plan = unwrap .plan
-        discard .inliner.runAll(module, index, ref plan.calls, ref .reads)
+        .cfg.isForDevice     = true
+        .numbers.isForDevice = true
+        discard .inliner.runAll(module, index, ref plan.links, ref .reads)
         discard .cfg.run(function)
         .slots.isForDevice = true
         discard .slots.run(function)
         discard .forwardSlots(module, function)
-        .numberValues(module, function)
+        .numberVectors(module, function)
         .resolveIndirects(module, function, index)
         discard .cfg.run(function)
 
@@ -470,7 +473,29 @@ internal impl Optimizer
                 break
             }
 
-            .numberValues(module, function)
+            .numberVectors(module, function)
+            discard .cfg.run(function)
+        }
+
+        .ifs.isForDevice = true
+        if .convertBranches(function)
+        {
+            .numberVectors(module, function)
+        }
+
+        .rotator.isForDevice = true
+        if .rotateLoops(function)
+        {
+            .numberVectors(module, function)
+            discard .cfg.run(function)
+        }
+
+        .unrollLoops(module, function)
+        .graph.build(function)
+        .graph.findLoops()
+        if .mover.run(function, ref .graph)
+        {
+            .numberVectors(module, function)
             discard .cfg.run(function)
         }
 
@@ -482,6 +507,7 @@ internal impl Optimizer
 
         .deadCode.run(module, function)
         .deadCode.compact(function)
+        discard .textures.run(function)
         function.fit()
     }
 
@@ -932,6 +958,25 @@ internal impl Optimizer
         .numbers.run(module, function, ref .graph, ref .webs.definitions, ref .plan!.signatures, .callees)
         .deadCode.run(module, function)
         .graph.forgetValues()
+    }
+
+    // Does it for a device, once each vector that is written lane by lane starts from a value.
+    //
+    // The first of these lanes is written in something that nothing defines, whose lanes can hold any number.
+    mtd numberVectors(module: *IrModule, function: *IrFunction)
+    {
+        .graph.forgetValues()
+        .graph.build(function)
+        .webs.run(function, ref .graph)
+        for ref inst in function.code where inst.op == .Insert and inst.a == inst.dst and .webs.definitions.writes[inst.dst] == 1
+        {
+            inst.op     = .Spread
+            inst.a      = inst.b
+            inst.b      = NoValue
+            inst.detail = 0
+        }
+
+        .numberValues(module, function)
     }
 
     // Gives each call arguments of its own, that a pass can rewrite.

@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // Finds the functions of a long list of overloads that a call can choose, without looking at all of them.
 //

@@ -186,7 +186,7 @@ struct Source
             cursorOutput:                              FrameTarget     // The caller's image that holds the last frame with its cursor.
             cursorDC:                                  Win32.HDC
             cursorBitmap:                              Win32.HBITMAP
-            cursorOldBitmap:                           Gdi32.HGDIOBJ
+            cursorOldBitmap:                           Win32.Gdi32.HGDIOBJ
             cursorPixels:                              maybe *void
             cursorRenderedPixels:                      Array!{u8}
             cursorRenderedLeft, cursorRenderedTop:     s32

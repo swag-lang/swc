@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // Returns the message of the failure that loading the fixture `fileName` reports.
 func loadFailure(fileName: string)->String

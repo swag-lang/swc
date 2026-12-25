@@ -10,6 +10,8 @@ using Core
 // loop does, so what it computes can leave the loop.
 struct LoopRotator
 {
+    isForDevice: bool     // Only the loops that need no guard change: a device tests each turn as fast at both ends
+
     private
     {
         guards:    Array!{u32}     // Index of the copy of each rotated header, or `NoValue`
@@ -91,7 +93,52 @@ private impl LoopRotator
             return false
         }
 
+        return not .isForDevice or .isFirstKnown(function, graph, header, loop)
+    }
+
+    // Tells whether the test of a loop only reads constants on the first turn.
+    mtd isFirstKnown(function: *IrFunction, graph: *const FlowGraph, header, loop: u32)->bool
+    {
+        let block = function.blocks[header]
+        let test  = block.count >= 2 ? ref function.code[block.first + block.count - 2] : null
+        if not test or
+           not (traitsOf(test.op) & .Compares) or
+           test.dst != function.terminatorOf(header).dst
+        {
+            return false
+        }
+
+        for value in [test.a, test.b]
+        {
+            if not .startsConstant(function, graph, loop, value)
+            {
+                return false
+            }
+        }
+
         return true
+    }
+
+    // Tells whether `value` is a constant when `loop` starts.
+    mtd startsConstant(function: *IrFunction, graph: *const FlowGraph, loop, value: u32, depth = 0_u32)->bool
+    {
+        const MaxDepth = 4_u32
+        var found = false
+        for ref block, i in function.blocks where depth != MaxDepth and value >= function.paramCount
+        {
+            for ref inst in function.code.toSlice()[block.first until block.first + block.count] where writesValue(inst) and inst.dst == value
+            {
+                let isStart = inst.op == .Const or inst.op == .Copy and .startsConstant(function, graph, loop, inst.a, depth + 1)
+                if not isStart and not graph.isInLoop(cast(u32, i), loop)
+                {
+                    return false
+                }
+
+                found = found or isStart
+            }
+        }
+
+        return found
     }
 
     mtd rebuild(function: *IrFunction, graph: *const FlowGraph)

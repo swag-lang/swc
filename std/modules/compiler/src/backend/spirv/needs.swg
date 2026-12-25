@@ -24,6 +24,7 @@ struct ValueNeeds
 
     private
     {
+        reads:       Array!{u32}     // Number of times that the code reads each value
         function:    maybe *IrFunction
         definitions: maybe *Definitions
         hasChanged:  bool
@@ -41,6 +42,15 @@ impl ValueNeeds
         reset(ref .forms, function.values.count, cast(ValueForm, 0))
         reset(ref .slots, function.slots.count, false)
         .findBooleans()
+        reset(ref .reads, function.values.count, 0)
+        for ref inst in function.code
+        {
+            visitReads(function, inst)
+            {
+                .reads[deref operand] += 1
+            }
+        }
+
         .hasChanged = true
         while .hasChanged
         {
@@ -105,12 +115,17 @@ impl ValueNeeds
         for
         {
             let inst = .definitionOf(at)
-            if not inst or not .movesLanes(inst)
+            if not inst or inst.op != .Insert and inst.op != .Shuffle and inst.op != .Spread
             {
                 return {at, index}
             }
 
             let next = .laneIn(inst, index)
+            if .definitions!.isVariable[next.value]
+            {
+                return {at, index}
+            }
+
             at    = next.value
             index = next.lane
         }
@@ -132,12 +147,48 @@ impl ValueNeeds
         return {inst.a, NoValue}
     }
 
-    // Returns which lane of its operands lane `lane` of an insertion or of a shuffle is.
+    // Returns the product that an instruction adds to something else and that nothing else reads, or null.
+    //
+    // A device has one operation for both. In a sum of products, this is each one that is added to what comes before.
+    mtd productIn(inst: *const IrInst)->maybe *IrInst
+    {
+        let isEach = inst.op == .Each
+        if (isEach ? eachOpOf(inst.detail) : inst.op) != .AddF or isRounded(inst)
+        {
+            return null
+        }
+
+        for value in [inst.b, inst.a]
+        {
+            let product    = .definitionOf(value)
+            let isVariable = ref .definitions!.isVariable
+
+            // An operation on lanes reads its first operand again as the third one, when it has no other.
+            if product and
+               .reads[value] == (isEach and value == inst.a ? 2_u32 : 1) and
+               (isEach ? product.op == .Each and eachOpOf(product.detail) == .MulF : product.op == .MulF) and
+               not isRounded(product) and
+               not isVariable[product.a] and
+               not isVariable[product.b]
+            {
+                return product
+            }
+        }
+
+        return null
+    }
+
+    // Returns which lane of its operands lane `lane` of an insertion, of a shuffle or of a filled vector is.
     mtd laneIn(inst: *const IrInst, lane: u32)->{value: u32, lane: u32}
     {
         if inst.op == .Insert
         {
             return inst.detail == lane ? {inst.b, 0_u32} : {inst.a, lane}
+        }
+
+        if inst.op == .Spread
+        {
+            return {inst.a, 0_u32}
         }
 
         let place = shuffledLane(inst.detail, lane)
@@ -148,15 +199,6 @@ impl ValueNeeds
 
 private impl ValueNeeds
 {
-    // Tells whether an instruction moves lanes of values that never change.
-    mtd movesLanes(inst: *const IrInst)->bool
-    {
-        let isVariable = ref .definitions!.isVariable
-        return (inst.op == .Insert or inst.op == .Shuffle) and
-               not isVariable[inst.a] and
-               not isVariable[inst.b]
-    }
-
     mtd findBooleans()
     {
         let function = unwrap .function
@@ -233,7 +275,7 @@ private impl ValueNeeds
         case .Device:
             for i in inst.imm
             {
-                .ask(function.arguments[inst.b + i], .Whole)
+                .askArgument(function.arguments[inst.b + i], .Whole)
             }
 
             return
@@ -244,6 +286,14 @@ private impl ValueNeeds
 
         if inst.dst == NoValue or .forms[inst.dst] == 0
         {
+            return
+        }
+
+        let product = .productIn(inst)
+        if product
+        {
+            .ask(product.dst == inst.b ? inst.a : inst.b, .Whole)
+            .askFactors(product)
             return
         }
 
@@ -281,7 +331,7 @@ private impl ValueNeeds
             let call = deviceCallOf(inst.detail)
             for i in inst.imm
             {
-                .ask(function.arguments[inst.b + i], call == .Any or call == .All ? .Mask : .Whole)
+                .askArgument(function.arguments[inst.b + i], call == .Any or call == .All ? .Mask : .Whole)
             }
 
         default:
@@ -347,11 +397,22 @@ private impl ValueNeeds
         }
     }
 
-    // Tells whether a constant amount of bits leaves some of the low 32 bits.
+    // Tells whether an amount of bits is known to leave some of the low 32 bits.
     mtd isSmall(value: u32)->bool
     {
         let inst = .definitionOf(value)
-        return inst and inst.op == .Const and inst.imm < 32
+        if not inst
+        {
+            return false
+        }
+
+        switch inst.op
+        {
+        case .Const:   return inst.imm < 32
+        case .And:     return .isSmall(inst.a) or .isSmall(inst.b)
+        case .ExtendU: return .isSmall(inst.a)
+        default:       return false
+        }
     }
 
     // Asks for what an address is the sum of.
@@ -394,6 +455,19 @@ private impl ValueNeeds
 
     mtd askPlace(value: u32) { .ask(value, .definitions!.isVariable[value] ? .Low : .Place); }
 
+    // Asks for an argument of a function of the device, whose only numbers of 64 bits are addresses.
+    mtd askArgument(value: u32, form: ValueForm)
+    {
+        if .function!.values[value] == .I64
+        {
+            .askPlace(value)
+        }
+        else
+        {
+            .ask(value, form)
+        }
+    }
+
     mtd visitEach(inst: *IrInst, form: ValueForm)
     {
         let op = eachOpOf(inst.detail)
@@ -407,13 +481,8 @@ private impl ValueNeeds
 
         if op == .MulF
         {
-            let sides = .factorOf(inst)
-            if sides.lane != NoValue
-            {
-                .ask(sides.vector, .Whole)
-                .ask(sides.lane, .Whole)
-                return
-            }
+            .askFactors(inst)
+            return
         }
 
         // Truth values are combined as they are, when every operand has some.
@@ -422,5 +491,13 @@ private impl ValueNeeds
         {
             .ask(deref operand, isMask ? .Mask : .Whole)
         }
+    }
+
+    // Asks for what a product multiplies.
+    mtd askFactors(product: *const IrInst)
+    {
+        let sides = product.op == .Each ? .factorOf(product) : {product.a, NoValue}
+        .ask(sides.vector, .Whole)
+        .ask(sides.lane != NoValue ? sides.lane : product.b, .Whole)
     }
 }

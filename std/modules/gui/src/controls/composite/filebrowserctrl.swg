@@ -1,6 +1,6 @@
 #global public
 
-using Core, File, Directory
+using Core, Pixel, File, Directory
 
 // Stores linear string locations for back and forward navigation.
 //

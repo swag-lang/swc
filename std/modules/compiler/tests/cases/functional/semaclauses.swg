@@ -1,3 +1,5 @@
+using Core
+
 // What the table of the signatures holds for each clause, written back as one line for each function.
 
 private func writePlace(out: *String, program: *const Semantic.Program, info: Semantic.FunctionInfo, place: Semantic.ClausePlace)

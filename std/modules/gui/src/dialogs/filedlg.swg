@@ -1,6 +1,6 @@
 #global public
 
-using Core, File, Directory
+using Core, Pixel, File, Directory
 
 // Selects what a file dialog accepts.
 enum FileDlgMode

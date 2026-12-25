@@ -1,4 +1,4 @@
-using Gui
+using Gui, Core
 
 // The keyboard commands of the library grid: they move the selection through it, open, delete and
 // rate the chosen captures, and reach the search field.

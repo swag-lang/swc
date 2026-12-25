@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Core.Time, Gui, Pixel
 
 // Soft-delete plumbing: a capture can be moved to the recycle bin and brought back,
 // and name collisions never overwrite an existing trashed/restored capture.

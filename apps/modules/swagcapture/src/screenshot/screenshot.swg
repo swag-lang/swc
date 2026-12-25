@@ -1,4 +1,4 @@
-using Core, Pixel
+using Core, Pixel, Gui
 
 // What a screenshot covers.
 enum CaptureMode

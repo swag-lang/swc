@@ -1,6 +1,6 @@
 #global private
 
-using Core
+using Core, Pixel
 
 struct ElementaryCase
 {

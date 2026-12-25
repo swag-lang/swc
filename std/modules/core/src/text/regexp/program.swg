@@ -1,7 +1,7 @@
 #global namespace Parser.Regex
 #global internal
 
-using Errors
+using Swag, Errors
 
 // What one instruction of a compiled pattern does.
 enum InstKind

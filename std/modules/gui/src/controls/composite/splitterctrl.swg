@@ -1,6 +1,6 @@
 #global public
 
-using Core, Pixel
+using Core, Pixel, Swag
 
 // Configures splitter orientation and divider painting.
 #[Swag.EnumFlags]

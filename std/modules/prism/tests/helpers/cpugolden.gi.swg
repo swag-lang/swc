@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // Helpers of the goldens of global illumination, reflections and screen-space effects on the CPU
 // device. Their scenes are small rooms lit by the sky above them, so they share one low sky.

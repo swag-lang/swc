@@ -1,5 +1,7 @@
 #global namespace ToolTip
 
+using Core
+
 // One tool tip request, counting down toward the tip it will become.
 //
 // Public only because [[Gui.ToolTip.State]] holds one and a module API cannot export a type

@@ -1,6 +1,6 @@
 #global public
 
-using Core.Math
+using Core.Math, Core
 
 const ClipperScaleCoords = 1000.0_f64     // Scale from floating path pixels to integer Clipper coordinates.
 const OffsetReachFloor   = 2.0_f32        // Reach that an offset corner always has, relative to the offset.

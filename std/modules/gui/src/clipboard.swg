@@ -1,6 +1,6 @@
 #global namespace Clipboard
 
-using Serialization
+using Core, Serialization
 
 // Identifies a clipboard format, as returned by [[Gui.Clipboard.registerFormat]].
 public alias ValueFormat = u64

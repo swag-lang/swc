@@ -1,6 +1,8 @@
 #global namespace SoftGpu.Image
 #global internal
 
+using Core
+
 // ETC2 RGB and EAC alpha blocks.
 //
 // Texels of a block are numbered column by column: texel `p = x * 4 + y`. The 64 bits of a color

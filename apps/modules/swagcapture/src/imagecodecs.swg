@@ -1,6 +1,6 @@
 #global namespace CaptureImages
 
-using Pixel.ImageCodecs, Core.Errors
+using Pixel.ImageCodecs, Core.Errors, Core, Pixel
 
 // File operations and their dialogs share the same selection.
 var Decoders: [8] ImageFileDecoder

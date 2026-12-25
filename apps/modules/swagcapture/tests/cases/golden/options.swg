@@ -1,6 +1,6 @@
 #global private
 
-using Swag
+using Swag, Gui
 
 // Locate the options editor in the actual dialog created by the application command.
 func findOptionsEditor(wnd: *Wnd)->maybe *PropertiesCtrl

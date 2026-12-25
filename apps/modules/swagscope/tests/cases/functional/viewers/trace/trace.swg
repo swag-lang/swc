@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gui, Gui.Testing, Viewers.Trace
+using Core, Gui, Gui.Testing, Core.Errors, Viewers.Trace
 
 #test
 {

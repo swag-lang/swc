@@ -1,3 +1,5 @@
+using Core
+
 // What a module can keep of the default values of the opaque types of another one.
 
 private const Provider =

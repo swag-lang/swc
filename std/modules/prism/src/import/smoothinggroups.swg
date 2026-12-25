@@ -1,6 +1,6 @@
 #global internal
 
-using Core, Core.Math
+using Core, Core.Math, Swag
 
 // The normals of the polygons that smoothing groups link around one point.
 private struct MaskSum

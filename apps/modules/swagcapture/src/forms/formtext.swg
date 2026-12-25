@@ -1,3 +1,5 @@
+using Core, Gui, Pixel
+
 // Where text sits along one axis of its box.
 enum FormTextAlign
 {

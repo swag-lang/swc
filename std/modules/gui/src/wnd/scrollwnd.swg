@@ -1,4 +1,4 @@
-using Core, Pixel
+using Core, Pixel, Gui.Properties
 
 // Configures scrollbar presentation and visibility.
 #[Swag.EnumFlags]

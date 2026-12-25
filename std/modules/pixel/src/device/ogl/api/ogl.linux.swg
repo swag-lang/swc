@@ -1,7 +1,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace Ogl
 
-using Core
+using Core, Swag
 
 private var g_OpenGlLibrary: maybe *void
 private var g_OpenGlLock:    Swag.Mutex

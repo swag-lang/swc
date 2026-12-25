@@ -1,3 +1,5 @@
+using Pixel
+
 // The range each property slider of a form offers.
 const MinBorderSize     = 1.0
 const MaxBorderSize     = 100.0

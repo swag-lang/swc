@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // Holds one `impl Interface for Struct`.
 struct Implementation

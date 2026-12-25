@@ -23,6 +23,7 @@ struct LoweringOptions
     public safety:          SafetyOptions                             // Mistakes the code detects. A device detects none
     public otherSafety:     SafetyOptions                             // The same for the code of the imported modules
     public arch:            CodeArch                  = .X86_64       // Machine of the code. A device only has the functions that it starts, and what they need
+    public shaders:         [..] const ShaderPlace    = []            // Functions that the device starts, or nothing for all those that `Swag.Shader` marks
     public system:          Swag.TargetOs             = #os           // Value of `#os`
     public hasTests:        bool                      = true          // Check the `#test` functions; they are left out without it
     public needsStart:      bool                                      // Without `#test` nor `#main`, leave out `#init` and `#drop`
@@ -157,6 +158,8 @@ struct LoweredProgram
     // Functions whose code is not whole because of an error, which nothing can call.
     public broken: Array!{u32}
 
+    public shaders: Array!{SpirvShader}     // Code of the functions that a device starts
+
     public linked: Array!{String}     // Names that `#foreignlib` gives, for the archives that [[Compiler.IrHostFunction.archive]] names
 
     // What the other programs of the process can use, with [[Compiler.LoweringOptions.describesLinks]].
@@ -177,6 +180,13 @@ struct LoweredProgram
     public withheldNames, withheldOthers: u32
 
     internal lentCount: u32     // First functions of the module, whose code is in the memory of a file
+}
+
+// Names a function of the sources by its declaration.
+struct ShaderPlace
+{
+    public source: u32        // Index in the sources
+    public node:   NodeId     // Its declaration there
 }
 
 // A value given to the program by its name, for `#hastag` and `#gettag`.
@@ -613,7 +623,7 @@ internal impl Lowering
         program.workers     = options.workers
         if program.machine.isDevice
         {
-            // A device cannot tell a mistake, and the program that starts the shader checks the same functions.
+            // A device cannot tell a mistake: a test would only give the driver a path that is never taken.
             const NoTests = SafetyOptions{overflow: false, bounds: false, math: false, nullness: false, asserts: false, cases: false}
             program.checks      = Semantic.checksOf(NoTests)
             program.otherChecks = program.checks
@@ -735,10 +745,11 @@ internal impl Lowering
         Semantic.lowerProgram(program, start)
         if program.machine.isDevice
         {
-            Semantic.lowerShaders(program)
+            Semantic.lowerShaders(program, options.shaders)
         }
 
         Semantic.lowerEnds(program, .isSplit())
+        Semantic.compileShaders(program, sources, options)
     }
 
     private mtd addSource(source: *const LoweringSource, base: *u32)
@@ -759,6 +770,7 @@ internal impl Lowering
         {
             Semantic.lowerLater(ref .program)
             Semantic.lowerEnds(ref .program)
+            Semantic.compileShaders(ref .program, .sources, .options)
         }
 
         Semantic.settleBorrows(ref .program)
@@ -781,7 +793,13 @@ internal impl Lowering
         result.linked      = #move .program.linked
         result.printed     = #move .program.printed
         result.printedRuns = #move .program.printedRuns
+        result.shaders     = #move .program.shaderCode
         result.module      = #move .program.module
+        if .program.machine.isDevice
+        {
+            Semantic.keepShaders(ref result.module)
+        }
+
         return result
     }
 
@@ -930,7 +948,7 @@ internal impl Lowering
             }
         }
 
-        if program.library.contextUnit != 0
+        if program.library.contextUnit != 0 and not program.machine.isDevice
         {
             result.entries.add(LoweredEntry{.Need, Semantic.runtimeEntry(program, Semantic.startName(program))})
             if program.hasTests and not program.isFile
@@ -1003,7 +1021,7 @@ internal impl Lowering
             }
         }
 
-        if program.library.contextUnit != 0
+        if program.library.contextUnit != 0 and not program.machine.isDevice
         {
             result.entries.add(LoweredEntry{.Stop, Semantic.runtimeEntry(program, Semantic.stopName(program))})
         }

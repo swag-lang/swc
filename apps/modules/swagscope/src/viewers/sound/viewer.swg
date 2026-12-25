@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Sound
 
-using Core, Pixel, Gui, Audio, Video, Threading
+using Core, Pixel, Gui, Audio, Video, Core.Errors, Threading
 
 // Describes the waveform player to the host.
 //

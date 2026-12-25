@@ -1,3 +1,5 @@
+using Core, Pixel
+
 // Keep one bounded preview per capture, including for the largest grid tiles on HiDPI.
 private const PreviewWidth  = 768.0
 private const PreviewHeight = 576.0

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gui, Pixel, Audio
+using Core, Gui, Pixel, Audio, Swagscope.Viewers
 
 #[Swag.TestTag("golden")]
 #test

@@ -1,6 +1,6 @@
 #global public
 
-using Core, Pixel
+using Core, Pixel, Gui.Properties
 
 // Selects push button visual emphasis.
 //

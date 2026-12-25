@@ -1,3 +1,5 @@
+using Core
+
 // States what an IR operation reads, writes and may do besides computing its result.
 //
 // Every pass asks this table instead of listing operations, so an operation is described once.

@@ -1,6 +1,8 @@
 #global private
 #global #[Swag.Safety(.Overflow, false)]     // The numbers wrap
 
+using Core
+
 // Every operation on vectors, against the interpreter.
 
 const LaneTypes: [6] IrType = [.I8, .I16, .I32, .I64, .F32, .F64]

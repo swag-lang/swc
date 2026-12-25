@@ -12,3 +12,8 @@ struct TlsField
 {
     tls value: u32     // swc-expected-error {{sema_err_tls_not_global}}
 }
+
+func groupLocal()
+{
+    groupshared var value: u32     // swc-expected-error {{sema_err_tls_not_global}}
+}

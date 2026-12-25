@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Gui
 
 // Rebuilding the inspector and preset row must retire the previous controls each frame.
 #test

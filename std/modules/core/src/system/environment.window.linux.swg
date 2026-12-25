@@ -1,6 +1,8 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace Env
 
+using Core.Math
+
 private func validateX11Size(width, height: s32) fail
 {
     if width <= 0 or height <= 0 or width > 65535 or height > 65535

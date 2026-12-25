@@ -6,7 +6,7 @@
 #global namespace ProRes
 #global internal
 
-using Core, Core.Errors, Pixel
+using Core, Core.Errors, Pixel, Audio
 
 // The profiles, by the four characters a container names them with.
 private struct Profile

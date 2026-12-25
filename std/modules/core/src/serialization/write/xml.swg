@@ -2,7 +2,7 @@
 #global namespace Write
 #global public
 
-using Swag, Core.Errors
+using Swag, Core.Errors, Core.Math
 
 // Returns whether the reader consumes `type` as one undelimited text value.
 internal func xmlIsStringValue(type: maybe typeinfo)->bool

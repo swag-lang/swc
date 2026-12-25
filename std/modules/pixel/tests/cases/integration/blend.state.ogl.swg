@@ -1,7 +1,7 @@
 #global if #os == Swag.TargetOs.Windows or #os == Swag.TargetOs.Linux
 #global private
 
-using Core
+using Core, Pixel.Ogl
 
 const BlendStateWidth  = 64
 const BlendStateHeight = 48

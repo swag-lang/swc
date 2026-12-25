@@ -1,6 +1,8 @@
 #global private
 #global #[Swag.Safety(.Overflow, false)]
 
+using Swag
+
 #[Swag.NoInline]
 func low(a, b: u64)->u64 => (a & 1) * b
 #[Swag.NoInline]

@@ -2,7 +2,7 @@
 #global namespace Compress.Brotli
 #global private
 
-using Core.Errors
+using Core.Errors, Core.Math, Swag
 
 const MaxCodeBits   = 15_u32
 const DirectBits    = 9_u32     // Longer codes are decoded bit by bit.

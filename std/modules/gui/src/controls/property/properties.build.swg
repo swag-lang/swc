@@ -1,6 +1,6 @@
 #global public
 
-using Core, Pixel
+using Core, Pixel, Swag
 
 // Building the grid from reflection: addItem creates a single row window; addValue dispatches a
 // field to the right editor (the editor registry first, then the built-in kinds); addStructInternal

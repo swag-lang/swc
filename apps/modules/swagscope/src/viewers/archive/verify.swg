@@ -1,7 +1,7 @@
 #global internal
 #global namespace Viewers.Archive
 
-using Core
+using Core, Swagscope.Viewers.Binary
 
 private const VerifyChunk       = 64 * 1024_u64
 private const VerifyDetailLimit = 256_u64

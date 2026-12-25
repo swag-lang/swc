@@ -5,7 +5,7 @@
 //
 #global namespace Alac
 
-using Core, Core.Errors
+using Core, Core.Errors, Core.Math, Swag
 
 // The configuration an `alac` box carries after its version and flags.
 internal const ConfigSize      = 24_u64

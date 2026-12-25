@@ -1,7 +1,7 @@
 #global namespace Avif
 #global internal
 
-using Core, Core.Errors
+using Core, Core.Errors, Core.Math
 
 struct ChromaPalette
 {

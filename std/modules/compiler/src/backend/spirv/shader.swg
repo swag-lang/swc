@@ -15,11 +15,12 @@ struct SpirvStatistics
 // Holds one compiled entry point.
 struct SpirvShader
 {
-    public name:       String              // Name of the function, and of the entry point
-    public words:      Array!{u32}         // Module, or nothing when it failed
-    public failure:    String              // What the shader has that a device cannot do, or nothing
-    public position:   u32                 // Place of the failure in the source
-    public statistics: SpirvStatistics     // What it costs
+    public name:         String              // Name of the function, and of the entry point
+    public words:        Array!{u32}         // Module, or nothing when it failed
+    public failure:      String              // What the shader has that a device cannot do, or nothing
+    public position:     u32                 // Place of the failure in the source
+    public constantSize: u32                 // Size of its push constants, in bytes
+    public statistics:   SpirvStatistics     // What it costs
 }
 
 // Compiles entry point `index` of [[Compiler.IrDevice.shaders]] to a module of SPIR-V 1.6 for Vulkan 1.3.
@@ -29,5 +30,8 @@ struct SpirvShader
 func compileShader(module: *IrModule, index: u32)->SpirvShader
 {
     var writer: SpirvWriter
-    return writer.run(module, index)
+    var result    = writer.run(module, index)
+    let constants = module.device.shaders[index].constants
+    result.constantSize = constants == NoValue ? 0_u32 : module.device.layouts[constants].size
+    return result
 }

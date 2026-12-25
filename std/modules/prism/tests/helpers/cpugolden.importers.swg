@@ -1,6 +1,6 @@
 #global internal
 
-using Core.Math
+using Core.Math, Core
 
 // A CPU device with a renderer on the cheapest settings, shared by the scenes of one golden file:
 // the first frame of a renderer bakes its studio environment, and that is the slow part.

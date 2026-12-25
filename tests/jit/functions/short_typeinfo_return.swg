@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 struct ShortTypeInfoStruct
 {
     x: s32

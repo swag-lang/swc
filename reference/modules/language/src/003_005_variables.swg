@@ -145,6 +145,24 @@ thread does not own.
 tls var G = 0     // One copy per thread, each starting at 0
 
 /**
+## Workgroup Storage
+
+A global variable marked with `groupshared` belongs to the workgroup of a shader: its
+invocations read and write the same one. Another workgroup has its own. It has no initial value,
+and holds nothing known before the shader writes it.
+
+Outside a shader it has one copy per thread, as with `tls`, since a function that a test calls is
+the only invocation of its workgroup.
+*/
+groupshared var Shared: [4] u32
+
+#test
+{
+    Shared[1] = 5
+    Swag.require(Shared[1] == 5)
+}
+
+/**
 ## Global Variables
 
 A local variable can be marked with `global` to make it global within

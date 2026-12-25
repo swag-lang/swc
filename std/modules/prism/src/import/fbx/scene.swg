@@ -1,6 +1,6 @@
 #global namespace Fbx
 
-using Core, Core.Math
+using Core, Core.Math, Swag
 
 // Models nested deeper than this are refused: poses are computed by walking the hierarchy.
 private const MaxHierarchyDepth = 1024_u32

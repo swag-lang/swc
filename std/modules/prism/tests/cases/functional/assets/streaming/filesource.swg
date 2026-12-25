@@ -1,6 +1,6 @@
 #global private
 
-using Swag
+using Swag, Core
 
 // Reads of pattern files given to a file source as one batch, with their memory.
 struct RangeBatch

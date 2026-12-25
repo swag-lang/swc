@@ -2,6 +2,8 @@
 
 #global private
 
+using Core
+
 // A pointer to a base finds the whole that it is part of.
 #test
 {

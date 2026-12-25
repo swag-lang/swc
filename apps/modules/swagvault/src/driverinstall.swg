@@ -1,3 +1,5 @@
+using Gui
+
 impl MainWindow
 {
     // The portable preference only suppresses the choice; an installed driver takes priority.

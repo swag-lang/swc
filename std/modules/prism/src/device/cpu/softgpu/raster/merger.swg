@@ -1,7 +1,7 @@
 #global internal
 #global namespace SoftGpu
 
-using Core
+using Core, Core.Math
 
 // Returns whether `a op b` holds.
 func compareFloat(op: Raster.CompareOp, a, b: f32)->bool

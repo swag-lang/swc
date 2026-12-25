@@ -1,6 +1,6 @@
 #global private
 
-using Swag
+using Swag, Core
 
 // Pumps `loader` and returns the handles it delivered.
 func pumped(loader: *Streaming.Loader)->Array!{Streaming.Request}

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // How far a visibility-buffer frame may stray from the forward frame of the same scene, in sRGB
 // codes of the largest channel.

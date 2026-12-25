@@ -1,4 +1,4 @@
-using Core, Pixel
+using Core, Pixel, Gui
 
 // A capture pinned on the screen: the picture in a small window that stays above the others,
 // where the zone was taken, so it can be read while working elsewhere.

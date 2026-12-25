@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // Development oracle: renders the fixtures of the CPU device exploration on the Vulkan device, to
 // compare them by hand with the CPU images. It records `scratch/vulkan.<name>.png` and never checks

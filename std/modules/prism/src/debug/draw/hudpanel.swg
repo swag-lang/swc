@@ -1,7 +1,7 @@
 #global namespace DebugDraw
 #global internal
 
-using Core, Core.Math
+using Core, Core.Math, Swag
 
 // Space in the view reserved for a panel and the edge it aligns to.
 struct HudPanelPlacement

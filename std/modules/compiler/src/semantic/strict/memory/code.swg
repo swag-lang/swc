@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // The first walk: what each instruction does to the places that addresses lead to.
 

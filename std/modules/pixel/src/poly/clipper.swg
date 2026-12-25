@@ -8,7 +8,7 @@
 
 #global namespace Clipper
 
-using Core
+using Core, Swag
 
 const LoRange       = 0x3FFFFFFF
 const HiRange       = 0x3FFFFFFFFFFFFFFF_s64

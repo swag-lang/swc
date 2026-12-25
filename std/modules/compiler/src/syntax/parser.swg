@@ -1463,9 +1463,10 @@ private impl SyntaxParser
             let token = .index
             return .add(.ArrayLiteral, token, .parseList(.Arguments, .SymLeftBracket))
 
-        case .TypeAny, .TypeCString, .TypeString, .TypeTypeInfo, .TypeVoid, .TypeBool, .TypeS8,
-             .TypeS16, .TypeS32, .TypeS64, .TypeU8, .TypeU16, .TypeU32, .TypeU64, .TypeRune,
-             .TypeF32, .TypeF64, .KwdConst, .KwdStruct, .KwdUnion, .SymAsterisk, .KwdMaybe:
+        case .TypeAny, .TypeCString, .TypeString, .TypeTypeInfo, .TypeVoid,
+             .TypeBool, .TypeS8, .TypeS16, .TypeS32, .TypeS64, .TypeU8, .TypeU16,
+             .TypeU32, .TypeU64, .TypeRune, .TypeF32, .TypeF64, .KwdConst,
+             .KwdStruct, .KwdUnion, .SymAsterisk, .KwdMaybe, .ModifierSimd:
             return .parseType()
 
         case .CompilerType:
@@ -2154,7 +2155,7 @@ private impl SyntaxParser
 
         switch intrinsic
         {
-        case .KindOf, .MakeAny, .MakeSlice, .MakeString, .MakeInterface, .TableOf:
+        case .KindOf, .MakeAny, .MakeSlice, .MakeString, .MakeInterface, .TableOf, .ShaderOf:
             return .add(.IntrinsicCall, name, cast(u32, intrinsic), list)
 
         case .Init:
@@ -2807,8 +2808,8 @@ private impl SyntaxParser
 
         switch after
         {
-        case .Identifier, .SymLeftParen, .SymLeftBracket, .SymAsterisk, .KwdMaybe,
-             .KwdStruct, .KwdUnion, .KwdFunc, .KwdMtd, .KwdConst, .CompilerDeclType:
+        case .Identifier, .SymLeftParen, .SymLeftBracket, .SymAsterisk, .KwdMaybe, .KwdStruct,
+             .KwdUnion, .KwdFunc, .KwdMtd, .KwdConst, .ModifierSimd, .CompilerDeclType:
             return true
 
         default: return false
@@ -2863,7 +2864,7 @@ private impl SyntaxParser
         case .KwdPublic, .KwdPrivate, .KwdInternal:
             return .parseAccess()
 
-        case .KwdLate, .KwdTls, .KwdGlobal:
+        case .KwdLate, .KwdTls, .KwdGroupShared, .KwdGlobal:
             return .parseTopLevelStorage()
 
         case .KwdReadOnly:
@@ -2953,7 +2954,7 @@ private impl SyntaxParser
         case .KwdAlias:
             return .parseAlias()
 
-        case .KwdConst, .KwdVar, .KwdLate, .KwdTls, .KwdGlobal:
+        case .KwdConst, .KwdVar, .KwdLate, .KwdTls, .KwdGroupShared, .KwdGlobal:
             return .parseVar(false)
 
         default:
@@ -3020,10 +3021,11 @@ private impl SyntaxParser
             var bit = 0_u16
             switch .kind
             {
-            case .KwdLate:   bit = NodeModifier.StoreLate
-            case .KwdTls:    bit = NodeModifier.StoreTls
-            case .KwdGlobal: bit = NodeModifier.StoreGlobal
-            default:         break
+            case .KwdLate:        bit = NodeModifier.StoreLate
+            case .KwdTls:         bit = NodeModifier.StoreTls
+            case .KwdGroupShared: bit = NodeModifier.StoreGroup
+            case .KwdGlobal:      bit = NodeModifier.StoreGlobal
+            default:              break
             }
 
             if bit == 0
@@ -3735,7 +3737,7 @@ private impl SyntaxParser
             .error(.ParserErrVarStruct, .index)
             return .parseVar(false)
 
-        case .KwdLate, .KwdTls, .KwdGlobal:
+        case .KwdLate, .KwdTls, .KwdGroupShared, .KwdGlobal:
 
             // The storage word belongs to the field unless it opens a block of them.
             let next = .next()
@@ -4280,7 +4282,7 @@ private impl SyntaxParser
              .CompilerUniq5, .CompilerUniq6, .CompilerUniq7, .CompilerUniq8, .CompilerUniq9:
             return .parseAssignment()
 
-        case .KwdVar, .KwdLet, .KwdConst, .KwdLate, .KwdTls, .KwdGlobal:
+        case .KwdVar, .KwdLet, .KwdConst, .KwdLate, .KwdTls, .KwdGroupShared, .KwdGlobal:
             return .nextIs(.SymLeftCurly) or .nextIs(.SymLeftParen) ? .parseDestructuringDecl() : .parseVar(false)
 
         case .KwdIf:

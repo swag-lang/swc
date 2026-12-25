@@ -37,7 +37,7 @@ Each layer reads the one above it through plain data, so it can be tested, repla
 | Interpreter | `src/interpreter/` | A result, from an `IrModule` | Exists |
 | x64 JIT | `src/backend/` | Executable memory, from an `IrModule` | Exists for Linux and Windows, checked under Wine only |
 | Native | `src/backend/native/` | ELF or PE executable, shared library or object, from an `IrModule` | Exists for Linux and Windows on x86-64, from either host |
-| SPIR-V | `src/backend/spirv/` | The words of a module for Vulkan, from a compute shader of an `IrModule` | Exists for buffers, push constants and numbers; no command writes it yet |
+| SPIR-V | `src/backend/spirv/` | The words of a module for Vulkan, from a compute shader of an `IrModule` | Exists for buffers, push constants, numbers, textures, images, atomics and the memory of a workgroup |
 | Driver | `src/driver/` | The commands as a library: options in, records out | Exists for sources, modules and workspaces |
 | Formatter | `src/format/` | The formatted text of a source | Exists |
 | Documentation | `src/doc/` | `Model`: the public API of a module. Then the pages, as names and bytes | Exists |
@@ -240,7 +240,7 @@ it, so discuss the contract before the code.
   can do. The code before the backends asks it whether registers have lanes and whether the machine is a device, never
   which machine it is.
 - The program of a device only has the functions that `Swag.Shader` marks and what they need. It has no `#main`, no
-  runtime and no test of the mistakes, since the host program is lowered from the same functions and checks them.
+  runtime and no test of the mistakes, which it could not tell.
 - `optimizeModule` picks the passes from the same description. The ones shaped for x64 do not run for a device.
 - The SPIR-V backend reads the function in two steps that write nothing: `structure.swg` finds the loops and selections
   again from the dominators, and `needs.swg` finds which form each value is read in. `memory.swg` turns an address into

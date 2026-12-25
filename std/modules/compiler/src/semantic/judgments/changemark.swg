@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // Names what an instruction does to the storage that views can show.
 enum ChangeKind: u8

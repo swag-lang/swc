@@ -1,4 +1,4 @@
-using Core, Pixel, Audio, Video
+using Core, Pixel, Audio, Video, Gui
 
 // The timeline of a timed capture, on a floating panel under the canvas: play and pause, the time
 // at the playhead against the length, and a track the playhead is dragged along. A picture has

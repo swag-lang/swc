@@ -1,6 +1,6 @@
 #global private
 
-using Core
+using Core, Swag
 
 func blend(first, second: Color, weight: u32)->Color
 {

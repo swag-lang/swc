@@ -1,6 +1,6 @@
 #global internal
 
-using Swag, Core
+using Swag, Core, Gui.Properties
 
 func findFieldItem(prop: *Properties, name: string)->maybe *PropertiesItem
 {

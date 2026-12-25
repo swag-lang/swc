@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // How a frame of the visibility buffer is drawn.
 enum RasterMode

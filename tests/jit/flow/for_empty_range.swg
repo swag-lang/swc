@@ -1,5 +1,7 @@
 #global private
 
+using Swag
+
 // A range loop asks a predicate, so a range that selects nothing runs zero iterations
 // instead of raising an error. That covers an exclusive range whose bounds are equal and an
 // inverted range alike, with or without runtime guards. Only constant bounds are rejected,

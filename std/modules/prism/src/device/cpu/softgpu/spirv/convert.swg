@@ -1,7 +1,7 @@
 #global namespace SoftGpu.Spirv
 #global #[Swag.StrictFloat]
 
-using Swag, Core
+using Swag, Core, Prism.SoftGpu.Image
 
 // Conversions between the components of `ScalarKind`.
 //

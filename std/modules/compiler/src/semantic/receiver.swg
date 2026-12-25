@@ -1,7 +1,7 @@
 #global internal
 #global namespace Semantic
 
-using Core
+using Core, Swag
 
 // What a method that is not `const` does to its receiver, which tells whether a `let` accepts it.
 //

@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gui, Pixel, Audio
+using Core, Gui, Pixel, Audio, Swagscope.Viewers
 
 // A poster for a film no provider made: an evening sky, its sun and three ranges of mountains.
 private func filmPoster()->Image

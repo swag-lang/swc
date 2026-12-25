@@ -119,10 +119,11 @@ let sources = ShaderSources{name: "points", vertex: Swag.shaderOf(pointVertex), 
 - **Parameters.** Without them, an entry point has at most three. The one marked `#[Swag.Specialize]` is its
   [specialization](#permutations). The one whose structure has a `ShaderField`, or that is marked
   `#[Swag.StageInput]`, is what the previous stage gives. The remaining one is the push constants.
-- **`Swag.shaderOf(f)`** is the address of a constant of type `Swag.ShaderCode`: the words, the stage, the size and the
-  fields of the push constants, the inputs and outputs, and the features that the code needs. It asks for the
-  compilation of `f`, as a call asks for the one of a generic function. All of them are compiled together once the
-  program is checked, so what runs at compile time cannot read the words.
+- **`Swag.shaderOf(f)`** is the address of a constant of type `Swag.ShaderCode`: the words, the stage, the
+  workgroup, and the sizes of the push constants and of the specialization. The words tell the rest, such as the
+  locations of the inputs and the features that the code needs, and the reflection of Prism already reads them. It asks
+  for the compilation of `f`, as a call asks for the one of a generic function. All of them are compiled together once
+  the program is checked, so what runs at compile time cannot read the words.
 - **Values of the stage** are functions of `Swag.Gpu`: `Gpu.globalInvocationId()`, `Gpu.fragmentPosition()`,
   `Gpu.dFdx(v)`. One used in a stage that does not have it is an error, with the path of calls from the entry point.
 - **Matrices.** `Matrix4x4` transforms row vectors and is stored by rows. GLSL reads the same bytes by columns and
@@ -131,7 +132,8 @@ let sources = ShaderSources{name: "points", vertex: Swag.shaderOf(pointVertex), 
 - **Positions.** `.StrictPosition` is the `invariant` of GLSL. A strict transform that calls `Swag.fusedMulAdd` costs
   nothing more than the free one, and both passes over a geometry then find the same bits.
 - **Global variables.** `groupshared var` is shared by a workgroup. `tls var`, one copy for each thread on a CPU, is
-  one copy for each invocation on a GPU. A plain `var` can only be read.
+  one copy for each invocation on a GPU. The optimizer makes a local variable of it once every call is expanded, so its
+  numbers are in registers. A plain `var` can only be read.
 - **Floats.** A product and a sum may be fused, as in GLSL, and a sum may change its order. `#[Swag.StrictFloat]`, on a function or a block, replaces
   `precise`: its operations get `NoContraction`, on numbers and on lanes. A block only covers what it holds, and a
   function also covers the calls that it makes.
@@ -375,7 +377,8 @@ when it is installed.
 The preprocessor is replaced by two tools, chosen by who knows the value.
 
 **The program knows it when it is built: a generic constant.** The pass, the traversal of rays, the filter of a blur.
-The code is different for each, and `#static if` chooses the declarations.
+The code is different for each, and `#static if` chooses the declarations. `Swag.shaderOf(traceProbes!{true})` names one,
+and only those that the program names are compiled. Their arguments are numbers, booleans and values of an enumeration.
 
 ```swag
 #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
@@ -477,7 +480,7 @@ The results were compared too, on SoftGpu:
   nothing to write there, those that raise the priorities, clear the bits, test a hidden group and queue one again: the
   comparison says nothing about them.
 
-- 3,240 random programs, with loops in choices and functions that return from both, give the same values on SoftGpu as the
+- 5,640 random programs, with loops in choices, functions that return from both and `tls` variables, give the same values on SoftGpu as the
   same functions on x64.
 
 No frame ran on a GPU with these shaders yet. The time on the Arc and the RTX is the part of the rule that is left.
@@ -770,6 +773,12 @@ depends on it.
 | 1.1 Vectors (done) | `#simd` with two and three lanes, swizzles, the functions of `Swag` on vectors, for x64 only | The tests of the language and the reference cover them, and programs without vectors compile to the same code in the same time |
 | 1.2 Compute (done) | Vectors and typed buffers in the IR, `Swag.Shader`, `shaderOf`, push constants, `groupshared`, atomics, images, GPU plan, SPIR-V backend, `--shaders-dir`, `--shader-stats` | The four test shaders pass the rule |
 | 1.3 Other stages (done) | Vertex and fragment, varyings, derivatives, ray queries, task and mesh stages, specialization constants | One test shader of each kind passes the rule |
+
+Phase 1 leaves these points open. None blocks phase 2:
+
+- The time on a real GPU, which decides for the soft shadow and for the values just above the limit in
+  [the results](#results-of-step-13).
+- The names and the lines that `--debug` writes in a module.
 
 - **It is useful alone.** Step 1.1 gives vectors to every Swag program. After step 1.2, any program that uses Vulkan
   can write its compute shaders in Swag, with or without Prism.

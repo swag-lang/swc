@@ -301,6 +301,7 @@ struct MemoryChecker
     firstOf: Array!{u32}     // First variable of each scope, `nextOf` having the next ones
     nextOf:  Array!{u32}     // By region: where its next link goes
     ways:    WayTable
+    cover:        WayCover
 
     partSteps:   Array!{MemoryRoot}     // Places above the content that ends
     partSeen:    RegionVisits           // Regions of these

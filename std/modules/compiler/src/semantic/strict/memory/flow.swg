@@ -892,6 +892,7 @@ impl MemoryChecker
                 let item = .graph.words[word]
                 let next = .graph.find(item.target)
                 word = item.next
+                .graph.steps += 1
                 if item.use == .None or k == 0 and not meets(item.offset, item.size, first, size) or .flow.known.contains(next)
                 {
                     continue

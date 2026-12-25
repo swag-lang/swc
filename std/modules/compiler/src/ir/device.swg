@@ -168,6 +168,7 @@ enum IrResourceKind: u8
     Sampler        // Way to read between texels
     Image          // Texels that a shader reads and writes
     Workgroup      // Memory that a workgroup shares, which has no descriptor. Its binding only tells it from the others.
+    Private        // Memory of each invocation, in the same way. The optimizer makes a stack variable of it.
 }
 
 // Names how the texels of a texture or of an image are found.

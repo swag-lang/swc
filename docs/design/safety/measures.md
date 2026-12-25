@@ -180,6 +180,8 @@ touches a checker adds a line. The sources that are measured stay the same from 
 | `fed6c19a49`: what a call leaves in an object that a list shows is in this object under each name, on the sources of that day | 1,460 | 9,199 | 7,068 | 82,908 |
 | `4cdfddc526`, on other sources: those of `23245199e` | 1,439 | 7,914 | 6,356 | 74,226 |
 | No clause for storage that no signature shows, on the same ones | 1,624 | 10,167 | 8,071 | 79,418 |
+| `559c2545a2`, on its own sources | 1,650 | 14,521 | 8,930 | 88,150 |
+| `x keeps y` names `y` and what it owns, and not what its views show, on the same ones | 1,645 | 23,044 | 7,904 | 53,704 |
 
 An empty cell was not measured. The limit of `gui` comes from its analyses of today: 6,519 for the views and 1,629 for the releases.
 
@@ -189,7 +191,13 @@ because its sources have grown. The compiler that is measured takes the other ch
 1,407, 11,874, 6,583 and 75,490, and just before the line after it at 1,418, 11,984, 6,709 and 82,321. The compiler has five more functions that give all the state of the checkers to a closure, which took close to half of
 its 22,506.
 
-**The limit is not met**: the checkers are at 3.1 times the limit in `core`, 5.7 times in the compiler, 3.1 times in `swagvault` and 19.5 times in `gui`.
+**`x keeps y` as the name of one object** takes 39% off `gui` and 11% off `swagvault`, since a call ties less. The compiler takes 59% more, for
+one cause: `checkStrict`, `checkUnits` and `checkAgain` give the state of all the checkers, some 2,000 addresses, to a closure. They took 29.1 of the
+39.3 M steps of the memory checker in the compiler, and take 40.6 of 53.2 now: the other 10,900 judgments went from 10.2 to 12.6. The object
+that a clause names is now apart from the ones that its views show, so that this state has more regions. The checker also counts each word that it reads in a
+search, which it left out before. `strictwatch` with 25 seeds: 4,275 right programs refused and 8,483 accepted, and no wrong one accepted.
+
+**The limit is not met**: the checkers are at 3.1 times the limit in `core`, 12.8 times in the compiler, 3 times in `swagvault` and 13.2 times in `gui`.
 
 **The rule on hidden storage made the checkers slower**: 13% in `core`, 28% in the compiler, 27% in `swagvault` and 7% in `gui`. It closes a
 hole, and the owner's rule of 10% is not kept in the first three: `design.safety.004` says what is left to do. In the compiler it adds 2,253 M:

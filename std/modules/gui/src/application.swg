@@ -2340,7 +2340,7 @@ impl Application
     // Sends the destroy event to `wnd`, unregisters it, and queues its storage for release.
     // Callers close a window with `Wnd.destroy`, which defers this to the end of the frame.
     internal mtd destroyWnd(wnd: *Wnd)
-        where .toDelete keeps wnd
+        where .toDelete keeps wnd.itf
         where ends .toDelete
     {
         .retireUserHotKeys(wnd)

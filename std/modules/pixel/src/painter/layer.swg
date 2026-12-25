@@ -87,7 +87,7 @@ impl Layer
     // The painter and its selected renderer are borrowed until release. Dimensions must be positive.
     mtd begin(painter: *Painter, info: LayerBeginInfo)
         where .painter keeps painter
-        where .renderer keeps painter
+        where .renderer keeps painter.rendererItf
         where .contentTarget keeps painter
         where .paintTarget keeps painter
         where painter keeps .paintTarget

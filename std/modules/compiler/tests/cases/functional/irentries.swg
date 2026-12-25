@@ -357,3 +357,111 @@ impl EarlyWriter
         Swag.require(checkModule(ref module, ref b.module))
     }
 }
+
+// A test goes straight to a function that gives the result when its arguments are ready, with any condition.
+#test
+{
+    for type in [IrType.I64, .F64]
+    {
+        for isYes in [false, true]
+        {
+            for op in type == .I64 ? [IrOp.Eq, .LtS] : [IrOp.EqF, .NeF]
+            {
+                var b: IrBuilder
+                discard b.begin("rest", .I64, [type, .I64])
+                let bits = type == .I64 ? 0 : b.emit(.BitCast, .I64, .I64, 0)
+                b.ret(.I64, b.binary(.Add, .I64, b.binary(.Mul, .I64, bits, b.constant(.I64, 5)), 1))
+                b.module.functions[0].isKept = true
+
+                discard b.begin("start", .I64, [type, .I64])
+                b.module.functions[1].isKept = true
+                let calls = b.newBlock()
+                let ends  = b.newBlock()
+                let zero  = type == .I64 ? b.constant(.I64, 0) : b.emit(.IntToFloatS, .F64, .F64, b.constant(.I64, 0))
+                b.branch(b.compare(op, type, 0, zero), isYes ? calls : ends, isYes ? ends : calls)
+                b.enter(ends)
+                b.ret(.I64, 1)
+                b.enter(calls)
+                b.ret(.I64, b.call(.Call, .I64, 0, [0, 1]))
+
+                discard b.begin("main", .I64, [.I64, .I64, .I64, .I64])
+                let numbers = [0_u32, b.constant(.I64, 0), b.constant(.I64, 0x7FF8_0000_0000_0000), b.constant(.I64, 0xBFF0_0000_0000_0000)]
+                var sum     = b.constant(.I64, 1)
+                for number in numbers
+                {
+                    let value = type == .I64 ? number : b.emit(.BitCast, .F64, .F64, number)
+                    sum = b.binary(.Mul, .I64, b.binary(.Add, .I64, sum, b.call(.Call, .I64, 1, [value, 1])), b.constant(.I64, 31))
+                }
+
+                b.ret(.I64, sum)
+                Swag.require(verifyModule(ref b.module).isValid())
+                Swag.require(checkModule(ref b.module), Format.toString("% % %", type, isYes, op).toString())
+
+                var emitter = X64.Emitter{module: ref b.module, abi: X64.abiOf(.SystemV), isNative: true}
+                emitter.begin()
+                emitter.emit(1)
+                var count = 0_u32
+                for ref fixup in emitter.asm.fixups where fixup.kind == .Function
+                {
+                    count += 1
+                    let code = emitter.asm.code[fixup.at - 2 until fixup.at]
+                    Swag.require(code[0] == 0x0F and code[1] & 0xF0 == 0x80)
+                }
+
+                Swag.require(count != 0)
+            }
+        }
+    }
+}
+
+// The registers that a function saved come back before it jumps to another one, and a table only holds places of its own.
+#test
+{
+    var b: IrBuilder
+    discard b.begin("none", .I64, [])
+    b.ret(.I64, b.constant(.I64, 7))
+    discard b.begin("one", .I64, [.I64])
+    b.ret(.I64, b.binary(.Mul, .I64, 0, b.constant(.I64, 5)))
+
+    discard b.begin("saves", .I64, [.I64])
+    var calls = b.newBlock()
+    let ends  = b.newBlock()
+    b.branch(b.compare(.Eq, .I64, b.call(.Call, .I64, 0, []), 0), ends, calls)
+    b.enter(ends)
+    b.ret(.I64, 0)
+    b.enter(calls)
+    b.ret(.I64, b.call(.Call, .I64, 0, []))
+
+    discard b.begin("switch", .I64, [.I64])
+    calls = b.newBlock()
+    for i in 6_u64
+    {
+        let own   = b.newBlock()
+        let other = b.newBlock()
+        b.branch(b.compare(.Eq, .I64, 0, b.constant(.I64, i)), i & 1 ? own : calls, other)
+        b.enter(own)
+        b.ret(.I64, b.constant(.I64, i * i + 11))
+        b.enter(other)
+    }
+
+    b.ret(.I64, 0)
+    b.enter(calls)
+    b.ret(.I64, b.call(.Call, .I64, 1, [0]))
+    for ref function in b.module.functions
+    {
+        function.isKept = true
+    }
+
+    discard b.begin("main", .I64, [.I64, .I64, .I64, .I64])
+    var sum = 1_u32
+    for i in 9_u64
+    {
+        let number = b.constant(.I64, i)
+        sum = b.binary(.Add, .I64, b.binary(.Mul, .I64, sum, b.constant(.I64, 31)), b.call(.Call, .I64, 2, [number]))
+        sum = b.binary(.Xor, .I64, sum, b.call(.Call, .I64, 3, [number]))
+    }
+
+    b.ret(.I64, sum)
+    Swag.require(verifyModule(ref b.module).isValid())
+    Swag.require(checkModule(ref b.module))
+}

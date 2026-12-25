@@ -176,6 +176,7 @@ struct Emitter
         labels:    Array!{u32}
         jumps:     Array!{BlockJump}
         cold:      Array!{ColdJump}
+        endings:   Array!{u32}      // For each block that only jumps to a function, this function; none when no block does
         isSkipped: Array!{bool}     // For each block, whether it only leads to another one; none when no block does
         tableUses: Array!{TableUse}
         tableAt:   Array!{u32}          // Offset of each table
@@ -804,6 +805,7 @@ private impl Emitter
         .labels.fill(NoLabel)
         .epilogue = NoLabel
         .layFrame()
+        .findEndings()
         .atBody = false
         if .isNative
         {
@@ -4092,6 +4094,12 @@ private impl Emitter
 
     mtd jumpTo(block, at: u32)
     {
+        if .endingOf(block) != NoValue
+        {
+            .asm.jumpTo(.Function, .endings[block])
+            return
+        }
+
         let label = .labels[block]
         if label != NoLabel
         {
@@ -4106,6 +4114,12 @@ private impl Emitter
 
     mtd jumpIf(cond: Cond, block, at: u32)
     {
+        if .endingOf(block) != NoValue
+        {
+            .asm.jumpTo(cond, .Function, .endings[block])
+            return
+        }
+
         let label = .labels[block]
         let code  = cast(u8, cond)
         if label != NoLabel

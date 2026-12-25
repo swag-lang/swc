@@ -215,3 +215,32 @@ func createBox(surface: *Surface)->*MessageDlg
 
     Swag.require(witness.destroyed == 1 and witness.released == 1)
 }
+
+// A box that its own code destroys ends its loop, without an answer.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(600, 400)
+    let box = createBox(ref host.surface)
+    var frames = 0_u32
+    host.app.sigFrame += func|box, ref frames|(app)
+    {
+        frames += 1
+        if frames == 2
+        {
+            box.surface!.destroy()
+        }
+        else if frames == 10
+        {
+            app.exitModal("late")
+        }
+    }
+
+    let answer = box.doModal()
+    host.app.sigFrame.clear()
+    Swag.require(frames == 2 and answer.count == 0)
+    Swag.require(box.isPendingDestroy and box.label.text().count != 0)
+    Swag.require(host.app.inModalLoop == 0 and not host.surface.isDisabled)
+    host.pump()
+    Swag.require(host.openedSurfaceCount() == 0)
+}

@@ -1213,6 +1213,9 @@ private impl Application
         return .runModalLoop(surface, cb, restoreTo, dim: true)
     }
 
+    // Reports whether nothing destroyed a surface, which leaves the list only at the end of the outer cycle.
+    mtd isOpen(surface: *Surface)->bool => .surfaces.contains(surface) and not surface.wnd.isPendingDestroy
+
     // A short wait can reserve input without tinting the newly disabled surfaces.
     internal mtd runModalLoop(surface: maybe *Surface, cb: maybe FrameCallback, restoreTo: maybe *Surface, dim: bool)->WndId
     {
@@ -1252,7 +1255,7 @@ private impl Application
         var refused: String
         while not .mustQuit and not .endModal
         {
-            if surface and not .surfaces.contains(surface)
+            if surface and not .isOpen(surface)
             {
                 break
             }
@@ -1263,8 +1266,9 @@ private impl Application
                 cb(me)
             }
 
-            // A frame callback can destroy the modal surface while its loop is running.
-            if surface and not .surfaces.contains(surface)
+            // A frame callback can destroy the modal surface while its loop is running. The outer cycle
+            // releases it, so that it is still one of the surfaces here.
+            if surface and not .isOpen(surface)
             {
                 break
             }
@@ -1291,7 +1295,7 @@ private impl Application
         // still holds it. Keep only the survivors: nothing gives the keyboard to the others.
         for index in reversed(disabledSurfaces.count)
         {
-            if not .surfaces.contains(disabledSurfaces[index])
+            if not .isOpen(disabledSurfaces[index])
             {
                 disabledSurfaces.removeAtOrdered(index)
             }
@@ -1317,13 +1321,13 @@ private impl Application
         // the surface that raised it. The last surface re-enabled is only a last resort: it is the
         // end of the application's list, which is not necessarily where the reader was.
         var restoreSurface: maybe *Surface
-        for candidate in .modalSurfaces.reversed() where .surfaces.contains(candidate)
+        for candidate in .modalSurfaces.reversed() where .isOpen(candidate)
         {
             restoreSurface = candidate
             break
         }
 
-        if not restoreSurface and restoreTo and restoreTo != surface and .surfaces.contains(restoreTo)
+        if not restoreSurface and restoreTo and restoreTo != surface and .isOpen(restoreTo)
         {
             restoreSurface = restoreTo
         }
@@ -1333,7 +1337,7 @@ private impl Application
             restoreSurface = disabledSurfaces.back()
         }
 
-        if mustRestore and restoreSurface and .surfaces.contains(restoreSurface)
+        if mustRestore and restoreSurface and .isOpen(restoreSurface)
         {
             if .renderer.needsNativeWindow() and restoreSurface != .nativeFocusSurface
             {

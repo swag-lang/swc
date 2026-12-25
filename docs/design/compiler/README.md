@@ -395,6 +395,8 @@ it, so discuss the contract before the code.
   of an instruction that each case of an interpreter reads. It runs twice. Before branches become selections, only for
   what several branches share: with the value at hand, `if a < b { at = value }` would become a selection, and the next
   turn would wait for it. At the end, for the rest, when a selection or a vector no longer needs a branch without work.
+- `branchhoister.swg` computes before a branch what both of its sides start by computing, such as the place of a key in a
+  table: a load that takes long no longer waits for a branch that the processor did not guess.
 - `packer.swg` also computes the four bytes of a pixel on lanes of 32 bits, as the scalar code does, and takes the low byte
   of each lane at the end. The operations need the same shifts and neighbor bytes, in any order of the stores. A division
   by a constant becomes a product and a shift when the dividend is known to have 16 bits: an exact one, not a rounded one.

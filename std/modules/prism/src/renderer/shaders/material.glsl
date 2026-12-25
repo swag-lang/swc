@@ -332,6 +332,76 @@ float filteredRoughness(vec3 n, float roughness, float slopeVariance)
     return sqrt(sqrt(clamp(alpha2 + kernel, 0.0, 1.0)));
 }
 
+#ifdef PRISM_DECALS
+// One grid header, 16 x 16 ranges, inverse projection rows and ordered cell lists.
+PRISM_BUFFER(DecalRecords) { vec4 rows[]; } PRISM_BUFFER_INSTANCE(prismDecalTables);
+
+vec4 decalSample(uvec2 map, vec2 uv, vec2 dx, vec2 dy)
+{
+    return textureGrad(prismTexture2D(none, map.x, map.y), uv, dx, dy);
+}
+
+void projectDecals(inout MaterialInfo m, vec3 position)
+{
+    uint table = uint(matAttenuationColor.w);
+    #define DECAL_ROW(i) prismBuffer(prismDecalTables, table).rows[i]
+    vec4 grid = DECAL_ROW(0);
+    uvec2 cell = uvec2(clamp((position.xz - grid.xy) * grid.zw, vec2(0), vec2(15)));
+    uvec2 range = floatBitsToUint(DECAL_ROW(1u + cell.y * 16u + cell.x).xy);
+#ifdef PASS_VISIBILITY_RESOLVE
+    vec3 dx = resolvePositionDx;
+    vec3 dy = resolvePositionDy;
+#else
+    vec3 dx = dFdx(position);
+    vec3 dy = dFdy(position);
+#endif
+    for (uint i = range.x; i < range.y; ++i)
+    {
+        uint first = floatBitsToUint(DECAL_ROW(i).x);
+        vec4 depth = DECAL_ROW(first);
+        vec4 v = DECAL_ROW(first + 1u);
+        vec4 u = DECAL_ROW(first + 2u);
+        vec4 p = vec4(position, 1.0);
+        vec3 local = vec3(dot(u, p), dot(v, p), dot(depth, p));
+        if (any(greaterThan(abs(local), vec3(1.0))))
+            continue;
+
+        uvec2 binding = uvec2(DECAL_ROW(first + 3u).xy);
+        uint material = binding.x;
+        #define PROJECTOR prismBuffer(prismMaterialTables, prismPush.materialTable).records[nonuniformEXT(material)]
+        vec2 uv = local.xy * 0.5 + 0.5;
+        vec2 du = vec2(dot(u.xyz, dx), dot(v.xyz, dx)) * 0.5;
+        vec2 dv = vec2(dot(u.xyz, dy), dot(v.xyz, dy)) * 0.5;
+        vec4 color = PROJECTOR.baseColor;
+        uvec2 map = PROJECTOR.maps[SlotBaseColor];
+        // A white placeholder has no coverage mask. Wait for the first resident mip.
+        if (map.x != 0u && map.x == binding.y)
+            continue;
+        if (map.x != 0u)
+            color *= decalSample(map, uv, du, dv);
+        float weight = color.a * clamp(4.0 - 4.0 * abs(local.z), 0.0, 1.0);
+        m.baseColor.rgb = mix(m.baseColor.rgb, color.rgb, weight);
+        vec2 surfaceFactors = PROJECTOR.surface.xy;
+        map = PROJECTOR.maps[SlotMetallicRoughness];
+        if (map.x != 0u)
+            surfaceFactors *= decalSample(map, uv, du, dv).bg;
+        m.metallic = mix(m.metallic, surfaceFactors.x, weight);
+#ifndef REUSE_GBUFFER_NORMAL
+        m.perceptualRoughness = mix(m.perceptualRoughness, surfaceFactors.y, weight);
+        map = PROJECTOR.maps[SlotNormal];
+        if (map.x != 0u)
+        {
+            vec2 slope = decalSample(map, uv, du, dv).xy * 2.0 - 1.0;
+            vec3 tilt = normalize(u.xyz) * slope.x + normalize(v.xyz) * slope.y;
+            m.n = normalize(m.n + (tilt - dot(tilt, m.n) * m.n) * (weight * PROJECTOR.surface.z));
+        }
+#endif
+        #undef PROJECTOR
+    }
+    #undef DECAL_ROW
+}
+#endif
+
 // Reads every input of the material at `s`.
 MaterialInfo evaluateMaterial(Surface s)
 {
@@ -416,6 +486,9 @@ MaterialInfo evaluateMaterial(Surface s)
 #endif
     m.metallic            = clamp(m.metallic, 0.0, 1.0);
     m.perceptualRoughness = clamp(m.perceptualRoughness, 0.0, 1.0);
+#ifdef PRISM_DECALS
+    projectDecals(m, s.position);
+#endif
 #ifdef REUSE_GBUFFER_NORMAL
     m.perceptualRoughness = surface.z;
 #else

@@ -40,6 +40,8 @@ internal struct RenderLight
     extentY:    f32         // Tube radius, half rectangle height, disk radius, or cosine of the sun's angular radius.
     twoSided:   bool        // Whether a rectangle or disk emits from both faces.
     live:       bool        // Whether the slot holds a light.
+    scatteringScale: f32 = 1
+    indirectScale: f32 = 1
 }
 
 internal impl RenderLight
@@ -54,6 +56,8 @@ internal impl RenderLight
         result.kind     = light.kind
         result.range    = Math.max(light.range, 0)
         result.radiance = light.color * Math.max(light.intensity, 0)
+        result.scatteringScale = Math.max(light.scatteringScale, 0)
+        result.indirectScale = Math.max(light.indirectScale, 0)
         result.twoSided = light.twoSided
         result.live     = true
 

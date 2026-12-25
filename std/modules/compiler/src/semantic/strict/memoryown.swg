@@ -191,10 +191,14 @@ impl MemoryChecker
     private mtd judgeUnnamed(event: *const MemoryEvent, root: *const MemoryRoot, place: *const MemoryPlace)
     {
         let isDone = event.object != NoValue and .graph.find(event.object) == .graph.find(place.region)
-        var words: Array!{AddressWord}
-        .listWords(place.type, 0, ref words)
-        for ref word in words where canShowItself(word.use) and word.offset != AnyOffset
+        for i in .types.countWords(place.type)
         {
+            let word = .types.wordOf(place.type, i)
+            if not canShowItself(word.use) or word.offset == AnyOffset
+            {
+                continue
+            }
+
             let isNamed  = .isNamed(.graph.find(place.region), word.offset)
             let isCalled = isNamed or isDone and word.offset >= event.objectFirst and word.offset - event.objectFirst < event.objectSize
             let isApart  = not isCalled and .factOf(place.type, word.offset) == .Elsewhere

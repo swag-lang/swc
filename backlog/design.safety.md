@@ -231,14 +231,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   runs it (`memory.drop_parent.swg`). An `Up` is empty by then.
 - Refused on purpose: `swap` and the sorts of `core`, for a type that owns an object. The two addresses can be the same one, and the elements of a
   block are not told apart, so that nothing proves that the value read was not moved. They need trusted blocks in `core`.
-<<<<<<< HEAD
-- Decided: `Swag.Owns` is accepted on a list of pointers, which then owns their objects (`memory/list.swg`, `memory.owned_list.swg`).
-  `ends .items` says nothing of the objects: with `drops Item` they end too, and `ends any Item.text` says what ends inside them. A pointer
-=======
 - Decided: `Swag.Owns` is accepted on a list of pointers, which then owns their objects (`memory/list.swg`, `memory.owned_list.swg`).
   `ends .items` says nothing of the objects: with `drops Item` they end too. `ends .items.text` says what ends inside the objects of this
   list, and `ends any Item.text` inside any object of this type. A pointer
->>>>>>> origin/master
   goes in the list once, from a call that makes the object or takes it out of such a list, and only such a pointer can be deleted.
   A loop that deletes the elements in place is refused: `while not .items.isEmpty()` with `popBack` is the way, or `ArrayPtr`.
 - Decided: `ends item` with `drops T`, for a parameter `*T`, says that the call releases the object itself, as `Memory.delete`

@@ -1027,11 +1027,8 @@ private impl SyntaxParser
         let fallback = .parseExpression()
         switch .tree.kindOf(fallback)
         {
-        case .RelationalExpr, .IsTypeExpr, .LogicalExpr, .ConditionalExpr:
-            .errorOperand(.ParserErrOrElseBeforeOperator, start, .index - 1, token)
-
-        default:
-            break
+        case .RelationalExpr, .IsTypeExpr, .LogicalExpr, .ConditionalExpr: .errorOperand(.ParserErrOrElseBeforeOperator, start, .index - 1, token)
+        default: break
         }
 
         return fallback
@@ -1167,7 +1164,7 @@ private impl SyntaxParser
                 break
             }
 
-            let token     = .consume()
+            let token = .consume()
             .checkNotOperand(left, start, token)
             let modifiers  = .parseModifiers()
             let rightStart = .index

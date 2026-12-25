@@ -1335,7 +1335,6 @@ impl ViewerHome
         where ends any Application
         where ends any FontCache.fonts
         where ends any FontCache.glyphCaches
-        where ends any Timer
     {
         let before = .scrollY
         .scrollY = Math.clamp(.scrollY + delta, 0, .layout().scrollRange)

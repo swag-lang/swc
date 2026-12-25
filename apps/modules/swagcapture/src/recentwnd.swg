@@ -594,7 +594,6 @@ impl RecentWnd
     mtd cancelRequestedSelection()
         where ends any Application
         where ends any Capture
-        where ends any Gui.Timer
     {
         .loadJob?.task.cancel()
         .discardReadyCapture()
@@ -1017,7 +1016,6 @@ impl RecentWnd
 
     mtd removeRecent()
         where ends any Application
-        where ends any Gui.Timer
     {
         if .recentView.selected >= .recentView.items.count
         {

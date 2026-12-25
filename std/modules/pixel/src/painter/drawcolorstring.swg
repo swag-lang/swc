@@ -14,7 +14,6 @@ impl Painter
         where me keeps font
         where ends .commandBuffer
         where ends .vertexBuffer
-        where ends any Face.glyph
     {
         if text.count == 0 or .layoutOnly
         {

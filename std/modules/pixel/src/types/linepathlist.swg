@@ -484,7 +484,10 @@ impl LinePathList
     //
     // Emptying the source is what keeps the paths owned exactly once: they are heap values
     // this type deletes, so they are handed over rather than copied.
+    #[Swag.Trusted("The paths that it releases come from `solved` alone")]
     private mtd appendGroupedByContainment(solved: *LinePathList)
+        where ends .paths
+        where ends solved
     {
         var claimed: Array!{bool}
         claimed.resize(solved.paths.count)
@@ -548,7 +551,6 @@ impl LinePathList
     // contours of the same direction cancel instead of merging.
     mtd clean(rule = Clipper.PolyFillType.NonZero)
         where ends .paths
-        where ends any LinePath.elements
         where ends any LinePath.polygon.points
         where drops LinePath
     {
@@ -640,7 +642,6 @@ impl LinePathList
     // ```
     mtd intersect(clip: *LinePathList, rule = Clipper.PolyFillType.NonZero, clipRule = Clipper.PolyFillType.NonZero)
         where ends .paths
-        where ends any LinePath.elements
         where ends any LinePath.polygon.points
         where drops LinePath
     {

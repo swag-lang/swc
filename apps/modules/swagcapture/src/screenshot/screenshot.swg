@@ -663,7 +663,6 @@ func screenShot(main: *MainWnd, captureMode: CaptureMode, monitorIndex: u64 = 0,
 
 func restoreCaptureWorkspace(main: *MainWnd, restoreEditor: bool)
     where ends any Application
-    where ends any Gui.Timer
     where ends any TrayNotice.sigDismissed
 {
     if main.workspace == .Hub

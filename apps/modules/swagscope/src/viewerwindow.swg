@@ -1464,7 +1464,6 @@ impl ViewerWindow
     // Puts the commands of the active viewer in the floating bar, or empties it.
     mtd updateViewerBar()
         where ends any Application
-        where ends any Timer
     {
         // Automatic playback keeps the bar's current visibility and idle timer across the handover.
         let preserveVisibility = .preserveViewerBarOnOpen
@@ -1510,7 +1509,6 @@ impl ViewerWindow
     // Shows the viewer's commands for as long as the pointer keeps moving.
     mtd revealViewerBar()
         where ends any Application
-        where ends any Timer
     {
         if not .currentCommands
         {
@@ -1565,7 +1563,6 @@ impl ViewerWindow
     // Remembers where the pointer is, and brings the viewer's commands back.
     mtd notePointer(position: Math.Point, moved = false)
         where ends any Application
-        where ends any Timer
     {
         if not moved and position == .pointerPosition
         {

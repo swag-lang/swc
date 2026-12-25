@@ -177,7 +177,6 @@ impl ResidentPanel
 
     mtd close()
         where ends any Application
-        where ends any Timer
     {
         .stopTimer(ref .watch)
         if .placement == .Centered and .floating
@@ -205,7 +204,6 @@ impl ResidentPanel
     mtd choose(id: maybe WndId)
         where ends any Application
         where ends any MainWnd
-        where ends any Timer
         where ends id
     {
         if id == MoreCaptures or id == BackToCaptures

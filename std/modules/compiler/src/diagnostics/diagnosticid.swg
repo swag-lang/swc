@@ -180,6 +180,7 @@ enum DiagnosticId: u16
     SemaErrGhosting
     SemaErrAmbiguousLentMember
     SemaErrAmbiguousLentName
+    SemaErrAmbiguousOuterCall
     SemaErrAmbiguousSymbol
     SemaErrEmptyEnum
     SemaErrFailedNameof
@@ -828,6 +829,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrGhosting,                             "sema_err_ghosting",                                 .Error,   "'{tok}' shadows a previous definition"},
     {.SemaErrAmbiguousLentMember,                  "sema_err_ambiguous_lent_member",                    .Error,   "ambiguous member '{sym}': 'using' fields '{value}' and '{arg}' both lend it; [help] write the field that lends it, as in '.{value}.{sym}'"},
     {.SemaErrAmbiguousLentName,                    "sema_err_ambiguous_lent_name",                      .Error,   "ambiguous name '{sym}': a 'using' lends '{value}', and '{arg}' is declared around this code; [help] write the full name of the one you mean"},
+    {.SemaErrAmbiguousOuterCall,                   "sema_err_ambiguous_outer_call",                     .Error,   "ambiguous call of '{sym}': this block declares '{sym}', and the arguments choose a function around it; [help] rename one of the two, or write the full name of the outer one"},
     {.SemaErrAmbiguousSymbol,                      "sema_err_ambiguous_symbol",                         .Error,   "ambiguous {what} '{sym}'"},
     {.SemaErrEmptyEnum,                            "sema_err_empty_enum",                               .Error,   "enum needs at least one value; [help] add an enum value, or remove the declaration"},
     {.SemaErrFailedNameof,                         "sema_err_failed_nameof",                            .Error,   "'#nameof' cannot extract a name from this expression; [help] pass a named symbol or a type expression"},

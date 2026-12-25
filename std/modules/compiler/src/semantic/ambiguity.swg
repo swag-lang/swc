@@ -23,6 +23,24 @@ func familyOf(kind: SymbolKind)->string
     }
 }
 
+// Reports a call of a function declared in a block that a function of the same name around the block would answer.
+func rejectOuterCall(body: *Body, node: NodeId, local, outer: SymbolId)->Operand
+{
+    let program = body.program
+    let text    = program.names.get(program.symbols[local].name)
+    body.report(.SemaErrAmbiguousOuterCall, node, {"sym", text})
+    for symbol in [local, outer]
+    {
+        let item = deref ref program.symbols[symbol]
+        if item.token != NoToken
+        {
+            program.reportToken(item.unit, .SemaNoteCouldBe, item.token, {"sym", text}, {"a-sym-fam", articleOf(item.kind)})
+        }
+    }
+
+    return Operand.error()
+}
+
 // Reports a name that several declarations have, each one in a note.
 func rejectAmbiguous(body: *Body, node: NodeId, name: NameId, choices: [..] const SymbolId)->Operand
 {

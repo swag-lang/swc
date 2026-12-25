@@ -333,6 +333,18 @@ private func findAutoCallee(body: *Body, site: *CallSite, node: NodeId, expected
     return rejectAutoName(body, node, id)
 }
 
+// Calls the functions of a name that another scope than the one of `first` gives, `next` and those after it.
+//
+// The functions that a block declares are not joined by those around it: a call that one of these would answer has
+// two candidates.
+private func callFurther(body: *Body, site: *CallSite, first, second, next: SymbolId)->Operand
+{
+    let program = body.program
+    return second == 0 and program.symbols[program.symbols[first].parent].kind == .Block
+           ? rejectOuterCall(body, site.calleeNode, first, next)
+           : callFunctions(body, next, 0, site)
+}
+
 // Returns whether a type has a function of this name, its own or one of what it lends with `using`.
 func hasCallee(body: *Body, type: TypeId, name: NameId, depth = 0_u32)->bool
 {
@@ -832,13 +844,13 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite, isWhol
 
         if next != 0
         {
-            return callFunctions(body, next, 0, site)
+            return callFurther(body, site, first, second, next)
         }
     }
 
     if next != 0 and fitting.count != 0 and suitsBetter(body, site, next, fitting.toSlice())
     {
-        return callFunctions(body, next, 0, site)
+        return callFurther(body, site, first, second, next)
     }
 
     // A value written before the dot is never dropped.

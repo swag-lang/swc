@@ -21,6 +21,10 @@ file of the module declares while a 'using' of this file lends the same name. Wr
 full name of the one you mean. A namespace never counts here, and the functions of a name,
 lent or declared, are all candidates of a call.
 
+The functions that a block declares are not joined by those around it: a call that the
+arguments would give to an outer function of the same name is an error, even when the local
+one accepts them after a conversion.
+
 Two 'using' of one scope that lend the same name for different things are an error too,
 except for functions, which are candidates of the same call.
 

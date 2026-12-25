@@ -629,17 +629,17 @@ propose language declarations where they can express facts that the compiler can
 - Next: remove the check in the parser and let `swc format` write the usual form.
 - Done when: the two spellings give the same tree, with tests that include `f(c ? a : b, b: 2)`.
 
-### language.design.085 — Report a name that has two candidates instead of picking one
+### language.design.085 — Decide whether a declaration and a lent name of one scope clash
 
-- Evidence: after `using Color`, `Red` is `Color.Red` even with a constant `Red` around it, so a value added
-  to an imported enum rebinds names in its users. A function `f(s64)` local to a block loses `f(10_s32)` to
-  an outer `f(s32)`. Two `using` fields that both have `x` give `r.x` to the first one declared, so moving
-  a field changes the program.
-- Proposed contract: the nearest scope that declares a name owns all its overloads. A clash between a lent
-  name and a declared one, or between two lenders of the same depth, is an error that asks for a qualifier.
-- Next: add each report alone, in this order: two `using` fields, lent against declared, outer overload.
-  Count what each one refuses in the workspaces.
-- Done when: the three programs above are refused, and the reference states the lookup in one place.
+- Evidence: a scope keeps what it declares over what a `using` lends it, without a report. A module
+  declares `Barrier` while its files write `using Swag`, which lends another one, and `Barrier` is the
+  declared one. About 240 pairs of a source and a name of the workspaces do this, mostly types that a
+  module shares with `Swag`, `Gui`, `Pixel`, or a sibling codec namespace. A lent name that would win
+  over a declaration is already an error.
+- Proposed contract: keep "declared comes first" in one scope, which a reader can tell without the
+  lent scope, unless a case shows that it surprises.
+- Next: decide between that rule and an error, which needs a qualifier at those uses.
+- Done when: the rule is decided, and the reference keeps stating it.
 - Related: language.design.086, std.compiler.056.
 
 ### language.design.086 — Keep a `using` to the file that writes it

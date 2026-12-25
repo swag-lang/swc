@@ -14,6 +14,13 @@ Use it to enforce compile-time invariants and validate assumptions.
 '#defined(SYMBOL)' checks at compile time whether a symbol exists in the
 current context. It returns true if defined, false otherwise. Useful for
 conditional compilation before referencing variables, constants, or functions.
+
+Files have no order, so a condition that decides what is declared, such as a
+top-level '#static if', a '#global if', or a condition among the fields of a
+struct, cannot ask '#defined' about a name that a condition of its module
+declares. It can ask about what is declared without a condition, and about
+what other modules declare. To test a choice, test what it was made from, such
+as a constant, a tag, or the configuration.
 */
 #assert(not #defined(DOES_NOT_EXISTS))     // Ensure the symbol is not defined.
 #assert(#defined(Global))     // Confirms 'Global' is defined.

@@ -218,9 +218,12 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartitio
                     not item.isLent and
                     value.flags & .Parameter != .Zero and
                     not body.isAggregate(value.type)
-        item.flags = isOwn or item.isFixed and body.isAggregate(value.type) or flags & (NodeFlag.CaptureVar | NodeFlag.CaptureMove) != 0
+        // What a closure holds without 'var' is read-only as a whole, like a 'let'. What it only points at is not.
+        item.flags = isOwn or flags & (NodeFlag.CaptureVar | NodeFlag.CaptureMove) != 0
                      ? .Mutable
-                     : item.isLent ? .Zero : item.isAddress ? value.flags & (OperandFlags.Mutable | .Parameter) : .Parameter
+                     : item.isLent ? .Zero
+                     : item.isAddress ? value.flags & (OperandFlags.Mutable | .Parameter)
+                     : body.isAggregate(value.type) ? .Let : .Parameter
         let record = deref body.typeOf(value.type)
         let size   = item.isAddress ? 8_u64 : record.size
         let align  = item.isAddress ? 8_u64 : Math.max(cast(u64, record.align), 1)
@@ -335,6 +338,12 @@ private func readCapture(body: *Body, node: NodeId, isName: bool, item: *Closure
 
     if item.isAddress
     {
+        let held = item.isLent ? 0 : readOnlyCapture(body, value, node)
+        if held != 0
+        {
+            return body.rejectToken(.SemaErrCaptureByRef, node, {"sym", program.names.get(body.locals[held - 1].name)})
+        }
+
         if value.flags & .Let and not item.isLent
         {
             return body.rejectToken(.SemaErrClosureCaptureLetByRef, node, {"sym", program.names.get(body.nameOf(node))})

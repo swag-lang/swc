@@ -2,10 +2,10 @@
 
 using Swag, Core, SoftGpu.Image
 
-private func createFails(desc: TextureDesc)->bool
+private func createFails(desc: Image.TextureDesc)->bool
 {
     var failed = false
-    catch { discard try Texture.create(desc) } as failure
+    catch { discard try Image.Texture.create(desc) } as failure
     {
         discard failure
         failed = true
@@ -30,13 +30,13 @@ private func createFails(desc: TextureDesc)->bool
     Swag.require(not createFails({samples: 8, width: 2, height: 2, format: .Rgba16Float}))
 
     // The full chain and the size of each level.
-    let chain = expect Texture.create({dimension: .Texture3D, width: 8, height: 4, depth: 2, levels: 0})
+    let chain = expect Image.Texture.create({dimension: .Texture3D, width: 8, height: 4, depth: 2, levels: 0})
     Swag.require(chain.levels == 4)
     Swag.require(chain.levelWidth(0) == 8 and chain.levelHeight(0) == 4 and chain.levelDepth(0) == 2)
     Swag.require(chain.levelWidth(1) == 4 and chain.levelHeight(1) == 2 and chain.levelDepth(1) == 1)
     Swag.require(chain.levelWidth(3) == 1 and chain.levelHeight(3) == 1 and chain.levelDepth(3) == 1)
     Swag.require(chain.levelWidth(4) == 0)
-    let cube = expect Texture.create({dimension: .Cube, width: 4, height: 4, levels: 0})
+    let cube = expect Image.Texture.create({dimension: .Cube, width: 4, height: 4, levels: 0})
     Swag.require(cube.layers == 6 and cube.levels == 3)
 
     // A new texture is zero.
@@ -127,7 +127,7 @@ private func createFails(desc: TextureDesc)->bool
     Swag.require(level1[0] == 128 and level1[3] == 255)
 
     // Volumes average eight texels.
-    var volume = expect Texture.create({format: .R32Float, dimension: .Texture3D, width: 2, height: 2, depth: 2, levels: 2})
+    var volume = expect Image.Texture.create({format: .R32Float, dimension: .Texture3D, width: 2, height: 2, depth: 2, levels: 2})
     for z in 2_s32
     {
         for y in 2_s32
@@ -143,7 +143,7 @@ private func createFails(desc: TextureDesc)->bool
     Swag.require(volume.fetchFloat(0, 0, 0, 1, 0, 0).x == 3.5)
 
     // An integer format keeps the first texel of each group.
-    var integers = expect Texture.create({format: .R32Uint, width: 2, height: 2, levels: 2})
+    var integers = expect Image.Texture.create({format: .R32Uint, width: 2, height: 2, levels: 2})
     integers.storeUint(0, 0, 0, 0, 0, 0, [9, 0, 0, 1])
     integers.storeUint(1, 0, 0, 0, 0, 0, [100, 0, 0, 1])
     integers.generateMip()
@@ -153,7 +153,7 @@ private func createFails(desc: TextureDesc)->bool
 #test
 {
     // Multisampled storage and resolve.
-    var source = expect Texture.create({format: .Rgba32Float, width: 2, height: 2, samples: 4})
+    var source = expect Image.Texture.create({format: .Rgba32Float, width: 2, height: 2, samples: 4})
     let values: [4] f32 = [1, 2, 3, 6]
     for sample in 4_u32
     {
@@ -178,10 +178,10 @@ private func createFails(desc: TextureDesc)->bool
     Swag.require(refused)
 
     // Integer formats resolve to sample zero.
-    var ids = expect Texture.create({format: .R32Uint, width: 1, height: 1, samples: 2})
+    var ids = expect Image.Texture.create({format: .R32Uint, width: 1, height: 1, samples: 2})
     ids.storeUint(0, 0, 0, 0, 0, 0, [7, 0, 0, 1])
     ids.storeUint(0, 0, 0, 0, 0, 1, [9, 0, 0, 1])
-    var resolved = expect Texture.create({format: .R32Uint, width: 1, height: 1})
+    var resolved = expect Image.Texture.create({format: .R32Uint, width: 1, height: 1})
     expect ids.resolve(ref resolved)
     Swag.require(resolved.fetchUint(0, 0, 0, 0, 0, 0)[0] == 7)
 }
@@ -189,7 +189,7 @@ private func createFails(desc: TextureDesc)->bool
 #test
 {
     // Clear sets every texel and sample, and stores outside the image are ignored.
-    var texture = expect Texture.create({format: .Rgba8, width: 3, height: 2, samples: 2})
+    var texture = expect Image.Texture.create({format: .Rgba8, width: 3, height: 2, samples: 2})
     texture.clear(0, 0, {1, 0, 0, 1})
     Swag.require(bits(texture.fetchFloat(2, 1, 0, 0, 0, 1).x) == bits(1))
     texture.storeFloat(3, 0, 0, 0, 0, 0, {0, 1, 0, 1})
@@ -205,7 +205,7 @@ private func createFails(desc: TextureDesc)->bool
     Swag.require(texture.fetchFloat(3, 0, 0, 0, 0, 0).x == 0)
     Swag.require(texture.fetchFloat(0, 0, 0, 0, 0, 2).x == 0)
 
-    var ids = expect Texture.create({format: .Rg32Uint, width: 2, height: 2})
+    var ids = expect Image.Texture.create({format: .Rg32Uint, width: 2, height: 2})
     ids.clearUint(0, 0, [70000, 5, 0, 0])
     let value = ids.fetchUint(1, 1, 0, 0, 0, 0)
     Swag.require(value[0] == 70000 and value[1] == 5)

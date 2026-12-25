@@ -16,7 +16,7 @@ using Core, Core.Math
     const Clipped: [3] Vector2 = [{-1, 0}, {2, 0}, {-1, 2}]
     scratch.rasterize(Clipped, 2, 2)
     let coverage = scratch.resolve(0, 2)
-    Swag.require(Math.isEqualEpsilon(coverage.values[0], VerticalSamples * (11.0 / 12.0), 0.00001))
+    Swag.require(Math.isEqualEpsilon(coverage.values[0], cast(f32, VerticalSamples * (11.0 / 12.0)), 0.00001))
 
     const Wide: [3] Vector2 = [{0, 0}, {128, 0}, {0, 1}]
     scratch.rasterize(Wide, 128, 1)

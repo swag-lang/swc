@@ -85,7 +85,7 @@ impl CodeTable
 
     // Reads one code. The result is negative when the bits begin none.
     #[Swag.Inline]
-    mtd const read(bits: *BitReader)->s32
+    mtd const read(bits: *Mpeg2.BitReader)->s32
     {
         let nodes  = .nodes.storage()
         var window = bits.window()

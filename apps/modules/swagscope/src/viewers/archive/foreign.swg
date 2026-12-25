@@ -396,7 +396,7 @@ impl Zip
 
         if entry.container == MemberContainer.Rar
         {
-            if entry.flags & FlagEncrypted
+            if entry.flags & Compress.Zip.FlagEncrypted
             {
                 fail Errors.UnsupportedFormatError{texts().err_RarEncrypted}
             }
@@ -537,7 +537,7 @@ impl Zip
                 dataAt = (dataAt + 3) & ~3_u64
             }
 
-            let name = text(nameBytes.toSlice()[until nameSize - 1], true)
+            let name = Compress.Zip.decodeText(nameBytes.toSlice()[until nameSize - 1], true)
             if name.toString() == "TRAILER!!!"
             {
                 break
@@ -558,7 +558,7 @@ impl Zip
             {
                 let target = try readRange(file, dataAt, Math.min(size, 4096_u64))
                 entry.linkKind      = .Symbolic
-                entry.tarLinkTarget = text(target.toSlice(), true)
+                entry.tarLinkTarget = Compress.Zip.decodeText(target.toSlice(), true)
             }
             else if not entry.isDirectory
             {
@@ -683,7 +683,7 @@ impl Zip
                     continue
                 }
 
-                var name      = joliet ? Text.decode(raw, .Utf16Be) : text(raw, false)
+                var name      = joliet ? Text.decode(raw, .Utf16Be) : Compress.Zip.decodeText(raw, false)
                 var mode      = 0_u32
                 var linkParts = String.from("")
                 var hasLink   = false
@@ -707,7 +707,7 @@ impl Zip
                            body.count >= 1 and
                            (body[0] & 6) == 0
                         {
-                            longName += text(body[1 until], true).toString()
+                            longName += Compress.Zip.decodeText(body[1 until], true).toString()
                             hasName  = true
                         }
                         else if data[susp] == 'P' and data[susp + 1] == 'X' and body.count >= 4
@@ -746,7 +746,7 @@ impl Zip
                                 }
                                 else
                                 {
-                                    linkParts += text(body[part + 2 until part + 2 + count], true).toString()
+                                    linkParts += Compress.Zip.decodeText(body[part + 2 until part + 2 + count], true).toString()
                                 }
 
                                 part += 2 + count
@@ -895,11 +895,11 @@ impl Zip
                 fail Errors.InvalidFormatError{texts().err_ForeignHeader}
             }
 
-            var entry = foreignEntry(cleanPath(text(rest.toSlice()[cursor + 16 until end], (attrs & 0x80) != 0).toString()), MemberContainer.Cab, version)
+            var entry = foreignEntry(cleanPath(Compress.Zip.decodeText(rest.toSlice()[cursor + 16 until end], (attrs & 0x80) != 0).toString()), MemberContainer.Cab, version)
             entry.uncompressedSize = size
             entry.dataOffset       = offset
             entry.localOffset      = folder
-            entry.modified         = dosDateTime(time, date)
+            entry.modified         = Compress.Zip.dosDateTime(time, date)
             if folder >= folderCount
             {
                 entry.method = UnsupportedMethod
@@ -1088,7 +1088,7 @@ impl Zip
             let kind = try rarNumber(data[until end], ref cursor)
             if kind == 1
             {
-                flags |= FlagEncrypted
+                flags |= Compress.Zip.FlagEncrypted
             }
             else if kind == 5
             {
@@ -1201,7 +1201,7 @@ impl Zip
                         fail Errors.InvalidFormatError{texts().err_ForeignHeader}
                     }
 
-                    var entry = foreignEntry(cleanPath(text(view[cursor until cursor + length], true).toString()), MemberContainer.Rar, version)
+                    var entry = foreignEntry(cleanPath(Compress.Zip.decodeText(view[cursor until cursor + length], true).toString()), MemberContainer.Rar, version)
                     entry.isDirectory      = (fileFlags & 1) != 0
                     entry.uncompressedSize = entry.isDirectory ? 0 : unpacked
                     entry.compressedSize   = packed
@@ -1314,14 +1314,14 @@ impl Zip
                         }
                     }
 
-                    var entry = foreignEntry(cleanPath(text(name, true).toString()), MemberContainer.Rar, version)
+                    var entry = foreignEntry(cleanPath(Compress.Zip.decodeText(name, true).toString()), MemberContainer.Rar, version)
                     entry.isDirectory      = (flags & 0xE0) == 0xE0
                     entry.uncompressedSize = entry.isDirectory ? 0 : unpacked | ((flags & 0x100) != 0 ? high : 0)
                     entry.compressedSize   = packed
                     entry.dataOffset       = at + size
                     entry.crc32            = crc
                     entry.method           = method == 0x30 ? 0 : UnsupportedMethod
-                    entry.modified         = dosDateTime(time, date)
+                    entry.modified         = Compress.Zip.dosDateTime(time, date)
                     if (flags & 0x0F) != 0 or (flags & 0x04) != 0
                     {
                         entry.method = UnsupportedMethod

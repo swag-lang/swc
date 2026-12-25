@@ -1294,7 +1294,7 @@ impl Deflate
         var origin = 0_u32
         while origin < size
         {
-            let count   = Math.min(size - origin, StoredBlockBytes)
+            let count   = Math.min(size - origin, cast(u32, StoredBlockBytes))
             let current = input + origin
             let groups  = count >> 3
             let tail    = count & 7
@@ -1326,7 +1326,7 @@ impl Deflate
             origin          += count
             if count == StoredBlockBytes
             {
-                let lookahead = Math.min(size - (origin - 1), MaxMatchLen)
+                let lookahead = Math.min(size - (origin - 1), cast(u32, MaxMatchLen))
                 d.lookaheadPos = origin
                 d.dictSize     = Math.min(origin - 1, LzDictSize - lookahead) + 1
                 .flushBlock(result, source, finish: false)
@@ -1343,7 +1343,7 @@ impl Deflate
         var origin = 0_u32
         while origin < size
         {
-            let lookahead = Math.min(size - origin, MaxMatchLen)
+            let lookahead = Math.min(size - origin, cast(u32, MaxMatchLen))
             var run       = 0_u32
             if origin and (origin & LzDictSizeMask) != 1 and lookahead >= MinMatchLen
             {
@@ -1441,7 +1441,7 @@ impl Deflate
         while origin < inputSize
         {
             let current         = input + origin
-            let lookahead       = Math.min(inputSize - origin, MaxMatchLen)
+            let lookahead       = Math.min(inputSize - origin, cast(u32, MaxMatchLen))
             let history         = Math.min(origin, LzDictSize - lookahead)
             var length          = 1_u32
             var matchedDistance = 0_u32
@@ -1554,7 +1554,7 @@ impl Deflate
         while origin < inputSize
         {
             // Add a position to the chains as soon as its four-byte window enters lookahead.
-            let lookahead = Math.min(inputSize - origin, MaxMatchLen)
+            let lookahead = Math.min(inputSize - origin, cast(u32, MaxMatchLen))
             let history   = Math.min(origin, LzDictSize - lookahead)
             let limit     = Math.max(origin + lookahead, 3_u32) - 3
             if DETECT_RUNS and
@@ -1799,7 +1799,7 @@ public impl Deflate
             }
 
             d.lookaheadPos = cast(u32, source.count)
-            d.dictSize     = Math.min(d.lookaheadPos, LzDictSize)
+            d.dictSize     = Math.min(d.lookaheadPos, cast(u32, LzDictSize))
             .flushBlock(result, source, finish: true, continued: continued)
         }
 

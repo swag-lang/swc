@@ -1058,6 +1058,43 @@ private func rejectCapture(body: *Body, index: u32, node: NodeId)->Operand
     return Operand.error()
 }
 
+// Returns the variable that an expression reaches something from, without reading what it holds, or zero.
+private func rootLocal(body: *Body, node: NodeId)->u32
+{
+    let tree = body.tree()
+    var root = node
+    while tree.kindOf(root) == .MemberAccessExpr or
+          tree.kindOf(root) == .IndexExpr or
+          tree.kindOf(root) == .IndexListExpr or
+          tree.kindOf(root) == .ParenExpr
+    {
+        root = tree.slot(root, 0)
+    }
+
+    // A leading dot stands for what `with` opened.
+    if tree.kindOf(root) == .AutoMemberAccessExpr
+    {
+        let path = pathOf(body, root)
+        return path == 0 ? 0 : rootOf(body, path)
+    }
+
+    return tree.kindOf(root) == .Identifier ? body.findLocal(body.nameOf(root)) : 0
+}
+
+// Returns the capture without `var` that holds what an expression names, or zero.
+//
+// What a captured pointer or slice leads to is not held by the closure.
+func readOnlyCapture(body: *Body, value: Operand, node: NodeId)->u32
+{
+    if not (value.flags & (OperandFlags.Let | .Parameter))
+    {
+        return 0
+    }
+
+    let local = rootLocal(body, node)
+    return local != 0 and body.locals[local - 1].isFixed ? local : 0
+}
+
 // Returns the struct received by value that an expression reaches something from, or zero.
 //
 // Its fields and what they show belong to the caller, unless the code names the place itself with `deref`.
@@ -1139,6 +1176,12 @@ func checkTarget(body: *Body, target: Operand, node: NodeId)->Operand
         let field = program.names.get(body.nameOf(tree.slot(node, 1)))
         let type  = owner.isValue() ? followPointer(body, owner, node).type : target.type
         return body.reject(.SemaErrFieldReadonly, node, {"sym", field}, {"type", program.typeName(type)})
+    }
+
+    let held = readOnlyCapture(body, target, node)
+    if held != 0
+    {
+        return rejectCapture(body, held, node)
     }
 
     // The declaration at the start of the expression tells why.

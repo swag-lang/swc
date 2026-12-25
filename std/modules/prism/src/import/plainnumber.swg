@@ -50,7 +50,7 @@ private func readDigits!{HasPoint: bool}(text: [..] const u8, start: u64)->Digit
         #static if HasPoint
         {
             let point = count
-            if text[start + Math.min(point, BlockBytes - 1)] == '.'
+            if text[start + Math.min(point, cast(u32, BlockBytes - 1))] == '.'
             {
                 // The digits before the point move one place more, over it.
                 count        = Math.trailingZeros(others & (others - 1))

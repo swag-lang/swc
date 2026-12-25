@@ -129,7 +129,7 @@ impl PictureHeader
     mtd const isReference()->bool => .kinds[0] == .Intra or .kinds[0] == .Predicted
 
     // Reads the header of a picture of the simple or main profile, tables 16, 17, 19 and 21.
-    mtd readMain(bits: *BitReader, sequence: *const Sequence, tables: *const CodeTables) fail
+    mtd readMain(bits: *Mpeg2.BitReader, sequence: *const Sequence, tables: *const CodeTables) fail
     {
         try .readMainKind(bits, sequence)
         if .isIntra()
@@ -153,7 +153,7 @@ impl PictureHeader
     }
 
     // Reads the start of that header, which tells what the picture refers to.
-    mtd readMainKind(bits: *BitReader, sequence: *const Sequence) fail
+    mtd readMainKind(bits: *Mpeg2.BitReader, sequence: *const Sequence) fail
     {
         .coding    = .Progressive
         .isSkipped = false
@@ -180,7 +180,7 @@ impl PictureHeader
     }
 
     // Reads the start of a picture header of the advanced profile, which tells what it refers to.
-    mtd readAdvancedKind(bits: *BitReader, sequence: *const Sequence)
+    mtd readAdvancedKind(bits: *Mpeg2.BitReader, sequence: *const Sequence)
     {
         const Codings = [PictureCoding.Progressive, .Frame, .Field]
         const Kinds   = [PictureType.Predicted, .Bidirectional, .Intra, .BidirectionalIntra]
@@ -211,7 +211,7 @@ impl PictureHeader
 
     // Reads the header of a picture of the advanced profile, tables 18, 20, 22, 23 and 82 to 85, up to
     // the header of the first field.
-    mtd readAdvanced(bits: *BitReader, sequence: *const Sequence, tables: *const CodeTables) fail
+    mtd readAdvanced(bits: *Mpeg2.BitReader, sequence: *const Sequence, tables: *const CodeTables) fail
     {
         .readAdvancedKind(bits, sequence)
         if sequence.countsFrames and not .isSkipped
@@ -299,7 +299,7 @@ impl PictureHeader
     }
 
     // Reads the header of one field, tables 87 to 89.
-    mtd readField(bits: *BitReader, sequence: *const Sequence, tables: *const CodeTables, isSecond: bool) fail
+    mtd readField(bits: *Mpeg2.BitReader, sequence: *const Sequence, tables: *const CodeTables, isSecond: bool) fail
     {
         .isSecond = isSecond
         .isBottom = isSecond == .topFirst
@@ -308,7 +308,7 @@ impl PictureHeader
     }
 
     // Reads the fields that every advanced picture ends its header with.
-    private mtd readPicture(bits: *BitReader, sequence: *const Sequence, tables: *const CodeTables) fail
+    private mtd readPicture(bits: *Mpeg2.BitReader, sequence: *const Sequence, tables: *const CodeTables) fail
     {
         try .readQuantizer(bits, sequence)
         if sequence.postProcessing
@@ -348,7 +348,7 @@ impl PictureHeader
     }
 
     // Reads the motion, the transforms and the coding sets.
-    private mtd readTools(bits: *BitReader, sequence: *const Sequence, tables: *const CodeTables) fail
+    private mtd readTools(bits: *Mpeg2.BitReader, sequence: *const Sequence, tables: *const CodeTables) fail
     {
         let width  = halvedCount(sequence.macroblockColumns(), .resolution & 1)
         let rows   = halvedCount(sequence.macroblockRows(), .resolution >> 1)
@@ -451,7 +451,7 @@ impl PictureHeader
         }
     }
 
-    private mtd readIntraPlanes(bits: *BitReader, sequence: *const Sequence, tables: *const CodeTables, width, height: u64) fail
+    private mtd readIntraPlanes(bits: *Mpeg2.BitReader, sequence: *const Sequence, tables: *const CodeTables, width, height: u64) fail
     {
         if sequence.profile != .Advanced
         {
@@ -478,7 +478,7 @@ impl PictureHeader
     }
 
     // Tables 46 to 50, 107 and 108.
-    private mtd readMode(bits: *BitReader, isField: bool)
+    private mtd readMode(bits: *Mpeg2.BitReader, isField: bool)
     {
         const LowRate  = [MotionMode.Bilinear, .One, .Half, .Mixed]
         const HighRate = [MotionMode.One, .Mixed, .Half, .Bilinear]
@@ -515,7 +515,7 @@ impl PictureHeader
         }
     }
 
-    private func readChange(bits: *BitReader)->IntensityChange
+    private func readChange(bits: *Mpeg2.BitReader)->IntensityChange
     {
         // Section 8.3.8.
         let scale = cast(s32, bits.read(6))
@@ -525,7 +525,7 @@ impl PictureHeader
     }
 
     // Reads BFRACTION, table 40. The result is false when it marks an intra picture.
-    private mtd readFraction(bits: *BitReader, canBeIntra: bool)->bool fail
+    private mtd readFraction(bits: *Mpeg2.BitReader, canBeIntra: bool)->bool fail
     {
         const Numerators   = [1_s32, 1, 2, 1, 3, 1, 2, 3, 4, 1, 5, 1, 2, 3, 4, 5, 6, 1, 3, 5, 7]
         const Denominators = [2_s32, 3, 3, 4, 4, 5, 5, 5, 5, 6, 6, 7, 7, 7, 7, 7, 7, 8, 8, 8, 8]
@@ -551,7 +551,7 @@ impl PictureHeader
     }
 
     // Reads PQINDEX and what follows it, table 36.
-    private mtd readQuantizer(bits: *BitReader, sequence: *const Sequence) fail
+    private mtd readQuantizer(bits: *Mpeg2.BitReader, sequence: *const Sequence) fail
     {
         const LowIndexes = 8_u32
         .quantIndex = bits.read(5)
@@ -583,7 +583,7 @@ impl PictureHeader
     }
 
     // Reads VOPDQUANT, table 24.
-    private mtd readQuantizerChoice(bits: *BitReader, sequence: *const Sequence) fail
+    private mtd readQuantizerChoice(bits: *Mpeg2.BitReader, sequence: *const Sequence) fail
     {
         const AllEdges    = EdgeLeft | EdgeTop | EdgeRight | EdgeBottom
         const SingleEdges = [EdgeLeft, EdgeTop, EdgeRight, EdgeBottom]
@@ -635,7 +635,7 @@ impl PictureHeader
     }
 
     // Reads TRANSACFRM, TRANSACFRM2 and TRANSDCTAB, tables 71, 72 and 76 to 79.
-    private mtd readCodingSets(bits: *BitReader)
+    private mtd readCodingSets(bits: *Mpeg2.BitReader)
     {
         const LowIndexes = 8_u32
         let sets = [.quantIndex <= LowIndexes ? SetHighRate : SetLowMotion, SetHighMotion, SetMidRate]
@@ -651,7 +651,7 @@ const MaxQuantizer = 31
 private const LowQuantizer = 9
 
 // Reads up to `limit` set bits, the last of which needs no clear bit after it.
-func readUnary(bits: *BitReader, limit: u32)->u32
+func readUnary(bits: *Mpeg2.BitReader, limit: u32)->u32
 {
     var count = 0_u32
     while count < limit and bits.flag()
@@ -663,7 +663,7 @@ func readUnary(bits: *BitReader, limit: u32)->u32
 }
 
 // Reads up to `limit` clear bits, the last of which needs no set bit after it.
-func readZeros(bits: *BitReader, limit: u32)->u32
+func readZeros(bits: *Mpeg2.BitReader, limit: u32)->u32
 {
     var count = 0_u32
     while count < limit and not bits.flag()

@@ -45,6 +45,96 @@ func runAtBuild(program: *Program)
     }
 }
 
+// Reports the variables of a module that a `#run` changes while a `#run` of another file uses them.
+//
+// The `#run` of one file run in the order they are written. Those of two files run in an order that depends on the
+// names of the files, which must not change any value. What a `#run` writes in another module is not kept.
+func checkSharedRuns(program: *Program)
+{
+    if program.hasRuntime
+    {
+        return
+    }
+
+    // What already failed has no code to read.
+    var broken: HashSet!{u32}
+    if program.errors != 0
+    {
+        for function in brokenFunctions(program)
+        {
+            broken.add(function)
+        }
+    }
+
+    var runs: Array!{u32}
+    var files: HashSet!{u32}
+    for ref info, i in program.functions where info.kind == .Run and
+                                               info.target != NoValue and
+                                               not program.units[info.unit].isLazy and
+                                               not program.units[info.unit].isOwn and
+                                               not reachesAny(program, cast(u32, i), ref broken)
+    {
+        runs.add(cast(u32, i))
+        files.add(info.unit)
+    }
+
+    if files.count < 2
+    {
+        return
+    }
+
+    // The place of the error follows the names of the files, not the order in which they were loaded.
+    runs.sort(func|program|(a, b)
+    {
+        let first  = ref program.functions[a]
+        let second = ref program.functions[b]
+        let order  = program.units[first.unit].source.path <=> program.units[second.unit].source.path
+        return order != 0 ? order : first.node <=> second.node
+    })
+
+    var used:    Array!{HashSet!{u64}}
+    var changed: Array!{HashSet!{u64}}
+    used.resize(runs.count)
+    changed.resize(runs.count)
+    for index, i in runs
+    {
+        listVariables(program, index, ref used[i])
+        listChanged(program, index, ref changed[i])
+    }
+
+    // Each variable is reported once.
+    var told: HashSet!{u64}
+    for writer, i in runs
+    {
+        var places: Array!{u64}
+        for place in changed[i] where isOfModule(program, place, program.units[program.functions[writer].unit].module)
+        {
+            places.add(place)
+        }
+
+        places.sort()
+        let unit = program.functions[writer].unit
+        for place in places where not told.contains(place)
+        {
+            for other, j in runs where program.functions[other].unit != unit and used[j].contains(place)
+            {
+                let symbol = ref program.symbols[program.variables.find(place).value]
+                let name   = program.names.get(symbol.name)
+                reportRun(program, writer, .SemaErrRunSharedVariable, name)
+                reportRun(program, other, .SemaNoteOtherRun, name)
+                told.add(place)
+                break
+            }
+        }
+    }
+}
+
+private func reportRun(program: *Program, index: u32, id: DiagnosticId, name: string)
+{
+    let info = ref program.functions[index]
+    program.reportToken(info.unit, id, program.treeOf(info.unit).node(info.node).token, {"tok", name})
+}
+
 // Runs the `#run` of the imported modules, in one evaluation but for those that need the start of another module.
 private func evaluateOthers(program: *Program, others: *Array!{u32})
 {

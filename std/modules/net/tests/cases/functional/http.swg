@@ -21,20 +21,6 @@ struct HttpTimeoutFixture
     received:             bool
 }
 
-struct HttpBodyFixture
-{
-    body:    String
-    calls:   u32
-    proceed: bool
-}
-
-struct HttpRequestBodyFixture
-{
-    body:   String
-    offset: u64
-    calls:  u32
-}
-
 struct HttpPostServerFixture
 {
     server:       *Http.Server
@@ -45,25 +31,6 @@ struct HttpPostServerFixture
 struct HttpResponseHeadersFixture
 {
     server: *Http.Server
-}
-
-func receiveHttpBody(context: maybe *void, bytes: [..] const u8)->bool
-{
-    let fixture = cast(*HttpBodyFixture, unwrap context)
-    fixture.body.append(cast(string, bytes))
-    fixture.calls += 1
-    return fixture.proceed
-}
-
-func supplyHttpRequestBody(context: maybe *void, buffer: [..] u8)->u64
-{
-    let fixture = cast(*HttpRequestBodyFixture, unwrap context)
-    let source  = cast([..] const u8, fixture.body.toString())
-    let count   = Math.min(Math.min(buffer.count, 512), source.count - fixture.offset)
-    Memory.copy(buffer.buffer, source.buffer + fixture.offset, count)
-    fixture.offset += count
-    fixture.calls  += 1
-    return count
 }
 
 func serveHttpPost(thread: *const Threading.Thread)

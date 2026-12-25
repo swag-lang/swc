@@ -20,6 +20,7 @@ enum FlatShape
     Dividing     // One way divides
     Storing      // One way writes in memory
     Leaving      // One way leaves the loop
+    Tangled      // Two blocks lead to each other, and a turn starts by either of them
 }
 
 const FirstRefused = FlatShape.Outside
@@ -105,7 +106,15 @@ func addChoices(module: *IrModule, shape: FlatShape)
         b.copy(kind, b.integer(.I8, 5))
     }
 
-    b.jump(last)
+    if shape == .Tangled
+    {
+        b.branch(b.op(.Eq, .I64, index, b.integer(.I64, Count * 2)), other, last)
+    }
+    else
+    {
+        b.jump(last)
+    }
+
     b.begin(no)
     if shape == .Storing
     {

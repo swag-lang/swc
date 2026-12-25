@@ -391,6 +391,12 @@ private impl BranchFlattener
         }
 
         let before = graph.predecessorsOf(block)
+        for it in before where .rows[it] == NoValue
+        {
+            // Blocks that lead to each other are not a loop when a turn can start by any of them.
+            return false
+        }
+
         for i in cast(u32, .variables.count)
         {
             if before.count == 1

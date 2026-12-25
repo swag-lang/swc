@@ -2161,7 +2161,7 @@ private impl ValueNumbering
     mtd isApproximate(inst: *const IrInst)->bool => .isForDevice and not .function!.isStrictFloat and not isRounded(inst)
 
     // Merges the constant of a product or a quotient with the one of the product that it reads, for a device: `(x * 2) * 3`,
-    // and `3 / (x * 4)`. A division by a constant is already a product, and the inverse of a number is one operation.
+    // and `3 / (x * 4)`. A division by a constant is already a product.
     mtd regroupConstants(inst: *IrInst)
     {
         if (inst.op != .MulF and inst.op != .DivF) or not .isApproximate(inst)
@@ -2172,9 +2172,7 @@ private impl ValueNumbering
         let left       = .constantOf(.numberOf(inst.a))
         let right      = .constantOf(.numberOf(inst.b))
         let isQuotient = inst.op == .DivF
-        if left.isKnown == right.isKnown or
-           isQuotient and
-           (right.isKnown or left.bits == cast #bit(u32, 1.0_f32))
+        if left.isKnown == right.isKnown or isQuotient and right.isKnown
         {
             return
         }
@@ -2193,8 +2191,18 @@ private impl ValueNumbering
             return
         }
 
-        let outer  = left.isKnown ? left.bits : right.bits
-        let merged = foldBinary(inst.op, inst.type, outer, first.isKnown ? first.bits : second.bits)
+        // The operation before multiplies by 2 or by 4 for nothing, and the inverse of a number is one operation.
+        const One  = cast #bit(u32, 1.0_f32)
+        const Two  = cast #bit(u32, 2.0_f32)
+        const Four = cast #bit(u32, 4.0_f32)
+        let outer = left.isKnown ? left.bits : right.bits
+        let inner = first.isKnown ? first.bits : second.bits
+        if isQuotient and outer == One and (inner == Two or inner == Four)
+        {
+            return
+        }
+
+        let merged = foldBinary(inst.op, inst.type, outer, inner)
         if merged.isKnown and isNormal(inst.type, merged.bits)
         {
             inst.a = isQuotient ? .constant(inst.type, merged.bits) : .materialize(other)

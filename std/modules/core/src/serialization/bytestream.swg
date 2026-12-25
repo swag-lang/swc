@@ -60,7 +60,7 @@ public impl ByteStream
 
     // Writes `val` as the host lays it out and advances past it.
     mtd writeNative!{T}(val: T)
-        where ends .writeBuffer
+        where ends .writeBuffer.buffer
     {
         Swag.assert(.writeBuffer != null)
 
@@ -125,7 +125,7 @@ public impl ByteStream
     //
     // `slice` may borrow from the destination.
     mtd writeBytes(slice: [..] const u8)
-        where ends .writeBuffer => .writeSegment(slice, sized: false)
+        where ends .writeBuffer.buffer => .writeSegment(slice, sized: false)
 
     // Reads a plain-data value of type `T` laid out as the host stores it, and advances past it.
     //
@@ -173,7 +173,7 @@ public impl ByteStream
     // Use this instead of [[Core.ByteStream.writeNative]] for a persisted or transmitted format,
     // so the bytes do not depend on the architecture that produced them.
     mtd writeLittleEndian!{T}(value: T)
-        where ends .writeBuffer
+        where ends .writeBuffer.buffer
     {
         .writeNative!{T}(Math.nativeToLittleEndian(value))
     }
@@ -195,7 +195,7 @@ public impl ByteStream
     // Seven value bits per byte, low bits first; the high bit of a byte marks a
     // continuation. Values below 128 take a single byte.
     mtd writeVarint(value: u64)
-        where ends .writeBuffer
+        where ends .writeBuffer.buffer
     {
         let width = Serialization.varintWidth(value)
         let end   = .seek + width
@@ -262,7 +262,7 @@ public impl ByteStream
     // not a character count. `value` may borrow from the destination.
     // Panics when `value` exceeds the maximum encodable byte count.
     mtd writeSizedString(value: string)
-        where ends .writeBuffer
+        where ends .writeBuffer.buffer
     {
         if value.count > Swag.U32.Max
         {

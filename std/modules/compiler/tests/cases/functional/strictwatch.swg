@@ -296,8 +296,8 @@ private func attack(campaign: *Campaign, seed, count: u32, isWide: bool)
 #test
 {
     var campaign: Campaign
-    let count  = seedCount(4)
-    let isLong = count > 4
+    let count  = seedCount(8)
+    let isLong = count > 8
     for seed in cast(u32, count)
     {
         attack(ref campaign, seed, 40, isLong)

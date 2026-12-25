@@ -124,10 +124,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`memory.swapped_records.swg`). Two records with a text and an array of bytes cannot.
 - Evidence: a call through an interface reads the method that the compiler wrote down for this call (`memory.interface_view.swg`). The checker
   looked for it in the code before, and did not find it for an interface that a variable holds in two registers.
-- Hole: when two fields of an object lead to the same type, a view that goes through a field of the result of a call is no longer tied
-  to the local that it shows (`tests/strict/open/memory.two_ways.swg`). With the real `Array`, the program reads storage that was
-  released in `release`, `devmode` and `release-safe`. With one such field, the error comes. A parameter is judged by its type, and is not
-  concerned.
+- Evidence: what a call finds in an object can be a part of several places. Its addresses are tied to those of each place that only the
+  function reaches (`memoryways.swg`, `memory.two_ways.swg`), and the events look by type at the places that others reach. A search
+  behind addresses follows types for 4 addresses, and after them what the code wrote. `strictways.swg`, a test of the compiler module,
+  writes 3,456 functions: a chain of 1 to 6 objects, by a view, an `Own`, an `Array` or a field, with one or two fields of the same
+  type, from a parameter or a local, each wrong function beside a right one. Of 174 wrong reads of locals tried before, 60 were accepted.
+- Refusal of a right program (`tests/strict/open/memory.moved_parameter.swg`): what a function writes in an object that came by `#move`
+  counts as something that its caller shows, and asks for a clause `ends any`.
+- Refusal of a right program (`tests/strict/open/memory.moved_from_element.swg`): an `Own` moved out of an element of an array into a local
+  is refused when the local is read, as if the local had been moved. `swap` with an empty owner is accepted.
 - Decided: `ends pair` covers in the body what `pair` owns, and nothing that a field of it only shows. The body needs `ends pair.item` or
   `ends any Item` for this, as the caller knows that `pair` does not own it (`memory.behind_a_view.swg`).
 - Evidence: a closure is one value for the checker, with its code and its captures, whatever holds it (`memoryclosure.swg`). The cases are

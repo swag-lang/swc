@@ -245,6 +245,7 @@ struct MemoryChecker
     roots:     Array!{MemoryRoot}
     climbed:   Array!{MemoryRoot}
     outside:   Array!{u8}     // By region, as [[Compiler.Semantic.OnlyLocal]] and the next ones tell
+    lentOut:   Array!{u32}    // Variables of the function that it writes where others can read
     leadingStart: Array!{u32}
     leading:      Array!{u32}
 
@@ -253,6 +254,7 @@ struct MemoryChecker
     sames:  Array!{u32}
     firstOf:     Array!{u32}            // First variable of each scope, `nextOf` having the next ones
     nextOf: Array!{u32}     // By region: where its next link goes
+    ways:   WayTable
 
     partSteps:   Array!{MemoryRoot}     // Places above the content that ends
     partSeen:    RegionVisits           // Regions of these

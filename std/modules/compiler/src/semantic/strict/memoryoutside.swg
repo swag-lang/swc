@@ -67,6 +67,23 @@ impl MemoryChecker
         }
     }
 
+    // Finds the variables whose address the function writes where others can read, for the time that it stays there.
+    private mtd readLentOut()
+    {
+        .lentOut.clear()
+        for ref store in .stores where store.source != NoValue and store.target.region != NoValue
+        {
+            let source = .graph.find(store.source)
+            if .graph.regions[source].flags == .Local and
+               .outside[source] == OnlyLocal and
+               .outside[.graph.find(store.target.region)] != OnlyLocal and
+               not Slice.contains(.lentOut.toSlice(), source)
+            {
+                .lentOut.add(source)
+            }
+        }
+    }
+
     // Finds the closures that belong to the function: itself, and those that it received. What they captured is apart from the rest, since
     // who made them, or gave them, shows it.
     private mtd readHolders()

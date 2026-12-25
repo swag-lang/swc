@@ -81,3 +81,16 @@ func anotherLocal()
     other.list.clear()
     discard deref one
 }
+
+// What is written by a field of the result is what the local shows.
+func writtenByAField()
+{
+    var thing = Thing{}
+    var other = Thing{}
+    var inner = Inner{ref thing}
+    var outer = Outer{ref inner, ref inner}
+    innerOf(ref outer).thing = ref other
+    let one = ref inner.thing.list[0]
+    other.list.clear()
+    discard deref one     // swc-expected-error {{strict_err_ended_view}}
+}

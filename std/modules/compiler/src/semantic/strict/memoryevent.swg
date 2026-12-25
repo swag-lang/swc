@@ -11,6 +11,7 @@ impl MemoryChecker
     private mtd finish()
     {
         .joinLoose()
+        .tieWays()
         .graph.trim()
         .climbLists.clear()
         .climbKept.clear()
@@ -61,6 +62,7 @@ impl MemoryChecker
         }
 
         .readOutside()
+        .readLentOut()
         .foundParts.clear()
         .flow.wordOwner.clear()
         for i in .events.count where not .graph.isOver()
@@ -767,7 +769,7 @@ impl MemoryChecker
     // Adds what others can show of the content that ends.
     private mtd pushOthers(region: u32, type: TypeId)
     {
-        let kind = .outside[region]
+        let kind = Slice.contains(.lentOut.toSlice(), region) ? OfOthers : .outside[region]
         if kind == OnlyLocal
         {
             return

@@ -306,7 +306,7 @@ impl MainWindow
         .operation.path         = .mountedDrives.drives[index].path
         .operation.mount        = .mountedDrives.drives[index].drive
         .operation.mountLabel   = .mountedDrives.drives[index].mountLabel
-        .operation.volume       = .mountedDrives.drives[index].volume
+        .operation.closing      = .mountedDrives.drives[index].volume.isEmpty() ? null : .mountedDrives.drives[index].volume.getMutable()
         .operation.forceUnmount = force
 
         // The row goes back to rest rather than unfolding: unmounting is not asking to open it again.
@@ -571,22 +571,20 @@ impl MainWindow
             }
 
         case .Mount:
-            let mounted = Memory.new!{MountedVault}()
-            discard catch mounted.open(.operation.path,
-                                       current.toSlice(),
-                                       .operation.mount,
-                                       .operation.readOnly,
-                                       hiddenCredential.toSlice()) into .operation.error
+            var mounted = Own!{MountedVault}.create(MountedVault{})
+            discard catch mounted.getMutable().open(.operation.path,
+                                                    current.toSlice(),
+                                                    .operation.mount,
+                                                    .operation.readOnly,
+                                                    hiddenCredential.toSlice()) into .operation.error
             {
-                Memory.delete(mounted)
-                .operation.volume = null
                 break
             }
 
-            .operation.volume = mounted
+            .operation.mounted = #move mounted
 
         case .Unmount:
-            let mounted = .operation.volume
+            let mounted = .operation.closing
             if mounted
             {
                 discard catch mounted.close(.operation.forceUnmount) into .operation.error
@@ -797,9 +795,9 @@ impl MainWindow
         }
         else if .operation.usedProtection and .operation.securityEpoch != .securityEpoch
         {
-            let mounted = .operation.volume
-            if mounted
+            if not .operation.mounted.isEmpty()
             {
+                let mounted = .operation.mounted.getMutable()
                 discard catch mounted.close() { .setStatus(.AutoUnmountStopped) }
                 if mounted.handle
                 {
@@ -811,8 +809,7 @@ impl MainWindow
                 }
                 else
                 {
-                    Memory.delete(mounted)
-                    .operation.volume = null
+                    .operation.mounted = {}
                 }
             }
 
@@ -846,13 +843,14 @@ impl MainWindow
     // A rejected ordinary unmount retains the row; a detached drive can still report a commit failure.
     mtd finishUnmount(operationError: maybe any)
     {
-        let mounted  = .operation.volume
+        let mounted  = .operation.closing
         let retained = mounted and mounted.handle != null
         if retained
         {
             mounted!.setPrivateMode(.privacyMode)
         }
 
+        .operation.closing = null
         if not retained
         {
             let index = .mountedDrives.indexOf(.operation.path)
@@ -860,14 +858,8 @@ impl MainWindow
             {
                 .mountedDrives.drives.removeAtOrdered(index)
             }
-
-            if mounted
-            {
-                Memory.delete(mounted)
-            }
         }
 
-        .operation.volume = null
         .pruneVaults()
         if operationError != null
         {
@@ -961,7 +953,7 @@ impl MainWindow
 
         with var entry: MountedDrive
         {
-            .volume        = me.operation.volume
+            .volume        = #move me.operation.mounted
             .path          = me.operation.path
             .drive         = me.operation.mount
             .mountLabel    = me.operation.mountLabel
@@ -971,12 +963,13 @@ impl MainWindow
             .atStartup     = not me.privacyMode and known != Swag.U64.Max
         }
 
-        if .operation.volume
+        if not entry.volume.isEmpty()
         {
             // A mount stays private during unlock. Use the current mode, including switches
             // made while the worker was still opening the container.
-            .operation.volume.setPrivateMode(.privacyMode)
-            let space = .operation.volume.space()
+            let mounted = entry.volume.getMutable()
+            mounted.setPrivateMode(.privacyMode)
+            let space = mounted.space()
             entry.totalBytes     = space.total
             entry.availableBytes = space.available
         }

@@ -163,3 +163,10 @@ needs the intermediate text.
   TeX and ensuring a valid multiline expression can still cross a file-read boundary.
 - Done when: an unclosed expression remains readable and following headings and prose retain
   their ordinary layout, source addresses and navigation.
+
+### std.gui.markdown.017 — Decode every HTML5 entity
+
+- Next: replace the short table of `controls/markdown/text.swg` with the full decoder.
+- Done when: named and numeric references follow CommonMark, `&#0;` included.
+- Evidence: about fifteen names are known.
+- Related: std.core.084

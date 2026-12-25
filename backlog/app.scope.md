@@ -278,3 +278,20 @@ Reusable engine work remains in the backlog of the standard module that owns it.
   in the middle of `documentPanel` of the left of two panes. Only the integrations run it (`integration.desktop.input`).
 - Next: see what covers or moves that target, and whether a person has the same trouble.
 - Done when: the test passes with the pane design.
+
+### app.scope.045 — Filter accented text the same way everywhere
+
+- Next: use `Text.NameMatcher` in the command list, file index query, trace tracks, XLSX filter
+  picker and recent files.
+- Done when: a test finds an accented capital from its lowercase form in each filter.
+- Evidence: two sites fold Latin-1 only and three use a raw search; inferred from the flags, not
+  tested.
+
+### app.scope.046 — Reuse shared file identity, caches and naming
+
+- Next: compare revisions with `File.version` (Capture too), share the unique-name numbering and
+  decide whether the LRU caches need one byte-bounded type; let document properties read parts
+  through `PartReader`.
+- Done when: those helpers exist once.
+- Evidence: size and time are compared by hand, three numbering schemes exist, and
+  `package/docproperties.swg` reads a part without removing its BOM.

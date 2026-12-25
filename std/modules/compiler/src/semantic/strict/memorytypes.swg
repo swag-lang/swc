@@ -330,7 +330,7 @@ struct MemoryTypes
         ended:   HashTable!{u64, bool}     // The same as `owned`, for an object that can only start with the type
         viewing: HashTable!{u32, bool}
         unions:  HashTable!{u32, bool}     // Whether a value of a type has a tagged union
-        longs:   MarkTable     // By type: whether a value has a long array
+        longs:   Array!{u8}    // By type: 1 when a value has a long array, 2 when it has none, and 0 as long as this is not known
         whole:   MarkTable     // By type: the place in `wholes`
         wholes:  Array!{WholeWord}
         targets: Array!{TypeId}
@@ -900,14 +900,13 @@ impl MemoryTypes
     private mtd hasLongArray(type: TypeId)->bool
         where ends .longs
     {
-        let types = ref .program!.types
-        let item  = types.plainOf(type)
-        let known = .longs.find(item)
-        if known != Swag.U64.Max
+        if type < .longs.count and .longs[type] != 0
         {
-            return known != 0
+            return .longs[type] == 1
         }
 
+        let types  = ref .program!.types
+        let item   = types.plainOf(type)
         let record = deref types.get(item)
         var result: bool
         if record.kind == .Array
@@ -924,7 +923,12 @@ impl MemoryTypes
             }
         }
 
-        .longs.set(item, result ? 1_u64 : 0_u64)
+        if type >= .longs.count
+        {
+            .longs.resize(2 * (cast(u64, type) + 1))
+        }
+
+        .longs[type] = result ? 1_u8 : 2_u8
         return result
     }
 

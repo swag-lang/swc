@@ -59,7 +59,7 @@ impl MemoryChecker
         .findNamed()
         .hasLeading = false
         .lentOut.clear()
-        if .events.isEmpty() and .stores.isEmpty() and .items.isEmpty() and not .canEndHeld()
+        if .events.isEmpty() and .stores.isEmpty() and .items.isEmpty() and .graph.codes.isEmpty() and not .canEndHeld()
         {
             // Nothing ends, and nothing is written: only the reads of what the caller has are left, which ask none of this.
             reset(ref .outside, .graph.regions.count, OnlyLocal)
@@ -827,8 +827,9 @@ impl MemoryChecker
             }
 
             .pushWords(region, place.first, place.size, event)
+            let owned = .queue.count
             .pushParts(region, place.first, place.size, place.type)
-            .pushOthers(region, place.type)
+            .pushOthers(region, place.type, owned)
         }
 
         .spreadDown(event)
@@ -930,6 +931,30 @@ impl MemoryChecker
         }
 
         return false
+    }
+
+    // Does the same for the place that the caller knows. A parameter of the type itself is one value, and the clause says nothing of what
+    // it leads to.
+    private mtd isDropSaidIn(event: *const MemoryEvent, root: *const MemoryRoot)->bool
+    {
+        let info  = unwrap .info
+        let types = ref .program!.types
+        if root.flags & .Param and root.index < info.paramCount
+        {
+            let given = types.plainOf(.program.params[info.firstParam + root.index].type)
+            if TypeTable.isAddress(types.kindOf(given))
+            {
+                for ref clause in .signatures!.of(.index).clauses where clause.kind == .Drops
+                {
+                    if types.plainOf(.program.clausePlaces[clause.firstPlace].type) == given
+                    {
+                        return false
+                    }
+                }
+            }
+        }
+
+        return .isDropSaid(event)
     }
 
     // Returns whether `drops` names the type of a union that gets another case, or a type around it.
@@ -1158,8 +1183,49 @@ impl MemoryChecker
         }
     }
 
+    // Returns whether a region is only in an object that one of the first `owned` regions of the queue has: an owner is not in itself, so that this
+    // region is none of them.
+    private mtd isBelow(region: u32, owned: u64, depth: u32)->bool
+    {
+        const MaxDepth = 6_u32
+        let item = ref .graph.regions[region]
+        if depth == MaxDepth or
+           item.flags != .Zero or
+           item.isLoose or
+           item.isLost or
+           item.isOutline or
+           item.firstAlias != NoValue
+        {
+            return false
+        }
+
+        var isKnown: bool
+        var at = item.firstLink
+        while at != NoValue
+        {
+            let link   = .graph.links[at]
+            let holder = .graph.find(link.region)
+            at            = link.next
+            .graph.steps += 1
+            if link.kind == .Shown
+            {
+                // A view does not tell where the object is.
+                continue
+            }
+
+            if link.kind != .Inside or not Slice.contains(.queue.toSlice()[0 until owned], holder) and not .isBelow(holder, owned, depth + 1)
+            {
+                return false
+            }
+
+            isKnown = true
+        }
+
+        return isKnown
+    }
+
     // Adds what others can show of the content that ends.
-    private mtd pushOthers(region: u32, type: TypeId)
+    private mtd pushOthers(region: u32, type: TypeId, owned: u64)
     {
         let kind = Slice.contains(.lentOut.toSlice(), region) ? OfOthers : .outside[region]
         if kind == OnlyLocal
@@ -1175,7 +1241,8 @@ impl MemoryChecker
             if .outside[i] + kind > 2 and
                .endsRegion(type, cast(u32, i), false) and
                (i != region or kind == OfOthers) and
-               not .isApart(cast(u32, i), 0)
+               not .isApart(cast(u32, i), 0) and
+               not .isBelow(cast(u32, i), owned, 0)
             {
                 .push(cast(u32, i))
             }
@@ -1234,12 +1301,12 @@ impl MemoryChecker
                     continue
                 }
 
-                if root.flags & .Param and root.shown == NoValue and .isDropSaid(ref event)
+                if root.flags & .Param and root.shown == NoValue and .isDropSaidIn(ref event, root)
                 {
                     continue
                 }
 
-                if event.effect != NoValue and (.isHanded(root) or .isDropSaid(ref event)) or root.flags == .Global and (.takesItsLock(root.index) or event.given != NoValue and .isShared(event.at, root.index))
+                if event.effect != NoValue and (.isHanded(root) or .isDropSaidIn(ref event, root)) or root.flags == .Global and (.takesItsLock(root.index) or event.given != NoValue and .isShared(event.at, root.index))
                 {
                     continue
                 }

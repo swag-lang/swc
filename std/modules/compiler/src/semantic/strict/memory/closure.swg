@@ -358,6 +358,104 @@ impl MemoryChecker
         return result
     }
 
+    // Refuses the closures that leave the function when their type does not say what they end or keep. The ones of its own variables are
+    // judged at the calls that can run them.
+    private mtd judgeCodes()
+    {
+        if .graph.codes.isEmpty()
+        {
+            return
+        }
+
+        // What the caller has, what the result is, and what they lead to.
+        let seen = ref .reached
+        seen.clear()
+        .outerCodes.clear()
+        .reachedSeen.start(.graph.regions.count)
+        for i in .graph.regions.count where .graph.ups[i] == i and .outside[i] != OnlyLocal
+        {
+            discard .reachedSeen.add(cast(u32, i))
+            seen.add(cast(u32, i))
+        }
+
+        if .result != NoValue and .reachedSeen.add(.graph.find(.result))
+        {
+            seen.add(.graph.find(.result))
+        }
+
+        for ref store in .stores where .result != NoValue and .graph.find(store.target.region) == .graph.find(.result)
+        {
+            let shown = .graph.find(store.source)
+            if .reachedSeen.add(shown)
+            {
+                seen.add(shown)
+            }
+        }
+
+        var step = 0_u64
+        while step < seen.count
+        {
+            let region = seen[step]
+            var at     = .graph.regions[region].firstWord
+            step         += 1
+            .graph.steps += 1
+            while at != NoValue
+            {
+                let word   = .graph.words[at]
+                let target = .graph.find(word.target)
+                at = word.next
+                if word.use == .None
+                {
+                    continue
+                }
+
+                if .graph.regions[target].firstCode != NoValue
+                {
+                    .outerCodes.set(region, 1)
+                }
+                else if .reachedSeen.add(target)
+                {
+                    seen.add(target)
+                }
+            }
+        }
+
+        for ref inst, i in .code!.code where .outerCodes.count != 0 and (inst.op == .Store and inst.type == .I64 or inst.op == .MemCopy)
+        {
+            if not .isAddress(inst.a) or not .outerCodes.contains(.graph.find(.regionOf[inst.a]))
+            {
+                continue
+            }
+
+            if inst.op == .Store
+            {
+                .judgeGiven(cast(u32, i), .given[inst.b])
+                continue
+            }
+
+            if not .isAddress(inst.b)
+            {
+                continue
+            }
+
+            var found: Array!{MemoryClosure}
+            .findClosures(.regionOf[inst.b], .shiftOf[inst.b], inst.imm, ref found)
+            for ref closure in found
+            {
+                let word = .codeAt(closure.region, closure.first)
+                if word == NoValue
+                {
+                    continue
+                }
+
+                for function in .functionsOf(.graph.find(.graph.words[word].target))
+                {
+                    .judgeGiven(cast(u32, i), function)
+                }
+            }
+        }
+    }
+
     // Ends all that a closure captured, when nothing tells what it does.
     private mtd endCaptured(at: u32, place: MemoryPlace)
     {

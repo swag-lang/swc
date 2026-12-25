@@ -441,6 +441,7 @@ struct MemoryChecker
     wordTargets: MarkTable              // By region and offset: an address at this offset shows it
     shownFirst:  MarkTable              // By type and offset: the first region that such an address shows
     joined:      Array!{u64}            // Two regions to make one
+    outerCodes:  MarkTable              // Regions that others can reach and that have a closure of the function
 
     flow:  MemoryFlow
     split: MemorySplit
@@ -501,6 +502,7 @@ impl MemoryChecker
             .judgeEvents()
             .judgeArguments()
             .judgeCircles()
+            .judgeCodes()
             .judgeUps()
             .judgeDrops()
             .judgePrototype()

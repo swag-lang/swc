@@ -93,9 +93,7 @@ public func joinsQuietly() fail
 }
 
 func quiet()
-    where never locks
-{
-}
+    where never locks {}
 
 // Right: nothing runs meanwhile.
 func acrossAQuietCall()->u64

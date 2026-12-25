@@ -177,7 +177,8 @@ func checkAttributes(program: *Program)->bool
 
 // Checks that a field can be what its mark says.
 //
-// One that owns what it points to is a pointer, in a struct that releases it.
+// One that owns what it points to is a pointer, in a struct that releases it, or in the node of a chain: what holds the first one
+// releases them all.
 private func checkMark(program: *Program, number: u32, mark: string)
 {
     let use  = program.attributeUses[number - 1]
@@ -224,11 +225,27 @@ private func checkMark(program: *Program, number: u32, mark: string)
         {
             program.reportToken(use.unit, .SemaErrOwnsNeedsPointer, field.token, {"sym", name}, {"type", program.typeName(field.type)})
         }
-        else if program.find(use.place, drop) == 0
+        else if program.find(use.place, drop) == 0 and not isLinked(program, type)
         {
             program.reportToken(use.unit, .SemaErrOwnsNeedsDrop, field.token, {"sym", name}, {"type", program.typeName(type)})
         }
     }
+}
+
+// Returns whether a struct is the node of a chain or of a tree: one of its fields points to another one.
+private func isLinked(program: *const Program, type: TypeId)->bool
+{
+    let layout = program.types.structOf(type)
+    for i in layout.fieldCount
+    {
+        let field = program.types.plainOf(program.types.fields[layout.firstField + i].type)
+        if program.types.kindOf(field) == .Pointer and program.types.plainOf(program.types.get(field).element) == program.types.plainOf(type)
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 // Tells that an attribute is one of the runtime when the namespace before its name uses those of `Swag`, as in

@@ -17,8 +17,9 @@ func ratingLabel(rating: u8)->String
 // Writes `value` on two digits, as a day or a month is read in a date.
 func twoDigits(value: u64)->String => value < 10 ? Format.toString("0%", value) : Format.toString("%", value)
 
-var g_UpdatingLib: bool
-var g_DirtyList:   bool = true
+// The loader and the ranking write them, and the interface reads them: 1 is true.
+var g_UpdatingLib: Swag.AtomicValue!{u32}
+var g_DirtyList:   Swag.AtomicValue!{u32} = {1}
 const RatingGlyphSize = 12.0
 
 // File metadata uses atlas marks, so a fixed-pitch font never needs a star or heart glyph.
@@ -486,7 +487,7 @@ impl IWnd for LibraryView
         }
 
         let painter = evt.paintContext.painter
-        if g_DirtyList and .takeListRefresh()
+        if g_DirtyList.load() != 0 and .takeListRefresh()
         {
             .filter()
             .libWnd.refreshAutomaticFilters()
@@ -610,7 +611,7 @@ impl IWnd for LibraryView
 
         // An empty page says why, faint, where the first row would stand: nothing captured yet, or
         // nothing the filters and the search let through.
-        if .items.count == 0 and not g_UpdatingLib
+        if .items.count == 0 and g_UpdatingLib.load() == 0
         {
             let font = unwrap .theme().createDefaultFontFamily(.themeMetrics().defaultFontSize).regular
             let text = .allItems.count == 0 ? appStrings().ui_LibraryEmpty : appStrings().ui_LibraryNoMatch
@@ -652,20 +653,20 @@ impl LibraryView
     // loader clears `g_UpdatingLib` before its final repaint, and that frame rebuilds at once.
     mtd takeListRefresh()->bool
     {
-        if g_UpdatingLib and
+        if g_UpdatingLib.load() != 0 and
            .listRefresh.isRunning() and
            .listRefresh.elapsedMilliseconds() < ListRefreshDelay
         {
             return false
         }
 
-        g_DirtyList = false
+        g_DirtyList.store(0)
         .listRefresh.restart()
         return true
     }
 
     // Whether a worker is still reading the previews or ordering them by similarity.
-    mtd const isBusy()->bool => g_UpdatingLib or .rankThread.isValid()
+    mtd const isBusy()->bool => g_UpdatingLib.load() != 0 or .rankThread.isValid()
 
     // Joins the workers that read the items: the loader, and the ranking by similarity.
     mtd stopLoading()
@@ -703,18 +704,18 @@ impl LibraryView
 
         if not hasPending
         {
-            g_UpdatingLib = false
+            g_UpdatingLib.store(0)
             return
         }
 
         .stopRanking()
-        g_UpdatingLib = true
+        g_UpdatingLib.store(1)
         .imgSpin.show()
 
         // Without its thread nothing loads, so the library stops announcing a load.
         defer #fail
         {
-            g_UpdatingLib = false
+            g_UpdatingLib.store(0)
             .imgSpin.hide()
         }
 
@@ -1155,7 +1156,7 @@ impl LibraryView
             .mutexLoaded.unlock()
         }
 
-        g_DirtyList = true
+        g_DirtyList.store(1)
     }
 
     // The loading thread serves the initial viewport in display order, then reads the rest of
@@ -1196,8 +1197,8 @@ impl LibraryView
 
         // The last refresh rebuilds the list even when a refresh during the load already took
         // the last preview: a sort deferred until the end of the load runs there.
-        g_UpdatingLib = false
-        g_DirtyList   = true
+        g_UpdatingLib.store(0)
+        g_DirtyList.store(1)
         .postInvalidateEvent()
     }
 
@@ -1262,7 +1263,7 @@ impl LibraryView
         {
             view.computeRanks(th)
             view.rankDone.raise()
-            g_DirtyList = true
+            g_DirtyList.store(1)
             view.postInvalidateEvent()
         })
 
@@ -1331,7 +1332,7 @@ impl LibraryView
         // While the index is still loading, using the capture date for just the files
         // already read can move their thumbnails out of view and put placeholders back.
         // The final refresh sorts the complete grid by capture date.
-        let useCaptureDate = not g_UpdatingLib
+        let useCaptureDate = g_UpdatingLib.load() == 0
         .items.sort(func|libWnd = me.libWnd, useCaptureDate|(a, b)
         {
             var value: s32
@@ -1416,7 +1417,7 @@ impl LibraryView
             return
         }
 
-        if .libWnd.sortMethod == .Similar and g_UpdatingLib
+        if .libWnd.sortMethod == .Similar and g_UpdatingLib.load() != 0
         {
             return
         }

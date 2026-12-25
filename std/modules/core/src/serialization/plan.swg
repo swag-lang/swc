@@ -89,9 +89,14 @@ public impl Plan
 
 private
 {
-    var g_Plans:    HashTable!{u64, *Plan}
-    var g_PlanPool: ArrayPtr!{Plan}
+    #[Swag.Level("Plan")]
     var g_PlanLock: Swag.RWLock
+
+    #[Swag.GuardedBy("g_PlanLock")]
+    var g_Plans: HashTable!{u64, *Plan}
+
+    #[Swag.GuardedBy("g_PlanLock")]
+    var g_PlanPool: ArrayPtr!{Plan}
 }
 
 // Returns the shared serialization plan of a struct type, building it on first use.
@@ -119,6 +124,7 @@ public func planFor(structType: *const Swag.TypeInfoStruct)->*const Plan fail
         return existing.value
     }
 
+    Memory.useProcessAllocator()
     var built: Plan
     try built.build(structType)
     let plan = g_PlanPool.addNew()

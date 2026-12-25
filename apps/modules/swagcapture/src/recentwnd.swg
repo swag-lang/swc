@@ -501,7 +501,7 @@ impl IWnd for RecentWnd
             return
         }
 
-        if .returnToEditor and .main.libraryMode and not g_UpdatingLib
+        if .returnToEditor and .main.libraryMode and g_UpdatingLib.load() == 0
         {
             .main.libWnd.view.imgSpin.hide()
         }
@@ -598,7 +598,7 @@ impl RecentWnd
     {
         .loadJob?.task.cancel()
         .discardReadyCapture()
-        if .returnToEditor and .main.libraryMode and not g_UpdatingLib
+        if .returnToEditor and .main.libraryMode and g_UpdatingLib.load() == 0
         {
             .main.libWnd.view.imgSpin.hide()
         }

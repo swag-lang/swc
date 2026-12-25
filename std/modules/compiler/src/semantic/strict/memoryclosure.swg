@@ -277,10 +277,13 @@ impl MemoryChecker
         {
             var found: Array!{MemoryClosure}
             .findClosures(source.region, source.first, source.size, ref found)
-            for closure in found
+            for closure in found where not .graph.isOver()
             {
                 var isKnown: bool
-                for ref kept in .kept where kept.shown == shown and kept.closure.region == closure.region and kept.closure.first == closure.first
+                .graph.steps += .kept.count
+                for ref kept in .kept where kept.shown == shown and
+                                            kept.closure.region == closure.region and
+                                            kept.closure.first == closure.first
                 {
                     isKnown = true
                     break

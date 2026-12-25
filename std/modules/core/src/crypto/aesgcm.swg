@@ -889,6 +889,7 @@ private func aesGcmGhashOpenRecord(state: *[16] u8, hashKey: [16] u8, data: [..]
 // ciphertext. Fails with [[Core.Errors.BadParameterError]] for invalid sizes or an impractically
 // large payload; no authentication tag is truncated.
 func aesGcmEncrypt(key, nonce, associatedData, plaintext: [..] const u8, ciphertext: [..] u8, tag: [..] u8) fail
+    where lends ciphertext
 {
     if nonce.count != AesGcmNonceSize or
        ciphertext.count != plaintext.count or

@@ -282,6 +282,7 @@ internal func aesXorOneBlockHardware(aes: *Aes, counter: U8x16, source: [*] cons
 // any output is written. AES-CTR does not authenticate the data, so callers must authenticate it
 // with a separate construction before trusting decrypted plaintext.
 func aesCtrCrypt(key, initialCounter, input: [..] const u8, output: [..] u8) fail
+    where lends output
 {
     if initialCounter.count != AesCtrCounterSize or output.count != input.count
     {

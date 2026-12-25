@@ -221,6 +221,21 @@ Run `python tools/compiler/test-native-link.py` to verify C calls, C++ static
 initialization and destruction, and C++ exception handling through the integrated linker. Run
 the tool from an x64 Visual Studio developer prompt on Windows so it can compile the test archive.
 
+## Clauses of the public functions
+
+A strict source believes the clauses of what it calls, in a module that is not strict too. `clauses` finds the public
+functions whose body ends, keeps or shows something that their signature does not say, when another module can reach it:
+
+```sh
+python3 tools/tool.py clauses
+python3 tools/tool.py clauses core
+```
+
+Without a name it takes the modules listed at the top of `tools/clauses.py`, whose clauses are complete. It runs
+`swc sema --check-clauses` for Linux and for Windows. The findings that stay are in `tools/clauses.txt`, each one with its
+reason; a line that no finding needs any more is an error too. A generic function is checked for the types that its module
+uses it with.
+
 ## Isolated Linux test campaigns
 
 ```sh

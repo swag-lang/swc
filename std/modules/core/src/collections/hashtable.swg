@@ -841,7 +841,11 @@ impl HashTable
     mtd const contains(key: K)->bool => .findSlot(key) != null
 
     // Returns the entry for `key`, or null when the key is absent.
-    mtd tryFind(key: K)->maybe *HashTableEntry => .findSlot(key)
+    mtd tryFind(key: K)->maybe *HashTableEntry
+        where never writes
+    {
+        return .findSlot(key)
+    }
 
     // Returns the entry for `key`, or null when the key is absent.
     mtd const tryFind(key: K)->maybe *const HashTableEntry => .findSlot(key)

@@ -47,6 +47,7 @@ func new!{T}(allocator: maybe IAllocator = null, alignment: u32 = 0, hint: maybe
 // `ptr` does nothing.
 func delete!{T}(ptr: maybe *T, allocator: maybe IAllocator = null, hint: maybe string = null, loc = #callerlocation)
     where ends ptr
+    where drops T
 {
     if not ptr
     {
@@ -98,6 +99,8 @@ func new!{T}(num: u64, allocator: maybe IAllocator = null, alignment: u32 = 0, h
 //
 // A null `ptr` does nothing. Panics if the total byte size exceeds the addressable range.
 func delete!{T}(ptr: maybe [*] T, num: u64, allocator: maybe IAllocator = null, hint: maybe string = null, loc = #callerlocation)
+    where ends ptr
+    where drops T
 {
     if not ptr
     {

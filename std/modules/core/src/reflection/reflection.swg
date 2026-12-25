@@ -169,12 +169,22 @@ func canDefaultInit(type: maybe typeinfo)->bool => type and Memory.canDefaultIni
     }
 }
 
-private var g_HashCrcToType:  HashTable!{u32, typeinfo}
+private var g_HashLock: Swag.RWLock
+
+#[Swag.GuardedBy("g_HashLock")]
+private var g_HashCrcToType: HashTable!{u32, typeinfo}
+
+#[Swag.GuardedBy("g_HashLock")]
 private var g_HashNameToType: HashTable!{string, typeinfo}
-private var g_AmbiguousCrcs:  HashSet!{u32}
-private var g_HashKeyToType:  HashTable!{string, maybe typeinfo}
-private var g_HashLock:       Swag.RWLock
-private var g_HashFilled:     u32     // Whether the types of the loaded modules are in the tables
+
+#[Swag.GuardedBy("g_HashLock")]
+private var g_AmbiguousCrcs: HashSet!{u32}
+
+#[Swag.GuardedBy("g_HashLock")]
+private var g_HashKeyToType: HashTable!{string, maybe typeinfo}
+
+// Tells whether the types of the loaded modules are in the tables.
+private var g_HashFilled: Swag.AtomicValue!{u32}
 
 // Returns whether `crc` is the one of the full name of `type`, rather than of its bare name.
 private func isFullNameCrc(type: typeinfo, crc: u32)->bool
@@ -183,6 +193,7 @@ private func isFullNameCrc(type: typeinfo, crc: u32)->bool
 }
 
 private func addCrcTypeIdentity(crc: u32, type: maybe typeinfo)
+    where holds g_HashLock
 {
     if not crc or not type
     {
@@ -217,6 +228,7 @@ private func addCrcTypeIdentity(crc: u32, type: maybe typeinfo)
 // then resolves to no type rather than to whichever registered first, and stays so. A crc that
 // already names a type through its full name keeps it.
 private func addBareNameCrcTypeIdentity(crc: u32, type: maybe typeinfo)
+    where holds g_HashLock
 {
     if not crc or not type or g_AmbiguousCrcs.contains(crc)
     {
@@ -241,8 +253,10 @@ private func addBareNameCrcTypeIdentity(crc: u32, type: maybe typeinfo)
 }
 
 private func registerTypeNoLock(type: maybe typeinfo)->bool
+    where holds g_HashLock
 {
     func registerStableTypeKeyNoLock(type: typeinfo)
+        where holds g_HashLock
     {
         if type.kind != .Struct
         {
@@ -325,6 +339,12 @@ private func registerTypeNoLock(type: maybe typeinfo)->bool
 }
 
 private func registerTypeGraphNoLock(type: maybe typeinfo)
+    where holds g_HashLock
+    where never locks
+    where ends g_HashCrcToType
+    where ends g_HashNameToType
+    where ends g_AmbiguousCrcs
+    where ends g_HashKeyToType
 {
     if not registerTypeNoLock(type)
     {
@@ -376,8 +396,13 @@ private func registerTypeGraphNoLock(type: maybe typeinfo)
 // Registered types can then be found by [[Core.Reflection.typeFromCrc]] and [[Core.Reflection.typeFromName]].
 // Types exported by loaded modules are registered automatically, at the first use of the registry.
 func registerType(type: typeinfo)
+    where ends g_HashCrcToType
+    where ends g_HashNameToType
+    where ends g_AmbiguousCrcs
+    where ends g_HashKeyToType
 {
     Sync.scopedLock(ref g_HashLock)
+    Memory.useProcessAllocator()
     registerModuleTypesNoLock()
     registerTypeGraphNoLock(type)
 }
@@ -387,22 +412,24 @@ func registerType(type: typeinfo)
 // never uses it does not pay for the tables.
 #premain
 {
-    Atomic.set(ref g_HashFilled, 0)
+    g_HashFilled.store(0)
 }
 
 // Registers the types of the loaded modules, unless it is done already.
 private func registerModuleTypes()
 {
-    if Atomic.get(ref g_HashFilled) == 0
+    if g_HashFilled.load() == 0
     {
         Sync.scopedLock(ref g_HashLock)
+        Memory.useProcessAllocator()
         registerModuleTypesNoLock()
     }
 }
 
 private func registerModuleTypesNoLock()
+    where holds g_HashLock
 {
-    if Atomic.get(ref g_HashFilled) != 0
+    if g_HashFilled.load() != 0
     {
         return
     }
@@ -422,7 +449,7 @@ private func registerModuleTypesNoLock()
     }
 
     // Another thread that sees it reads complete tables.
-    Atomic.set(ref g_HashFilled, 1)
+    g_HashFilled.store(1)
 }
 
 // Returns the registered type whose CRC is `crc`, or null when none is registered.

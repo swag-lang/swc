@@ -478,3 +478,28 @@ Operating-system integrations, including native accessibility and input methods,
   or the pump.
 - Evidence: Capture and Vault rewrite the job plumbing, and the Capture and Scope MCP files
   duplicate the pump.
+
+### std.gui.078 — Keep the command identifier while a shortcut runs its command
+
+- Tags: #bug #crash #robustness
+- Evidence: `Application.routeUnhandledKey` takes the identifier that `Wnd.keyShortcut` returns and
+  gives it to `Wnd.sendCommandEvent`. For a customized shortcut, this text is storage of
+  `Application.shortcutOverrides`. A handler that calls `updateShortcuts` releases it, and
+  `CommandEvent.id` then shows released memory for the rest of the dispatch.
+- Next: write the test. Customize the shortcut of a command with an identifier of 32 characters,
+  send the chord through `routeUnhandledKey`, and let `hookOnEvent` call `updateShortcuts({})` when
+  the `CommandEvent` arrives, then add 64 texts of 32 characters to a list. `event.id` has changed:
+  it has other bytes in place of the first ones. Then copy the identifier before the dispatch.
+- Done when: this test passes in `release` and in `devmode`.
+
+### std.gui.079 — Let a handler change a menu that asks for its state
+
+- Tags: #bug #crash #robustness
+- Evidence: `MenuCtrl.updateState` walks `.items` and sends a state event for each item. A handler
+  that changes the menu releases the item, and the loop writes the answer in it.
+- Next: write the test. Put four items in a menu, let `hookOnEvent` call `clear` and then `addItem`
+  on the menu at its first state event, and call `updateState`. It stops with `value is null` in
+  `release`, and in `devmode` the check of borrowed storage names the call of
+  `sendComputeCommandStateEvent`. Then keep the identifier apart, and find the item again after
+  each event.
+- Done when: this test passes in both configurations, and the new items also get their state.

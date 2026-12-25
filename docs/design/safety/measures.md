@@ -185,6 +185,15 @@ Every line gives the same errors as the one before it, on the compiler, `pixel`,
 | --- | --- | --- | --- | --- | --- |
 | 2026-12-25 | Objects of owned lists that end through a closure | 134, 149 | 995, 1,084 | 8,347, 8,339 | 2,071, 1,968 |
 
+**One change was measured on the whole `sema`**, before and after it, in millions of instructions, with every source strict:
+
+| Date | Change | `core` | `compiler` | `swagvault` | `gui` |
+| --- | --- | --- | --- | --- | --- |
+| 2026-12-25 | Threads: writes behind a `const` view, tiles, pointers that move in a part, and no signature read for nothing | 3,495, 3,511 | 10,187, 10,244 | 13,020, 12,998 | 40,534, 40,561 |
+
+This is 1.2% of `checkStrict` in `core`, and less elsewhere. The signatures that are no longer read save 25 M of 7,159 M of `sema` on
+`clock.swgs`, and leave 2,160 functions out of its program.
+
 **`8f2422a269` was slower, and why.** Before it, a function above a limit of work was refused. All functions are now judged to the
 end. The time went to three things:
 

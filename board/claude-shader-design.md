@@ -1,3 +1,3 @@
-updated: 20261225T130820Z
-doing: Vectors f32x2..f32x4, s32, u32, bool in the language (docs/design/shaders, step 1.1), on a branch
-files: std/modules/compiler/src/syntax, semantic/types, semantic/simd.swg, semantic/expression.swg, runtime/reflection.swg, reference 004_009
+updated: 20261225T133502Z
+doing: Phase 1 of the shaders: step 1.1 (short #simd vectors) is pushed, 1.2 is next
+files: std/modules/compiler/src/semantic/simd*.swg, docs/design/shaders

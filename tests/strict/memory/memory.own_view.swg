@@ -21,6 +21,8 @@ func check(value: u8) fail
     }
 }
 
+func run(callback: func||()) { callback(); }
+
 impl Cursor
 {
     // Right: the view gets a new value before the end.
@@ -43,14 +45,14 @@ impl Cursor
     mtd growsAndLeaves()
         where ends .bytes
     {
-        .bytes.add(1_u8)     // swc-expected-error {{strict_err_escaping_view}}
+        .bytes.add(1_u8)     // swc-expected-error {{strict_err_ended_view}}
     }
 
     // Wrong: the way out by an error leaves the field as it was.
     mtd growsAndFails(value: u8) fail
         where ends .bytes
     {
-        .bytes.add(value)     // swc-expected-error {{strict_err_escaping_view}}
+        .bytes.add(value)     // swc-expected-error {{strict_err_ended_view}}
         try check(value)
         .place = null
     }
@@ -68,7 +70,7 @@ impl Cursor
     mtd growsOnOnePath(value: u8)
         where ends .bytes
     {
-        .bytes.add(value)     // swc-expected-error {{strict_err_escaping_view}}
+        .bytes.add(value)     // swc-expected-error {{strict_err_ended_view}}
         if value != 0
         {
             .place = null
@@ -79,8 +81,26 @@ impl Cursor
     mtd growsAndCalls(callback: func||())
         where ends .bytes
     {
-        .bytes.add(1_u8)     // swc-expected-error {{strict_err_escaping_view}}
+        .bytes.add(1_u8)     // swc-expected-error {{strict_err_ended_view}}
         callback()
+        .place = null
+    }
+
+    // Wrong: another function runs the callback.
+    mtd growsAndHands(callback: func||())
+        where ends .bytes
+    {
+        .bytes.add(1_u8)     // swc-expected-error {{strict_err_ended_view}}
+        run(callback)
+        .place = null
+    }
+
+    // Right: the callback is one of this function, and reads nothing of the object.
+    mtd growsAndRuns()
+        where ends .bytes
+    {
+        .bytes.add(1_u8)
+        run(func||() {})
         .place = null
     }
 }
@@ -89,7 +109,7 @@ impl Cursor
 func growsOutside(cursor: *Cursor)
     where ends cursor.bytes
 {
-    cursor.bytes.add(1_u8)     // swc-expected-error {{strict_err_escaping_view}}
+    cursor.bytes.add(1_u8)     // swc-expected-error {{strict_err_ended_view}}
 }
 
 // Right: 'grow' leaves no view that ended in the object.
@@ -107,4 +127,29 @@ func readsItsOwn(cursor: *Cursor)->u8
     let place = cursor.place
     cursor.grow()
     return place ? deref place : 0     // swc-expected-error {{strict_err_ended_view}}
+}
+
+enum HolderKind { None, List, Text }
+
+union HolderValue(HolderKind)
+{
+    case .List:
+    list: Array!{u8}
+    case .Text:
+    text: string
+}
+
+struct Holder
+{
+    value: HolderValue = .None
+}
+
+// Right: the text and the list are never there together.
+func addsToTheCase(holder: *Holder)
+    where ends holder.value
+{
+    if holder.value is .List
+    {
+        holder.value.list.add(1_u8)
+    }
 }

@@ -1258,6 +1258,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaHelpDereferencePointerOperand,           "sema_help_dereference_pointer_operand",             .Help,    "the operand points to a '{type}': write 'deref' before it to use the value it points to"},
     {.SemaNoteUnsignedSigned,                      "sema_note_unsigned_signed",                         .Note,    "value exceeds the maximum of the signed target type"},
     {.SemaNoteCyclicDependencyLink,                "sema_note_cyclic_dependency_link",                  .Note,    "depends on '{tok}' here"},
+    {.StrictErrEndedView,                          "strict_err_ended_view",                            .Error,   "'{field}' still shows storage that '{what}' ended when the function ends or calls another one; [help] give '{field}' another value before"},
     {.StrictErrEndedView,                          "strict_err_ended_view",                            .Error,   "'{sym}' shows storage that '{what}' ended; [help] take the view again after '{what}'"},
     {.StrictErrEndedView,                          "strict_err_ended_view",                            .Error,   "this view shows storage that '{what}' ended; [help] take the view again after '{what}'"},
     {.StrictErrMovedValue,                         "strict_err_moved_value",                           .Error,   "'{sym}' has no value here because it was moved; [help] give '{sym}' another value first"},

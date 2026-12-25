@@ -359,6 +359,11 @@ impl MemoryChecker
     private mtd loosenCall(at: u32, inst: *const IrInst)
     {
         let fresh = ref .flow.fresh
+        if not .canGiveView(.callees[at])
+        {
+            return
+        }
+
         for region, i in fresh.regionOf where region != NoValue
         {
             let flags   = .graph.regions[region].flags
@@ -373,6 +378,43 @@ impl MemoryChecker
                 fresh.acts.add({at, .Loose, cast(u8, i), NoNumber})
             }
         }
+    }
+
+    // Returns whether a call can leave a view in what it reaches: its signature says so, or it runs code that no signature tells.
+    private mtd canGiveView(callee: u32)->bool
+    {
+        let signature = callee != NoValue ? .signatures!.of(callee) : null
+        if signature == null or signature.isInferred and not signature.isFound
+        {
+            return true
+        }
+
+        for ref clause in signature.clauses where clause.kind == .Keeps
+        {
+            return true
+        }
+
+        for ref fact in signature.found where fact.kind == .Keeps
+        {
+            return true
+        }
+
+        // A result in memory comes there as an argument does.
+        let info = ref .program!.functions[callee]
+        if returnsInMemory(.program, info.returnType) and .types.hasView(info.returnType)
+        {
+            return true
+        }
+
+        for ref param in rangeOf(ref .program.params, info.firstParam, info.paramCount)
+        {
+            if .types.isOpaque(param.type) or .runsCode(param.type) or (param.isMove or param.isForward) and .types.hasView(param.type)
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Returns whether the address of a variable is in another one, where a call can find it.

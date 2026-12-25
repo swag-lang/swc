@@ -52,6 +52,10 @@ struct MemoryEvent
     isUnknown:   bool              // The code that runs is not known, only what it captured
     drops:       TypeId = Native.Invalid     // Only what the values of this type own ends, and not where they are
     effect:      u32 = NoValue     // Region of the value whose end does it, beside what this value owns
+    effectType:  TypeId = Native.Invalid     // Type of this value
+    object:      u32 = NoValue     // Region of the object that the place is a part of, when the function called renews its views of itself
+    objectFirst: u64               // Where in this region
+    objectSize:  u64
     name:        NameId            // Variable that ends, or zero
     firstRegion: u32               // First of the regions that it ends, in [[Compiler.Semantic.MemoryChecker.ended]]
     regionCount: u32
@@ -171,6 +175,8 @@ struct MemoryChecker
     moved:      Array!{MemoryPlace}      // Places whose value went elsewhere
     moveAts:    Array!{u32}              // Instruction that moves each one
     movedPlain:   Array!{bool}            // Beside each one: nothing that it owned is lost with it
+    ownViews:     Array!{OwnView}
+    leaves:       u64                     // Parameters whose objects can keep a view that ended, one bit for each
     indexed:      Array!{IrValue}         // Addresses that a number moved, which no longer tell which element they show
     ended:      Array!{u32}
     foundParts: Array!{FoundPart}
@@ -284,6 +290,7 @@ impl MemoryChecker
         .readAll()
         .readScopes()
         .readCases()
+        .nameOwnViews()
         .finish()
         if not .graph.isOver()
         {
@@ -327,6 +334,7 @@ impl MemoryChecker
         {
             signature.found   = .facts
             signature.isFound = true
+            signature.leaves  = .leaves
         }
     }
 
@@ -349,6 +357,8 @@ impl MemoryChecker
         .indexed.clear()
         .moveAts.clear()
         .facts.clear()
+        .ownViews.clear()
+        .leaves = 0
         .uses.clear()
         .kept.clear()
         .captured.clear()

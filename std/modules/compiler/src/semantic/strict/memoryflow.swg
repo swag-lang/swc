@@ -104,6 +104,7 @@ impl MemoryChecker
         }
 
         .readFresh()
+        .findOwnViews()
         reset(ref .flow.entries, blocks * width, 0_u64)
         reset(ref .flow.ends, blocks * width, 0_u64)
         reset(ref .flow.keeps, blocks * width, 0_u64)
@@ -393,14 +394,14 @@ impl MemoryChecker
                 for h in .flow.holderStart[region] until .flow.holderStart[region + 1]
                 {
                     let holder = .flow.holders[h]
-                    if .isEndedWith(event, holder) and not .flow.fresh.isFresh(holder)
+                    if .isEndedWith(event, holder) and not .flow.fresh.isFresh(holder) and not .isRenewed(event, holder)
                     {
                         .flow.set(holder)
                     }
                 }
             }
 
-            for k in event.firstInner until event.firstInner + event.innerCount
+            for k in event.firstInner until event.firstInner + event.innerCount where not .isRenewed(event, .flow.inner[k])
             {
                 .flow.set(.flow.inner[k])
             }
@@ -422,6 +423,11 @@ impl MemoryChecker
         if isLast and not .isTrusted[at]
         {
             .readOperands(at, inst)
+        }
+
+        if isLast and not .ownViews.isEmpty() and (inst.op == .Return or inst.op == .Call or inst.op == .CallIndirect)
+        {
+            .readOwnViews(at, inst)
         }
 
         .applyEvents(at, false)

@@ -125,7 +125,7 @@ func leaveEarly(count: s32) fail
 {
     var target = makeGroup(1, 2, 3)
     let source = makeGroup(4, 5, 6)
-    trace = 0
+    trace  = 0
     target = source
     Swag.require(trace == 0xF321_CDEA_u64)
 }

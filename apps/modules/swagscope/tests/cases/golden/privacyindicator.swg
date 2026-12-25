@@ -19,7 +19,7 @@ using Core, Gui, Pixel
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(root)
     let explorer = unwrap window.explorer
-    completeExplorer(ref host, explorer)
+    completeExplorerCapture(ref host, explorer)
     explorer.setMode(.Names)
     explorer.address.breadcrumb.clear()
     explorer.address.breadcrumb.addItem("Swag Vault")

@@ -62,16 +62,7 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
     let data   = scopeTestFixtureDirectory()
     window.openExplorer(data)
     let explorer = unwrap window.explorer
-    for 16
-    {
-        if not explorer.load.started
-        {
-            break
-        }
-
-        explorer.load.task.wait()
-        host.pump()
-    }
+    completeExplorer(ref host, explorer)
 
     Swag.require(not explorer.load.started)
     window.applyLayout()
@@ -234,16 +225,7 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.openExplorer(root)
     let explorer = unwrap window.explorer
-    for 16
-    {
-        if not explorer.load.started
-        {
-            break
-        }
-
-        explorer.load.task.wait()
-        host.pump()
-    }
+    completeExplorer(ref host, explorer)
 
     Swag.require(not explorer.load.started and explorer.entries.count == 1)
     explorer.suspend()
@@ -260,16 +242,7 @@ func iconOnlyWidth(button: *IconButton)->bool => button.itf.measureContent({}).x
     host.click(rowPoint)
     Swag.require(explorer.selected == 0)
     host.doubleClick(rowPoint)
-    for 16
-    {
-        if not explorer.load.started
-        {
-            break
-        }
-
-        explorer.load.task.wait()
-        host.pump()
-    }
+    completeExplorer(ref host, explorer)
 
     Swag.require(explorer.listing.path == (expect Path.absolute(nested)) and explorer.entries.count == 1)
     explorer.setMode(.Details)

@@ -13,12 +13,7 @@ func addShape(capture: *Capture, timeStart: u64)->*FormShape
 // Waits until the export thread asked the interface for a frame, without answering it.
 func waitFrameRequest(f: *HeadlessFixture)
 {
-    let deadline = Time.monotonicMicroseconds() + 60_000_000
-    while not f.main.mediaExportJob!.frames.isWaiting()
-    {
-        Swag.require(Time.monotonicMicroseconds() < deadline)
-        Thread.sleep(1_ms)
-    }
+    Threading.waitUntil("the export thread to ask for a frame", func|f|()->bool => f.main.mediaExportJob!.frames.isWaiting())
 }
 
 func hasTemporaryExport(folder: string)->bool

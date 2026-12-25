@@ -19,8 +19,8 @@ struct SavedSceneView
     treeMode:    bool
     openFolders: Array!{String}     // Open branches of the tree.
     treeFiles:   TreeFilesChoice
-    card:        String             // Folder whose card the pane shows.
-    follows:     u64                // One more than the index of the followed view, or zero.
+    card:        String     // Folder whose card the pane shows.
+    follows:     u64        // One more than the index of the followed view, or zero.
 }
 
 struct SavedScene
@@ -372,7 +372,9 @@ impl ViewerWorkspace
                                      treeMode: view.treeMode, openFolders: #move view.openFolders,
                                      treeFiles: view.treeFiles, cellPlusOne: view.cellPlusOne, explorerHistory: history})
                 }
-                else if .indexRestartSession.active and not view.card.isEmpty() and .primary.privacy.mayRemember(view.card)
+                else if .indexRestartSession.active and
+                        not view.card.isEmpty() and
+                        .primary.privacy.mayRemember(view.card)
                 {
                     scene.views.add({cellPlusOne: view.cellPlusOne, card: #move view.card})
                 }
@@ -597,9 +599,9 @@ impl IWnd for SceneSwitcherList
 
         painter.fillRect(0, area.height - 35, area.width, 1, colors.line)
         let hints: [3] HintLineItem = [
-            {Input.formatKeyShortcut(.Control, .Tab), text.scene_SwitchNext},
+            {Input.formatKeyShortcut(.Control, .Tab),   text.scene_SwitchNext},
             {Input.formatKeyShortcut(.CtrlShift, .Tab), text.scene_SwitchPrevious},
-            {"", text.scene_SwitchOpen}]
+            {"",                                        text.scene_SwitchOpen}]
         HintLabel.paint(me, painter, {12, area.height - 34, area.width - 24, 34}, hints)
     }
 

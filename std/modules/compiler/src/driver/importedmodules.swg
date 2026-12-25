@@ -63,15 +63,15 @@ impl ImportedSources
         {
             let setup    = ref .set.modules[other]
             var imported = ImportedModule{space: setup.space, shared: .sourcesOf(other, writer)}
-            let above = String.from(Path.directoryName(setup.directory) orelse "")
+            let above    = String.from(Path.directoryName(setup.directory) orelse "")
             imported.module   = setup.name
             imported.home     = setup.directory
             imported.location = .options.root.length and Path.equals(above, Path.combine(.options.root, "std", "modules")) ? String.from("swag@std") : above
             if setup.isInterface and setup.artifact != .Export
             {
-                imported.name    = setup.config.name orelse ""
+                imported.name     = setup.config.name orelse ""
                 imported.isStatic = setup.artifact == .StaticLibrary
-                imported.library = Path.combine(setup.directory, libraryFile(imported.name.toString(), setup.artifact == .StaticLibrary, .options.os))
+                imported.library  = Path.combine(setup.directory, libraryFile(imported.name.toString(), setup.artifact == .StaticLibrary, .options.os))
             }
 
             for ref unit in imported.sources().units

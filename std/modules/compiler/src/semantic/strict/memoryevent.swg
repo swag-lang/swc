@@ -1529,11 +1529,13 @@ impl MemoryChecker
             text = String.from(clause.kind == .Ends ? "ends" : "keeps")
         }
 
+        // What a closure ends of what it captured says which objects end with it: `drops` alone is no other end.
         for ref fact in signature.found where fact.kind != .Result and
+                                              (fact.kind != .Drops or not info.isClosure) and
                                               (fact.kind != .Ends or fact.place.root != .Global or not .isShared(at, fact.place.index)) and
                                               (fact.place.root != .Param or fact.place.index < info.paramCount)
         {
-            text = String.from(fact.kind == .Ends ? "ends" : "keeps")
+            text = String.from(fact.kind == .Ends ? "ends" : fact.kind == .Drops ? "drops" : "keeps")
         }
 
         if not text.isEmpty()

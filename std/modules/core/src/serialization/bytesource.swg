@@ -346,10 +346,12 @@ impl ByteSource
     }
 
     // Reads a little-endian integer of type `T`.
-    mtd readLittleEndian!{T}()->T fail => Math.littleEndianToNative(try .readNative!{T}())
+    mtd readLittleEndian!{T}()->T fail
+        where ends .window => Math.littleEndianToNative(try .readNative!{T}())
 
     // Reads a big-endian integer of type `T`.
-    mtd readBigEndian!{T}()->T fail => Math.bigEndianToNative(try .readNative!{T}())
+    mtd readBigEndian!{T}()->T fail
+        where ends .window => Math.bigEndianToNative(try .readNative!{T}())
 
     // Reads bytes up to the next line feed and returns the line without its terminator.
     //

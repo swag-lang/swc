@@ -1,7 +1,7 @@
 using Core
 
-const ItemCount = 10_000_u64
-const Rounds = 7
+const ItemCount  = 10_000_u64
+const Rounds     = 7
 const Iterations = 20
 const TypeIdText = "b84e8b99-7f6d-4c91-989c-d4e95e580001"
 
@@ -48,8 +48,8 @@ func median(samples: *Array!{u64})->u64
 
 func runOne(label: string, root: *Serialization.Value) fail
 {
-    let expected = try Serialization.TagBin.encode(root)
-    let decoded = try Serialization.TagBin.decode(expected.toSlice())
+    let expected  = try Serialization.TagBin.encode(root)
+    let decoded   = try Serialization.TagBin.decode(expected.toSlice())
     let roundTrip = try Serialization.TagBin.encode(decoded)
     Swag.require(Slice.equals(expected.toSlice(), roundTrip.toSlice()),
                  "packed float arrays must keep their canonical bytes after decode")
@@ -64,6 +64,7 @@ func runOne(label: string, root: *Serialization.Value) fail
             let bytes = try Serialization.TagBin.encode(root)
             Swag.require(bytes.count == expected.count)
         }
+
         stopwatch.stop()
         samples.add(stopwatch.elapsedMicroseconds() / Iterations)
     }

@@ -7,14 +7,12 @@ using Viewers.Model
 private func waitForFrames(host: *Testing.HeadlessHost, window: *ViewerWindow, view: *ModelView, frames: u64)
 {
     host.paint(window)
-    let deadline = Time.monotonicMilliseconds() + 30_000
-    while view.framesShown < frames and Time.monotonicMilliseconds() < deadline
+    Threading.waitUntil("the render thread to present the images", func|host, view, frames|()->bool
     {
-        Threading.Thread.sleep(10_ms)
         host.runFrames(1)
-    }
+        return view.framesShown >= frames
+    })
 
-    Swag.require(view.framesShown >= frames)
     host.paint(window)
 }
 

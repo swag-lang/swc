@@ -10,11 +10,11 @@ using Core, Compiler
     }
 
     var options: Driver.Options
-    var writer    = Driver.RecordWriter{output: func(text) => Console.print(text)}
-    options.directory      = expect Directory.currentPath()
+    var writer = Driver.RecordWriter{output: func(text) => Console.print(text)}
+    options.directory = expect Directory.currentPath()
 
     // The system gives the file of this program. Argument zero is only its name when `PATH` found it.
-    let program            = catch Env.Process.currentExecutablePath() orelse String.from(Env.executablePath())
+    let program = catch Env.Process.currentExecutablePath() orelse String.from(Env.executablePath())
     options.root           = Driver.findRoot(Path.directoryName(program.toString()) orelse ".", options.directory)
     options.compiler       = program
     options.testCompiler   = program

@@ -109,10 +109,7 @@ using Core, Pixel, Gui, Gui.Testing, Viewers
     var session = openTestViewer(Html.viewerPlugin(), ref host.root, fileName)
     let view    = assume cast(*Html.Panel, session.view)
     defer view.setZoom(100)
-    for 128 where session.isLoading!()
-    {
-        host.fireTimers()
-    }
+    completeLoading(ref host, "the html outline to load", func|ref session|()->bool => session.isLoading!())
 
     let outline = assume cast(*DocumentOutline, session.sidePanel!.children[0])
     Swag.require(outline.rows.count == 2 and outline.rows[0].level == 0 and outline.rows[1].level == 2)

@@ -19,17 +19,17 @@ public struct CommandInfo
 {
     public
     {
-        name:             String     // Identifier accepted by command dispatch.
-        target:           String     // Target identifier accepted by command dispatch.
-        targetLabel:      String     // Display name of the target, when supplied.
-        title:            String     // Label shown to the reader.
-        description:      String     // Help for using the command, or its label as a fallback.
-        argumentHelp:     String     // Meaning and format of the command argument tokens.
+        name:             String                            // Identifier accepted by command dispatch.
+        target:           String                            // Target identifier accepted by command dispatch.
+        targetLabel:      String                            // Display name of the target, when supplied.
+        title:            String                            // Label shown to the reader.
+        description:      String                            // Help for using the command, or its label as a fallback.
+        argumentHelp:     String                            // Meaning and format of the command argument tokens.
         arguments:        Array!{Commands.ArgumentInfo}     // Name, type, accepted values and help of each argument, when the owner declares them.
-        argumentRequired: bool       // Whether dispatch needs argument tokens.
-        examples:         Array!{CommandExample}     // Sample invocations available in the current context.
-        enabled:          bool       // Whether the current window can accept the command.
-        reason:           String     // Reason the command is disabled, if the action supplies one.
+        argumentRequired: bool                              // Whether dispatch needs argument tokens.
+        examples:         Array!{CommandExample}            // Sample invocations available in the current context.
+        enabled:          bool                              // Whether the current window can accept the command.
+        reason:           String                            // Reason the command is disabled, if the action supplies one.
     }
 }
 
@@ -946,7 +946,9 @@ private impl TypedLine
         if let unknown = unknownArgument(row.arguments.toSlice(), options.toSlice())
         {
             // The start of a name is not wrong, only unfinished: the arguments under it complete it.
-            if not .partial.isEmpty() and not ended and findOption(options.toSlice(), .partial, prefix: true) != NoOption
+            if not .partial.isEmpty() and
+               not ended and
+               findOption(options.toSlice(), .partial, prefix: true) != NoOption
             {
                 row.disabled = true
                 row.detail.clear()
@@ -1059,9 +1061,9 @@ impl View
 
         for entry in entries where entry.spec.name == name
         {
-            let type  = entry.spec.argumentType
-            let read  = TypedLine.read(name, resolved.rest, type)
-            let row   = .addInvocation(read.line, entry.spec.title, helpText(entry.spec.title, entry.spec.description, entry.spec.argumentHelp, type), entry.spec.argumentRequired, entry.disabled, entry.reason)
+            let type = entry.spec.argumentType
+            let read = TypedLine.read(name, resolved.rest, type)
+            let row  = .addInvocation(read.line, entry.spec.title, helpText(entry.spec.title, entry.spec.description, entry.spec.argumentHelp, type), entry.spec.argumentRequired, entry.disabled, entry.reason)
             row.bindId        = entry.spec.name
             row.catalogTarget = entry.target
             row.signature     = read.hint
@@ -1097,7 +1099,9 @@ impl View
         {
             let option = findOption(options.toSlice(), last)
             let value  = Commands.valueOf(last) orelse ""
-            if option and (Reflection.isEnum(option.type) or Reflection.isBool(option.type)) and not isValueOf(option.type, value)
+            if option and
+               (Reflection.isEnum(option.type) or Reflection.isBool(option.type)) and
+               not isValueOf(option.type, value)
             {
                 valueOf = option
                 partial = value
@@ -1242,12 +1246,12 @@ impl View
     // and the examples of its command.
     mtd addWindowInvocation(route: *const CommandRoute, rest: string, ended: bool)
     {
-        let info       = ref route.info
-        let target     = unwrap route.target
-        let state      = target.sendComputeCommandStateEvent(info.name)
-        let type       = route.argumentType
-        let typed      = TypedLine.read(info.name, rest, type)
-        let row        = .addInvocation(typed.line, info.title, helpText(info.title, info.description, info.argumentHelp, type), info.argumentRequired, not info.enabled, info.reason)
+        let info   = ref route.info
+        let target = unwrap route.target
+        let state  = target.sendComputeCommandStateEvent(info.name)
+        let type   = route.argumentType
+        let typed  = TypedLine.read(info.name, rest, type)
+        let row    = .addInvocation(typed.line, info.title, helpText(info.title, info.description, info.argumentHelp, type), info.argumentRequired, not info.enabled, info.reason)
         with row
         {
             .bindId    = info.name

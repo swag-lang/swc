@@ -12,7 +12,7 @@ func keepEven(a: [..] const u32, o: [..] u32)->u64
         if (v & 1) == 0
         {
             o[k] = v
-            k += 1
+            k    += 1
         }
     }
     return k
@@ -27,7 +27,7 @@ func keepEvenPlain(a: [..] const u32, o: [..] u32)->u64
         if (v & 1) == 0
         {
             o[k] = v
-            k += 1
+            k    += 1
         }
     }
     return k
@@ -42,7 +42,7 @@ func lowerWhere(a: [..] const u32, o: [..] u32)->u64
         let t = a[i] >> 1
         if t < o[i]
         {
-            o[i] = t
+            o[i]    = t
             changed += i
         }
     }
@@ -58,7 +58,7 @@ func lowerWherePlain(a: [..] const u32, o: [..] u32)->u64
         let t = a[i] >> 1
         if t < o[i]
         {
-            o[i] = t
+            o[i]    = t
             changed += i
         }
     }
@@ -74,7 +74,7 @@ func fromThird(a: [..] const u32, o: [..] u32)->u64
         if a[i] > a[i - 3]
         {
             o[k] = cast #wrap (u32, i)
-            k += 1
+            k    += 1
         }
     }
     return k
@@ -89,7 +89,7 @@ func fromThirdPlain(a: [..] const u32, o: [..] u32)->u64
         if a[i] > a[i - 3]
         {
             o[k] = cast #wrap (u32, i)
-            k += 1
+            k    += 1
         }
     }
     return k
@@ -105,7 +105,7 @@ func fromAny(a: [..] const u32, o: [..] u32)->u64
         {
             if a[j] < a[i]
             {
-                o[j] = o[j] + #wrap 1
+                o[j]  = o[j] + #wrap 1
                 total += #wrap j
             }
         }
@@ -123,7 +123,7 @@ func fromAnyPlain(a: [..] const u32, o: [..] u32)->u64
         {
             if a[j] < a[i]
             {
-                o[j] = o[j] + #wrap 1
+                o[j]  = o[j] + #wrap 1
                 total += #wrap j
             }
         }
@@ -142,7 +142,7 @@ func leavesEarly(a: [..] const u32, o: [..] u32)->u64
         if (a[i] & 2) != 0
         {
             o[k] = a[i]
-            k += 1
+            k    += 1
         }
         i += 1
     }
@@ -160,7 +160,7 @@ func leavesEarlyPlain(a: [..] const u32, o: [..] u32)->u64
         if (a[i] & 2) != 0
         {
             o[k] = a[i]
-            k += 1
+            k    += 1
         }
         i += 1
     }
@@ -170,18 +170,18 @@ func leavesEarlyPlain(a: [..] const u32, o: [..] u32)->u64
 #[Swag.Optimize(true), Swag.NoInline]
 func twoWays(a: [..] const u32, o: [..] u32)->u64
 {
-    var low = 0_u64
+    var low  = 0_u64
     var high = a.count
     for v in a
     {
         if v < 0x8000
         {
             o[low] = v
-            low += 1
+            low    += 1
         }
         else
         {
-            high -= 1
+            high    -= 1
             o[high] = v
         }
     }
@@ -191,18 +191,18 @@ func twoWays(a: [..] const u32, o: [..] u32)->u64
 #[Swag.Optimize(false), Swag.NoInline]
 func twoWaysPlain(a: [..] const u32, o: [..] u32)->u64
 {
-    var low = 0_u64
+    var low  = 0_u64
     var high = a.count
     for v in a
     {
         if v < 0x8000
         {
             o[low] = v
-            low += 1
+            low    += 1
         }
         else
         {
-            high -= 1
+            high    -= 1
             o[high] = v
         }
     }
@@ -219,7 +219,7 @@ func strides(a: [..] const u32, o: [..] u32)->u64
         if a[i] > 0x7000
         {
             o[k] = a[i] + #wrap cast #wrap (u32, i)
-            k += 1
+            k    += 1
         }
         i += 3
     }
@@ -236,7 +236,7 @@ func stridesPlain(a: [..] const u32, o: [..] u32)->u64
         if a[i] > 0x7000
         {
             o[k] = a[i] + #wrap cast #wrap (u32, i)
-            k += 1
+            k    += 1
         }
         i += 3
     }
@@ -252,7 +252,7 @@ func hundred(a: [..] const u32, o: [..] u32)->u64
         if (a[i] & 4) != 0
         {
             o[k] = a[i]
-            k += 1
+            k    += 1
         }
     }
     return k
@@ -267,7 +267,7 @@ func hundredPlain(a: [..] const u32, o: [..] u32)->u64
         if (a[i] & 4) != 0
         {
             o[k] = a[i]
-            k += 1
+            k    += 1
         }
     }
     return k
@@ -279,7 +279,7 @@ func fill(a, o: [..] u32, seed: u32)
     var s = seed
     for i in a.count
     {
-        s  = s * #wrap 1664525 + #wrap 1013904223
+        s    = s * #wrap 1664525 + #wrap 1013904223
         a[i] = (s >> 8) & 0xFFFF
         o[i] = (s >> 12) & 0x7FFF
     }

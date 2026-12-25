@@ -837,6 +837,7 @@ func foldMath(kind: IntrinsicKind, values: [..] const Operand, isShort: bool)->f
         result = Swag.atan(x)
 
     case .ATan2:
+
         // The function returns the sum of two NaN, with its second argument first.
         result = x != x or y != y ? addFloats(y, x) : Swag.atan2(x, y)
 

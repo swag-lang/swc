@@ -32,28 +32,20 @@ func workerTimerRelease(thread: *const Threading.Thread)
     g_workerTimerReleased.raise()
 }
 
-func waitForWorkerTimer(flag: *Swag.AtomicFlag)->bool
+func waitForWorkerTimer(flag: *Swag.AtomicFlag)
 {
-    var elapsed: Time.Stopwatch
-    elapsed.start()
-    while not flag.isRaised() and elapsed.elapsedMilliseconds() < 5000
-    {
-        Threading.Thread.sleep(1_ms)
-    }
-
-    return flag.isRaised()
+    Threading.waitUntil("the timer thread raises the flag", func|flag|()->bool => flag.isRaised())
 }
 
 #[Swag.TestTag("integration.timer")]
 #test
 {
     g_workerTimerCalls.store(0)
-    var timer  = expect Time.Timer.create(60_s, ref workerTimerCount)
-    let before = Time.monotonicTicks()
+    var timer = expect Time.Timer.create(60_s, ref workerTimerCount)
+
+    // Releasing does not wait for the delay to elapse: the callback would have run by then.
     timer.release()
     timer.release()
-    let elapsed = Time.monotonicTicks() - before
-    Swag.require(elapsed < 5 * Time.monotonicFrequency())
     Swag.require(g_workerTimerCalls.load() == 0)
 }
 
@@ -66,27 +58,19 @@ func waitForWorkerTimer(flag: *Swag.AtomicFlag)->bool
     g_workerTimerContinue.reset()
     g_workerTimerReleaseStarted.reset()
     g_workerTimerReleased.reset()
-    var timer   = expect Time.Timer.create(1_ms, ref workerTimerBlocked, periodic: true)
-    let entered = waitForWorkerTimer(ref g_workerTimerEntered)
-    if not entered
-    {
-        g_workerTimerContinue.raise()
-        timer.release()
-        Swag.require(entered)
-        return
-    }
-
+    var timer = expect Time.Timer.create(1_ms, ref workerTimerBlocked, periodic: true)
+    waitForWorkerTimer(ref g_workerTimerEntered)
     Threading.Thread.sleep(10_ms)
     let entriesBeforeRelease = g_workerTimerEntries.load()
     var releaser: Threading.Thread
     expect releaser.init(ref workerTimerRelease, ref timer)
     expect releaser.start()
-    let releaseStarted = waitForWorkerTimer(ref g_workerTimerReleaseStarted)
+    waitForWorkerTimer(ref g_workerTimerReleaseStarted)
     Threading.Thread.sleep(10_ms)
     let releasedEarly = g_workerTimerReleased.isRaised()
     g_workerTimerContinue.raise()
     releaser.wait()
-    Swag.require(releaseStarted and not releasedEarly and g_workerTimerReleased.isRaised())
+    Swag.require(not releasedEarly and g_workerTimerReleased.isRaised())
     Swag.require(entriesBeforeRelease == 1 and g_workerTimerEntries.load() == 1)
     Swag.require(g_workerTimerCalls.load() == 1)
     timer.release()

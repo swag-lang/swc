@@ -126,7 +126,7 @@ impl PointWeights
     // clusters, which stands for the model placing the mesh. Reports whether one does.
     mtd const apply(part: *MeshPart)->bool
         where ends part.primitive.influences
-        => .points.apply(ref part.primitive, part.origins.toSlice(), cast(u32, .clusters.count))
+            => .points.apply(ref part.primitive, part.origins.toSlice(), cast(u32, .clusters.count))
 }
 
 impl ShapeTarget

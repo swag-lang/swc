@@ -55,7 +55,7 @@ impl DivisionMerger
             .open.clear()
             for at in block.first until block.first + block.count
             {
-                let inst = ref function.code[at]
+                let inst     = ref function.code[at]
                 let isMerged = isDivision(inst) and .pair(function, at)
                 if .open.count and writesValue(inst)
                 {

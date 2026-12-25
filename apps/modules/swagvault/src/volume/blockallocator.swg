@@ -229,7 +229,10 @@ impl BlockAllocator
 
     // Returns one block to the free list.
     mtd release(block: u64)
-        where ends .free { .releaseRun(block, 1) }
+        where ends .free
+    {
+        .releaseRun(block, 1)
+    }
 
     // Frees the blocks `[first, first + count)` once the pending change is durable.
     mtd deferReleaseRun(first, count: u64)
@@ -243,7 +246,10 @@ impl BlockAllocator
 
     // Frees one block once the pending change is durable.
     mtd deferRelease(block: u64)
-        where ends .deferredFree { .deferReleaseRun(block, 1) }
+        where ends .deferredFree
+    {
+        .deferReleaseRun(block, 1)
+    }
 
     // Returns every deferred extent to the free list. Called once the change that dropped them
     // is durable, and followed by [[BlockAllocator.completeCommit]].

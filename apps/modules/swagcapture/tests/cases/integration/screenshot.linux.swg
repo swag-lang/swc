@@ -477,10 +477,14 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
     var peer   = expect Env.startProcess(Env.StartInfo{fileName: "python3", arguments: [script.toString()],
                                                        standardError: .Pipe})
     defer { discard catch peer.kill(); discard catch peer.waitForExit(); }
-    let deadline = Time.monotonicMilliseconds() + 5000
-    g_App.sigFrame += func|deadline|(_)
+
+    // The selection ends the command. The application is stopped only when the peer failed, or
+    // when nothing at all happened for so long that the run is hung.
+    var guard: Time.Stopwatch
+    guard.start()
+    g_App.sigFrame += func|ref peer, ref guard|(_)
     {
-        if Time.monotonicMilliseconds() > deadline
+        if (not peer.isRunning() and peer.exitCode() != 0) or guard.elapsedMilliseconds() > 600_000
         {
             g_Exit = true
         }
@@ -488,7 +492,7 @@ func setActiveCaptureWindow(capture: *X11Capture, window: u32)
 
     main.sendCommandEvent(ActionCapture.Area)
     g_App.sigFrame.clear()
-    Swag.require(expect peer.tryWaitForExit(3000_ms))
+    discard expect peer.waitForExit()
     Swag.require(peer.exitCode() == 0, peer.standardError())
     let physical     = unwrap main.editWnd.getCapture()
     let physicalPath = physical.file

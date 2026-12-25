@@ -62,16 +62,11 @@ enum MeshCookOwner
             started.signal()
             if owner == .Replaced
             {
-                var timer: Time.Stopwatch
-                timer.start()
-                while not context.isCancelled() and timer.elapsedMilliseconds() < 2000
-                {
-                    Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
-                }
+                Threading.waitUntil("the replaced pack cancels its decode", func|context|()->bool => context.isCancelled())
             }
             else
             {
-                discard try proceed.waitFor(Time.Duration.fromMilliseconds(5000))
+                proceed.wait()
             }
 
             result.cancelled = context.isCancelled()
@@ -84,7 +79,7 @@ enum MeshCookOwner
             streaming.loader.release(dependency)
         }
 
-        let enteredDecode = expect entered.waitFor(Time.Duration.fromMilliseconds(5000))
+        entered.wait()
         var shared: Streaming.Request
         if owner == .Replaced
         {
@@ -101,8 +96,7 @@ enum MeshCookOwner
             resume.signal()
         }
 
-        let ended = expect finished.waitFor(Time.Duration.fromMilliseconds(5000))
-        Swag.require(enteredDecode and ended)
+        finished.wait()
         Swag.check(outcome.cancelled == (owner != .Shared))
         Swag.check((outcome.bytes != 0) == (owner == .Shared))
         cache.waitPublications()

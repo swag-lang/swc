@@ -337,7 +337,10 @@ private impl SlotPromoter
         while at != NoValue
         {
             let piece = ref .pieces[at]
-            if piece.type == .V128 and piece.offset % 16 == 0 and piece.offset < offset + 16 and offset < piece.offset + 16
+            if piece.type == .V128 and
+               piece.offset % 16 == 0 and
+               piece.offset < offset + 16 and
+               offset < piece.offset + 16
             {
                 count += 1
             }
@@ -596,8 +599,8 @@ private impl SlotPromoter
             while at < next
             {
                 let type: IrType = at % 8 == 0 and next - at >= 8 ? .I64 :
-                    at % 4 == 0 and next - at >= 4 ? .I32 :
-                    at % 2 == 0 and next - at >= 2 ? .I16 : .I8
+                                   at % 4 == 0 and next - at >= 4 ? .I32 :
+                                   at % 2 == 0 and next - at >= 2 ? .I16 : .I8
                 discard .addPiece(origin.slot, cast(u32, at), type)
                 at += sizeOf(type)
             }

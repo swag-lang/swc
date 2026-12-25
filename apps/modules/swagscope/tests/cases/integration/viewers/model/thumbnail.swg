@@ -61,24 +61,16 @@ using Core, Core.Math, Gui, Pixel
     window.applyLayout()
     explorer.requestPreview()
 
-    let deadline = Time.monotonicMilliseconds() + 60_000
-    while Time.monotonicMilliseconds() < deadline
+    Threading.waitUntil("the model thumbnails to be drawn", func|host = ref host, explorer|()->bool
     {
         host.pump()
-        var pending = false
         for preview in explorer.previews where preview.started
         {
-            pending = true
-            break
+            return false
         }
 
-        if not pending
-        {
-            break
-        }
-
-        Threading.Thread.sleep(1_ms)
-    }
+        return true
+    })
 
     var rendered: u64
     for ref entry in explorer.entries

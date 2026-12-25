@@ -72,10 +72,7 @@ func waitForSubtitles(reader: *Reader)
 {
     var picture: PlanarFrame
     expect reader.decodeFramePlanesInto(ref picture, 0)
-    while not reader.pictureSubtitleTrackCount()
-    {
-        Threading.Thread.sleep(1_ms)
-    }
+    reader.waitForIndex()
 }
 
 func requireFile(name: string, format: Subtitle.PictureFormat, language: string, expected: [..] const Expected)
@@ -148,10 +145,7 @@ func requireFile(name: string, format: Subtitle.PictureFormat, language: string,
 {
     let reader = expect Reader.open(videoFixturePath("generated-vobsub.mp4"))
     var other  = expect Reader.open(videoFixturePath("generated-vobsub-zlib.mkv"))
-    for 10_000 where not other.pictureSubtitleTrackCount()
-    {
-        Threading.Thread.sleep(1_ms)
-    }
+    other.waitForIndex()
 
     Swag.require(reader.pictureSubtitleTrackCount() == 1 and reader.subtitleTrackCount() == 0)
     let info = unwrap reader.pictureSubtitleTrackInfo(0)

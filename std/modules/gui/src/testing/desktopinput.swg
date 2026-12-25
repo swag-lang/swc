@@ -31,8 +31,11 @@ impl DesktopInput
         result.started = true
         surface.bringToFront()
         result.focusNative()
-        app.runFrame()
-        result.requireNativeFocus()
+        Threading.waitUntil("the desktop to give the test window the keyboard focus", func|result = ref result|()->bool
+        {
+            result.app.runFrame()
+            return result.hasNativeFocus()
+        })
         return result
     }
 
@@ -54,9 +57,7 @@ impl DesktopInput
         var screen = point
         .surface.surfaceToScreen(ref screen)
         .sendNativeMotion(screen)
-        .app.runFrame()
-        .requireNativeFocus()
-        .requireNativePointerAt(screen)
+        .waitForPointer(screen)
         let hit = .surface.wnd.windowAt(point.x, point.y, false)
         if hit != target
         {
@@ -71,42 +72,52 @@ impl DesktopInput
         }
     }
 
+    // The desktop delivers focus and pointer position on its own time: frames run until both
+    // have arrived.
+    private mtd waitForPointer(screen: Math.Point)
+    {
+        Threading.waitUntil("the desktop pointer to reach the test window", func|input = me, screen|()->bool
+        {
+            input.app.runFrame()
+            return input.hasNativeFocus() and input.hasNativePointerAt(screen)
+        })
+    }
+
     // Clicks the current center of a visible control, following its actual layout.
     mtd click(target: *Wnd)
     {
-        var watch: Time.Stopwatch
-        watch.start()
         var previous: Math.Rectangle
-        while true
+        Threading.waitUntil("the desktop click target to become stable and actionable", func|input = me, target, ref previous|()->bool
         {
-            .app.runFrame()
+            input.app.runFrame()
             let rect = target.surfaceRect()
-            if rect == previous and
-               not rect.isEmpty() and
-               not target.wndFlags.has(.Hidden) and
-               not target.wndFlags.has(.Disabled)
+            if rect != previous or
+               rect.isEmpty() or
+               target.wndFlags.has(.Hidden) or
+               target.wndFlags.has(.Disabled)
             {
-                let center = Math.Point{target.position.width * 0.5, target.position.height * 0.5}
-                let point  = target.localToSurface(center)
-                var screen = point
-                .surface.surfaceToScreen(ref screen)
-                .sendNativeMotion(screen)
-                .app.runFrame()
-                if target.surfaceRect() == rect and .surface.wnd.windowAt(point.x, point.y, false) == target
-                {
-                    .requireNativeFocus()
-                    .requireNativePointerAt(screen)
-                    break
-                }
+                previous = rect
+                return false
             }
 
-            if watch.elapsedMilliseconds() > 3000
+            let center = Math.Point{target.position.width * 0.5, target.position.height * 0.5}
+            let point  = target.localToSurface(center)
+            var screen = point
+            input.surface.surfaceToScreen(ref screen)
+            input.sendNativeMotion(screen)
+            input.app.runFrame()
+            // The point can land on what the target holds, such as the view inside a panel.
+            var hit = input.surface.wnd.windowAt(point.x, point.y, false)
+            while hit and hit != target
             {
-                Swag.require(false, "desktop click target did not become stable and actionable")
+                hit = hit.parent
             }
 
-            previous = rect
-        }
+            return target.surfaceRect() == rect and
+                   hit == target and
+                   input.hasNativeFocus() and
+                   input.hasNativePointerAt(screen)
+        })
 
         .sendNativeButton(true)
         .app.runFrame()

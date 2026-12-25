@@ -36,14 +36,14 @@ func registrationPeer() fail
 
     // GIO must launch an executable with literal shell and desktop field-code characters.
     let executable = Path.combine(root, "viewer $literal `quoted` \"name\" %.sh")
-    discard try File.writeAllText(executable, "#!/bin/sh\nprintf '%s' \"$1\" > \"$SWAG_REGISTRATION_OPENED\"\n")
+    discard try File.writeAllText(executable, "#!/bin/sh\nprintf '%s' \"$1\" > \"$SWAG_REGISTRATION_OPENED.tmp\"\n/bin/mv \"$SWAG_REGISTRATION_OPENED.tmp\" \"$SWAG_REGISTRATION_OPENED\"\n")
     let permissions = try Env.runProcess("chmod", ["+x", executable.toString()])
     Swag.require(permissions.exitCode() == 0)
     let quoted = Env.associateFileExtension(".txt", "swag-xdg-quoted", executable)
     Swag.require(quoted)
     let document = Path.combine(root, "document space café.txt")
     discard try File.writeAllText(document, "example")
-    let marker      = Path.combine(root, "opened")
+    var marker      = Path.combine(root, "opened")
     var environment = Env.currentEnvironment()
     environment.set("SWAG_REGISTRATION_OPENED", marker)
     let quotedDesktop = Path.combine(applications, "swag-xdg-quoted.desktop")
@@ -51,10 +51,7 @@ func registrationPeer() fail
     let launched      = try Env.runProcess(Env.StartInfo{fileName: "gio", arguments: arguments, environment: ref environment,
                                                          standardOutput: .Pipe, standardError: .Pipe})
     Swag.require(launched.exitCode() == 0, String.from(launched.standardError()).toString())
-    for 200 where not File.exists(marker)
-    {
-        Threading.Thread.sleep(Time.Duration.fromMilliseconds(10))
-    }
+    Threading.waitUntil("gio launches the program", func|ref marker|()->bool => File.exists(marker))
 
     let opened = try File.readAllText(marker)
     Swag.require(opened == document)
@@ -151,8 +148,7 @@ func registrationPeer() fail
             }
         }
 
-        let completed = expect process.tryWaitForExit(Time.Duration.fromSeconds(15))
-        Swag.require(completed)
+        discard expect process.waitForExit()
         if process.exitCode() != 0
         {
             Console.print(String.from(process.standardOutput()))

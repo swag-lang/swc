@@ -78,32 +78,27 @@ func makePairJpeg(scan: [..] const u8)->Array!{u8}
     let workers = Swag.workerCount()
     Swag.setWorkerCount(4)
     defer Swag.setWorkerCount(workers)
-    if Swag.workerCount() < 2
-    {
-        return
-    }
-
     let source = makePairJpeg(PairGradient)
     let bytes  = source.toSlice()
-    var entered, ready: Swag.AtomicFlag
-    var task: Swag.Task!{Array!{u16}}
+    var entered, ready: Sync.Event
+    entered.init()
+    ready.init()
+
+    // A thread of its own, so that no worker count can make the submission run here and wait for itself. The task
+    // comes first, to outlive the thread that runs it.
+    var task:   Swag.Task!{Array!{u16}}
+    var worker: Swag.Executor
+    worker.start()
     task.submit(func|bytes, ref entered, ref ready|()->Array!{u16} fail
     {
-        discard entered.raise()
-        while not ready.isRaised()
-        {
-            Threading.Thread.sleep(1_ms)
-        }
-
+        entered.signal()
+        ready.wait()
         return try Raw.decodeDngLosslessJpeg(bytes, 24, 8, 8)
-    })
+    },
+                executor: ref worker)
 
-    while not entered.isRaised()
-    {
-        Threading.Thread.sleep(1_ms)
-    }
-
+    entered.wait()
     task.cancel()
-    discard ready.raise()
+    ready.signal()
     requireError(try task.take(), Jpg.DecodeCancelledError)
 }

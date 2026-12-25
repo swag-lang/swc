@@ -255,6 +255,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     let gpu: IDevice = device
     if not gpu.features().compute or not Swag.workerCount()
     {
+        reportSkippedCase()
         return
     }
 
@@ -270,14 +271,9 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     job.started = true
     device.pipelineLaneLimit = lanes
     var gate = Sync.Event.create()
-    var timedOut: Swag.AtomicFlag
-    job.work.submit(func|job, ref gate, ref timedOut|()
+    job.work.submit(func|job, ref gate|()
     {
-        if not (expect gate.waitFor(5_000_ms))
-        {
-            discard timedOut.raise()
-        }
-
+        gate.wait()
         job.run()
     },
                     .Background)
@@ -294,7 +290,6 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
         Swag.require(not device.adoptCompute(desc).isValid())
         Swag.require((expect drawCover(gpu, cover)).g > 250)
         let after = device.stats()
-        Swag.require(not timedOut.isRaised())
         Swag.require(after.blockingCompiles == before.blockingCompiles and after.awaitedPipelines == before.awaitedPipelines)
     }
 
@@ -313,6 +308,7 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
     let gpu: IDevice = device
     if not gpu.features().meshShaders
     {
+        reportSkippedCase()
         return
     }
 
@@ -369,11 +365,11 @@ func drawFrames(device: *VulkanDevice, renderer: *Renderer, scene: *const Scene)
                             pushConstantBytes: 16, cullMode: .None, depthTest: false, attachments: {samples: 1}}
     let material = expect device.queueMaterialPipeline(desc)
     defer gpu.destroyPipeline(material)
-    for 5_000 where not (expect device.materialPipelineReady(material))
+    Threading.waitUntil("the queued material pipeline is ready", func|device, material|()->bool
     {
-        Threading.Thread.sleep(1_ms)
         device.swapCooked()
-    }
+        return expect device.materialPipelineReady(material)
+    })
 
     let before = device.stats()
     Swag.require(expect device.materialPipelineReady(material))

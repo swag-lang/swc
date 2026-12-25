@@ -607,7 +607,10 @@ private func envWindowProc(hWnd: HWND, msg: UINT, wParam: WPARAM, lParam: LPARAM
 impl Window
 {
     mtd setNativeHandle(nativeHandle: HWND)
-        where .nativeHandle keeps nativeHandle { .nativeHandle = cast(maybe *const void, nativeHandle) }
+        where .nativeHandle keeps nativeHandle
+    {
+        .nativeHandle = cast(maybe *const void, nativeHandle)
+    }
 
     private mtd const win32Handle()->HWND => cast(HWND, .nativeHandle)
 

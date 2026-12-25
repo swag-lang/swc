@@ -45,7 +45,7 @@ func verifyDynamicallyLoadedRuntimeContext()
     var thread: Threading.Thread
     expect thread.init(ref probeThread, ref probe)
     expect thread.start()
-    Swag.assert(expect thread.waitFor(Time.Duration.fromSeconds(10)))
+    thread.wait()
     Swag.assert(probe.isStable and probe.isShared == not isInMemory and probe.context != mainContext)
 
     let symbol = library.symbol("ctxDynamicCatchesCoreFailure")
@@ -128,14 +128,9 @@ func verifyDynamicallyLoadedRuntimeContext()
 
     #static if #os == Swag.TargetOs.Linux
     {
-        let childPath = Format.toString("/proc/%", closedChildId)
-        var clock: Time.Stopwatch
-        clock.start()
-        while Directory.exists(childPath.toString()) and clock.elapsedMilliseconds() < 5000
-        {
-            Threading.Thread.sleep(10_ms)
-        }
-        Swag.assert(not Directory.exists(childPath.toString()))
+        // A zombie keeps its entry, so this only completes once the closed child is reaped.
+        var childPath = Format.toString("/proc/%", closedChildId)
+        Threading.waitUntil("the closed child is reaped", func|ref childPath|()->bool => not Directory.exists(childPath.toString()))
     }
 
     var reloaded = expect NativeLibrary.load(path)
@@ -189,13 +184,7 @@ func verifyDynamicallyLoadedRuntimeContext()
         Swag.require(childId != 0)
         library.close()
 
-        let childPath = Format.toString("/proc/%", childId)
-        var clock: Time.Stopwatch
-        clock.start()
-        while Directory.exists(childPath.toString()) and clock.elapsedMilliseconds() < 5000
-        {
-            Threading.Thread.sleep(10_ms)
-        }
-        Swag.require(not Directory.exists(childPath.toString()))
+        var childPath = Format.toString("/proc/%", childId)
+        Threading.waitUntil("the closed child is reaped", func|ref childPath|()->bool => not Directory.exists(childPath.toString()))
     }
 }

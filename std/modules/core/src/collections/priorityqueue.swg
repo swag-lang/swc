@@ -117,6 +117,7 @@ impl PriorityQueue
     //
     // Requests at or below the current capacity, including zero, do nothing.
     mtd reserve(newCapacity: u64)
+        where ends .items.buffer
     {
         if newCapacity <= .capacity()
         {
@@ -141,6 +142,8 @@ impl PriorityQueue
     //
     // The value is copied; pass it with `#move` to transfer it.
     mtd push(value: #fwd T)
+        where .items.buffer keeps value
+        where ends .items.buffer
     {
         .items.add(#fwd value)
         .count += 1
@@ -187,6 +190,7 @@ impl PriorityQueue
 
     // Removes and returns the highest-priority element and asserts if the queue is empty.
     mtd pop()->T
+        where ends .items.buffer
     {
         Swag.assert(.count > 0, "priority queue is empty")
         .items.swap(0, .count - 1)
@@ -223,6 +227,7 @@ impl PriorityQueue
 
     // Removes all elements while retaining allocated storage and the selected comparator.
     mtd clear()
+        where ends .items.buffer
     {
         .items.clear()
         .count = 0
@@ -230,6 +235,7 @@ impl PriorityQueue
 
     // Removes all elements and releases allocated storage.
     mtd free()
+        where ends .items.buffer
     {
         .items.free()
         .count = 0

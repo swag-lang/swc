@@ -56,12 +56,7 @@ func checkFile(name: string, keyInterval: u64)
 #test
 {
     var reader = expect Reader.open(videoFixturePath("av1-libaom-hidden.webm"))
-    var tries  = 0
-    while reader.audioTrackCount() == 0 and tries < 1000
-    {
-        Threading.Thread.sleep(1_ms)
-        tries += 1
-    }
+    reader.waitForIndex()
 
     Swag.require(reader.audioTrackCount() == 1)
     let sound = unwrap reader.audioTrack(0)

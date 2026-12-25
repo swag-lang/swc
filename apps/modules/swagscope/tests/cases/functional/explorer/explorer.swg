@@ -6,18 +6,16 @@ func fixture(name: string)->String => scopeTestFixturePath(name, #curlocation)
 
 internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
-    for 16
+    Threading.waitUntil("the exploration to end", func|host, explorer|()->bool
     {
-        if not explorer.load.started
+        if explorer.load.started
         {
-            return
+            explorer.load.task.wait()
+            host.pump()
         }
 
-        explorer.load.task.wait()
-        host.pump()
-    }
-
-    Swag.require(false, "exploration did not settle")
+        return not explorer.load.started
+    })
 }
 
 // Opening the folder again before its listing lands hides and shows the page in between: the end
@@ -236,6 +234,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     Swag.require(window.searchBox.text() == ".txt" and window.searchGroup.isVisible())
     Swag.require(not explorer.searchButton.showsFocusRing())
     window.closeFile()
+    completeViewerClosing(ref host, window)
     Swag.require(not window.explorerActive and window.home.isLocallyVisible())
 }
 
@@ -264,19 +263,17 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
 
     func waitForRefresh(host: *Testing.HeadlessHost, explorer: *Explorer)
     {
-        for 200
+        Threading.waitUntil("the folder watcher to request a refresh", func|host, explorer|()->bool
         {
             host.tickTimer(explorer.watchTimer)
-            if explorer.load.started
+            if not explorer.load.started
             {
-                completeExplorer(host, explorer)
-                return
+                return false
             }
 
-            Threading.Thread.sleep(5_ms)
-        }
-
-        Swag.require(false, "the folder watcher did not request a refresh")
+            completeExplorer(host, explorer)
+            return true
+        })
     }
 
     expect File.writeAllText(added, "new")
@@ -331,22 +328,43 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     explorer.entries[1].attempted = true
     explorer.cached.add(1)
 
-    let originalRevision = explorer.listingRevision
-    expect File.writeAllText(staging, "finished replacement")
-    for 5
+    // A change reloads at once, so a change the page must not answer shows as soon as it is read.
+    explorer.watchDebounce = 0
+
+    // Writes a file the page ignores and ticks the watcher until it has read past it: every change
+    // made before it has then been read as well.
+    func readFolderChanges(host: *Testing.HeadlessHost, explorer: *Explorer, folder: string)
     {
-        Threading.Thread.sleep(100_ms)
-        host.tickTimer(explorer.watchTimer)
-        Swag.require(not explorer.load.started and explorer.watchRefreshAt == 0)
+        var sentinel = Path.combine(folder, Format.toString(".swag-export-%.tmp", Guid64.random()))
+        expect File.writeAllText(sentinel, "sentinel")
+        Threading.waitUntil("the folder watcher to read its changes", func|host, explorer, ref sentinel|()->bool
+        {
+            host.tickTimer(explorer.watchTimer)
+            completeExplorer(host, explorer)
+            return Path.equals(explorer.load.ignoredChange, sentinel)
+        })
+
+        expect File.delete(sentinel)
     }
 
-    expect File.move(saved, staging)
-    for 240 where explorer.listingRevision == originalRevision
+    // Ticks the watcher until the listing says what `listed` expects.
+    func waitForListing(host: *Testing.HeadlessHost, explorer: *Explorer, listed: func||(*Explorer)->bool)
     {
-        Threading.Thread.sleep(5_ms)
-        host.tickTimer(explorer.watchTimer)
-        completeExplorer(ref host, explorer)
+        Threading.waitUntil("the folder watcher to publish the changes", func|host, explorer, ref listed|()->bool
+        {
+            host.tickTimer(explorer.watchTimer)
+            completeExplorer(host, explorer)
+            return listed(explorer)
+        })
     }
+
+    let originalRevision = explorer.listingRevision
+    expect File.writeAllText(staging, "finished replacement")
+    readFolderChanges(ref host, explorer, folder)
+    Swag.require(explorer.listingRevision == originalRevision and explorer.watchRefreshAt == 0)
+
+    expect File.move(saved, staging)
+    waitForListing(ref host, explorer, func(explorer) => explorer.entries.count == 2 and explorer.entries[0].size == 20)
 
     Swag.require(explorer.listingRevision == originalRevision + 1 and explorer.entries.count == 2)
     Swag.require(explorer.entries[0].size == 20)
@@ -356,50 +374,27 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     var writer = expect File.open(saved, .Append, .Write, .ReadWrite | .Delete)
     expect writer.writeAll(" first block")
     expect writer.flush()
-    for 6
-    {
-        Threading.Thread.sleep(100_ms)
-        host.tickTimer(explorer.watchTimer)
-        Swag.require(not explorer.load.started and explorer.listingRevision == originalRevision + 1)
-    }
+    readFolderChanges(ref host, explorer, folder)
+    Swag.require(explorer.listingRevision == originalRevision + 1)
 
     // A second completed save can appear while the first writer still holds its handle.
     expect File.writeAllText(Path.combine(folder, "c.txt"), "done")
-    for 240 where explorer.listingRevision == originalRevision + 1
-    {
-        Threading.Thread.sleep(5_ms)
-        host.tickTimer(explorer.watchTimer)
-        completeExplorer(ref host, explorer)
-    }
+    waitForListing(ref host, explorer, func(explorer) => explorer.entries.count == 3 and explorer.entries[2].size == 4)
+    Swag.require(explorer.entries[0].size == 20)
 
-    Swag.require(explorer.entries.count == 3 and explorer.entries[0].size == 20)
-    let beforeClose = explorer.listingRevision
     expect writer.writeAll(" second block")
     expect writer.flush()
-    for 6
-    {
-        Threading.Thread.sleep(100_ms)
-        host.tickTimer(explorer.watchTimer)
-        Swag.require(not explorer.load.started and explorer.listingRevision == beforeClose)
-    }
+    readFolderChanges(ref host, explorer, folder)
+    Swag.require(explorer.entries[0].size == 20)
 
     writer.close()
-    for 240 where explorer.listingRevision == beforeClose
-    {
-        Threading.Thread.sleep(5_ms)
-        host.tickTimer(explorer.watchTimer)
-        completeExplorer(ref host, explorer)
-    }
-
-    Swag.require(explorer.listingRevision == beforeClose + 1 and explorer.entries[0].size == 45)
+    waitForListing(ref host, explorer, func(explorer) => explorer.entries[0].size == 45)
     Swag.require(explorer.entries[1].texture.handle == texture.handle)
-    for 6
-    {
-        Threading.Thread.sleep(100_ms)
-        host.tickTimer(explorer.watchTimer)
-        completeExplorer(ref host, explorer)
-        Swag.require(explorer.listingRevision == beforeClose + 1)
-    }
+
+    // Nothing is left to publish.
+    let afterClose = explorer.listingRevision
+    readFolderChanges(ref host, explorer, folder)
+    Swag.require(explorer.listingRevision == afterClose)
 }
 
 // A click on a packaged book or comic opens its reader rather than the archive explorer.
@@ -483,6 +478,7 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     Swag.require(window.infoSheet.isLocallyVisible())
     Swag.require(Utf8.contains(window.infoSheet.text(), "zip/archive.zip"))
     window.closeFile()
+    completeViewerClosing(ref host, window)
     Swag.require(window.home.isLocallyVisible() and not window.infoSheet.isLocallyVisible())
 }
 
@@ -575,10 +571,15 @@ internal func completeExplorer(host: *Testing.HeadlessHost, explorer: *Explorer)
     Swag.require(not explorer.listing.isArchive)
 }
 
+// The day the archive page measures its dates from: its member dates must not depend on the run.
+internal const ArchiveToday = Time.DateTime{2026, 11, 21, 15, 0, 0, 0}
+
 // An archive is a page: its folders and members as quiet rows with their dates, "Extract All…" on
 // the title's line, and the chosen member in the sheet with Open and "Extract…".
+// Pins [[g_ExplorerClock]]; the caller restores it.
 internal func archivePage(host: *Testing.HeadlessHost, light: bool)->*ViewerWindow
 {
+    g_ExplorerClock = ArchiveToday
     host.setup(1280, 800)
     host.surface.updateFlags(SurfaceFlags.StandardWindow | SurfaceFlags.NoShadow)
     if light
@@ -609,6 +610,7 @@ internal func archivePage(host: *Testing.HeadlessHost, light: bool)->*ViewerWind
 #test
 {
     var host: Testing.HeadlessHost
+    defer g_ExplorerClock = {}
     let window   = archivePage(ref host, light: false)
     let explorer = unwrap window.explorer
     let back     = explorer.backButton
@@ -645,18 +647,16 @@ internal func archivePage(host: *Testing.HeadlessHost, light: bool)->*ViewerWind
 
 internal func completeExtraction(host: *Testing.HeadlessHost, explorer: *Explorer)
 {
-    for 16
+    Threading.waitUntil("the extraction to end", func|host, explorer|()->bool
     {
-        if not explorer.extraction.started
+        if explorer.extraction.started
         {
-            return
+            explorer.extraction.task.wait()
+            host.pump()
         }
 
-        explorer.extraction.task.wait()
-        host.pump()
-    }
-
-    Swag.require(false, "extraction did not settle")
+        return not explorer.extraction.started
+    })
 }
 
 // Extracting writes the members under the chosen folder, keeps a file already there, and says how

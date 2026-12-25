@@ -25,12 +25,7 @@ func storeSearchBook(first, second: string)->String fail
 
 func finishEpubSearch(host: *HeadlessHost, window: *ViewerWindow)
 {
-    for 8 where window.searchTimer
-    {
-        let view = assume cast(*Epub.Panel, window.currentView)
-        view.regexSearch.task.wait()
-        host.fireTimer(window.searchTimer)
-    }
+    drainViewerSearch(host, window)
 
     Swag.require(window.searchTimer == null and window.searchComplete)
 }

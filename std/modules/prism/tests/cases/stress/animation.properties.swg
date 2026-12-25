@@ -88,9 +88,10 @@ func microseconds(watch: *const Time.Stopwatch)->f64
 }
 
 // Plays `materials` animated materials over a hundred thousand instances and returns the
-// microseconds the fastest frame takes on each side: posing the world, then updating the material
-// table and the traced scene. A steady frame allocates nothing.
-func measure(materials: u32)->{pose: f64, draw: f64}
+// microseconds the fastest frame takes on each side, posing the world, then updating the material
+// table and the traced scene, and the animated materials the renderer follows. A steady frame
+// allocates nothing.
+func measure(materials: u32)->{pose: f64, draw: f64, followed: u64, revision: u64}
 {
     var scene           = litGrid(materials)
     var device: RecordingDevice
@@ -116,7 +117,7 @@ func measure(materials: u32)->{pose: f64, draw: f64}
     context.allocator = ref counting
     defer context.allocator = previous
 
-    var result: #returntype = {1e9, 1e9}
+    var result: #returntype = {1e9, 1e9, 0, 0}
     var watch:  Time.Stopwatch
     for frame in 40
     {
@@ -149,6 +150,8 @@ func measure(materials: u32)->{pose: f64, draw: f64}
     }
 
     Swag.require(counting.count == 0, Format.toString("a steady frame of % materials allocates % times", materials, counting.count))
+    result.followed = renderer.animatedMaterials.count
+    result.revision = renderer.materialRevision
     return result
 }
 
@@ -164,7 +167,8 @@ func measure(materials: u32)->{pose: f64, draw: f64}
         Console.printf("% animated materials among % instances: pose % us, tables % us per frame\n", count, Side * Side, time.pose, time.draw)
         if not count
         {
-            Swag.require(time.draw < 20, "a scene without animated materials pays for them")
+            // With none followed, a frame stops at a comparison: no table is read or written.
+            Swag.require(time.followed == 0 and time.revision == 0, "a scene without animated materials pays for them")
             continue
         }
     }

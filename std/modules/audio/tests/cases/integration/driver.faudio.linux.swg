@@ -43,17 +43,8 @@ func audioMakeTestTone()->String
 
 func audioWaitForFrame(voice: *Voice, frame: u64)
 {
-    for 3000
-    {
-        if voice.playbackSampleFrame() >= frame
-        {
-            return
-        }
-
-        Threading.Thread.sleep(1_ms)
-    }
-
-    Swag.require(false, "native audio cursor did not advance")
+    // A voice that played to its end stops and no longer advances: a thread held up past the end does not wait for it.
+    Threading.waitUntil("the native audio cursor to advance", func|voice, frame|()->bool => voice.playbackSampleFrame() >= frame or not voice.isPlaying())
 }
 
 struct AudioDiskMeasurement
@@ -196,7 +187,20 @@ func audioRenderDisk(path: string, routing: u32, pitch: f32)->AudioDiskMeasureme
     expect voice.setLoopRange(LoopStart, LoopEnd)
     expect voice.seekSampleFrame(LoopStart)
     expect voice.play()
-    Threading.Thread.sleep(500_ms)
+
+    // Wait for the sound to reach the disk rather than for a duration: the loop has gone round many times then.
+    Threading.waitUntil("the loop to render twenty thousand frames", func()->bool
+    {
+        let data    = expect File.readAllBytes(Env.variable("SDL_DISKAUDIOFILE"))
+        let samples = cast([*] const f32, data.storage())
+        var audible: u64
+        for index in data.count / 8 where Math.abs(samples[index * 2]) > 0.01
+        {
+            audible += 1
+        }
+
+        return audible > 20_000
+    })
     Swag.require(voice.isPlaying())
     Swag.require(voice.playbackSampleFrame() >= LoopStart and voice.playbackSampleFrame() < LoopEnd)
     expect voice.stop()

@@ -116,7 +116,7 @@ func drawModes(gpu: Prism.IDevice, scene: *Prism.Scene, camera: Prism.OrbitCamer
         }
 
         let result = expect gpu.readTarget(target)
-        let output = Path.combine(Env.getSpecialDirectory(.Temp), path)
+        let output = testCapturePath(path)
         expect result.save(output.toString())
         return result
     }

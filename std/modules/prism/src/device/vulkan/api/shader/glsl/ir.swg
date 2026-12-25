@@ -52,7 +52,10 @@ impl WordBuffer
         }
 
         mtd add(op: SpvOp)
-            where ends .words { discard .begin(op, 1); }
+            where ends .words
+        {
+            discard .begin(op, 1)
+        }
 
         mtd add(op: SpvOp, a: u32)
             where ends .words

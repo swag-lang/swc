@@ -206,7 +206,7 @@ impl IActionUI for ModelCommands
                 evt.help    = evt.toolTip
                 evt.toolTipHints.add(HintLineItem{strings.key_Move, strings.hint_Move})
                 evt.toolTipHints.add(HintLineItem{"Shift ← ↑ ↓ →", strings.hint_Look})
-                glyph       = .FitView
+                glyph = .FitView
             }
 
             if evt.toolTip.isEmpty()

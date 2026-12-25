@@ -3,8 +3,10 @@
 Usage: tool.py batches [dm] [-bc release|devmode] [--goldens|--vulkan [--long]] [--module WORKSPACE/NAME] [--workers N]
 
 One process per module stops at the first test that panics and hides every failure after it. This
-runner builds each test executable once, runs it over small batches of files, and resumes with the
-files that have not started after a failure. A single pass therefore reports every failing file.
+runner splits each module into batches of files, has the compiler build and run one executable per
+batch, and resumes with the files that have not started after a failure. A single pass therefore
+reports every failing file. The compiler selects tests when it builds, so an executable never holds
+more than the files and tags of its batch. A batch that starts no test of its own files fails.
 The functional tests run by default and the goldens, in Release, with --goldens. --vulkan runs the
 Vulkan integrations, in Release, on Linux with the lavapipe driver unless the caller chose one;
 --long runs those too slow for a software driver. The other integrations keep their own pass.
@@ -22,15 +24,19 @@ import tempfile
 import threading
 import time
 
-from tool import LONG_VULKAN_TAG, VULKAN_TAG, vulkan_environment
+from tool import LONG_VULKAN_TAG, VULKAN_TAG, module_stage, vulkan_environment
 
 WORKSPACES = ('std', 'apps')
 HOST_DIRECTORIES = {'integration', 'journeys', 'desktop'}
 MINIMUM_FREE_MEMORY = 1536 * 1024 * 1024
-MAXIMUM_BATCH = 12
+BATCHES_PER_WORKER = 2
+BUILD_ONLY_TAG = 'batches.build-only'
+# The compiler reports a selection without any test, which the build-only pass asks for.
+NO_TEST = 'cmd_err_test_filter_no_match'
 EVENT = re.compile(r'\[swag\.test\] event=(start|pass|fail) .*?name=(\S+)')
 TALLY = re.compile(r'\[swag\.test\] executed=\d+ failed=\d+')
 MESSAGE = re.compile(r'^message: (.*)$', re.MULTILINE)
+GOLDEN = re.compile(r'Swag\.TestTag\(\s*"golden"\s*\)')
 
 
 def free_memory():
@@ -54,7 +60,10 @@ def free_memory():
 
 
 def test_files(module, *, windows, tag=None):
-    """List the module's headless test sources, or those holding `tag`, relative to the module."""
+    """List the module's headless test sources, or those holding `tag`, relative to the module.
+
+    Without a tag, a source whose tests are all goldens is left out, since the functional pass runs none.
+    """
     tagged = tag and re.compile(r'Swag\.TestTag\(\s*"' + re.escape(tag) + r'"\s*\)')
     hosted = HOST_DIRECTORIES if not tag or not tag.startswith('integration.') else ()
     foreign = '.linux.swg' if windows else '.win32.swg'
@@ -64,8 +73,12 @@ def test_files(module, *, windows, tag=None):
         if source.name.endswith(foreign) or set(hosted).intersection(relative.parts[:-1]) or relative.parts[0].startswith('.'):
             continue
         text = source.read_text(encoding='utf-8-sig', errors='replace')
-        if re.search(r'^\s*#test\b', text, re.MULTILINE) and (not tagged or tagged.search(text)):
-            files.append(relative.as_posix())
+        tests = len(re.findall(r'^\s*#test\b', text, re.MULTILINE))
+        if not tests or (tagged and not tagged.search(text)):
+            continue
+        if not tag and len(GOLDEN.findall(text)) >= tests:
+            continue
+        files.append(relative.as_posix())
     return files
 
 
@@ -75,26 +88,30 @@ def foreign_module(module, *, windows):
 
 
 def batches(files, workers):
-    """Split the files. Events name a test by its base name, so a batch never repeats one."""
-    size = max(1, min(MAXIMUM_BATCH, len(files) // (workers * 4) + 1))
-    result, names = [], set()
-    for file in files:
-        name = file.rsplit('/', 1)[-1].lower()
-        if not result or len(result[-1]) == size or name in names:
+    """Split the files. Events name a test by its base name, so a batch never repeats one.
+
+    Files are dealt round robin, so that neighbors, which often share a subject and a cost, spread out.
+    """
+    count = max(1, min(len(files), workers * BATCHES_PER_WORKER))
+    result = [[] for _ in range(count)]
+    names = [set() for _ in range(count)]
+    for index, file in enumerate(files):
+        name = base_name(file)
+        for offset in range(len(result)):
+            target = (index + offset) % len(result)
+            if name not in names[target]:
+                break
+        else:
+            target = len(result)
             result.append([])
-            names = set()
-        result[-1].append(file)
-        names.add(name)
-    return result
+            names.append(set())
+        result[target].append(file)
+        names[target].add(name)
+    return [batch for batch in result if batch]
 
 
-def build_file(module, files):
-    """Return a file whose tests always run, since a filter that selects none is an error."""
-    for file in files:
-        source = (module / file).read_text(encoding='utf-8-sig', errors='replace')
-        if '#global if' not in source and 'Swag.TestTag' not in source:
-            return file
-    return files[0]
+def base_name(file):
+    return file.rsplit('/', 1)[-1].lower()
 
 
 def read_events(output):
@@ -107,65 +124,99 @@ def read_events(output):
     return started, passed, failed
 
 
+def started_files(files, started):
+    """Return the files of a batch that a test event names."""
+    seen = {name.rsplit(':', 1)[0].replace('\\', '/').rsplit('/', 1)[-1].lower() for name in started}
+    return [file for file in files if base_name(file) in seen]
+
+
 def unstarted(files, started):
     """Return the files of a stopped batch that no test event names."""
-    seen = {name.rsplit(':', 1)[0].replace('\\', '/').rsplit('/', 1)[-1].lower() for name in started}
-    return [file for file in files if file.rsplit('/', 1)[-1].lower() not in seen]
+    named = set(started_files(files, started))
+    return [file for file in files if file not in named]
 
 
 class Runner:
-    def __init__(self, source_root, configuration, workers, logs, timeout, tag=None, environment=None):
-        self.tag, self.environment = tag, environment
+    def __init__(self, source_root, compiler, configuration, workers, logs, timeout, tag=None, environment=None):
+        self.compiler, self.tag, self.environment = compiler, tag, environment
         self.source_root, self.configuration, self.workers = source_root, configuration, workers
         self.logs, self.timeout = logs, timeout
         self.jobs = queue.Queue()
         self.lock = threading.Lock()
         self.count = 0
-        self.passed, self.failures = {}, {}
+        self.passed, self.failures, self.silent = {}, {}, {}
 
     def add(self, workspace, module):
         files = test_files(self.source_root / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=self.tag)
-        self.passed[workspace, module], self.failures[workspace, module] = 0, 0
+        self.passed[workspace, module], self.failures[workspace, module], self.silent[workspace, module] = 0, 0, []
         for batch in batches(files, self.workers):
             self.jobs.put((workspace, module, batch))
         return len(files)
 
-    def launch(self, workspace, module, files):
-        suffix = '.exe' if sys.platform == 'win32' else ''
-        executable = (self.source_root / workspace / '.output' / module / 'test' / self.configuration / 'x86_64' /
-                      (module + '.test' + suffix))
-        # A path that starts at the module keeps 'mesh.swg' from selecting 'usd.mesh.swg'.
-        selection = ['swag.test-file=' + normalize(f'modules/{module}/{file}') for file in files]
-        command = [str(executable), 'swag.test', 'swag.test-tag=' + (self.tag or '!golden'), *selection, 'swag.sandbox',
-                   'swag.sandbox.corpus=' + str(self.source_root / workspace)]
+    def command(self, workspace, module, files, options):
+        """Return the compiler command that builds and runs the tests of `files`."""
+        selection = []
+        for file in files:
+            # A path that starts at the module keeps 'mesh.swg' from selecting 'usd.mesh.swg'.
+            selection += ['--test-file', f'modules/{module}/{file}']
+        tag = ['--test-tag', self.tag or '!golden']
+        options = ['--build-cfg', self.configuration, *selection, *tag, '--no-test-jit', *options]
+        return module_stage(self.compiler, self.source_root, workspace, 'test', module, options).command
+
+    def execute(self, command):
         try:
             result = subprocess.run(command, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
-                                    cwd=self.source_root.parent, env=self.environment, timeout=self.timeout, check=False)
+                                    cwd=self.source_root, env=self.environment, timeout=self.timeout, check=False)
             return result.returncode, result.stdout.decode('utf-8', 'replace')
         except subprocess.TimeoutExpired as error:
             return 1, (error.stdout or b'').decode('utf-8', 'replace') + f'\nmessage: no end after {self.timeout} s\n'
 
+    def build(self, workspace, module):
+        """Build the module and what it imports once, before batches compile it side by side."""
+        options = ['--build-cfg', self.configuration, '--test-tag', BUILD_ONLY_TAG, '--no-test-jit']
+        command = module_stage(self.compiler, self.source_root, workspace, 'test', module, options).command
+        return self.execute(command)
+
+    def launch(self, workspace, module, files):
+        output_directory = self.logs / 'out' / threading.current_thread().name
+        return self.execute(self.command(workspace, module, files, ['--out-dir', str(output_directory)]))
+
+    def report(self, workspace, module, name, status, message, log):
+        print(f'fail {workspace}/{module} {name} exit={status & 0xffffffff:#x} {message} log={log}', flush=True)
+
     def run_batch(self, workspace, module, files):
+        first = True
         while files:
             while (free := free_memory()) is not None and free < MINIMUM_FREE_MEMORY:
                 time.sleep(2)
             status, output = self.launch(workspace, module, files)
             started, passed, failed = read_events(output)
+            ran = started_files(files, started)
             with self.lock:
                 self.count += 1
                 log = self.logs / f'{module}-{self.count}.log'
                 log.write_text(output, encoding='utf-8')
                 self.passed[workspace, module] += len(passed)
+                match = MESSAGE.search(output)
+                message = match.group(1)[:200] if match else ''
                 if status:
                     names = failed or [f'files {", ".join(files)}']
                     self.failures[workspace, module] += len(names)
-                    message = MESSAGE.search(output)
                     for name in names:
-                        print(f'fail {workspace}/{module} {name} exit={status & 0xffffffff:#x} '
-                              f'{message.group(1)[:200] if message else ""} log={log}', flush=True)
-            if not status or not started:
-                return
-            files = unstarted(files, started)
+                        self.report(workspace, module, name, status, message, log)
+                elif first and not ran:
+                    # A selection that runs nothing proves nothing, whatever the exit status says.
+                    self.failures[workspace, module] += 1
+                    self.report(workspace, module, f'files {", ".join(files)}', 1, 'no test of these files started', log)
+            remaining = unstarted(files, started)
+            first = False
+            if not ran or len(remaining) == len(files):
+                break
+            if not status:
+                with self.lock:
+                    self.silent[workspace, module] += remaining
+                break
+            files = remaining
 
     def work(self):
         while True:
@@ -176,15 +227,11 @@ class Runner:
             self.run_batch(*job)
 
     def run(self):
-        threads = [threading.Thread(target=self.work) for _ in range(self.workers)]
+        threads = [threading.Thread(target=self.work, name=f'worker{index}') for index in range(self.workers)]
         for thread in threads:
             thread.start()
         for thread in threads:
             thread.join()
-
-
-def normalize(path):
-    return path.lower() if sys.platform == 'win32' else path
 
 
 def select_modules(source_root, names):
@@ -209,7 +256,7 @@ def main(arguments=None):
     parser.add_argument('--module', action='append', default=[], metavar='WORKSPACE/NAME')
     parser.add_argument('--workers', type=int)
     parser.add_argument('--log-dir', type=Path, help='directory outside the checkout; temporary by default')
-    parser.add_argument('--timeout', type=int, default=900, help='seconds one batch may take')
+    parser.add_argument('--timeout', type=int, default=3600, help='seconds one batch may take, its build included')
     arguments = list(sys.argv[1:] if arguments is None else arguments)
     devmode = arguments[:1] == ['dm']
     args = parser.parse_args(arguments[1:] if devmode else arguments)
@@ -226,26 +273,24 @@ def main(arguments=None):
     if args.workers < 1 or args.timeout < 1:
         raise ValueError('--workers and --timeout need a positive count')
     root = Path(__file__).resolve().parent.parent
-    logs = args.log_dir or Path(tempfile.mkdtemp(prefix='swag-batches-'))
+    default = root / 'tools/compiler/swc/.output' / ('devmode' if devmode else 'release') / \
+        ('swc.exe' if sys.platform == 'win32' else 'swc')
+    compiler = Path(os.environ.get('SWC_DEVMODE_COMPILER' if devmode else 'SWC_COMPILER', str(default))).absolute()
+    if not compiler.is_file():
+        raise ValueError(f'no compiler at {compiler}; build it with `tool.py swc`')
+    logs = (args.log_dir or Path(tempfile.mkdtemp(prefix='swag-batches-'))).absolute()
     logs.mkdir(parents=True, exist_ok=True)
     begin = time.monotonic()
-    runner = Runner(root, args.build_cfg, args.workers, logs, args.timeout, tag,
+    runner = Runner(root, compiler, args.build_cfg, args.workers, logs, args.timeout, tag,
                     vulkan_environment(os.environ) if args.vulkan else None)
     broken = 0
     for workspace, module in select_modules(root, args.module):
-        files = test_files(root / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=tag)
-        if not files:
+        if not test_files(root / workspace / 'modules' / module, windows=sys.platform == 'win32', tag=tag):
             continue
-        # The executable holds every test, whatever the filter: one file is enough to build it. An
-        # integration would not run without its tag, so a headless file builds for them.
-        folder = root / workspace / 'modules' / module
-        built = build_file(folder, test_files(folder, windows=sys.platform == 'win32') or files if args.vulkan else files)
+        status, output = runner.build(workspace, module)
         log = logs / f'build-{module}.log'
-        with log.open('wb') as stream:
-            status = subprocess.call([sys.executable, str(root / 'tools/tool.py'), workspace, *(['dm'] if devmode else []),
-                                      'test', module, '-bc', args.build_cfg, '--test-file',
-                                      f'modules/{module}/{built}'], stdout=stream, stderr=subprocess.STDOUT)
-        if status and 'event=start' not in log.read_text(encoding='utf-8', errors='replace'):
+        log.write_text(output, encoding='utf-8')
+        if status and NO_TEST not in output:
             broken += 1
             print(f'fail build {workspace}/{module} exit={status & 0xffffffff:#x} log={log}', flush=True)
             continue
@@ -253,7 +298,10 @@ def main(arguments=None):
     print(f'built in {time.monotonic() - begin:.0f} s', flush=True)
     runner.run()
     for (workspace, module), passed in runner.passed.items():
+        silent = runner.silent[workspace, module]
         print(f'{workspace}/{module}: {passed} passed, {runner.failures[workspace, module]} failed')
+        if silent:
+            print(f'note {workspace}/{module}: no test ran in {", ".join(sorted(silent))}')
     print(f'done in {time.monotonic() - begin:.0f} s, logs in {logs}')
     return int(bool(broken or any(runner.failures.values())))
 

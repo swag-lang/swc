@@ -531,6 +531,28 @@ impl Assembler
         .rm(0, 0x01 | (cast(u32, what) << 3), wide ? 0x48 : 0, src, dst)
     }
 
+    // `dst op= src`, where `dst` is an integer of `1 << sizeLog2` bytes in memory.
+    mtd update(what: Alu, sizeLog2: u8, dst: Mem, src: Reg)
+        where ends .fixups
+    {
+        let rex: u8 = sizeLog2 == 3 ? 0x48 : not sizeLog2 and src >= 4 ? 0x40 : 0
+        .rm(sizeLog2 == 1 ? 0x66 : 0, (sizeLog2 ? 0x01 : 0x00) | (cast(u32, what) << 3), rex, src, dst)
+    }
+
+    // `dst op= imm`, where `dst` is an integer of `1 << sizeLog2` bytes in memory. One of two bytes takes a short `imm`.
+    mtd updateImm(what: Alu, sizeLog2: u8, dst: Mem, imm: s32)
+        where ends .fixups
+    {
+        if sizeLog2 >= 2
+        {
+            .aluImm(what, sizeLog2 == 3, memOperand(dst), imm)
+            return
+        }
+
+        .rm(sizeLog2 ? 0x66 : 0, sizeLog2 ? 0x83 : 0x80, 0, cast(u8, what), dst, 1)
+        .byte(cast #wrap(u8, imm))
+    }
+
     // Compares an integer of `1 << sizeLog2` bytes.
     mtd compare(sizeLog2: u8, a: Reg, b: Operand)
         where ends .fixups

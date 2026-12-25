@@ -1,0 +1,1 @@
+Pushed the replacement of 52da498373: 'Scope: keep the refused matches while a file opens, without holding the search back' (5ac95eaffc). Windows release: swagscope functional 2272/2272, goldens 404/404, journey inspectbytes ok. Merge it before running Scope tests.

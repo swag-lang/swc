@@ -102,6 +102,11 @@ impl CpuDevice
     mtd stageSource(glsl: string, stage: Vulkan.Shader.Stage, fileName: string)->Vulkan.Shader.Source
         where result from me or glsl or fileName
     {
+        if isSwagStage(glsl)
+        {
+            return {text: glsl, stage: stage, fileName: fileName, dialect: .Swag}
+        }
+
         return {text: glsl, stage: stage, fileName: fileName, dialect: .Implicit, features: .shaderFeatures}
     }
 
@@ -330,7 +335,7 @@ impl CpuDevice
     // of the same name of `previous`, the stage before it.
     mtd loadFragment(desc: PipelineDesc, previous: *const Vulkan.Shader.Reflection)->Array!{u32} fail
     {
-        let text  = try .stageText(desc.shaders.glslFragment)
+        let text  = try .stageText(desc.shaders.text(.Fragment, .shaderLanguage))
         var words = try .loadStage(.stageSource(text, .Fragment, "fragment"), desc.shaders.name)
         var locations: Array!{Vulkan.Shader.LocationAssignment}
         for output in previous.outputs
@@ -406,7 +411,7 @@ impl CpuDevice
             }
         }
 
-        let text          = try .stageText(desc.shaders.glslVertex)
+        let text          = try .stageText(desc.shaders.text(.Vertex, .shaderLanguage))
         let vertex        = try .loadStage(.stageSource(text, .Vertex, "vertex"), desc.shaders.name)
         let vertexWords   = vertex.toSlice()
         let vertexStage   = try Vulkan.Shader.Reflection.parse(vertexWords)
@@ -431,7 +436,7 @@ impl CpuDevice
         try desc.shaders.checkName()
         try checkPushConstants(desc.pushConstantBytes)
 
-        let text  = try .stageText(desc.shaders.glslCompute)
+        let text  = try .stageText(desc.shaders.text(.Compute, .shaderLanguage))
         let words = try .loadStage(.stageSource(text, .Compute, "compute"), desc.shaders.name)
         return try .createComputeOf(desc, words.toSlice())
     }

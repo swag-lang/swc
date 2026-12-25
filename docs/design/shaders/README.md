@@ -1,11 +1,12 @@
 # Shaders in Swag
 
-Status: proposal. Nothing on this page exists yet, and no backlog entry depends on it.
+Status: `swc` compiles shaders (phase 1). Prism contains it and draws with shaders of both languages while its GLSL is
+written again in Swag, one folder at a time (phase 2).
 
-`swc` learns a second kind of target, SPIR-V, and shaders become ordinary Swag functions. Swag gets what it lacks for
-them, starting with vectors. Prism reads other shader languages through codecs, as it reads images and scenes: GLSL is
-the first one. A codec turns its text into Swag, and this Swag is what gets compiled. The GLSL compiler of Prism goes
-away.
+`swc` has a second kind of target, SPIR-V, and shaders are ordinary Swag functions. Swag got what it lacked for them,
+starting with vectors. Prism holds the compiler as a module and compiles each variant of a shader when it needs it, as
+it does with its own GLSL compiler. Both languages stay side by side, to be compared, until every shader is in Swag. The
+GLSL and its compiler then go away together.
 
 ## Goals
 
@@ -13,9 +14,8 @@ away.
    language lacks is [added to it](#additions-to-the-language), for all programs and not as a dialect.
 2. **One declaration for both sides.** The structure that the CPU fills is the one that the shader reads.
 3. **Mistakes are build errors.** `swc sema` checks every shader that a program uses.
-4. **One way to SPIR-V.** A Swag shader is compiled with the program, which ships its words. A shader in another
-   language goes through a [codec](#shader-codecs), which only turns its text into Swag. The [cooking](#cooking) of
-   Prism then compiles this Swag, with the same compiler.
+4. **One way to SPIR-V.** A program can ship the words of a shader that it knows when it is built. Prism compiles the
+   others while it runs, with the same compiler: see [Cooking](#cooking).
 5. **The code of a real shader compiler.** A shader written in Swag is never slower than the same one written in GLSL,
    on a GPU or on `Prism.SoftGpu`. This is a condition to replace a shader, not a hope: see
    [Performance](#performance).
@@ -28,8 +28,8 @@ shaders and their replacements.
 
 | Part | Size | Fate |
 | --- | --- | --- |
-| GLSL sources of Prism | 136 files, 27,333 lines | Read by the codec, then saved as Swag |
-| GLSL compiler of Prism, `device/vulkan/api/shader/glsl` | 27,161 lines, of which about 9,300 optimize and write SPIR-V | Its lexer and preprocessor go to the codec, the rest is removed |
+| GLSL sources of Prism | 136 files, 27,333 lines | Written again in Swag, then removed |
+| GLSL compiler of Prism, `device/vulkan/api/shader/glsl` | 27,161 lines, of which about 9,300 optimize and write SPIR-V | Removed at the switch |
 | Reflection, layout, remap and cook around it | about 1,060 lines, with a public API | Reflection stays for foreign SPIR-V, the rest goes |
 | GLSL 3.30 sources of Pixel | 15 files, 966 lines | Not part of this design for now |
 
@@ -227,13 +227,12 @@ Swag sources --> tree --> semantic --> IR --> optimizer (x64 plan) --> x64
 | --- | --- | --- |
 | Vectors, swizzles, `groupshared` | `std/modules/compiler/src/syntax`, `semantic` and `backend/x64` | The language, for every target |
 | Attributes, `shaderOf`, `Swag.Gpu` | `runtime/gpu.swg` | Declarations of what the compiler implements |
-| Bindless handles | `std/modules/prism/src/shader` | `ShaderBuffer!{T}`, `ShaderTexture2D` and the others, over the tables of Prism |
+| Shaders of Prism | `std/modules/prism/src`, in the `shaders` folder of what uses them | `Shading`: the vectors and the tables of Prism in `device/shaders/common.swg`, then one file for each shader |
 | Device program | `std/modules/compiler/src/semantic` | Lowering for the GPU, and the refusals above |
 | Vectors and GPU plan | `std/modules/compiler/src/ir` | Types, which passes run, traits of the new operations |
 | SPIR-V backend | `std/modules/compiler/src/backend/spirv` | Addresses, control flow, types, writer |
-| Shader codecs | `std/modules/prism/src/shader`, one folder for each | Registry, GLSL codec. From text to Swag text, nothing else |
-| Cooker of Swag shaders | `std/modules/prism/src/device/vulkan`, with `ShaderCache` | From Swag text to SPIR-V, through the module `compiler` |
-| Specializer | `std/modules/prism/src/device/vulkan` | Sets constants in SPIR-V and removes dead code |
+| Compiler of texts | `std/modules/compiler/src/driver/shadertext.swg` | `Driver.ShaderText`: a shader from its sources, its name and its generic arguments, in the process that asks |
+| Cooker of Swag shaders | `swagshader.swg` and `vulkan/swagcompiler.swg` in `std/modules/prism/src/device`, with `ShaderCache` | From the text of a stage to SPIR-V, through the module `compiler` |
 
 ### Device program
 
@@ -374,25 +373,28 @@ when it is installed.
 
 ## Permutations
 
-The preprocessor is replaced by two tools, chosen by who knows the value.
+A generic constant replaces the preprocessor. The code is different for each value: `#static if` chooses the
+declarations, and an ordinary condition on the constant is folded.
 
-**The program knows it when it is built: a generic constant.** The pass, the traversal of rays, the filter of a blur.
-The code is different for each, and `#static if` chooses the declarations. `Swag.shaderOf(traceProbes!{true})` names one,
-and only those that the program names are compiled. Their arguments are numbers, booleans and values of an enumeration.
+**The program knows it when it is built.** The pass, the filter of a blur. `Swag.shaderOf(traceProbes!{true})` names a
+variant, and only those that the program names are compiled. Their arguments are numbers, booleans and values of an
+enumeration.
 
 ```swag
 #[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
 func traceProbes!{Hardware: bool}(push: ProbePush) { ... }
 ```
 
-**The scene decides it: a specialization.** The parameter is a structure that the renderer already has.
+**The scene decides it.** A material permutation is a `ShaderKey`, 64 bits found when a model is opened. Prism gives
+these bits as one argument to the compiler that it contains, and gets a module that has only what this material needs.
 
 ```swag
 #[Swag.Shader(.Fragment)]
-func shadeMaterial!{Pass: ShadingPass}(input: SurfaceVaryings, push: DrawPush, #[Swag.Specialize] key: ShaderKey)->F32x4
+func shadeMaterial!{Key: u64, Pass: ShadingPass}(input: SurfaceVaryings, push: DrawPush)->F32x4
 {
+    const Material = keyOf(Key)
     var normal = Swag.vecNormalized(input.normal)
-    if key.hasTexture(.Normal)
+    if Material.hasTexture(.Normal)
     {
         normal = perturbedNormal(input, push, normal)
     }
@@ -400,19 +402,12 @@ func shadeMaterial!{Pass: ShadingPass}(input: SurfaceVaryings, push: DrawPush, #
 }
 ```
 
-Each 32 bits of it become a specialization constant of SPIR-V, whose id is their place and whose value is zero until
-the program gives it. The conditions are ordinary ones. An element whose index is only known on the GPU is read in an
-array made of these constants. Prism gives the key of the
-material to the specializer, which sets the constants, folds the conditions that depend on them and removes the code
-and the inputs that nothing uses. The driver then gets a module as small as today. The result is cached with the hash
-of the module and the key, as `Prism.ShaderCache` does now.
-
-The specializer is a pass over SPIR-V words, not a compiler. Before it exists, `VkSpecializationInfo` gives the same
-picture and leaves the work to the driver; on `Prism.CpuDevice` it needs a small change, since SoftGpu keeps the
-default of each constant.
-
 Fallback pipelines, pipeline lanes and the native cache of the driver stay as they are: they answer the cost of the
 driver, which this design does not change.
+
+`#[Swag.Specialize]` gives a specialization constant of SPIR-V to a program that ships one module for several variants
+and leaves the work to the driver. Prism does not use it: a module made for one variant is smaller, its driver works
+less on it, and the compiler is there anyway.
 
 ## Performance
 
@@ -598,7 +593,7 @@ Each shader has two references, compiled from its GLSL version: the compiler of 
 | --- | --- | --- |
 | Instructions, inverse throughput, latency, registers | RADV without a card, for `navi21` and `navi31` | No value more than 1% higher, and no spilled register that the reference does not have |
 | Time on a GPU | `bench/render-benchmark`, on the Arc and the RTX that Prism already uses | Within the spread of repeated runs of the reference |
-| Time to cook a shader, codec included | In the program, once warm | Set from the times of phase 1, see [the cost](#the-cost-of-a-cook) |
+| Time to cook a shader | In the program, once warm | None: see [the cost](#the-cost-of-a-cook), which a cook pays once |
 | Time of the driver to build the pipeline | With an empty driver cache | Within the same spread |
 
 **The GPU decides.** The time on `Prism.SoftGpu` is recorded beside these values and rejects nothing: no change that
@@ -626,131 +621,61 @@ barriers of a workgroup have to advance together, so this is a project of its ow
   cause is found.
 - `--debug` writes the names and the lines in the module.
 - An unchanged shader is not compiled again: its key is the IR that its entry point reaches.
-- `prism.shader.save input: output:` writes the Swag of a shader that a codec reads. It is an operation of
-  `Core.Commands`, and calls the same function as a program does.
 
-## Shader codecs
+## Two languages side by side
 
-Prism reads a scene through `ISceneImporter`, whatever its format. It reads a shader in the same way:
+`ShaderSources` has a field in each language for each stage. `VulkanDeviceOptions.shaderLanguage`, the same option of
+`CpuDeviceOptions`, or the variable `SWAG_PRISM_LANGUAGE` set to `swag`, asks for Swag. A pipeline that has all its
+stages in Swag then uses them, and the others keep GLSL, so that any program runs with what is written so far. The
+default is GLSL until the switch.
 
-```swag
-// Turns the text of one shader language into Swag.
-public interface IShaderCodec
-{
-    // Names the language, its extensions and its version.
-    mtd format()->ShaderFormat
+### The files
 
-    // Tells whether `text` is in this language, when nothing else says it.
-    mtd matches(text: string)->bool
+A shader file is compiled twice.
 
-    // Writes the Swag source of one shader.
-    mtd decode(source: ShaderText, options: ShaderDecodeOptions)->SwagShader fail
-}
+- **As a source of Prism.** Its structures are those that the renderer fills, so a push block is declared once. `swc
+  sema` checks its code and compiles its entry points that are not generic, so that a mistake is an error of the build.
+- **As a text.** The program embeds it, without its comments, and gives it to the compiler for each variant.
 
-Prism.Shader.registerCodec!{GlslCodec}()     // GLSL to Swag.
-Prism.Shader.registerCooker()                // Swag to SPIR-V, with the compiler.
-```
-
-```text
-            codec, on the fly             cooking
-GLSL text ---------------------> Swag text ---------> SPIR-V --> tiers of the cache --> driver
-                                     |
-                                     +--> saved as shader.swg, if asked
-```
-
-- `ShaderSources` takes, for each stage, a `ShaderCode` made by `shaderOf` or a text and its language. Swag is one of
-  these languages, and has no codec: its text goes straight to the cooking.
-- The codec works in memory, each time a shader has to be cooked. It reads no cache and writes none, calls no compiler
-  and does not know SPIR-V.
-- A `SwagShader` holds the text, the place in the original of each of its lines, and notes on what a reader should
-  know. The text is what gets compiled, so what is saved for a permutation is what ran. An error of `swc` in it is
-  shown at the line of the GLSL.
-- HLSL, WGSL and others are other codecs later. Each one only writes Swag, and the cooking does not change.
+So these files are in the namespace `Shading`, and only use each other and `Swag`.
 
 ### Cooking
 
-`ShaderCache` already cooks a shader as any other asset: `find` looks it up in the tiers without ever compiling,
-`cook` compiles what no tier holds, on a pipeline lane, while a frame draws with the fallback. All this stays. Only
-what the cooker does changes: it takes the Swag text, from the codec or from the program, and gives it to the module
-`compiler`, where it calls the GLSL compiler today.
+A stage in Swag is one text: a line that names the function and the bits of its generic arguments, then the files. The
+rest of Prism handles it as one in GLSL. `ShaderCache.find` looks it up in the tiers without ever compiling,
+`ShaderCache.cook` compiles what no tier holds, on a pipeline lane, while a frame draws with the fallback.
 
-- **The key** hashes the text that the program gives, its macros, the options, the version of the codec and the
-  identity of the compiler. A shader that a tier holds then runs neither the codec nor the compiler, and `find` stays
-  a few small reads. A new version of the codec cooks its shaders again.
-- **A baked set** is made and shipped as now. A program that has one opens its cache with `compile` off and needs no
-  compiler.
-- **The cooker holds the compiler, not the codec.** The two are registered apart. A program whose shaders are all Swag
-  functions, or all baked, does not register the cooker and is not larger. One that cooks contains the module
-  `compiler`, which depends on `core` only. This works today: on `master` at a6524087, a program of 5.4 MB on Linux
-  takes a text to optimized IR.
-- **It needs no source on the disk.** The computer of a user has no `std`. The runtime, with the vectors and
-  `Swag.Gpu`, is already inside the compiler. Prism includes the sources of its handles and of the matrices of
-  `Core.Math`, which are parsed and checked once: `startImports` and `startOwn` of `Lowering` already separate imports
-  from the shader.
-- **It is not a sandbox.** The device program refuses what a shader cannot do, and nothing of the shader runs at
-  compile time. The shader is still one that the program chose to load.
+- **The key** hashes the text, so the arguments too, and the identity of `swc`. The key of a GLSL stage is what it was.
+- **A baked set** is made and shipped as now. A program that has one opens its cache with `compile` off.
+- **Nothing is read from the disk.** The runtime, with the vectors and `Swag.Gpu`, is already inside the compiler.
+- **Lanes compile together.** A compilation only reads the sources, makes everything else for itself, and waits for no
+  other one. The module has no variable that two compilations share: a syntax that several of them read is never written,
+  and what runs at compile time for a device only uses the interpreter, since machine code would need the signals of the
+  process. A test compiles different shaders on many threads, from the same sources and from others, and compares every
+  word with a compilation alone.
+- **It is not a sandbox.** The device program refuses what a shader cannot do, but the shader is one that the program
+  chose to load.
 
 ### The cost of a cook
 
-| What, in the same process | First | Next ones |
+Time in one process, once warm, on one thread:
+
+| Shader | `swc` | GLSL compiler of Prism |
 | --- | --- | --- |
-| GLSL compiler of Prism, text to SPIR-V, on the shader of the [measures](#measures) (73 lines) | 424 us | 106 to 140 us |
-| `swc`, Swag text to optimized IR, on a loop over lights of 64 lines | 1.2 to 1.3 ms | 0.60 to 0.89 ms |
+| `cull` | 2.7 ms | 0.14 to 0.39 ms |
+| `taa` | 9.7 ms | 1.1 to 1.7 ms |
+| Test material | 5.8 ms | Not the same shader |
+| `clustercut`, the longest one | 81 ms | Not measured |
 
-The two shaders are not the same, and the second line has neither the codec nor the writing of SPIR-V. So a cook
-starts about five times slower than today. It is paid once for each shader and permutation, on a lane, and never with
-a baked set. What it makes longer is the first launch without one. A shader saved as Swag leaves the cooking: the
-program ships one module and [specializes](#permutations) it. Phase 1 measures its test shaders,
-which gives the limit of the rule.
+About two thirds of it are the optimizer. A cook is paid once for each variant, on a lane, and never with a baked set:
+what it makes longer is the first launch without one. The work of the driver on the module is of the same order.
 
-### The GLSL codec
+### Comparing
 
-The lexer, the preprocessor and the reader of literals of the GLSL compiler of Prism move into it. Its parser does
-not: it writes instructions while it reads, and has no tree. The codec needs a tree with a type on each expression,
-because the overloads and the implicit conversions of GLSL have to be written out in Swag.
-
-| GLSL | Swag |
-| --- | --- |
-| `layout(local_size_x)`, `main` | `#[Swag.Shader(.Compute), Swag.Workgroup(...)]` on a function with the name of the file |
-| `vec3`, `uvec2`, `v.yx`, `dot`, `normalize` | `F32x3`, `U32x2`, `v.yx`, `Swag.vecDot`, `Swag.vecNormalized` |
-| Block of push constants, block of storage | Structure, `ShaderBuffer!{T}` |
-| `in` and `out` of a stage | Structure with `ShaderField` |
-| `shared`, global variable that a shader writes (about 67) | `groupshared var`, `tls var` |
-| `gl_...` | Functions of `Swag.Gpu`, or a `ShaderField` |
-| Members of a block in `std430` or `std140` | The same offsets: padding fields where Swag would put none, and an `#assert` on `#offsetof` for each member |
-| `out` and `inout` (150 parameters in Prism) | Results where there is one `out`, pointers otherwise |
-| `m * v`, `m[i]` | The transform for the same bytes, and the row that holds the column `i` |
-| Integer `+`, `-`, `*` on scalars that may wrap, as in a hash | `#wrap` |
-| `precise` | `#[Swag.StrictFloat]` |
-| A name that is a keyword of Swag | The same name with a suffix |
-
-The input is a list of pieces of text and the values of the macros, as Prism assembles its shaders today. It reads the
-GLSL of Vulkan, version 4.50 and later, with the extensions that Prism uses. What it does not know is an error at its
-line, never something left out in silence.
-
-### Saving the Swag
-
-`Prism.Shader.toSwag(source, options)` gives the text, and `prism.shader.save` writes it to a file. This is how a
-shader is converted for good: the file joins the sources of the program, is formatted as they are, and the GLSL goes.
-
-Compiling and saving want different things from the preprocessor. When a shader is compiled, every macro has a value:
-the conditions are resolved, and the Swag is the one of this permutation. When it is saved, this would give one file
-for each permutation, and Prism has 205 macros and 458 conditions. `keepConditions` then reads the file with its
-conditions still in the tree.
-
-- A condition around whole declarations, statements or members becomes `#static if` on a generic constant of the
-  shader. Each branch is read and typed with the names that exist in it. A person then moves to the
-  [specialization](#permutations) what the scene decides, so that one module serves all the permutations.
-- A macro that is a value becomes a constant. A macro with parameters becomes a function, generic when its uses have
-  several types.
-- A condition that cuts an expression in two, or a macro that is a piece of syntax, has no equal in Swag. It is
-  resolved with the value given, and noted for a person to look at.
-- A file that several shaders share, such as `raytrace.glsl`, becomes one shared Swag file.
-- The comments are kept: 4,116 lines in the shaders of Prism. The first one says where the file comes from, and the
-  license of its author stays.
-
-The codec writes what a person would write, not what is fast. When a shader is slower than its original, `swc` is
-fixed, not the codec.
+- **The same bytes.** `ShaderTwins`, in the tests of Prism, runs a compute shader in both languages on SoftGpu with the
+  same buffers, and compares what they write. A graphics shader is compared by its pictures, within the tolerance of the
+  goldens.
+- **The same speed.** [The rule](#the-rule), against the GLSL of the same variant.
 
 ## Phases
 
@@ -758,13 +683,15 @@ Each phase leaves `master` working.
 
 | Phase | Where | Content | Done when |
 | --- | --- | --- | --- |
-| 1. Compiler | `swc`, the runtime, the reference | Swag compiles to SPIR-V, in the three steps below. Prism does not change | Every kind of shader that Prism has compiles from Swag and passes [the rule](#the-rule) on the test shaders |
-| 2. Codec | Prism | `IShaderCodec`, the GLSL codec, the handles, the cooker of Swag shaders, saving. Compute shaders first, then graphics, then materials | The 136 files, with every `ShaderKey` of `glsl.renderer.swg`, go through the codec in the tests and pass the rule |
-| 3. Switch | Prism | `ShaderCache` cooks GLSL through the codec. The old compiler, its tests and the preludes go. The references of the rule become the kept statistics | `Prism.Vulkan.Shader.Glsl` is gone |
-| 4. Port | Prism | The specializer. The shaders are saved as Swag, read again by a person, and share their structures with the renderer, by folder | No GLSL is left in `prism/src`, only in the tests of the codec |
+| 1. Compiler (done, but for the time on a GPU) | `swc`, the runtime, the reference | Swag compiles to SPIR-V, in the three steps below. Prism does not change | Every kind of shader that Prism has compiles from Swag and passes [the rule](#the-rule) on the test shaders |
+| 2. Port | Prism | The compiler in Prism, then the shaders in Swag beside the GLSL: compute first, then graphics, then materials with every `ShaderKey` | Every pipeline draws the same picture with `SWAG_PRISM_LANGUAGE=swag`, and passes the rule |
+| 3. Switch | Prism | Swag becomes the only language. The GLSL, its compiler, its tests and the preludes go. The references of the rule become the kept statistics | `Prism.Vulkan.Shader.Glsl` is gone |
 
 Pixel comes later, if at all: it gives GLSL 3.30 to OpenGL, which takes no SPIR-V at this version. Nothing here
 depends on it.
+
+A codec that reads the shaders of other languages, as Prism reads images and scenes, was a part of this design. It is
+left out: the shaders of Prism are written again by hand, and nothing else needs it now.
 
 ### Phase 1: the compiler
 
@@ -796,15 +723,14 @@ probably larger before compression.
 `swc` has no shader, so its base does not need to know them. `runtime/gpu.swg` is the exception: it can only use what
 the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 
-### Phases 2 to 4: Prism
+### Phase 2: the port
 
-The codec makes the 136 files of Prism the tests of `swc` long before anyone ports them, and the old compiler can go
-without waiting for the port.
-
-Until phase 3, a test runs what the old compiler and the codec make of a shader on SoftGpu, with the same inputs, and
-compares the results within a tolerance. In phase 4, it compares the GLSL and the saved Swag. A shader is ported as it
-is: its optimizations in [std.prism.shaders](../../../backlog/std.prism.shaders.md) come before or after, never in the
-same commit.
+- **One folder at a time**, announced on the `sessions` channel. The GLSL of a folder does not change from the moment its
+  port starts until the switch, unless both versions change together.
+- **A shader is ported as it is.** Its optimizations in [std.prism.shaders](../../../backlog/std.prism.shaders.md) come
+  before or after, never in the same commit.
+- **The lighting pass comes early**, with its variants: this is where the time of a cook and the rule are the hardest to
+  meet.
 
 ## Risks
 
@@ -813,18 +739,16 @@ same commit.
 | A pass of the optimizer moves a derivative or a barrier, and the picture is wrong only on some drivers | A plan without a pass that moves a computation under a condition, and tests that look for it |
 | RADV hides a loss that another driver has | The time on an Arc and an RTX is part of the rule, and the SPIR-V keeps the shape that a GLSL compiler gives |
 | A pass takes a vector apart, or an access loses its type | `--shader-stats` counts them, and the kept statistics fail |
-| Cooking is too slow for a first launch | Known at the end of phase 1, with a limit in the rule. A baked set avoids it, and a shader saved as Swag is not cooked |
-| A change of the compiler breaks the program that contains it | The tests of Prism compile every shader through the codec with the compiler of the same commit |
-| The saved Swag is hard to read | Phase 2 saves the post-processing shaders, and a person judges them before the codec grows |
+| Cooking is too slow for a first launch | The lanes compile together, and a baked set avoids it. The optimizer is the part to make faster |
+| A change of the compiler breaks the program that contains it | The tests of Prism compile every shader with the compiler of the same commit |
 | The new vectors slow down or grow the compiler for programs without a shader | Its time and its benchmarks are compared before and after step 1.1 |
 | A helper of `Core.Math` made for the CPU ends up in a shader | `--shader-stats` shows the instructions, and `Swag.vecLength` and the others are there |
-| The material shader with every feature is slow to specialize or too large | The pass and the ray traversal are generic constants, so that no module holds all of them |
+| The compiler inside Prism makes every program larger | A program with a baked set could leave it out: see [the decisions](#decisions-to-take) |
 | The port meets the work in progress on the same shaders | One folder at a time, announced on the `sessions` channel |
 
 ## Decisions to take
 
 1. **`Core.Math.Vector3`.** It stays a structure of its own here, one cast away. Making it another name of `F32x3`
    would leave one vector in Swag, and would change `length()` or every program that relies on its protection.
-2. **What is registered by default.** Prism registers its scene importers by itself, and could do so for the GLSL
-   codec, which is small. Doing so for the cooker would put the compiler in every program, so this design asks for one
-   line.
+2. **A program without the compiler.** Prism contains `swc`, so every program that uses it does. One that ships a baked
+   set does not need it. It could be left out by a tag of the build, once the GLSL compiler is gone and its size is known.

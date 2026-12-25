@@ -1,0 +1,67 @@
+#global internal
+
+using Core
+
+/*
+A stage of a pipeline is one text, whatever its language. One written in Swag starts with a line that names the function
+and the bits of its generic arguments, then has the texts of its files, each after a line with its name:
+
+```text
+//@swag shadeMaterial 281474976710656 1
+//@file common.swg
+...
+//@file material.swg
+...
+```
+
+So the variant of a shader is a text like any other: it can wait for a pipeline lane, and its content is its key in the
+tiers of cooked shaders.
+*/
+const SwagEntryMark = "//@swag "
+const SwagFileMark  = "//@file "
+
+// The file that every shader written in Swag starts with.
+const SwagCommon = #run swagFile("common.swg", #include("shaders/common.swg"))
+
+// Returns a source of shaders written in Swag as the executable embeds it, without its comments.
+//
+// Call it through `#run`, as [[shaderText]].
+func swagFile(name: string, source: [..] const u8)->string
+{
+    var result = String.from(SwagFileMark)
+    result += name
+    result += "\n"
+    result += shaderText(source)
+    result += "\n"
+    return kept(result)
+}
+
+// Returns a text in a storage of its own, which belongs to the compiler as for [[shaderText]].
+func kept(text: String)->string
+{
+    let bytes = cast([*] u8, Memory.alloc(text.length))
+    Memory.copy(bytes, unwrap text.buffer, text.length)
+    return Swag.makeString(bytes, text.length)
+}
+
+// Returns the text of a stage: the function `entry` of `files`, made by [[swagFile]], for the bits of its generic arguments.
+func swagStage(entry: string, files: [..] const string, arguments: [..] const u64 = [])->String
+{
+    var result = String.from(SwagEntryMark)
+    result += entry
+    for argument in arguments
+    {
+        result += Format.toString(" %", argument)
+    }
+
+    result += "\n"
+    for file in files
+    {
+        result += file
+    }
+
+    return result
+}
+
+// Returns whether the text of a stage is written in Swag.
+func isSwagStage(text: string)->bool => Utf8.startsWith(text, SwagEntryMark)

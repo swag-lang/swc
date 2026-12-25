@@ -115,7 +115,7 @@ impl Combiner
                     }
 
                 case .And:
-                    if not .keepLowHalf(inst) and not .keepLowBits(inst)
+                    if not .keepLowHalf(inst) and not .keepLowBits(inst) and not .findLowestBit(inst)
                     {
                         .invertOperand(inst)
                     }
@@ -590,6 +590,42 @@ private impl Combiner
         inst.c    = NoValue
         inst.form = .LowHalf
         return true
+    }
+
+    // Finds the lowest bit of an integer in `x & -x`, and the other ones in `x & (x - 1)`.
+    mtd findLowestBit(inst: *Inst)->bool
+    {
+        let body = .body()
+        for isSecond in [true, false] where inst.a != inst.b
+        {
+            let def   = .innerDef(isSecond ? inst.b : inst.a)
+            let value = isSecond ? inst.a : inst.b
+            if not def or
+               def.type != inst.type or
+               def.form != .None or
+               not .isSame(value, .indexOf(def))
+            {
+                continue
+            }
+
+            let isNegated = def.op == .Neg and def.flags == .Zero
+            let isLess    = def.flags == .ImmB and
+                            (def.op == .Add and cast #bit(s64, def.imm) == -1 or def.op == .Sub and def.imm == 1)
+            if def.a != value or not isNegated and not isLess
+            {
+                continue
+            }
+
+            .erase(def)
+            body.values[value].uses -= 1
+            inst.a    = value
+            inst.b    = NoValue
+            inst.c    = NoValue
+            inst.form = isNegated ? .LowestBit : .NoLowestBit
+            return true
+        }
+
+        return false
     }
 
     // Finds the mask that `(1 << n) - 1` gives.

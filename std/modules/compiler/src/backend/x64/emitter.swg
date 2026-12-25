@@ -2225,6 +2225,10 @@ private impl Emitter
             {
                 .emitLowBits(inst)
             }
+            else if inst.form == .LowestBit or inst.form == .NoLowestBit
+            {
+                .emitLowestBit(inst)
+            }
             else if inst.form == .Field
             {
                 .emitField(inst)
@@ -2901,6 +2905,17 @@ private impl Emitter
     }
 
     // Only the low byte of the count matters, and it must be less than the width: a shift takes it modulo the width.
+    // Keeps the lowest bit that is set, or removes it.
+    mtd emitLowestBit(inst: *const Inst)
+    {
+        let wide   = inst.type == .I64
+        let target = .intTarget(inst.dst)
+        let code   = inst.form == .LowestBit ? 3_u8 : 1
+        .asm.vex(false, .None, .Op0F38, 0xF3, code, target, .source(inst.a, R10), w: wide)
+        .noteZeroFlag(target, wide)
+        .storePlace(inst.dst, target)
+    }
+
     mtd emitLowBits(inst: *const Inst)
     {
         let wide   = inst.type == .I64

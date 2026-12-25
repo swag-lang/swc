@@ -127,6 +127,8 @@ enum InstForm: u8
     Count         // `Select`: `b`, plus one when the condition `c` holds
     LowHalf       // `And`: the low 32 bits of `a`
     LowBits       // `And`: the low bits of `a`, as many as the low bits of `b` tell
+    LowestBit     // `And`: the lowest bit of `a` that is set, alone
+    NoLowestBit   // `And`: `a` without the lowest bit that is set
     Field         // `And`: one or two bytes of `a`, from bit `imm >> 16` on, with `imm` as their mask
     Last          // `Call`: the function ends by a jump to this one; `Return`: the call before did it
     Packed        // `Packed`: `a`, `b` and `c` are vector values, or `NoValue` when it does not read them

@@ -425,6 +425,8 @@ it, so discuss the contract before the code.
 - `storejoiner.swg` writes neighbor integers at once: constants, a copy, or the bytes of an integer in either order. It
   runs twice. Before the vectorizer, only in loops and only for four bytes that become one integer: a loop that writes
   the four bytes of a word then works on words. After the packer, for all the others, up to eight bytes.
+- `combiner.swg`, in the backend, takes the lowest bit of a set, or removes it, in one instruction when the processor has
+  the bit extensions. The flags that it sets are those of a test of the result.
 - `overflowflags.swg`, in the backend, makes a test of overflow read the flags of the sum, the difference or the product just
   before it. The semantic pass writes this test with plain operations, for the interpreter and the optimizer to need nothing
   else: the signs of the operands and of the result, or both halves of a product. When an instruction that changes the

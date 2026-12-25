@@ -1,3 +1,3 @@
-updated: 20261225T195755Z
-doing: Porting the compute shaders of Prism to Swag beside their GLSL: probe volume, screen trace and resolve; Swag.Gpu.coherentBuffer in the compiler
-files: std/modules/prism/src/lighting, src/renderer/screenspace, docs/design/shaders, runtime/gpu.swg, compiler: semantic/device.swg, ir/device.swg, backend/spirv/memory.swg
+updated: 20261225T205001Z
+doing: migrating the shaders of Prism to Swag: traced compute passes, and the graphics shaders in parallel
+files: std/modules/prism/src/**/shaders, device/swagshader.swg

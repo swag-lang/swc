@@ -157,6 +157,7 @@ internal struct Optimizer
     rotator:   LoopRotator
     unroller:  LoopUnroller
     jammer:    LoopJammer
+    edges:     EdgeSplitter
     columns:   ColumnPacker
     totals:    TotalPacker
     twins:     TwinPacker
@@ -325,6 +326,7 @@ internal impl Optimizer
         {
             .removeGuards(module, function)
             .unrollLoops(module, function)
+            .splitEdges(module, function)
             .moveInvariants(module, function)
             if .divisions.run(function)
             {
@@ -613,6 +615,21 @@ internal impl Optimizer
                 .numberValues(module, function)
                 discard .cfg.run(function)
             }
+        }
+    }
+
+    // The loops at the ends make few turns, and copies of them know what the counter is.
+    mtd splitEdges(module: *IrModule, function: *IrFunction)
+    {
+        .graph.build(function)
+        .graph.findLoops()
+        if .edges.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+            discard .cfg.run(function)
+            .numberValues(module, function)
+            discard .cfg.run(function)
+            .unrollLoops(module, function)
         }
     }
 

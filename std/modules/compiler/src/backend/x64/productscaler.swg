@@ -1,0 +1,154 @@
+#global internal
+#global namespace X64
+
+using Core
+
+// Leaves to the addresses a part of the products that they add.
+//
+// ```text
+// at = i * 36; x = data[at]     // at = i * 9; x = data[at * 4]
+// ```
+//
+// An address multiplies its index by two, four or eight for nothing, and what is left is then often three, five or nine, that a sum
+// computes in one cycle instead of three. These are the sizes of most of the small structures: following the links of a tree in an
+// array waits for such a product at each step.
+struct ProductScaler
+{
+    private
+    {
+        uses: Array!{u32}     // For each such product, the addresses that can scale it
+    }
+}
+
+// Splits a factor in a small one, which it returns, and a power of two, whose exponent goes to `shift`. Returns zero for the other factors.
+func splitFactor(factor: u64, shift: *u32)->u64
+{
+    if factor == 0
+    {
+        return 0
+    }
+
+    deref shift = cast(u32, Math.trailingZeros(factor))
+    let rest = factor >> deref shift
+    return rest == 3 or rest == 5 or rest == 9 ? rest : 0
+}
+
+// Tells whether a product by `factor` is a shift and one sum or one difference.
+func isNearPower(factor: u64)->bool
+{
+    return factor > 5 and
+           factor < 1_u64 << 31 and
+           (Math.isPowerOf2(factor - 1) or Math.isPowerOf2(factor + 1))
+}
+
+impl ProductScaler
+{
+    // Changes the addresses of `body`, whose operations are final.
+    mtd run(body: *Body)
+        where ends .uses
+    {
+        var isFound = false
+        for ref inst in body.insts where isProduct(body, inst)
+        {
+            if not isFound
+            {
+                isFound = true
+                reset(ref .uses, body.values.count, 0)
+            }
+
+            .uses[inst.dst] = 1
+        }
+
+        if not isFound
+        {
+            return
+        }
+
+        // Every use must be an address that can: the other ones want the whole product.
+        .visit(body, false)
+        for ref inst in body.insts where isProduct(body, inst)
+        {
+            let count = ref .uses[inst.dst]
+            deref count = deref count == body.values[inst.dst].uses + 1 ? 1 : 0
+        }
+
+        .visit(body, true)
+        for ref inst in body.insts where isProduct(body, inst) and .uses[inst.dst] != 0
+        {
+            inst.imm >>= Math.trailingZeros(inst.imm)
+        }
+    }
+}
+
+// Tells whether `inst` is the only definition of a product that an address can scale.
+private func isProduct(body: *const Body, inst: *const Inst)->bool
+{
+    var shift: u32
+    return inst.op == .Mul and
+           inst.type == .I64 and
+           inst.form == .None and
+           inst.flags == .ImmB and
+           inst.dst != NoValue and
+           body.values[inst.dst].defs == 1 and
+           splitFactor(inst.imm, ref shift) != 0 and
+           shift != 0 and
+           shift <= 3
+}
+
+private impl ProductScaler
+{
+    // Counts the addresses that can scale each product, or changes them.
+    mtd visit(body: *Body, isChange: bool)
+    {
+        for ref inst in body.insts
+        {
+            if inst.op == .MemCopy
+            {
+                .visitAddress(body, inst.a, isChange)
+                .visitAddress(body, inst.c, isChange)
+            }
+            else if usesAddress(inst)
+            {
+                .visitAddress(body, inst.c, isChange)
+            }
+        }
+    }
+
+    mtd visitAddress(body: *Body, index: u32, isChange: bool)
+    {
+        let address = ref body.addresses[index]
+        if address.index == NoValue
+        {
+            return
+        }
+
+        if .uses[address.index] == 0
+        {
+            // Two terms that are both read as they are can change places.
+            if address.kind != .Value or address.scale != 0 or .uses[address.base] == 0
+            {
+                return
+            }
+
+            let base = address.base
+            address.base  = address.index
+            address.index = base
+        }
+
+        // A product that is both terms keeps its factor: this counts one of its uses.
+        let shift = Math.trailingZeros(body.definition(address.index).imm)
+        if address.scale + shift > 3
+        {
+            return
+        }
+
+        if isChange
+        {
+            address.scale += cast(u8, shift)
+        }
+        else
+        {
+            .uses[address.index] += 1
+        }
+    }
+}

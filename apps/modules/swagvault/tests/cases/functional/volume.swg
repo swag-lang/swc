@@ -239,8 +239,8 @@ func pagingContainerSize()->u64 => DataOffset + 512 * BlockRecordSize
     Swag.require(readComplete)
     var expectedLocator = expect Crypto.recordLocator(volume.keys.locator, HeaderLocatorKind, volume.activeSlot)
     Swag.require(Core.Crypto.constantTimeEqual(storedLocator[until HeaderLocatorCheckSize], expectedLocator[until HeaderLocatorCheckSize]))
-    let encodedSize     = Crypto.load32(ref storedLocator[HeaderLocatorCheckSize])
-    let locatorMask     = Crypto.load32(ref expectedLocator[HeaderLocatorCheckSize])
+    let encodedSize     = Crypto.load32(storedLocator[HeaderLocatorCheckSize until HeaderLocatorCheckSize + 4])
+    let locatorMask     = Crypto.load32(expectedLocator[HeaderLocatorCheckSize until HeaderLocatorCheckSize + 4])
     let storedPlainSize = encodedSize ^ locatorMask
     Swag.require(storedPlainSize and storedPlainSize <= HeaderPlainSize)
     Core.Crypto.secureClear(expectedLocator)

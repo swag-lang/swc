@@ -10,6 +10,8 @@ enum TraceMode: u32
     TopOnly = 0x02     // Every ray goes through that structure.
     Panes   = 0x04     // Rays go through a clear thin pane, and remember it.
     Shells  = 0x08     // A closed glass is one thin shell, and rays go through two panes.
+    Films   = 0x10     // With panes, two of them, and the blended layers in front of what a glass reflects: see [[TraceFilm]].
+    Solid   = 0x20     // A blended surface stops the rays, whatever its coverage.
 }
 
 // A ray that goes on past this cosine between its surface and a face takes the face for that surface.
@@ -81,7 +83,8 @@ struct Tracer!{Mode: TraceMode}
     guard:          F32x4     // Normal of the surface of the image that the ray leaves, with one in W, or zeros.
     isThroughPanes: bool
     pane:           TraceHit     // The nearest clear pane, beside the opaque hit,
-    secondPane:     TraceHit     // and the next one, with shells.
+    secondPane:     TraceHit     // and the next one, with shells or films.
+    films:          TraceFilms
 }
 
 // Puts the nearer of two hits first.
@@ -105,33 +108,50 @@ impl Tracer
         .pane           = TraceHit.none(reach)
         .secondPane     = .pane
         .isThroughPanes = true
+        .films.nextPane = reach
     }
 
-    private mtd rememberPane(hit: TraceHit)
+    // Remembers a pane, and tells whether films leave no place for it.
+    private mtd rememberPane(hit: TraceHit)->bool
     {
         var candidate = hit
         sortHits(ref .pane, ref candidate)
-        if (Mode & .Shells) == .None or
+        if (Mode & (.Shells | .Films)) == .None or
            not candidate.isFound() or
            candidate.instance == .pane.instance and
            candidate.distance == .pane.distance
         {
-            return
+            return false
         }
 
         // The approximation of a shell already includes its exit. A separate pane in the same thin mesh, however, still contributes
         // its own transmission.
-        if candidate.instance == .pane.instance
+        if (Mode & .Shells) != .None and candidate.instance == .pane.instance
         {
             let primitive = .scene.instance(candidate.instance).info.x
             if (.scene.materialFlags(.scene.primitive(primitive).z) & MaterialShell) != 0
             {
-                return
+                return false
             }
         }
 
         sortHits(ref .secondPane, ref candidate)
+        if (Mode & .Films) == .None or
+           not candidate.isFound() or
+           candidate.instance == .secondPane.instance and
+           candidate.distance == .secondPane.distance
+        {
+            return false
+        }
+
+        // Keep the distance of the first pane left out for the nearest hit. A shadow ray can stop there, since every candidate is
+        // between the surface and its light.
+        .films.nextPane = Swag.min(.films.nextPane, candidate.distance)
+        return true
     }
+
+    // The coverage of these materials is tested.
+    private const AlphaFlags: u32 = (Mode & .Solid) != .None ? MaterialMasked : MaterialAlpha
 
     private const PaneFlags: u32 = (Mode & .Shells) != .None ? MaterialThinGlass | MaterialShell : MaterialThinGlass
 
@@ -150,9 +170,8 @@ impl Tracer
     // Tells whether a ray goes through a material without its whole coverage.
     //
     // A blend describes the coverage of a surface. Sample it independently at each triangle, so that the expected visibility is the
-    // product of the uncovered fractions along the ray. The ray and the placed triangle give the sample, whatever the order of the
-    // instances.
-    private mtd const isUncovered(ray: *const TraceRay, info, primitive: U32x4, flags: u32, triangle: U32x4, weights: F32x2)->bool
+    // product of the uncovered fractions along the ray.
+    private mtd isUncovered!{IsAny: bool}(ray: *const TraceRay, info, primitive: U32x4, flags: u32, triangle: U32x4, weights: F32x2)->bool
     {
         let coverage = .scene.coverage(primitive.z, primitive.w, flags, triangle.xyz, weights)
         if (flags & MaterialMasked) != 0
@@ -160,12 +179,27 @@ impl Tracer
             return coverage.x < coverage.y
         }
 
-        if coverage.x >= 1
+        // To a light, take the expected visibility itself. A sample on a smooth reflection turns the changes of the shadow ray into
+        // changes of color. Stop once the layers leave less than one part in 65536 of the light.
+        if IsAny and (Mode & .Films) != .None and .isThroughPanes
+        {
+            .films.visibility *= 1 - clamp(coverage.x, 0.0_f32, 1.0_f32)
+            return .films.visibility > 1.0 / 65536
+        }
+
+        return .isBlendMissed(ray, info, coverage.x, triangle.w)
+    }
+
+    // Tells whether a ray goes through a blended triangle. The ray and the placed triangle give the sample, whatever the order of the
+    // instances.
+    mtd const isBlendMissed(ray: *const TraceRay, info: U32x4, opacity: f32, triangle: u32)->bool
+    {
+        if opacity >= 1
         {
             return false
         }
 
-        if coverage.x <= 0
+        if opacity <= 0
         {
             return true
         }
@@ -174,9 +208,9 @@ impl Tracer
         let d      = cast #bit (U32x3, ray.direction)
         let start  = pcg(o.x + #wrap pcg(o.y + #wrap pcg(o.z)))
         let seed   = pcg(start + #wrap d.x + #wrap pcg(d.y + #wrap pcg(d.z)))
-        let face   = pcg(info.x + #wrap pcg(triangle.w))
+        let face   = pcg(info.x + #wrap pcg(triangle))
         var random = TraceRandom{seed + #wrap pcg(info.y + #wrap face)}
-        return random.next() >= coverage.x
+        return random.next() >= opacity
     }
 
     // Finds a hit nearer than `hit` among the triangles of an instance, and tells whether there is one.
@@ -193,8 +227,14 @@ impl Tracer
             return false
         }
 
-        let hasAlpha = (flags & MaterialAlpha) != 0
+        if (Mode & .Films) != .None and .films.isLayer(flags)
+        {
+            return false
+        }
+
         let isPane   = (Mode & .Panes) != .None and .isThroughPanes and (flags & PaneFlags) != 0
+        let isFilm   = (Mode & .Films) != .None and not IsAny and .isThroughPanes and isFilmMaterial(flags)
+        let hasAlpha = (flags & AlphaFlags) != 0 and not isFilm
         let offset   = .guard.w > 0 ? cast #bit (f32, info.z) : 0.0_f32
         let nodes    = bufferAt!{TraceNode}(.scene.geometry.x)
         var isFound  = false
@@ -246,6 +286,14 @@ impl Tracer
                     continue
                 }
 
+                if (Mode & .Films) != .None and
+                   .films.isReceiver and
+                   (flags & MaterialDoubleSided) == 0 and
+                   det <= 0
+                {
+                    continue
+                }
+
                 // Compare cancellation against the products themselves. A uniform scale of the object multiplies both by its cube.
                 if Swag.abs(det) <= 1.2e-7 * Swag.vecDot(Swag.abs(e1), Swag.abs(p))
                 {
@@ -278,15 +326,34 @@ impl Tracer
                     continue
                 }
 
-                if hasAlpha and .isUncovered(world, info, primitive, flags, triangle, [u, v])
+                if (Mode & .Films) != .None
+                {
+                    if IsAny and
+                       .isThroughPanes and
+                       (flags & MaterialBlended) != 0 and
+                       isEdgeOfOther(ray.direction, e1, e2, u, v, det)
+                    {
+                        continue
+                    }
+
+                    if isFilm and .rememberFilm(world, {t, instance, i, [u, v]}, primitive, flags)
+                    {
+                        continue
+                    }
+                }
+
+                if hasAlpha and .isUncovered!{IsAny}(world, info, primitive, flags, triangle, [u, v])
                 {
                     continue
                 }
 
                 if isPane
                 {
-                    .rememberPane({t, instance, i, [u, v]})
-                    continue
+                    let isFull = .rememberPane({t, instance, i, [u, v]})
+                    if not IsAny or not isFull
+                    {
+                        continue
+                    }
                 }
 
                 deref hit = {t, instance, i, [u, v]}
@@ -401,7 +468,26 @@ impl Tracer
             }
         }
 
-        let hasAlpha = (flags & MaterialAlpha) != 0
+        if (Mode & .Films) != .None
+        {
+            // What blends the layers of the image already has the coverage of those in front of the glass.
+            if .films.isLayer(flags)
+            {
+                return true
+            }
+
+            if .films.isReceiver and (flags & MaterialDoubleSided) == 0
+            {
+                let first    = .scene.primitive(.scene.instance(instance).info.x).y
+                let triangle = .scene.triangle(first + Swag.Gpu.hitPrimitive(query, .Candidate))
+                if Swag.vecDot(.candidateNormal(triangle), Swag.Gpu.hitObjectDirection(query, .Candidate)) >= 0
+                {
+                    return true
+                }
+            }
+        }
+
+        let hasAlpha = (flags & AlphaFlags) != 0
         let isPane   = (Mode & .Panes) != .None and .isThroughPanes and (flags & PaneFlags) != 0
         if not hasAlpha and not isPane
         {
@@ -412,17 +498,23 @@ impl Tracer
         let primitive = .scene.primitive(info.x)
         let index     = primitive.y + Swag.Gpu.hitPrimitive(query, .Candidate)
         let weights   = Swag.Gpu.hitWeights(query, .Candidate)
-        if hasAlpha and .isUncovered(ray, info, primitive, flags, .scene.triangle(index), weights)
+        if (Mode & .Films) != .None and not IsAny and .isThroughPanes and isFilmMaterial(flags)
+        {
+            return .rememberFilm(ray, {Swag.Gpu.hitDistance(query, .Candidate), instance, index, weights}, primitive, flags)
+        }
+
+        if hasAlpha and .isUncovered!{IsAny}(ray, info, primitive, flags, .scene.triangle(index), weights)
         {
             return true
         }
 
-        if isPane
+        if not isPane
         {
-            .rememberPane({Swag.Gpu.hitDistance(query, .Candidate), instance, index, weights})
+            return false
         }
 
-        return isPane
+        let isFull = .rememberPane({Swag.Gpu.hitDistance(query, .Candidate), instance, index, weights})
+        return not IsAny or not isFull
     }
 
     // Traces a ray through the acceleration structure of the frame.
@@ -432,7 +524,9 @@ impl Tracer
     {
         // Keep a hit at the origin of the ray out, as the other walk does. Both take directions of any length.
         var query: Swag.Gpu.RayQuery
-        Swag.Gpu.startRay(ref query, .scene.frame().top, IsAny ? .FirstHit : .None, 3, ray.origin, Swag.min(reach, 1e-6), ray.direction, reach)
+        let flags = IsAny ? Swag.Gpu.RayFlags.FirstHit : Swag.Gpu.RayFlags.None
+        let every = (Mode & .Films) != .None and .films.isReceiver ? Swag.Gpu.RayFlags.NotOpaque : Swag.Gpu.RayFlags.None
+        Swag.Gpu.startRay(ref query, .scene.frame().top, flags | every, 3, ray.origin, Swag.min(reach, 1e-6), ray.direction, reach)
         while Swag.Gpu.nextCandidate(ref query)
         {
             if not .isCandidateGuarded(ref query, ray.direction) and not .isCandidateRejected!{IsAny}(ref query, ray)

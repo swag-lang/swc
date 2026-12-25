@@ -12,7 +12,7 @@ private const SceneHeight = ScreenScene.Height
     {
         let device = TracedTwins.open(kind & 1 != 0)
         defer CpuDevice.close(device)
-        var twins        = TracedTwins.create(device, kind >= 2)
+        var twins        = TracedTwins.create(device, kind >= 2 ? .Lit : .None)
         let gpu: IDevice = device
         for scale in 1 to 2_u32 where scale == 1 or kind < 2
         {
@@ -51,7 +51,7 @@ private const SceneHeight = ScreenScene.Height
         let hasCache  = kind >= 4
         let device    = TracedTwins.open(kind & 1 != 0)
         defer CpuDevice.close(device)
-        let traced = TracedTwins.create(device, false)
+        let traced = TracedTwins.create(device)
         Swag.require(traced.renderer.rayScene.frame.counts[0] != 0 and traced.renderer.rayScene.frame.counts[3] & TraceFrameData.EmittersLitFlag != 0)
         let scene  = ScreenScene.create(kind == 2)
         var probes = ProbeScene.create(false, isCentered: true)
@@ -130,6 +130,112 @@ private const SceneHeight = ScreenScene.Height
 
         Swag.require(hits > 60 and misses > 20 and lit > 50 and (learned > 10) == hasCache,
                      Format.toString("% hits, % misses, % without a ray, % with light, % cells of the cache", hits, misses, skips, lit, learned))
+    }
+}
+
+// What the glass of the camera reflects: panes, layers, lamps, and the probes at its hits.
+#test
+{
+    for kind in 5_u32
+    {
+        const Width  = 96_u32
+        const Height = 72_u32
+        let hasProbes = kind & 2 != 0
+        let isDeep    = kind == 4
+        let device    = TracedTwins.open(kind & 1 != 0)
+        defer CpuDevice.close(device)
+        var traced                            = TracedTwins.create(device, isDeep ? .Deep : .Films)
+        let scene                             = ScreenScene.create(true)
+        let probes                            = ProbeScene.create(false, isCentered: true)
+        let views:     [1] Shading.ScreenView = [scene.view]
+        let constants: [1] GpuProbeVolume     = [probes.constant]
+        var random:    Random.Generator
+        var twins:     ShaderTwins
+        twins.device    = device
+        twins.tolerance = 2e-3
+        twins.strays    = 24
+        twins.skipped   = 5     // The motions, whose names are not numbers.
+        twins.isMean    = isDeep
+        twins.add(views)
+        twins.add(constants)
+        twins.add(probes.data.toSlice())
+        probes.addAtlases(ref twins, ref random)
+        twins.addImage(Width, Height, .Rgba16Float)
+        twins.addImage(Width, Height, .Rgba32Float)
+        for table, i in [3_u32, 4, 7, 2]
+        {
+            twins.links.add({1, cast(u32, ProbeScene.Atlases + i), table})
+        }
+
+        let gpu:   IDevice = device
+        let rays = ref traced.renderer.rayScene
+        var lamps: GlassReflectionLights
+        let tree = expect lamps.prepare(gpu, rays.punctual.toSlice()[rays.punctualCounts[1] until rays.punctual.count])
+        Swag.require(tree != 0)
+        let glsl = TracedReflections.glassSource()
+        let push = Shading.GlassTracePush{scene: traced.trace, reach: 30, maxRoughness: 0.3, high: Width | (Height << 16), size: [Width, Height], probeVolume: hasProbes ? 1 : 0, lamps: tree, frame: 3 + kind}
+        twins.compare!{Shading.GlassTracePush}(TracedReflections.glassShaders(glsl, kind & 1 != 0), push, func(push: *Shading.GlassTracePush, tables: [..] const u32)
+        {
+            push.view        = tables[0]
+            push.probeVolume = push.probeVolume != 0 ? tables[1] : 0
+            push.destination = tables[5]
+            push.motion      = tables[6]
+        }, [Width / 8, Height / 8, 1])
+
+        // Mirrors have a positive depth, and wide lobes a negative one with a motion.
+        var mirrors, lobes, moving: u32
+        for light in Swag.makeSlice(cast([*] const Shading.F32x4, twins.swag[3].toSlice().buffer), Width * Height)
+        {
+            mirrors += light.w > 0 ? 1 : 0
+            lobes   += light.w < 0 ? 1 : 0
+        }
+
+        let motions = cast([*] const Shading.F32x4, twins.glsl[4].toSlice().buffer)
+        var wrong: u32
+        for motion, i in Swag.makeSlice(cast([*] const Shading.F32x4, twins.swag[4].toSlice().buffer), Width * Height)
+        {
+            moving += motion.w != 0 ? 1 : 0
+            let isSame = cast #bit (u32, motion.w) == cast #bit (u32, motions[i].w)
+            wrong += isSame and Swag.vecAll(Swag.abs(motion.xyz - motions[i].xyz) <= 2e-3) ? 0 : 1
+        }
+
+        Swag.require(isDeep or wrong <= 24, Format.toString("% motions differ", wrong))
+
+        Swag.require(mirrors > 100 and lobes > 100 and moving > 50, Format.toString("% mirrors, % wide lobes, % with a motion", mirrors, lobes, moving))
+    }
+}
+
+// The light of the surroundings through a closed glass.
+#test
+{
+    for hasTop in [false, true]
+    {
+        const Width  = 160_u32
+        const Height = 120_u32
+        let device = TracedTwins.open(hasTop)
+        defer CpuDevice.close(device)
+        var twins          = TracedTwins.create(device)
+        let panes: [4] f32 = [0.999, 1, 0.5, 0.9999]
+        let pane           = twins.texture(2, 2, .R32Float, panes)
+        let glsl           = GlassRefractionPass.source()
+        let desc           = GlassRefractionPass.pipelineDesc(glsl, hasTop)
+        let texels         = twins.compare!{Shading.GlassRefractionPush}(desc.shaders, {scene: twins.trace, size: [Width, Height], origin: 0}, func(push: *Shading.GlassRefractionPush, image: u32)
+        {
+            push.destination = image
+        }, Width, Height, 2e-3)
+        var seen: u32
+        for i in texels.count / 4
+        {
+            seen += texels[i * 4 + 3] > 0 ? 1 : 0
+        }
+
+        Swag.require(seen > 5, Format.toString("% pixels see through the glass", seen))
+
+        // Where the image has a pane, the ray starts just before it.
+        discard twins.compare!{Shading.GlassRefractionPush}(desc.shaders, {scene: twins.trace, pane: pane, size: [2, 2], origin: 0}, func(push: *Shading.GlassRefractionPush, image: u32)
+        {
+            push.destination = image
+        }, 2, 2, 2e-3)
     }
 }
 

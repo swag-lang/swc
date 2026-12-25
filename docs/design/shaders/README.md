@@ -789,6 +789,10 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | `tracedshadow`, ray queries | 153060 for 151861 | 19132 for 18983 | Yes |
 | `tracedreflections.trace`, software | 197122 for 243485 | 49280 for 60871 | Yes, with 585 reads for 634 |
 | `tracedreflections.trace`, ray queries | 130968 for 150661 | 21828 for 30132 | Yes, with 612 reads for 662 and 120 registers for 144 |
+| `tracedreflections.glass`, software | 177506 for 187220 | 59169 for 62407 | Yes, with 1017 reads for 1080 |
+| `tracedreflections.glass`, ray queries | 145756 for 150723 | 48585 for 50241 | Yes, with 1376 reads for 1440 |
+| `glassrefraction`, software | 224386 for 285406 | 56097 for 71352 | Yes, with 384 reads for 397 |
+| `glassrefraction`, ray queries | 184683 for 225945 | 46171 for 56486 | Yes, with 613 reads for 627 |
 | `texturecook.bc7` | 9689 for 9681 | 6328 for 6319 | Yes |
 | `probecache` | 7666 for 8322 | 737 for 762 | Yes |
 | `probeschedule` | 59741 for 89652 | 15533 for 15863 | Yes |

@@ -42,7 +42,8 @@ func traceAlpha(roughness: f32)->f32
     return r * r
 }
 
-private func refract(direction, normal: F32x3, ratio: f32)->F32x3
+// Returns the direction of a ray past a surface of this ratio of indices, or zeros when it is reflected whole.
+func refract(direction, normal: F32x3, ratio: f32)->F32x3
 {
     let cosine = Swag.vecDot(normal, direction)
     let square = 1 - ratio * ratio * (1 - cosine * cosine)
@@ -193,7 +194,7 @@ impl TraceScene
 impl Tracer
 {
     // Returns the light that goes on along a ray through a smooth sheet without thickness.
-    private mtd const sheetTransmission(sheet: TraceHit, direction: F32x3)->F32x3
+    mtd const sheetTransmission(sheet: TraceHit, direction: F32x3)->F32x3
     {
         let glass    = .scene.surface!{.None}(sheet, direction)
         let material = .scene.material(glass.material)
@@ -236,7 +237,7 @@ impl Tracer
             return splat3(1)
         }
 
-        if (Mode & .Shells) == .None
+        if (Mode & (.Shells | .Films)) == .None
         {
             return .sheetTransmission(.pane, direction)
         }

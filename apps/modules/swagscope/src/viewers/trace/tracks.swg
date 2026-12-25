@@ -378,7 +378,6 @@ impl Timeline
 
     mtd runTrackCommand(id: string)
         where ends any Application
-        where ends any Timer
     {
         switch id
         {

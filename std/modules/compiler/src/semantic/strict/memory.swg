@@ -158,8 +158,9 @@ enum ClimbGoal: u8
     Own         // The first variable or parameter of the function itself, the views being left out
 }
 
-// Work that a function can ask for: the time of the checker follows its size.
-private const MinSteps = 400_000_u64
+// Work that a function can ask for: the time of the checker follows its size. The largest function of the workspaces needs 9 million,
+// and all of it takes less than a second.
+private const MinSteps = 16_000_000_u64
 private const StepsPerInstruction = 1_000_u64
 
 // Checks owners, views and what ends them. It reuses its memory from one function to the next.
@@ -280,6 +281,10 @@ struct MemoryChecker
     lentOut:      Array!{u32}     // Variables of the function that it writes where others can read
     leadingStart: Array!{u32}
     leading:      Array!{u32}
+    rootsOf:      Array!{u64}      // By region, twice, with one more behind a view: the parameters that it leads to, as bits
+    isQueued:     Array!{bool}     // The same: it waits in `queue`
+    toldStores:   MarkTable        // By instruction, place and parameter: a store of this instruction was refused for it
+    hasRoots:     bool             // `rootsOf` is read
 
     // Used by one function at a time, for the time of a walk.
     slotOf:  Array!{u32}     // By value: the variable that it is the address of, or `NoValue`

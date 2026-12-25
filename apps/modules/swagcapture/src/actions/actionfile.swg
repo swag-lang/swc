@@ -828,7 +828,6 @@ impl MainWnd
         where ends .imageWritesWaiting
         where ends any Application
         where ends any LibraryWnd.exportFiles
-        where ends any Timer
     {
         if capture.media == .Video and
            not capture.isPrivate() and

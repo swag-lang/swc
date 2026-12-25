@@ -960,11 +960,9 @@ impl HeadlessHost
             return
         }
 
-        .app.duringTimerEvents = true
         var evt = TimerEvent{}
         evt.timer = timer
         timer.target.sendEvent(ref evt)
-        .app.duringTimerEvents = false
 
         .pumpTimerQueues()
     }
@@ -1693,29 +1691,17 @@ impl HeadlessHost
         }
     }
 
-    // Applies deferred timer additions and removals.
+    // Releases the timers that were removed.
     mtd pumpTimerQueues()
         where ends .app
     {
-        for timer in .app.timersToAdd
-        {
-            .app.timers.add(timer)
-        }
-
-        .app.timersToAdd.clear()
-
-        for timer in .app.timersToDelete
-        {
-            timer.isPendingRemoval = false
-            .app.removeTimer(timer)
-        }
-
-        .app.timersToDelete.clear()
+        .app.releaseTimers()
     }
 
     // Releases objects queued for deferred deletion.
     mtd deleteQueuedObjects()
     {
+        .app.releaseTimers()
         for item in .app.toDelete
         {
             Memory.delete(item.ptr, item.type)

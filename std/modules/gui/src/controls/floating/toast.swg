@@ -455,7 +455,6 @@ impl Toast
     mtd dismiss()
         where ends any Application.animator.animations
         where ends any Application.timersToDelete
-        where ends any Timer
     {
         .cancelTimer()
         .hovered = false

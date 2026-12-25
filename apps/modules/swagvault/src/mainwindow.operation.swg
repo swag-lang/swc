@@ -322,7 +322,6 @@ impl MainWindow
     }
 
     mtd forceUnmountVault(path: string)
-        where ends any Timer
         where ends any Application.timersToDelete
     {
         if .operation.kind != .None or not .isMounted(path)
@@ -346,7 +345,6 @@ impl MainWindow
     // A mounted container is in use by Windows: changing its geometry or its key slots under the
     // driver would corrupt what the drive is reading.
     mtd canChangeVault()->bool
-        where ends any Timer
         where ends any Application.timersToDelete
         where ends any FontCache.fonts
         where ends any FontCache.glyphCaches
@@ -885,7 +883,6 @@ impl MainWindow
 
     // Reports how a resize or a camouflage refresh ended, back on the list.
     mtd finishResize(operationError: maybe any)
-        where ends any Timer
         where ends any Application.timersToDelete
         where ends any FontCache.fonts
         where ends any FontCache.glyphCaches

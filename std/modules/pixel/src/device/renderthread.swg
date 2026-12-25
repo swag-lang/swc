@@ -281,7 +281,12 @@ impl IRenderer for RenderThread
         return result
     }
 
-    mtd impl deleteContext(context: *RenderContext) { .execute(func|me, context|() { me.backend.deleteContext(context) }) }
+    mtd impl deleteContext(context: *RenderContext)
+        where ends context.data
+    {
+        .execute(func|me, context|() { me.backend.deleteContext(context) })
+    }
+
     mtd impl init() { .execute(func|me|() { me.backend.init() }) }
     mtd impl setCurrentContext(rc: RenderContext) { .execute(func|me, ref rc|() { me.backend.setCurrentContext(rc) }) }
     mtd impl begin(rc: RenderContext) { .execute(func|me, ref rc|() { me.backend.begin(rc) }) }

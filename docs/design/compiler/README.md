@@ -336,7 +336,8 @@ it, so discuss the contract before the code.
   with `backend.math.fma`, which `release` and `release-safe` set. An expression whose operands are all constants is
   computed by the semantic pass, one operation after the other: its value is the same in every configuration.
 - What it leaves alone is stated by the sources: a product read twice, a total that a loop adds to unless it is a vector,
-  whose turns would wait longer, and a function under `Swag.StrictFloat`. Of `a * b - c * d`, the second product is the
+  whose turns would wait longer, and a function under `Swag.StrictFloat`. A loop of two to eight turns that starts a new
+  total is short enough to be merged: other work waits for its end, not for each turn. Of `a * b - c * d`, the second product is the
   one merged, but the first one in a loop, which then waits less for what it computes from itself. A golden image can
   change by one level when these rules do, and by more where a rounding decides the side of an edge.
 - `hasNewResult` states that no parameter is an address in the result of a function. Whoever makes a call
@@ -346,6 +347,8 @@ it, so discuss the contract before the code.
   other or loads and stores the same places at each turn. Each number still gets the same operations in the same order.
   It needs to know that no turn reads what another one writes, which it proves from the bounds of the counters: only
   variables of the module or of the function, and a number of turns known when compiling.
+- `stridereducer.swg` replaces `(k * step) << 4` in the addresses of a loop by a variable that grows at each turn, when only the
+  caller knows the step. It takes a register, so a loop that reads many values stays as it is.
 - `columnpacker.swg` gives vectors to a loop that computes four neighbor floats from a matrix whose columns are apart. It
   loads them once, before the loop, so the program first checks that the loop does not write them, and that it makes
   enough turns. The loop as it was stays for the other case.
@@ -363,6 +366,11 @@ it, so discuss the contract before the code.
   work spent for each test. It reads its own function only. A test that it cannot prove stays, with its place.
   A constant added to an unsigned number is read as a signed one, so `count - 1` takes one away. `irproofs.swg` compares
   random functions before and after, with their numbers near the ends of the types.
+  The same proofs make unsigned the division of what is never negative by a constant. `DivU` and `RemU` then keep the number
+  of low bits that the dividend can have, which is only true where the program reads the result: merging two divisions
+  keeps the bits when both agree and forgets them otherwise.
+  They also extend an index of 32 bits before a constant is added to it, when the sum cannot wrap: the constant then goes
+  in the address, and one extension serves all the accesses around an index.
 - `productnarrower.swg` then computes with 32 bits the products that used 64 bits for the test that is gone.
 - `loopguardmover.swg` tests once, before a small loop without a call, what the tests in it need for all its turns: that
   `n` is at most `cells.count` for a loop over `n` that reads `cells[i]`. When it holds, a copy of the loop without any test
@@ -425,6 +433,9 @@ it, so discuss the contract before the code.
 - `packer.swg` also computes the four bytes of a pixel on lanes of 32 bits, as the scalar code does, and takes the low byte
   of each lane at the end. The operations need the same shifts and neighbor bytes, in any order of the stores. A division
   by a constant becomes a product and a shift when the dividend is known to have 16 bits: an exact one, not a rounded one.
+- In `packer.swg`, the lanes of a vector can differ by a sign: some add and the others subtract, or some use the opposite of a
+  number. A vector that is there already also gives its lanes in another order. Both make the product of two complex
+  numbers, or the rotation of a point, a few operations on one vector.
 - `storejoiner.swg` writes neighbor integers at once: constants, a copy, or the bytes of an integer in either order. It
   runs twice. Before the vectorizer, only in loops and only for four bytes that become one integer: a loop that writes
   the four bytes of a word then works on words. After the packer, for all the others, up to eight bytes.
@@ -477,6 +488,11 @@ it, so discuss the contract before the code.
   is optimized. A shared part stays in the later block, and nothing jumps from outside into a loop. An
   instruction that can stop the program is only shared with one of the same source line. The pass does not run when
   any instruction can fault, or when a debugger shows them all.
+- `carryCopies` keeps in a register a stack variable of 4, 8 or 16 bytes that only goes from one place in memory to another, as
+  the exchange of two structures does. It comes after all the functions are optimized: in a caller, the fields of such a
+  variable can still be written one by one.
+- `copyLatches` writes the end of a turn a second time before a loop with a filter: a turn that stops early takes one jump and
+  not two. The passes that copy the turns of a loop want a single test, so this waits for all of them.
 - `shareSlots` comes last: it gives one place in the frame to the stack variables that never hold something at the same
   time. `ParameterUses` tells it which functions keep the address that they receive, for the whole module at once. A
   variable whose address goes elsewhere is taken as in use from there on, wherever the code leads.
@@ -704,7 +720,7 @@ it, so discuss the contract before the code.
   queue only has the others.
 - `PackedCode` writes an instruction in 7 bytes instead of 32. The file takes 40 to 70 MB, and is written while the machine
   code is made, only when more than 3% of the functions changed.
-- What follows works on the whole module again: `mergeTails`, `mergeFunctions`, `splitEntries`, `shareSlots`, and
+- What follows works on the whole module again: `mergeTails`, `mergeFunctions`, `splitEntries`, `carryCopies`, `copyLatches`, `shareSlots`, and
   the machine code.
 
 ### Scripts

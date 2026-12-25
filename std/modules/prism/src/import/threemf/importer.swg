@@ -131,7 +131,7 @@ private impl Builder
 
         // 3MF is Z up and gives its unit. The scene is Y up and in meters.
         let unit = .models[0].unit
-        try .checkNodeCount()
+        try .checkPlacements(items.toSlice())
         with var root: Node
         {
             .hasMatrix      = true
@@ -158,12 +158,62 @@ private impl Builder
         }
     }
 
-    mtd const checkNodeCount() fail
+    // Count the expanded tree before allocating nodes. A small chain of shared components
+    // can represent more placements than a scene index can address.
+    mtd checkPlacements(items: [..] const Placement) fail
     {
-        if .scene.nodes.count >= .options.maxNodes
+        let limit = Math.min(.options.maxNodes, cast(u64, Swag.U32.Max))
+        if not limit
         {
-            fail limitError("3MF scene exceeds the limit of % nodes", .options.maxNodes)
+            fail limitError("3MF scene exceeds the limit of % nodes", limit)
         }
+
+        var remaining = limit - 1 // Root node.
+        for item in items
+        {
+            try .countPlacement(item, 0, 0, ref remaining)
+        }
+    }
+
+    mtd countPlacement(placement: Placement, parent, depth: u32, remaining: *u64) fail
+    {
+        try checkImportCancellation("3MF")
+        if depth == MaxComponentDepth
+        {
+            fail limitError("3MF components exceed the limit of % nested objects", MaxComponentDepth)
+        }
+
+        let modelIndex  = try .placementModel(placement, parent)
+        let objectIndex = try .models[modelIndex].objectIndex(placement.object)
+        let cached      = .models[modelIndex].objects[objectIndex].nodeCount
+        if deref remaining < Math.max(cached, 1)
+        {
+            fail limitError("3MF scene exceeds the limit of % nodes", Math.min(.options.maxNodes, cast(u64, Swag.U32.Max)))
+        }
+
+        if cached
+        {
+            deref remaining -= cached
+            return
+        }
+
+        if .models[modelIndex].objects[objectIndex].isCounting
+        {
+            fail invalidError("3MF object % of model \"%\" contains itself through its components", placement.object, .models[modelIndex].path)
+        }
+
+        // Loading another part can move models, so keep indices across recursive calls.
+        let before = deref remaining
+        deref remaining -= 1
+        .models[modelIndex].objects[objectIndex].isCounting = true
+        for index in .models[modelIndex].objects[objectIndex].components.count
+        {
+            let component = .models[modelIndex].objects[objectIndex].components[index]
+            try .countPlacement(component, modelIndex, depth + 1, remaining)
+        }
+
+        .models[modelIndex].objects[objectIndex].isCounting = false
+        .models[modelIndex].objects[objectIndex].nodeCount = before - deref remaining
     }
 
     // Returns the index in `models` of the part `path`, read at its first use.
@@ -182,19 +232,8 @@ private impl Builder
         return index
     }
 
-    // Adds a node for the object that `placement`, read in the model `parent`, names, and for
-    // everything below it. Returns the index of the node.
-    //
-    // Every placement adds a node, so the node limit also bounds components that multiply.
-    mtd place(placement: Placement, parent, depth: u32)->u32 fail
+    mtd placementModel(placement: Placement, parent: u32)->u32 fail
     {
-        try checkImportCancellation("3MF")
-        try .checkNodeCount()
-        if depth == MaxComponentDepth
-        {
-            fail limitError("3MF components exceed the limit of % nested objects", MaxComponentDepth)
-        }
-
         var modelIndex = parent
         if not placement.path.isEmpty()
         {
@@ -209,6 +248,19 @@ private impl Builder
             modelIndex = try .modelIndex(placement.path)
         }
 
+        return modelIndex
+    }
+
+    mtd place(placement: Placement, parent, depth: u32)->u32 fail
+    {
+        try checkImportCancellation("3MF")
+        // A shared subtree can occur deeper than the path used to count it.
+        if depth == MaxComponentDepth
+        {
+            fail limitError("3MF components exceed the limit of % nested objects", MaxComponentDepth)
+        }
+
+        let modelIndex  = try .placementModel(placement, parent)
         let objectIndex = try .models[modelIndex].objectIndex(placement.object)
         let nodeIndex   = cast(u32, .scene.nodes.count)
         with var node: Node
@@ -242,16 +294,8 @@ private impl Builder
         return nodeIndex
     }
 
-    // Reading a part can move `models`, so objects are addressed by index around `place`.
     mtd placeComponents(nodeIndex, modelIndex, objectIndex, depth: u32) fail
     {
-        let id = .models[modelIndex].objects[objectIndex].id
-        if .models[modelIndex].objects[objectIndex].isPlacing
-        {
-            fail invalidError("3MF object % of model \"%\" contains itself through its components", id, .models[modelIndex].path)
-        }
-
-        .models[modelIndex].objects[objectIndex].isPlacing = true
         var children: Array!{u32}
         for index in .models[modelIndex].objects[objectIndex].components.count
         {
@@ -259,7 +303,6 @@ private impl Builder
             children.add(try .place(component, modelIndex, depth + 1))
         }
 
-        .models[modelIndex].objects[objectIndex].isPlacing = false
         .scene.nodes[nodeIndex].children = #move children
     }
 }

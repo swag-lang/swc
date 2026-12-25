@@ -183,6 +183,7 @@ internal struct Optimizer
     threader:  JumpThreader
     divisions: DivisionMerger
     reducer:   StrengthReducer
+    strides:   StrideReducer
 
     uses:      ParameterFinder
     arguments: Array!{IrValue}
@@ -607,6 +608,12 @@ internal impl Optimizer
             discard .cfg.run(function)
             .deadCode.run(module, function)
             discard .cfg.run(function)
+            if .guards.hasDivided
+            {
+                .numberValues(module, function)
+                discard .cfg.run(function)
+            }
+
             .graph.build(function)
             if .products.run(function, ref .graph)
             {
@@ -750,6 +757,14 @@ internal impl Optimizer
         }
 
         if .reducer.run(function, ref .graph)
+        {
+            .numberValues(module, function)
+            discard .cfg.run(function)
+            .graph.build(function)
+            .graph.findLoops()
+        }
+
+        if .strides.run(function, ref .graph)
         {
             .numberValues(module, function)
             discard .cfg.run(function)

@@ -533,3 +533,54 @@ func countCalls(module: *const IrModule, caller, callee: u32)->u32
 
     return result
 }
+
+// Writes a function called in two places by another one, which calls itself back or not.
+private func addPairCaller(module: *IrModule, size: u32, isRecursive: bool)
+{
+    var small = IrWriter.start(module, "small", .I64, [.I64])
+    var value = 0_u32
+    for i in size / 4
+    {
+        value = small.op(.Add, .I64, small.op(.Mul, .I64, value, small.integer(.I64, 31)), small.integer(.I64, i + 1))
+    }
+
+    small.ret(value)
+    small.function().isLocal = true
+    var b     = IrWriter.start(module, "main", .I64, [.I64, .I64, .I64, .I64])
+    let stop  = b.addBlock()
+    let next  = b.addBlock()
+    let count = b.op(.And, .I64, 0, b.integer(.I64, 7))
+    b.branch(b.op(.Eq, .I64, count, b.integer(.I64, 0)), stop, next)
+    b.begin(stop)
+    b.ret(b.call(.Call, .I64, small.index, [1_u32]))
+    b.begin(next)
+    let first = b.op(.Sub, .I64, count, b.integer(.I64, 1))
+    let given = b.call(.Call, .I64, small.index, [2_u32])
+    let rest  = isRecursive ? b.call(.Call, .I64, b.index, [first, given, 1, 3]) : first
+    b.ret(b.op(.Xor, .I64, rest, b.op(.Mul, .I64, given, rest)))
+}
+
+// A function called in two places goes in the one that calls itself back, which runs often.
+#test
+{
+    for size in [16_u32, 40, 90]
+    {
+        for isRecursive in [false, true]
+        {
+            var module: IrModule
+            addPairCaller(ref module, size, isRecursive)
+            Swag.require(verifyModule(ref module).isValid())
+            var source = module
+            optimizeModule(ref module, .Full)
+            var calls = 0_u32
+            for ref inst in module.functions[1].code where inst.op == .Call and inst.a == 0
+            {
+                calls += 1
+            }
+
+            let isCopied = size < 24 or (isRecursive and size < 64)
+            Swag.require((calls == 0) == isCopied, Format.toString("size %, % calls", size, calls).toString())
+            Swag.require(checkModule(ref module, ref source))
+        }
+    }
+}

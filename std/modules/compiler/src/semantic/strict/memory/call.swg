@@ -330,7 +330,7 @@ impl MemoryChecker
         let types = ref .program!.types
         for i in info.paramCount
         {
-            let param = ref .program!.params[info.firstParam + i]
+            let param = ref .program.params[info.firstParam + i]
             if not param.isMove and not param.isForward or params[i].region == NoValue
             {
                 continue
@@ -340,7 +340,7 @@ impl MemoryChecker
             {
                 for k in info.paramCount where k != i
                 {
-                    let other = ref .program!.params[info.firstParam + k]
+                    let other = ref .program.params[info.firstParam + k]
                     let kind  = types.kindOf(types.plainOf(other.type))
                     let isSet = (kind == .Pointer or kind == .BlockPointer or kind == .Slice) and
                                 not other.isConst and

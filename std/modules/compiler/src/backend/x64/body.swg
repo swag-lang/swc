@@ -110,33 +110,33 @@ enum InstFlags: u8
 // Tells what an instruction does when no IR operation says it.
 enum InstForm: u8
 {
-    None          // What its operation says
-    Setup         // Part of a vector loop: fills the registers that keep a value through the loop
-    Step          // Part of a vector loop: runs the operations once
-    Total         // Part of a vector loop: reduces accumulator `position` to a scalar
-    Found         // Part of a vector loop: takes the iteration of the element that the total just before found
-    Leave         // Part of a vector loop: forgets the high half of the vector registers
-    Pack          // Does the work of several stores on vectors, with the operations of [[PackOp]]
-    MulAdd        // `a * c + b`, with `-a` for flag `Invert` and `-b` for flag `Swapped`, rounded once; with flag `MemB`, `c` is an address
-    Mask          // `Eq` and `Ne`: compares `a & b` with zero
-    Bit           // `Eq` and `Ne`: compares with zero bit `b` of `a`
-    Carry         // `Eq` and `Ne`: compares with zero the last bit that the shift before threw away
-    SameFlags     // `Branch` and `Select`: the flags still tell the condition the previous one tested
-    Rotate        // `Shl` and `ShrU`: the bits that go out come back on the other side
-    AndNot        // `And`: `~a & b`
-    Count         // `Select`: `b`, plus one when the condition `c` holds
-    LowHalf       // `And`: the low 32 bits of `a`
-    LowBits       // `And`: the low bits of `a`, as many as the low bits of `b` tell
-    LowestBit     // `And`: the lowest bit of `a` that is set, alone
-    NoLowestBit   // `And`: `a` without the lowest bit that is set
-    Field         // `And`: one or two bytes of `a`, from bit `imm >> 16` on, with `imm` as their mask
-    Last          // `Call`: the function ends by a jump to this one; `Return`: the call before did it
-    Packed        // `Packed`: `a`, `b` and `c` are vector values, or `NoValue` when it does not read them
-    Scaled        // `Add`: `a + (b << imm)`
-    SwapBytes     // `Load` and `Store`: the first byte is the highest one
-    Checked       // `Add`, `Sub` and `Mul`: a test after it reads its flags
-    Overflow      // `Eq` and `Ne`: compares with zero what a signed `Checked` operation lost; `Carry` does it for an unsigned one
-    Table         // `Jump`: goes where table `b` tells for integer `c`, or to `a` when it is not there
+    None            // What its operation says
+    Setup           // Part of a vector loop: fills the registers that keep a value through the loop
+    Step            // Part of a vector loop: runs the operations once
+    Total           // Part of a vector loop: reduces accumulator `position` to a scalar
+    Found           // Part of a vector loop: takes the iteration of the element that the total just before found
+    Leave           // Part of a vector loop: forgets the high half of the vector registers
+    Pack            // Does the work of several stores on vectors, with the operations of [[PackOp]]
+    MulAdd          // `a * c + b`, with `-a` for flag `Invert` and `-b` for flag `Swapped`, rounded once; with flag `MemB`, `c` is an address
+    Mask            // `Eq` and `Ne`: compares `a & b` with zero
+    Bit             // `Eq` and `Ne`: compares with zero bit `b` of `a`
+    Carry           // `Eq` and `Ne`: compares with zero the last bit that the shift before threw away
+    SameFlags       // `Branch` and `Select`: the flags still tell the condition the previous one tested
+    Rotate          // `Shl` and `ShrU`: the bits that go out come back on the other side
+    AndNot          // `And`: `~a & b`
+    Count           // `Select`: `b`, plus one when the condition `c` holds
+    LowHalf         // `And`: the low 32 bits of `a`
+    LowBits         // `And`: the low bits of `a`, as many as the low bits of `b` tell
+    LowestBit       // `And`: the lowest bit of `a` that is set, alone
+    NoLowestBit     // `And`: `a` without the lowest bit that is set
+    Field           // `And`: one or two bytes of `a`, from bit `imm >> 16` on, with `imm` as their mask
+    Last            // `Call`: the function ends by a jump to this one; `Return`: the call before did it
+    Packed          // `Packed`: `a`, `b` and `c` are vector values, or `NoValue` when it does not read them
+    Scaled          // `Add`: `a + (b << imm)`
+    SwapBytes       // `Load` and `Store`: the first byte is the highest one
+    Checked         // `Add`, `Sub` and `Mul`: a test after it reads its flags
+    Overflow        // `Eq` and `Ne`: compares with zero what a signed `Checked` operation lost; `Carry` does it for an unsigned one
+    Table           // `Jump`: goes where table `b` tells for integer `c`, or to `a` when it is not there
 }
 
 // Holds one instruction being compiled.
@@ -156,6 +156,7 @@ struct Inst
     type:     IrType
     flags:    InstFlags
     form:     InstForm
+    width:    u8     // Low bits of the dividend that can be set, for a division, or zero
     dst:      u32
     a:        u32
     b:        u32
@@ -757,7 +758,7 @@ private impl Body
 
     mtd copyInst(function: *const IrFunction, inst: *const IrInst)
     {
-        var copy = Inst{inst.op, inst.type, .Zero, .None, inst.dst, inst.a, inst.b, NoValue, inst.position, inst.imm}
+        var copy = Inst{inst.op, inst.type, .Zero, .None, 0, inst.dst, inst.a, inst.b, NoValue, inst.position, inst.imm}
         switch inst.op
         {
         case .Jump:
@@ -799,6 +800,11 @@ private impl Body
             .values[copy.a].uses += 1
             .values[copy.b].uses += 1
             .values[copy.c].uses += 1
+
+        case .DivU, .RemU:
+            copy.width = cast(u8, inst.detail)
+            .values[copy.a].uses += 1
+            .values[copy.b].uses += 1
 
         case .Select, .MemEqual, .AtomicCompare, .Vector:
             copy.c               = cast(u32, inst.imm)

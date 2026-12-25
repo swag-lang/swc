@@ -272,6 +272,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Decided: a function with several sending ends can wait for each one, and a function with several receiving ends cannot wait to receive.
   The design has the example of the two tasks that both do it. A stage with two sources receives both kinds from one channel, or has a task
   for each source, as the message says.
+- Evidence: a view of guarded storage ends with the lock (`threads.guarded_views.swg`, `threads.guarded_places.swg`), and one of a `tls`
+  variable ends when another task can run on the thread (`threads.tls.swg`). A function that takes the lock of a variable itself does not
+  need `ends` for it: nobody who calls it can have a view.
+- Decided meanwhile: a function without `locks` nor `never locks` counts as one that can run another task, instead of asking for `ends tls` on
+  each function that calls a function value. Only a function that says what it locks has to say `ends tls` as well.
 - Limit: an end inside an array or a generic type, and one given through a function value or an interface, has no level or is refused.
 - Limit: a call that receives an end by pointer and waits is refused in the function that has this end, since nothing tells that it waits for
   this channel only. The helper takes the end with `#move`.

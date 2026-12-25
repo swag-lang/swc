@@ -212,6 +212,49 @@ impl MemoryChecker
         }
     }
 
+    // Returns whether a function that is given at an instruction can end what a variable of the program owns, although its type does not say it.
+    //
+    // Nobody has a view of what a lock guards when a function that takes this lock is called, nor of what is bound to an executor when a
+    // task starts there.
+    private mtd const isShared(at: u32, symbol: SymbolId)->bool
+    {
+        let program = unwrap .program
+        let effects = unwrap .effects
+        let uses    = program.symbols[symbol].attributes.uses
+        if effects.levels.guardOf(program, uses) != 0
+        {
+            return true
+        }
+
+        let inst    = ref .code!.code[at]
+        let isStart = inst.op == .Call and effects.callOf(program.owners[inst.a]) == .Start
+        return isStart and effects.executors.boundOf(program, uses) != 0
+    }
+
+    // Returns whether a clause `ends` only names such variables.
+    private mtd const isOnlyShared(at: u32, clause: *const Clause)->bool
+    {
+        for ref place in rangeOf(ref .program!.clausePlaces, clause.firstPlace, clause.placeCount) where place.root != .Global or not .isShared(at, place.index)
+        {
+            return false
+        }
+
+        return true
+    }
+
+    // Returns whether a lock guards a variable of the program and the function takes it itself: its callers then have no view of this one.
+    private mtd const takesItsLock(symbol: SymbolId)->bool
+    {
+        let program = unwrap .program
+        let info    = unwrap .info
+        for i in info.firstClause until info.firstClause + info.clauseCount where program.clauses[i].kind == .Holds
+        {
+            return false
+        }
+
+        return .effects!.levels.guardOf(program, program.symbols[symbol].attributes.uses) != 0
+    }
+
     // Adds the addresses that lead in the field that an event ends, and not the ones of the struct with this field.
     private mtd addField(event: *const MemoryEvent)
     {

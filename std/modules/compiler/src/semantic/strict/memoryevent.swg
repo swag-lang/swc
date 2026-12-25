@@ -821,7 +821,7 @@ impl MemoryChecker
                     continue
                 }
 
-                if event.effect != NoValue and .isHanded(root)
+                if event.effect != NoValue and .isHanded(root) or root.flags == .Global and (.takesItsLock(root.index) or event.given != NoValue and .isShared(event.at, root.index))
                 {
                     continue
                 }
@@ -1243,7 +1243,7 @@ impl MemoryChecker
         let info      = unwrap .info
         if signature.isInferred
         {
-            for ref root in .climbed where root.flags & .Param
+            for ref root in .climbed where root.flags & .Param or root.flags == .Global and root.index != 0
             {
                 .addFound(StrictFact{kind: .Result, place: .factOf(root, false)})
             }
@@ -1443,12 +1443,14 @@ impl MemoryChecker
         let info      = ref .program!.functions[function]
         let signature = .signatures!.of(function)
         var text: String
-        for ref clause in signature.clauses where clause.kind == .Ends or clause.kind == .Keeps
+        for ref clause in signature.clauses where clause.kind == .Keeps or clause.kind == .Ends and not .isOnlyShared(at, clause)
         {
             text = String.from(clause.kind == .Ends ? "ends" : "keeps")
         }
 
-        for ref fact in signature.found where fact.kind != .Result and (fact.place.root != .Param or fact.place.index < info.paramCount)
+        for ref fact in signature.found where fact.kind != .Result and
+                                              (fact.kind != .Ends or fact.place.root != .Global or not .isShared(at, fact.place.index)) and
+                                              (fact.place.root != .Param or fact.place.index < info.paramCount)
         {
             text = String.from(fact.kind == .Ends ? "ends" : "keeps")
         }

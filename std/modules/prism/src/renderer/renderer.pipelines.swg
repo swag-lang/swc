@@ -815,6 +815,11 @@ private func shaderDefines(key: ShaderKey)->String
         result += "#define MATERIAL_DIELECTRIC\n"
     }
 
+    if key.has(ShaderKey.DecalBit)
+    {
+        result += "#define PRISM_DECALS\n"
+    }
+
     if key.has(ShaderKey.GBufferNormalBit)
     {
         result += "#define REUSE_GBUFFER_NORMAL\n"

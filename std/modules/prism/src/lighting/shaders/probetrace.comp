@@ -214,7 +214,7 @@ ProbeLight probeReceivedLight(TraceSurface s, vec3 ray, uint wanted, uvec2 sourc
             }
             else
             {
-                TraceLightSample light = tracePunctual(i - ProbeSourcePunctual, s.position);
+                TraceLightSample light = tracePunctual(i - ProbeSourcePunctual, s.position, true);
                 value     = light.radiance;
                 direction = light.direction;
                 origin    = traceOffset(s.position, s.geometric, direction);

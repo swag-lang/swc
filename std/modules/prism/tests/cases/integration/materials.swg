@@ -86,6 +86,40 @@ func whiteFurnace()->Pixel.Image
     return result
 }
 
+// Read the projection back from the GPU. The two halves sample opposite ends of
+// the decal, and a point outside the box keeps the blue paint of the receiver.
+#[Swag.TestTag("integration.renderer.vulkan")]
+#test
+{
+    let device = openTestDevice()
+    defer closeTestDevice(device)
+    let gpu: Prism.IDevice = device
+    var renderer = expect Prism.Renderer.create(gpu, {quality: .Reference})
+    renderer.settings.solarSky.enabled = false
+    renderer.settings.toneMapper       = .Clamp
+    renderer.settings.exposure         = {0.5}
+    expect renderer.setEnvironment(whiteFurnace(), {cubeSize: 32, specularSize: 32, specularLowestSize: 4, specularSamples: 256,
+                                                    irradianceSize: 16, sheenSize: 16, sheenSamples: 16})
+    var scene = square(Prism.Material{baseColor: {0, 0, 1, 1}, metallic: 0})
+    addRedGreenTexture(ref scene)
+    var paint = Prism.Material{metallic: 0}
+    paint.setTexture(.BaseColor, {texture: 0})
+    scene.materials.add(paint)
+    var box = Matrix4x4.createScale({0.5, 1, 0.5})
+    box.m[0, 0] = 0
+    box.m[2, 2] = 0
+    box.m[0, 2] = -0.5
+    box.m[2, 0] = 0.5
+    scene.decals.add(Prism.Decal{boxToWorld: box, material: 1})
+    let image = expect drawn(gpu, ref renderer, ref scene)
+    let left  = image.pixelColor(27, 32)
+    let right = image.pixelColor(37, 32)
+    let edge  = image.pixelColor(48, 32)
+    Swag.require(left.r > 150 and left.g < 100 and left.b < 100)
+    Swag.require(right.g > 150 and right.r < 100 and right.b < 100)
+    Swag.require(edge.b > 150 and edge.r < 100 and edge.g < 100)
+}
+
 // Under a uniform white environment, a white surface reflects as much light as it receives:
 // a dielectric exactly, since its diffuse and specular lobes split the same radiance, and a
 // smooth metal up to the energy single scattering loses. Both match an unlit white surface,

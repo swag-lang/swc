@@ -42,7 +42,7 @@ func lowerShaders(program: *Program, places: [..] const ShaderPlace)
 
     for table in program.tables
     {
-        program.module.device.resources.add(IrResource{table.kind, table.set, table.binding, table.element == Native.Invalid ? NoValue : layoutOf(program, table.element), table.format})
+        program.module.device.resources.add(IrResource{table.kind, table.set, table.binding, table.element == Native.Invalid ? NoValue : layoutOf(program, table.element), table.format, table.shape, table.isInteger})
     }
 }
 

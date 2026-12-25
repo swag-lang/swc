@@ -464,22 +464,32 @@ impl SpirvMemory
         words.emit(.Store, [.pointWord(place, isWritten: true), word])
     }
 
-    // Changes a number of 32 bits in one step that no other invocation cuts, and returns what it was.
+    // Changes a number of type `type` in one step that no other invocation cuts, and returns what it was.
     //
     // `given` holds what follows the memory in the instruction `op`.
-    mtd change(op: SpvOp, place: SpirvPlace, isCompared: bool, given: [..] const u32)->u32
+    mtd change(op: SpvOp, place: SpirvPlace, type: IrType, isCompared: bool, given: [..] const u32)->u32
     {
         let words = unwrap .words
-        let uint  = words.uintType()
         if .refuses(place) or place.root != .Resource and place.root != .Workgroup
         {
             .refuse("an atomic on something else than a buffer or a 'groupshared' variable")
-            return words.uint(0)
+            return words.constantOf(.ConstantNull, .typeOfIr(type))
         }
 
-        let path    = .findPath(place, .I32)
-        let isWhole = path.isFound and path.leaf == .I32
-        let pointer = isWhole ? .point(place, ref path, path.count, uint, isWritten: true) : .pointWord(place, isWritten: true)
+        let number  = .typeOfIr(type)
+        let path    = .findPath(place, type)
+        let isWhole = path.isFound and path.leaf == type
+        if type == .I64
+        {
+            words.use(.Int64Atomics)
+            if not isWhole
+            {
+                .refuse("an atomic on 64 bits that are not one number of its buffer")
+                return words.constantOf(.ConstantNull, number)
+            }
+        }
+
+        let pointer = isWhole ? .point(place, ref path, path.count, number, isWritten: true) : .pointWord(place, isWritten: true)
         let relaxed = words.uint(0)
         var operands: Array!{u32} = [pointer, words.uint(SpvDeviceScope), relaxed]
         if isCompared
@@ -488,7 +498,7 @@ impl SpirvMemory
         }
 
         operands.add(given)
-        return words.compute(op, uint, operands.toSlice())
+        return words.compute(op, number, operands.toSlice())
     }
 
     // Clears bytes, as words.

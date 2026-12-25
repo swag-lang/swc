@@ -91,12 +91,9 @@ impl MarkTable
     // Finds the place of a key, which is free when the table does not have it.
     private mtd const slotOf(key: u64)->u64
     {
-        let slots = .slots.toSlice()
-        let stamp = .stamp
-        let mask  = slots.count - 1
-        let mix   = key * #wrap 0x9E3779B97F4A7C15
-        var at    = (mix ^ mix >> 32) & mask
-        while slots[at].stamp == stamp and slots[at].key != key
+        let mask = .slots.count - 1
+        var at   = mixed(key, 0) & mask
+        while .slots[at].stamp == .stamp and .slots[at].key != key
         {
             at = (at + 1) & mask
         }

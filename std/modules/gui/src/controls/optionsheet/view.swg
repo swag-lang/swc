@@ -505,7 +505,7 @@ private impl View
         let surface = unwrap .surface
         while not .ended
         {
-            surface.app.runFrame()
+            surface.app.runModalFrame()
         }
 
         .app().inModalLoop -= 1

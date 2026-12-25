@@ -2,7 +2,7 @@
 
 | Item | Value |
 |---|---|
-| `swc` | 0.1.1202 in development, commit `c564274c2` for `json`, `radix`, `aes` and the last four programs, `5bdd56973` for the 11 others that the text below names, `2a3f23dda` for `sudoku` and `raster`, `ef3caa12d` for the rest, not a published release |
+| `swc` | 0.1.1202 in development, commit `f09fc45e6` for the rows measured last, which the text below names, `c564274c2` for `radix` and `median`, `5bdd56973` for `knapsack`, `dct`, `vm` and `regex`, `2a3f23dda` for `sudoku` and `raster`, `ef3caa12d` for the rest, not a published release |
 | Date | December 2026 |
 | Host | Intel Xeon at 2.3 GHz, 4 virtual cores, 15 GB, Linux x86-64 |
 | Reference compilers | gcc 13.3.0, clang 18.1.3, rustc 1.97.0, Go 1.27.5 |
@@ -74,7 +74,7 @@ that much.
 | Program | Swag | gcc `-O2` | gcc `-O3` v3 | clang `-O2` | clang `-O3` v3 | rustc `-O` | Go |
 |---|---:|---:|---:|---:|---:|---:|---:|
 | `lz` | 315 | 332 | 320 | 312 | **309** | 395 | 362 |
-| `json` | 251 | 343 | 270 | **240** | 248 | 279 | 461 |
+| `json` | **253** | 343 | 284 | 255 | 259 | 288 | 476 |
 | `hashmap` | 216 | **212** | 216 | 219 | 219 | 221 | 268 |
 | `rays` | **155** | 175 | 159 | 185 | 168 | 182 | 174 |
 | `sha256` | 208 | 219 | **206** | 239 | 225 | 224 | 267 |
@@ -84,59 +84,66 @@ that much.
 | `blur` | **27** | 294 | 83 | 105 | 79 | 102 | 376 |
 | `fft` | **99** | 102 | 101 | 102 | 105 | 100 | 110 |
 | `lu` | **98** | 150 | **98** | 103 | 99 | 105 | 141 |
-| `edit` | **206** | 360 | 360 | 258 | 220 | 514 | 516 |
+| `edit` | **212** | 364 | 363 | 260 | 221 | 543 | 539 |
 | `queens` | 152 | 173 | **151** | 166 | 156 | 174 | 179 |
 | `treap` | 282 | 276 | **274** | 304 | 302 | 288 | 324 |
-| `life` | **16** | 333 | 233 | 311 | 315 | 468 | 399 |
-| `bigint` | **141** | 152 | 153 | 156 | 153 | 146 | 158 |
-| `huffman` | **254** | 310 | 305 | 297 | 302 | 294 | 327 |
+| `life` | **17** | 338 | 254 | 313 | 327 | 330 | 418 |
+| `bigint` | **146** | 154 | 160 | 157 | 159 | **146** | 161 |
+| `huffman` | **270** | 322 | 311 | 310 | 313 | 306 | 336 |
 | `base64` | **254** | 407 | 315 | 340 | 337 | 355 | 543 |
 | `sudoku` | **150** | 285 | 169 | 289 | 196 | 285 | 317 |
 | `raster` | **84** | 203 | 174 | 201 | 128 | 207 | 266 |
 | `kmeans` | 215 | 279 | **209** | 250 | 218 | 218 | 603 |
 | `regex` | 205 | 203 | **193** | 200 | 194 | 268 | 296 |
-| `noise` | **54** | 119 | 95 | 84 | 71 | 93 | 126 |
-| `utf8` | 75 | 79 | 75 | 83 | **74** | 92 | 104 |
+| `noise` | **55** | 117 | 96 | 87 | 74 | 96 | 127 |
+| `utf8` | 76 | 83 | **74** | 76 | 76 | 94 | 103 |
 | `dct` | **52** | 173 | 87 | 109 | 53 | 110 | 282 |
-| `lexer` | 211 | 241 | 252 | 217 | 225 | **201** | 248 |
+| `lexer` | 218 | 272 | 258 | 227 | 222 | **210** | 263 |
 | `knapsack` | **15** | 54 | 54 | 57 | 56 | 55 | 139 |
-| `bvh` | 245 | 251 | 256 | 230 | **226** | 241 | 487 |
+| `bvh` | 231 | 249 | 262 | **222** | 231 | 251 | 497 |
 | `radix` | 469 | 584 | 503 | 519 | **468** | 679 | 716 |
-| `floyd` | **99** | 358 | 138 | 267 | 241 | 241 | 404 |
-| `stencil` | 372 | 499 | **368** | 418 | 373 | 409 | 921 |
-| `adpcm` | 190 | 271 | 263 | 194 | **189** | 198 | 219 |
-| `aes` | **228** | 246 | 239 | 272 | 255 | 260 | 262 |
+| `floyd` | **99** | 396 | 142 | 264 | 260 | 244 | 382 |
+| `stencil` | **371** | 458 | 374 | 462 | 383 | 402 | 881 |
+| `adpcm` | **187** | 274 | 271 | 192 | **187** | 195 | 217 |
+| `aes` | **248** | 269 | 259 | 268 | 264 | 268 | 287 |
 | `expr` | 193 | 171 | 178 | 187 | 204 | 174 | **155** |
-| `crc` | **234** | 257 | 256 | 284 | 297 | 277 | 330 |
+| `crc` | **245** | 279 | 272 | 309 | 321 | 303 | 357 |
 | `median` | **23** | 392 | 25 | 33 | 25 | 33 | 389 |
-| `btree` | **509** | 570 | 611 | 585 | 577 | 533 | 575 |
-| `csv` | 189 | 212 | **170** | 184 | 177 | 191 | 239 |
+| `btree` | **453** | 570 | 563 | 549 | 499 | 494 | 577 |
+| `csv` | 189 | 216 | **176** | 195 | 186 | 200 | 251 |
+| `fannkuch` | 166 | 189 | **161** | 168 | 169 | 169 | 179 |
+| `hull` | **156** | 194 | 189 | 167 | 196 | 192 | 203 |
+| `suffix` | **124** | 136 | 135 | **124** | 127 | 133 | 180 |
+| `trie` | 220 | 208 | 221 | 213 | 199 | **189** | 232 |
 
-Of these 56 rows, Swag has the best time of 36 and is within 3 percent on thirteen more. It trails on `bvh`, `csv`,
-`expr`, `json`, `lexer`, `regex` and `vm`. The ten programs from `radix` to `csv` are new. The first times of the last
-four were, for Swag and the best of the others: `crc` 241 and 265, `median` 37 and 28, `csv` 206 and 177. `btree` was
-measured again with the same nodes in the four languages.
+Of these 60 rows, Swag has the best time of 41, equal ones included, and is within 3 percent on eleven more. It trails
+most on `expr`, `trie`, `csv`, `regex`, `vm` and `bvh`. The programs `fannkuch`, `trie`, `hull` and `suffix` are new. The
+first times of two of them were, for Swag and the best of the others: `hull` 181 and 153, `suffix` 137 and 124.
 
-The measures are of December 25, 2026, best of three passes of 5. They are for the new programs, and for those whose code
-changed since the previous report: `knapsack`, `dct`, `noise`, `bvh`, `lexer`, `vm`, `regex` and `json`. The other
-rows keep their times. Those of `btree` differ by up to 25 percent between the passes.
+The measures are of December 25, 2026. The last ones, best of 7 runs in two passes, are for `hull`, `fannkuch`, and
+`adpcm`, `aes`, `bigint`, `btree`, `bvh`, `crc`, `csv`, `edit`, `floyd`, `huffman`, `json`, `lexer`, `life`, `noise`,
+`stencil` and `utf8`, whose code changed. The memory of the host was slow during these passes: more than 200 ns for an access
+out of the level 2 cache, and `sieve` took 2.3 times its usual time with every compiler. So a row was only replaced when the
+other compilers were within 8 percent of their previous times. The code of `base64`, `fft`, `hashmap`, `lu`, `lz`, `raster`,
+`treap`, `words` and others changed too, but they keep their times. Those of `trie` and `suffix` come from an earlier pass
+of 2 runs, before the memory slowed down, and are the least sure.
 
 As a geometric mean, Swag takes this part of the time of the other compilers:
 
 | Rows | gcc `-O2` | gcc `-O3` v3 | clang `-O2` | clang `-O3` v3 | rustc `-O` | Go |
 |---|---:|---:|---:|---:|---:|---:|
 | 18 kernels | 0.61 | 0.56 | 0.61 | 0.64 | 0.60 | 0.29 |
-| 38 programs | 0.60 | 0.77 | 0.72 | 0.79 | 0.69 | 0.50 |
+| 42 programs | 0.62 | 0.78 | 0.74 | 0.80 | 0.71 | 0.52 |
 
 ### Distance to the best of the others
 
 Each row against the fastest of the six other builds, in milliseconds. A negative number means that Swag takes less time.
 
-At least 5 percent ahead, 23 rows:
+At least 5 percent ahead, 24 rows:
 
 | Row | Swag | Best other | Swag against it |
 |---|---:|---:|---:|
-| `life` | 16 | 233, gcc `-O3` v3 | -93% |
+| `life` | 17 | 254, gcc `-O3` v3 | -93% |
 | saxpy | 47 | 538, rustc `-O` | -91% |
 | `knapsack` | 15 | 54, gcc `-O2` | -72% |
 | `blur` | 27 | 79, clang `-O3` v3 | -66% |
@@ -145,28 +152,28 @@ At least 5 percent ahead, 23 rows:
 | `paths` | 177 | 319, clang `-O3` v3 | -45% |
 | Vector structs passed by value | 6 | 10, gcc `-O2` | -40% |
 | `raster` | 84 | 128, clang `-O3` v3 | -34% |
-| `floyd` | 99 | 138, gcc `-O3` v3 | -28% |
-| `noise` | 54 | 71, clang `-O3` v3 | -24% |
+| `floyd` | 99 | 142, gcc `-O3` v3 | -30% |
+| `noise` | 55 | 74, clang `-O3` v3 | -26% |
 | `base64` | 254 | 315, gcc `-O3` v3 | -19% |
 | Collatz, 6M starts | 742 | 904, clang `-O2` | -18% |
 | Integer reductions | 23 | 27, gcc `-O3` v3 | -15% |
-| `huffman` | 254 | 294, rustc `-O` | -14% |
+| `huffman` | 270 | 306, rustc `-O` | -12% |
 | `sudoku` | 150 | 169, gcc `-O3` v3 | -11% |
 | Complex rotation, split arrays | 65 | 73, clang `-O3` v3 | -11% |
 | N-body, 10M steps | 308 | 345, rustc `-O` | -11% |
+| `crc` | 245 | 272, gcc `-O3` v3 | -10% |
 | Integer mix over three arrays | 37 | 41, gcc `-O3` v3 | -10% |
 | Byte arithmetic | 10 | 11, gcc `-O3` v3 | -9% |
-| `crc` | 234 | 256, gcc `-O3` v3 | -9% |
+| `btree` | 453 | 494, rustc `-O` | -8% |
 | `median` | 23 | 25, gcc `-O3` v3 | -8% |
-| `edit` | 206 | 220, clang `-O3` v3 | -6% |
+| `hull` | 156 | 167, clang `-O2` | -7% |
 
-Within 4 percent, 26 rows, where the order can change from one pass to the next:
+From 5 percent ahead to 4 percent behind, 30 rows, where the order can change from one pass to the next:
 
 | Row | Swag | Best other | Swag against it |
 |---|---:|---:|---:|
-| `aes` | 228 | 239, gcc `-O3` v3 | -5% |
-| `btree` | 509 | 533, rustc `-O` | -5% |
-| `bigint` | 141 | 146, rustc `-O` | -3% |
+| `aes` | 248 | 259, gcc `-O3` v3 | -4% |
+| `edit` | 212 | 221, clang `-O3` v3 | -4% |
 | Sieve of Eratosthenes, 100M | 657 | 676, rustc `-O` | -3% |
 | Matrix multiply, 1024x1024 f32 | 147 | 151, gcc `-O2` | -3% |
 | `rays` | 155 | 159, gcc `-O3` v3 | -3% |
@@ -174,33 +181,37 @@ Within 4 percent, 26 rows, where the order can change from one pass to the next:
 | Mandelbrot, 2400x2400 | 469 | 477, clang `-O2` | -2% |
 | Trial division | 191 | 194, clang `-O2` | -2% |
 | `fft` | 99 | 100, rustc `-O` | -1% |
+| `stencil` | 371 | 374, gcc `-O3` v3 | -1% |
+| `json` | 253 | 255, clang `-O2` | -1% |
 | Quicksort | 764 | 765, gcc `-O2` | 0% |
-| `lu` | 98 | 98, gcc `-O3` v3 | 0% |
 | `words` | 300 | 300, clang `-O3` v3 | 0% |
+| `lu` | 98 | 98, gcc `-O3` v3 | 0% |
+| `bigint` | 146 | 146, rustc `-O` | 0% |
+| `adpcm` | 187 | 187, clang `-O3` v3 | 0% |
+| `suffix` | 124 | 124, clang `-O2` | 0% |
 | `radix` | 469 | 468, clang `-O3` v3 | 0% |
 | FNV-1a hash | 781 | 779, rustc `-O` | 0% |
-| `adpcm` | 190 | 189, clang `-O3` v3 | +1% |
 | `queens` | 152 | 151, gcc `-O3` v3 | +1% |
 | Matrix multiply, rows as slices | 147 | 146, clang `-O3` v3 | +1% |
 | Recursive Fibonacci | 362 | 359, gcc `-O2` | +1% |
 | `sha256` | 208 | 206, gcc `-O3` v3 | +1% |
-| `stencil` | 372 | 368, gcc `-O3` v3 | +1% |
-| `utf8` | 75 | 74, clang `-O3` v3 | +1% |
 | `hashmap` | 216 | 212, gcc `-O2` | +2% |
 | `lz` | 315 | 309, clang `-O3` v3 | +2% |
+| `utf8` | 76 | 74, gcc `-O3` v3 | +3% |
 | `kmeans` | 215 | 209, gcc `-O3` v3 | +3% |
 | `treap` | 282 | 274, gcc `-O3` v3 | +3% |
+| `fannkuch` | 166 | 161, gcc `-O3` v3 | +3% |
+| `lexer` | 218 | 210, rustc `-O` | +4% |
 
-Behind, 7 rows:
+Behind, 6 rows:
 
 | Row | Swag | Best other | Swag against it |
 |---|---:|---:|---:|
-| `json` | 251 | 240, clang `-O2` | +5% |
+| `bvh` | 231 | 222, clang `-O2` | +4% |
 | `vm` | 535 | 511, rustc `-O` | +5% |
-| `lexer` | 211 | 201, rustc `-O` | +5% |
 | `regex` | 205 | 193, gcc `-O3` v3 | +6% |
-| `bvh` | 245 | 226, clang `-O3` v3 | +8% |
-| `csv` | 189 | 170, gcc `-O3` v3 | +11% |
+| `csv` | 189 | 176, gcc `-O3` v3 | +7% |
+| `trie` | 220 | 189, rustc `-O` | +16% |
 | `expr` | 193 | 155, Go | +25% |
 
 A program that the compiler was not worked on with says more than one that it was. The five programs from

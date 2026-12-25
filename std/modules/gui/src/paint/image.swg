@@ -91,7 +91,7 @@ impl PaintImage
     {
         .paint = call
         .surface.invalidate()
-        .app.runFrame()
+        .app.runModalFrame()
         return .image
     }
 

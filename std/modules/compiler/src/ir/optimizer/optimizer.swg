@@ -157,6 +157,7 @@ internal struct Optimizer
     rotator:   LoopRotator
     unroller:  LoopUnroller
     jammer:    LoopJammer
+    early:     EarlyLoader
     edges:     EdgeSplitter
     columns:   ColumnPacker
     totals:    TotalPacker
@@ -361,6 +362,11 @@ internal impl Optimizer
         }
 
         .graph.build(function)
+        if level == .Full and .early.run(function, ref .graph)
+        {
+            .graph.forgetValues()
+        }
+
         if level == .Full and hasZeroToTrim(function) and .zeros.run(function, ref .graph)
         {
             .graph.forgetValues()

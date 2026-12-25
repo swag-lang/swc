@@ -9,6 +9,7 @@
 func swap!{T}(x, y: *T)
     where x keeps y
     where y keeps x
+    where drops T
 {
     var tmp = #relocate deref x
     deref x = #relocate deref y

@@ -513,6 +513,7 @@ private impl ChunkDecoder
 
 // Decodes the chunks of one LZMA2 stream from `buffer` and returns the bytes it spans.
 public func decodeLzma2(buffer: [..] const u8, maxOutputSize: u64, result: *Array!{u8})->u64 fail
+    where ends result
 {
     var chunks: ChunkDecoder
     var at = 0_u64

@@ -151,6 +151,7 @@ impl Xml
     }
 
     internal mtd writeString(value: maybe string)
+        where ends .output.firstBucket
     {
         if not value
         {
@@ -207,6 +208,8 @@ impl Xml
     // Starts writing a document to `buf`.
     mtd startWrite(buf: *ConcatBuffer)
         where .output keeps buf
+        where ends .sequenceCounts
+        where ends .sequenceStructDepths
     {
         .output = buf
         .sequenceCounts.clear()
@@ -225,12 +228,14 @@ impl Xml
 
     // Writes the fixed root element around the serialized value.
     mtd beginRoot()
+        where ends .output.firstBucket
     {
         .getOutput().addBytes("<root>")
     }
 
     // Closes the root element and reports unsupported shapes or characters forbidden by XML 1.0.
     mtd endRoot() fail
+        where ends .output.firstBucket
     {
         defer .output = null
         .getOutput().addBytes("</root>")
@@ -282,6 +287,7 @@ impl Xml
 
     // Opens the element named by the serialized field.
     mtd beginElement(val: TypeValue)
+        where ends .output.firstBucket
     {
         if not xmlCanWrite(val.pointedType)
         {
@@ -299,6 +305,7 @@ impl Xml
 
     // Closes the element named by the serialized field.
     mtd endElement(val: TypeValue)
+        where ends .output.firstBucket
     {
         .writeTag(val.name orelse "", closing: true)
     }
@@ -347,6 +354,7 @@ impl Xml
     mtd beginSequence(type: maybe typeinfo, data: maybe *const void, count: u64)->bool
         where ends .sequenceCounts
         where ends .sequenceStructDepths
+        where ends .output.firstBucket
     {
         let dynamicElementType = Reflection.dynamicArrayElementType(type)
         let elementType        = dynamicElementType orelse type
@@ -396,6 +404,8 @@ impl Xml
 
     // Closes the current sequence.
     mtd endSequence()
+        where ends .sequenceCounts
+        where ends .sequenceStructDepths
     {
         let written = .sequenceCounts.popBack()
         let depth   = .sequenceStructDepths.popBack()
@@ -423,6 +433,7 @@ impl Xml
 
     // Writes a Boolean, number, or string as XML text.
     mtd writeNative!{NT}(value: NT)
+        where ends .output.firstBucket
     {
         if not .sequenceCounts.isEmpty() and .sequenceStructDepths.back() == .structDepth
         {

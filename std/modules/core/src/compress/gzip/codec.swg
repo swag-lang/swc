@@ -137,6 +137,7 @@ impl Gzip
     // bytes and count are preserved. A growth can invalidate borrowed views even on failure.
     mtd decompress(result: *Array!{u8}, buffer: [..] const u8, hintSize: u64 = 0, maxOutputSize: u64 = Swag.U64.Max) fail
         where .decoder.stream.stream keeps buffer
+        where ends result
     {
         if overlapsStorage(result, buffer)
         {
@@ -192,6 +193,7 @@ impl Gzip
     // but growth can invalidate borrowed views even when the call fails.
     mtd decompressMember(result: *Array!{u8}, buffer: [..] const u8, maxOutputSize: u64 = Swag.U64.Max, maxHeaderSize: u64 = Swag.U64.Max)->GzipMember fail
         where .decoder.stream.stream keeps buffer
+        where ends result
     {
         if overlapsStorage(result, buffer)
         {

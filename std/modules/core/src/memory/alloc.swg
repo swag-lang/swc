@@ -18,6 +18,7 @@ internal func appendAllocationFailure(message: *ConcatBuffer,
                                       operation: string,
                                       request: AllocatorRequest,
                                       includeOldAllocation: bool)
+    where ends message.firstBucket
 {
     message.addBytes(operation)
     message.addBytes(includeOldAllocation ?

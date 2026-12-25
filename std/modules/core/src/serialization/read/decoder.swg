@@ -95,9 +95,11 @@ interface IDecoder
 
     // Closes a field that [[Core.Serialization.IDecoder.beginField]] opened.
     mtd endField(val: Swag.TypeValue) fail
+        where ends me
 
     // Opens a section of kind `kind`.
     mtd beginSection(kind: SectionKind) fail
+        where ends me
 
     // Closes the current section.
     mtd endSection() fail
@@ -106,6 +108,7 @@ interface IDecoder
     // Reads one value of type `dataType` into `data`.
     mtd read(data: *void, dataType: typeinfo) fail
         where ends me
+        where ends data
 
     // Reads `count` bytes into a new block and returns it, or null when `count` is zero.
     //
@@ -115,36 +118,47 @@ interface IDecoder
 
     // Reads a `bool`.
     mtd readBool()->bool fail
+        where ends me
 
     // Reads an `s8`.
     mtd readS8()->s8 fail
+        where ends me
 
     // Reads an `s16`.
     mtd readS16()->s16 fail
+        where ends me
 
     // Reads an `s32`.
     mtd readS32()->s32 fail
+        where ends me
 
     // Reads an `s64`.
     mtd readS64()->s64 fail
+        where ends me
 
     // Reads a `u8`.
     mtd readU8()->u8 fail
+        where ends me
 
     // Reads a `u16`.
     mtd readU16()->u16 fail
+        where ends me
 
     // Reads a `u32`.
     mtd readU32()->u32 fail
+        where ends me
 
     // Reads a `u64`.
     mtd readU64()->u64 fail
+        where ends me
 
     // Reads an `f32`.
     mtd readF32()->f32 fail
+        where ends me
 
     // Reads an `f64`.
     mtd readF64()->f64 fail
+        where ends me
 
     // Reads a string and returns an owned copy.
     mtd readString()->String fail
@@ -248,6 +262,8 @@ impl Decoder
 
     // Reads a framed type value into caller-owned storage described by its runtime type.
     mtd readTypeValue(typedVal: TypeValue, data: maybe [*] void) fail
+        where ends data
+        where ends me
     {
         if not typedVal.pointedType
         {
@@ -402,7 +418,8 @@ impl Decoder
 
     // Reads one value into caller-owned storage large and aligned enough for `dataType`.
     mtd readTypedContent(data: [*] void, dataType: maybe typeinfo) fail
-        where ends .serializer
+        where ends data
+        where ends me
     {
         if not dataType
         {
@@ -788,7 +805,7 @@ impl Decoder
     // Success returns a non-null pointer. The caller owns it and releases it with [[Core.Memory.delete]].
     mtd readAll!{TR}(input: [..] const u8)->*TR fail
         where .serializer keeps input
-        where ends .serializer
+        where ends me
     {
         Swag.assert(Reflection.isStruct(TR))
 
@@ -842,6 +859,8 @@ impl Decoder
 impl IDecoder for Decoder
 {
     mtd impl start(input: [..] const u8) fail
+        where .serializer keeps input
+        where ends .serializer
     {
         try .serializer.startRead(input)
         try .serializer.beginRoot()
@@ -850,6 +869,7 @@ impl IDecoder for Decoder
     mtd impl end() fail => try .finishDocument()
 
     mtd impl beginField(val: Swag.TypeValue)->bool fail
+        where ends .serializer
     {
         if not (try .serializer.beginElement(val))
         {
@@ -863,17 +883,20 @@ impl IDecoder for Decoder
     }
 
     mtd impl endField(val: Swag.TypeValue) fail
+        where ends .serializer
     {
         try .serializer.endValue()
         try .serializer.endElement(val)
     }
 
     mtd impl beginSection(kind: SectionKind) fail
+        where ends .serializer
     {
         try .serializer.beginSection(kind)
     }
 
     mtd impl endSection() fail
+        where ends .serializer
     {
         try .serializer.endSection()
     }
@@ -883,11 +906,14 @@ impl IDecoder for Decoder
     mtd impl isTextual()->bool => .serializer.isTextual()
 
     mtd impl read(data: *void, dataType: typeinfo) fail
+        where ends data
+        where ends me
     {
         try .readTypedContent(data, dataType)
     }
 
     mtd impl readBufferU8(count: u64)->maybe *u8 fail
+        where ends .serializer
     {
         if not count
         {
@@ -927,16 +953,28 @@ impl IDecoder for Decoder
         return safeData
     }
 
-    mtd impl readBool()->bool fail     => try .serializer.readNative!{bool}()
-    mtd impl readS8()->s8 fail         => try .serializer.readNative!{s8}()
-    mtd impl readS16()->s16 fail       => try .serializer.readNative!{s16}()
-    mtd impl readS32()->s32 fail       => try .serializer.readNative!{s32}()
-    mtd impl readS64()->s64 fail       => try .serializer.readNative!{s64}()
-    mtd impl readU8()->u8 fail         => try .serializer.readNative!{u8}()
-    mtd impl readU16()->u16 fail       => try .serializer.readNative!{u16}()
-    mtd impl readU32()->u32 fail       => try .serializer.readNative!{u32}()
-    mtd impl readU64()->u64 fail       => try .serializer.readNative!{u64}()
-    mtd impl readF32()->f32 fail       => try .serializer.readNative!{f32}()
-    mtd impl readF64()->f64 fail       => try .serializer.readNative!{f64}()
-    mtd impl readString()->String fail => try .serializer.readNative!{String}()
+    mtd impl readBool()->bool fail
+        where ends .serializer => try .serializer.readNative!{bool}()
+    mtd impl readS8()->s8 fail
+        where ends .serializer => try .serializer.readNative!{s8}()
+    mtd impl readS16()->s16 fail
+        where ends .serializer => try .serializer.readNative!{s16}()
+    mtd impl readS32()->s32 fail
+        where ends .serializer => try .serializer.readNative!{s32}()
+    mtd impl readS64()->s64 fail
+        where ends .serializer => try .serializer.readNative!{s64}()
+    mtd impl readU8()->u8 fail
+        where ends .serializer => try .serializer.readNative!{u8}()
+    mtd impl readU16()->u16 fail
+        where ends .serializer => try .serializer.readNative!{u16}()
+    mtd impl readU32()->u32 fail
+        where ends .serializer => try .serializer.readNative!{u32}()
+    mtd impl readU64()->u64 fail
+        where ends .serializer => try .serializer.readNative!{u64}()
+    mtd impl readF32()->f32 fail
+        where ends .serializer => try .serializer.readNative!{f32}()
+    mtd impl readF64()->f64 fail
+        where ends .serializer => try .serializer.readNative!{f64}()
+    mtd impl readString()->String fail
+        where ends .serializer => try .serializer.readNative!{String}()
 }

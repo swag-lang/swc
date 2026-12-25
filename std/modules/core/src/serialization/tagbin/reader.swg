@@ -407,6 +407,7 @@ impl TagBin
     mtd startRead(input: [..] const u8) fail
         where .input keeps input
         where .stream.readBuffer keeps input
+        where ends me
     {
         .input        = input
         .stream       = ByteStream.openRead(input)
@@ -465,6 +466,8 @@ impl TagBin
         where .cachedPlanType keeps type
         where ends .fieldRanges
         where ends .records
+        where ends data
+        where ends .cachedPlan
     {
         let plan = try .planFor(type)
         var record: TagBinRecordFrame
@@ -518,6 +521,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd endStruct() fail
+        where ends .records
     {
         if not .records.isEmpty()
         {
@@ -542,6 +546,7 @@ impl TagBin
     #[Swag.NoDoc]
     mtd beginElement(value: Swag.TypeValue)->bool fail
         where ends .selectedFields
+        where ends .fieldRanges
     {
         let idValue = Reflection.attributeValue(value, Serialization.TagBinFieldId, "value")
         if idValue == null
@@ -555,6 +560,7 @@ impl TagBin
     #[Swag.NoDoc]
     mtd beginElementId(id: u32)->bool fail
         where ends .selectedFields
+        where ends .fieldRanges
     {
         if not id
         {
@@ -628,12 +634,14 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd endElement(_: Swag.TypeValue) fail
+        where ends .selectedFields
     {
         try .endElementId()
     }
 
     #[Swag.NoDoc]
     mtd endElementId() fail
+        where ends .selectedFields
     {
         if .selectedFields.isEmpty()
         {
@@ -704,6 +712,7 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd endValue() fail
+        where ends .values
     {
         if .values.isEmpty()
         {

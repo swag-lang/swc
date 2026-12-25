@@ -102,6 +102,9 @@ impl ByteSink
     // exceed U64.Max. A file I/O failure can leave a partial destination; after one, this sink
     // is closed and later writes, patches, and flushes fail with [[Core.Errors.BadParameterError]].
     mtd write(bytes: [..] const u8) fail
+        where ends .buffer.firstBucket
+        where ends .pending
+        where ends .stream
     {
         let count = bytes.count
         try .requireWritable(count)
@@ -156,6 +159,7 @@ impl ByteSink
     // An open file sink and a zero-byte reservation return null and preserve the position.
     // An overflowing memory reservation fails with [[Core.Errors.OverflowError]] before appending.
     mtd reserveMemory(count: u64)->maybe [*] u8 fail
+        where ends .buffer.firstBucket
     {
         try .requireOpen()
         if .isFile or not count
@@ -176,12 +180,18 @@ impl ByteSink
 
     // Appends the bytes of `text` to the stream.
     mtd writeText(text: string) fail
+        where ends .pending
+        where ends .stream
+        where ends .buffer.firstBucket
     {
         try .write(cast([..] const u8, text))
     }
 
     // Appends one byte.
     mtd writeByte(value: u8) fail
+        where ends .pending
+        where ends .stream
+        where ends .buffer.firstBucket
     {
         try .writeNative(value)
     }
@@ -192,6 +202,9 @@ impl ByteSink
     // order is the host's. Use [[Core.ByteSink.writeLittleEndian]] or
     // [[Core.ByteSink.writeBigEndian]] for a persisted or transmitted integer.
     mtd writeNative!{T}(value: T) fail
+        where ends .pending
+        where ends .buffer.firstBucket
+        where ends .stream
     {
         #static if not Reflection.isPod(T)
         {
@@ -246,6 +259,8 @@ impl ByteSink
     // appending resumes exactly where it stopped. A file I/O failure can leave partial output;
     // the sink is closed and later mutations fail with [[Core.Errors.BadParameterError]].
     mtd patch(offset: u64, bytes: [..] const u8) fail
+        where ends .buffer.firstBucket
+        where ends .stream
     {
         try .requireOpen()
 
@@ -294,6 +309,7 @@ impl ByteSink
     // A file I/O failure can leave a partial destination. The sink closes itself, and later
     // writes, patches, and flushes fail with [[Core.Errors.BadParameterError]].
     mtd flush() fail
+        where ends .stream
     {
         try .requireOpen()
 
@@ -381,6 +397,7 @@ impl ByteSink
     // releases the already-poisoned stream: pending bytes are abandoned and the destination may
     // contain a partial stream. Repeated calls do nothing.
     mtd close() fail
+        where ends .stream
     {
         if .isFile
         {

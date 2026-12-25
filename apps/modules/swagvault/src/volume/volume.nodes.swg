@@ -115,6 +115,7 @@ impl Volume
         where ends .nodes
         where ends .touched
         where ends .metadataTouched
+        where ends .nodeLookup
     {
         try .requireWritable()
         if not .nextNodeId
@@ -192,6 +193,7 @@ impl Volume
         where ends .metadataTouched
         where ends .metadataPages
         where ends .removed
+        where ends .nodeLookup
     {
         let result = try .createNodePending(path, directory, attributes, security)
         try .commit()
@@ -253,13 +255,7 @@ impl Volume
     // Moves a node to `newPath`, over an existing target of the same kind when `replace` allows
     // it, and commits.
     mtd renameNode(id: u64, newPath: string, replace: bool) fail
-        where ends .blocks.deferredFree
-        where ends .metadataTouched
-        where ends .nodes
-        where ends .removed
-        where ends .touched
-        where ends .blocks.free
-        where ends .metadataPages
+        where ends me
     {
         try .requireWritable()
         if id == RootNodeId
@@ -340,7 +336,8 @@ impl Volume
             .drop(existingId)
         }
 
-        let updated      = unwrap .nodeById(id)
+        let updated = unwrap .nodeById(id)
+
         // The name is a view of 'newPath'. It is read again because the removal above ends every
         // view 'resolveParent' may have taken from this volume.
         let nameParts    = splitPath(newPath)

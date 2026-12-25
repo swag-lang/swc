@@ -54,7 +54,7 @@ func openJournal(path: string)->JournalStamp => journalNative(path)
 // both values remain unchanged. Continue reading the same volume with the returned cursor.
 func readJournalChanges(path: string, cursor: *JournalStamp, changes: *Array!{JournalChange})->JournalRead
     where ends changes
-    => journalChangesNative(path, cursor, changes)
+        => journalChangesNative(path, cursor, changes)
 
 // Resolves the current path of a file reference obtained from the NTFS journal.
 // Returns an empty string when the object has disappeared or the caller cannot read its metadata.
@@ -70,6 +70,7 @@ func fileReference(version: File.Version)->u64 => version.host == .Windows ? ver
 // Replaces `paths` with the full NTFS hard-link names of a file in its local volume.
 // Returns false without changing `paths` when enumeration is unavailable.
 func hardLinkPaths(path: string, paths: *Array!{String})->bool
+    where ends paths
 {
     if Env.isSandboxed()
     {

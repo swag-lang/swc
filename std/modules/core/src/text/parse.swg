@@ -402,6 +402,7 @@ func parseIdentifier(str: string)->string fail
 // the end of `str`. Fails with [[Core.Errors.SyntaxError]] when `str` is empty, and with
 // [[Core.Errors.ParseIncompleteError]] when the closing quote is missing.
 func parseString(result: *String, str: string)->u32 fail
+    where ends result
 {
     if not str.count
     {

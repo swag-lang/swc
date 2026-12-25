@@ -135,6 +135,7 @@ impl Guid128
 impl StrConv.IConvert for Guid128
 {
     mtd const impl convert(buf: *ConcatBuffer, _: StrConv.ConvertFormat, _: maybe string)
+        where ends buf.firstBucket
     {
         buf.addBytes(.toString())
     }

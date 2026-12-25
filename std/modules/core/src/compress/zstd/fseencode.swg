@@ -140,6 +140,7 @@ private func buildAdaptiveEncoding!{Alphabet: u32}(table: *AdaptiveEncodeTable!{
 }
 
 func writeAdaptiveTable!{Alphabet: u32}(output: *Array!{u8}, table: *AdaptiveEncodeTable!{Alphabet}, frequencies: [..] const u32, total: u32)->u8
+    where ends output
 {
     for symbol in Alphabet where frequencies[symbol] == total
     {

@@ -336,8 +336,7 @@ public impl Json
     // or container delimiters. A missing property or a scope other than an object returns null.
     // The current read position is preserved.
     mtd objectPropertySource(name: string)->maybe string fail
-        where ends .containerRanges
-        where ends .stringRanges
+        where ends me
     {
         if not .isInObject()
         {
@@ -503,6 +502,7 @@ public impl Json
 
     internal mtd readString(result: maybe *String) fail
         where ends .stringRanges
+        where ends result
     {
         let start = .stream.position()
         try .expectByte('"', "JSON string is missing its opening quote")
@@ -668,8 +668,7 @@ public impl Json
     }
 
     internal mtd skipValue(depth: u32) fail
-        where ends .containerRanges
-        where ends .stringRanges
+        where ends me
     {
         if depth >= 64
         {
@@ -993,6 +992,7 @@ public impl Json
     }
 
     internal mtd beginObject() fail
+        where ends me
     {
         if .containerDepth == (.containerKinds).count
         {
@@ -1058,7 +1058,7 @@ public impl Json
     mtd startRead(input: [..] const u8) fail
         where .input keeps input
         where .stream.readBuffer keeps input
-        where ends .objects
+        where ends me
     {
         .stream = ByteStream.openRead(input)
         .input  = Swag.makeSlice(.stream.data(), .stream.length())
@@ -1300,9 +1300,7 @@ public impl Json
     mtd visitArray(input: [..] const u8, property: string, visit: func||(*Json)->bool fail)->bool fail
         where .input keeps input
         where .stream.readBuffer keeps input
-        where ends .containerRanges
-        where ends .objects
-        where ends .stringRanges
+        where ends me
     {
         try .startRead(input)
         .zapBlanks()
@@ -1387,6 +1385,7 @@ public impl Json
     // Begins an array.
     mtd beginSequence(type: maybe typeinfo, data: maybe *u8, count: *u64)->bool fail
         where ends data
+        where ends .stringRanges
     {
         .zapBlanks()
         try .expectByte('[', "JSON array is missing its opening bracket")
@@ -1433,7 +1432,9 @@ public impl Json
     }
 
     // Begins an object section.
-    mtd beginSection(_: SectionKind) fail => try .beginObject()
+    mtd beginSection(_: SectionKind) fail
+        where ends .containerRanges
+        where ends me => try .beginObject()
 
     // Ends an object section.
     mtd endSection() fail
@@ -1448,6 +1449,7 @@ public impl Json
 
     // Begins a reflected struct object.
     mtd beginStruct(_: maybe typeinfo, _: maybe *const u8)->bool fail
+        where ends me
     {
         try .beginObject()
         return false
@@ -1646,6 +1648,7 @@ public impl Json
     // Reads a native value at the current JSON position.
     mtd readNative!{NT}()->NT fail
         where ends .stringRanges
+        where drops NT
     {
         .zapBlanks()
         #static switch NT

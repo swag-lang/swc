@@ -193,6 +193,7 @@ internal func xmlForbiddenByteOffset(bytes: [..] const u8)->u64
 }
 
 internal func appendDecimal(output: *ConcatBuffer, value: u64, negative = false)
+    where ends output.firstBucket
 {
     var buffer: [20] u8
     let end   = cast([*] u8, ref buffer[0]) + buffer.count
@@ -201,6 +202,7 @@ internal func appendDecimal(output: *ConcatBuffer, value: u64, negative = false)
 }
 
 internal func appendDecimal(output: *ConcatBuffer, value: s64)
+    where ends output.firstBucket
 {
     appendDecimal(output, Math.magnitude(value), value < 0)
 }
@@ -220,6 +222,7 @@ private func writeDecimalValue!{T}(end: [*] u8, value: T)->[*] u8
 
 // Appends integers or Booleans separated by a byte or a bounded byte sequence.
 internal func appendPrimitiveSequence!{T, Delimiter}(output: *ConcatBuffer, data: [*] const T, count: u64, delimiter: Delimiter)
+    where ends output.firstBucket
 {
     var block: [1024] u8
     const MaxValueSize = T == bool ? 5 : 20
@@ -444,6 +447,7 @@ internal func scanDecimalFloat(start, end: [*] const u8)->DecimalFloatSpan
 internal func replaceArray!{T}(destination, values: *Array!{T})
     where destination keeps values
     where ends destination
+    where ends values
 {
     if values.count <= destination.capacity
     {

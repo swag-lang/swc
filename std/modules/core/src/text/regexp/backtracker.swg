@@ -65,6 +65,8 @@ impl Backtracker
             stackEntries = Swag.U64.Max,
             interruptible = false)->bool
         where ends .slots
+        where ends .choices
+        where ends .trail
     {
         .slots.resize(program.slotCount)
         .budget        = budget
@@ -123,6 +125,8 @@ impl Backtracker
     // a branch per byte: both the call and the container access would be paid once per byte a
     // greedy repetition consumes.
     mtd step(program: *const Program, hay: [..] const u8, startPc: u32, startPos: u64)->bool
+        where ends .choices
+        where ends .trail
     {
         // The program and the capture slots are read once per instruction, so they are read
         // through pointers: an indexed container access is a call, and this loop turns once per

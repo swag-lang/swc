@@ -90,6 +90,7 @@ internal impl MountPrivacyPublisher
 }
 
 internal func readMountPrivacyNative(channel: string, result: *MountPrivacy)->bool
+    where ends result.reader
 {
     let name       = privacySharedName(channel)
     let descriptor = Linux.shm_open(name.storage(), Linux.O_RDONLY | Linux.O_CLOEXEC, 0)

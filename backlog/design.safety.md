@@ -94,6 +94,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Hole: a closure that captured an interface, by value, by address or in a structure, and ends the object through it. The end is not seen
   by the caller, also when the closure is given to a call (`memory.closure_interface.swg`). A captured pointer is judged well.
   `strictwatch.swg` with 60 seeds and every form finds it, once in 543 wrong functions.
+- `drops T` ends no view yet (`memory.dropped_values.swg`): `Array.opIndexSet`, `Array.fill`, `sort` and `swap` say it since 2026-12-25, and a
+  strict caller still reads a text that they released. `ends` would refuse to read a list of numbers after its sort. Agreed: a call to a
+  function `where drops T` ends what the values of type `T` that its arguments lead to own, and never their storage.
+- Refusals of right programs (`memory.stream_through.swg`): a value that writes through the list that it shows cannot write twice. So the
+  functions of `Core.ByteStream` that write have no clause `ends .writeBuffer.buffer`, and a strict caller can read a view of the list
+  that they released.
 - Refusals of right programs (`memory.replaced_view.swg`): the owner of a view ends after the field or the value that had the view was
   replaced, or on the other path of an `if`. The end of a value with an `opDrop`, and a `defer` after an early `return`, are refused so
   since the checker reads the end of a value and the result again.

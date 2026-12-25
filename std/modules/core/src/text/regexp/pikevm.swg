@@ -76,6 +76,7 @@ impl PikeVm
     // running the ordinary way and comparing the end: the branch order would settle on a
     // shorter match and never try the longer branch that consumes everything.
     mtd run(program: *const Program, hay: [..] const u8, start, limit: u64, anchored, wholeSubject: bool)->bool
+        where ends me
     {
         .resize(program)
 
@@ -105,6 +106,7 @@ impl PikeVm
     // Gives every buffer the size the program needs. A list never holds more branches than the
     // program has instructions, since a program counter joins it at most once.
     mtd resize(program: *const Program)
+        where ends me
     {
         let instructionCount = program.insts.count
         let slotsPerBranch   = program.slotCount

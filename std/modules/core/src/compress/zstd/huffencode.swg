@@ -291,6 +291,8 @@ impl HuffmanEncoder
     }
 
     mtd write(output: *Array!{u8}, input: [..] const u8)->bool
+        where ends .encoded
+        where ends output
     {
         let codes = .makeCodes(input)
         if not codes.width

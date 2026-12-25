@@ -101,6 +101,7 @@ internal func memoryFileData(name: string)->MemoryFileData
 }
 
 internal func memoryFileInfo(name: string, result: *FileInfo)->bool
+    where ends result
 {
     let memory = memoryFileData(name)
     if memory.version.host == .Memory

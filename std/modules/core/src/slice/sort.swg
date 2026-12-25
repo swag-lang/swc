@@ -220,6 +220,7 @@ private func sortIn!{T, Order: SortOrder}(values: [..] T, compare: func||(T, T)-
 // Sorting takes at most `O(n log n)` comparisons and can change the relative order of equal elements.
 func sort!{T}(values: [..] T, descending = false)
     where Reflection.canCompare(T)
+    where drops T
 {
     // A natural order compares the values in place; its function only names the same order.
     if descending
@@ -237,6 +238,7 @@ func sort!{T}(values: [..] T, descending = false)
 // `compare` returns a negative value when its first argument must come before the second, zero
 // when both are equivalent, and a positive value otherwise.
 func sort!{T}(values: [..] T, compare: func||(T, T)->s32)
+    where drops T
 {
     Swag.assert(compare != null)
     sortIn!{T, SortOrder.Compare}(values, compare)

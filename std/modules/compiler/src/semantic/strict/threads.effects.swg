@@ -26,6 +26,7 @@ enum ThreadCall: u8
     Close           // Waits for all the work of an executor
     Test            // Looks for a mistake while the program runs, in some configurations only
     Request         // Asks an allocator for memory
+    Release         // Ends what a closure owns
 }
 
 // Tells what a call does with the locks and the other tasks.
@@ -109,24 +110,26 @@ struct ThreadEffects
 
     private
     {
-        items:      Array!{FoundEffect}      // By the number of the function in the program
-        closed:     Array!{u32}              // Strict functions whose effect was found, each one after those that it calls
-        lent:       Array!{TaskLend}         // What the functions leave to tasks, together for each function
-        writes:     Array!{TaskWrite}        // What the closures write, together for each one
-        closures:   ClosureUses              // The closures that only run during a call
-        waited:     Array!{WaitedLock}       // The locks of the functions that only `waitUntil` calls
-        owner:      NameId                   // `Up`
-        owners:     HashTable!{u32, u32}     // For the end of an `Own`, the first of its `ends` plus one
-        ends:       Array!{u32}              // What the end of the object of an `Own` runs, then `NoValue`, for each one
-        tested:     Array!{u32}              // Functions of the module that only test the code
-        steps:      Array!{EffectStep}       // The functions being searched, each one called by the one before
-        opened:     Array!{u32}              // Those whose effect is not known yet
-        sites:      Array!{u32}              // Instructions that matter, together for each function
-        readers:    Array!{u32}              // For each function, the last one whose code calls it, plus one
-        request:    u32                      // Lowest level that an allocator takes
-        ofMethod:   HashTable!{u32, u32}     // For a method that implements one of an interface, the declaration of this one
-        tasks:      Array!{u32}              // Functions that tasks run, for each one that starts them
-        places:     ThreadPlaces             // Those of `readCode`
+        items:      Array!{FoundEffect}         // By the number of the function in the program
+        closed:     Array!{u32}                 // Strict functions whose effect was found, each one after those that it calls
+        lent:       Array!{TaskLend}            // What the functions leave to tasks, together for each function
+        writes:     Array!{TaskWrite}           // What the closures write, together for each one
+        closures:   ClosureUses                 // The closures that only run during a call
+        waited:     Array!{WaitedLock}          // The locks of the functions that only `waitUntil` calls
+        owner:      NameId                      // `Up`
+        owners:     HashTable!{u32, u32}        // For the end of an `Own`, the first of its `ends` plus one
+        ends:       Array!{u32}                 // What the end of the object of an `Own` runs, then `NoValue`, for each one
+        errors:     HashTable!{TypeId, u32}     // For the type of an error, the first of its `ends`
+        firstError: u32                         // First of the `ends` of the errors
+        tested:     Array!{u32}                 // Functions of the module that only test the code
+        steps:      Array!{EffectStep}          // The functions being searched, each one called by the one before
+        opened:     Array!{u32}                 // Those whose effect is not known yet
+        sites:      Array!{u32}                 // Instructions that matter, together for each function
+        readers:    Array!{u32}                 // For each function, the last one whose code calls it, plus one
+        request:    u32                         // Lowest level that an allocator takes
+        ofMethod:   HashTable!{u32, u32}        // For a method that implements one of an interface, the declaration of this one
+        tasks:      Array!{u32}                 // Functions that tasks run, for each one that starts them
+        places:     ThreadPlaces                // Those of `readCode`
         readCode:   maybe *const IrFunction
         ownedBy:    maybe *const TaskChecker     // Tells the variables that no task has, while a function is read again
         globals:    Array!{ThreadGlobal}         // Variables of the program, in the order of their places
@@ -158,6 +161,7 @@ impl ThreadEffects
     mtd read(program: *Program, signatures: *const StrictSignatures, functions: *const Array!{u32})
     {
         .readOwners(program)
+        .readErrors(program, functions)
         var allocators: Array!{u32}
         .levels.read(program)
         .executors.read(program, ref .levels)
@@ -231,6 +235,11 @@ impl ThreadEffects
         for function in functions
         {
             .search(program, function)
+        }
+
+        for i in .firstError until cast(u32, .ends.count) where .ends[i] != NoValue
+        {
+            .search(program, .ends[i])
         }
 
         for function in .closed where program.units[program.functions[function].unit].isStrict
@@ -453,6 +462,26 @@ impl ThreadEffects
         return NoValue
     }
 
+    // Returns the function that ends what the closure of a call that starts a task owns, or `NoValue`.
+    mtd const releaseStarted(program: *const Program, code: *const IrFunction, places: *const ThreadPlaces, inst: *const IrInst)->u32
+    {
+        let info = ref program.functions[program.owners[inst.a]]
+        for i in info.paramCount where isClosureParam(program, program.params[info.firstParam + i].type)
+        {
+            return .releaseOf(program, places, code.arguments[inst.b + argumentOf(program, info, i)])
+        }
+
+        return NoValue
+    }
+
+    // Returns the function that ends what the closure at an address owns, or `NoValue` when it is not known.
+    mtd const releaseOf(program: *const Program, places: *const ThreadPlaces, closure: IrValue)->u32
+    {
+        // It follows the closure, see `Swag.MovedFunc`.
+        let place = places.placeOf(closure).at(8 + ClosureCaptureSize)
+        return place.root == .Slot ? .closureAt(program, places, place) : NoValue
+    }
+
     // Returns whether a function must say what it leaves to tasks.
     mtd const mustLend(program: *const Program, function: u32)->bool => .items[function].isCircle or .mustSay(program, function)
 
@@ -551,6 +580,31 @@ impl ThreadEffects
         return .isStated(program, function, ref effect) ? effect : item.effect
     }
 
+    // Returns whether the end of an error of a type can take a lock of the program or wait.
+    mtd const canErrorLock(program: *const Program, type: TypeId)->bool
+    {
+        let first = .errors.tryFind(type)
+        if first == null
+        {
+            return false
+        }
+
+        var at = first.value
+        while .ends[at] != NoValue
+        {
+            // Nothing is under the locks of the runtime.
+            let effect = .of(program, .ends[at])
+            if effect.waits or effect.level != NoLevel and effect.level != .levels.bottomOf(RuntimeModule)
+            {
+                return true
+            }
+
+            at += 1
+        }
+
+        return false
+    }
+
     // Returns what the body of a function does.
     mtd const ofBody(function: u32)->ThreadEffect => .items[function].effect
 
@@ -580,8 +634,10 @@ impl ThreadEffects
         let code = ref program.module.functions[program.functions[function].target]
         if .items[program.owners[inst.a]].call != .Join
         {
-            let body = .bodyStarted(program, code, places, inst)
-            return {level: body == NoValue ? AnyLevel : .of(program, body).level}
+            let body  = .bodyStarted(program, code, places, inst)
+            let ended = .releaseStarted(program, code, places, inst)
+            let level = ended == NoValue ? NoLevel : .of(program, ended).level
+            return {level: body == NoValue ? AnyLevel : .levels.lowest(level, .of(program, body).level)}
         }
 
         // A group gives nothing to an executor.
@@ -770,6 +826,31 @@ private impl ThreadEffects
             }
 
             .ends.add(NoValue)
+        }
+    }
+
+    // Finds what the end of each error that the functions give runs.
+    mtd readErrors(program: *Program, functions: *const Array!{u32})
+    {
+        .firstError = cast(u32, .ends.count)
+        for function in functions
+        {
+            for ref mark in program.marks[program.functions[function].target].leaves
+            {
+                let type = mark.type
+                if mark.isBoxed or .errors.contains(type) or lifetimeOf(program, type) & .Drop == .Zero
+                {
+                    continue
+                }
+
+                .errors.add(type, cast(u32, .ends.count))
+                for item in endOf(program, type).types
+                {
+                    .ends.add(program.symbols[hookOf(program, item, .Drop)].index)
+                }
+
+                .ends.add(NoValue)
+            }
         }
     }
 
@@ -985,9 +1066,13 @@ private impl ThreadEffects
                     .items[body].isTurn = true
                 }
 
-                if body != NoValue and not Slice.contains(rangeOf(ref .tasks, item.firstTask, .tasks.count - item.firstTask), body)
+                // The task ends what its closure owns.
+                for task in [body, call == .Start ? .releaseStarted(program, code, .placesOf(program, function, code), inst) : NoValue]
                 {
-                    .tasks.add(body)
+                    if task != NoValue and not Slice.contains(rangeOf(ref .tasks, item.firstTask, .tasks.count - item.firstTask), task)
+                    {
+                        .tasks.add(task)
+                    }
                 }
             }
         }
@@ -1179,6 +1264,22 @@ private impl ThreadEffects
 
             case .Request:
                 item.level = .levels.lowest(item.level, .request)
+
+            case .Release:
+                let ended = .releaseOf(program, .placesOf(program, step.function, code), code.arguments[inst.b])
+                if ended == NoValue
+                {
+                    item.level = AnyLevel
+                    break
+                }
+
+                if .items[ended].state == .Unknown
+                {
+                    step.at -= 1
+                    return ended
+                }
+
+                .join(program, step.function, ended)
 
             case .Help:
                 item.level = AnyLevel
@@ -1470,6 +1571,7 @@ private func functionIn(program: *const Program, offset: u64)->u32
 // The types of the runtime that every task can use at the same time.
 private const SharedTypes = ["AtomicValue", "AtomicFlag", "Mutex", "RWLock", "Condition", "Semaphore", "Barrier", "Once", "Executor"]
 
+// The end of an error only gives back memory here: what its value runs is judged where a function fails, by `checkErrors`.
 private const CallNames: [..] const {type: string, name: string, call: ThreadCall} = [
     {"Mutex",     "lock",                .Lock},
     {"Mutex",     "unlock",              .Unlock},
@@ -1488,6 +1590,8 @@ private const CallNames: [..] const {type: string, name: string, call: ThreadCal
     {"Semaphore", "acquire",             .Wait},
     {"Barrier",   "arrive",              .Meet},
     {"Promised",  "wait",                .Meet},
+    {"Sender",    "send",                .Meet},
+    {"Receiver",  "receive",             .Meet},
     {"TaskGroup", "spawn",               .Start},
     {"TaskGroup", "join",                .Join},
     {"TaskGroup", "wait",                .Join},
@@ -1501,6 +1605,8 @@ private const CallNames: [..] const {type: string, name: string, call: ThreadCal
     {"Executor",  "opDrop",              .Close},
     {"",          "__parallelRange",     .Start},
     {"",          "parallelRange",       .Start},
+    {"Error",     "opDrop",              .Request},
+    {"MovedFunc", "opDrop",              .Release},
     {"",          "__openBorrow",        .Test},
     {"",          "__guardWrite",        .Test},
     {"",          "__guardRange",        .Test},

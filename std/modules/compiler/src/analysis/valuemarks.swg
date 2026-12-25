@@ -81,6 +81,7 @@ struct LeaveMark
     size:     u64
     position: u32      // Byte offset in the source, as in [[Compiler.IrInst]]
     isBoxed:  bool     // It is an `any`, and what it shows is copied
+    type:     u32
 }
 
 // Tells that a call makes a context the one of the thread, until another one takes its place.
@@ -147,12 +148,12 @@ struct MethodMark
 // Tells that a trap of a strict source stops what a condition refuses.
 struct ConditionMark
 {
-    at:       u32     // Index of the trap
-    first:    u32     // First instruction of the condition
-    function: u32     // Function that asks for it, or `NoValue` for `Swag.prove`
-    node:     u32     // The condition, in the source of the function or in the one of the code
-    unit:     u32     // This source
-    isGiven:  bool    // The function starts with what its callers have shown
+    at:       u32      // Index of the trap
+    first:    u32      // First instruction of the condition
+    function: u32      // Function that asks for it, or `NoValue` for `Swag.prove`
+    node:     u32      // The condition, in the source of the function or in the one of the code
+    unit:     u32      // This source
+    isGiven:  bool     // The function starts with what its callers have shown
 }
 
 // Tells where an object that implements `Swag.IAllocator` is, for a strict source.
@@ -396,12 +397,12 @@ impl FunctionMarks
         var kept = 0_u64
         for i in .strict.count
         {
-            let mark = .strict[i]
+            let mark    = .strict[i]
             let isValue = mark.kind == .Place or mark.kind == .Use
             if (not isValue or mark.first < values) and mark.last <= count
             {
                 .strict[kept] = mark
-                kept          += 1
+                kept += 1
             }
         }
 

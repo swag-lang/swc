@@ -3,12 +3,15 @@
 
 using Core
 
-// Follows the promises that a function owes.
+// Follows the promises and the ends of channels that a function has.
+//
+// The end of a channel that sends owes a value, and the one that receives owes a free place. Both follow the rules of a promise, and
+// each one can also wait for the other: a channel has at least one place, so that it is not full and empty at once.
 //
 // Who has the end of a promise that gives owes a value: another task waits for it. So the function waits for nothing while it has
 // one, and one only goes where a task still owes it: to a variable, to a result, to a parameter, or to the task that captured it.
 
-// Holds the end of a promise that the function owes.
+// Holds the end of a promise that gives, or an end of a channel, that the function has.
 private struct OwedValue
 {
     place: ThreadPlace
@@ -242,9 +245,31 @@ private impl PromiseChecker
                 .at = at
                 .visitFields()
                 .visit(code.code.opIndexPtr(at))
-                .names[at] = .owed.isEmpty() ? None : .owed.front().name
+                .names[at] = .nameOwed(code.code.opIndexPtr(at))
             }
         }
+    }
+
+    // Returns the name of what is still owed after an instruction, or `None`. An end of a channel can wait for the other one.
+    mtd const nameOwed(inst: *const IrInst)->NameId
+    {
+        let function = unwrap .function
+        let program  = function.program
+        var used: ThreadPlace
+        if inst.op == .Call and
+           inst.imm != 0 and
+           function.effects.callOf(program.owners[inst.a]) == .Meet and
+           isChannelEnd(program, program.functions[program.owners[inst.a]].receiver)
+        {
+            used = .places.placeOf(function.code.arguments[inst.b])
+        }
+
+        for ref item in .owed where not item.place.isSame(used)
+        {
+            return item.name
+        }
+
+        return None
     }
 
     // Notes what is owed where a block starts. A loop cannot come back with more than it started with.
@@ -427,7 +452,8 @@ private impl PromiseChecker
                inst.imm != 0 and
                .places.placeOf(function.code.arguments[inst.b]).isSame(place)
             {
-                return .isMethod(ref function.program.functions[function.program.owners[inst.a]], "give")
+                let info = ref function.program.functions[function.program.owners[inst.a]]
+                return .isMethod(info, "give") or isChannelEnd(function.program, info.receiver) and not isEnd(function.program, info)
             }
 
             if inst.op == .MemCopy or
@@ -463,12 +489,17 @@ private impl PromiseChecker
         if .isMethod(info, "give")
         {
             .clear(.places.placeOf(first), #sizeof(u64))
-            let type = program.params[info.firstParam + info.paramCount - 1].type
-            if function.signatures.isView(program, type) or
-               function.effects.hasOwner(program, type) or
-               hasGiver(program, type)
+            .requireSendable(program.params[info.firstParam + info.paramCount - 1].type)
+            return
+        }
+
+        if isChannelEnd(program, info.receiver) and not isEnd(program, info)
+        {
+            if .isMethod(info, "send")
             {
-                .report(.StrictErrNotSendable, {"sym", program.typeName(type)})
+                let type = program.params[info.firstParam + info.paramCount - 1].type
+                .requireSendable(type)
+                .clear(.places.placeOf(.places.argumentOf(inst, 1)), program.types.sizeOf(program.types.plainOf(type)))
             }
 
             return
@@ -533,6 +564,19 @@ private impl PromiseChecker
         if target != info.returnType and hasGiver(program, target)
         {
             .report(.StrictErrNotSendable, {"param", nameOfCallee(program, callee)})
+        }
+    }
+
+    // Checks that another task can have a value that is given or sent.
+    mtd requireSendable(type: TypeId)
+    {
+        let function = unwrap .function
+        let program  = function.program
+        if function.signatures.isView(program, type) or
+           function.effects.hasOwner(program, type) or
+           hasGiver(program, type)
+        {
+            .report(.StrictErrNotSendable, {"sym", program.typeName(type)})
         }
     }
 
@@ -789,22 +833,34 @@ private func isEnd(program: *const Program, info: *const FunctionInfo)->bool
            (info.kind == .Hook or info.symbol != 0 and program.names.get(program.symbols[info.symbol].name) == "opDrop")
 }
 
-// Returns whether a type is the end of a promise that gives.
-func isGiver(program: *const Program, type: TypeId)->bool
+// Returns the name of a struct of the runtime, or an empty text for any other type.
+private func nameInRuntime(program: *const Program, type: TypeId)->string
 {
     let plain = program.types.plainOf(type)
     if program.types.kindOf(plain) != .Struct
     {
-        return false
+        return ""
     }
 
-    let layout = program.types.structOf(plain)
-    return layout.symbol != 0 and
-           program.names.get(program.symbols[layout.symbol].name) == "Promise" and
-           moduleOf(program, program.symbols[layout.symbol].unit) == RuntimeModule
+    let symbol = program.types.structOf(plain).symbol
+    return symbol != 0 and moduleOf(program, program.symbols[symbol].unit) == RuntimeModule ? program.names.get(program.symbols[symbol].name) : ""
 }
 
-// Returns whether a value of a type has the end of a promise that gives.
+// Returns whether a type is an end that owes something to another task: the one of a promise that gives, or one of a channel.
+func isGiver(program: *const Program, type: TypeId)->bool
+{
+    let name = nameInRuntime(program, type)
+    return name == "Promise" or name == "Sender" or name == "Receiver"
+}
+
+// Returns whether a type is an end of a channel.
+private func isChannelEnd(program: *const Program, type: TypeId)->bool
+{
+    let name = nameInRuntime(program, type)
+    return name == "Sender" or name == "Receiver"
+}
+
+// Returns whether a value of a type has an end that owes something to another task.
 func hasGiver(program: *const Program, type: TypeId)->bool
 {
     var offsets: Array!{u64}
@@ -812,7 +868,7 @@ func hasGiver(program: *const Program, type: TypeId)->bool
     return not offsets.isEmpty()
 }
 
-// Adds to `result` the places in a value of a type that are the end of a promise that gives.
+// Adds to `result` the places in a value of a type that are an end that owes something to another task.
 private func findGivers(program: *const Program, type: TypeId, offset: u64, result: *Array!{u64}, depth = 0_u32)
     where ends result
 {

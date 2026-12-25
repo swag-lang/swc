@@ -31,7 +31,7 @@ func compileShader(module: *IrModule, index: u32)->SpirvShader
 {
     var writer: SpirvWriter
     var result    = writer.run(module, index)
-    let constants = module.device.shaders[index].constants
+    let constants = module.device.shaders[index].layoutOf(.Constants)
     result.constantSize = constants == NoValue ? 0_u32 : module.device.layouts[constants].size
     return result
 }

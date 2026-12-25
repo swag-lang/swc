@@ -2572,7 +2572,9 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
     body.isDiscardable = info.attributes.flags & .Discardable != .Zero
     if info.kind == .Device
     {
-        return callDevice(body, index, values.toSlice(), result, site)
+        let value = callDevice(body, index, values.toSlice(), result, site)
+        endWhenNoReturn(body, info)
+        return value
     }
 
     if info.kind == .Foreign

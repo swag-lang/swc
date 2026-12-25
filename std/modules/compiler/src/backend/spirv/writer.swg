@@ -16,6 +16,7 @@ struct SpirvWriter
         words:       SpirvWords
         memory:      SpirvMemory
         images:      SpirvImages
+        stage:       SpirvStage
         graph:       FlowGraph
         definitions: Definitions
         needs:       ValueNeeds
@@ -37,7 +38,7 @@ struct SpirvWriter
         turns:      Array!{Meeting}     // Where each loop starts its next turn
         label:      u32     // Block being written
         position:   u32
-        builtIns:   [cast(u8, FirstDeviceEffect)] u32
+        isEnded:    bool     // The invocation has just ended
     }
 }
 
@@ -60,7 +61,7 @@ impl SpirvWriter
 {
     mtd run(module: *IrModule, index: u32)->SpirvShader
     {
-        let shader   = module.device.shaders[index]
+        let shader   = ref module.device.shaders[index]
         let function = ref module.functions[shader.function]
         var result   = SpirvShader{name: function.name}
         for ref inst in function.code where isCall(inst.op)
@@ -72,8 +73,10 @@ impl SpirvWriter
 
         .module   = module
         .function = function
+        .isEnded  = false
         .words.clear()
-        .memory.start(module, function, ref .words, shader.constants)
+        .stage.start(module, shader, ref .words)
+        .memory.start(module, shader, function, ref .stage, ref .words)
         .images.start(module, ref .words)
         .graph.forgetValues()
         .graph.build(function)
@@ -81,8 +84,8 @@ impl SpirvWriter
         .definitions.build(function, ref .graph)
         .liveness.build(function, ref .graph)
         .markDetours()
-        .needs.build(function, ref .definitions)
-        .startValues()
+        .needs.build(module, shader, function, ref .definitions)
+        .startValues(shader)
 
         let main = .words.newId()
         let none = .memory.typeOfIr(.Void)
@@ -97,7 +100,7 @@ impl SpirvWriter
         .words.emit(.FunctionEnd)
         .memory.finish()
         .images.finish()
-        .words.declareCompute(main, "main", shader.workgroup)
+        .stage.finish(main)
         .module   = null
         .function = null
         if .memory.failure.count != 0
@@ -180,7 +183,7 @@ private impl SpirvWriter
         return false
     }
 
-    mtd startValues()
+    mtd startValues(shader: *const IrShader)
     {
         let count = .function!.values.count
         reset(ref .whole, count, 0)
@@ -194,11 +197,6 @@ private impl SpirvWriter
         .places.clear()
         .states.clear()
         .incoming.clear()
-        for ref id in .builtIns
-        {
-            deref id = 0
-        }
-
         for isVariable, i in .definitions.isVariable where isVariable
         {
             .variableOf[i] = cast(u32, .variables.count)
@@ -207,11 +205,13 @@ private impl SpirvWriter
 
         reset(ref .current, .variables.count, 0)
 
-        // The only parameter is the address of the push constants.
-        if .function.paramCount != 0
+        // Each parameter is the address of a memory that the device gives.
+        for i in .function.paramCount
         {
-            .placeOf[0] = 0
-            .places.add(SpirvPlace{root: .Constants})
+            let memory = shader.parameters[i].memory
+            let root: PlaceRoot = memory == .Constants ? .Constants : memory == .Inputs ? .Input : .Output
+            .placeOf[i] = i
+            .places.add(SpirvPlace{root: root, index: i})
         }
     }
 
@@ -337,11 +337,12 @@ private impl SpirvWriter
                 return false
 
             case .Return:
-                .words.emit(.Return)
+                .writeReturn(node.block)
                 return false
 
             case .Stop:
-                .words.emit(.Unreachable)
+                .words.emit(.isEnded ? .TerminateInvocation : .Unreachable)
+                .isEnded = false
                 return false
             }
 
@@ -354,6 +355,18 @@ private impl SpirvWriter
         }
 
         return true
+    }
+
+    // Ends the function. A number that it returns is its only output.
+    mtd writeReturn(block: u32)
+    {
+        let inst = .function!.terminatorOf(block)
+        if inst.type != .Void
+        {
+            .memory.store(SpirvPlace{root: .Output, index: .function.paramCount}, inst.type, .wholeOf(inst.a))
+        }
+
+        .words.emit(.Return)
     }
 
     // Returns the block that a list goes to at once, or null when it does something else.
@@ -546,6 +559,8 @@ private impl SpirvWriter
             return id
         }
 
+        // Only a variable can be read before it is written.
+        Swag.assert(variable != NoValue, "a value is read before it is written")
         return .undefined(variable != NoValue ? .typeOfVariable(value) : .needs.isBoolean[value] ? .words.boolType() : .memory.typeOfIr(.function!.values[value]))
     }
 
@@ -611,43 +626,6 @@ private impl SpirvWriter
         var result: SpirvPlace
         result.addTerm(.lowOf(value), 1)
         return result
-    }
-
-    // Tells whether every invocation has the same `value`.
-    mtd isUniform(value: u32, depth = 0_u32)->bool
-    {
-        let inst = .needs.definitionOf(value)
-        if not inst or depth > 8
-        {
-            return false
-        }
-
-        if inst.op == .Load
-        {
-            let place = .sumOf(inst.a)
-            return place.root == .Constants and place.termCount == 0
-        }
-
-        if inst.op == .Compute
-        {
-            let call = deviceCallOf(inst.detail)
-            if call >= .GlobalInvocationId
-            {
-                return call == .WorkgroupId or call == .WorkgroupCount
-            }
-        }
-        else if traitsOf(inst.op) & (.Effect | .LoadsMemory)
-        {
-            return false
-        }
-
-        var isSame = true
-        visitReads(unwrap .function, inst)
-        {
-            isSame = isSame and .isUniform(deref operand, depth + 1)
-        }
-
-        return isSame
     }
 }
 
@@ -841,7 +819,7 @@ private impl SpirvWriter
             result.root       = .module!.device.resources[inst.detail].kind == .Workgroup ? .Workgroup : .Resource
             result.index      = inst.detail
             result.descriptor = .numberOf(inst.a)
-            result.isUniform  = .isUniform(inst.a)
+            result.isUniform  = .needs.sameness[inst.a] == .Always
 
         case .SlotAddress:
             result.root   = .Slot
@@ -1256,9 +1234,14 @@ private impl SpirvWriter
     mtd deviceResultOf(inst: *const IrInst, type: u32)->u32
     {
         let call = deviceCallOf(inst.detail)
-        if call >= .GlobalInvocationId
+        if not .isAvailable(call)
         {
-            return .builtInOf(call)
+            return .words.constantOf(.ConstantNull, type)
+        }
+
+        if call >= FirstDeviceInput
+        {
+            return .stage.read(call, ref .memory)
         }
 
         if readsTexture(call)
@@ -1275,10 +1258,13 @@ private impl SpirvWriter
 
         switch call
         {
-        case .Dot: return .words.compute(.Dot, type, given.toSlice())
-        case .Any: return .words.compute(.Any, type, given.toSlice())
-        case .All: return .words.compute(.All, type, given.toSlice())
-        default:   return .words.extend(functionOf(call), type, given.toSlice())
+        case .Dot:             return .words.compute(.Dot, type, given.toSlice())
+        case .Any:             return .words.compute(.Any, type, given.toSlice())
+        case .All:             return .words.compute(.All, type, given.toSlice())
+        case .DerivativeX:     return .words.compute(.DPdx, type, given.toSlice())
+        case .DerivativeY:     return .words.compute(.DPdy, type, given.toSlice())
+        case .DerivativeWidth: return .words.compute(.Fwidth, type, given.toSlice())
+        default:               return .words.extend(functionOf(call), type, given.toSlice())
         }
     }
 
@@ -1302,15 +1288,20 @@ private impl SpirvWriter
 
         let sampler = .sumOf(.argumentOf(inst, 1))
         let at      = .wholeOf(.argumentOf(inst, 2))
-        let last    = .argumentOf(inst, 3)
         if not .isDescriptor(sampler)
         {
             return .words.constantOf(.ConstantNull, type)
         }
 
+        if call == .Sample
+        {
+            return .images.sample(texture, sampler, at)
+        }
+
+        let last = .argumentOf(inst, 3)
         if call == .SampleLevel
         {
-            return .images.sample(texture, sampler, at, .wholeOf(last))
+            return .images.sampleLevel(texture, sampler, at, .wholeOf(last))
         }
 
         let channel = .needs.definitionOf(last)
@@ -1334,24 +1325,16 @@ private impl SpirvWriter
         return isKnown
     }
 
-    // Returns what a variable of the device holds.
-    mtd builtInOf(call: IrDeviceCall)->u32
+    // Tells whether the stage of the shader has a function of the device, and refuses it otherwise.
+    mtd isAvailable(call: IrDeviceCall)->bool
     {
-        let isOne = call == .LocalInvocationIndex
-        let type  = .memory.typeOfIr(isOne ? .I32 : .I32x3)
-        let input = ref .builtIns[cast(u8, call)]
-        if deref input == 0
+        let isKnown = .stage.has(call)
+        if not isKnown
         {
-            let name: SpvBuiltIn = call == .GlobalInvocationId
-                                   ? .GlobalInvocationId
-                                   : call == .LocalInvocationId
-                                   ? .LocalInvocationId
-                                   : call == .WorkgroupId ? .WorkgroupId : call == .WorkgroupCount ? .NumWorkgroups : .LocalInvocationIndex
-            deref input = .words.newGlobal(.Input, type)
-            .words.decorate(deref input, .BuiltIn, [cast(u32, name)])
+            .memory.refuse("a function of 'Swag.Gpu' that its stage does not have")
         }
 
-        return .words.compute(.Load, type, [deref input])
+        return isKnown
     }
 
     // Writes a function that other invocations can see.
@@ -1359,8 +1342,20 @@ private impl SpirvWriter
     {
         let call = deviceCallOf(inst.detail)
         var id   = 0_u32
+        if not .isAvailable(call)
+        {
+            return
+        }
+
         switch call
         {
+        case .Discard:
+            .isEnded = true
+
+        case .Demote:
+            .words.use(.DemoteToHelperInvocation)
+            .words.emit(.DemoteToHelper)
+
         case .ControlBarrier:
             let group = .words.uint(SpvWorkgroupScope)
             .words.emit(.ControlBarrier, [group, group, .words.uint(SpvAcquireRelease | SpvWorkgroupMemory)])
@@ -1500,6 +1495,7 @@ private func functionOf(call: IrDeviceCall)->SpvExt
     case .Exp2:      return .Exp2
     case .Log:       return .Log
     case .Log2:      return .Log2
+    case .RoundEven: return .RoundEven
     default:         return .None
     }
 }

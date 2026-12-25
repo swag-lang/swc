@@ -7,6 +7,8 @@ enum PlaceRoot: u8
 {
     None          // A number, which is not an address
     Constants     // The push constants
+    Input         // What the previous stage gives
+    Output        // What the next stage gets
     Resource      // What is behind a descriptor
     Workgroup     // A variable of the workgroup
     Slot          // A stack variable
@@ -29,7 +31,7 @@ struct SpirvPlace
     isUniform:  bool     // Every invocation has the same descriptor
     isUnknown:  bool     // The address cannot be written that way
     termCount:  u8
-    index:      u32     // Table of the descriptor or of the variable, or stack variable
+    index:      u32     // Table of the descriptor or of the variable, stack variable, or parameter of the entry point
     descriptor: u32     // Id of the index in the table
     offset:     s64     // Constant part
     terms:      [MaxPlaceTerms] PlaceTerm
@@ -98,6 +100,7 @@ private const MaxSteps = 12_u32
 private struct AccessPath
 {
     isFound: bool
+    isGap:   bool       // Nothing is there: the bytes between two fields, or after the last one
     leaf:    IrType     // What the variable has there
     lane:    u32        // First lane of the leaf to use
     count:   u32
@@ -110,15 +113,17 @@ private struct AccessPath
 // an array. One that does not, after a cast, sees a buffer as numbers of 32 bits.
 struct SpirvMemory
 {
-    failure:      string = ""     // What a shader cannot do, once it was asked
-    wordAccesses: u32             // Accesses that see a buffer as words
-    splitVectors: u32             // Vectors that are read or written one lane at a time
+    failure:      String     // What a shader cannot do, once it was asked
+    wordAccesses: u32        // Accesses that see a buffer as words
+    splitVectors: u32        // Vectors that are read or written one lane at a time
 
     private
     {
         module:    maybe *const IrModule
         function:  maybe *IrFunction
+        shader:    maybe *const IrShader
         words:     maybe *SpirvWords
+        stage:     maybe *SpirvStage
         layouts:   Array!{IrLayout}     // Those of the module, then those of the variables themselves
         types:     Array!{u32}          // Id of each layout, or zero
         plains:    Array!{u32}          // The same without the places of the members, for what no other program sees
@@ -128,7 +133,6 @@ struct SpirvMemory
         groupIds:  Array!{u32}     // Variable of the workgroup that each table gives, or zero
         tables:    Array!{DataTable}
         constants: u32     // Variable of the push constants, or zero
-        pushed:    u32     // Its layout
         indexes:   Array!{KnownIndex}
         records:   Array!{KnownRecord}
     }
@@ -170,21 +174,24 @@ private struct KnownRecord
 
 impl SpirvMemory
 {
-    // Starts a shader, whose push constants have the layout `constants`.
-    mtd start(module: *const IrModule, function: *IrFunction, words: *SpirvWords, constants: u32)
+    // Starts a shader, whose entry point is `function`.
+    mtd start(module: *const IrModule, shader: *const IrShader, function: *IrFunction, stage: *SpirvStage, words: *SpirvWords)
         where .module keeps module
+        where .shader keeps shader
         where .function keeps function
+        where .stage keeps stage
         where .words keeps words
     {
         .module       = module
+        .shader       = shader
         .function     = function
+        .stage        = stage
         .words        = words
-        .failure      = ""
+        .failure      = String{}
         .wordAccesses = 0
         .splitVectors = 0
         .layouts      = module.device.layouts
         .constants    = 0
-        .pushed       = constants
         .views.clear()
         .tables.clear()
         .indexes.clear()
@@ -328,6 +335,11 @@ impl SpirvMemory
         }
 
         let path = .findPath(place, type)
+        if path.isGap
+        {
+            return .words!.constantOf(.ConstantNull, .typeOfIr(type))
+        }
+
         if path.isFound
         {
             let record = .recordAt(place)
@@ -383,7 +395,7 @@ impl SpirvMemory
             return
         }
 
-        if place.root == .Data or place.root == .Constants
+        if place.root == .Data or place.root == .Constants or place.root == .Input
         {
             .refuse("a write to what is constant")
             return
@@ -398,6 +410,11 @@ impl SpirvMemory
         let words = unwrap .words
         let path  = .findPath(place, type)
         let lanes = laneCount(type)
+        if path.isGap
+        {
+            return
+        }
+
         if path.isFound and laneCount(path.leaf) == lanes
         {
             let leaf    = .typeOfIr(path.leaf)
@@ -443,7 +460,7 @@ impl SpirvMemory
     {
         let words = unwrap .words
         let uint  = words.uintType()
-        if .refuses(place) or place.root == .Data or place.root == .Constants or place.root == .Slot
+        if .refuses(place) or place.root != .Resource and place.root != .Workgroup
         {
             .refuse("an atomic on something else than a buffer or a 'groupshared' variable")
             return words.uint(0)
@@ -534,7 +551,7 @@ impl SpirvMemory
     {
         if .failure.count == 0
         {
-            .failure = what
+            .failure = String.from(what)
         }
     }
 }
@@ -546,12 +563,16 @@ private impl SpirvMemory
     // Returns the element that was read whole around a place, or null.
     mtd recordAt(place: SpirvPlace)->maybe *KnownRecord
     {
+        if place.root != .Resource
+        {
+            return null
+        }
+
+        let size = .layouts[.module!.device.resources[place.index].layout].size
         for ref record in .records
         {
             let first = ref record.place
-            let size  = .layouts[.module!.device.resources[place.index].layout].size
-            if place.root == .Resource and
-               place.index == first.index and
+            if place.index == first.index and
                place.descriptor == first.descriptor and
                place.termCount == first.termCount and
                place.terms == first.terms and
@@ -730,7 +751,7 @@ private impl SpirvMemory
         if .constants == 0
         {
             let words = unwrap .words
-            let type  = .typeOf(.pushed)
+            let type  = .typeOf(.shader!.layoutOf(.Constants))
             words.decorate(type, .Block)
             .constants = words.newGlobal(.PushConstant, type)
         }
@@ -755,7 +776,10 @@ private impl SpirvMemory
         switch place.root
         {
         case .Constants:
-            return .followPath(.pushed, place, type, false)
+            return .followPath(.shader!.layoutOf(.Constants), place, type, false)
+
+        case .Input, .Output:
+            return .followPath(.shader!.parameters[place.index].layout, place, type, true)
 
         case .Slot:
             return .followPath(.slotTypes[place.index], place, type, true)
@@ -783,6 +807,12 @@ private impl SpirvMemory
         while path.count < MaxSteps
         {
             let step = ref path.steps[path.count]
+            if layout.kind != .Array and left == 0 and offset >= layout.size
+            {
+                path.isGap = true
+                return path
+            }
+
             switch layout.kind
             {
             case .Scalar:
@@ -816,15 +846,16 @@ private impl SpirvMemory
                 layout     = .layouts[layout.element]
 
             case .Structure:
-                var found = NoValue
-                var index = 0_u32
+                var found    = NoValue
+                var index    = 0_u32
+                var isHidden = false
                 for i in layout.count
                 {
                     let member     = .module!.device.members[layout.first + i]
                     let isDeclared = isPlain or .canDeclare(member.layout)
-                    if isDeclared and
-                       offset >= member.offset and
-                       offset < member.offset + .layouts[member.layout].size
+                    let isThere    = offset >= member.offset and offset < member.offset + .layouts[member.layout].size
+                    isHidden = isHidden or isThere
+                    if isDeclared and isThere
                     {
                         found         = member.layout
                         step.constant = index
@@ -837,6 +868,7 @@ private impl SpirvMemory
 
                 if found == NoValue
                 {
+                    path.isGap = left == 0 and not isHidden
                     return path
                 }
 
@@ -894,6 +926,9 @@ private impl SpirvMemory
             from = .Workgroup
             base = .groupId(place.index)
 
+        case .Input, .Output:
+            return .pointField(place, path, count, type)
+
         default:
             let view = ref .views[.viewOf(place.index, .module!.device.resources[place.index].layout)]
             from           = .StorageBuffer
@@ -910,6 +945,31 @@ private impl SpirvMemory
         }
 
         return .chain(from, base, given.toSlice(), type, isUniform)
+    }
+
+    // Does the same for an input or an output, whose fields are variables of their own.
+    mtd pointField(place: SpirvPlace, path: *const AccessPath, count, type: u32)->u32
+    {
+        let parameter = .shader!.parameters[place.index]
+        let layout    = .layouts[parameter.layout]
+        let isWhole   = layout.kind != .Structure
+        let member    = isWhole ? 0_u32 : path.steps[0].constant
+        let field     = isWhole ? parameter.layout : .module!.device.members[layout.first + member].layout
+        let role      = .module!.device.fields[parameter.first + member].role
+        if parameter.memory == .Inputs and .shader.stage == .Fragment and not hasLocation(role)
+        {
+            .refuse("the position of a vertex in a fragment, where 'Gpu.fragmentPosition' gives the one of the fragment")
+        }
+
+        let id    = .stage!.fieldId(parameter, member, .typeOf(field, isPlain: true))
+        let first = isWhole ? 0_u32 : 1
+        var given: Array!{u32}
+        for i in first until count
+        {
+            given.add(.indexOf(path.steps[i]))
+        }
+
+        return given.isEmpty() ? id : .chain(parameter.memory == .Outputs ? .Output : .Input, id, given.toSlice(), type, true)
     }
 
     mtd chain(storage: SpvStorage, base: u32, indexes: [..] const u32, type: u32, isUniform: bool)->u32

@@ -2901,11 +2901,17 @@ private func collectParams(body: *Body, children: [..] const u32, params: *Array
             let from = params.count
             let base = Attributes{checks: body.checks, warnings: body.warnings}
             let read = readAttributes(program, body.unit, child, .Parameter, base, body.parent)
-            collectParams(body, [tree.child(child, Slot.AttributeList.Body)], params)
+
+            // The groups of names that follow are read with the first one, but the attribute is only for it.
+            let what   = tree.child(child, Slot.AttributeList.Body)
+            let groups = tree.kindOf(what) == .VarDeclList ? tree.listOf(what, 0) : [what]
+            collectParams(body, groups[0 to 0], params)
             for i in from until params.count
             {
                 params[i].uses = read.uses
             }
+
+            collectParams(body, groups[1 until groups.count], params)
 
         case .VarDeclList:
             collectParams(body, tree.listOf(child, 0), params)

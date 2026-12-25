@@ -36,9 +36,14 @@ enum IrDeviceCall: u8
     Exp2
     Log
     Log2
+    RoundEven                // Nearest whole number, the even one when there are two
     Any                      // Tells whether a lane of a mask is set
     All                      // Tells whether every lane of a mask is set
-    SampleLevel              // Texel of a texture read by a sampler at coordinates of floats, in a mip level
+    DerivativeX              // How much a value changes with the next pixel of the row
+    DerivativeY              // The same with the next pixel of the column
+    DerivativeWidth          // The sum of the sizes of both
+    Sample                   // Texel of a texture read by a sampler at coordinates of floats, whose changes give the mip level
+    SampleLevel              // The same in a given mip level
     Gather                   // Channel of the four texels around some coordinates
     Fetch                    // Texel of a texture at coordinates of integers, in a mip level
     Extent                   // Number of texels of a mip level in each direction
@@ -47,6 +52,11 @@ enum IrDeviceCall: u8
     LocalInvocationIndex     // The same as one number
     WorkgroupId              // Place of the workgroup in the dispatch
     WorkgroupCount           // Number of workgroups of the dispatch
+    VertexIndex              // Place of the vertex in its draw
+    InstanceIndex            // Instance that is drawn
+    FragmentPosition         // Place of the fragment on the screen, its depth and the inverse of its last coordinate
+    IsFrontFacing            // Tells whether the triangle of the fragment faces the camera
+    PrimitiveIndex           // Place of the triangle in its draw
     ControlBarrier           // Waits for every invocation of the workgroup, whose writes to its memory are then seen
     MemoryBarrier            // Orders the writes to the memories that its argument tells, a constant
     ImageLoad                // Texel of an image
@@ -61,13 +71,22 @@ enum IrDeviceCall: u8
     AtomicMaxU
     AtomicExchange
     AtomicCompare     // Writes its last argument where the number is the second one
+    Discard           // Ends the invocation of a fragment, which writes nothing. A [[Compiler.IrOp.Trap]] follows it.
+    Demote            // Makes the fragment write nothing, and goes on
 }
 
 // First function that other invocations can see.
 const FirstDeviceEffect = IrDeviceCall.ControlBarrier
 
+// First function that gives what the device knows of the invocation.
+const FirstDeviceInput = IrDeviceCall.GlobalInvocationId
+
 // Tells whether a function that only depends on its arguments reads a texture, which costs far more than a computation.
-func readsTexture(call: IrDeviceCall)->bool => call >= .SampleLevel and call <= .Extent
+func readsTexture(call: IrDeviceCall)->bool => call >= .Sample and call <= .Extent
+
+// Tells whether a function computes with the values of the neighbor invocations. All of them must come to it: it cannot go
+// under a condition that was not there.
+func isShared(call: IrDeviceCall)->bool => call >= .DerivativeX and call <= .Sample
 
 // Tells how the bytes behind an address are laid out, for a device that has to know it.
 enum IrLayoutKind: u8
@@ -133,19 +152,74 @@ struct IrResource
     public format:  IrImageFormat      // How the texels of an image are
 }
 
-// Names the stage of a device that starts a function.
+// Names the stage of a device that starts a function, in the order of `Swag.ShaderStage`.
 enum IrStage: u8
 {
-    Compute     // Runs for each invocation of a dispatch
+    Compute      // Runs for each invocation of a dispatch
+    Vertex       // Runs for each vertex of a draw
+    Fragment     // Runs for each pixel that a triangle covers
+}
+
+// Names what a field of a stage is, in the order of `Swag.ShaderRole`.
+enum IrFieldRole: u8
+{
+    Smooth             // Goes from a vertex to another one in perspective
+    Linear             // Does it on the screen
+    Sample             // Is computed again at each sample
+    Flat               // Is the one of the first vertex
+    Position           // Place in clip space
+    StrictPosition     // The same, with the same bits in each shader that computes it alike
+    Depth              // Depth of a fragment
+}
+
+// Tells whether a role is one that the two stages find by a number.
+func hasLocation(role: IrFieldRole)->bool => role < .Position
+
+// Describes a field that goes from a stage to the next one.
+struct IrStageField
+{
+    public role:     IrFieldRole     // What it is
+    public location: u32             // Number that both stages know it by, when its role has one
+}
+
+// Names a memory that a device gives to a function that it starts.
+enum IrShaderMemory: u8
+{
+    Constants     // The push constants
+    Inputs        // What the previous stage gives
+    Outputs       // What the next stage gets
+}
+
+// Describes a memory that a device gives to a function that it starts, through the address in one of its parameters.
+struct IrShaderParameter
+{
+    public memory: IrShaderMemory     // Which one it is
+    public layout: u32     // What it holds
+    public first:  u32     // For the inputs and the outputs, their first field in [[Compiler.IrDevice.fields]]
 }
 
 // Describes a function that a device starts.
 struct IrShader
 {
-    public function:  u32               // Index in [[Compiler.IrModule.functions]]
-    public stage:     IrStage           // What starts it
-    public workgroup: [3] u32           // Number of invocations of a workgroup in each direction
-    public constants: u32 = NoValue     // Layout of its push constants, whose address is its parameter, or [[Compiler.NoValue]]
+    public function:   u32         // Index in [[Compiler.IrModule.functions]]
+    public stage:      IrStage     // What starts it
+    public workgroup:  [3] u32     // Number of invocations of a workgroup in each direction
+    public parameters: Array!{IrShaderParameter}     // What each of its parameters is, then what it returns when it has a value
+    public testsEarly: bool        // The depth test comes before it
+}
+
+impl IrShader
+{
+    // Returns the layout of a memory, or [[Compiler.NoValue]] when the function has none.
+    mtd const layoutOf(memory: IrShaderMemory)->u32
+    {
+        for parameter in .parameters where parameter.memory == memory
+        {
+            return parameter.layout
+        }
+
+        return NoValue
+    }
 }
 
 // Describes what a module made for a device has beside its code. It is empty for a processor.
@@ -155,6 +229,7 @@ struct IrDevice
     public resources: Array!{IrResource}         // Tables of descriptors, which [[Compiler.IrOp.ResourceAddress]] names
     public layouts:   Array!{IrLayout}           // Types in memory, each one once
     public members:   Array!{IrLayoutMember}     // Members of every structure
+    public fields:    Array!{IrStageField}       // Fields of the inputs and of the outputs, one for each member of their structures
 }
 
 // Returns the vector of `count` lanes of type `lane`, or `Void` when no device has it.
@@ -197,6 +272,10 @@ func eachOpOf(detail: u32)->IrOp
     return deref cast(*const IrOp, ref code)
 }
 
+// Returns the operation of an instruction, or the one on each lane.
+#[Swag.Inline]
+func laneOpOf(inst: *const IrInst)->IrOp => inst.op == .Each ? eachOpOf(inst.detail) : inst.op
+
 // What the detail of an [[Compiler.IrOp.Each]] also has when its lanes round as [[Compiler.RoundedFloat]] tells for a float.
 const RoundedEach = 0x100_u32
 
@@ -207,7 +286,7 @@ func roundFloats(code: [..] IrInst)
 {
     for ref inst in code
     {
-        let op = inst.op == .Each ? eachOpOf(inst.detail) : inst.op
+        let op = laneOpOf(inst)
         if op < .AddF or op > .DivF
         {
             continue

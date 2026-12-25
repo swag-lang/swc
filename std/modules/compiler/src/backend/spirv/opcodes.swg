@@ -47,6 +47,7 @@ enum SpvOp: u16
     CompositeExtract       = 81
     CompositeInsert        = 82
     SampledImage           = 86
+    ImageSampleImplicitLod = 87
     ImageSampleExplicitLod = 88
     ImageFetch             = 95
     ImageGather            = 96
@@ -102,6 +103,9 @@ enum SpvOp: u16
     BitwiseAnd             = 199
     Not                    = 200
     BitCount               = 205
+    DPdx                   = 207
+    DPdy                   = 208
+    Fwidth                 = 209
     ControlBarrier         = 224
     MemoryBarrier          = 225
     AtomicExchange         = 229
@@ -123,12 +127,15 @@ enum SpvOp: u16
     Switch                 = 251
     Return                 = 253
     Unreachable            = 255
+    TerminateInvocation    = 4416
+    DemoteToHelper         = 5380
 }
 
 // Instructions of the set `GLSL.std.450`.
 enum SpvExt: u32
 {
     None
+    RoundEven = 2
     Trunc     = 3
     FAbs      = 4
     SAbs      = 5
@@ -170,6 +177,7 @@ enum SpvStorage: u32
 {
     UniformConstant = 0
     Input           = 1
+    Output          = 3
     Workgroup       = 4
     Private         = 6
     Function        = 7
@@ -181,7 +189,9 @@ enum SpvStorage: u32
 enum SpvCapability: u32
 {
     Shader                               = 1
+    Geometry                             = 2
     Int64                                = 11
+    SampleRateShading                    = 35
     StorageImageExtendedFormats          = 49
     ImageQuery                           = 50
     ShaderNonUniform                     = 5301
@@ -189,6 +199,7 @@ enum SpvCapability: u32
     SampledImageArrayNonUniformIndexing  = 5307
     StorageBufferArrayNonUniformIndexing = 5308
     StorageImageArrayNonUniformIndexing  = 5309
+    DemoteToHelperInvocation             = 5379
 }
 
 // Decorations of an id or of a member.
@@ -197,8 +208,13 @@ enum SpvDecoration: u32
     Block         = 2
     ArrayStride   = 6
     BuiltIn       = 11
+    NoPerspective = 13
+    Flat          = 14
+    Sample        = 17
+    Invariant     = 18
     NonWritable   = 24
     NonReadable   = 25
+    Location      = 30
     Binding       = 33
     DescriptorSet = 34
     Offset        = 35
@@ -209,17 +225,39 @@ enum SpvDecoration: u32
 // Variables that the device fills.
 enum SpvBuiltIn: u32
 {
+    Position             = 0
+    PrimitiveId          = 7
+    FragCoord            = 15
+    FrontFacing          = 17
+    FragDepth            = 22
     NumWorkgroups        = 24
     WorkgroupId          = 26
     LocalInvocationId    = 27
     GlobalInvocationId   = 28
     LocalInvocationIndex = 29
+    VertexIndex          = 42
+    InstanceIndex        = 43
+}
+
+// What starts an entry point.
+enum SpvModel: u32
+{
+    Vertex    = 0
+    Fragment  = 4
+    GLCompute = 5
+}
+
+// Ways to run an entry point.
+enum SpvMode: u32
+{
+    OriginUpperLeft    = 7
+    EarlyFragmentTests = 9
+    DepthReplacing     = 12
+    LocalSize          = 17
 }
 
 const SpvMagic          = 0x0723_0203_u32
 const SpvVersion        = 0x0001_0600_u32
-const SpvLocalSize      = 17_u32     // Execution mode
-const SpvGLCompute      = 5_u32      // Execution model
 const SpvDeviceScope    = 1_u32
 const SpvWorkgroupScope = 2_u32
 const SpvLodOperand     = 2_u32     // Says that the mip level follows

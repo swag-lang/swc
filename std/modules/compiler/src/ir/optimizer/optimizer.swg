@@ -150,6 +150,7 @@ internal struct Optimizer
     webs:      WebRenamer
     numbers:   ValueNumbering
     textures:  TextureGrouper
+    sums:      SumOrderer
     splitter:  SlotSplitter
     deadCode:  DeadCodeEliminator
     recursion: RecursionRemover
@@ -468,7 +469,8 @@ internal impl Optimizer
     // Improves a function for a device, whose own compiler does what depends on its registers.
     //
     // Every call is replaced, and the loops and the choices keep the shape that the source gives them: a device wants to
-    // know where each one ends.
+    // know where each one ends. No pass here puts a computation under a condition that was not there, which would spoil
+    // those of [[Compiler.isShared]].
     mtd optimizeForDevice(module: *IrModule, function: *IrFunction, index: u32)
     {
         let plan = unwrap .plan
@@ -529,6 +531,7 @@ internal impl Optimizer
 
         .deadCode.run(module, function)
         .deadCode.compact(function)
+        discard .sums.run(function)
         discard .textures.run(function)
         function.fit()
     }

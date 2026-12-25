@@ -1640,6 +1640,16 @@ private impl ValueNumbering
                 return known.isKnown ? .numberOfConstant(inst.type, bits) : NoValue
             }
 
+            if op == .DivF and right.isKnown
+            {
+                let inverse = .inverseFor(inst, laneOf(type), right.bits)
+                if inverse
+                {
+                    inst.detail = (inst.detail & RoundedEach) | cast(u32, IrOp.MulF)
+                    inst.b      = .constant(type, inverse)
+                }
+            }
+
             return NoValue
 
         default:
@@ -1970,6 +1980,7 @@ private impl ValueNumbering
             if isFloat(inst.type)
             {
                 .simplifyFloat(inst, left, right)
+                .regroupConstants(inst)
                 return NoValue
             }
 
@@ -2083,7 +2094,20 @@ private impl ValueNumbering
         return op == .LtS or op == .LtU or op == .LtF ? condition : NoValue
     }
 
-    // Rewrites a product or a quotient as a cheaper operation that rounds in the same way.
+    // Returns the bits of what to multiply by instead of dividing by the constant `bits`, or zero to keep the division.
+    mtd inverseFor(inst: *const IrInst, type: IrType, bits: u64)->u64
+    {
+        let exact = inverseOf(type, bits)
+        if exact or not .isApproximate(inst) or type != .F32
+        {
+            return exact
+        }
+
+        let near = foldBinary(.DivF, type, cast #bit(u32, 1.0_f32), bits)
+        return near.isKnown and isNormal(type, bits) and isNormal(type, near.bits) ? near.bits : 0
+    }
+
+    // Rewrites a product or a quotient as a cheaper operation that rounds in the same way, or almost for a device.
     mtd simplifyFloat(inst: *IrInst, left, right: Folded)
     {
         let two = inst.type == .F64 ? cast #bit (u64, 2.0_f64) : cast(u64, cast #bit (u32, 2.0_f32))
@@ -2095,12 +2119,57 @@ private impl ValueNumbering
         }
         else if inst.op == .DivF and right.isKnown
         {
-            let inverse = inverseOf(inst.type, right.bits)
+            let inverse = .inverseFor(inst, inst.type, right.bits)
             if inverse
             {
                 inst.op = .MulF
                 inst.b  = .constant(inst.type, inverse)
             }
+        }
+    }
+
+    // Tells whether the last digit of a float operation is left to the device, as a shader has it by default.
+    mtd isApproximate(inst: *const IrInst)->bool => .isForDevice and not .function!.isStrictFloat and not isRounded(inst)
+
+    // Merges the constant of a product or a quotient with the one of the product that it reads, for a device: `(x * 2) * 3`,
+    // and `3 / (x * 4)`. A division by a constant is already a product, and the inverse of a number is one operation.
+    mtd regroupConstants(inst: *IrInst)
+    {
+        if (inst.op != .MulF and inst.op != .DivF) or not .isApproximate(inst)
+        {
+            return
+        }
+
+        let left       = .constantOf(.numberOf(inst.a))
+        let right      = .constantOf(.numberOf(inst.b))
+        let isQuotient = inst.op == .DivF
+        if left.isKnown == right.isKnown or
+           isQuotient and
+           (right.isKnown or left.bits == cast #bit(u32, 1.0_f32))
+        {
+            return
+        }
+
+        let fact = .facts[.numberOf(left.isKnown ? inst.b : inst.a)]
+        if fact.op != .MulF or fact.imm == RoundedFloat
+        {
+            return
+        }
+
+        let first  = .constantOf(fact.a)
+        let second = .constantOf(fact.b)
+        let other  = first.isKnown ? fact.b : fact.a
+        if first.isKnown == second.isKnown or not .canMaterialize(other)
+        {
+            return
+        }
+
+        let outer  = left.isKnown ? left.bits : right.bits
+        let merged = foldBinary(inst.op, inst.type, outer, first.isKnown ? first.bits : second.bits)
+        if merged.isKnown and isNormal(inst.type, merged.bits)
+        {
+            inst.a = isQuotient ? .constant(inst.type, merged.bits) : .materialize(other)
+            inst.b = isQuotient ? .materialize(other) : .constant(inst.type, merged.bits)
         }
     }
 
@@ -2507,6 +2576,15 @@ private impl ValueNumbering
 #[Swag.Inline]
 {
     private func isObject(op: IrOp)->bool => op == .SlotAddress or op == .GlobalAddress
+}
+
+// Tells whether the bits of a float are those of a number that has all its digits.
+private func isNormal(type: IrType, bits: u64)->bool
+{
+    let shift = type == .F64 ? 52_u32 : 23
+    let most  = type == .F64 ? 2047_u64 : 255
+    let power = bits >> shift & most
+    return power != 0 and power != most
 }
 
 // Returns the bits of the exact inverse of a power of two, or zero for another number or when a product

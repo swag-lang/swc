@@ -39,6 +39,7 @@ struct Decoder
     private
     {
         function:    maybe *const IrFunction
+        split:       IrFunction     // The function, when its values had the lanes of a device
         spilled:     IrFunction     // The function, when its vector values had to go in memory
         values:      Array!{ValueInfo}
         slotOffsets: Array!{u32}
@@ -195,6 +196,12 @@ private impl Decoder
     mtd select(index: u32)
     {
         var function = .sources[index]
+        if hasLaneValues(function)
+        {
+            splitLaneValues(function, ref .split)
+            function = ref .split
+        }
+
         if hasVectorValues(function)
         {
             spillVectorValues(function, ref .spilled)
@@ -787,9 +794,20 @@ private impl Decoder
         case .Call, .CallHost, .CallIndirect:
             .decodeCall(inst)
 
-        case .Each, .Extract, .Insert, .Spread, .Shuffle, .Compute, .Device, .ResourceAddress:
+        case .Compute where inst.imm != 0 and
+                            inst.imm <= 2 and
+                            cast(u8, inst.detail) < cast(u8, IrDeviceCall.DerivativeX):
+            let arguments = rangeOf(ref .function!.arguments, inst.b, inst.imm)
+            .emit(.Device, d, arguments[0], arguments[arguments.count - 1], extra: cast(u16, inst.detail))
 
-            // A processor has none of them.
+        case .Compute, .Device, .ResourceAddress:
+
+            // Only a device knows it.
+            .emit(.Trap, 0, cast(u32, IrTrap.Unreachable))
+
+        case .Each, .Extract, .Insert, .Spread, .Shuffle:
+
+            // [[Compiler.splitLaneValues]] leaves none.
             unreachable
 
         case .Jump, .Branch, .Return, .Trap:

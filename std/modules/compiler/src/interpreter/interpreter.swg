@@ -1153,6 +1153,10 @@ private impl Interpreter
             case .RoundF32:
                 registers[inst.d] = bitsOf(cast(f32, roundAway(asF32(registers[inst.a]))))
 
+            case .Device:
+                let function = cast(u8, inst.extra)
+                discard computeDevice(deref cast(*const IrDeviceCall, ref function), registers[inst.a], registers[inst.b], ref registers[inst.d])
+
             case .AddF64:
                 registers[inst.d] = bitsOf(addFloats(asF64(registers[inst.a]), asF64(registers[inst.b])))
 

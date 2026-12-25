@@ -122,7 +122,7 @@ impl EarlyWriter
             if hasLoop and .dice.chance(70)
             {
                 let last = .b.newBlock()
-                for k in kept where .dice.chance(50) and .b.current().values[.values[k]] == .I64
+                for k in Math.min(seen, kept) where .dice.chance(50) and .b.current().values[.values[k]] == .I64
                 {
                     .b.copy(.values[k], .wide(.pick()))
                 }
@@ -404,7 +404,7 @@ impl EarlyWriter
                 for ref fixup in emitter.asm.fixups where fixup.kind == .Function
                 {
                     count += 1
-                    let code = emitter.asm.code[fixup.at - 2 until fixup.at]
+                    let code = emitter.asm.code.storage() + fixup.at - 2
                     Swag.require(code[0] == 0x0F and code[1] & 0xF0 == 0x80)
                 }
 

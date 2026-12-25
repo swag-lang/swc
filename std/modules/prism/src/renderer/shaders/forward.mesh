@@ -105,8 +105,8 @@ void emitVertex(uint slot, uint vertex, MeshClusterRecord cluster, DrawRecord dr
     vec2 texCoord = vec2(meshFloat(entry, first + 6u), meshFloat(entry, first + 7u));
 #endif
 
-    precise vec4 world = draw.model * vec4(position, 1.0);
-    precise vec4 clip  = viewProjection * world;
+    vec4 world = strictTransform(draw.model, vec4(position, 1.0));
+    vec4 clip  = strictTransform(viewProjection, world);
 #if defined(PASS_SHADOW) || defined(PASS_SHADOW_FILTER)
     if (casterOffset != 0.0)
         clip.z = shadowCasterDepth(clip, casterOffset);

@@ -46,6 +46,7 @@ impl CpuDevice
     mtd meshStageText(text: string)->String fail
     {
         var prelude = String.from("#version 450\n#extension GL_EXT_mesh_shader : require\n")
+        prelude += .shaderLanguage.defines()
         prelude += VulkanPrelude
         prelude += VulkanImagePrelude
         return vulkanSource(text, prelude)

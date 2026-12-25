@@ -199,6 +199,10 @@ internal struct ShaderTexts
     fragment: String
     task:     String     // Task stage of a mesh permutation.
     mesh:     String     // Mesh stage of a mesh permutation, instead of `vertex`.
+
+    // The first two in Swag, empty for a permutation that only exists in GLSL.
+    swagVertex:   String
+    swagFragment: String
 }
 
 // What the preparation of a view hands to the job that draws its passes.

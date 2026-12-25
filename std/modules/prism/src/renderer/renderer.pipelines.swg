@@ -361,33 +361,15 @@ internal impl Renderer
             neutral = .forwardShaders(key.fallback())
         }
 
-        var attributes: [8] VertexAttribute = [
-            {location: 0, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.position))},
-            {location: 1, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.normal))},
-            {location: 2, format: .Float2, slot: 0, offset: cast(u32, #offsetof(Vertex.texCoord))},
-            {location: 3, format: .Float4, slot: 0, offset: cast(u32, #offsetof(Vertex.tangent))}]
-        var attributeCount = 4_u64
-        var offset         = 0_u32
-        for set in key.extraTexCoords()
-        {
-            attributes[attributeCount] = {location: 4 + set, format: .Float2, slot: 1, offset: offset}
-            attributeCount += 1
-            offset         += 8
-        }
-
-        if key.has(ShaderKey.VertexColorBit)
-        {
-            attributes[attributeCount] = {location: 7, format: .Float4, slot: 1, offset: offset}
-            attributeCount += 1
-        }
+        let attributes = forwardAttributes(key)
 
         // Shadow maps keep both faces unless the material requests front faces only.
         let shadow    = pass == .Shadow
         let paneDepth = pass == .TransmissionDepth
         let gbuffer   = pass == .GBuffer
-        var desc      = PipelineDesc{shaders: {shaders.vertex, shaders.fragment, name: MaterialPipelineNames[cast(u64, pass)]},
-                                     fallback: {neutral.vertex, neutral.fragment},
-                                     attributes: attributes[0 until attributeCount],
+        var desc      = PipelineDesc{shaders: {shaders.vertex, shaders.fragment, swagVertex: shaders.swagVertex, swagFragment: shaders.swagFragment, name: MaterialPipelineNames[cast(u64, pass)]},
+                                     fallback: {neutral.vertex, neutral.fragment, swagVertex: neutral.swagVertex, swagFragment: neutral.swagFragment},
+                                     attributes: attributes.toSlice(),
                                      cullMode: key.has(ShaderKey.DoubleSidedBit) ? .None : .Back,
                                      frontFace: key.has(ShaderKey.MirroredBit) ? .Clockwise : .CounterClockwise,
                                      depthCompare: pass == .Opaque ? .Equal : .Less,
@@ -687,6 +669,13 @@ internal impl Renderer
         }
 
         var result: #returntype
+        if not mesh
+        {
+            let {vertex, fragment} = #move swagSurfaceStages(key, .device.features().maxColorImages >= 3)
+            result.swagVertex   = #move vertex
+            result.swagFragment = #move fragment
+        }
+
         if pass == .VisibilityResolve
         {
             // A resolve covers the tiles of its permutation and fetches the surface of each pixel
@@ -928,6 +917,30 @@ private func shaderDefines(key: ShaderKey)->String
     if key.has(ShaderKey.PagedBit)
     {
         result += "#define CLUSTER_PAGES\n"
+    }
+
+    return result
+}
+
+// Returns the streams of the vertices of a forward pass: the one that every primitive has, then the one of its other coordinates and of
+// its color.
+internal func forwardAttributes(key: ShaderKey)->Array!{VertexAttribute}
+{
+    var result: #returntype
+    result.add([{location: 0, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.position))},
+                {location: 1, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.normal))},
+                {location: 2, format: .Float2, slot: 0, offset: cast(u32, #offsetof(Vertex.texCoord))},
+                {location: 3, format: .Float4, slot: 0, offset: cast(u32, #offsetof(Vertex.tangent))}])
+    var offset = 0_u32
+    for set in key.extraTexCoords()
+    {
+        result.add({location: 4 + set, format: .Float2, slot: 1, offset: offset})
+        offset += 8
+    }
+
+    if key.has(ShaderKey.VertexColorBit)
+    {
+        result.add({location: 7, format: .Float4, slot: 1, offset: offset})
     }
 
     return result

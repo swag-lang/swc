@@ -1,0 +1,98 @@
+#global internal
+
+using Core
+
+#assert(Shading.SurfaceKey.FeatureShift == ShaderKey.FeatureShift)
+#assert(Shading.SurfaceKey.AlphaShift == ShaderKey.AlphaShift)
+#assert(Shading.SurfaceKey.VertexColor == ShaderKey.VertexColorBit)
+#assert(Shading.SurfaceKey.ExtraSetShift == ShaderKey.TexCoordShift)
+#assert(Shading.SurfaceKey.AlphaToCoverage == ShaderKey.MultisampleBit)
+#assert(Shading.SurfaceKey.FlatNormals == ShaderKey.FlatNormalBit)
+#assert(Shading.SurfaceKey.LevelFade == ShaderKey.LevelFadeBit)
+#assert(Shading.SurfaceKey.Dielectric == ShaderKey.DielectricBit)
+#assert(Shading.SurfaceKey.SharedOcclusion == ShaderKey.SharedOcclusionRoughnessBit)
+#assert(Shading.SurfaceKey.ViewTextures == ShaderKey.ViewTexturesBit)
+#assert(Shading.SurfaceKey.Decals == ShaderKey.DecalBit)
+#assert(Shading.SurfaceKey.CapturesVisibility == ShaderKey.VisibilityBit)
+#assert(cast(u32, Shading.SurfaceMap.Opacity) == cast(u32, TextureSlot.Opacity))
+#assert(cast(u64, Shading.SurfacePass.VisibilityResolve) == cast(u64, ShadingPass.VisibilityResolve))
+#assert(cast(u32, Shading.SurfaceAlpha.Blend) == cast(u32, AlphaMode.Blend))
+#assert(#sizeof(Shading.MaterialConstants) == #sizeof(MaterialRecord))
+#assert(#sizeof(Shading.DrawConstants) == #sizeof(DrawRecord))
+
+// The files of the forward passes in Swag.
+const SwagSurface = #run surfaceFiles()
+
+private func surfaceFiles()->string
+{
+    var result: String
+    result += SwagCommon
+    result += SwagBrdf
+    result += SwagIbl
+    result += SwagFrame
+    result += swagFile("surface.swg", #include("../shaders/surface.swg"))
+    result += swagFile("material.swg", #include("../shaders/material.swg"))
+    result += swagFile("volume.swg", #include("../shaders/volume.swg"))
+    result += swagFile("forward.swg", #include("../shaders/forward.swg"))
+    result += swagFile("shadowfilter.swg", #include("../shaders/shadowfilter.swg"))
+    return kept(result)
+}
+
+// Bits of a key that only choose the state of the pipeline, or a variant that the options name.
+private const StateMask = ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit | (7_u64 << ShaderKey.PassShift) | ShaderKey.ProbesBit | ShaderKey.FilteredLightBit |
+                          ShaderKey.PunctualOnlyBit | ShaderKey.SamplesMask | ShaderKey.NeutralBit | ShaderKey.NoShadowMapsBit | ShaderKey.PointLightsOnlyBit
+
+// Returns the stages of the variant `key` of a forward pass in Swag, empty for one that only exists in GLSL: shading, packed cluster
+// pages and deformed meshes. `hasReflectance` tells whether the G-buffer has a third image.
+func swagSurfaceStages(key: ShaderKey, hasReflectance: bool)->{vertex, fragment: String}
+{
+    var result: #returntype
+    let pass = key.pass()
+    if key.bits & (ShaderKey.PagedBit | ShaderKey.DeformedBit)
+    {
+        return result
+    }
+
+    var entry: string
+    switch pass
+    {
+    case .Depth, .Shadow, .TransmissionDepth:
+        let isWhole = key.alphaMode() != .Mask and
+                      pass != .TransmissionDepth and
+                      not key.has(ShaderKey.LevelFadeBit)
+        entry = isWhole ? "keepDepth" : key.has(ShaderKey.MultisampleBit) and key.alphaMode() == .Mask ? "coverDepth" : "cutDepth"
+
+    case .GBuffer:
+        entry = "recordSurface"
+
+    case .ShadowFilter:
+        entry = "filterLamp"
+
+    case .Picking:
+        entry = "pickSurface"
+
+    case .Visibility:
+        entry = "identifySurface"
+
+    default:
+        return result
+    }
+
+    var options = cast(u64, pass)
+    if key.bits == key.fallback().bits or pass == .ShadowFilter
+    {
+        options |= Shading.SurfaceOptions.Fallback
+    }
+
+    if pass == .GBuffer and hasReflectance
+    {
+        options |= Shading.SurfaceOptions.Reflectance
+    }
+
+    // The keys that share a code share its text, and so its compilation.
+    let bits       = key.bits & ~StateMask
+    let vertexBits = bits & (ShaderKey.PrimitiveMask | ShaderKey.VisibilityBit | (3_u64 << ShaderKey.AlphaShift))
+    result.vertex   = swagStage("placeSurface", [SwagSurface], [vertexBits, options & 15])
+    result.fragment = swagStage(entry, [SwagSurface], entry == "keepDepth" ? [] : [bits, options])
+    return result
+}

@@ -377,23 +377,6 @@ func framesInsideView(uv, motion: F32x2)->f32
     return Swag.min(age.x, age.y)
 }
 
-// Returns the unit vector that a G-buffer stores in two octahedral coordinates of the range 0 to 1.
-func decodeOctahedral(encoded: F32x2)->F32x3
-{
-    let f = encoded * 2 - 1
-    let z = 1 - Swag.abs(f.x) - Swag.abs(f.y)
-    let t = clamp(-z, 0.0_f32, 1.0_f32)
-    return normalize([f.x + (f.x >= 0 ? -t : t), f.y + (f.y >= 0 ? -t : t), z])
-}
-
-// Returns the octahedral coordinates of a unit vector, in the range 0 to 1.
-func encodeOctahedral(normal: F32x3)->F32x2
-{
-    let n      = normal / Swag.vecReduceAdd(Swag.abs(normal))
-    let folded = n.z >= 0 ? n.xy : (1 - Swag.abs(n.yx)) * cast(F32x2, [n.x >= 0 ? 1.0_f32 : -1, n.y >= 0 ? 1.0_f32 : -1])
-    return folded * 0.5 + 0.5
-}
-
 // One texel of the G-buffer.
 struct GBufferSample
 {

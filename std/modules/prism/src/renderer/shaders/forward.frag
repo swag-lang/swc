@@ -297,8 +297,9 @@ void main()
     motion = vec4(velocity, wasVisible ? log2(previousDepth) : -65504.0, reactive);
 #elif defined(PASS_SHADOW_FILTER)
 #ifdef ALPHA_MASK
+    // The levels of the maps below still need this fragment.
     if (evaluateBaseColor(s).a < materialAlphaCutoff())
-        discard;
+        demote;
 #endif
 #ifdef ALPHA_BLEND
     // Opacity is the share of the light's footprint covered by the surface. Discard completely

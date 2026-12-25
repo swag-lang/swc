@@ -331,6 +331,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `strict_err_shared_write`: nothing else needs this syntax to be free there.
 - Evidence: with every source strict, the summaries and the checks of the threads take 88 M instructions in `core` and 178 M in
   `compiler`, for 284 M and 537 M before. A function whose calls neither lock, wait, start a task nor receive a closure is read once.
+  Measured again with what a `const` view owns and the tiles: 197 M of 3,246 M in `core` and 454 M of 6,589 M in `compiler`, that is 6 and
+  7% of the whole `sema` with every source strict. The summaries take 117 M and 352 M of it, the checks 80 M and 102 M.
 - Evidence: what a closure of a turn writes counts where the turn calls it or gives it to a call, and so does what a structure of the turn
   shows (`threads.closure_turn.swg`). A closure that writes one element of a captured array is refused: it captures the element.
 - Decided: a closure cannot start a task that keeps something captured in a group that was captured too, since nothing tells the function

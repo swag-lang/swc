@@ -246,6 +246,18 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   - a view of the list that leaves by a result, or in a field of a public type, makes the clause needed again, with a message where the
     clause is missing;
   - inside the module, a callback, a method of an interface and a stored closure are calls that can write.
+- Evidence: a list or a field with `Swag.Owns` is judged when `add` puts an object in it. The write of an element or of the field, the copy of
+  the list and the `delete` of a view of a kept object are not, so that two owners can release one object
+  (`tests/strict/open/memory.owned_twice.swg`).
+- Question for the owner, from `gui`: the functions that run the loop of the events, as `Application.runFrame` and a modal box, can end each
+  thing that the application releases between two events: windows, themes, timers, images, items. About 87 functions of `gui`, and each
+  strict function that calls one, need more than ten clauses for it. Proposal: one name for "what the application releases between two
+  events", which `gui` declares once and a clause can name, as `ends released` with a list of types on the declaration.
+- Question for the owner, from `pixel`: a clause cannot name what the items of an owned list own, as `ends .paths.polygon.points`, so that a
+  function that fills one new path must say `ends any LinePath.elements`. Four functions are trusted for it today. Proposal: accept a field
+  of the element type after an owned list, about each element. The caller then loses only its views of this list.
+- Question for the owner, from `audio`: `Swag.Owns` needs a pointer, and `Voice.codec` is a `maybe ICodec` that the voice releases. Proposal:
+  accept it on an interface, whose object ends with the `drops` of the interface.
 - Evidence: the address in a `Swag.RWLock` and in a `Swag.Condition` shows nothing, as the one in a `Swag.Mutex`.
 - Evidence: the writes of a variable that keeps an address are told apart (`memory.turns.swg`). A variable whose address is taken, or
   that is a field, still joins its views.

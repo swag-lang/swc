@@ -34,7 +34,7 @@
 PRISM_PUSH_CONSTANTS
 {
     uvec4 buffers;     // State, input, marks, and the slot records or the light data.
-    uvec4 params;      // VIRTUAL_CLEAR: first word and count; VIRTUAL_REQUEST: the late marks.
+    uvec4 params;      // First word and count to clear, then the late marks.
 } prismPush;
 
 PRISM_BUFFER(VirtualWords) { uint words[]; } PRISM_BUFFER_INSTANCE(virtualWords);
@@ -161,7 +161,7 @@ void main()
 #ifdef VIRTUAL_REQUEST
 layout(local_size_x = 64) in;
 
-#define vsmLate prismBuffer(virtualWords, prismPush.params.x).words
+#define vsmLate prismBuffer(virtualWords, prismPush.params.z).words
 
 void main()
 {

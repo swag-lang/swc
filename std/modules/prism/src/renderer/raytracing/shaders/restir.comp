@@ -1,15 +1,15 @@
 // Direct light of the emissive triangles at the surface each pixel sees, by spatiotemporal
 // reservoir resampling (ReSTIR DI, Bitterli et al. 2020).
 //
-// The first dispatch (passTables.w == 0) reads the rasterized receiver or traces
+// The first dispatch (RESTIR_PASS 0) reads the rasterized receiver or traces
 // a camera ray for missing material data, stores the surface and streams `Candidates` light samples chosen by power through a reservoir
 // with the unshadowed contribution as target, keeps the chosen sample only if it is visible,
 // then merges the reservoir the previous frame left at the reprojected pixel, its count clamped
 // to twelve times the candidates: longer reuse repeats the same samples, which the filter cannot
-// average. The second dispatch (passTables.w == 1) merges the reservoirs of a few neighbors on the
+// average. The second dispatch (RESTIR_PASS 1) merges the reservoirs of a few neighbors on the
 // same plane, then shades the chosen sample with a shadow ray. The next frame reuses the reservoirs
 // of the first dispatch: those of the second would carry the bias of the neighbors from frame to
-// frame, and their noise would be shared between pixels. The third dispatch (passTables.w == 2)
+// frame, and their noise would be shared between pixels. The third dispatch (RESTIR_PASS 2)
 // averages the light over the past frames and the pixels around, and writes the radiance the
 // forward pass adds.
 //
@@ -27,6 +27,10 @@
 // light reaching the eye from the surface and the distance from the eye to it, which the forward
 // pass compares with its own.
 layout(local_size_x = 8, local_size_y = 8) in;
+
+#ifndef RESTIR_PASS
+#define RESTIR_PASS 0u
+#endif
 
 PRISM_BUFFER(RestirRecords) { uvec4 data[]; } PRISM_BUFFER_INSTANCE(restirRecords);
 PRISM_BUFFER(RestirRadiance) { vec4 texels[]; } PRISM_BUFFER_INSTANCE(restirRadiance);
@@ -255,7 +259,7 @@ bool drawnSurface(ivec2 pixel, out TraceSurface s, out bool sky)
     sky = false;
     if (passExtra.w == 0u)
         return false;
-    ivec2 extent = textureSize(prismTextures2D[nonuniformEXT(passExtra.x)], 0);
+    ivec2 extent = ivec2(passExtra.w & 0xFFFFu, passExtra.w >> 16u);
     if (any(notEqual(extent, ivec2(passParams.xy))))
         pixel = min(ivec2((vec2(pixel) + 0.5) * vec2(extent) / vec2(passParams.xy)), extent - 1);
     float depth = texelFetch(prismTextures2D[nonuniformEXT(passExtra.x)], pixel, 0).x;
@@ -479,29 +483,29 @@ void main()
     uvec2 pixel = gl_GlobalInvocationID.xy;
     // Keep the two checkerboard parities in separate halves of the 8x8 group.
     // Only the first half generates new candidates. Random streams remain pixel based.
-    if (passTables.w == 0u)
+    if (RESTIR_PASS == 0u)
     {
         uint lane = gl_LocalInvocationIndex;
         uint row = (lane >> 2u) & 7u;
         uint parity = ((row + passParams.z) & 1u) ^ (lane >> 5u);
         pixel = gl_WorkGroupID.xy * 8u + uvec2((lane & 3u) * 2u + parity, row);
     }
-    if (passTables.w == 1u)
+    if (RESTIR_PASS == 1u)
         pixel.x = pixel.x * 2u + ((pixel.y + passParams.z) & 1u);
     if (any(greaterThanEqual(pixel, passParams.xy)))
         return;
 
     uint index = pixel.y * passParams.x + pixel.x;
     vec3 eye   = traceFrame.cameraPosition.xyz;
-    TraceRandom random = traceRandom(pixel, passParams.z, passTables.w);
+    TraceRandom random = traceRandom(pixel, passParams.z, RESTIR_PASS);
 
-    if (passTables.w == 2u)
+    if (RESTIR_PASS == 2u)
     {
         filterLight(pixel, index, eye);
         return;
     }
 
-    if (passTables.w == 0u)
+    if (RESTIR_PASS == 0u)
     {
         vec3 origin, direction;
         traceCameraRay(vec2(pixel) + 0.5, origin, direction);

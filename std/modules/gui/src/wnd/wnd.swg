@@ -384,7 +384,8 @@ struct Wnd
     nextTabSequence:      u64      // Attachment order to assign to the next child.
     releasingFocus:       bool     // Excludes this subtree while it hands the keyboard off.
     hiddenAtPaint:        u32      // Value of 'Surface.completePaints' when destruction hid the window.
-    isAllocated:          bool     // Whether destruction must release this allocation.
+    allocation:           maybe *void        // Object that destruction releases, which has this window; `null` when a value holds it.
+    allocatedType:        maybe typeinfo     // Type of `allocation`. The one of `itf` can be a window that this type embeds.
     paintsWhenHidden:     bool     // Whether a transition keeps this logically hidden subtree in the paint order.
     paintsBehindSiblings: bool     // Whether the hidden subtree is the outgoing page behind its replacement.
 
@@ -717,8 +718,9 @@ impl Wnd
     {
         with let res = Memory.new!{T}()
         {
-            .isAllocated = true
-            .itf         = deref res
+            .allocation    = res
+            .allocatedType = #typeof(T)
+            .itf           = deref res
             .name.set(name)
             .idStorage     = id orelse ""
             .id            = id ? .idStorage.toString() : null
@@ -3237,17 +3239,12 @@ impl Wnd
         where result from me or task
     {
         let app = .surface!.app
-        let wnd = me
+        let id  = app.addTaskTarget(me)
         discard app.pendingTaskNotifications.add(1)
-        return func|app, wnd, task|()
+        return func|app, id, task|()
         {
             defer discard app.pendingTaskNotifications.sub(1)
-
-            let evt = Event.create!{TaskEvent}()
-            evt.target     = wnd
-            evt.task       = task
-            evt.submission = task.currentSubmission()
-            app.postEvent(evt)
+            app.postTaskEvent(id, task)
         }
     }
 

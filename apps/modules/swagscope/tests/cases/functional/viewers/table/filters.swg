@@ -88,9 +88,9 @@ func requireRows(view: *Table.Panel, rows: [..] const u32, loc: Swag.SourceCodeL
 
     // The strip keeps every chip in view, on as many lines as a narrow table needs.
     view.strip.fit(190)
-    Swag.require(view.strip.chips[1]!.position.y > view.strip.chips[0]!.position.y)
+    Swag.require(view.strip.chips[1].position.y > view.strip.chips[0].position.y)
 
-    view.strip.chips[0]!.sigCleared.call(unwrap view.strip.chips[0])
+    view.strip.chips[0].sigCleared.call(view.strip.chips[0])
     requireRows(view, [1_u32, 2, 4, 5])
     Swag.require(view.filters.count == 1 and view.filters[0].column == 1)
 

@@ -133,10 +133,13 @@ impl ClusterPagePool
     // What the shaders that read the pages insert before their code.
     const Source = #run shaderText(#include("../shaders/clusterpage.glsl"))
 
+    // The same in Swag.
+    const SwagFile = #run swagFile("clusterpage.swg", #include("../shaders/clusterpage.swg"))
+
     // Words of one chunk, and bits of the corner of a page in a corner address: the address of
     // the last corner of the last word fits the 31 bits of a vertex offset.
     const ChunkWords = 1_u32 << 21
-    const CornerBits = 10_u32
+    const CornerBits = Shading.ClusterPageCornerBits
 
     #assert(ClusterPage.MaxVertices <= (1_u64 << CornerBits))
     #assert(MeshPageCook.ClusterTriangles * 3 <= (1_u64 << CornerBits))

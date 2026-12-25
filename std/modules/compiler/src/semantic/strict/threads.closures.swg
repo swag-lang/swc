@@ -141,7 +141,7 @@ impl ClosureUses
                 // The search of the previous one read other functions.
                 .show(program, effects, info)
                 let place = .places.placeOf(code.arguments[inst.b + argumentOf(program, called, param)])
-                let body  = .places.closureAt(program, place)
+                let body  = effects.closureAt(program, ref .places, place)
                 if body == NoValue or not program.functions[body].isLambda
                 {
                     continue
@@ -465,26 +465,6 @@ private impl ClosureUses
         }
 
         .steps.add(step)
-    }
-}
-
-impl ThreadPlaces
-{
-    // Returns the function of the closure at a place, or `NoValue`.
-    mtd const closureAt(program: *const Program, place: ThreadPlace)->u32
-    {
-        var target = NoValue
-        if place.root == .Global
-        {
-            let known = program.relocationAt(place.offset)
-            target = known != null and known.isFunction ? cast(u32, known.target) : NoValue
-        }
-        else if place.root == .Slot
-        {
-            target = .functionIn(place)
-        }
-
-        return target == NoValue ? NoValue : program.owners[target]
     }
 }
 

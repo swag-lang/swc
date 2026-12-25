@@ -344,9 +344,15 @@ private impl ThreadChecker
         {
         case .Call, .CallHost, .CallIndirect:
             let callee = inst.op == .Call ? function.program.owners[inst.a] : NoValue
+            let quiet  = callee != NoValue and function.program.functions[callee].never & .Writes != .Zero
             for i in cast(u32, inst.imm) where callee == NoValue or isAddressArgument(function.program, callee, i)
             {
-                .requireGuarded(at, function.code.arguments[inst.b + i], 0)
+                let address = function.code.arguments[inst.b + i]
+                .requireGuarded(at, address, 0)
+                if not quiet and callee != NoValue and writesArgument(function.program, callee, i)
+                {
+                    .refuseWrite(at, address)
+                }
             }
 
         case .Load, .AtomicLoad:
@@ -354,13 +360,25 @@ private impl ThreadChecker
 
         case .MemCopy:
             .requireGuarded(at, inst.b, 0)
+            .refuseWrite(at, inst.a)
 
-        case .Store, .MemZero, .AtomicStore, .AtomicAdd, .AtomicAnd,
+        case .Store, .MemZero, .Vector, .AtomicStore, .AtomicAdd, .AtomicAnd,
              .AtomicOr, .AtomicXor, .AtomicExchange, .AtomicCompare:
-            .requireGuarded(at, inst.a, inst.imm)
+            .refuseWrite(at, inst.a)
 
         default:
             break
+        }
+    }
+
+    // Refuses a write of the condition of a wait outside its own variables: it can run any number of times.
+    mtd refuseWrite(at: u32, address: IrValue)
+    {
+        var isExact = true
+        let place   = .places.originOf(address, ref isExact)
+        if not isExact or place.root != .Slot
+        {
+            .report(.StrictErrUnguardedStorage, .function!.code.code[at].position, {"tok", "waitUntil"}, {"what", "condition"})
         }
     }
 
@@ -655,7 +673,7 @@ private impl ThreadChecker
                 continue
             }
 
-            let body   = .places.closureAt(program, place)
+            let body   = effects.closureAt(program, ref .places, place)
             let effect = body == NoValue ? ThreadEffect{level: AnyLevel} : effects.of(program, body)
             let use    = body == NoValue ? null : effects.closureUseOf(body)
             if use != null and use.at == at
@@ -705,6 +723,12 @@ private impl ThreadChecker
             if effect.level == AnyLevel
             {
                 .report(.StrictErrLockOrder, position, {"what", String.from(name)}, {"value", levels.nameOf(program, lock.level)})
+                break
+            }
+
+            if effect.waits and effect.level == NoLevel
+            {
+                .report(.StrictErrLockOrder, position, {"type", String.from(name)}, {"value", levels.nameOf(program, lock.level)})
                 break
             }
 

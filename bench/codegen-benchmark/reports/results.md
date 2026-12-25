@@ -95,17 +95,24 @@ that much.
 | `raster` | **84** | 203 | 174 | 201 | 128 | 207 | 266 |
 | `kmeans` | 215 | 279 | **209** | 250 | 218 | 218 | 603 |
 | `regex` | 199 | 199 | **190** | 196 | 192 | 255 | 294 |
+| `noise` | 92 | 119 | 95 | 85 | **72** | 95 | 126 |
+| `utf8` | 75 | 79 | 75 | 83 | **74** | 92 | 104 |
+| `dct` | 171 | 190 | 109 | 113 | **60** | 115 | 319 |
+| `lexer` | 233 | 250 | 296 | 227 | 220 | **201** | 257 |
+| `knapsack` | 104 | **54** | **54** | 58 | 58 | 55 | 137 |
+| `bvh` | 252 | 247 | 259 | **221** | 231 | 249 | 500 |
 
-Against the usual builds, gcc and clang at `-O2`, rustc and Go, Swag has the best time of 33 rows out of 40, and is at
-most 4 percent behind the best one on the other seven. With gcc and clang at `-O3` for the same processor, it has the best
-time of 29 rows, and is within 3 percent on ten more. It trails on `regex`, 5 percent behind gcc `-O3` v3.
+Of these 46 rows, Swag has the best time of 29 and is within 3 percent on eleven more. It trails on `bvh`, `dct`,
+`knapsack`, `lexer`, `noise` and `regex`. The six programs from `noise` to `bvh` are new: they were written on
+December 25, 2026, and these are their first times, before any work of the compiler on them (commit `34c2189b0`, best of
+five runs). The other rows were not measured again that day.
 
 As a geometric mean, Swag takes this part of the time of the other compilers:
 
 | Rows | gcc `-O2` | gcc `-O3` v3 | clang `-O2` | clang `-O3` v3 | rustc `-O` | Go |
 |---|---:|---:|---:|---:|---:|---:|
 | 18 kernels | 0.61 | 0.56 | 0.61 | 0.64 | 0.60 | 0.29 |
-| 22 programs | 0.62 | 0.74 | 0.70 | 0.75 | 0.65 | 0.52 |
+| 28 programs | 0.69 | 0.81 | 0.78 | 0.86 | 0.74 | 0.55 |
 
 ### Distance to the best of the others
 
@@ -134,7 +141,7 @@ At least 5 percent ahead, 18 rows:
 | Byte arithmetic | 10 | 11, gcc `-O3` v3 | -9% |
 | `edit` | 206 | 220, clang `-O3` v3 | -6% |
 
-Within 4 percent, 21 rows, where the order can change from one pass to the next:
+Within 4 percent, 22 rows, where the order can change from one pass to the next:
 
 | Row | Swag | Best other | Swag against it |
 |---|---:|---:|---:|
@@ -154,20 +161,26 @@ Within 4 percent, 21 rows, where the order can change from one pass to the next:
 | Matrix multiply, rows as slices | 147 | 146, clang `-O3` v3 | +1% |
 | Recursive Fibonacci | 362 | 359, gcc `-O2` | +1% |
 | `sha256` | 208 | 206, gcc `-O3` v3 | +1% |
+| `utf8` | 75 | 74, clang `-O3` v3 | +1% |
 | `hashmap` | 216 | 212, gcc `-O2` | +2% |
 | `lz` | 315 | 309, clang `-O3` v3 | +2% |
 | `vm` | 489 | 476, rustc `-O` | +3% |
 | `kmeans` | 215 | 209, gcc `-O3` v3 | +3% |
 | `treap` | 282 | 274, gcc `-O3` v3 | +3% |
 
-Behind, 1 row:
+Behind, 6 rows:
 
 | Row | Swag | Best other | Swag against it |
 |---|---:|---:|---:|
 | `regex` | 199 | 190, gcc `-O3` v3 | +5% |
+| `bvh` | 252 | 221, clang `-O2` | +14% |
+| `lexer` | 233 | 201, rustc `-O` | +16% |
+| `noise` | 92 | 72, clang `-O3` v3 | +28% |
+| `knapsack` | 104 | 54, gcc `-O2` | +93% |
+| `dct` | 171 | 60, clang `-O3` v3 | +185% |
 
-A program that the compiler was not worked on with says more than one that it was. The last five programs of the table were
-written for that, and measured once before any change, on the host of the time and against the usual builds: Swag was the
+A program that the compiler was not worked on with says more than one that it was. The five programs from
+`base64` to `regex` were written for that, and measured once before any change, on the host of the time and against the usual builds: Swag was the
 first on `base64` and `raster`, and behind the best compiler on `kmeans` (10 percent), `sudoku` (15 percent) and `regex`
 (24 percent).
 

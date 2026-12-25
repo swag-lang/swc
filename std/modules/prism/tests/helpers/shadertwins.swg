@@ -5,13 +5,14 @@ using Core
 // Runs the same work with the shaders of Prism in GLSL and in Swag, on the CPU device, to compare what they write.
 //
 // `T` is the push constants of the pipeline, and `place` gives them the descriptors: those of the buffers in the order of
-// [[add]], then those of the textures, then the one of a linear sampler that keeps the edge.
+// [[add]], then those of the textures, those of the images of [[addImage]], and the one of a linear sampler that keeps the edge.
 #[Swag.NoCopy]
 struct ShaderTwins
 {
     glsl, swag: Array!{Array!{u8}}     // What each buffer holds after each run, one run after the other
     contents:   Array!{Array!{u8}}
     textures:   Array!{TextureDesc}
+    images:     Array!{TextureDesc}     // Written, and compared after the buffers
     pixels:     Array!{Array!{u8}}
     tolerance:  f32     // When it is not zero, the buffers hold floats that can differ by this share of the largest one
 }
@@ -29,6 +30,12 @@ impl ShaderTwins
     {
         .textures.add({width: width, height: height, format: format, mipmaps: false})
         .pixels.add(copyOf(values))
+    }
+
+    // Adds an image that the shader writes.
+    mtd addImage(width, height: u32, format: TextureFormat)
+    {
+        .images.add({width: width, height: height, format: format, mipmaps: false, storage: true})
     }
 
     private func copyOf!{T}(values: [..] const T)->Array!{u8}
@@ -71,6 +78,14 @@ impl ShaderTwins
                 tables.add((expect gpu.createTextureDescriptor(expect gpu.createTexture(desc, .pixels[i].toSlice()))).index)
             }
 
+            var written: Array!{TextureHandle}
+            for desc in .images
+            {
+                let image = expect gpu.createTexture(desc, [])
+                written.add(image)
+                tables.add((expect gpu.createStorageTextureDescriptor(image, 0)).index)
+            }
+
             let sampler = expect gpu.createSampler({magFilter: .Linear, minFilter: .Linear, mipFilter: .None, addressU: .ClampToEdge, addressV: .ClampToEdge})
             tables.add((expect gpu.createSamplerDescriptor(sampler)).index)
 
@@ -86,20 +101,32 @@ impl ShaderTwins
                 let mapped = expect gpu.mapBuffer(buffer)
                 var bytes: Array!{u8}
                 bytes.add(Swag.makeSlice(cast([*] const u8, mapped.buffer), .contents[i].count))
-                if isSwag
-                {
-                    .swag.add(#move bytes)
-                }
-                else
-                {
-                    .glsl.add(#move bytes)
-                }
+                .keep(#move bytes, isSwag)
+            }
+
+            for image in written
+            {
+                var bytes: Array!{u8}
+                expect gpu.readTextureBytes({texture: image}, ref bytes)
+                .keep(#move bytes, isSwag)
             }
         }
 
         for i in .glsl.count
         {
             .compareBuffer(i)
+        }
+    }
+
+    private mtd keep(bytes: #move Array!{u8}, isSwag: bool)
+    {
+        if isSwag
+        {
+            .swag.add(#move bytes)
+        }
+        else
+        {
+            .glsl.add(#move bytes)
         }
     }
 

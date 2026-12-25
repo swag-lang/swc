@@ -280,12 +280,6 @@ struct PaletteRecord
     unused:      u32
 }
 
-// Push constants of `shaders/jointpalette.comp`.
-struct PaletteConstants
-{
-    tables: [4] u32     // Buffer table entries of the frame array, the inverse bind matrices and the records, then the record count.
-}
-
 // GPU copy of the deformation data of one primitive.
 struct GpuDeformation
 {
@@ -383,7 +377,7 @@ func recordPalettes(commands: *CommandList, pipeline: PipelineHandle, frame: Def
         return
     }
 
-    let constants = PaletteConstants{[frame.frame, frame.binds, frame.palettes, frame.pending]}
+    let constants = Shading.JointPalettePush{[frame.frame, frame.binds, frame.palettes, frame.pending]}
     commands.setPipeline(pipeline)
     commands.setPushConstants(constants)
     commands.dispatch(Math.min(frame.pending, DeformationResources.PaletteRowSize), (frame.pending + DeformationResources.PaletteRowSize - 1) / DeformationResources.PaletteRowSize)
@@ -406,7 +400,10 @@ impl DeformationResources
     const SkinSlot = 2_u32
 
     // Source of the palette pass.
-    const PaletteSource = #run shaderText(#include("shaders/jointpalette.comp"))
+    const PaletteShaders = ShaderSources{
+        glslCompute: #run shaderText(#include("shaders/jointpalette.comp")),
+        swagCompute: #run swagShader("completeJoints", "jointpalette.swg", #include("shaders/jointpalette.swg")),
+        name: "jointpalette.comp"}
 
     // Most workgroups, one per instance, in one row of the palette pass's dispatch, as
     // `shaders/jointpalette.comp` counts them.
@@ -530,8 +527,8 @@ impl DeformationResources
         let features = device.features()
         if features.compute and features.storageBuffers and not .palettePipeline.isValid()
         {
-            .palettePipeline = try device.createComputePipeline({shaders: {glslCompute: PaletteSource, name: "jointpalette.comp"},
-                                                                 pushConstantBytes: cast(u32, #sizeof(PaletteConstants))})
+            .palettePipeline = try device.createComputePipeline({shaders: PaletteShaders,
+                                                                 pushConstantBytes: cast(u32, #sizeof(Shading.JointPalettePush))})
         }
 
         if .palettePipeline.isValid()

@@ -37,12 +37,12 @@ impl Renderer
         if features.compute and features.storageTextures and TextureFormat.Rgba16Float.supportsStorage()
         {
             compute(device, "downsample.comp", DownsampleShader)
-            compute(device, "transmissionrefresh.comp", TransmissionRefreshShader)
+            device.prepareComputePipeline({shaders: TransmissionRefreshShaders})
         }
 
         if features.sampledDepth
         {
-            compute(device, "streamingdepth.comp", StreamingOcclusion.Source)
+            device.prepareComputePipeline({shaders: StreamingOcclusion.DepthShaders})
         }
 
         prepareVisibilityPipelines(device)
@@ -51,7 +51,7 @@ impl Renderer
 
         if features.compute and features.storageBuffers
         {
-            compute(device, "jointpalette.comp", DeformationResources.PaletteSource)
+            device.prepareComputePipeline({shaders: DeformationResources.PaletteShaders})
         }
 
         if PostProcess.isSupported(device)
@@ -89,7 +89,10 @@ internal impl Renderer
 {
     const DownsampleShader = #run shaderText(#include("shaders/downsample.comp"))
 
-    const TransmissionRefreshShader = #run shaderText(#include("shaders/transmissionrefresh.comp"))
+    const TransmissionRefreshShaders = ShaderSources{
+        glslCompute: #run shaderText(#include("shaders/transmissionrefresh.comp")),
+        swagCompute: #run swagShader("refreshTransmission", "transmissionrefresh.swg", #include("shaders/transmissionrefresh.swg")),
+        name: "transmissionrefresh.comp"}
 
     const FullScreenShader = #run shaderText(#include("shaders/fullscreen.vert"))
 

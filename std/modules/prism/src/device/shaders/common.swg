@@ -48,3 +48,9 @@ func clamp!{T}(x, low, high: T)->T => Swag.min(Swag.max(x, low), high)
 
 // Returns the value at `t` between `a` and `b`.
 func mix!{T}(a, b: T, t: f32)->T => a + (b - a) * t
+
+// Place of the table of the images that a shader writes.
+const ImageTable = 3_u32
+
+// Returns the image of a descriptor.
+func imageAt!{Format: Swag.Gpu.ImageFormat}(descriptor: u32)->*Swag.Gpu.Image2D => Swag.Gpu.image2D(TableSet, ImageTable, descriptor, Format)

@@ -1,6 +1,6 @@
 #global internal
 
-using Core
+using Core, Core.Math
 
 /*
 A stage of a pipeline is one text, whatever its language. One written in Swag starts with a line that names the function
@@ -70,6 +70,9 @@ func swagShader(entry, name: string, source: [..] const u8, arguments: [..] cons
 {
     return kept(swagStage(entry, [SwagCommon, swagFile(name, source)], arguments))
 }
+
+// Returns a vector as the shaders have it.
+func vectorOf(value: Vector4)->Shading.F32x4 => [value.x, value.y, value.z, value.w]
 
 // Returns whether the text of a stage is written in Swag.
 func isSwagStage(text: string)->bool => Utf8.startsWith(text, SwagEntryMark)

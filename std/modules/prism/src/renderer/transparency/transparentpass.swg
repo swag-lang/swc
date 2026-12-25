@@ -61,16 +61,6 @@ struct DownsampleConstants
     region:      TransmissionRegion
 }
 
-struct TransmissionRefreshConstants
-{
-    source:      u32
-    destination: u32
-    sampler:     u32
-    unused:      u32
-    region:      TransmissionRegion
-    background:  Vector4
-}
-
 // Copies the scene behind the glass into the mip-chained texture that transmission refracts.
 //
 // Transmission and volume (`KHR_materials_transmission`, `KHR_materials_volume`) do not blend:
@@ -110,7 +100,12 @@ impl IRenderPass for TransmissionCopyPass
             let source      = graph.textureDescriptor(.sceneColor)
             let destination = graph.storageDescriptor(.copy)
             commands.setPipeline(.refresh)
-            commands.setPushConstants(TransmissionRefreshConstants{source.index, destination.index, .sampler.index, 0, region, .constants.background})
+            commands.setPushConstants(Shading.TransmissionRefreshPush{
+                source: source.index,
+                destination: destination.index,
+                sampler: .sampler.index,
+                region: [region.left, region.top, region.right, region.bottom],
+                background: vectorOf(.constants.background)})
             commands.dispatch((region.right - region.left + 7) / 8, (region.bottom - region.top + 7) / 8)
             commands.barrier({resource: .Texture, texture: copy, before: .ShaderWrite, after: .ShaderWrite, levelCount: 1})
         }

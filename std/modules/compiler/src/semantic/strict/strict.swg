@@ -71,11 +71,11 @@ func strictPlace(function: *const StrictFunction, at: u32)->ErrorPlace
 // Reuses its memory from one function to the next.
 private struct StrictWorker
 {
-    memory:   MemoryChecker
-    threads:  ThreadChecker
-    values:   ValueChecker
-    order:    Array!{u32}     // Functions of a source, each one after those that it calls and that have no clause
-    visits:   MarkTable       // Functions that are in the order, or 0 for those that wait for one
+    memory:  MemoryChecker
+    threads: ThreadChecker
+    values:  ValueChecker
+    order:   Array!{u32}     // Functions of a source, each one after those that it calls and that have no clause
+    visits:  MarkTable       // Functions that are in the order, or 0 for those that wait for one
 }
 
 // Holds the strict functions of a source, and what the checkers say of them.
@@ -132,15 +132,20 @@ func checkStrict(program: *Program, workers = 0_u32)
                                                not isRunBefore(program, info) and
                                                program.units[info.unit].isStrict
     {
-        let entry = known.findOrAdd(info.unit)
+        list.add(cast(u32, i))
+    }
+
+    orderFunctions(program, ref list)
+    for index in list
+    {
+        let entry = known.findOrAdd(program.functions[index].unit)
         if entry.value == 0
         {
             units.add(StrictUnit{})
             entry.value = cast(u32, units.count)
         }
 
-        units[entry.value - 1].functions.add(cast(u32, i))
-        list.add(cast(u32, i))
+        units[entry.value - 1].functions.add(index)
     }
 
     if units.isEmpty() and not program.isStrict
@@ -163,9 +168,14 @@ func checkStrict(program: *Program, workers = 0_u32)
         units.add(StrictUnit{})
         units[0].functions = list
     }
+    else
+    {
+        signatures.leaveCalled(program, ref list)
+    }
 
     effects.read(program, ref signatures, ref list)
     readLends(program, ref signatures, ref effects)
+    signatures.completeStructs(program)
 
     // Each thread takes the sources that have its number in turn.
     let threads = Math.max(Math.min(cast(u32, units.count), workers ? workers : Hardware.processorCount()), 1)
@@ -233,6 +243,59 @@ func checkStrict(program: *Program, workers = 0_u32)
     if program.errors == errors
     {
         leaveProven(program, ref list)
+    }
+}
+
+// Orders functions as the sources do, and the instances of one by their arguments.
+//
+// The program has them in the order in which its threads found them. What is said of functions that call each other in a circle depends on
+// the one that comes first.
+private func orderFunctions(program: *const Program, list: *Array!{u32})
+{
+    struct Ordered
+    {
+        place:    u64     // Source and position in it
+        function: u32
+    }
+
+    var items: Array!{Ordered}
+    for index in list
+    {
+        let info = ref program.functions[index]
+        items.add({cast(u64, info.unit) << 32 | program.placeOf(info.unit, info.node).start, index})
+    }
+
+    items.sort(func|program|(left, right)
+    {
+        let first  = ref program.functions[left.function]
+        let second = ref program.functions[right.function]
+        if left.place != right.place or first.kind != second.kind
+        {
+            return left.place != right.place ? left.place <=> right.place : cast(s32, first.kind) <=> cast(s32, second.kind)
+        }
+
+        var one   = first.bindings
+        var other = second.bindings
+        while one != 0 and other != 0 and one != other
+        {
+            let from  = ref program.instances[one - 1]
+            let into  = ref program.instances[other - 1]
+            let order = Utf8.compare(program.names.get(from.text), program.names.get(into.text))
+            if order != 0
+            {
+                return order
+            }
+
+            one   = from.outer
+            other = into.outer
+        }
+
+        return left.function <=> right.function
+    })
+
+    for ref item, i in items
+    {
+        list[i] = item.function
     }
 }
 

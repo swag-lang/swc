@@ -18,6 +18,7 @@ struct SourceUnit
     messages: maybe *DiagnosticList     // Receives the messages instead of the syntax, or nothing
     isStrict: bool                      // Has `Swag.StrictSafety`
     isCalm:   bool                      // Strict, and a function says that it never panics
+    neverLocks: bool                  // Has `Swag.NeverLocks`
     isLoaded: bool                      // The setup of the module loads it, so it can import too
 }
 

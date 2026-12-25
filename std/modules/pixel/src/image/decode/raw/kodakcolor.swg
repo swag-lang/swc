@@ -66,7 +66,7 @@ private func prepareKodakColor(reader: *const Reader, calibration: *const KodakC
 
 private impl KodakColorTransform
 {
-    #[Swag.Trusted("The caller gives a pixel of 3 samples")]
+    #[Swag.Trusted("Each caller gives a pixel of its row, which has 3 samples")]
     #[Swag.Inline]
     mtd const write!{Compressed: bool}(target: [*] u16, red, green, blue: u32)
     {
@@ -90,7 +90,7 @@ private impl KodakColorTransform
         target[2] = kodakCode(converted[2])
     }
 
-    #[Swag.Trusted("The caller gives 3 values for each of the 'width' pixels")]
+    #[Swag.Trusted("'KodakRows.decode' gives a row of 'width' pixels, and 3 values for each one: 256 pixels take the 768 values of a block")]
     mtd const writeRgb(target: [*] u16, width: u32, values: [*] const s16, absolute: bool) fail
     {
         var red, green, blue: s32
@@ -121,7 +121,7 @@ private impl KodakColorTransform
         }
     }
 
-    #[Swag.Trusted("The caller gives 6 values for each pair of columns")]
+    #[Swag.Trusted("'KodakRows.decode' gives two rows of 'width' pixels, and 6 values for each pair of columns: 128 columns take 384 values of a block")]
     mtd const writeYcbcr(top, bottom: [*] u16, width: u32, values: [*] const s16) fail
     {
         var upperY, lowerY, cb, cr: s32
@@ -160,14 +160,14 @@ private impl KodakColorTransform
 
 private struct KodakRows
 {
-    source:  [..] const u8
-    index:   [..] const u8
+    source: [..] const u8
+    index:  [..] const u8
     #[Swag.View]
     preview: *const KodakPreview
     #[Swag.View]
-    color:   *const KodakColorTransform
+    color: *const KodakColorTransform
     #[Swag.View]
-    linear:  [*] u16
+    linear: [*] u16
 }
 
 private impl KodakRows
@@ -249,17 +249,16 @@ private impl KodakRows
     }
 }
 
-#[Swag.Trusted("'pixels' is the count of whole pixels in 'source', and 'target' has as many samples as 'source'")]
-private func renderKodakDisplay(source: [..] const u16, target: [*] u8)
+private func renderKodakDisplay(source: [..] const u16, target: [..] u8)
 {
     var histogram: [3][8192] u32
     let pixels = source.count / 3
     for pixel in pixels
     {
-        let p = source.buffer + pixel * 3
-        histogram[0][p[0] >> 3] += 1
-        histogram[1][p[1] >> 3] += 1
-        histogram[2][p[2] >> 3] += 1
+        let first = pixel * 3
+        histogram[0][source[first] >> 3]     += 1
+        histogram[1][source[first + 1] >> 3] += 1
+        histogram[2][source[first + 2] >> 3] += 1
     }
 
     // Use the brightest of the three 99th percentiles as the white point.
@@ -297,7 +296,7 @@ private func renderKodakDisplay(source: [..] const u16, target: [*] u8)
     }
 }
 
-#[Swag.Trusted("'linear' has 3 samples of 2 bytes for each pixel")]
+#[Swag.Trusted("'linear' has 'pixels * 6' bytes, which are the 'pixels * 3' samples of 2 bytes of the slice. It is freed after the last use")]
 internal func decodeKodakPreview(bytes: [..] const u8, preview: *const KodakPreview, calibration: *const KodakCalibration, options: DecodeOptions)->Image fail
 {
     let width  = cast(s32, preview.width)
@@ -356,6 +355,6 @@ internal func decodeKodakPreview(bytes: [..] const u8, preview: *const KodakPrev
     }
 
     result.allocPixels()
-    renderKodakDisplay(Swag.makeSlice(linear, pixels * 3), result.pixels.storage())
+    renderKodakDisplay(Swag.makeSlice(linear, pixels * 3), result.pixels.toSlice())
     return result
 }

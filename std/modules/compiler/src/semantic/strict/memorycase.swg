@@ -69,6 +69,7 @@ impl MemoryChecker
             else
             {
                 .addCases(.graph.find(event.place.region), event.place)
+                .addShownCases(.graph.find(event.place.region), event.place)
             }
 
             event.innerCount = cast(u32, .flow.inner.count) - event.firstInner
@@ -100,6 +101,33 @@ impl MemoryChecker
                .isInCase(.graph.regions[region].type, 0, target, shift, place)
             {
                 .flow.inner.add(holder)
+            }
+        }
+    }
+
+    // Adds the addresses that a call found in a place, and that can lead to a value of a union there.
+    private mtd addShownCases(region: u32, place: MemoryPlace)
+    {
+        let type = .graph.regions[region].type
+        for ref link in rangeOf(ref .backLinks, .backStart[region], .backStart[region + 1] - .backStart[region]) where link.kind == .Inside
+        {
+            let shown  = link.region
+            let target = .graph.regions[shown].type
+            .graph.steps += 1
+            if not .graph.regions[shown].isLoose or
+               not meets(link.first, link.size, place.first, place.size) or
+               target != Native.Invalid and not .isInCase(type, 0, target, AnyOffset, place)
+            {
+                continue
+            }
+
+            for h in .flow.holderStart[shown] until .flow.holderStart[shown + 1]
+            {
+                let holder = .flow.holders[h]
+                if holder >= .flow.firstWord or not .flow.isPlace[holder]
+                {
+                    .flow.inner.add(holder)
+                }
             }
         }
     }

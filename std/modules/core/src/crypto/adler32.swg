@@ -75,7 +75,7 @@ private func adlerWideProducts(first, second: AdlerWideBytes)->AdlerWideDot
     return Swag.vecMulAddPairs(products, Ones)
 }
 
-#[Swag.Trusted("The caller gives 'count' blocks of 64 bytes, at least one")]
+#[Swag.Trusted("'updateLargeSerial' gives 'count' blocks of 64 bytes that its input has, and at least one")]
 private func updateAdlerBlocks64(input: [*] const u8, count: u64, byteSum, weightedSum: *u32)
 {
     const ZeroSums = cast(AdlerWideSums, [0_u64, 0, 0, 0])
@@ -107,7 +107,7 @@ private func updateAdlerBlocks64(input: [*] const u8, count: u64, byteSum, weigh
 
 private alias AdlerDotLanes = #simd [8] s32
 
-#[Swag.Trusted("The vector type reads the 128 bytes of 'result', in 4 parts")]
+#[Swag.Trusted("'updateLargeSerial' gives 'count' blocks of 64 bytes that its input has. The 4 pieces of 32 bytes are the 128 bytes of 'result'")]
 #[Swag.Inline]
 private func updateAdlerDotBlocks(input: [*] const u8, count: u64, byteSum, weightedSum: *u32)
 {
@@ -124,7 +124,7 @@ private func updateAdlerDotBlocks(input: [*] const u8, count: u64, byteSum, weig
     deref byteSum     += bytes
 }
 
-#[Swag.Trusted("The caller gives 'count' bytes")]
+#[Swag.Trusted("Each caller gives 'count' bytes that are left in the buffer of the sum, and 'offset' stays below 'count'")]
 #[Swag.Inline, Swag.Safety(.Overflow, false)]
 private func updateAdlerShort(input: [*] const u8, count: u64, byteSum, weightedSum: *u32)
 {

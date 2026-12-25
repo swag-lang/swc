@@ -83,8 +83,13 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `ends any`, `keeps`, `result from` and `drops` against the body, the arguments that reach what a call ends, the ends of types,
   closures, methods of interfaces, and values that can go inside themselves. The cases are in `tests/strict/memory`. A strict
   function no longer has the errors of today's analyses on views, releases and changes.
-- Evidence: not judged yet: a drop that reads its parent, and an arena. The cases are in
-  `tests/strict/open`. An `Up` field outside `Children` is refused where it is declared or written (`memory.up.swg`).
+- Question, for the language: an arena and `pin`. `Memory.withAllocator` and `Memory.withTemporaryAllocator` install an allocator that can
+  release everything at once, and nothing says which ones do: strict code can read a list after `releaseAll` of the allocator that
+  gave its storage. Proposal: a type `Arena` in `core`, the only allocator of this kind that strict code can install, by a block that the
+  checker knows; what a call in this block returns or can write then shows the arena (language.design.074). `Swag.pin` needs the
+  runtime to hold back the release of one object. Neither exists, so the two cases stay in `tests/strict/open`
+  (`memory.arena.later.swg`, `memory.pin.later.swg`).
+- Evidence: an `Up` field outside `Children` is refused where it is declared or written (`memory.up.swg`).
 - Decided: the operation that needs a trusted block is the access, and not the arithmetic: a `[*] T` can be moved, returned and kept, and its
   element is refused, read or given as a `*T` (`memory.trusted.swg`, `memory.raw_operations.swg`, `memory.foreign.swg`). The block is not
   followed back to a slice of the same function: this would settle 39 of the 729 functions of `core`. The count by operation is in step 3 of
@@ -99,8 +104,6 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   is inside the value that moves (`memory.moved_plain.swg`, `memory.moved_address.swg`).
 - Evidence: a value that a call takes with `#move` ends with the call, for the caller: what its end does to what it shows is an event of
   the call, and the callee needs no clause for it. A callee that keeps the value costs its callers these views too.
-- Holes found by the attack, each with its case in `tests/strict/open`. An `opDrop` that reads its parent
-  (`memory.drop_parent.swg`).
 - Evidence: what a closure or a private function ends through an interface has no type in its body. Its callers receive the way to it, and end
   the object that they know there, or all that this way leads to when it is longer than one address (`memory.closure_interface.swg`,
   `memory.inner_interface.swg`).
@@ -213,13 +216,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence, with all of `core` strict at once: the refusals of ended views went from 275 to 238. In a copy where the pointer
   fields that only show have their mark, 17 fields still count as showing storage of their object that ended. Two are
   interfaces, three are the context of a thread, and most of the others really show their object.
-- Refusal of right programs: `where .serializer keeps input` of `Decoder` says that every view of the serializer can show the
-  input, the cursors of the `ConcatBuffer` of its keys too. So the users of `Decoder!{Json}` in `mcp` and in
-  `commandarguments.swg` are refused. `Json` itself names its two fields, and a generic type cannot.
-- Hole, found by the attack: a function returns the address of a value of a case of a union, `where result from shape`. This
-  address does not end when the union gets another case (`tests/strict/open/memory.union_result.swg`).
-- Refusal of a right program, found by the attack: the address of a value of a case taken after the assignment that chose
-  this case, when the union is an element of an array (`tests/strict/open/memory.union_element.swg`).
+- Evidence: the address of a value of a case that a call found ends when the union gets another case (`memory.union_result.swg`).
+  A number read from a union is no view, whatever another case has at its place (`memory.union_element.swg`).
+- Evidence: `ends .target.buffer` says nothing of the other fields of the object, and its body cannot know whether they show the
+  same bytes. Who puts the two views in the object answers for it: the caller of the method when it has the object, and else the
+  function that gives the object to somebody (`memoryshare.swg`, `memory.shared_fields.swg`).
+- Hole: an object with two such fields that leaves in an `Own` made by a call, as `Own!{Stream}.create(Stream{...})`, is
+  not looked at, since its regions are those of a result.
+- Evidence: an `opDrop` cannot use, by a view, an object of a type that can own its own object, since the end of this owner can be what
+  runs it (`memory.drop_parent.swg`). An `Up` is empty by then.
 - Refused on purpose: `swap` and the sorts of `core`, for a type that owns an object. The two addresses can be the same one, and the elements of a
   block are not told apart, so that nothing proves that the value read was not moved. They need trusted blocks in `core`.
 - Decided: `Swag.Owns` is accepted on a list of pointers, which then owns their objects (`memorylist.swg`, `memory.owned_list.swg`).
@@ -359,18 +364,20 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a lock taken shared lets no one write, and a pointer that a call gives from the storage is followed (`threads.shared_lock.swg`).
 - Evidence: the result of a call through a function value can show what its closure captured and what the call received
   (`threads.closure_result.swg`).
-- Limit: the table that `Image.registerDecoder` fills has no lock, and `Image.getDecoder` returns a pointer into it. A program that
-  registers a decoder while another thread decodes has a race. The table needs elements that never move, and a lock.
+- Evidence: the registries of codecs and importers (`pixel`, `video`, `audio`, `prism`, and the property editors of `gui`) gave the address of an
+  entry of a table that could grow, and had no lock. They are a `Core.SharedList` now: entries never move, one thread adds at a time,
+  and the others read without a lock. The decoders of glTF, which can be replaced and removed, have a lock and give a copy.
 - Limit: an error that a source which is not strict gives to `fail` is not judged, even when its `opPostCopy` or its `opDrop` takes a lock.
-- Limit: a table built once and published by an atomic flag is refused, as in `curve.swg`, since no type says it. Proposal: a type
-  `Swag.Once!{T}` of the runtime, in step 3, whose `get(build)` gives a `const` view.
+- Evidence: `Swag.Once!{T}` is in the runtime, and `threads.once.swg` has its cases. The presets of the curves, and the font and the
+  shapes of the debug view of `prism`, use it. The tables of reflection, of typefaces and of plans grow with each key: `Once` does not fit them.
+- Limit: `Globalization.currentCulture` gives a pointer that any thread can write through, and fills it at the first call without a lock.
+  It is public behaviour, so step 3 decides: a culture of the thread, or one that is replaced whole.
 - Limit: `Condition.wait` without a limit in `thread.linux.swg`, `process.reaper` and `taskgraph.swg` is trusted code of step 3.
 - Next: `wait`, `waitFor`, `join` and `run` of `Core.TaskGraph` get `where waits` in step 3. The compiler that `swc-base.json` starts from
   refuses this clause alone, and `core` has to be read by it. Their bodies tell it to a strict caller meanwhile.
 - Limit: a call through a function of a C library can take any lock. The aliases of `std/modules/linux` need `never locks`, about 233 of them.
-- Question: in a strict source, each exported function that locks nothing has to say `where never locks` before a lock can be held around it.
-  This asks for 27 clauses in `reflection.swg` alone, on predicates of one line. Proposal: `#global #[Swag.NeverLocks]`, which gives the clause to each
-  function of the source that has no other one about locks. It is checked in the same way. Meanwhile each function writes it.
+- Decided: `#global #[Swag.NeverLocks]` gives `never locks` to each function of the source that has no clause about locks or waits
+  (`threads.never_locks.swg`). `core` can use it in step 3, once the compiler that builds `swc` first knows this attribute.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, design.safety.007, language.parallelism.002
 

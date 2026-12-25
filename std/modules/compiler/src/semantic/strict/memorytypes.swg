@@ -86,10 +86,13 @@ impl StructFacts
 
             // The address in a lock is what the system keeps of it.
             let isLock = (Utf8.startsWith(name, "Mutex") or name == "RWLock" or name == "Condition") and moduleOf(program, program.symbols[layout.symbol].unit) == RuntimeModule
+
+            // Strict code makes nothing of an address without a type. A field of other code still tells what it is given.
+            let isStrict = layout.symbol != 0 and program.units[program.symbols[layout.symbol].unit].isStrict
             for k in layout.firstField until layout.firstField + layout.fieldCount
             {
                 .isHandled[k] = isTable
-                .uses[k]      = isTable or isLock ? AddressUse.None : useOf(program, ref types.fields[k], owners[i], allocator)
+                .uses[k]      = isTable or isLock ? AddressUse.None : useOf(program, ref types.fields[k], owners[i], isStrict, allocator)
                 .hasAnyUp     = .hasAnyUp or .uses[k] == .Up
                 .hasLists     = .hasLists or .uses[k] == .Owned and TypeTable.isAggregate(types.kindOf(types.plainOf(types.fields[k].type)))
             }
@@ -109,6 +112,9 @@ impl StructFacts
             }
         }
     }
+
+    // Returns whether the facts are about all the structs of the program.
+    mtd const isComplete(program: *const Program)->bool => .uses.count == program.types.fields.count and .isReset.count == program.types.structs.count
 
     // Returns whether the objects of a type show their owner.
     mtd const hasUp(program: *const Program, type: TypeId)->bool
@@ -179,7 +185,7 @@ func staysAlways(types: *const TypeTable, type, allocator: TypeId)->bool
     }
 }
 
-private func useOf(program: *Program, field: *const Field, isInOwner: bool, allocator: TypeId)->AddressUse
+private func useOf(program: *Program, field: *const Field, isInOwner, isStrict: bool, allocator: TypeId)->AddressUse
 {
     let types = ref program.types
     let type  = types.plainOf(field.type)
@@ -197,17 +203,20 @@ private func useOf(program: *Program, field: *const Field, isInOwner: bool, allo
         }
     }
 
-    if staysAlways(types, type, allocator)
+    if staysAlways(types, type, allocator) or isStrict and isBareAddress(types, type)
     {
         return .None
     }
 
     switch kind
     {
-    case .Pointer, .BlockPointer:   return isInOwner ? .Owned : .View
+    case .Pointer, .BlockPointer: return isInOwner ? .Owned : .View
+
     case .Slice, .CString, .String,
-         .Any, .Interface:          return .View
-    default:                        return .None
+         .Any, .Interface:
+        return .View
+
+    default: return .None
     }
 }
 
@@ -481,56 +490,76 @@ impl MemoryTypes
             return answer.value
         }
 
-        // A type that leads to itself has the answer of its other parts.
-        .viewing.add(first, false)
         let result = .searchView(first)
         .viewing.add(first, result)
         return result
     }
 
+    // Looks at each type inside once. A type that leads to itself says nothing of those met on the way: only the answer of the first is kept.
     private mtd searchView(type: TypeId)->bool
+        where ends .seen
+        where ends .waiting
     {
-        let types  = ref .program!.types
-        let record = types.get(type)
-        switch record.kind
+        let types = ref .program!.types
+        .seen.clear()
+        .waiting.clear()
+        .waiting.add({type, true})
+        while not .waiting.isEmpty()
         {
-        case .Array:
-            return .hasView(record.element)
-
-        case .Struct, .Record:
-            let layout = deref types.structOf(type)
-            for i in layout.firstField until layout.firstField + layout.fieldCount
+            let first = .waiting.popBack().type
+            if .isOpaque(first)
             {
-                let item = types.plainOf(types.fields[i].type)
-                let use  = .facts!.useOf(i)
-                switch types.kindOf(item)
-                {
-                case .Struct, .Record, .Array, .Closure:
-                    if .hasView(item)
-                    {
-                        return true
-                    }
-
-                default:
-
-                    // Only trusted code can put a view behind an owned address that has no type.
-                    let target = .targetOf(item)
-                    if use == .View or use == .Owned and not .isOpaque(target) and .hasView(target)
-                    {
-                        return true
-                    }
-                }
+                return true
             }
 
-            return false
+            let record = types.get(first)
+            switch record.kind
+            {
+            case .Array:
+                .waiting.add({types.plainOf(record.element), true})
 
-        case .Pointer, .BlockPointer, .Slice, .CString,
-             .String, .Any, .Interface, .Variadic, .Closure:
-            return true
+            case .Struct, .Record:
+                if .seen.contains(first)
+                {
+                    continue
+                }
 
-        default:
-            return false
+                .seen.set(first, 0)
+                let layout = types.structOf(first)
+                for i in layout.firstField until layout.firstField + layout.fieldCount
+                {
+                    let item = types.plainOf(types.fields[i].type)
+                    let use  = .facts!.useOf(i)
+                    switch types.kindOf(item)
+                    {
+                    case .Struct, .Record, .Array, .Closure:
+                        .waiting.add({item, true})
+
+                    default:
+
+                        // Only trusted code can put a view behind an owned address that has no type.
+                        let target = .targetOf(item)
+                        if use == .View
+                        {
+                            return true
+                        }
+                        else if use == .Owned and not .isOpaque(target)
+                        {
+                            .waiting.add({types.plainOf(target), true})
+                        }
+                    }
+                }
+
+            case .Pointer, .BlockPointer, .Slice, .CString,
+                 .String, .Any, .Interface, .Variadic, .Closure:
+                return true
+
+            default:
+                break
+            }
         }
+
+        return false
     }
 
     private mtd find(known: *HashTable!{u64, bool}, type, item: TypeId, isContent, isAny, isOpen: bool)->bool
@@ -713,6 +742,9 @@ impl MemoryTypes
         return .isOpaque(type) ? AddressWord{use: .Unknown} : .wholeOf(type).word
     }
 
+    // Returns whether a value of a type has an address by itself, whoever owns what it shows.
+    mtd hasWord(type: TypeId)->bool => .isOpaque(type) or .anyWord(type).use != .None
+
     // Returns the types that the addresses of a value show, without those that have none.
     mtd targetsOf(type: TypeId)->[..] const TypeId
         where ends .targets
@@ -832,9 +864,9 @@ impl MemoryTypes
                 return {offset, 8, Native.Invalid, Native.Invalid, .None}
             }
 
-            use  = .facts!.useOf(found)
-            rest -= types.fields[found].offset
-            item = types.plainOf(types.fields[found].type)
+            use    = .facts!.useOf(found)
+            rest   -= types.fields[found].offset
+            item   = types.plainOf(types.fields[found].type)
             isList = isList or use == .Owned and types.kindOf(item) == .Struct
             isItem = use == .Owned and types.kindOf(item) == .Array
             if use == .None and types.kindOf(item) == .Array and not .facts.finds(found)

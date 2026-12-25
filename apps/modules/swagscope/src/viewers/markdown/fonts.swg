@@ -12,6 +12,7 @@ private var g_FontLock:     Swag.Mutex
 // no document theme installs, downloads or ships font files.
 func systemFaces(names: [..] const string)->[FontFamilyStyle.count] maybe *TypeFace
 {
+    Memory.useProcessAllocator()
     var key: String
     for name in names
     {

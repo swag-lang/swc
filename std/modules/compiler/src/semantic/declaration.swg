@@ -50,6 +50,7 @@ func collectUnit(program: *Program, unit: u32, place = RootSymbol)
             traits.attributes = readAttributes(program, unit, list, .File, traits.attributes, parent)
             program.units[unit].isStrict = cast(bool, traits.attributes.flags & .StrictSafety)
             program.units[unit].isCalm   = program.units[unit].isStrict and deniesPanics(program, unit)
+            program.units[unit].neverLocks = cast(bool, traits.attributes.flags & .NeverLocks)
             program.isStrict  = program.isStrict or program.units[unit].isStrict
         }
         else if mode == cast(u32, cast(u8, GlobalMode.If))
@@ -2520,6 +2521,11 @@ func resolveSignature(program: *Program, index: u32)
     if isPlain and tree.child(info.node, Slot.FunctionDecl.Constraints) != 0 and not body.isPattern
     {
         readClauses(ref body, index)
+    }
+
+    if isPlain and program.units[info.unit].neverLocks and not body.isPattern
+    {
+        addNeverLocks(program, index)
     }
 
     if info.kind == .Host

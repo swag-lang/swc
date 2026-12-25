@@ -30,7 +30,7 @@ private var g_RumbleStopping: bool
 }
 
 // Caller holds the mutex. Closing the evdev file removes all effects created through that file.
-#[Swag.Trusted("The state left the list, so its descriptor and its storage are given back once")]
+#[Swag.Trusted("'setVibration' opened the descriptor and took the storage with 'calloc'. The state left the list under the lock, so each is given back once")]
 private func removeEvdevRumble(index: u32)
     where holds g_RumbleMutex
 {
@@ -80,7 +80,7 @@ public impl Gamepad
     // an owned effect. Otherwise the effect remains until updated, stopped, disconnected or Core
     // shutdown. Non-finite speeds fail before device access. A native failure releases that
     // slot's previous effect. Hotplug may renumber slots.
-    #[Swag.Trusted("The kernel only uses the structures given to each call, and a new state is zeroed storage of its size")]
+    #[Swag.Trusted("'calloc' gives zeroed storage of the size of a state, and the type 'FF_RUMBLE' makes 'effect.u' an 'ff_rumble_effect'. The kernel keeps no address after a call")]
     func setVibration(padIndex: u32, left, right: f32) fail
     {
         try validateGamepadVibrationSpeeds(left, right)

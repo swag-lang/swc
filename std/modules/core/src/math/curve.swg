@@ -377,12 +377,8 @@ impl Curve
     // that only reads a preset neither owns a curve nor rebuilds one, and takes no lock.
     func shared(preset: CurvePreset)->*const Curve
     {
-        if g_CurvePresetsFilled.load() == 0
-        {
-            fillCurvePresets()
-        }
-
-        return ref g_CurvePresets[preset]
+        let presets = g_CurvePresets.get(func()->CurvePresets => makeCurvePresets())
+        return ref presets.curves[preset]
     }
 
     // Returns the curve of the `cubic-bezier(x1, y1, x2, y2)` form used by style sheets.
@@ -784,27 +780,22 @@ impl Curve
     }
 }
 
-// Every classic curve, built once so that reading one costs nothing.
-private var g_CurvePresets:       [CurvePreset] Curve
-private var g_CurvePresetsFilled: Swag.AtomicValue!{u32}
-private var g_CurvePresetsMutex:  Swag.Mutex
-
-// Fills the shared preset table, for the first thread that needs it. A program without curves does
-// not hold this code.
-private func fillCurvePresets()
+// Holds every classic curve.
+private struct CurvePresets
 {
-    Sync.scopedLock(ref g_CurvePresetsMutex)
-    if g_CurvePresetsFilled.load() != 0
-    {
-        return
-    }
+    curves: [CurvePreset] Curve
+}
 
-    Memory.useProcessAllocator()
+// Built once so that reading one costs nothing. A program without curves does not hold this code.
+private var g_CurvePresets: Swag.Once!{CurvePresets}
+
+private func makeCurvePresets()->CurvePresets
+{
+    var result: #returntype
     for preset in CurvePreset
     {
-        g_CurvePresets[preset] = #nodrop Curve.create(preset)
+        result.curves[preset] = Curve.create(preset)
     }
 
-    // Another thread that sees it reads complete curves.
-    g_CurvePresetsFilled.store(1)
+    return result
 }

@@ -5,8 +5,8 @@
 //
 using Core, Core.Errors
 
-var g_Codecs:       Array!{CodecDesc}
-var g_PacketCodecs: Array!{RegisteredPacketCodec}
+var g_Codecs:       SharedList!{CodecDesc}
+var g_PacketCodecs: SharedList!{RegisteredPacketCodec}
 
 // Converts encoded audio incrementally between sound-file encodings.
 //
@@ -539,9 +539,9 @@ public func registerPacketCodecImplementation(type: *const Swag.TypeInfoStruct, 
 }
 
 // Returns the registered codec that converts `sourceEncoding` to `destinationEncoding`, or null.
-func findCodec(destinationEncoding, sourceEncoding: SoundFileEncoding)->maybe *CodecDesc
+func findCodec(destinationEncoding, sourceEncoding: SoundFileEncoding)->maybe *const CodecDesc
 {
-    for ref codec in g_Codecs where codec.itf.canEncode(destinationEncoding) and codec.itf.canDecode(sourceEncoding)
+    for codec in g_Codecs where codec.itf.canEncode(destinationEncoding) and codec.itf.canDecode(sourceEncoding)
     {
         return codec
     }

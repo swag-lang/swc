@@ -146,6 +146,7 @@ internal func appendCidRun(result: *String, item: *const Item, font: *const Font
 private func cidUnicodeMap(font: *const FontResource)->String fail
 {
     var result: #returntype = """
+
         /CIDInit /ProcSet findresource begin
         12 dict begin
         begincmap
@@ -155,6 +156,7 @@ private func cidUnicodeMap(font: *const FontResource)->String fail
         1 begincodespacerange
         <0000> <FFFF>
         endcodespacerange
+
         """
     result += '\n'
     var chunk: String

@@ -7,11 +7,13 @@ using Core
 func manyObjectsDocument(count: u32)->String
 {
     var result: String
-    result.append(#raw """{"asset": {"version": "2.0"},
-"buffers": [{"uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA", "byteLength": 36}],
-"bufferViews": [{"buffer": 0, "byteLength": 36}],
-"accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
-"materials": [""")
+    result.append(#raw """
+        {"asset": {"version": "2.0"},
+        "buffers": [{"uri": "data:application/octet-stream;base64,AAAAAAAAAAAAAAAAAACAPwAAAAAAAAAAAAAAAAAAgD8AAAAA", "byteLength": 36}],
+        "bufferViews": [{"buffer": 0, "byteLength": 36}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
+        "materials": [
+        """)
     for index in count
     {
         result.append(index ? ", " : "")

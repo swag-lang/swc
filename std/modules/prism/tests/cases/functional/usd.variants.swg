@@ -138,59 +138,61 @@ func primitiveOf(scene: *const Scene, node: string)->*const Primitive
 }
 
 // The file of a chair with two finishes, and a scene that places it four times.
-const Chairs = """def Xform "World"
-                  {
-                      def "Red" (instanceable = true
-                          references = </Chair>
-                          variants = { string finish = "red" }) {}
-                      def "Blue" (instanceable = true
-                          references = </Chair>
-                          variants = { string finish = "blue" }) {}
-                      def "Bare" (references = </Chair>) {}
-                      def "Kept" (references = </Chair>
-                          variants = { string finish = "blue" })
-                      {
-                          over "Seat" { rel material:binding = </World/Kept/Looks/Red> }
-                      }
-                  }
+const Chairs = """
+    def Xform "World"
+    {
+        def "Red" (instanceable = true
+            references = </Chair>
+            variants = { string finish = "red" }) {}
+        def "Blue" (instanceable = true
+            references = </Chair>
+            variants = { string finish = "blue" }) {}
+        def "Bare" (references = </Chair>) {}
+        def "Kept" (references = </Chair>
+            variants = { string finish = "blue" })
+        {
+            over "Seat" { rel material:binding = </World/Kept/Looks/Red> }
+        }
+    }
 
-                  class "Chair" (variantSets = "finish")
-                  {
-                      def Mesh "Seat"
-                      {
-                          int[] faceVertexCounts = [3]
-                          int[] faceVertexIndices = [0, 1, 2]
-                          point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
-                          texCoord2f[] primvars:st = [(0, 0), (1, 0), (0, 1)] (interpolation = "vertex")
-                      }
-                      def Scope "Looks"
-                      {
-                          def Material "Red"
-                          {
-                              token outputs:surface.connect = </Chair/Looks/Red/S.outputs:surface>
-                              def Shader "S"
-                              {
-                                  uniform token info:id = "UsdPreviewSurface"
-                                  color3f inputs:diffuseColor = (1, 0, 0)
-                                  token outputs:surface
-                              }
-                          }
-                          def Material "Blue"
-                          {
-                              token outputs:surface.connect = </Chair/Looks/Blue/S.outputs:surface>
-                              def Shader "S"
-                              {
-                                  uniform token info:id = "UsdPreviewSurface"
-                                  color3f inputs:diffuseColor = (0, 0, 1)
-                                  token outputs:surface
-                              }
-                          }
-                      }
-                      variantSet "finish" = {
-                          "red" { over "Seat" { rel material:binding = </Chair/Looks/Red> } }
-                          "blue" { over "Seat" { rel material:binding = </Chair/Looks/Blue> } }
-                      }
-                  }"""
+    class "Chair" (variantSets = "finish")
+    {
+        def Mesh "Seat"
+        {
+            int[] faceVertexCounts = [3]
+            int[] faceVertexIndices = [0, 1, 2]
+            point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+            texCoord2f[] primvars:st = [(0, 0), (1, 0), (0, 1)] (interpolation = "vertex")
+        }
+        def Scope "Looks"
+        {
+            def Material "Red"
+            {
+                token outputs:surface.connect = </Chair/Looks/Red/S.outputs:surface>
+                def Shader "S"
+                {
+                    uniform token info:id = "UsdPreviewSurface"
+                    color3f inputs:diffuseColor = (1, 0, 0)
+                    token outputs:surface
+                }
+            }
+            def Material "Blue"
+            {
+                token outputs:surface.connect = </Chair/Looks/Blue/S.outputs:surface>
+                def Shader "S"
+                {
+                    uniform token info:id = "UsdPreviewSurface"
+                    color3f inputs:diffuseColor = (0, 0, 1)
+                    token outputs:surface
+                }
+            }
+        }
+        variantSet "finish" = {
+            "red" { over "Seat" { rel material:binding = </Chair/Looks/Red> } }
+            "blue" { over "Seat" { rel material:binding = </Chair/Looks/Blue> } }
+        }
+    }
+    """
 
 // Every prim that has the set follows the variant, whatever it selects, unless a stronger opinion
 // binds its material.
@@ -229,17 +231,19 @@ const Chairs = """def Xform "World"
 // A set that changes something else stays with its selection, and is named.
 #test
 {
-    let scene = expect sceneOfUsda("""def Xform "Lamp" (
-                                          variantSets = "size"
-                                          variants = { string size = "big" }
-                                      )
-                                      {
-                                          variantSet "size" = {
-                                              "big" { double3 xformOp:scale = (2, 2, 2)
-                                                      uniform token[] xformOpOrder = ["xformOp:scale"] }
-                                              "small" { rel material:binding = </Lamp> }
-                                          }
-                                      }""")
+    let scene = expect sceneOfUsda("""
+        def Xform "Lamp" (
+            variantSets = "size"
+            variants = { string size = "big" }
+        )
+        {
+            variantSet "size" = {
+                "big" { double3 xformOp:scale = (2, 2, 2)
+                        uniform token[] xformOpOrder = ["xformOp:scale"] }
+                "small" { rel material:binding = </Lamp> }
+            }
+        }
+        """)
     Swag.require(scene.variants.isEmpty())
     Swag.require(scene.ignoredExtensions.count == 1 and scene.ignoredExtensions[0] == "USD variant set \"size\"")
     Swag.require(scene.nodes[nodeNamed(ref scene, "Lamp")].scale.x == 2)

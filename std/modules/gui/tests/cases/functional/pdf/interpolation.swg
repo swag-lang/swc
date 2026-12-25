@@ -7,12 +7,14 @@ using Core, Pixel, Pdf
     const Image   = "/Type /XObject /Subtype /Image /ColorSpace /DeviceGray /Width 4 /Height 4 /BitsPerComponent 8"
     const Pattern = [0_u8, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255, 0, 255]
     const Marks   = """
+
         q 16 0 0 16 0 0 cm /A Do Q
         q 16 0 0 16 16 0 cm /B Do Q
         q 16 0 0 16 32 0 cm /C Do Q
         q 8 0 0 8 48 0 cm /A Do Q
         q 8 0 0 8 56 0 cm /C Do Q
         q 12 0 0 12 64 0 cm /A Do Q
+
         """
     var objects: Array!{u8}
     addStreamObject(ref objects, 5, Image, Pattern)

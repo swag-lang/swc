@@ -5,10 +5,11 @@ using Core
 // The sweep must not leave the contour when an edge crosses it next to aligned points.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='100' height='60'>\
         <path d='M14.76 6.078L13.551 22.398L5.126 28.961L77.985 41.907L7.106 52.45L6.142 52.483Z'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {40, 38, 0xFF000000},
@@ -24,10 +25,11 @@ using Core
 // Edges that turn back over nearly aligned points must not make the sweep flip them forever.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='180' height='200'>\
         <path transform='translate(-60,-960) scale(5)' fill-rule='evenodd' d='M16 216L16 214.667L17.333 214.667L18.667 214.667L18.667 213.333L20 212L20 197.333L18.667 196L18.667 194.667L17.333 194.667L16 194.667L26.667 194.667L32 194.667L34.667 197.333L36 198.667L37.333 205.333L37.333 209.333L36 212L33.333 214.667L29.333 216L26.667 216L16 216L24 196L24 212L25.333 213.333L25.333 214.667L26.667 214.667L29.333 213.333L30.667 212L32 209.333L32 205.333L30.667 198.667L28 196L24 196Z'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {80,  60,  0x00000000},
@@ -41,10 +43,11 @@ using Core
 // Letters that touch their neighbors stay filled beside a separate mark. The first point of each one lies in the next.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='70' height='40'>\
         <path d='M17 10V13H12V30H9V13H5V10H9V5L12 2H17V5L12 6V10ZM28 10V13H23V30H20V13H16V10H20V5L23 2H28V5L23 6V10ZM39 10V13H34V30H31V13H27V10H31V5L34 2H39V5L34 6V10ZM60 14L59 4H63L62 14Z'/>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {10, 20, 0xFF000000},

@@ -280,17 +280,19 @@ const FacetText = "facet normal 0 0 1 outer loop vertex 0 0 0 vertex 1 0 0 verte
 // Each solid gives one mesh and one node named after it; an empty one gives none.
 #test
 {
-    let text               = withFacets("""solid Upper solid case (v2)
-                               @
-                               @
-                               endsolid Upper solid case (v2)
-                               solid empty
-                               endsolid empty
-                               solid
-                               @
-                               endsolid
-                               solid last facet
-                               @""")
+    let text               = withFacets("""
+        solid Upper solid case (v2)
+        @
+        @
+        endsolid Upper solid case (v2)
+        solid empty
+        endsolid empty
+        solid
+        @
+        endsolid
+        solid last facet
+        @
+        """)
     let scene              = loadText(text.toSlice())
     let names:  [?] string = ["Upper solid case (v2)", "", "last facet"]
     let counts: [?] u64    = [2, 1, 1]

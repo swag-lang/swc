@@ -6,12 +6,14 @@ using Core, Gui, Gui.Testing, Viewers
 func zoomWorkbook(view: string)->String
 {
     let sheet = Format.toString("""
+
         <worksheet><sheetViews>%</sheetViews>
-          <cols><col min='1' max='1' width='10' customWidth='1'/></cols>
-          <sheetData>
-            <row r='1' ht='30' customHeight='1'><c r='A1' t='inlineStr'><is><t>Top</t></is></c></row>
-            <row r='2'><c r='A2' t='inlineStr'><is><t>Below</t></is></c></row>
-          </sheetData></worksheet>""", view)
+        <cols><col min='1' max='1' width='10' customWidth='1'/></cols>
+        <sheetData>
+        <row r='1' ht='30' customHeight='1'><c r='A1' t='inlineStr'><is><t>Top</t></is></c></row>
+        <row r='2'><c r='A2' t='inlineStr'><is><t>Below</t></is></c></row>
+        </sheetData></worksheet>
+        """, view)
     let parts = [
         {part: "xl/workbook.xml",            source: "<workbook><sheets><sheet name='Zoom' id='s'/></sheets></workbook>"},
         {part: "xl/_rels/workbook.xml.rels", source: "<Relationships><Relationship Id='s' Type='local/worksheet' Target='worksheets/zoom.xml'/></Relationships>"},

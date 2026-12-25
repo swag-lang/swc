@@ -5,11 +5,13 @@ using Core, Viewers
 // Classic comment prose and author names are parsed as text, not trusted markup.
 #test
 {
-    let comments = expect Docx.CommentCatalog.parse("""<w:comments>
+    let comments = expect Docx.CommentCatalog.parse("""
+        <w:comments>
         <w:comment w:id="1" w:author="R&amp;D &lt;Team&gt;"><w:p><w:r><w:t>First &lt;comment&gt; &amp; safe.</w:t></w:r></w:p>
-            <w:p><w:r><w:t>More.</w:t></w:r></w:p></w:comment>
+        <w:p><w:r><w:t>More.</w:t></w:r></w:p></w:comment>
         <w:comment w:id="2" w:author="Équipe &lt;R&amp;D&gt;"><w:p><w:r><w:t>Second comment.</w:t></w:r></w:p></w:comment>
-    </w:comments>""")
+        </w:comments>
+        """)
     let first    = comments.lookup("1")
     let second   = comments.lookup("2")
     Swag.require(first.found and first.author == "R&D <Team>")
@@ -71,8 +73,10 @@ using Core, Viewers
 // A thread names the last paragraph of the comment it answers, and a damaged thread part keeps the comments.
 #test
 {
-    var comments = expect Docx.CommentCatalog.parse("""<comments><comment id="1" date="2024-03-01T10:05:00Z"><p paraId="0A"><r><t>First.</t></r></p><p paraId="0B"><r><rPr><b/></rPr><t>Bold</t></r></p></comment>
-        <comment id="2"><p paraId="0C"><r><t>Reply.</t></r></p></comment><comment id="3"><p paraId="0D"><r><t>Second reply.</t></r></p></comment></comments>""")
+    var comments = expect Docx.CommentCatalog.parse("""
+        <comments><comment id="1" date="2024-03-01T10:05:00Z"><p paraId="0A"><r><t>First.</t></r></p><p paraId="0B"><r><rPr><b/></rPr><t>Bold</t></r></p></comment>
+        <comment id="2"><p paraId="0C"><r><t>Reply.</t></r></p></comment><comment id="3"><p paraId="0D"><r><t>Second reply.</t></r></p></comment></comments>
+        """)
     expect comments.readThreads("""<commentsEx><commentEx paraId="0B" done="1"/><commentEx paraId="0C" paraIdParent="0B" done="1"/><commentEx paraId="0D" paraIdParent="0C"/></commentsEx>""")
     let first = comments.lookup("1")
     Swag.require(first.date == "2024-03-01 10:05" and first.resolved and first.parent.isEmpty())

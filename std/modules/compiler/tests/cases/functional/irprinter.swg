@@ -16,45 +16,47 @@
     b.emit({op: .MemZero, dst: NoValue, a: 0, imm: 32})
     b.trap(.Bounds)
 
-    const Expected = """host 0 print(I64, F64)->I32
-                        data 16 bytes
-                            [8] = address of function 0
-                        func fib(v0: I64)->I64
-                        {
-                            b0:
-                                v1 = Const.I64 2
-                                v2 = LtS.I64 v0, v1
-                                Branch v2, b2, b1
-                            b1:
-                                v3 = Const.I64 1
-                                v4 = Sub.I64 v0, v3
-                                v5 = Call.I64 fib(v4)
-                                v6 = Const.I64 2
-                                v7 = Sub.I64 v0, v6
-                                v8 = Call.I64 fib(v7)
-                                v9 = Add.I64 v5, v8
-                                Return.I64 v9
-                            b2:
-                                Return.I64 v0
-                        }
-                        func other(v0: I64, v1: F32)->Void
-                        {
-                            slot 0 size 8 align 8
-                            b0:
-                                v2 = SlotAddress.I64 slot 0 + 4
-                                v3 = Load.I64 [v0 - 1]
-                                v4 = Truncate.I32 v3.I64
-                                Store.I32 [v2], v4
-                                v5 = Const.F32 0.5
-                                v6 = MulF.F32 v1, v5
-                                Store.F32 [v0 + 12], v6
-                                v7 = Const.I8 -1
-                                v8 = Select.I64 v7 ? v0 : v3
-                                v9 = MulAddF.F32 v1 * v1 + v1
-                                MemZero [v0], 32 bytes
-                                Trap Bounds
-                        }
-                        """
+    const Expected = """
+        host 0 print(I64, F64)->I32
+        data 16 bytes
+            [8] = address of function 0
+        func fib(v0: I64)->I64
+        {
+            b0:
+                v1 = Const.I64 2
+                v2 = LtS.I64 v0, v1
+                Branch v2, b2, b1
+            b1:
+                v3 = Const.I64 1
+                v4 = Sub.I64 v0, v3
+                v5 = Call.I64 fib(v4)
+                v6 = Const.I64 2
+                v7 = Sub.I64 v0, v6
+                v8 = Call.I64 fib(v7)
+                v9 = Add.I64 v5, v8
+                Return.I64 v9
+            b2:
+                Return.I64 v0
+        }
+        func other(v0: I64, v1: F32)->Void
+        {
+            slot 0 size 8 align 8
+            b0:
+                v2 = SlotAddress.I64 slot 0 + 4
+                v3 = Load.I64 [v0 - 1]
+                v4 = Truncate.I32 v3.I64
+                Store.I32 [v2], v4
+                v5 = Const.F32 0.5
+                v6 = MulF.F32 v1, v5
+                Store.F32 [v0 + 12], v6
+                v7 = Const.I8 -1
+                v8 = Select.I64 v7 ? v0 : v3
+                v9 = MulAddF.F32 v1 * v1 + v1
+                MemZero [v0], 32 bytes
+                Trap Bounds
+        }
+
+        """
     Swag.require(verifyModule(ref module).isValid())
     Swag.require(printModule(ref module) == Expected)
 }

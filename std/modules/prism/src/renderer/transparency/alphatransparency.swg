@@ -79,7 +79,9 @@ struct AlphaResolveConstants
 
     // The four descriptor indices occupy `inputs` in the same order as the fields above.
     const ShaderLayout = """
+
         PRISM_PUSH_CONSTANTS { uvec4 inputs; uvec4 region; uvec2 size; };
+
         """
 }
 

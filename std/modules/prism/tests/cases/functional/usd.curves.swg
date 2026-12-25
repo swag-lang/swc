@@ -32,10 +32,12 @@ func centersOf(primitive: *const Primitive, count: u64, sides: u64 = 8)->Array!{
 // A line is a closed tube of its width. Its corners are cut halfway, and keep the width of both sides.
 #test
 {
-    let line = primitiveOf("BasisCurves", """uniform token type = "linear"
-                                             int[] curveVertexCounts = [3]
-                                             point3f[] points = [(0, 0, 0), (2, 0, 0), (2, 2, 0)]
-                                             float[] widths = [0.5] ( interpolation = "constant" )""")
+    let line = primitiveOf("BasisCurves", """
+        uniform token type = "linear"
+        int[] curveVertexCounts = [3]
+        point3f[] points = [(0, 0, 0), (2, 0, 0), (2, 2, 0)]
+        float[] widths = [0.5] ( interpolation = "constant" )
+        """)
     Swag.require(line.positions.count == 3 * 8 + 2 * 8 and
                  line.triangleCount() == 2 * 16 + 2 * 6 and
                  facesOutward(ref line))
@@ -54,11 +56,13 @@ func centersOf(primitive: *const Primitive, count: u64, sides: u64 = 8)->Array!{
     func centers(basis, wrap: string, samples: u64)->Array!{Vector3}
     {
         let primitive = primitiveOf("BasisCurves",
-                                    Format.toString("""uniform token basis = "%"
-                                                                      uniform token wrap = "%"
-                                                                      int[] curveVertexCounts = [%]
-                                                                      point3f[] points = [(0, 0, 0), (6, 0, 0), (6, 6, 0), (0, 6, 0)%]
-                                                                      float[] widths = [0.1]""",
+                                    Format.toString("""
+                                        uniform token basis = "%"
+                                                       uniform token wrap = "%"
+                                                       int[] curveVertexCounts = [%]
+                                                       point3f[] points = [(0, 0, 0), (6, 0, 0), (6, 6, 0), (0, 6, 0)%]
+                                                       float[] widths = [0.1]
+                                        """,
                                                     basis,
                                                     wrap,
                                                     samples == 16 ? 6 : 4,
@@ -102,10 +106,12 @@ func centersOf(primitive: *const Primitive, count: u64, sides: u64 = 8)->Array!{
 {
     func redOf(interpolation, values: string)->Array!{f32}
     {
-        let primitive = primitiveOf("BasisCurves", Format.toString("""uniform token basis = "bezier"
-                                                                      int[] curveVertexCounts = [7, 4]
-                                                                      point3f[] points = [(0, 0, 0), (1, 0, 0), (2, 0, 0), (3, 0, 0), (4, 0, 0), (5, 0, 0), (6, 0, 0), (0, 5, 0), (1, 5, 0), (2, 5, 0), (3, 5, 0)]
-                                                                      float[] widths = [%] ( interpolation = "%" )""", values, interpolation))
+        let primitive = primitiveOf("BasisCurves", Format.toString("""
+            uniform token basis = "bezier"
+            int[] curveVertexCounts = [7, 4]
+            point3f[] points = [(0, 0, 0), (1, 0, 0), (2, 0, 0), (3, 0, 0), (4, 0, 0), (5, 0, 0), (6, 0, 0), (0, 5, 0), (1, 5, 0), (2, 5, 0), (3, 5, 0)]
+            float[] widths = [%] ( interpolation = "%" )
+            """, values, interpolation))
         var result: #returntype
         for ring in 17 + 9
         {
@@ -139,12 +145,14 @@ func centersOf(primitive: *const Primitive, count: u64, sides: u64 = 8)->Array!{
 // Curves with normals are flat bands that face them, seen from both sides.
 #test
 {
-    let ribbon = primitiveOf("BasisCurves", """uniform token type = "linear"
-                                               int[] curveVertexCounts = [2]
-                                               point3f[] points = [(0, 0, 0), (2, 0, 0)]
-                                               normal3f[] normals = [(0, 0, 1), (0, 0, 1)]
-                                               float[] widths = [1, 1]
-                                               color3f[] primvars:displayColor = [(1, 0, 0), (0, 0, 1)] ( interpolation = "vertex" )""")
+    let ribbon = primitiveOf("BasisCurves", """
+        uniform token type = "linear"
+        int[] curveVertexCounts = [2]
+        point3f[] points = [(0, 0, 0), (2, 0, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1)]
+        float[] widths = [1, 1]
+        color3f[] primvars:displayColor = [(1, 0, 0), (0, 0, 1)] ( interpolation = "vertex" )
+        """)
     Swag.require(ribbon.triangleCount() == 4 and facesOutward(ref ribbon))
     Swag.require(isNear(ribbon.bounds().min, {0, -0.5, 0}) and isNear(ribbon.bounds().max, {2, 0.5, 0}))
     for normal, vertex in ribbon.normals
@@ -157,12 +165,14 @@ func centersOf(primitive: *const Primitive, count: u64, sides: u64 = 8)->Array!{
 // A quarter of a circle is exact as a rational quadratic.
 #test
 {
-    let arc = primitiveOf("NurbsCurves", """int[] curveVertexCounts = [3]
-                                            int[] order = [3]
-                                            double[] knots = [0, 0, 0, 1, 1, 1]
-                                            double[] pointWeights = [1, 0.70710678, 1]
-                                            point3f[] points = [(1, 0, 0), (1, 1, 0), (0, 1, 0)]
-                                            float[] widths = [0.1, 0.1] ( interpolation = "varying" )""")
+    let arc = primitiveOf("NurbsCurves", """
+        int[] curveVertexCounts = [3]
+        int[] order = [3]
+        double[] knots = [0, 0, 0, 1, 1, 1]
+        double[] pointWeights = [1, 0.70710678, 1]
+        point3f[] points = [(1, 0, 0), (1, 1, 0), (0, 1, 0)]
+        float[] widths = [0.1, 0.1] ( interpolation = "varying" )
+        """)
     for center in centersOf(ref arc, 9)
     {
         Swag.require(Math.abs(center.length() - 1) < 1e-4)
@@ -206,9 +216,11 @@ func centersOf(primitive: *const Primitive, count: u64, sides: u64 = 8)->Array!{
 // not hold are refused.
 #test
 {
-    let still = primitiveOf("BasisCurves", """int[] curveVertexCounts = [0, 3, 4, 1]
-                                              point3f[] points = [(0, 0, 0), (0, 0, 0), (0, 0, 0), (1, 1, 1), (1, 1, 1), (1, 1, 1), (1, 1, 1), (0, 0, 0)]
-                                              float[] widths = [1]""")
+    let still = primitiveOf("BasisCurves", """
+        int[] curveVertexCounts = [0, 3, 4, 1]
+        point3f[] points = [(0, 0, 0), (0, 0, 0), (0, 0, 0), (1, 1, 1), (1, 1, 1), (1, 1, 1), (1, 1, 1), (0, 0, 0)]
+        float[] widths = [1]
+        """)
     for position in still.positions
     {
         Swag.require(position.isFinite())

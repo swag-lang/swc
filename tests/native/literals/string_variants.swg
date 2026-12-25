@@ -1,7 +1,9 @@
 #global private     //
 
 const Eol = #raw """
-"""
+
+
+    """
 
 // Raw strings: no escape processing
 #test
@@ -43,9 +45,11 @@ const Eol = #raw """
 
 #test
 {
-    let a = """line1
-line2
-line3"""
+    let a = """
+        line1
+        line2
+        line3
+        """
     Swag.require(a[0] == cast(u8, 'l'_rune))
     Swag.require(a.count > 10)
 }
@@ -67,39 +71,46 @@ line3"""
 
 #test
 {
-    let a = """this is
-               a
-               string
-               """
+    let a = """
+        this is
+        a
+        string
+
+        """
     Swag.require(a == #stringof("this is", Eol, "a", Eol, "string", Eol))
 }
 
 #test
 {
-    let a = #raw """this is
-              a
-              string
-              """
+    let a = #raw """
+        this is
+        a
+        string
+
+        """
     Swag.require(a == #stringof("this is", Eol, "a", Eol, "string", Eol))
 }
 
 #test
 {
-    let a = """first
-               second
-           third
-                 fourth
-               """
+    let a = """
+        first
+        second
+        third
+          fourth
+
+        """
     Swag.require(a == #stringof("first", Eol, "second", Eol, "third", Eol, "  fourth", Eol))
 }
 
 #test
 {
-    let a = """\
-            this is
-            a
-            string
-            """
+    let a = """
+        this is
+        a
+        string
+
+        """
     Swag.require(a == #stringof("this is", Eol, "a", Eol, "string", Eol))
 }
 

@@ -10,6 +10,9 @@ enum DiagnosticId: u16
     LexErrUnclosedComment
     LexErrStringEol
     LexErrUnclosedString
+    LexErrStringOpenLine
+    LexErrStringCloseLine
+    LexErrStringIndent
     LexErrConsecutiveNumSep
     LexErrLeadingNumSep
     LexErrTrailingNumSep
@@ -619,6 +622,9 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.LexErrUnclosedComment,                       "lex_err_unclosed_comment",                          .Error,   "unclosed block comment; [help] add '*/' to close it before the end of the file"},
     {.LexErrStringEol,                             "lex_err_string_eol",                                .Error,   "newline inside a single-line string literal; [help] close the string with '\"' on the same line, or use a multi-line string '\"\"\" ... \"\"\"'"},
     {.LexErrUnclosedString,                        "lex_err_unclosed_string",                           .Error,   "unclosed string literal; [help] add the closing quote"},
+    {.LexErrStringOpenLine,                        "lex_err_string_open_line",                          .Error,   "text follows the opening '\"\"\"' of a multi-line string; [help] start the text on the next line"},
+    {.LexErrStringCloseLine,                       "lex_err_string_close_line",                         .Error,   "text precedes the closing '\"\"\"' of a multi-line string; [help] move the closing quotes to their own line"},
+    {.LexErrStringIndent,                          "lex_err_string_indent",                             .Error,   "line does not start with the indentation of the closing '\"\"\"'; [help] indent the line, or move the closing quotes left"},
     {.LexErrConsecutiveNumSep,                     "lex_err_consecutive_num_sep",                       .Error,   "consecutive '_' separators in numeric literal; [help] use at most one '_' between digits"},
     {.LexErrLeadingNumSep,                         "lex_err_leading_num_sep",                           .Error,   "leading '_' before the fractional or exponent digits; [help] place '_' only between digits"},
     {.LexErrTrailingNumSep,                        "lex_err_trailing_num_sep",                          .Error,   "trailing '_' in numeric literal; [help] remove it, or place it between two digits"},

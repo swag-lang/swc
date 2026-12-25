@@ -4,12 +4,14 @@ using Swag, Core
 #test
 {
     const Source = #raw """
+
         <svg width="32" height="32">
-          <g transform="scale(72)" fill="none" stroke="black" stroke-width="0.01" stroke-linecap="round">
-            <path d="M0.1 0.1 L0.100272 0.1"/>
-            <path d="M0.2 0.1 L0.200272 0.1 M0.2 0.2 L0.200272 0.2"/>
-          </g>
+        <g transform="scale(72)" fill="none" stroke="black" stroke-width="0.01" stroke-linecap="round">
+        <path d="M0.1 0.1 L0.100272 0.1"/>
+        <path d="M0.2 0.1 L0.200272 0.1 M0.2 0.2 L0.200272 0.2"/>
+        </g>
         </svg>
+
         """
     let drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
     let image   = drawing.rasterizeRegion(0, 0, 192, 192, 6)
@@ -22,10 +24,12 @@ using Swag, Core
 #test
 {
     const Source = #raw """
+
         <svg viewBox="10 -20 192 96">
-          <path fill="#202020" fill-rule="evenodd"
-                d="M12 -18H198V74H12Z M72 -8Q124 20 72 62Z"/>
+        <path fill="#202020" fill-rule="evenodd"
+        d="M12 -18H198V74H12Z M72 -8Q124 20 72 62Z"/>
         </svg>
+
         """
     let drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
     let whole   = drawing.rasterize(384, 192, 1)
@@ -56,9 +60,11 @@ using Swag, Core
     }
 
     const Source = #raw """
+
         <svg viewBox="0 0 32 32">
-          <path d="M4 16h24" fill="none" stroke="black" stroke-width="4"/>
+        <path d="M4 16h24" fill="none" stroke="black" stroke-width="4"/>
         </svg>
+
         """
     var drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
     var started: Sync.Event
@@ -95,30 +101,32 @@ using Swag, Core
 // block, and a group transform. Its elements are spread over a tall view box so a viewport
 // only ever holds a few of them.
 private const ViewportSource = #raw """
-<svg viewBox="0 0 200 900">
-  <defs>
+
+    <svg viewBox="0 0 200 900">
+    <defs>
     <linearGradient id="g" x1="0" x2="1">
-      <stop offset="0" stop-color="#204080"/>
-      <stop offset="1" stop-color="#c04020"/>
+    <stop offset="0" stop-color="#204080"/>
+    <stop offset="1" stop-color="#c04020"/>
     </linearGradient>
     <clipPath id="c"><rect x="10" y="120" width="120" height="80"/></clipPath>
-  </defs>
-  <rect x="0" y="0" width="200" height="900" fill="#f0ece4"/>
-  <circle cx="60" cy="60" r="40" fill="url(#g)" stroke="#101010" stroke-width="4"/>
-  <rect x="10" y="120" width="180" height="120" fill="#3080c0" clip-path="url(#c)"/>
-  <path d="M10 280 L60 320 L110 270 L160 330" fill="none" stroke="#802040" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
-  <path d="M10 380 L60 420 L110 370 L160 430" fill="none" stroke="#206040" stroke-width="9" stroke-linejoin="miter"/>
-  <path d="M10 470 C60 430 140 530 190 480" fill="none" stroke="#404040" stroke-width="3" stroke-dasharray="12 6"/>
-  <g transform="translate(20,560) rotate(12)">
+    </defs>
+    <rect x="0" y="0" width="200" height="900" fill="#f0ece4"/>
+    <circle cx="60" cy="60" r="40" fill="url(#g)" stroke="#101010" stroke-width="4"/>
+    <rect x="10" y="120" width="180" height="120" fill="#3080c0" clip-path="url(#c)"/>
+    <path d="M10 280 L60 320 L110 270 L160 330" fill="none" stroke="#802040" stroke-width="9" stroke-linejoin="round" stroke-linecap="round"/>
+    <path d="M10 380 L60 420 L110 370 L160 430" fill="none" stroke="#206040" stroke-width="9" stroke-linejoin="miter"/>
+    <path d="M10 470 C60 430 140 530 190 480" fill="none" stroke="#404040" stroke-width="3" stroke-dasharray="12 6"/>
+    <g transform="translate(20,560) rotate(12)">
     <text x="0" y="0" font-size="22" fill="#202020" font-family="Georgia, serif">Viewport</text>
     <text x="0" y="34" font-size="14" fill="#606060">second run</text>
-  </g>
-  <g transform="translate(0,660) scale(0.8)">
+    </g>
+    <g transform="translate(0,660) scale(0.8)">
     <ellipse cx="120" cy="80" rx="90" ry="50" fill="#e0b040" stroke="#403010" stroke-width="6"/>
-  </g>
-  <text x="100" y="860" text-anchor="middle" font-size="20" fill="#104020">bottom line</text>
-</svg>
-"""
+    </g>
+    <text x="100" y="860" text-anchor="middle" font-size="20" fill="#104020">bottom line</text>
+    </svg>
+
+    """
 
 // Renders `width` by `height` pixels of a drawing, optionally under a clipping rectangle.
 private func renderViewport(drawing: *Svg.Drawing, width, height: s32, x, y, scale: f32, clip: Math.Rectangle, useClip: bool, transform = Math.Transform2.Identity)->Image
@@ -209,18 +217,20 @@ private func differingPixels(a, b: *const Image, rect: Math.Rectangle)->u64
 // Rejecting offscreen runs of items preserves the paint order and clip changes in a partial run.
 #test
 {
-    var source = String.from("""\
+    var source = String.from("""
         <svg viewBox='0 0 96 4000'><defs><clipPath id='window'>\
-        <rect x='16' y='1990' width='16' height='24'/></clipPath></defs>""")
+        <rect x='16' y='1990' width='16' height='24'/></clipPath></defs>
+        """)
     for i in 640
     {
         source += Format.toString("<rect x='1' y='%' width='4' height='1' fill='red'/>", i * 2).toString()
     }
 
-    source += """\
+    source += """
         <rect x='8' y='1984' width='56' height='40' fill='red' clip-path='url(#window)'/>\
         <rect x='22' y='1988' width='6' height='18' fill='blue'/>\
-        <rect x='40' y='1990' width='16' height='10' fill='lime'/></svg>"""
+        <rect x='40' y='1990' width='16' height='10' fill='lime'/></svg>
+        """
     var drawing = expect Svg.Drawing.parse(source.toString())
     let image   = renderViewport(ref drawing, 96, 64, 0, -1980, 1, {0, 0, 96, 64}, true)
     Swag.require(image.pixelColor(14, 14).a == 0)
@@ -384,21 +394,23 @@ private func differingPixels(a, b: *const Image, rect: Math.Rectangle)->u64
 #test
 {
     var drawing = expect Svg.Drawing.parse(#raw """
+
         <svg width="200" height="100">
-          <defs>
-            <clipPath id="round"><ellipse cx="105" cy="63" rx="90" ry="38"/></clipPath>
-            <clipPath id="inner"><path d="M12 11h170v78H12Z M75 40h40v27H75Z"/></clipPath>
-            <marker id="tip" markerWidth="4.3" markerHeight="4.9" viewBox="0 0 8 8"
-                    refX="4" refY="3" orient="auto-start-reverse">
-              <circle cx="3" cy="3" r="1" fill="red"/>
-            </marker>
-          </defs>
-          <g clip-path="url(#inner)" transform="rotate(-8 100 50)">
-            <g clip-path="url(#round)">
-              <line x1="14.1957" y1="61.5535" x2="25.6469" y2="42.5062" marker-start="url(#tip)"/>
-            </g>
-          </g>
+        <defs>
+        <clipPath id="round"><ellipse cx="105" cy="63" rx="90" ry="38"/></clipPath>
+        <clipPath id="inner"><path d="M12 11h170v78H12Z M75 40h40v27H75Z"/></clipPath>
+        <marker id="tip" markerWidth="4.3" markerHeight="4.9" viewBox="0 0 8 8"
+        refX="4" refY="3" orient="auto-start-reverse">
+        <circle cx="3" cy="3" r="1" fill="red"/>
+        </marker>
+        </defs>
+        <g clip-path="url(#inner)" transform="rotate(-8 100 50)">
+        <g clip-path="url(#round)">
+        <line x1="14.1957" y1="61.5535" x2="25.6469" y2="42.5062" marker-start="url(#tip)"/>
+        </g>
+        </g>
         </svg>
+
         """)
     let clip    = Math.Rectangle{8, 7, 184, 86}
     let mirror  = Math.Transform2.createScale(-1, 1, 100, 50)

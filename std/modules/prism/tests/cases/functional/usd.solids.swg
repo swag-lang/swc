@@ -20,15 +20,17 @@ func requireReason(typeName, body, reason: string, location = #callerlocation)
 }
 
 // A quarter of a cylinder of radius 2 along Z.
-const Arc = #stringof("""int uVertexCount = 3
-                         int vVertexCount = 2
-                         int uOrder = 3
-                         int vOrder = 2
-                         double[] uKnots = [0, 0, 0, 1, 1, 1]
-                         double[] vKnots = [0, 0, 1, 1]
-                         point3f[] points = [(2, 0, 0), (2, 2, 0), (0, 2, 0), (2, 0, 1), (2, 2, 1), (0, 2, 1)]
-                         double[] pointWeights = [1, 0.70710678118654752, 1, 1, 0.70710678118654752, 1]
-                         """)
+const Arc = #stringof("""
+    int uVertexCount = 3
+    int vVertexCount = 2
+    int uOrder = 3
+    int vOrder = 2
+    double[] uKnots = [0, 0, 0, 1, 1, 1]
+    double[] vKnots = [0, 0, 1, 1]
+    point3f[] points = [(2, 0, 0), (2, 2, 0), (0, 2, 0), (2, 0, 1), (2, 2, 1), (0, 2, 1)]
+    double[] pointWeights = [1, 0.70710678118654752, 1, 1, 0.70710678118654752, 1]
+
+    """)
 
 // Returns the arc with `by` in the place of `what`.
 func arcWith(what, by: string)->String
@@ -41,8 +43,10 @@ func arcWith(what, by: string)->String
 // A rational patch follows the exact surface, its primvars follow it, and its orientation turns it.
 #test
 {
-    const Colors = """color3f[] primvars:displayColor = [(0, 0, 0), (0, 0, 0), (0, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0)] ( interpolation = "vertex" )
-                      """
+    const Colors = """
+        color3f[] primvars:displayColor = [(0, 0, 0), (0, 0, 0), (0, 0, 0), (1, 0, 0), (1, 0, 0), (1, 0, 0)] ( interpolation = "vertex" )
+
+        """
     for isLeftHanded in [false, true]
     {
         let primitive = primitiveOf("NurbsPatch", Format.toString("% % %", Arc, Colors, isLeftHanded ? "uniform token orientation = \"leftHanded\"" : ""))
@@ -83,10 +87,12 @@ func arcWith(what, by: string)->String
 // Hermite curves go through their points along their tangents, with one width per point.
 #test
 {
-    let curve = primitiveOf("HermiteCurves", """int[] curveVertexCounts = [1, 2]
-                                                point3f[] points = [(9, 9, 9), (0, 0, 0), (4, 0, 0)]
-                                                vector3f[] tangents = [(1, 0, 0), (0, 8, 0), (0, -8, 0)]
-                                                float[] widths = [7, 0.2, 0.4]""")
+    let curve = primitiveOf("HermiteCurves", """
+        int[] curveVertexCounts = [1, 2]
+        point3f[] points = [(9, 9, 9), (0, 0, 0), (4, 0, 0)]
+        vector3f[] tangents = [(1, 0, 0), (0, 8, 0), (0, -8, 0)]
+        float[] widths = [7, 0.2, 0.4]
+        """)
 
     // Eight sides around each of nine samples, then the ends.
     var middle: Vector3
@@ -98,9 +104,11 @@ func arcWith(what, by: string)->String
     }
 
     Swag.require(middle.isEqualEpsilon({2, 2, 0}, 1e-5))
-    requireReason("HermiteCurves", """int[] curveVertexCounts = [2]
-                                      point3f[] points = [(0, 0, 0), (4, 0, 0)]
-                                      vector3f[] tangents = [(0, 8, 0)]""", "1 tangents for 2 points")
+    requireReason("HermiteCurves", """
+        int[] curveVertexCounts = [2]
+        point3f[] points = [(0, 0, 0), (4, 0, 0)]
+        vector3f[] tangents = [(0, 8, 0)]
+        """, "1 tangents for 2 points")
 }
 
 // A tetrahedral mesh shows the faces of one tetrahedron only, turned outward whatever the order of

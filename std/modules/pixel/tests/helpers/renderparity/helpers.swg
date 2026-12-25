@@ -20,7 +20,7 @@ const ArtisticBlendModes: [15] BlendingMode = [.Multiply, .Screen, .Overlay, .Da
 
 // Opaque fill, translucent overlap, a stroke-only path and a hole: everything the
 // alpha-preserving replay and the supersampling resolve have to agree on.
-const RenderSvgSource = """\
+const RenderSvgSource = """
     <svg width='96' height='64'>\
     <rect x='6' y='6' width='40' height='24' rx='7' fill='#2E86DE'/>\
     <circle cx='38' cy='24' r='14' fill='#EF476F' fill-opacity='0.5'/>\
@@ -33,7 +33,8 @@ const RenderSvgSource = """\
     <stop offset='.5' stop-color='#7f0080'/><stop offset='.625' stop-color='#60009f'/>\
     <stop offset='.75' stop-color='#4000bf'/><stop offset='.875' stop-color='#2000df'/>\
     <stop offset='1' stop-color='#0000ff'/></linearGradient></defs>\
-    </svg>"""
+    </svg>
+    """
 
 alias RenderParityScene = func||(IRenderer)->Image
 

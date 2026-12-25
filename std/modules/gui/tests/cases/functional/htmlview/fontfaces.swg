@@ -44,26 +44,30 @@ private func openFontPage(host: *Testing.HeadlessHost, file, root: string)->*Htm
     expect File.writeAllText(Path.combine(fonts, "damaged.ttf"), "not a font")
     expect File.writeAllText(Path.combine(styles, "tile.svg"), "<svg xmlns='http://www.w3.org/2000/svg' width='8' height='8'><rect width='8' height='8' fill='#00c000'/></svg>")
     expect File.writeAllText(Path.combine(styles, "main.css"), """
-@font-face { font-family: "Blocks"; src: url(missing.eot); src: url("my%20fonts/regular.woff2") format("woff2"),
-             url('my%20fonts/damaged.ttf'), url('my%20fonts/regular.ttf?v=2#iefix') format('truetype') }
-@font-face { font-family: Blocks; font-weight: bold; src: url("my fonts/bold.woff") format("woff") }
-@font-face { font-family: Broken; src: url("my%20fonts/damaged.ttf") }
-@font-face { font-family: Outside; src: url("../../outside.ttf") }
-@media print { @font-face { font-family: Paper; src: url("my%20fonts/regular.ttf") } }
-body  { font: 20px blocks, serif }
-#bold { font-weight: 600 }
-#slanted { font-style: italic }
-#code { font-family: monospace }
-#broken { font-family: Broken, Blocks }
-#paper, #outside { font-family: Paper, Outside, monospace }
-#picture { width: 40px; height: 40px; background-image: url(tile.svg) }
-""")
+
+        @font-face { font-family: "Blocks"; src: url(missing.eot); src: url("my%20fonts/regular.woff2") format("woff2"),
+        url('my%20fonts/damaged.ttf'), url('my%20fonts/regular.ttf?v=2#iefix') format('truetype') }
+        @font-face { font-family: Blocks; font-weight: bold; src: url("my fonts/bold.woff") format("woff") }
+        @font-face { font-family: Broken; src: url("my%20fonts/damaged.ttf") }
+        @font-face { font-family: Outside; src: url("../../outside.ttf") }
+        @media print { @font-face { font-family: Paper; src: url("my%20fonts/regular.ttf") } }
+        body  { font: 20px blocks, serif }
+        #bold { font-weight: 600 }
+        #slanted { font-style: italic }
+        #code { font-family: monospace }
+        #broken { font-family: Broken, Blocks }
+        #paper, #outside { font-family: Paper, Outside, monospace }
+        #picture { width: 40px; height: 40px; background-image: url(tile.svg) }
+
+        """)
     let page = Path.combine(pages, "page.html")
     expect File.writeAllText(page, """
-<link rel="stylesheet" href="../styles/main.css">
-<p id="regular">ABCD</p><p id="bold">ABCD</p><p id="slanted">ABCD</p><p id="code">ABCD</p>
-<p id="broken">ABCD</p><p id="paper">ABCD</p><p id="outside">ABCD</p><div id="picture"></div>
-""")
+
+        <link rel="stylesheet" href="../styles/main.css">
+        <p id="regular">ABCD</p><p id="bold">ABCD</p><p id="slanted">ABCD</p><p id="code">ABCD</p>
+        <p id="broken">ABCD</p><p id="paper">ABCD</p><p id="outside">ABCD</p><div id="picture"></div>
+
+        """)
 
     let resourceRoots: [2] string = ["", root]
     for resourceRoot in resourceRoots
@@ -91,10 +95,12 @@ body  { font: 20px blocks, serif }
 {
     let bytes  = expect File.readAllBytes(guiTestFixturePath("html-blocks.ttf"))
     let source = Format.toString("""
-<style>@font-face { font-family: Embedded; font-weight: 100 900; src: url(data:font/ttf;base64,%) }
-p { font: 10px Embedded }</style><p id="light">ABCD</p><p id="heavy" style="font-weight: 800">ABCD</p>
-<p id="sized" style="font-size: 30px">AB</p>
-""", Base64.encode(bytes.toSlice()))
+
+        <style>@font-face { font-family: Embedded; font-weight: 100 900; src: url(data:font/ttf;base64,%) }
+        p { font: 10px Embedded }</style><p id="light">ABCD</p><p id="heavy" style="font-weight: 800">ABCD</p>
+        <p id="sized" style="font-size: 30px">AB</p>
+
+        """, Base64.encode(bytes.toSlice()))
     var host: Testing.HeadlessHost
     let view   = openHeadlessHtmlView(ref host, source.toString(), 400, 200)
     Swag.require(fontFaceWidth(view, "light") == 40 and fontFaceWidth(view, "sized") == 60)

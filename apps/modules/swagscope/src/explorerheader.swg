@@ -143,8 +143,6 @@ impl Explorer
         let center = (.header.position.bottom() + .foot.position.y) * 0.5
         .loadingSpinner.setPosition({.clientRect().horzCenter() - side * 0.5, center - side * 0.5, side, side}, computeLayout: false)
 
-        .refreshNavigation()
-
         let line  = unwrap .tools.parent
         let space = line.clientRect().width
         let top   = Math.round((HeaderHeight - ControlSize) * 0.5)
@@ -154,8 +152,6 @@ impl Explorer
         let listing   = not places and not .treeMode
         let open      = listing and .filterOpen and exploring
         let query     = .filter.text()
-        .refreshPinnedFolderButton()
-        .pinFolder.show(listing and .pinFolder.isLocallyVisible())
         .extractAll.show(listing and .listing.isArchive and not .listing.archive.entries.isEmpty())
         .modeMenu.show(not places)
         .sortButton.show(listing and exploring and .mode != .Details)
@@ -172,7 +168,6 @@ impl Explorer
         let acting = .window.paneActsShown() or open
         if not acting
         {
-            .pinFolder.hide()
             .extractAll.hide()
             .modeMenu.hide()
             .sortButton.hide()
@@ -192,7 +187,6 @@ impl Explorer
 
         // Move archive extraction into View first, then the sort control if its label cannot fit.
         let wanted       = CrumbMinimum + (open ? 180.0 : 0.0)
-        let historyCount = .treeMode and places and not .history.canGoForward() ? 0_u64 : 3_u64
         var toolsWidth   = 0.0
         let fieldMinimum = ViewerWindow.SearchFieldWidth * .deviceScale()
         .modeMenu.setArrowPosition(.None)
@@ -206,63 +200,45 @@ impl Explorer
             }
 
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
-            if space - .navigationWidth(historyCount) - 2 * HeaderGap - toolsWidth >= wanted
+            if space - .navigationWidth() - 2 * HeaderGap - toolsWidth >= wanted
             {
                 break
             }
         }
 
         // Then the form selector folds into one button.
-        if space - .navigationWidth(historyCount) - 2 * HeaderGap - toolsWidth < wanted
+        if space - .navigationWidth() - 2 * HeaderGap - toolsWidth < wanted
         {
             .paneForm.refresh(true, folded: true)
         }
 
-        // Then the history buttons leave, then the pin, the linked pane and the search glyph, which
-        // the View menu, the lens and the keyboard still reach: the name of the folder is the last thing
-        // the line keeps.
-        var navCount = historyCount
-        while navCount > 1 and space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth < wanted
-        {
-            navCount -= 1
-        }
-
-        .pinFolder.show(.pinFolder.isLocallyVisible() and space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted)
-        toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
-
         // A very narrow cell then gives up the pane controls, which the menu of the path still
-        // offers.
-        if space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth < wanted
+        // offers: the name of the folder is the last thing the line keeps.
+        if space - .navigationWidth() - 2 * HeaderGap - toolsWidth < wanted
         {
             .moreButton.hide()
             toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
         }
 
-        if space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth < wanted
+        if space - .navigationWidth() - 2 * HeaderGap - toolsWidth < wanted
         {
             .paneForm.hide()
         }
 
         .searchButton.show(listing and
                            acting and
-                           (open or space - .navigationWidth(navCount) - 2 * HeaderGap - toolsWidth >= wanted))
+                           (open or space - .navigationWidth() - 2 * HeaderGap - toolsWidth >= wanted))
         toolsWidth = Math.ceil(.tools.itf.measureContent({}).x)
         .tools.setPosition({Math.max(space - toolsWidth, 0), top, toolsWidth, ControlSize})
         .tools.computeLayout()
         var right = .tools.position.x - HeaderGap
 
-        // An open field takes room from history, then from its opener and View.
-        var room = right - HeaderGap - .navigationWidth(navCount)
-        while open and room < fieldMinimum and navCount > 0
-        {
-            navCount -= 1
-            room     = right - HeaderGap - .navigationWidth(navCount)
-        }
-
+        // An open field takes room from the selector, then from its opener and View.
+        var room = right - HeaderGap - .navigationWidth()
         if open and room < fieldMinimum
         {
             .paneForm.hide()
-            room = right - HeaderGap - .navigationWidth(navCount)
+            room = right - HeaderGap - .navigationWidth()
         }
 
         for button in [.searchButton, .moreButton, .closeButton] where open and room < fieldMinimum
@@ -272,27 +248,21 @@ impl Explorer
             .tools.setPosition({Math.max(space - toolsWidth, 0), top, toolsWidth, ControlSize})
             .tools.computeLayout()
             right = toolsWidth > 0 ? .tools.position.x - HeaderGap : space
-            room  = right - .navigationWidth(navCount)
+            room  = right - .navigationWidth()
         }
 
-        // The navigation of the cell keeps its place at the start of the line.
+        // The overflow button of the path stands on a whole path only where the menu of the pane
+        // does not fit.
+        .address.breadcrumb.overflowAlways = acting and not .moreButton.isLocallyVisible()
+
         var x = 0.0
-        .backButton.show(navCount >= 2)
-        .forwardButton.show(navCount == 3)
-        .upButton.show(navCount >= 1)
         if .paneForm.isLocallyVisible()
         {
             .paneForm.setPosition({x, top, .paneForm.width(), ControlSize})
             x += .paneForm.width() + HeaderGap
         }
 
-        for button in [.backButton, .forwardButton, .upButton] where button.isLocallyVisible()
-        {
-            button.setPosition({x, top, ControlSize, ControlSize})
-            x += ControlSize + ControlGap
-        }
-
-        let leftEdge   = x != 0 ? x - ControlGap + HeaderGap : 0.0
+        let leftEdge   = x
         var fieldWidth = 0.0
         if open
         {
@@ -454,17 +424,6 @@ impl Explorer
         }
     }
 
-    mtd refreshPinnedFolderButton()
-    {
-        let eligible = .window.canPinCurrentFolder()
-        let pinned   = eligible and .window.isFolderPinned(.listing.path)
-        let texts    = appStrings()
-        .pinFolder.show(eligible)
-        .pinFolder.setIcon(.theme().icon(pinned ? .StarFilled : .Star, themeRowIconSize(.themeMetrics())))
-        .pinFolder.setQuietText("")
-        .pinFolder.toolTip = pinned ? texts.explore_UnpinFolder : texts.explore_PinFolder
-    }
-
     // Stands `chip` at the end of the room left to the path when it is wanted and fits.
     private mtd placeChip(chip: *ExplorerChip, wanted: bool, right: *f32, leftEdge: f32)
     {
@@ -482,30 +441,8 @@ impl Explorer
         deref right -= ChipGap
     }
 
-    // Returns the width of the form selector and the visible history buttons.
-    private mtd navigationWidth(historyCount: u64)->f32
-    {
-        let history = historyCount != 0 ? cast(f32, historyCount) * ControlSize + cast(f32, historyCount - 1) * ControlGap : 0
-        if not .paneForm.isLocallyVisible()
-        {
-            return history
-        }
-
-        return .paneForm.width() + (history != 0 ? HeaderGap + history : 0)
-    }
-
-    // Enables the navigation of the cell as far as its own history goes.
-    mtd refreshNavigation()
-    {
-        let text = appStrings()
-        .backButton.enable(.history.canGoBack())
-        .forwardButton.enable(.history.canGoForward())
-        .upButton.enable(.canGoUp())
-        .backButton.toolTip    = text.explore_Back
-        .forwardButton.toolTip = text.explore_Forward
-        let path = .requested.toString()
-        .upButton.toolTip = path.count and Path.rootLength(path) == path.count ? text.home_Places : text.explore_Up
-    }
+    // Returns the width of the form selector, which starts the line.
+    private mtd navigationWidth()->f32 => .paneForm.isLocallyVisible() ? .paneForm.width() : 0.0
 
     // Reports whether a typed character belongs to a name: a printable one that no shortcut of the
     // cell already uses. `i` belongs to the information sheet, and `p` plays an album or a cover,
@@ -679,13 +616,6 @@ impl Explorer
             .hide()
         }
 
-        with .filesLink = IconButton.createQuiet(.foot, menu: false, id: "scope.tree.files")
-        {
-            .style.setStyleSheetColors("btnIcon_Text $link")
-            .sigPressed += func|view = me|(_) { discard view.window.runCommand(ViewerCommands.TreeFiles) }
-            .hide()
-        }
-
         .linkButton = createPaneLinkButton(.foot, .window)
         .lockMark   = createPaneMark(.foot, "scope.explorer.private")
         .storeMark  = createPaneMark(.foot, "scope.explorer.filestore")
@@ -748,21 +678,26 @@ impl Explorer
 
         if .treeMode or .showingPlaces() or (.failure != null and .failure.isLocallyVisible())
         {
-            .footLabel.setText("")
-            .footLabel.toolTip = ""
+            var state: String
+            if .treeMode and .folderTree and (.failure == null or not .failure.isLocallyVisible())
+            {
+                let folders = .folderTree.folderCount()
+                if folders
+                {
+                    state = folders == 1 ? String.from(appStrings().explore_OneFolder) : Format.toString(appStrings().explore_FolderCount, folders)
+                }
+            }
+
+            .footLabel.setText(state)
+            .footLabel.toolTip = state
             .footSpace.hide()
             .openLink.hide()
             .compareLink.hide()
             .stopLink.hide()
             .skippedLink.hide()
-            let tree = .treeMode and (.failure == null or not .failure.isLocallyVisible())
-            .filesLink.setQuietText(.treeShowsFiles() ? appStrings().explore_HideFiles : appStrings().explore_ShowFiles)
-            .filesLink.show(tree)
             .layoutFoot()
             return
         }
-
-        .filesLink.hide()
 
         let text         = appStrings()
         var line: String = .status.text()
@@ -873,7 +808,7 @@ impl Explorer
             right -= HeaderGap
         }
 
-        for link in [.compareLink, .openLink, .skippedLink, .stopLink, .filesLink] where link.isLocallyVisible()
+        for link in [.compareLink, .openLink, .skippedLink, .stopLink] where link.isLocallyVisible()
         {
             let width = link.position.width
             right -= width

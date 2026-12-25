@@ -47,18 +47,20 @@ using Core, Viewers
 {
     let theme  = Pptx.SlideTheme.defaults()
     let source = """
+
         <c:chartSpace><c:chart><c:plotArea><c:lineChart><c:ser>
-          <c:dLbls><c:dLbl><c:idx val="0"/><c:tx><c:strRef>
-            <c:f>Sheet1!$Z$7</c:f><c:strCache><c:pt idx="0"><c:v>Cached</c:v></c:pt></c:strCache>
-          </c:strRef></c:tx><c:delete val="0"/></c:dLbl></c:dLbls>
-          <c:cat><c:strLit><c:pt idx="0"><c:v>A</c:v></c:pt><c:pt idx="1"><c:v>B</c:v></c:pt></c:strLit></c:cat>
-          <c:val><c:numLit><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>2</c:v></c:pt></c:numLit></c:val>
+        <c:dLbls><c:dLbl><c:idx val="0"/><c:tx><c:strRef>
+        <c:f>Sheet1!$Z$7</c:f><c:strCache><c:pt idx="0"><c:v>Cached</c:v></c:pt></c:strCache>
+        </c:strRef></c:tx><c:delete val="0"/></c:dLbl></c:dLbls>
+        <c:cat><c:strLit><c:pt idx="0"><c:v>A</c:v></c:pt><c:pt idx="1"><c:v>B</c:v></c:pt></c:strLit></c:cat>
+        <c:val><c:numLit><c:pt idx="0"><c:v>1</c:v></c:pt><c:pt idx="1"><c:v>2</c:v></c:pt></c:numLit></c:val>
         </c:ser><c:dLbls><c:dLbl><c:idx val="0"/><c:delete val="1"/></c:dLbl><c:showVal val="1"/></c:dLbls>
         </c:lineChart><c:lineChart><c:ser>
-          <c:cat><c:strLit><c:pt idx="0"><c:v>A</c:v></c:pt><c:pt idx="1"><c:v>B</c:v></c:pt></c:strLit></c:cat>
-          <c:val><c:numLit><c:pt idx="0"><c:v>11</c:v></c:pt><c:pt idx="1"><c:v>12</c:v></c:pt></c:numLit></c:val>
+        <c:cat><c:strLit><c:pt idx="0"><c:v>A</c:v></c:pt><c:pt idx="1"><c:v>B</c:v></c:pt></c:strLit></c:cat>
+        <c:val><c:numLit><c:pt idx="0"><c:v>11</c:v></c:pt><c:pt idx="1"><c:v>12</c:v></c:pt></c:numLit></c:val>
         </c:ser><c:dLbls><c:dLbl><c:idx val="1"/><c:delete val="1"/></c:dLbl></c:dLbls>
         </c:lineChart></c:plotArea></c:chart></c:chartSpace>
+
         """
     let chart  = expect Pptx.SlideChart.parse(source, "rId1", ref theme)
     let model  = ref chart.model

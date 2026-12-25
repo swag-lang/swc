@@ -2,21 +2,23 @@
 
 using Core
 
-const FirstSource = """\
-                    func half(x: s32)->s32
-                    {
-                        return x / 2
-                    }
-                    """
+const FirstSource = """
+    func half(x: s32)->s32
+    {
+     return x / 2
+    }
 
-const SecondSource = """\
-                     #main
-                     {
-                         var x = 9
-                         x = half(x)
-                         Swag.print(x)
-                     }
-                     """
+    """
+
+const SecondSource = """
+    #main
+    {
+     var x = 9
+     x = half(x)
+     Swag.print(x)
+    }
+
+    """
 
 func buildSample(output: NativeOutput, hasDebugInfo = true)->Array!{u8}
 {

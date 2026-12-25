@@ -16,9 +16,11 @@ private func finishPageSearch(host: *HeadlessHost, window: *ViewerWindow)
     let fileName = tempFilePath("scope-html-search-", ".html")
     defer discard catch File.delete(fileName)
     expect File.writeAllText(fileName, """
-<html><head><title>strong</title><style>.gone { display: none }</style></head><body class="strong">
-<p>A <strong>bold</strong> claim about caf&eacute;s.</p><p class="gone">bold claim</p><p>ПРИВЕТ, мир</p></body></html>
-""")
+
+        <html><head><title>strong</title><style>.gone { display: none }</style></head><body class="strong">
+        <p>A <strong>bold</strong> claim about caf&eacute;s.</p><p class="gone">bold claim</p><p>ПРИВЕТ, мир</p></body></html>
+
+        """)
     var host: HeadlessHost
     let window = framedViewerWindow(ref host, fileName, true)
     window.showSearch()

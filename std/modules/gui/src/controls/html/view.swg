@@ -3,12 +3,14 @@
 using Core, Pixel
 
 internal const HtmlReaderStyleSheet = """
-body { max-width: 720px !important; margin-left: auto !important; margin-right: auto !important; font-size: 18px !important; line-height: 1.6 !important; }
-nav, aside, footer, form { display: none !important; }
-main, article, section { display: block !important; position: static !important; float: none !important; width: auto !important; max-width: 720px !important; margin-left: auto !important; margin-right: auto !important; }
-p, li, blockquote, pre { line-height: 1.6 !important; }
-img, video, table { max-width: 100% !important; }
-"""
+
+    body { max-width: 720px !important; margin-left: auto !important; margin-right: auto !important; font-size: 18px !important; line-height: 1.6 !important; }
+    nav, aside, footer, form { display: none !important; }
+    main, article, section { display: block !important; position: static !important; float: none !important; width: auto !important; max-width: 720px !important; margin-left: auto !important; margin-right: auto !important; }
+    p, li, blockquote, pre { line-height: 1.6 !important; }
+    img, video, table { max-width: 100% !important; }
+
+    """
 
 // Bytes read from disk per streaming step. One step consumes exactly one bounded chunk, so even a
 // fast machine presents a multi-megabyte document over several application frames.

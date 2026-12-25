@@ -20,13 +20,15 @@ using Core
     }
 
     source += """
--->
-<base target="_blank">
-<base href="../../?edition=2#toc">
-<base href="unused/">
-</head>
-<body><div id="card">Heading</div><img id="picture" src="mark.svg"><a id="continue" style="display:block" href="next.html#target">Continue</a></body>
-"""
+
+        -->
+        <base target="_blank">
+        <base href="../../?edition=2#toc">
+        <base href="unused/">
+        </head>
+        <body><div id="card">Heading</div><img id="picture" src="mark.svg"><a id="continue" style="display:block" href="next.html#target">Continue</a></body>
+
+        """
     expect File.writeAllText(file, source.toString())
     expect File.writeAllText(Path.combine(css, "page.css"), "@import 'card.css';")
     expect File.writeAllText(Path.combine(css, "card.css"), "#card { width: 91px }")
@@ -84,9 +86,11 @@ using Core
     {
         let file = Path.combine(base, Format.toString("chapter-%.html", index).toString())
         let text = Format.toString("""
-<head><base href="%"><base href="../other/"><link rel="stylesheet" href="style.css"></head>
-<div id="marker">Marker</div>
-""", href)
+
+            <head><base href="%"><base href="../other/"><link rel="stylesheet" href="style.css"></head>
+            <div id="marker">Marker</div>
+
+            """, href)
         expect File.writeAllText(file, text.toString())
         var host: Testing.HeadlessHost
         host.setup(400, 220)

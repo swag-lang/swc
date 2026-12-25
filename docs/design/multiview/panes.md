@@ -21,11 +21,12 @@ The top bar says where the reader is. The bottom line says what is being read.
 | Bar | Content |
 | --- | --- |
 | Top, every pane | Form selector (with icons), path, pane menu, close |
-| Top, File also | The viewer chip: View As |
-| Top, Folder also | Back, forward, up, search, filter, pin |
+| Top, File also | The file's kind glyph before its name, and the viewer chip: View As |
+| Top, Folder also | Search and its filter chips |
 | Top, File opened from a listing | Back to the listing, before the path |
 | Bottom, state | The link of the pane, then count and selection, or the facts of the file: dimensions, encoding, position |
-| Bottom, own actions | Tree: show files. Folder: Sort and View at the right end, and the contents of the chosen document. Viewers: their current controls, such as zoom, page, outline, contents and rotate |
+| Bottom, state of a tree | How many folders it lists |
+| Bottom, own actions | Folder: Sort and View at the right end, and the contents of the chosen document. Viewers: their current controls, such as zoom, page, outline, contents and rotate |
 
 - The file name and close cross leave the bottom line.
 - Information, View As, History, Full Screen, Appearance and the linked-Explorer button leave the
@@ -34,6 +35,9 @@ The top bar says where the reader is. The bottom line says what is being read.
 - A private or File Store mark stands on the bottom line of each pane it applies to, which keeps
   that line in view.
 - Every choice of View As says on a second line what reading the file that way gives.
+- The menu of a Folder or Tree pane starts with Back, Forward and Parent Folder, then Pin, Choose
+  Folder, the tree, Places and, for a tree, Files in Tree. The path shows its overflow glyph only
+  when levels are hidden, or where the pane menu does not fit.
 - The pane menu holds Information, Find, Contents when the file has some, View As when the chip
   does not show, Outline when the file has one, and Add Pane, whose two columns hold the three
   forms, each glyph in its hue: tree in Arc, folder in the folder tint, file in Soft ink.
@@ -41,7 +45,7 @@ The top bar says where the reader is. The bottom line says what is being read.
   cross. The focused pane carries a 2 px Arc line on its top edge.
 - Floating arrows that only step between files disappear. Media transports stay on the content.
 - A pane narrower than 440 pixels, such as a cell of a grid of three, shows the selector as one
-  icon with a menu, at rest too. A narrow pane drops back and forward, shortens the
+  icon with a menu, at rest too. A narrow pane shortens the
   path to `... > name`, and folds the chip into the pane menu.
 - The top bar stays with a single pane. Over a film, and in full screen, it hides and returns
   with the viewer's own commands: both bars behave the same way.

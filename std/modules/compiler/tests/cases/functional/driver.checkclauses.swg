@@ -2,72 +2,74 @@
 
 using Core
 
-const Lines = """#global public
+const Lines = """
+    #global public
 
-                 using Core
+    using Core
 
-                 struct Node { public name: String }
+    struct Node { public name: String }
 
-                 struct Bag
-                 {
-                     public items: Array!{Node}
-                     private scratch: Array!{Node}
-                     private hidden: Array!{Node}
-                     public shown: maybe *Node
-                     private last: maybe *Node
-                     #[Swag.Owns]
-                     private pages: Array!{*Node}
-                 }
+    struct Bag
+    {
+        public items: Array!{Node}
+        private scratch: Array!{Node}
+        private hidden: Array!{Node}
+        public shown: maybe *Node
+        private last: maybe *Node
+        #[Swag.Owns]
+        private pages: Array!{*Node}
+    }
 
-                 struct Writer { output: maybe *Bag }
+    struct Writer { output: maybe *Bag }
 
-                 impl Writer
-                 {
-                     mtd finish() { (unwrap .output).items.clear() }
-                     mtd start(output: *Bag)
-                         where .output keeps output { .output = output }
-                 }
+    impl Writer
+    {
+        mtd finish() { (unwrap .output).items.clear() }
+        mtd start(output: *Bag)
+            where .output keeps output { .output = output }
+    }
 
-                 interface Shape
-                 {
-                     mtd reset()
-                 }
+    interface Shape
+    {
+        mtd reset()
+    }
 
-                 impl Bag
-                 {
-                     mtd clear() { .items.clear() }
-                     mtd clearLater() { .clearInside() }
-                     mtd said()
-                         where ends .items { .items.clear() }
-                     mtd forget() { .scratch.clear() }
-                     mtd drop() { .hidden.clear() }
-                     mtd const peek()->*const Node => ref .hidden[0]
-                     mtd keep(node: *Node) { .shown = node }
-                     mtd const pick(other: *const Node, useOther: bool)->*const Node => useOther ? other : ref .items[0]
-                     internal mtd clearInside() { .items.clear() }
-                     #[Swag.Trusted("The items come back before the call returns")]
-                     mtd swap() { .items.clear() }
-                     mtd swapTwice() { .swap(); .swap() }
-                     #[Swag.Trusted("The clause says it all")]
-                     private mtd reload()
-                         where ends .items {}
-                     mtd reloadLater() { .reload() }
-                     mtd mark(node: *Node) { .last = node }
-                     mtd markSaid(node: *Node)
-                         where me keeps node { .last = node }
-                     mtd addPage()->*Node
-                     {
-                         let page = Memory.new!{Node}()
-                         .pages.add(page)
-                         return page
-                     }
-                 }
+    impl Bag
+    {
+        mtd clear() { .items.clear() }
+        mtd clearLater() { .clearInside() }
+        mtd said()
+            where ends .items { .items.clear() }
+        mtd forget() { .scratch.clear() }
+        mtd drop() { .hidden.clear() }
+        mtd const peek()->*const Node => ref .hidden[0]
+        mtd keep(node: *Node) { .shown = node }
+        mtd const pick(other: *const Node, useOther: bool)->*const Node => useOther ? other : ref .items[0]
+        internal mtd clearInside() { .items.clear() }
+        #[Swag.Trusted("The items come back before the call returns")]
+        mtd swap() { .items.clear() }
+        mtd swapTwice() { .swap(); .swap() }
+        #[Swag.Trusted("The clause says it all")]
+        private mtd reload()
+            where ends .items {}
+        mtd reloadLater() { .reload() }
+        mtd mark(node: *Node) { .last = node }
+        mtd markSaid(node: *Node)
+            where me keeps node { .last = node }
+        mtd addPage()->*Node
+        {
+            let page = Memory.new!{Node}()
+            .pages.add(page)
+            return page
+        }
+    }
 
-                 impl Shape for Bag
-                 {
-                     mtd impl reset() { .items.clear() }
-                 }
-                 """
+    impl Shape for Bag
+    {
+        mtd impl reset() { .items.clear() }
+    }
+
+    """
 
 const Missing = [
     "'M.Bag.clear' does not say 'ends .items', which its body does",

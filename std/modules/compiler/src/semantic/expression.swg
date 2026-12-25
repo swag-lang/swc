@@ -278,18 +278,7 @@ private func evaluateString(body: *Body, node: NodeId)->Operand
     let token   = body.tree().node(node).token
     let unit    = ref program.units[body.unit]
     let item    = unit.syntax.tokens.items[token]
-    let isLong  = item.kind == .StringMultiLine
-    var column  = 0_u32
-    if isLong and item.flags & .EolInside
-    {
-        let text = unit.source.text()
-        while column < item.start and text[item.start - column - 1] != '\n'
-        {
-            column += 1
-        }
-    }
-
-    let value = decodeString(program.tokenText(body.unit, token), item.flags, isLong, column)
+    let value   = decodeString(program.tokenText(body.unit, token), item.flags, item.kind == .StringMultiLine)
     return program.stringOperand(value.toString())
 }
 

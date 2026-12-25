@@ -339,18 +339,20 @@ using Core, Core.Math, Pdf
 #test
 {
     let cmap = #raw """
-/CIDInit /ProcSet findresource begin
-1 begincodespacerange
-<00> <FF>
-endcodespacerange
-1 beginbfchar
-<41> <0041 0042>
-endbfchar
-1 beginbfrange
-<42> <44> <0061>
-endbfrange
-endcmap
-"""
+
+        /CIDInit /ProcSet findresource begin
+        1 begincodespacerange
+        <00> <FF>
+        endcodespacerange
+        1 beginbfchar
+        <41> <0041 0042>
+        endbfchar
+        1 beginbfrange
+        <42> <44> <0061>
+        endbfrange
+        endcmap
+
+        """
 
     var objects: Array!{u8}
     addObject(ref objects, 5, "<< /Type /Font /Subtype /Type1 /BaseFont /Helvetica /ToUnicode 6 0 R >>")
@@ -369,16 +371,18 @@ endcmap
 #test
 {
     let cmap = #raw """
-/CIDInit /ProcSet findresource begin
-1 begincodespacerange
-<0000> <FFFF>
-endcodespacerange
-2 beginbfchar
-<42> <0042>
-<0020> <0020>
-endbfchar
-endcmap
-"""
+
+        /CIDInit /ProcSet findresource begin
+        1 begincodespacerange
+        <0000> <FFFF>
+        endcodespacerange
+        2 beginbfchar
+        <42> <0042>
+        <0020> <0020>
+        endbfchar
+        endcmap
+
+        """
 
     var objects: Array!{u8}
     addObject(ref objects, 5, "<< /Type /Font /Subtype /TrueType /BaseFont /ABCDEF+Calibri-Bold /Encoding /WinAnsiEncoding /ToUnicode 6 0 R >>")
@@ -394,15 +398,17 @@ endcmap
 #test
 {
     let cmap = #raw """
-2 begincodespacerange
-<0000> <FFFF>
-endcodespacerange
-2 beginbfchar
-<0003> <0048>
-<0004> <0069>
-endbfchar
-endcmap
-"""
+
+        2 begincodespacerange
+        <0000> <FFFF>
+        endcodespacerange
+        2 beginbfchar
+        <0003> <0048>
+        <0004> <0069>
+        endbfchar
+        endcmap
+
+        """
 
     var objects: Array!{u8}
     addObject(ref objects, 5, "<< /Type /Font /Subtype /Type0 /BaseFont /Custom /Encoding /Identity-H /DescendantFonts [6 0 R] /ToUnicode 7 0 R >>")

@@ -6,11 +6,13 @@ using Core, Core.Math
 // already has the units of the scene does not.
 #test
 {
-    const Body = """def Xform "World"
-                    {
-                        double3 xformOp:translate = (100, 200, 300)
-                        uniform token[] xformOpOrder = ["xformOp:translate"]
-                    }"""
+    const Body = """
+        def Xform "World"
+        {
+            double3 xformOp:translate = (100, 200, 300)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+        }
+        """
     let scene = expect sceneOfUsda(Body, "upAxis = \"Z\"\nmetersPerUnit = 0.01")
     let world = scene.worldTransforms()
     let node  = nodeNamed(ref scene, "World")
@@ -29,39 +31,41 @@ using Core, Core.Math
 // else a matrix.
 #test
 {
-    let scene  = expect sceneOfUsda("""def Xform "Simple"
-                                      {
-                                          double3 xformOp:translate = (1, 2, 3)
-                                          float3 xformOp:rotateXYZ = (90, 0, 90)
-                                          float3 xformOp:scale = (1, -2, 3)
-                                          uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
-                                      }
+    let scene  = expect sceneOfUsda("""
+        def Xform "Simple"
+        {
+           double3 xformOp:translate = (1, 2, 3)
+           float3 xformOp:rotateXYZ = (90, 0, 90)
+           float3 xformOp:scale = (1, -2, 3)
+           uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+        }
 
-                                      def Xform "Pivot"
-                                      {
-                                          float3 xformOp:translate:pivot = (1, 0, 0)
-                                          float xformOp:rotateZ:spin = 90
-                                          uniform token[] xformOpOrder = ["xformOp:translate:pivot", "xformOp:rotateZ:spin", "!invert!xformOp:translate:pivot"]
-                                      }
+        def Xform "Pivot"
+        {
+           float3 xformOp:translate:pivot = (1, 0, 0)
+           float xformOp:rotateZ:spin = 90
+           uniform token[] xformOpOrder = ["xformOp:translate:pivot", "xformOp:rotateZ:spin", "!invert!xformOp:translate:pivot"]
+        }
 
-                                      def Xform "Shear"
-                                      {
-                                          float3 xformOp:scale = (2, 1, 1)
-                                          float xformOp:rotateZ = 45
-                                          uniform token[] xformOpOrder = ["xformOp:scale", "xformOp:rotateZ"]
-                                      }
+        def Xform "Shear"
+        {
+           float3 xformOp:scale = (2, 1, 1)
+           float xformOp:rotateZ = 45
+           uniform token[] xformOpOrder = ["xformOp:scale", "xformOp:rotateZ"]
+        }
 
-                                      def Xform "Matrix"
-                                      {
-                                          matrix4d xformOp:transform = ((0, 2, 0, 0), (-2, 0, 0, 0), (0, 0, 2, 0), (5, 6, 7, 1))
-                                          uniform token[] xformOpOrder = ["xformOp:transform"]
-                                      }
+        def Xform "Matrix"
+        {
+           matrix4d xformOp:transform = ((0, 2, 0, 0), (-2, 0, 0, 0), (0, 0, 2, 0), (5, 6, 7, 1))
+           uniform token[] xformOpOrder = ["xformOp:transform"]
+        }
 
-                                      def Xform "Orient"
-                                      {
-                                          quatf xformOp:orient = (0.70710678, 0, 0, 0.70710678)
-                                          uniform token[] xformOpOrder = ["xformOp:orient"]
-                                      }""")
+        def Xform "Orient"
+        {
+           quatf xformOp:orient = (0.70710678, 0, 0, 0.70710678)
+           uniform token[] xformOpOrder = ["xformOp:orient"]
+        }
+        """)
     let simple = ref scene.nodes[nodeNamed(ref scene, "Simple")]
     Swag.require(not simple.hasMatrix and simple.scale == Vector3{1, -2, 3})
 
@@ -86,18 +90,20 @@ using Core, Core.Math
 // A prim that resets the stack ignores its ancestors, but not the units of the stage.
 #test
 {
-    let scene = expect sceneOfUsda("""def Xform "Parent"
-                                      {
-                                          double3 xformOp:translate = (10, 0, 0)
-                                          uniform token[] xformOpOrder = ["xformOp:translate"]
-                                          token visibility = "invisible"
+    let scene = expect sceneOfUsda("""
+        def Xform "Parent"
+        {
+            double3 xformOp:translate = (10, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate"]
+            token visibility = "invisible"
 
-                                          def Xform "Free"
-                                          {
-                                              double3 xformOp:translate = (0, 1, 0)
-                                              uniform token[] xformOpOrder = ["!resetXformStack!", "xformOp:translate"]
-                                          }
-                                      }""", "metersPerUnit = 2")
+            def Xform "Free"
+            {
+                double3 xformOp:translate = (0, 1, 0)
+                uniform token[] xformOpOrder = ["!resetXformStack!", "xformOp:translate"]
+            }
+        }
+        """, "metersPerUnit = 2")
     let free  = nodeNamed(ref scene, "Free")
     Swag.require(isNear(scene.worldTransforms()[free].transformPoint({}), {0, 2, 0}))
     Swag.require(not scene.nodes[free].visible and scene.nodes[nodeNamed(ref scene, "Parent")].children.isEmpty())
@@ -107,23 +113,25 @@ using Core, Core.Math
 // importer cannot read is listed once.
 #test
 {
-    let scene = expect sceneOfUsda("""def Xform "World"
-                                      {
-                                          def Cube "Guide" { uniform token purpose = "guide" }
-                                          def Xform "Proxies"
-                                          {
-                                              uniform token purpose = "proxy"
-                                              def Cube "Low" {}
-                                              def Cube "Forced" { uniform token purpose = "render" }
-                                          }
-                                          def Cube "Off" (active = false) {}
-                                          def Scope "Looks" { def Material "Red" {} }
-                                          def Volume "FogA" {}
-                                          def Volume "FogB" {}
-                                          def GeometryLight "Sky" {}
-                                      }
+    let scene = expect sceneOfUsda("""
+        def Xform "World"
+        {
+            def Cube "Guide" { uniform token purpose = "guide" }
+            def Xform "Proxies"
+            {
+                uniform token purpose = "proxy"
+                def Cube "Low" {}
+                def Cube "Forced" { uniform token purpose = "render" }
+            }
+            def Cube "Off" (active = false) {}
+            def Scope "Looks" { def Material "Red" {} }
+            def Volume "FogA" {}
+            def Volume "FogB" {}
+            def GeometryLight "Sky" {}
+        }
 
-                                      class Cube "Template" {}""")
+        class Cube "Template" {}
+        """)
     Swag.require(scene.meshes.count == 1 and scene.nodes[nodeNamed(ref scene, "Forced")].mesh == 0)
     for node in scene.nodes
     {

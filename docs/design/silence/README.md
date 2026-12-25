@@ -235,6 +235,8 @@ duplicating screenshots.
   they act on; their commands, lens entries and shortcuts stay. An active mode uses an Arc fill
   and outline, including an open outline and a viewer choice that differs from the default.
   Privacy and File Store marks stand on the bottom line of each pane they apply to.
+- A tab named after the folder it browses shows that folder's glyph, whatever its layout; other
+  grids show their layout.
 - Scope's active scene tab uses the selected button's tinted ground and faint outline.
   Tab labels stay in Soft ink and file icons keep their file-kind hue across states. The cell
   with keyboard focus keeps its quiet label and uses only an outline.
@@ -792,7 +794,7 @@ the screen to its work.
   the full outline on demand. It remains a scrollable list beside the page, without an
   information card.
 - Panes: every Scope pane, Explorer or viewer, carries one top bar, 40 high: the **Tree · Folder ·
-  File** selector with its icons, the pane's navigation and path, then the viewer chip (View As:
+  File** selector with its icons, the pane's path, the file's kind glyph before its name, then the viewer chip (View As:
   the kind's glyph in its hue, signature ink when it is not the default), the pane menu and close.
   It alone names the file and carries its cross: no title-strip duplicate. In a tab of several
   panes, only the focused or hovered pane shows the chip, the menu and the cross, and the focused
@@ -807,10 +809,11 @@ the screen to its work.
 - Explorer: every cell carries its own header line and its own foot line; the window strip
   holds its tabs and none of the explorer's navigation. The page keeps 12 px of air at each side at every
   width, so a pane fills its room, its header line is 40 high and the listing starts 6 under it. The header reads, from the start:
-  the cell's Back, Forward and Parent Folder buttons as one group (a very narrow cell drops
-  Forward, then Back); the breadcrumb on the same line, without a folder icon, which keeps the
+  the form selector; the breadcrumb on the same line, without a folder icon, which keeps the
   last levels, sends earlier ancestors to its overflow and stays editable (`Ctrl L`); the filter
-  as a search glyph. Counts and sizes start the foot line, and its right end holds the sort and
+  as a search glyph; the pane menu and close. Back, Forward, Parent Folder and pinning are in the
+  pane menu, and keep their keys. The overflow glyph shows only when levels are hidden, or where the
+  pane menu does not fit. Counts and sizes start the foot line, and its right end holds the sort and
   the **View** button with its fixed sliders glyph. The folder name appears only in the breadcrumb, as its last
   and strongest level. A chosen item is selected as a cell (see Pointing, focus and selection),
   its details belonging to the sheet.

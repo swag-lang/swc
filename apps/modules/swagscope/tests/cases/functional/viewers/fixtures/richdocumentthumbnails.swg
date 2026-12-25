@@ -78,10 +78,12 @@ using Core, Gui, Viewers
 {
     const Body   = """<text:p text:style-name="Title">Field report</text:p><text:p>The survey starts here.</text:p>"""
     const Styles = """
+
         <styles>
-          <style name="Title" family="paragraph"><text-properties font-size="42pt" font-weight="bold" color="#be3024"/></style>
-          <page-layout-properties page-width="8in" margin-top="0.5in" margin-left="0.5in" margin-right="0.5in"/>
+        <style name="Title" family="paragraph"><text-properties font-size="42pt" font-weight="bold" color="#be3024"/></style>
+        <page-layout-properties page-width="8in" margin-top="0.5in" margin-left="0.5in" margin-right="0.5in"/>
         </styles>
+
         """
     let styledFile = odtTestPackage(Body, Styles)
     defer discard catch File.delete(styledFile)

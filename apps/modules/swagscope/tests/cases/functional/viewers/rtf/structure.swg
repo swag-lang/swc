@@ -55,8 +55,10 @@ func requireInOrder(html: string, texts: [..] const string)
 // Headings are found by their outline level or by the name of their style, through its ancestors.
 #test
 {
-    let document = decoded("""{\\rtf1{\\stylesheet{\\s1 heading 1;}{\\s2\\sbasedon2 Loop;}{\\s3\\outlinelevel2 Mine;}{\\*\\cs4 Strong;}}
-        \\pard\\s1 One\\par\\pard\\s3 Three\\par\\pard\\outlinelevel1 Two\\par\\pard\\s2 Looped\\par\\pard {\\cs4 Plain}\\par}""")
+    let document = decoded("""
+        {\\rtf1{\\stylesheet{\\s1 heading 1;}{\\s2\\sbasedon2 Loop;}{\\s3\\outlinelevel2 Mine;}{\\*\\cs4 Strong;}}
+        \\pard\\s1 One\\par\\pard\\s3 Three\\par\\pard\\outlinelevel1 Two\\par\\pard\\s2 Looped\\par\\pard {\\cs4 Plain}\\par}
+        """)
     requireInOrder(document.html, ["<h1 ", ">One</h1>", "<h3 ", ">Three</h3>", "<h2 ", ">Two</h2>", "<p ", ">Looped</p>", "<p ", ">Plain</p>"])
     Swag.require(not document.simplifiedStyles)
     Swag.require(decoded("""{\\rtf1{\\stylesheet{\\s1 A;}}\\pard\\s9 Text\\par}""").simplifiedStyles)
@@ -88,17 +90,21 @@ func requireInOrder(html: string, texts: [..] const string)
 // The first page and the pages on the left of a spread have running texts of their own.
 #test
 {
-    let document = decoded("""{\\rtf1\\paperw8000\\paperh8000\\facingp\\titlepg{\\headerf First head}{\\headerl Left head}{\\headerr Right head}
-        One\\par\\page Two\\par\\page Three\\par}""")
+    let document = decoded("""
+        {\\rtf1\\paperw8000\\paperh8000\\facingp\\titlepg{\\headerf First head}{\\headerl Left head}{\\headerr Right head}
+        One\\par\\page Two\\par\\page Three\\par}
+        """)
     requireInOrder(document.html, ["First head", "One", "Left head", "Two", "Right head", "Three"])
 }
 
 // A link opens an address or a place of the document, and never another scheme.
 #test
 {
-    let document = decoded("""{\\rtf1{\\field{\\*\\fldinst HYPERLINK "https://example.org/a?b=1&c=2"}{\\fldrslt Web}} {\\field{\\*\\fldinst HYPERLINK \\\\l "here"}{\\fldrslt Local}}
+    let document = decoded("""
+        {\\rtf1{\\field{\\*\\fldinst HYPERLINK "https://example.org/a?b=1&c=2"}{\\fldrslt Web}} {\\field{\\*\\fldinst HYPERLINK \\\\l "here"}{\\fldrslt Local}}
         {\\field{\\*\\fldinst HYPERLINK "file:///etc/passwd"}{\\fldrslt File}} {\\field{\\*\\fldinst HYPERLINK "javascript:run()"}{\\fldrslt Script}}
-        {\\*\\bkmkstart here}Target{\\*\\bkmkend here}\\par}""")
+        {\\*\\bkmkstart here}Target{\\*\\bkmkend here}\\par}
+        """)
     Swag.require(Utf8.contains(document.html, "href=\"https://example.org/a?b=1&amp;c=2\""), document.html)
     Swag.require(Utf8.contains(document.html, "href=\"#rtf-bookmark-here\"") and Utf8.contains(document.html, "id=\"rtf-bookmark-here\""), document.html)
     Swag.require(Utf8.contains(document.html, "File") and Utf8.contains(document.html, "Script"))
@@ -108,8 +114,10 @@ func requireInOrder(html: string, texts: [..] const string)
 // Notes keep their formatting and gather where the document puts them.
 #test
 {
-    let document = decoded("""{\\rtf1 Text{\\super\\chftn}{\\footnote {\\super\\chftn} A {\\b strong} note.\\par Second paragraph.\\par}
-        more{\\super\\chftn}{\\footnote\\ftnalt {\\super\\chftn} At the end.\\par}.\\par Last line.\\par}""")
+    let document = decoded("""
+        {\\rtf1 Text{\\super\\chftn}{\\footnote {\\super\\chftn} A {\\b strong} note.\\par Second paragraph.\\par}
+        more{\\super\\chftn}{\\footnote\\ftnalt {\\super\\chftn} At the end.\\par}.\\par Last line.\\par}
+        """)
     requireInOrder(document.html, ["id=\"rtf-noteref-1\"", "Last line.", "<b>strong</b>", "Second paragraph.", "At the end."])
     Swag.require(document.notes == 2, document.html)
 }
@@ -140,8 +148,10 @@ func requireInOrder(html: string, texts: [..] const string)
 // The alternate name and the family of a font say which face stands for a missing one.
 #test
 {
-    let document = decoded("""{\\rtf1\\deff1{\\fonttbl{\\f0\\fmodern\\fcharset0 Nimbus Mono L{\\*\\falt Courier New};}{\\f1\\froman{\\*\\falt Times New Roman}Nimbus Roman No9 L;}{\\f2\\fswiss Unheard Of;}}
-        {\\f0 Title}\\par Body {\\f2 label}\\par}""")
+    let document = decoded("""
+        {\\rtf1\\deff1{\\fonttbl{\\f0\\fmodern\\fcharset0 Nimbus Mono L{\\*\\falt Courier New};}{\\f1\\froman{\\*\\falt Times New Roman}Nimbus Roman No9 L;}{\\f2\\fswiss Unheard Of;}}
+        {\\f0 Title}\\par Body {\\f2 label}\\par}
+        """)
     requireInOrder(document.html, ["font-family:'Nimbus Roman No9 L','Times New Roman',serif;",
                                    "font-family:'Nimbus Mono L','Courier New',monospace;", "Title",
                                    "font-family:'Unheard Of',sans-serif;", "label"])

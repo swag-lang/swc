@@ -593,14 +593,41 @@ func decodeEscape(text: string, index: *u64)->rune
 
 // Returns the characters a string literal stands for.
 //
-// `column` is the byte column of its first character, which the lines of a multi-line literal
-// are aligned on.
-func decodeString(text: string, flags: TokenFlags, isMultiLine: bool, column: u32)->String
+// A multi-line literal is made of the lines between its quotes, each without the indentation of the
+// closing ones. The line endings after the opening quotes and before the closing ones are no part
+// of it. The lexer has checked that layout.
+func decodeString(text: string, flags: TokenFlags, isMultiLine: bool)->String
 {
     let quotes    = isMultiLine ? 3_u64 : 1_u64
-    let body      = text[quotes until text.count - quotes]
+    var body      = text[quotes until text.count - quotes]
     let isEscaped = flags & .Escaped and not (flags & .Raw)
     let isLaidOut = isMultiLine and flags & .EolInside
+    var indent    = ""
+    if isLaidOut
+    {
+        var last = body.count
+        while last > 0 and isBlankByte(body[last - 1])
+        {
+            last -= 1
+        }
+
+        indent = body[last to]
+        var first = 0_u64
+        while first < body.count and not isEolByte(body[first])
+        {
+            first += 1
+        }
+
+        first += Utf8.startsWith(body[first to], "\r\n") ? 2 : 1
+        var stop = Math.max(last, 1) - 1
+        if stop > 0 and body[stop] == '\n' and body[stop - 1] == '\r'
+        {
+            stop -= 1
+        }
+
+        body = first < stop ? body[first until stop] : ""
+    }
+
     var result: String
     if not isEscaped and not isLaidOut
     {
@@ -608,7 +635,24 @@ func decodeString(text: string, flags: TokenFlags, isMultiLine: bool, column: u3
         return result
     }
 
-    var i = 0_u64
+    // Returns the index after the indentation of the line that starts at `at`. A blank line may hold less.
+    func pastIndent(body: string, at: u64, indent: string)->u64
+    {
+        if Utf8.startsWith(body[at to], indent)
+        {
+            return at + indent.count
+        }
+
+        var index = at
+        while index < body.count and isBlankByte(body[index])
+        {
+            index += 1
+        }
+
+        return index
+    }
+
+    var i = isLaidOut ? pastIndent(body, 0, indent) : 0
     while i < body.count
     {
         let c     = body[i]
@@ -629,17 +673,18 @@ func decodeString(text: string, flags: TokenFlags, isMultiLine: bool, column: u3
             }
 
             i += body[i] == '\r' and i + 1 < body.count and body[i + 1] == '\n' ? 2 : 1
-            for column + cast(u32, quotes)
+            if isLaidOut
             {
-                if i >= body.count or (body[i] != ' ' and body[i] != '\t')
-                {
-                    break
-                }
-
-                i += 1
+                i = pastIndent(body, i, indent)
             }
 
             continue
+        }
+
+        // The backslash of the last line joins it with nothing.
+        if c == '\\' and isEscaped and i + 1 == body.count
+        {
+            break
         }
 
         if c == '\\' and isEscaped
@@ -656,3 +701,6 @@ func decodeString(text: string, flags: TokenFlags, isMultiLine: bool, column: u3
 
     return result
 }
+
+private func isBlankByte(c: u8)->bool => c == ' ' or c == '\t'
+private func isEolByte(c: u8)->bool => c == '\n' or c == '\r'

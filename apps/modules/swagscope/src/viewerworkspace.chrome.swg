@@ -66,7 +66,10 @@ impl SceneTabs
     mtd hasGlyph(scene: u64)->bool
     {
         let value = unwrap .workspace.scenes[scene]
-        return value.layout != .Single or value.views.count == 1 and (not value.views[0].path.isEmpty() or value.views[0].showsPlaces())
+        return value.explorerPaneIndex() != Swag.U64.Max or
+               value.layout != .Single or
+               value.views.count == 1 and
+               (not value.views[0].path.isEmpty() or value.views[0].showsPlaces())
     }
 
     mtd isExplorerTab(scene: u64)->bool
@@ -85,10 +88,17 @@ impl SceneTabs
 
     mtd glyphLayout(scene: u64)->SceneLayout => .workspace.scenes[scene]!.layout
 
-    // Grids show their layout; a single view shows the file kind or its Explorer folder.
+    // A tab named after the folder it browses shows that folder; other grids show their layout, and
+    // a single view its file kind or its Explorer folder.
     mtd glyph(scene: u64)->Icon
     {
-        let value = unwrap .workspace.scenes[scene]
+        let value   = unwrap .workspace.scenes[scene]
+        let browsed = value.explorerPaneIndex()
+        if browsed != Swag.U64.Max
+        {
+            return .workspace.activeDocument().directoryGlyph(value.views[browsed].path.toString(), GlyphSize)
+        }
+
         if value.layout != .Single
         {
             return .workspace.activeDocument().sceneLayoutGlyph(.glyphLayout(scene), GlyphSize)

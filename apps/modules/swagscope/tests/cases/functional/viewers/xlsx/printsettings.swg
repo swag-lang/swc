@@ -96,8 +96,10 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     const Setup = """
+
         <pageMargins left='5' right='4' top='6' bottom='8' header='0.25' footer='0.25'/>
-        <pageSetup paperSize='9' orientation='portrait'/>"""
+        <pageSetup paperSize='9' orientation='portrait'/>
+        """
     let path = worksheetPrintTestPackage(Setup)
     defer discard catch File.delete(path)
 

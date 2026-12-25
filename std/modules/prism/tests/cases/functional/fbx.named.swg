@@ -9,42 +9,46 @@ const Epsilon = 1.0e-3_f32
 const Second = 46186158000_s64     // Units of time in one second.
 
 const Square = """
-               Vertices: 0,0,0,1,0,0,1,1,0
-                         ,0,1,0
-               PolygonVertexIndex: 0,1,2,-4
 
-               """
+    Vertices: 0,0,0,1,0,0,1,1,0
+           ,0,1,0
+    PolygonVertexIndex: 0,1,2,-4
+
+
+    """
 
 // Returns a document in meters with Y up.
 func document(objects, connections, channels: string)->String
 {
     return Format.toString("""
-                           ; FBX 6.1.0 project file
-                           FBXHeaderExtension: {
-                               FBXVersion: 6100
-                           }
-                           Objects: {
-                               %
-                               GlobalSettings: {
-                                   Properties60: {
-                                       Property: "UnitScaleFactor", "double", "",100
-                                   }
-                               }
-                           }
-                           Connections: {
-                               %
-                           }
-                           Takes: {
-                               Current: "Walk"
-                               Take: "Walk" {
-                                   LocalTime: 0,%
-                                   Model: "Model::A" {
-                                       %
-                                   }
-                               }
-                           }
 
-                           """, objects, connections, Second * 2, channels)
+        ; FBX 6.1.0 project file
+        FBXHeaderExtension: {
+         FBXVersion: 6100
+        }
+        Objects: {
+         %
+         GlobalSettings: {
+             Properties60: {
+                 Property: "UnitScaleFactor", "double", "",100
+             }
+         }
+        }
+        Connections: {
+         %
+        }
+        Takes: {
+         Current: "Walk"
+         Take: "Walk" {
+             LocalTime: 0,%
+             Model: "Model::A" {
+                 %
+             }
+         }
+        }
+
+
+        """, objects, connections, Second * 2, channels)
 }
 
 func decode(objects, connections: string, channels = "")->Scene fail
@@ -112,25 +116,27 @@ func samplerOf(scene: *const Scene, path: AnimationPath)->*const AnimationSample
 func movedBy(keys: string, time: f32)->Vector3
 {
     let channels = Format.toString("""
-                                   Channel: "Transform" {
-                                       Channel: "T" {
-                                           Channel: "X" {
-                                               Default: 9
-                                               KeyVer: 4005
-                                               KeyCount: 2
-                                               %
-                                           }
-                                           Channel: "Y" {
-                                               Default: 4
-                                           }
-                                       }
-                                       Channel: "R" {
-                                           Channel: "X" {
-                                               Default: 0
-                                           }
-                                       }
-                                   }
-                                   """, keys)
+
+        Channel: "Transform" {
+         Channel: "T" {
+             Channel: "X" {
+                 Default: 9
+                 KeyVer: 4005
+                 KeyCount: 2
+                 %
+             }
+             Channel: "Y" {
+                 Default: 4
+             }
+         }
+         Channel: "R" {
+             Channel: "X" {
+                 Default: 0
+             }
+         }
+        }
+
+        """, keys)
     let scene    = expect decode(modelOf("A", "Null", ""), RootA, channels)
     Swag.require(scene.animations.count == 1 and
                  scene.animations[0].name == "Walk" and
@@ -237,24 +243,26 @@ func movedBy(keys: string, time: f32)->Vector3
     }
 
     let layers  = """
-                 Vertices: 0,0,0,1,0,0,1,1,0,0,1,0
-                 PolygonVertexIndex: 0,1,-3,0,2,-4
-                 LayerElementUV: 0 {
-                     MappingInformationType: "ByVertice"
-                     ReferenceInformationType: "Direct"
-                     UV: 0,0,1,0,1,1,0,1
-                 }
-                 LayerElementMaterial: 0 {
-                     MappingInformationType: "ByPolygon"
-                     ReferenceInformationType: "IndexToDirect"
-                     Materials: 1,0
-                 }
-                 LayerElementTexture: 0 {
-                     MappingInformationType: "ByPolygon"
-                     ReferenceInformationType: "IndexToDirect"
-                     TextureId: 0,1
-                 }
-                 """
+
+        Vertices: 0,0,0,1,0,0,1,1,0,0,1,0
+        PolygonVertexIndex: 0,1,-3,0,2,-4
+        LayerElementUV: 0 {
+        MappingInformationType: "ByVertice"
+        ReferenceInformationType: "Direct"
+        UV: 0,0,1,0,1,1,0,1
+        }
+        LayerElementMaterial: 0 {
+        MappingInformationType: "ByPolygon"
+        ReferenceInformationType: "IndexToDirect"
+        Materials: 1,0
+        }
+        LayerElementTexture: 0 {
+        MappingInformationType: "ByPolygon"
+        ReferenceInformationType: "IndexToDirect"
+        TextureId: 0,1
+        }
+
+        """
     var objects = modelOf("A", "Mesh", layers)
     var links   = String.from(RootA)
     for name, index in ["One", "Two"]

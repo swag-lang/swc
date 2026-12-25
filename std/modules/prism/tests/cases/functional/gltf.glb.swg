@@ -8,10 +8,12 @@ const JsonKind = 0x4E4F534A_u32
 const BinKind  = 0x004E4942_u32
 
 // A triangle whose positions are buffer 0, which has no URI and is the GLB binary chunk.
-const TriangleJson = #raw """{"asset": {"version": "2.0"}, "buffers": [{"byteLength": 36}],
-"bufferViews": [{"buffer": 0, "byteLength": 36}],
-"accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
-"meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}], "nodes": [{"mesh": 0}]}"""
+const TriangleJson = #raw """
+    {"asset": {"version": "2.0"}, "buffers": [{"byteLength": 36}],
+    "bufferViews": [{"buffer": 0, "byteLength": 36}],
+    "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
+    "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}], "nodes": [{"mesh": 0}]}
+    """
 
 // Appends `value` to `bytes`, least significant byte first.
 func appendU32(bytes: *Array!{u8}, value: u32)

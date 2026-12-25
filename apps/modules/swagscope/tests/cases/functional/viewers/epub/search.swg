@@ -6,10 +6,12 @@ func storeSearchBook(first, second: string)->String fail
 {
     const Container = "<container><rootfiles><rootfile full-path=\"book.opf\"/></rootfiles></container>"
     const Package   = """
+
         <package><manifest>
         <item id="first" href="first.xhtml" media-type="application/xhtml+xml"/>
         <item id="second" href="second.xhtml" media-type="application/xhtml+xml"/>
         </manifest><spine><itemref idref="first"/><itemref idref="second"/></spine></package>
+
         """
     let firstBytes = try Text.encode(first, .Utf8, includeBom: true)
     let entries    = [StoredZipFile{"mimetype", cast([..] const u8, "application/epub+zip")},

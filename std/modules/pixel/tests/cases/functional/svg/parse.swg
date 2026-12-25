@@ -51,9 +51,10 @@ using Swag, Core
         path += island.toString()
     }
 
-    let source  = Format.toString("""\
+    let source  = Format.toString("""
         <svg width='300' height='24'><path fill='red' stroke='blue' \
-        stroke-width='0.25' fill-rule='evenodd' d='%'/></svg>""", path)
+        stroke-width='0.25' fill-rule='evenodd' d='%'/></svg>
+        """, path)
     let drawing = expect Svg.Drawing.parse(source.toString())
     Swag.require(drawing.shapeCount() == 66)
     let image = drawing.rasterize(300, 24, 1)
@@ -105,7 +106,7 @@ using Swag, Core
 {
     func parseDrawing()->Svg.Drawing
     {
-        let source = String.from("""\
+        let source = String.from("""
             <svg width='50' height='10' xmlns:xlink='http://www.w3.org/1999/xlink'>\
             <defs><symbol id='tile' viewBox='0 0 5 5'>\
             <rect width='5' height='5' fill='red'/></symbol></defs>\
@@ -113,7 +114,8 @@ using Swag, Core
             <use x='20' href='' xlink:href='#tile' width='10' height='10'/>\
             <use x='30' xlink:href='#tile' width='10' height='10'/>\
             <rect x='40' width='10' height='10' fill="blue" data-note='a > "b"'/>\
-            <rect y='5' height='5' fill='green'/></svg>""")
+            <rect y='5' height='5' fill='green'/></svg>
+            """)
         return expect Svg.Drawing.parse(source.toString())
     }
 
@@ -186,7 +188,7 @@ using Swag, Core
     }
 }
 
-private const ManyStopSvg = """\
+private const ManyStopSvg = """
     <svg width='20' height='8'>\
     <style>.accent { fill: url(#many); }</style>\
     <rect class='accent' width='20' height='8'/>\
@@ -202,7 +204,8 @@ private const ManyStopSvg = """\
     <stop offset='80%' stop-color='#33cca8'/>\
     <stop offset='90%' stop-color='#19e5bb'/>\
     <stop offset='100%' stop-color='cyan'/>\
-    </linearGradient></defs></svg>"""
+    </linearGradient></defs></svg>
+    """
 
 // Paint servers resolve after the complete document, so forward references,
 // class rules, named colors, percentages and more than eight stops compose.
@@ -218,11 +221,12 @@ private const ManyStopSvg = """\
     Swag.require(right.b > right.r)
     Swag.require(left.a == 255 and right.a == 255)
 
-    const ColorSource = """\
+    const ColorSource = """
         <svg width='30' height='10'>\
         <rect width='10' height='10' fill='rgba(255,0,0,0.5)'/>\
         <rect x='10' width='10' height='10' fill='hsl(120,100%,50%)'/>\
-        <rect x='20' width='10' height='10' fill='rgb(0%,0%,100%)' fill-opacity='50%'/></svg>"""
+        <rect x='20' width='10' height='10' fill='rgb(0%,0%,100%)' fill-opacity='50%'/></svg>
+        """
     let colorDrawing = expect Svg.Drawing.parse(ColorSource)
     let colors       = colorDrawing.rasterize(30, 10, 1)
     let red          = colors.pixelColor(5, 5)
@@ -236,11 +240,12 @@ private const ManyStopSvg = """\
 // Decreasing offsets clamp to the preceding stop while preserving the authored transition.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg width='32' height='8'><defs><linearGradient id='edge'>\
         <stop offset='0' stop-color='red'/><stop offset='0.5' stop-color='red'/>\
         <stop offset='0.25' stop-color='blue'/><stop offset='2' stop-color='blue'/>\
-        </linearGradient></defs><rect width='32' height='8' fill='url(#edge)'/></svg>"""
+        </linearGradient></defs><rect width='32' height='8' fill='url(#edge)'/></svg>
+        """
     let drawing = expect Svg.Drawing.parse(Source)
     let image   = drawing.rasterize(32, 8, 1)
     Swag.require(image.pixelColor(12, 4) == Color.fromRgb(255, 0, 0))
@@ -250,13 +255,14 @@ private const ManyStopSvg = """\
 // Shapes sharing a user-space gradient can use different opacities and transforms.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg width='28' height='16'><defs>\
         <linearGradient id='color' gradientUnits='userSpaceOnUse' x1='0' x2='12'>\
         <stop offset='0' stop-color='red'/><stop offset='1' stop-color='blue'/>\
         </linearGradient></defs><g fill='url(#color)'>\
         <rect width='12' height='8'/><rect y='8' width='12' height='8' fill-opacity='0.5'/>\
-        <g transform='translate(16,0)'><rect width='12' height='8'/></g></g></svg>"""
+        <g transform='translate(16,0)'><rect width='12' height='8'/></g></g></svg>
+        """
     let drawing = expect Svg.Drawing.parse(Source)
     let image   = drawing.rasterize(28, 16, 1)
     let solid   = image.pixelColor(2, 4)
@@ -269,7 +275,7 @@ private const ManyStopSvg = """\
 // Class rules follow stylesheet order, even with a reordered or repeated class on the element.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg width='50' height='10'>\
         <style>RECT { fill: yellow; } .second { fill: blue; opacity: 0.5; }\
         .first { fill: red; } #selected { fill: lime; } #inline { fill: lime; }</style>\
@@ -277,7 +283,8 @@ private const ManyStopSvg = """\
         <rect x='10' width='10' height='10' class='second first'/>\
         <rect x='20' width='10' height='10' class='first' id='selected'/>\
         <rect x='30' width='10' height='10' style='fill:white' id='inline'/>\
-        <rect x='40' width='10' height='10' class='Second' id='SELECTED'/></svg>"""
+        <rect x='40' width='10' height='10' class='Second' id='SELECTED'/></svg>
+        """
 
     let drawing = expect Svg.Drawing.parse(Source)
     let image   = drawing.rasterize(50, 10, 1)
@@ -292,10 +299,11 @@ private const ManyStopSvg = """\
 // Repeated class rules keep their presentation inputs. A later sheet replaces them on every element.
 #test
 {
-    const Shapes = """\
+    const Shapes = """
         <rect width='10' height='10' class='ink' color='lime'/>\
         <rect x='10' width='10' height='10' class='ink' color='lime'/>\
         <rect x='20' width='10' height='10' class='ink' color='blue'/>\
+
         """
     const Open   = "<svg width='30' height='10'><style>.ink { fill: currentColor; }</style>"
     const Later  = "<style>.ink { fill: red; }</style></svg>"
@@ -317,12 +325,13 @@ private const ManyStopSvg = """\
 // Hidden primitives are skipped while a visible descendant still emits its geometry.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg width='48' height='16'><g visibility='hidden'>\
         <rect x='1' y='2' width='8' height='10'/>\
         <circle cx='14' cy='7' r='4'/><ellipse cx='23' cy='7' rx='4' ry='3'/>\
         <rect x='29' y='2' width='8' height='10' visibility='visible' fill='red'/>\
-        </g><ellipse cx='42' cy='8' rx='3' ry='5' fill='none' stroke='blue'/></svg>"""
+        </g><ellipse cx='42' cy='8' rx='3' ry='5' fill='none' stroke='blue'/></svg>
+        """
     let drawing = expect Svg.Drawing.parse(Source)
     let image   = drawing.rasterize(48, 16, 1)
     Swag.require(drawing.shapeCount() == 2)
@@ -335,12 +344,13 @@ private const ManyStopSvg = """\
 // A radial paint server carries its inner radius, stop opacity and repeat policy.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg viewBox='0 0 20 20'>\
         <defs><radialGradient id='r' cx='50%' cy='50%' r='50%' fr='20%' spreadMethod='reflect'>\
         <stop offset='0' stop-color='white' stop-opacity='0.5'/>\
         <stop offset='1' style='stop-color:black;stop-opacity:1'/>\
-        </radialGradient></defs><circle cx='10' cy='10' r='10' fill='url(#r)'/></svg>"""
+        </radialGradient></defs><circle cx='10' cy='10' r='10' fill='url(#r)'/></svg>
+        """
 
     let drawing = expect Svg.Drawing.parse(Source)
     let image   = drawing.rasterize(20, 20, 1)
@@ -353,11 +363,12 @@ private const ManyStopSvg = """\
 // Distances that cover the same fraction of each box axis use the same gradient stop.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg width='100' height='60'>\
         <defs><radialGradient id='g'><stop offset='0' stop-color='red'/>\
         <stop offset='1' stop-color='blue'/></radialGradient></defs>\
-        <rect x='10' y='10' width='80' height='40' fill='url(#g)'/></svg>"""
+        <rect x='10' y='10' width='80' height='40' fill='url(#g)'/></svg>
+        """
     let drawing    = expect Svg.Drawing.parse(Source)
     let image      = drawing.rasterize(100, 60, 1)
     let horizontal = image.pixelColor(70, 30)
@@ -370,11 +381,12 @@ private const ManyStopSvg = """\
 // A transformed object box and its equivalent explicit user-space transform agree.
 #test
 {
-    const Source   = """\
+    const Source   = """
         <svg width='112' height='90'>\
         <defs><radialGradient id='g' %><stop offset='0' stop-color='red'/>\
         <stop offset='1' stop-color='blue'/></radialGradient></defs>\
-        <path d='M10 10 H90 V50 H10 Z' transform='matrix(1 .25 .18 1 4 3)' fill='url(#g)'/></svg>"""
+        <path d='M10 10 H90 V50 H10 Z' transform='matrix(1 .25 .18 1 4 3)' fill='url(#g)'/></svg>
+        """
     const Explicit = "gradientUnits='userSpaceOnUse' cx='.5' cy='.5' r='.5' gradientTransform='matrix(80 0 0 40 10 10)'"
     let relative = expect Svg.Drawing.parse(Format.toString(Source, ""))
     let absolute = expect Svg.Drawing.parse(Format.toString(Source, Explicit))
@@ -424,16 +436,18 @@ private const ManyStopSvg = """\
 // A rectangle's perimeter contributes when its containing group calibrates a dashed path.
 #test
 {
-    const Grouped   = """\
+    const Grouped   = """
         <svg width='100' height='32'><g pathLength='20'>\
         <rect x='4' y='4' width='5' height='5' fill='red'/>\
         <path d='M10 22H90' fill='none' stroke='blue' stroke-width='4' stroke-dasharray='3 2'/>\
-        </g></svg>"""
-    const Reference = """\
+        </g></svg>
+        """
+    const Reference = """
         <svg width='100' height='32'>\
         <rect x='4' y='4' width='5' height='5' fill='red'/>\
         <path d='M10 22H90' fill='none' stroke='blue' stroke-width='4' stroke-dasharray='3 2' pathLength='16'/>\
-        </svg>"""
+        </svg>
+        """
 
     let grouped   = expect Svg.Drawing.parse(Grouped)
     let reference = expect Svg.Drawing.parse(Reference)
@@ -476,9 +490,10 @@ private const ManyStopSvg = """\
     Swag.require(image.pixelColor(78, 100).a == 0)
     Swag.require(image.pixelColor(90, 100).a > 0)
 
-    const OffsetSource = """\
+    const OffsetSource = """
         <svg width='100' height='20'><line x1='0' y1='10' x2='100' y2='10' \
-        stroke='blue' stroke-width='2' stroke-dasharray='10 10' stroke-dashoffset='5'/></svg>"""
+        stroke='blue' stroke-width='2' stroke-dasharray='10 10' stroke-dashoffset='5'/></svg>
+        """
     let offsetDrawing = expect Svg.Drawing.parse(OffsetSource)
     let offsetImage   = offsetDrawing.rasterize(100, 20, 1)
     Swag.require(offsetImage.pixelColor(2, 10).a > 0)
@@ -489,18 +504,20 @@ private const ManyStopSvg = """\
 // Calibrating one instance leaves the definition and the shared dash pattern intact.
 #test
 {
-    const Source    = """\
+    const Source    = """
         <svg width='100' height='32'><defs>\
         <path id='line' d='M0 0H80' fill='none' stroke='blue' stroke-width='2' stroke-dasharray='3 2' stroke-dashoffset='2'/>\
         </defs><use href='#line' x='10' y='8' pathLength='40'/><use href='#line' x='10' y='16'/>\
         <path d='M10 24H90' fill='none' stroke='blue' stroke-width='2' stroke-dasharray='3 2' stroke-dashoffset='2'/>\
-        </svg>"""
-    const Reference = """\
+        </svg>
+        """
+    const Reference = """
         <svg width='100' height='32'><g fill='none' stroke='blue' stroke-width='2'>\
         <path d='M10 8H90' stroke-dasharray='6 4' stroke-dashoffset='4'/>\
         <path d='M10 16H90' stroke-dasharray='3 2' stroke-dashoffset='2'/>\
         <path d='M10 24H90' stroke-dasharray='3 2' stroke-dashoffset='2'/>\
-        </g></svg>"""
+        </g></svg>
+        """
 
     let drawing   = expect Svg.Drawing.parse(Source)
     let reference = expect Svg.Drawing.parse(Reference)
@@ -512,11 +529,12 @@ private const ManyStopSvg = """\
 // Sample-aligned tiles preserve every resolved byte when geometry crosses both tile axes.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg viewBox='0 0 68 68'>\
         <rect x='5' y='5' width='62' height='62' rx='8' fill='#2878d0'/>\
         <circle cx='60' cy='58' r='14' fill='#f4b43c' fill-opacity='0.63'/>\
-        <path d='M1 67 L67 1' stroke='white' stroke-width='1'/></svg>"""
+        <path d='M1 67 L67 1' stroke='white' stroke-width='1'/></svg>
+        """
 
     let drawing = expect Svg.Drawing.parse(Source)
     var cpu:      RenderCpu
@@ -566,13 +584,14 @@ private func gradientBand(source: string)->[5] Color
 // Cyclic and unresolved gradient references retain each definition's authored stops.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg width='20' height='10'><defs>\
         <linearGradient id='a' href='#b'/>\
         <linearGradient id='b' href='#a'><stop offset='0' stop-color='red'/></linearGradient>\
         <linearGradient id='missing' href='#unknown'><stop offset='0' stop-color='lime'/></linearGradient>\
         </defs><rect width='10' height='10' fill='url(#a)'/>\
-        <rect x='10' width='10' height='10' fill='url(#missing)'/></svg>"""
+        <rect x='10' width='10' height='10' fill='url(#missing)'/></svg>
+        """
 
     let drawing = expect Svg.Drawing.parse(Source)
     let image   = drawing.rasterize(20, 10, 1)
@@ -585,32 +604,35 @@ private func gradientBand(source: string)->[5] Color
 {
     // The referenced gradient is defined after the reference, so the chain is followed once the
     // whole document is read.
-    let forward = gradientBand("""\
-                               <svg width='40' height='8'><rect width='40' height='8' fill='url(#a)'/>\
-                               <linearGradient id='a' href='#b'/>\
-                               <linearGradient id='b'><stop offset='0' stop-color='#ff0000'/>\
-                               <stop offset='1' stop-color='#0000ff'/></linearGradient></svg>""")
+    let forward = gradientBand("""
+        <svg width='40' height='8'><rect width='40' height='8' fill='url(#a)'/>\
+        <linearGradient id='a' href='#b'/>\
+        <linearGradient id='b'><stop offset='0' stop-color='#ff0000'/>\
+        <stop offset='1' stop-color='#0000ff'/></linearGradient></svg>
+        """)
     Swag.require(forward[0].r > 200 and forward[0].b < 60)
     Swag.require(forward[4].b > 200 and forward[4].r < 60)
 
     // A two-step chain, where the middle link states only the geometry.
-    let chained = gradientBand("""\
-                               <svg width='40' height='8'>\
-                               <linearGradient id='c'><stop offset='0' stop-color='#00ff00'/>\
-                               <stop offset='1' stop-color='#000000'/></linearGradient>\
-                               <linearGradient id='d' href='#c' x1='0' y1='0' x2='1' y2='0'/>\
-                               <linearGradient id='e' href='#d'/>\
-                               <rect width='40' height='8' fill='url(#e)'/></svg>""")
+    let chained = gradientBand("""
+        <svg width='40' height='8'>\
+        <linearGradient id='c'><stop offset='0' stop-color='#00ff00'/>\
+        <stop offset='1' stop-color='#000000'/></linearGradient>\
+        <linearGradient id='d' href='#c' x1='0' y1='0' x2='1' y2='0'/>\
+        <linearGradient id='e' href='#d'/>\
+        <rect width='40' height='8' fill='url(#e)'/></svg>
+        """)
     Swag.require(chained[0].g > 200 and chained[4].g < 60)
 
     // A gradient states its own stops, and inheritance never overwrites them.
-    let own = gradientBand("""\
-                           <svg width='40' height='8'>\
-                           <linearGradient id='f'><stop offset='0' stop-color='#ff0000'/>\
-                           <stop offset='1' stop-color='#0000ff'/></linearGradient>\
-                           <linearGradient id='g' href='#f'><stop offset='0' stop-color='#000000'/>\
-                           <stop offset='1' stop-color='#ffffff'/></linearGradient>\
-                           <rect width='40' height='8' fill='url(#g)'/></svg>""")
+    let own = gradientBand("""
+        <svg width='40' height='8'>\
+        <linearGradient id='f'><stop offset='0' stop-color='#ff0000'/>\
+        <stop offset='1' stop-color='#0000ff'/></linearGradient>\
+        <linearGradient id='g' href='#f'><stop offset='0' stop-color='#000000'/>\
+        <stop offset='1' stop-color='#ffffff'/></linearGradient>\
+        <rect width='40' height='8' fill='url(#g)'/></svg>
+        """)
     Swag.require(own[0].r < 60 and own[0].g < 60 and own[0].b < 60)
     Swag.require(own[4].r > 200 and own[4].g > 200 and own[4].b > 200)
 }
@@ -619,12 +641,13 @@ private func gradientBand(source: string)->[5] Color
 // keeps what it states itself.
 #test
 {
-    let cycle = gradientBand("""\
-                             <svg width='40' height='8'>\
-                             <linearGradient id='h' href='#i'><stop offset='0' stop-color='#ffffff'/>\
-                             <stop offset='1' stop-color='#000000'/></linearGradient>\
-                             <linearGradient id='i' href='#h'/>\
-                             <rect width='40' height='8' fill='url(#h)'/></svg>""")
+    let cycle = gradientBand("""
+        <svg width='40' height='8'>\
+        <linearGradient id='h' href='#i'><stop offset='0' stop-color='#ffffff'/>\
+        <stop offset='1' stop-color='#000000'/></linearGradient>\
+        <linearGradient id='i' href='#h'/>\
+        <rect width='40' height='8' fill='url(#h)'/></svg>
+        """)
     Swag.require(cycle[0].r > 200 and cycle[4].r < 60)
 }
 
@@ -633,13 +656,17 @@ private func gradientBand(source: string)->[5] Color
 {
     let options  = Svg.ParseOptions{preferScanFills: true}
     let repeated = expect Svg.Drawing.parse("""
+
         <svg width='64' height='48'>
-          <path d='M10 20c8-16 16-16 24 0 0 8-4 16-12 16-8 0-12-8-12-16z'/>
-        </svg>""", options)
+        <path d='M10 20c8-16 16-16 24 0 0 8-4 16-12 16-8 0-12-8-12-16z'/>
+        </svg>
+        """, options)
     let explicit = expect Svg.Drawing.parse("""
+
         <svg width='64' height='48'>
-          <path d='M10 20c8 -16 16 -16 24 0c0 8 -4 16 -12 16c-8 0 -12 -8 -12 -16z'/>
-        </svg>""", options)
+        <path d='M10 20c8 -16 16 -16 24 0c0 8 -4 16 -12 16c-8 0 -12 -8 -12 -16z'/>
+        </svg>
+        """, options)
     let actual   = repeated.rasterize(64, 48, 1)
     let expected = explicit.rasterize(64, 48, 1)
     Swag.require(actual.isValid() and expected.isValid())
@@ -651,28 +678,32 @@ private func gradientBand(source: string)->[5] Color
 #test
 {
     const Compact = """
+
         <svg width='128' height='96'>
-          <path d='M+4.+4.L+27.+4.+27.+19.+4.+19.Z'/>
-          <path d='M.5e1 9.e0h+1e1v.5e1h-1e1z' transform='translate(50 25) scale(3)'/>
-          <path d='M+4.000244140625+2.5001L+13.81250000000000000001+3.12345l-0.87501+4.77889-7.44444-0.16667z'
-                transform='translate(3 33) scale(4)' fill='red'/>
-          <path d='M.5.5L9.75.5 9.75 5.25.5 5.25Z' transform='translate(8 65) scale(4)'/>
-          <path d='M10 25a8 6 0 0120 2A10 9 0 1058 32a6 8 30 11-10.5-.75'
-                transform='translate(62 0)' fill='none' stroke='blue'/>
-          <path d='M72. 70.H+99.125' stroke='green'/>
-        </svg>"""
+        <path d='M+4.+4.L+27.+4.+27.+19.+4.+19.Z'/>
+        <path d='M.5e1 9.e0h+1e1v.5e1h-1e1z' transform='translate(50 25) scale(3)'/>
+        <path d='M+4.000244140625+2.5001L+13.81250000000000000001+3.12345l-0.87501+4.77889-7.44444-0.16667z'
+        transform='translate(3 33) scale(4)' fill='red'/>
+        <path d='M.5.5L9.75.5 9.75 5.25.5 5.25Z' transform='translate(8 65) scale(4)'/>
+        <path d='M10 25a8 6 0 0120 2A10 9 0 1058 32a6 8 30 11-10.5-.75'
+        transform='translate(62 0)' fill='none' stroke='blue'/>
+        <path d='M72. 70.H+99.125' stroke='green'/>
+        </svg>
+        """
     const Spaced  = """
+
         <svg width='128' height='96'>
-          <path d='M 4 4 L 27 4 L 27 19 L 4 19 Z'/>
-          <path d='M 5 9 h 10 v 5 h -10 z' transform='translate(50 25) scale(3)'/>
-          <path d='M 4.000244140625e0 2.5001e0 L 13.81250000000000000001e0 3.12345e0
-                   l -0.87501e0 4.77889e0 l -7.44444e0 -0.16667e0 z'
-                transform='translate(3 33) scale(4)' fill='red'/>
-          <path d='M 0.5e0 0.5e0 L 9.75e0 0.5e0 L 9.75e0 5.25e0 L 0.5e0 5.25e0 Z' transform='translate(8 65) scale(4)'/>
-          <path d='M 10 25 a 8 6 0 0 1 20 2 A 10 9 0 1 0 58 32 a 6 8 30 1 1 -10.5 -0.75'
-                transform='translate(62 0)' fill='none' stroke='blue'/>
-          <path d='M 72 70 H 99.125e0' stroke='green'/>
-        </svg>"""
+        <path d='M 4 4 L 27 4 L 27 19 L 4 19 Z'/>
+        <path d='M 5 9 h 10 v 5 h -10 z' transform='translate(50 25) scale(3)'/>
+        <path d='M 4.000244140625e0 2.5001e0 L 13.81250000000000000001e0 3.12345e0
+        l -0.87501e0 4.77889e0 l -7.44444e0 -0.16667e0 z'
+        transform='translate(3 33) scale(4)' fill='red'/>
+        <path d='M 0.5e0 0.5e0 L 9.75e0 0.5e0 L 9.75e0 5.25e0 L 0.5e0 5.25e0 Z' transform='translate(8 65) scale(4)'/>
+        <path d='M 10 25 a 8 6 0 0 1 20 2 A 10 9 0 1 0 58 32 a 6 8 30 1 1 -10.5 -0.75'
+        transform='translate(62 0)' fill='none' stroke='blue'/>
+        <path d='M 72 70 H 99.125e0' stroke='green'/>
+        </svg>
+        """
     let options  = Svg.ParseOptions{preferScanFills: true}
     let compact  = expect Svg.Drawing.parse(Compact, options)
     let spaced   = expect Svg.Drawing.parse(Spaced, options)

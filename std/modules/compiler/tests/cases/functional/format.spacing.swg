@@ -1,74 +1,92 @@
 // Space after comma.
 #test
 {
-    const Source = """func foo(a: s32,b: s32,c: s32) {}
-                      func bar()
-                      {
-                          foo(1,2 ,3)
-                      }
-                      """
+    const Source = """
+        func foo(a: s32,b: s32,c: s32) {}
+        func bar()
+        {
+            foo(1,2 ,3)
+        }
 
-    const Expected = """func foo(a: s32, b: s32, c: s32) {}
-                        func bar()
-                        {
-                            foo(1, 2, 3)
-                        }
-                        """
+        """
 
-    const Style = """space-after-comma = true
-                     space-before-comma = false
-                     """
+    const Expected = """
+        func foo(a: s32, b: s32, c: s32) {}
+        func bar()
+        {
+            foo(1, 2, 3)
+        }
+
+        """
+
+    const Style = """
+        space-after-comma = true
+        space-before-comma = false
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
 // Normalize horizontal whitespace.
 #test
 {
-    const Source = """private enum   AuditMode { First }
-                      func   add(first  : s32, second:s32)->s32
-                      {
-                          return  first  +  second
-                      }
-                      """
+    const Source = """
+        private enum   AuditMode { First }
+        func   add(first  : s32, second:s32)->s32
+        {
+            return  first  +  second
+        }
 
-    const Expected = """private enum AuditMode { First }
-                        func add(first: s32, second: s32)->s32
-                        {
-                            return first + second
-                        }
-                        """
+        """
 
-    const Style = """normalize-horizontal-whitespace = true
-                     space-before-colon-in-declarations = false
-                     space-after-colon-in-declarations = true
-                     space-around-binary-operators = true
-                     space-after-comma = true
-                     space-before-comma = false
-                     """
+    const Expected = """
+        private enum AuditMode { First }
+        func add(first: s32, second: s32)->s32
+        {
+            return first + second
+        }
+
+        """
+
+    const Style = """
+        normalize-horizontal-whitespace = true
+        space-before-colon-in-declarations = false
+        space-after-colon-in-declarations = true
+        space-around-binary-operators = true
+        space-after-comma = true
+        space-before-comma = false
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
 // Named argument colons.
 #test
 {
-    const Source = """struct Point { x: s32, y: s32 }
-                      func make()
-                      {
-                          let point = Point{x:1,y:2}
-                      }
-                      """
+    const Source = """
+        struct Point { x: s32, y: s32 }
+        func make()
+        {
+            let point = Point{x:1,y:2}
+        }
 
-    const Expected = """struct Point { x: s32, y: s32 }
-                        func make()
-                        {
-                            let point = Point{x: 1, y: 2}
-                        }
-                        """
+        """
 
-    const Style = """space-before-colon-in-named-arguments = false
-                     space-after-colon-in-named-arguments = true
-                     space-after-comma = true
-                     """
+    const Expected = """
+        struct Point { x: s32, y: s32 }
+        func make()
+        {
+            let point = Point{x: 1, y: 2}
+        }
+
+        """
+
+    const Style = """
+        space-before-colon-in-named-arguments = false
+        space-after-colon-in-named-arguments = true
+        space-after-comma = true
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
@@ -76,34 +94,42 @@
 // runs: those are manual alignment.
 #test
 {
-    const Source = """func bar()
-                      {
-                          var x:    s32 = 0
-                          var yy    =    1
-                      }
-                      """
+    const Source = """
+        func bar()
+        {
+            var x:    s32 = 0
+            var yy    =    1
+        }
 
-    const Style = """space-after-colon-in-declarations = true
-                     space-around-assignment-operator = true
-                     space-after-comma = true
-                     """
+        """
+
+    const Style = """
+        space-after-colon-in-declarations = true
+        space-around-assignment-operator = true
+        space-after-comma = true
+
+        """
     requireUnchanged(Source, Style)
 }
 
 // No space after comma.
 #test
 {
-    const Source = """func bar()
-                      {
-                          var x = [1, 2, 3]
-                      }
-                      """
+    const Source = """
+        func bar()
+        {
+            var x = [1, 2, 3]
+        }
 
-    const Expected = """func bar()
-                        {
-                            var x = [1,2,3]
-                        }
-                        """
+        """
+
+    const Expected = """
+        func bar()
+        {
+            var x = [1,2,3]
+        }
+
+        """
 
     requireFormat(Source, Expected, "space-after-comma = false")
 }
@@ -111,19 +137,23 @@
 // Space around assignment.
 #test
 {
-    const Source = """func bar()
-                      {
-                          var x=1
-                          x+=2
-                      }
-                      """
+    const Source = """
+        func bar()
+        {
+            var x=1
+            x+=2
+        }
 
-    const Expected = """func bar()
-                        {
-                            var x = 1
-                            x += 2
-                        }
-                        """
+        """
+
+    const Expected = """
+        func bar()
+        {
+            var x = 1
+            x += 2
+        }
+
+        """
 
     requireFormat(Source, Expected, "space-around-assignment-operator = true")
 }
@@ -141,13 +171,17 @@
 // Space around binary operators.
 #test
 {
-    const Source = """const X = 1+2*3
-                      const Y = X<8
-                      """
+    const Source = """
+        const X = 1+2*3
+        const Y = X<8
 
-    const Expected = """const X = 1 + 2 * 3
-                        const Y = X < 8
-                        """
+        """
+
+    const Expected = """
+        const X = 1 + 2 * 3
+        const Y = X < 8
+
+        """
 
     requireFormat(Source, Expected, "space-around-binary-operators = true")
 }
@@ -165,17 +199,21 @@
 // Space around arrow.
 #test
 {
-    const Source = """func foo()->s32
-                      {
-                          return 1
-                      }
-                      """
+    const Source = """
+        func foo()->s32
+        {
+            return 1
+        }
 
-    const Expected = """func foo() -> s32
-                        {
-                            return 1
-                        }
-                        """
+        """
+
+    const Expected = """
+        func foo() -> s32
+        {
+            return 1
+        }
+
+        """
 
     requireFormat(Source, Expected, "space-around-arrow = true")
     requireFormat(Expected, Source, "space-around-arrow = false")
@@ -195,23 +233,29 @@
 // Colon in declarations.
 #test
 {
-    const Source = """func bar()
-                      {
-                          var x:s32 = 0
-                          var y : s32 = 0
-                      }
-                      """
+    const Source = """
+        func bar()
+        {
+            var x:s32 = 0
+            var y : s32 = 0
+        }
 
-    const Expected = """func bar()
-                        {
-                            var x: s32 = 0
-                            var y: s32 = 0
-                        }
-                        """
+        """
 
-    const Style = """space-before-colon-in-declarations = false
-                     space-after-colon-in-declarations = true
-                     """
+    const Expected = """
+        func bar()
+        {
+            var x: s32 = 0
+            var y: s32 = 0
+        }
+
+        """
+
+    const Style = """
+        space-before-colon-in-declarations = false
+        space-after-colon-in-declarations = true
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
@@ -222,28 +266,34 @@
 
     const Expected = "enum E: u32 { A }\n"
 
-    const Style = """space-before-colon-in-base-clause = false
-                     space-after-colon-in-declarations = true
-                     """
+    const Style = """
+        space-before-colon-in-base-clause = false
+        space-after-colon-in-declarations = true
+
+        """
     requireFormat(Source, Expected, Style)
 }
 
 // Inside parentheses.
 #test
 {
-    const Source = """func foo(a: s32) {}
-                      func bar()
-                      {
-                          foo(1)
-                      }
-                      """
+    const Source = """
+        func foo(a: s32) {}
+        func bar()
+        {
+            foo(1)
+        }
 
-    const Expected = """func foo( a: s32 ) {}
-                        func bar()
-                        {
-                            foo( 1 )
-                        }
-                        """
+        """
+
+    const Expected = """
+        func foo( a: s32 ) {}
+        func bar()
+        {
+            foo( 1 )
+        }
+
+        """
 
     requireFormat(Source, Expected, "space-inside-parentheses = true")
     requireFormat(Expected, Source, "space-inside-parentheses = false")
@@ -263,19 +313,23 @@
 // Inside brackets.
 #test
 {
-    const Source = """func bar()
-                      {
-                          var a = [1, 2]
-                          var b = a[0]
-                      }
-                      """
+    const Source = """
+        func bar()
+        {
+            var a = [1, 2]
+            var b = a[0]
+        }
 
-    const Expected = """func bar()
-                        {
-                            var a = [ 1, 2 ]
-                            var b = a[ 0 ]
-                        }
-                        """
+        """
+
+    const Expected = """
+        func bar()
+        {
+            var a = [ 1, 2 ]
+            var b = a[ 0 ]
+        }
+
+        """
 
     requireFormat(Source, Expected, "space-inside-brackets = true")
     requireFormat(Expected, Source, "space-inside-brackets = false")
@@ -284,17 +338,21 @@
 // Cast arguments.
 #test
 {
-    const Source = """func bar()
-                      {
-                          var x = cast(s64,12)
-                      }
-                      """
+    const Source = """
+        func bar()
+        {
+            var x = cast(s64,12)
+        }
 
-    const Expected = """func bar()
-                        {
-                            var x = cast(s64, 12)
-                        }
-                        """
+        """
+
+    const Expected = """
+        func bar()
+        {
+            var x = cast(s64, 12)
+        }
+
+        """
 
     requireFormat(Source, Expected, "space-after-comma = true")
     requireFormat(Expected, Source, "space-after-comma = false")
@@ -303,17 +361,21 @@
 // After keyword.
 #test
 {
-    const Source = """func bar(x: bool)
-                      {
-                          if(x) { return; }
-                      }
-                      """
+    const Source = """
+        func bar(x: bool)
+        {
+            if(x) { return; }
+        }
 
-    const Expected = """func bar(x: bool)
-                        {
-                            if (x) { return; }
-                        }
-                        """
+        """
+
+    const Expected = """
+        func bar(x: bool)
+        {
+            if (x) { return; }
+        }
+
+        """
 
     requireFormat(Source, Expected, "space-after-keyword = true")
     requireFormat(Expected, Source, "space-after-keyword = false")
@@ -324,21 +386,25 @@
 // operand: gluing it would spell an identifier.
 #test
 {
-    const Source = """func bar(v: bool)
-                      {
-                          var x = - 1
-                          var y = ~ 1
-                          var z = not v
-                      }
-                      """
+    const Source = """
+        func bar(v: bool)
+        {
+            var x = - 1
+            var y = ~ 1
+            var z = not v
+        }
 
-    const Expected = """func bar(v: bool)
-                        {
-                            var x = -1
-                            var y = ~1
-                            var z = not v
-                        }
-                        """
+        """
+
+    const Expected = """
+        func bar(v: bool)
+        {
+            var x = -1
+            var y = ~1
+            var z = not v
+        }
+
+        """
 
     requireFormat(Source, Expected, "space-after-unary-operator = false")
 }
@@ -347,14 +413,16 @@
 // including before a parenthesized operand.
 #test
 {
-    const Source = """func bar(p: *s32)
-                      {
-                          var x = deref p
-                          deref p = 1
-                          var y = deref cast(*u32, p)
-                          var z = ref (x)
-                      }
-                      """
+    const Source = """
+        func bar(p: *s32)
+        {
+            var x = deref p
+            deref p = 1
+            var y = deref cast(*u32, p)
+            var z = ref (x)
+        }
+
+        """
 
     requireUnchanged(Source, "space-after-unary-operator = true")
 }
@@ -364,17 +432,19 @@
 // prefix policy keyword in front of the same chain keeps its own.
 #test
 {
-    const Source = """impl A
-                      {
-                          mtd f()
-                          {
-                              let cap = unwrap me.capture
-                              let font = unwrap me.font().regular
-                              let size = ref me.bar.items[0]!.size
-                              let item = unwrap try me.bar.load()
-                          }
-                      }
-                      """
+    const Source = """
+        impl A
+        {
+            mtd f()
+            {
+                let cap = unwrap me.capture
+                let font = unwrap me.font().regular
+                let size = ref me.bar.items[0]!.size
+                let item = unwrap try me.bar.load()
+            }
+        }
+
+        """
 
     requireUnchanged(Source, "space-after-keyword = true")
     requireUnchanged(Source, "space-after-keyword = true\nnormalize-horizontal-whitespace = true")
@@ -384,17 +454,21 @@
 // option only drives the parenthesized condition of control statements.
 #test
 {
-    const Source = """func bar(x: bool)
-                      {
-                          if (x) { return; }
-                      }
-                      """
+    const Source = """
+        func bar(x: bool)
+        {
+            if (x) { return; }
+        }
 
-    const Expected = """func bar(x: bool)
-                        {
-                            if(x) { return; }
-                        }
-                        """
+        """
+
+    const Expected = """
+        func bar(x: bool)
+        {
+            if(x) { return; }
+        }
+
+        """
 
     requireFormat(Source, Expected, "space-before-parentheses = never")
     requireFormat(Expected, Source, "space-before-parentheses = control-statements")
@@ -403,19 +477,23 @@
 // Inside braces of literals.
 #test
 {
-    const Source = """struct Point { x: s32, y: s32 }
-                      func bar()
-                      {
-                          var p = Point{1, 2}
-                      }
-                      """
+    const Source = """
+        struct Point { x: s32, y: s32 }
+        func bar()
+        {
+            var p = Point{1, 2}
+        }
 
-    const Expected = """struct Point { x: s32, y: s32 }
-                        func bar()
-                        {
-                            var p = Point{ 1, 2 }
-                        }
-                        """
+        """
+
+    const Expected = """
+        struct Point { x: s32, y: s32 }
+        func bar()
+        {
+            var p = Point{ 1, 2 }
+        }
+
+        """
 
     requireFormat(Source, Expected, "space-inside-braces = true")
 }

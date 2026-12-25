@@ -55,250 +55,252 @@ struct StrictPlace
 }
 
 // What each source starts with.
-const StrictHeader = """#global #[Swag.StrictSafety]
-#global namespace Attack
-#global public
-#global #[Swag.LevelOrder("Low", "Shared", "High", "Leaf")]
-using Core
+const StrictHeader = """
+    #global #[Swag.StrictSafety]
+    #global namespace Attack
+    #global public
+    #global #[Swag.LevelOrder("Low", "Shared", "High", "Leaf")]
+    using Core
 
-struct Locks
-{
+    struct Locks
+    {
     #[Swag.Level("Low")]
     first: Swag.Mutex
     #[Swag.Level("High")]
     second: Swag.Mutex
-}
+    }
 
-struct Box
-{
+    struct Box
+    {
     name:    String
     numbers: Array!{u32}
-}
+    }
 
-struct Shown
-{
+    struct Shown
+    {
     #[Swag.View]
     text: string
-}
+    }
 
-struct Shared
-{
+    struct Shared
+    {
     #[Swag.Level("Shared")]
     lock: Swag.Mutex
     #[Swag.GuardedBy("lock")]
     name: String
     #[Swag.GuardedBy("lock")]
     numbers: Array!{u32}
-}
+    }
 
-struct Item
-{
+    struct Item
+    {
     name: String
-}
+    }
 
-struct Link
-{
+    struct Link
+    {
     #[Swag.View]
     box: *Box
-}
+    }
 
-struct Fork
-{
+    struct Fork
+    {
     #[Swag.View]
     left: *Link
     #[Swag.View]
     right: *Link
-}
+    }
 
-interface IText
-{
+    interface IText
+    {
     mtd const size()->u64
-        where never locks;
+    where never locks;
     mtd text()->string
-        where never locks
-        where result from me;
+    where never locks
+    where result from me;
     mtd empty()
-        where locks Leaf
-        where ends me;
-}
+    where locks Leaf
+    where ends me;
+    }
 
-impl IText for Item
-{
+    impl IText for Item
+    {
     mtd const impl size()->u64
-        where never locks => .name.length
+    where never locks => .name.length
 
     mtd impl text()->string
-        where never locks
-        where result from me => .name.toString()
+    where never locks
+    where result from me => .name.toString()
 
     mtd impl empty()
-        where locks Leaf
-        where ends me
+    where locks Leaf
+    where ends me
     {
-        .name.clear()
+    .name.clear()
     }
-}
+    }
 
-struct Button
-{
+    struct Button
+    {
     #[Swag.View]
     onClick: func||()
-}
+    }
 
-struct Registry
-{
+    struct Registry
+    {
     owners: Array!{Own!{Item}}
     table:  HandleTable!{Item}
-}
+    }
 
-impl Registry
-{
-    mtd create(name: string)->Handle!{Item}
-        where ends me
+    impl Registry
     {
-        var own    = Own!{Item}.create(Item{String.from(name)})
-        let handle = .table.add(own.getMutable())
-        .owners.add(#move own)
-        return handle
+    mtd create(name: string)->Handle!{Item}
+    where ends me
+    {
+    var own    = Own!{Item}.create(Item{String.from(name)})
+    let handle = .table.add(own.getMutable())
+    .owners.add(#move own)
+    return handle
     }
 
     mtd const find(handle: Handle!{Item})->maybe *Item
-        where never locks => .table.find(handle)
+    where never locks => .table.find(handle)
 
     mtd release(handle: Handle!{Item})
-        where ends me
-        where ends any Item
+    where ends me
+    where ends any Item
     {
-        let found = .table.find(handle)
-        discard .table.remove(handle)
-        for i in .owners.count
-        {
-            if .owners[i].get() == found
-            {
-                .owners.removeAt(i)
-                return
-            }
-        }
+    let found = .table.find(handle)
+    discard .table.remove(handle)
+    for i in .owners.count
+    {
+    if .owners[i].get() == found
+    {
+    .owners.removeAt(i)
+    return
     }
-}
+    }
+    }
+    }
 
-struct Node
-{
+    struct Node
+    {
     name: String
     #[Swag.Owns]
     nodes: Array!{*Node}
-}
+    }
 
-impl Node
-{
-    mtd opDrop()
-        where ends .nodes
-        where drops Node
+    impl Node
     {
-        .clear()
+    mtd opDrop()
+    where ends .nodes
+    where drops Node
+    {
+    .clear()
     }
 
     mtd create()->*Node
-        where ends .nodes
+    where ends .nodes
     {
-        let node = Memory.new!{Node}()
-        .nodes.add(node)
-        return node
+    let node = Memory.new!{Node}()
+    .nodes.add(node)
+    return node
     }
 
     mtd clear()
-        where ends .nodes
-        where drops Node
+    where ends .nodes
+    where drops Node
     {
-        while not .nodes.isEmpty()
-        {
-            Memory.delete(.nodes.popBack())
-        }
+    while not .nodes.isEmpty()
+    {
+    Memory.delete(.nodes.popBack())
     }
-}
+    }
+    }
 
-struct Keeper
-{
+    struct Keeper
+    {
     #[Swag.View]
     node: *Node
-}
+    }
 
-func clearNode(node: *Node)
+    func clearNode(node: *Node)
     where ends any Node
     where drops Node
-{
+    {
     node.clear()
-}
+    }
 
-var g_Sum:  Swag.AtomicValue!{u32}
-var g_Dice: Swag.AtomicValue!{u32}
+    var g_Sum:  Swag.AtomicValue!{u32}
+    var g_Dice: Swag.AtomicValue!{u32}
 
-func use(value: u32)
+    func use(value: u32)
     where never locks
-{
+    {
     discard g_Sum.add(value)
-}
+    }
 
-func flips()->bool
+    func flips()->bool
     where never locks => (g_Dice.add(0x9E37_79B1) >> 15) & 1 == 0
 
-func textOf(name: *const String)->string
+    func textOf(name: *const String)->string
     where result from name
     where never locks => name.toString()
 
-func firstOfAll(texts: string...)->string
+    func firstOfAll(texts: string...)->string
     where result from texts
     where never locks => texts[0]
 
-func textIn(value: any)->string
+    func textIn(value: any)->string
     where never locks => assume cast(string, value)
 
-func same(text: string)->string
+    func same(text: string)->string
     where result from text
     where never locks => text
 
-func wipe(name: *String)
+    func wipe(name: *String)
     where ends name
     where locks Leaf
-{
+    {
     name.clear()
-}
+    }
 
-func grow(numbers: *Array!{u32})
+    func grow(numbers: *Array!{u32})
     where ends numbers
     where locks Leaf
-{
+    {
     numbers.add(1)
-}
+    }
 
-func firstOf(names: *Array!{String})->*String
+    func firstOf(names: *Array!{String})->*String
     where result from names
     where never locks => ref names[0]
 
-func choose(left, right: string)->string
+    func choose(left, right: string)->string
     where result from left or right
     where never locks => flips() ? left : right
 
-func linkOf(fork: *Fork)->*Link
+    func linkOf(fork: *Fork)->*Link
     where result from fork
     where never locks => flips() ? fork.left : fork.right
 
-func boxOf(fork: *Fork)->*Box
+    func boxOf(fork: *Fork)->*Box
     where result from fork
     where never locks => flips() ? fork.left.box : fork.right.box
 
-func boxIn(link: *Link)->*Box
+    func boxIn(link: *Link)->*Box
     where result from link
     where never locks => link.box
 
-func shows(shown: *Shown, text: string)
+    func shows(shown: *Shown, text: string)
     where shown keeps text
     where never locks
-{
+    {
     shown.text = text
-}
+    }
 
-"""
+
+    """
 
 private const Owners: [9] StrictKind = [.Name, .Numbers, .Names, .Box, .Item, .Registry, .Shared, .Shared, .Tree]
 private const LinkWays: [..] const string = ["%.box", "boxIn(ref %)"]

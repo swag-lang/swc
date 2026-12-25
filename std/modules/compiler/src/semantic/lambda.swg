@@ -29,6 +29,7 @@ struct ClosureCapture
     reduction: TokenKind        // Captured with `reduce`: the operator that joins its parts, or `Invalid`
     flags:     OperandFlags     // What the closure can do with it
     isFixed:   bool             // The name itself cannot be written, although its fields can
+    uses:      u32              // Attributes of the captured variable, in a strict source
 }
 
 // Returns the body of a declared function or of a function value.
@@ -235,11 +236,36 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartitio
             return not body.unsupported(node, "the capture of a value with this alignment").isError()
         }
 
+        item.uses = body.builder.isStrict and tree.kindOf(node) == .Identifier ? usesOf(body, program.nameOf(body.unit, tree.node(last).token)) : 0
         captures.add(item)
         values.add(value)
     }
 
     return isRight
+}
+
+// Returns the attributes of a variable of the function, or zero.
+private func usesOf(body: *const Body, name: NameId)->u32
+{
+    let program = body.program
+    for i in reversed(body.locals.count) where body.locals[i].name == name
+    {
+        let local = ref body.locals[i]
+        if not local.isParam or body.function >= program.functions.count
+        {
+            return local.uses
+        }
+
+        let info = ref program.functions[body.function]
+        for i in info.firstParam until info.firstParam + info.paramCount where program.params[i].name == name
+        {
+            return program.params[i].uses
+        }
+
+        return local.uses
+    }
+
+    return 0
 }
 
 // Checks a variable captured with `reduce`, whose parts are joined in any order: the result has to be the same in each one.

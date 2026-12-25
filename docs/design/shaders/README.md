@@ -812,6 +812,8 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | `restir`, shading, software | 57434 for 80430 | 14358 for 20107 | Yes |
 | `restir`, shading, ray queries | 48448 for 60155 | 12112 for 15039 | Yes |
 | `restir`, filter | 5580 for 6708 | 786 for 1104 | Yes, with 17 reads for 23. A pipeline of its own takes it from 192 registers to 48, in both languages |
+| `upscale`, spatial | 1230 for 1613 | 177 for 177 | Yes |
+| `upscale`, temporal | 4993 for 5080 | 999 for 1021 | Throughput yes, 2.5 % over in latency on navi21: 5412 for 5278 |
 | `texturecook.bc7` | 9689 for 9681 | 6328 for 6319 | Yes |
 | `probecache` | 7666 for 8322 | 737 for 762 | Yes |
 | `probeschedule` | 59741 for 89652 | 15533 for 15863 | Yes |

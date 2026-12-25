@@ -233,6 +233,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `swagvault` (+27%), from 1,439 to 1,624 in `core` (+13%) and from 74,226 to 79,418 in `gui` (+7%). In the compiler, the second judgments take
   1,416 M of the 2,253. What the calls can end takes 602 M, and what a function shows 357 M, in both judgments. Next: judge the second time only the
   parts of a body that hold a view across such a call, if no error is lost.
+- Cost, open for the code of others: a function that gives a large state to a closure, or to a call that nothing describes, is slow to check. Each
+  address of the state is one that the call can read and change: with 2,000 of them, `checkStrict` of the compiler took 33 of the 53 M
+  steps of its module. Its sources were changed: each thread now has its state as a variable of its closure. A program that keeps such a state in one place
+  still pays it. Next: tie the places of a large object that no instruction of the function names as one place.
 - Evidence: in a function as large as `Svg.Parser.parseContent`, a local list cannot be told apart from the object that it is moved into
   later, so that a change of its objects before the move asks `ends any`. A private function that builds the list solves it.
 - `Voice.codec` of `audio` can take `Swag.Owns` once `ICodec` has a method that says `drops ICodec`. Each codec has to write it.

@@ -92,6 +92,7 @@ func parseGitHubRelease(json: string, tagPrefix: string = "")->Release fail
         if Utf8.startsWith(digest, "sha256:") and digest.count == "sha256:".count + 64
         {
             added.sha256 = digest["sha256:".count to]
+            added.sha256.makeLower(.Unicode)
         }
 
         result.assets.add(#move added)

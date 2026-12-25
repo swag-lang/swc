@@ -141,7 +141,7 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     Swag.require(Utf8.contains(cast([..] const u8, unguarded), "run ok: jit\n"), unguarded.toString())
 }
 
-// Every source of a module sees the names that a `using` at the top of one of them lends.
+// Each source of a module writes the `using` whose names it takes.
 //
 // A source can hold an `impl` that uses the private methods of the type. The rest of the module cannot.
 #test
@@ -150,7 +150,7 @@ private const Setup = "#run\n{\n    let cfg = unwrap Swag.compiler().getBuildCfg
     var work: DriverWorkspace
     work.add("w/modules/one/module.swg", Project)
     work.add("w/modules/one/src/a.swg", "using Lib\nstruct S { n: s32 }\nprivate impl S { mtd one()->s32 => .n + value() }\n")
-    work.add("w/modules/one/src/b.swg", "impl S { mtd all()->s32 => .one() * 10 + value() }\nnamespace Lib { func value()->s32 => 4 }\n")
+    work.add("w/modules/one/src/b.swg", "using Lib\nimpl S { mtd all()->s32 => .one() * 10 + value() }\nnamespace Lib { func value()->s32 => 4 }\n")
     work.add("w/modules/one/src/c.txt", "abc")
     work.add("w/modules/one/src/d.swg", "#main { var s = S{1}; const C = #include(\"c.txt\"); Swag.print(s.all(), C.count, C[2], \"\\n\") }\n")
     let actual = work.run("run -w w -m one")

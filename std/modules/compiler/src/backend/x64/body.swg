@@ -268,6 +268,7 @@ struct Body
         zeroJoiner: ZeroJoiner
         rootPairer: RootPairer
         overflows:  OverflowFlags
+        latches:    LatchCopier
         stepper:    IndexStepper
         widths:     ValueWidths
         order:      Array!{u32}     // IR block at each position of the layout
@@ -346,6 +347,7 @@ impl Body
         .zeroJoiner.run(me)
         .stepper.run(me)
         .overflows.run(me)
+        .latches.run(me)
         .findInnerLoops()
         .markRecomputed()
         .removeUnused()

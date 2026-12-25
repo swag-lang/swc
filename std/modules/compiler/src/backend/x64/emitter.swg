@@ -209,6 +209,7 @@ struct Emitter
         saved:      u32     // Callee-saved registers to restore
         saveBase:   s32     // Offset of the saved vector registers
         spillBase:  s32
+        homeBase:   s32     // Offset of the vectors that a loop reads there
         incoming:   s32          // Offset of the first stack argument of the function
         flags:      FlagTest     // What the last comparison written left in the flags
         zeroReg:    Reg          // Register whose value the zero flag tells, up to offset `zeroEnd` of the code
@@ -1061,6 +1062,16 @@ private impl Emitter
             size  = (size + 15) & ~15_s32
         }
 
+        // One loop at a time uses them.
+        var homes = 0_u32
+        for loop in .body.vectorLoops
+        {
+            homes = Math.max(homes, loop.homes)
+        }
+
+        .homeBase = size
+        size      += cast(s32, homes) * VectorBytes
+
         .saveBase = size
         size      += cast(s32, Math.countOnes(.saved >> 16)) * 16
 
@@ -1077,6 +1088,7 @@ private impl Emitter
         if not .moved
         {
             .spillBase -= size
+            .homeBase  -= size
             .saveBase  -= size
             for i in .slots.count
             {
@@ -5222,6 +5234,16 @@ private impl Emitter
         switch inst.form
         {
         case .Setup:
+
+            // What goes to the frame passes through a register that nothing uses yet.
+            for i in loop.first until loop.end where .body.vectorOps[i].isPooled and .body.vectorOps[i].shape == .Broadcast
+            {
+                let op  = ref .body.vectorOps[i]
+                let reg = cast(u8, Math.trailingZeros(loop.clobbers))
+                .broadcast(reg, op.address, op.type)
+                .asm.vex(true, .None, .Op0F, 0x11, reg, NoReg, .vectorOperand(i, 0))
+            }
+
             for i in loop.first until loop.end
             {
                 .emitVectorSetup(ref .body.vectorOps[i], loop.copies)
@@ -5311,7 +5333,10 @@ private impl Emitter
             }
 
         case .Broadcast:
-            .broadcast(dst, op.address, op.type)
+            if not op.isPooled
+            {
+                .broadcast(dst, op.address, op.type)
+            }
 
         case .Index:
 
@@ -5387,10 +5412,15 @@ private impl Emitter
         .asm.vex(true, .P66, .Op0F38, Opcodes[size], dst, NoReg, from)
     }
 
-    // Returns part `c` of the result of operation `index`, or the memory that holds a constant.
+    // Returns part `c` of the result of operation `index`, or the memory that holds what is the same through the loop.
     mtd vectorOperand(index, c: u32)->Operand
     {
         let op = ref .body.vectorOps[index]
+        if op.isPooled and op.shape == .Broadcast
+        {
+            return memOperand(Mem{base: Rsp, disp: .homeBase + cast(s32, op.imm) * VectorBytes})
+        }
+
         return op.isPooled ? memOperand(.poolVector([op.imm, op.imm, op.imm, op.imm])) : regOperand(op.register(c))
     }
 
@@ -5520,7 +5550,7 @@ private impl Emitter
                 asm.byte(0x55)
 
             case .MulAdd:
-                .emitVectorMulAdd(op, dst, a, ops[op.b].register(c), ops[op.c].register(c))
+                .emitVectorMulAdd(op, dst, c)
 
             case .Compare:
                 asm.vex(not .isHalfStep, op.code.prefix, op.code.map, cast(u8, op.code.opcode), dst, a, .vectorOperand(op.b, c), trail: 1)
@@ -5776,23 +5806,43 @@ private impl Emitter
     }
 
     // Computes `a * b + c`, in place of one of them when `dst` holds it.
-    mtd emitVectorMulAdd(op: *const VectorOp, dst, a, b, c: Reg)
+    // Writes part `k` of `op`. One of the operands can be in memory.
+    mtd emitVectorMulAdd(op: *const VectorOp, dst: Reg, k: u32)
     {
         let asm    = ref .asm
+        let ops    = .body.vectorOps.storage()
         let opcode = cast(u8, op.code.opcode)
         let double = op.type == .F64
-        if dst != c and (dst == a or dst == b)
+        let a      = ops[op.a].isPooled ? NoReg : ops[op.a].register(k)
+        let b      = ops[op.b].isPooled ? NoReg : ops[op.b].register(k)
+        let c      = ops[op.c].isPooled ? NoReg : ops[op.c].register(k)
+        let moves  = dst != a and dst != b and dst != c
+        if c == NoReg or (dst != c and not moves)
         {
-            asm.vex(not .isHalfStep, .P66, .Op0F38, opcode, dst, dst == a ? b : a, regOperand(c), w: double)
+            // `dst` takes one of the factors, and the other one is in a register too unless the sum is.
+            if moves
+            {
+                asm.vex(not .isHalfStep, .None, .Op0F, 0x28, dst, NoReg, regOperand(a))
+            }
+
+            let other = dst == b ? op.a : op.b
+            if ops[other].isPooled
+            {
+                asm.vex(not .isHalfStep, .P66, .Op0F38, opcode - 0x10, dst, c, .vectorOperand(other, k), w: double)
+                return
+            }
+
+            asm.vex(not .isHalfStep, .P66, .Op0F38, opcode, dst, ops[other].register(k), .vectorOperand(op.c, k), w: double)
             return
         }
 
-        if dst != c
+        if moves
         {
             asm.vex(not .isHalfStep, .None, .Op0F, 0x28, dst, NoReg, regOperand(c))
         }
 
-        asm.vex(not .isHalfStep, .P66, .Op0F38, opcode + 0x10, dst, a, regOperand(b), w: double)
+        let isSwapped = a == NoReg
+        asm.vex(not .isHalfStep, .P66, .Op0F38, opcode + 0x10, dst, isSwapped ? b : a, .vectorOperand(isSwapped ? op.a : op.b, k), w: double)
     }
 
     mtd emitVectorLoad(op: *const VectorOp, dst: Reg, mem: Mem)

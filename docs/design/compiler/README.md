@@ -336,7 +336,7 @@ it, so discuss the contract before the code.
   with `backend.math.fma`, which `release` and `release-safe` set. An expression whose operands are all constants is
   computed by the semantic pass, one operation after the other: its value is the same in every configuration.
 - What it leaves alone is stated by the sources: a product read twice, a total that a loop adds to unless it is a vector,
-  whose turns would wait longer, and a function under `Swag.StrictFloat`. A loop of at most eight turns that starts a new
+  whose turns would wait longer, and a function under `Swag.StrictFloat`. A loop of two to eight turns that starts a new
   total is short enough to be merged: other work waits for its end, not for each turn. Of `a * b - c * d`, the second product is the
   one merged, but the first one in a loop, which then waits less for what it computes from itself. A golden image can
   change by one level when these rules do, and by more where a rounding decides the side of an edge.

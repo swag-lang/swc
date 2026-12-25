@@ -291,7 +291,7 @@ private impl Contraction
         let limit = .constantOf(function, test.b)
         return from != null and
                limit != null and
-               from.imm < limit.imm and
+               from.imm + step < limit.imm and
                limit.imm <= Swag.S32.Max and
                (limit.imm - from.imm - 1) / step < MaxShortTurns
     }

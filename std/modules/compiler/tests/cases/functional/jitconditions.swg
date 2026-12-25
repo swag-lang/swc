@@ -225,8 +225,8 @@ impl ConditionWriter
                     for isTurned in [false, true]
                     {
                         let truth  = b.op(op, type, isTurned ? bound : value, isTurned ? value : bound)
-                        let picked = b.op(.Select, .I64, sum, 2, b.op(op, type, isTurned ? bound : value, isTurned ? value : bound))
-                        sum = b.op(.Add, .I64, b.op(.Mul, .I64, picked, b.integer(.I64, 5)), b.op(.ExtendU, .I64, truth))
+                        let picked = b.op(.Select, .I64, 1, 2, b.op(op, type, isTurned ? bound : value, isTurned ? value : bound))
+                        sum = b.op(.Mul, .I64, b.op(.Add, .I64, b.op(.Xor, .I64, sum, picked), b.op(.ExtendU, .I64, truth)), b.integer(.I64, 5))
                     }
                 }
             }

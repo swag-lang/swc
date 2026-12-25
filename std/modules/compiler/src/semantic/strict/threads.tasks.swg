@@ -458,6 +458,12 @@ private impl TaskChecker
                 .report(.StrictErrMissingClause, loan.at, {"what", String.from(program.names.get(program.params[function.info.firstParam + param].name))})
             }
 
+        case .Capture where function.info.isClosure and not loan.isJoined and loan.group.root != .Slot:
+
+            // Who calls the closure does not see that a task has it.
+            loan.isRefused = true
+            .report(.StrictErrNotSendable, loan.at, {"name", String.from(name)})
+
         default:
             break
         }
@@ -967,7 +973,7 @@ private func showsViews(program: *const Program, signatures: *const StrictSignat
 }
 
 // Returns whether something can be written through a value, after `skip` pointers.
-private func writesBelow(program: *const Program, type: TypeId, skip: u32, depth = 0_u32)->bool
+func writesBelow(program: *const Program, type: TypeId, skip: u32, depth = 0_u32)->bool
 {
     const MaxDepth = 8
     if depth > MaxDepth

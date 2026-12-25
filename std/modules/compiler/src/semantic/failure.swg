@@ -7,7 +7,7 @@ using Core
 private const ErrorCapacity = 496_u64
 
 // Offset of the value in `Swag.Error`, after the word that tells its type.
-private const ErrorContent = 16_u64
+internal const ErrorContent = 16_u64
 
 // Offset in `Swag.Error` of the address its texts were written for, or zero.
 private const ErrorOrigin = 8_u64
@@ -438,6 +438,12 @@ func lowerFail(body: *Body, node: NodeId)
             else
             {
                 body.store(target, value)
+                if value.isKnown() and lifetime & .Drop
+                {
+                    // Its end runs too, and the value is only there now.
+                    body.builder.markLeave(state, value.type, ErrorContent, body.sizeOf(value.type), isBoxed: false)
+                }
+
                 emitHook(body, .PostCopy, target)
             }
 

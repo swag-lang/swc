@@ -39,6 +39,7 @@ One access happens before another in these cases, and through any chain of them:
   partition happens before the statement after the loop;
 - the end of one task of a 'Swag.Executor' happens before the next one starts;
 - giving the value of a 'Swag.Promise' happens before the 'wait' that receives it returns;
+- sending a value to a 'Swag.channel' happens before the 'receive' that takes it returns;
 - an atomic write happens before an atomic read that returns the value it wrote, with the
   orders described below.
 
@@ -70,6 +71,16 @@ the code after a join reads what the partitions wrote.
     group.spawn(func|#move giver|() { giver.give(42); })
     Swag.require((expect receiver.wait()) == 42)
     expect group.join()
+}
+
+// A channel carries many. This one has a place for each value, so that no send waits.
+#test
+{
+    let (sender, receiver) = Swag.channel!{u32}(2)
+    expect sender.send(1)
+    expect sender.send(2)
+    Swag.require((expect receiver.receive()) == 1)
+    Swag.require((expect receiver.receive()) == 2)
 }
 
 /**

@@ -95,6 +95,7 @@ impl ThreadChecker
         .findings = findings
         .start()
         .reportEscape()
+        .checkErrors()
         if .waited or
            not .given.isEmpty() or
            .promises.owesSomething() or
@@ -179,6 +180,99 @@ private impl ThreadChecker
         .function = null
         .findings = null
         .places.forget()
+    }
+
+    // Checks the errors that the function gives: their end runs wherever a caller drops them, under any lock.
+    mtd checkErrors()
+    {
+        let function = unwrap .function
+        let program  = function.program
+        for ref mark in function.marks.leaves
+        {
+            if mark.isBoxed
+            {
+                if not .isCaught(mark.address, mark.offset)
+                {
+                    .report(.StrictErrLockOrder, mark.position)
+                }
+            }
+            else if function.effects.canErrorLock(program, mark.type)
+            {
+                .report(.StrictErrLockOrder, mark.position, {"what", program.typeName(mark.type)})
+            }
+        }
+    }
+
+    // Returns whether an address is the one of the value in an error that the function caught, which was judged where it was made.
+    mtd const isCaught(address: IrValue, offset: u64)->bool
+    {
+        let function = unwrap .function
+        let program  = function.program
+        for ref inst in function.code.code where inst.op == .Call and inst.imm != 0
+        {
+            if isOfError(program, ref program.functions[program.owners[inst.a]], "opDrop") and isWithin(function.code, address, offset, function.code.arguments[inst.b])
+            {
+                return true
+            }
+        }
+
+        // A variable that only receives what `Swag.Error.value` returns.
+        var places: ThreadPlaces
+        places.read(function.code, function.effects.testCalls())
+        var place = places.placeOf(address).at(offset)
+        for ref inst in function.code.code where inst.op == .Load and inst.dst == address
+        {
+            // The code only names what the value shows, which is its first word.
+            place = places.placeOf(inst.a).at(inst.imm)
+        }
+
+        if place.root != .Slot
+        {
+            return false
+        }
+
+        var isGiven = false
+        for ref inst in function.code.code
+        {
+            switch inst.op
+            {
+            case .Store, .MemCopy, .Vector, .AtomicStore, .AtomicExchange:
+                let target = places.placeOf(inst.a)
+                if target.root == .Slot and target.index == place.index
+                {
+                    return false
+                }
+
+            case .Call, .CallIndirect, .CallHost:
+                for i in cast(u32, inst.imm)
+                {
+                    let target = places.placeOf(function.code.arguments[inst.b + i])
+                    let callee = inst.op == .Call ? program.owners[inst.a] : NoValue
+                    if target.root != .Slot or
+                       target.index != place.index or
+                       callee != NoValue and
+                       function.effects.callOf(callee) == .Test
+                    {
+                        continue
+                    }
+
+                    if i != 0 or
+                       callee == NoValue or
+                       not target.isSame(place) or
+                       not isOfError(program, ref program.functions[callee], "value")
+                    {
+                        return false
+                    }
+
+                    isGiven = true
+                }
+
+            default:
+                break
+            }
+        }
+
+        return isGiven
     }
 
     // Reports a closure that can run after the call, where the signature does not say it.
@@ -643,6 +737,11 @@ private impl ThreadChecker
             }
 
             .meet(at, {level: body == NoValue ? AnyLevel : effects.of(program, body).level}, "waitUntil")
+            return
+
+        case .Release:
+            let ended = effects.releaseOf(program, ref .places, first)
+            .meet(at, ended == NoValue ? ThreadEffect{level: AnyLevel} : effects.of(program, ended), nameOfCallee(program, callee).toString())
             return
 
         case .Test:
@@ -1334,4 +1433,46 @@ private func isScopedLock(program: *const Program, function: u32)->bool
                  module != NoModule and
                  program.names.get(program.symbols[program.modules[module].space].name) == "Core"
     return isBase and (name == "scopedLock" or name == "scopedLockShared" or name == "sharedLock" or name == "lockAll")
+}
+
+// Returns whether a function is a method of `Swag.Error`.
+private func isOfError(program: *const Program, info: *const FunctionInfo, name: string)->bool
+{
+    let layout = program.types.kindOf(info.receiver) == .Struct ? program.types.structOf(info.receiver).symbol : 0_u32
+    return layout != 0 and
+           info.symbol != 0 and
+           program.names.get(program.symbols[layout].name) == "Error" and
+           moduleOf(program, program.symbols[layout].unit) == RuntimeModule and
+           program.names.get(program.symbols[info.symbol].name) == name
+}
+
+// Returns whether an address is the one of the content of an error, which the code computes from the address of this error.
+private func isWithin(code: *const IrFunction, address: IrValue, offset: u64, error: IrValue)->bool
+{
+    var sum = 0_u32
+    for ref inst, i in code.code where inst.dst == address
+    {
+        if sum != 0 or inst.op != .Add or inst.a != error
+        {
+            return false
+        }
+
+        sum = cast(u32, i) + 1
+    }
+
+    if sum == 0
+    {
+        return false
+    }
+
+    let right = code.code[sum - 1].b
+    for ref inst in code.code where inst.dst == right
+    {
+        if inst.op != .Const or inst.imm + offset != ErrorContent
+        {
+            return false
+        }
+    }
+
+    return true
 }

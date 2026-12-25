@@ -195,7 +195,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   modules, the clauses `holds`, `locks`, `waits` and `never locks`, the locks by hand, and the waits without a limit. The cases are in
   `tests/strict/threads`. It also checks what a task receives, what is used before its `join`, the forms of the index of a parallel
   loop, and the globals that code can write. It also refuses the stale values and the split updates (`threads.stale.swg`). It
-  follows the executors: the storage of `Swag.BoundTo`, the clause `on`, and who waits for whom. Nothing checks yet the channels.
+  follows the executors: the storage of `Swag.BoundTo`, the clause `on`, and who waits for whom. It follows the ends of the
+  promises and of the channels.
 - Evidence: the stale values are followed in one function, through its variables and the results of its calls. A value that goes through
   another object is not followed, nor what a loop decides for its next turn, since a loop that stops when nothing is left is right.
 - Evidence: the elements that `opIndexPtr` of `Core.Array` and `Core.StaticArray` gives are taken as apart, by the names of these types.
@@ -234,6 +235,19 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Limit: a promise has no level. So who owes one cannot wait for another one, even when both are in a fixed order. Proposal: keep it until
   a program needs it, since a level needs a place to be written, on the type or on the variable.
 - Limit: a promise of a type that has views is refused, `string` included: `give` would need to say what the other end shows.
+- Evidence: `Swag.channel!{T}(places)` is in the runtime, and `threads.channel.swg` has the cases. Each end follows the rules of a promise, and
+  its own `send` or `receive` can wait while no other end is left in the function.
+- Question for the owner: how a channel gets a level. `Swag.channel!{T}(places)` has no place for one, so a function that has the ends of two
+  channels cannot wait for any of them. A stage of a pipeline, which receives from one and sends to the next, is refused, and so is a pair of
+  channels for questions and answers. The stage is right, and the pair can stop for ever when both are full.
+  Proposal: the level goes on the variable, the parameter or the field that holds the end, `#[Swag.Level("Parsed")]`, and a move
+  between two of them needs the same one. Until then the stage uses `partsOf`, or an array of promises with one end per step.
+- Limit: a call that receives an end by pointer and waits is refused in the function that has this end, since nothing tells that it waits for
+  this channel only. The helper takes the end with `#move`.
+- Limit: a task of a group cannot send nor receive, since it can occupy every thread of the pool. A channel is useful between threads that the
+  program makes, until language.parallelism.002.
+- Evidence: the end of an error is judged where a function fails (`threads.error_end.swg`), so that a `catch` under a lock is accepted. The
+  functions that are not strict are not judged there.
 - For design.safety.004: the closure of a task cannot move what it captured with `#move` in a variable of its own (`strict_err_moved_value`),
   as in `memory.move_capture.swg`. It has to use the promise where it is.
 - Evidence: `Swag.partsOf(values, size)` and `Swag.Partition` are in the runtime, and `threads.partition_order.swg` has their cases. A
@@ -242,12 +256,11 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `strict_err_shared_write`: nothing else needs this syntax to be free there.
 - Evidence: with every source strict, the summaries and the checks of the threads take 88 M instructions in `core` and 178 M in
   `compiler`, for 284 M and 537 M before. A function whose calls neither lock, wait, start a task nor receive a closure is read once.
-- Hole: what a closure does counts for nothing when the function that made it calls it, or gives it to a call, inside a turn of a loop: it can
-  write a captured variable in each turn. A task that such a closure starts is not seen either, so the variable can be written before the
-  `join` (`tests/strict/open/threads.closure_turn.swg`). The same code without the closure is refused.
-- Hole: `count` is a public field of `Swag.Parts` and of `Swag.Partition`, so `parts.count = 100` is accepted. `parts[99]` is then outside the
-  storage without `Swag.Safety`, and a partition reads and releases its table with a wrong size. Proposal: a private field that a method
-  `count` returns, as for the other fields.
+- Evidence: what a closure of a turn writes counts where the turn calls it or gives it to a call, and so does what a structure of the turn
+  shows (`threads.closure_turn.swg`). A closure that writes one element of a captured array is refused: it captures the element.
+- Decided: a closure cannot start a task that keeps something captured in a group that was captured too, since nothing tells the function
+  that made the closure. The function starts the task itself.
+- For design.safety.004: a view of what a lock guards, kept across `waitUntil`, is `viewAcrossTheWait` in `threads.guarded_views.swg` of `open`.
 - A reduction takes no floating-point number, since the order of the parts would change a sum. A minimum and a maximum wait for a need
   (language.parallelism.013).
 - Limit: two slices in fields of one variable that a loop captures count as the same storage, so that a turn cannot read one and write

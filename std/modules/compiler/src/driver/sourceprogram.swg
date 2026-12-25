@@ -782,13 +782,12 @@ impl SourceProgram
     // Writes the module of each shader and what it costs, as far as the options ask for them.
     private mtd writeShaders()
     {
-        let options   = .options
-        let directory = absolutePath(options.directory, options.shaderDirectory)
+        let options = .options
         for ref shader in .lowered.shaders
         {
             if options.shaderDirectory.length
             {
-                let path  = Path.combine(directory, Format.toString("%.spv", shader.name).toString())
+                let path  = Path.combine(absolutePath(options.directory, options.shaderDirectory), Format.toString("%.spv", shader.name).toString())
                 let bytes = Swag.makeSlice(cast(*const u8, shader.words.storage()), shader.words.count * 4)
                 if not writeProgram(path, bytes, false)
                 {

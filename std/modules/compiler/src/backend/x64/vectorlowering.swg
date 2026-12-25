@@ -328,6 +328,9 @@ private impl VectorLowering
                 op.max      = .plans[i - .first].max
                 op.level    = sizeLog2(op.type) - .base
 
+            case .Spread:
+                op.level = sizeLog2(op.type) - .base
+
             case .Pick:
                 op.level         = sizeLog2(op.type) - .base
                 op.isInterleaved = .isInterleaved
@@ -356,6 +359,7 @@ private impl VectorLowering
             }
 
             if op.shape != .Load and
+               op.shape != .Spread and
                op.shape != .Pick and
                op.shape != .Index and
                op.shape != .Accumulator and

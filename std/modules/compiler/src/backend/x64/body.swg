@@ -124,6 +124,7 @@ enum InstForm: u8
     SameFlags       // `Branch` and `Select`: the flags still tell the condition the previous one tested
     Rotate          // `Shl` and `ShrU`: the bits that go out come back on the other side
     AndNot          // `And`: `~a & b`
+    FlipSign        // `NegF`: `a`, with the other sign when the highest bit of integer `b` is set
     Count           // `Select`: `b`, plus one when the condition `c` holds
     LowHalf         // `And`: the low 32 bits of `a`
     LowBits         // `And`: the low bits of `a`, as many as the low bits of `b` tell

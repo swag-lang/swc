@@ -78,6 +78,16 @@ impl Combiner
                     continue
                 }
 
+                if inst.op == .BitCast and
+                   inst.form == .None and
+                   isFloat(inst.type) and
+                   body.values[inst.dst].uses
+                {
+                    .at = i
+                    .flipSign(inst)
+                    continue
+                }
+
                 if inst.op == .And and
                    inst.form == .None and
                    inst.flags == .ImmB and
@@ -739,6 +749,40 @@ private impl Combiner
             inst.b     = def.a
             inst.flags |= .Swapped
             .erase(def)
+        }
+    }
+
+    // Changes the sign of a number that stays in a register of floats.
+    mtd flipSign(inst: *Inst)
+    {
+        let both = .innerDef(inst.a)
+        if not both or
+           both.op != .Xor or
+           both.form != .None or
+           both.flags != .Zero
+        {
+            return
+        }
+
+        for isSecond in [false, true]
+        {
+            let bits = .innerDef(isSecond ? both.b : both.a)
+            let sign = isSecond ? both.a : both.b
+            if not bits or
+               bits.op != .BitCast or
+               bits.form != .None or
+               bits.flags != .Zero or
+               .body().values[bits.a].type != inst.type or
+               not .isSame(bits.a, .indexOf(bits)) or
+               not .isSame(sign, .indexOf(both))
+            {
+                continue
+            }
+
+            deref inst = Inst{op: .NegF, type: inst.type, form: .FlipSign, dst: inst.dst, a: bits.a, b: sign, c: NoValue, position: inst.position}
+            .erase(both)
+            .erase(bits)
+            return
         }
     }
 

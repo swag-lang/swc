@@ -678,17 +678,15 @@ propose language declarations where they can express facts that the compiler can
 - Next: make it file-local, build the workspaces and count the files that need a `using` of their own.
 - Done when: the two-file program is refused and the workspaces compile.
 
-### language.design.088 — Two `#run` blocks that write the same global depend on the file names
+### language.design.088 — A `#run` value that writes a global depends on the file names
 
-- Evidence: with `G = G * 10 + 1` in `a.swg` and `G = G * 10 + 2` in `b.swg`, `G` is 12, and swapping the
-  contents changes it. The reference calls the order undefined
-  ([014_002_run.swg](../reference/modules/language/src/014_002_run.swg)), while the design of the compiler
-  promises the order of the sources.
-- Proposed contract: either the order follows the data that each block reads, or a second writer is an
-  error.
-- Next: count the globals of the workspaces that more than one `#run` writes, then make the two documents
-  state one rule.
-- Done when: renaming a source cannot change the value of a global.
+- Evidence: with `const A = #run bump()` in `a.swg` and `const B = #run bump2()` in `b.swg`, both writing the
+  global `G`, the values of `A`, `B` and `G` follow the names of the files. The check of the `#run` blocks
+  (`checkSharedRuns` in [buildrun.swg](../std/modules/compiler/src/semantic/buildrun.swg)) does not see them:
+  they are evaluated when their value is first needed, and write through `keepWrites`.
+- Proposed contract: a `#run` value cannot change a global that another file uses, or cannot change one at all.
+- Next: count the `#run` values of the workspaces that change a global, then choose.
+- Done when: renaming a source cannot change what a `#run` value returns or leaves in a global.
 
 ### language.design.089 — Check the code that nothing instantiates or selects
 

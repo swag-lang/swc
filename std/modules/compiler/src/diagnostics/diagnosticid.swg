@@ -264,6 +264,7 @@ enum DiagnosticId: u16
     SemaErrReturnValueInVoid
     SemaErrReturnValueInRunBlock
     SemaErrDefinedByCondition
+    SemaErrRunSharedVariable
     SemaErrReturnMissingValue
     SemaErrReturnValueMustBeUsed
     SemaErrUnusedVariable
@@ -326,6 +327,7 @@ enum DiagnosticId: u16
     SemaNoteCastExplicit
     SemaNoteOtherDefinition
     SemaNoteDeclaredByCondition
+    SemaNoteOtherRun
     SemaNotePreviousCaseValue
     SemaNotePreviousDefaultCase
     SemaNoteSwitchMissContinues
@@ -926,6 +928,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrReturnValueInVoid,                    "sema_err_return_value_in_void",                     .Error,   "cannot return a value from a void function; [help] remove the value, or give the function a return type"},
     {.SemaErrReturnValueInRunBlock,                "sema_err_return_value_in_run_block",                .Error,   "a '#run' block cannot return a value; [help] remove the value, or compute it with a '#run' expression instead"},
     {.SemaErrDefinedByCondition,                   "sema_err_defined_by_condition",                     .Error,   "'#defined' cannot ask about '{tok}' here, because a condition of this module declares it; [help] test what that condition tests, or declare '{tok}' without a condition"},
+    {.SemaErrRunSharedVariable,                    "sema_err_run_shared_variable",                      .Error,   "'#run' cannot change '{tok}', which a '#run' of another file uses, because files have no order; [help] move both '#run' to one file, or give the variable one writer"},
     {.SemaErrReturnMissingValue,                   "sema_err_return_missing_value",                     .Error,   "return statement is missing a value for function returning '{requested-type}'; [help] return a value of type '{requested-type}', or change the function return type to 'void'"},
     {.SemaErrReturnValueMustBeUsed,                "sema_err_return_value_must_be_used",                .Error,   "unused return value from call to '{sym}'; [help] use the result, or write 'discard' at this call if ignoring it is intentional"},
     {.SemaErrReturnValueMustBeUsed,                "sema_err_return_value_must_be_used",                .Error,   "unused return value; [help] use the result, or write 'discard' at this call if ignoring it is intentional"},
@@ -997,6 +1000,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaNoteCastExplicit,                        "sema_note_cast_explicit",                           .Note,    "consider an explicit cast if this conversion is intentional"},
     {.SemaNoteOtherDefinition,                     "sema_note_other_definition",                        .Note,    "previous definition of '{tok}' is here"},
     {.SemaNoteDeclaredByCondition,                 "sema_note_declared_by_condition",                   .Note,    "'{tok}' is declared under a condition here"},
+    {.SemaNoteOtherRun,                            "sema_note_other_run",                               .Note,    "this '#run' uses '{tok}'"},
     {.SemaNotePreviousCaseValue,                   "sema_note_previous_case_value",                     .Note,    "previous case value is here"},
     {.SemaNotePreviousDefaultCase,                 "sema_note_previous_default_case",                   .Note,    "previous default case is here"},
     {.SemaNoteSwitchMissContinues,                 "sema_note_switch_miss_continues",                   .Note,    "this switch does not guarantee a matching case, so control can reach the end of the function"},

@@ -452,12 +452,12 @@ The engine lives beside its widget inside `gui`; the view owns document selectio
 ### std.gui.html.044 — Refine the loading of host-supplied resources
 
 - Evidence: `HtmlView.setRemoteText` lays out a page whose sheets, pictures and fonts its host
-  supplies. The media type and `@charset` of a sheet are not read, so a sheet that is not UTF-8 is
-  taken as code page 1252. Pictures, including SVG, are decoded by the pass that lays them out, and
-  each batch of sheets or fonts reads the rules and lays the page out again. No official
-  application hosts such a page yet.
-- Next: connect a host that fetches over `net`, then measure on real pages the cost of the repeated
-  layouts and of the decoding before changing either.
-- Done when: a fetched sheet is read in its declared encoding, and a page with many resources stays
-  responsive while they arrive.
+  supplies. A received page or sheet is read as UTF-8, UTF-16 or code page 1252 only: a legacy
+  Cyrillic, Japanese or Chinese page is unreadable. Pictures, including SVG, are decoded by the pass that lays them out, and
+  each batch of sheets or fonts reads the rules and lays the page out again. Only the example
+  `web1` hosts such a page, and no official application does.
+- Next: measure on real pages, through `web1`, the cost of the repeated layouts and of the decoding
+  before changing either.
+- Done when: the legacy encodings of the HTML standard are read, and a page with many resources
+  stays responsive while they arrive.
 

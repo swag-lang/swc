@@ -24,6 +24,7 @@ struct LoopUnroller
         sizes:       Array!{u32}         // Instructions each loop leaves in a copy, without the loops inside
         hasCalls:    Array!{bool}
         isBranched:  Array!{bool}     // The loop has more branches than the one that ends it
+        isSearch:    Array!{bool}     // One of them leaves it: most turns may never run
         firstInner:  Array!{u32}      // Loops directly inside each one, as linked lists
         nextInner:   Array!{u32}
         isOpen:      bool              // The loops inside stay
@@ -47,7 +48,8 @@ private const MaxGrowth       = 4096_u32     // Instructions added to a function
 private const MinVectorTurns  = 9_u32        // From here on, vectors can do better for a simple loop
 private const MaxDeviceSize   = 1024_u32     // Instead of the first three, for a device
 private const MaxDeviceGrowth = 16384_u32
-private const TotalTurns      = 8_u32     // As many turns as lanes of 32 bits
+private const MaxSearchSize   = 256_u32     // The same, for a loop that a device can leave from inside a turn
+private const TotalTurns      = 8_u32       // As many turns as lanes of 32 bits
 private const TooLarge        = Swag.U32.Max
 private const UnknownStep     = Swag.U64.Max
 
@@ -103,7 +105,7 @@ impl LoopUnroller
 
             var turns: u32
             var size  = .measure(function, graph, loop, ref turns)
-            var limit = .firstInner[loop] != NoValue ? .maxNestSize() : .isForDevice ? MaxDeviceSize : .isBranched[loop] ? MaxBranchedSize : MaxSize
+            var limit = .firstInner[loop] != NoValue ? .maxNestSize() : .isForDevice ? (.isSearch[loop] ? MaxSearchSize : MaxDeviceSize) : .isBranched[loop] ? MaxBranchedSize : MaxSize
             if size > limit and
                .firstInner[loop] != NoValue and
                not .isForDevice and
@@ -144,6 +146,7 @@ private impl LoopUnroller
         reset(ref .counters, count, Counter{})
         reset(ref .sizes, count, 0)
         reset(ref .isBranched, count, false)
+        reset(ref .isSearch, count, false)
         reset(ref .hasCalls, count, false)
         reset(ref .firstInner, count, NoValue)
         reset(ref .nextInner, count, NoValue)
@@ -188,6 +191,9 @@ private impl LoopUnroller
                 if inst.op == .Branch and .counters[loop].latch != i
                 {
                     .isBranched[loop] = true
+                    .isSearch[loop]   = .isSearch[loop] or
+                                        not graph.isInLoop(inst.a, loop) or
+                                        not graph.isInLoop(inst.b, loop)
                 }
             }
         }

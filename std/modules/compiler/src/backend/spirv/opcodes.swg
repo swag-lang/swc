@@ -255,6 +255,7 @@ enum SpvDecoration: u32
     Flat          = 14
     Sample        = 17
     Invariant     = 18
+    Coherent      = 23
     NonWritable   = 24
     NonReadable   = 25
     Location      = 30

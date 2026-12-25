@@ -183,6 +183,7 @@ A resource is named by its descriptor set, its binding and its index in a table.
 ```swag
 let hits   = Gpu.buffer!{Hit}(0, 2, push.hits)               // Address of the first element, `T data[]` in SPIR-V.
 let bounds = Gpu.readBuffer!{BlockBounds}(0, 2, index)     // The same for one that nothing writes during the dispatch.
+let shared = Gpu.coherentBuffer!{u32}(0, 2, push.cache)      // The same for one where invocations see each other write.
 let color  = Gpu.sampleLevel(Gpu.texture2D(0, 0, texture), Gpu.sampler(0, 1, sampler), uv, 0)
 let target = Gpu.image2D(0, 3, push.target, .Rgba16F)          // The format is a constant too
 Gpu.store(target, id, color)
@@ -191,6 +192,9 @@ Gpu.store(target, id, color)
 `readBuffer` is `readonly` in GLSL and a shader resource view in DirectX. It is a promise about the memory, which the
 compiler cannot find by itself as soon as the shader writes in the same table: the driver then reads with scalar
 instructions what is the same for all the invocations. `cull.comp` loses 18 instructions of 395 to it.
+
+`coherentBuffer` is `coherent` in GLSL and `globallycoherent` in DirectX. A cache that the invocations fill together
+needs it: without it, a device can keep an old copy of a value that another invocation has replaced.
 
 Atomics such as `Gpu.atomicAdd` take the address of a number in a buffer or in a `groupshared` variable. They say
 nothing about the rest of the memory, as in GLSL: `Gpu.memoryBarrier(.Buffer | .Workgroup)` orders the memories that it

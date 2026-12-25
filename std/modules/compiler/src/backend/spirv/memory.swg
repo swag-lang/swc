@@ -253,6 +253,7 @@ impl SpirvMemory
         if layout.kind != .Structure or
            layout.size > size * MaxUnused or
            not .isWhole(element) or
+           .module.device.resources[place.index].kind == .CoherentBuffer or
            .recordAt(place)
         {
             return
@@ -291,11 +292,16 @@ impl SpirvMemory
         }
     }
 
-    // Says which memories the shader never writes, once it is whole.
+    // Says which memories the shader never writes, and in which each invocation sees what the others write, once it is whole.
     mtd finish()
     {
         for view in .views
         {
+            if view.kind == .CoherentBuffer
+            {
+                .words!.decorateMember(view.block, 0, .Coherent)
+            }
+
             if view.isWritten
             {
                 if view.kind == .ReadBuffer

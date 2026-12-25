@@ -185,8 +185,18 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   Decided: a `*void` will show nothing in a strict source, once only a trusted block can make a typed address from it. A closure or an
   interface that an object keeps still counts as a part of everything. To leave them out was tried and is not chosen, since it accepts
   storage that ended (`tests/strict/memory/memory.kept_unknown.swg`, and "Not chosen" of the design).
-- Question, from `gui`: a `Theme` is counted by hand in `ThemeStyleRef`, and ends as soon as its last style leaves it, inside a `measure`. So
-  each function that measures a control says `ends any Theme`. Proposal: `Application` releases it between two events, as the windows.
+- Question for the owner, from `gui`: a clause that names a list that nobody outside can see. 175 of the 323 clauses `ends any` of `gui`, counted by
+  text, name a private or internal list: 79 for `Application` and its animations, 70 for `FontCache.fonts` and `glyphCaches`, 21 for
+  `HtmlDocument`, 5 others. What they end is mostly the storage of the list. Proposal: a list that no signature shows needs no clause. In
+  exchange, in a function that has a view of such a list, each call ends this view, unless the callee says `never writes`. The cost goes to
+  the few functions that walk these lists. Three conditions make it sound (`tests/strict/open/memory.hidden_list.later.swg`):
+  - the compiler checks that no signature shows the list, for each function, method, interface and closure that leaves the module;
+  - a view of the list that leaves by a result, or in a field of a public type, makes the clause needed again, with a message where the
+    clause is missing;
+  - inside the module, a callback, a method of an interface and a stored closure are calls that can write.
+- Question for the owner, from `gui`: a `Theme` is counted by hand in `ThemeStyleRef`, and ends as soon as its last style leaves it, inside a
+  `measure`. So each function that measures a control says `ends any Theme` (36 clauses, and 19 for `ThemeStyleRef`). Proposal: the release in
+  `paint/themestyle.swg` goes through `Application.toDelete`, which releases between two events, as for the windows.
 - Evidence: the address in a `Swag.RWLock` and in a `Swag.Condition` shows nothing, as the one in a `Swag.Mutex`.
 - Evidence: the writes of a variable that keeps an address are told apart (`memory.turns.swg`). A variable whose address is taken, or
   that is a field, still joins its views.

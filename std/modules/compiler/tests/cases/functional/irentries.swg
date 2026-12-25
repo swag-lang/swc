@@ -11,6 +11,7 @@ struct EarlyWriter
     values: Array!{u32}
     shared: u32     // Block that returns `result`
     result: u32
+    total:  u32     // Starts by a constant, and changes later
 }
 
 impl EarlyWriter
@@ -38,6 +39,8 @@ impl EarlyWriter
 
         .result = .b.value(.I64)
         .shared = .b.newBlock()
+        .total  = .b.value(.I64)
+        .start(7)
         let slot = .b.slot(16)
         if .dice.chance(30)
         {
@@ -48,6 +51,11 @@ impl EarlyWriter
         for 1 + .dice.below(4)
         {
             .compute()
+            if .dice.chance(15)
+            {
+                .start(11)
+            }
+
             let next  = .b.newBlock()
             let away  = .dice.chance(60) ? .b.newBlock() : others[.dice.below(2)]
             let isYes = .dice.chance(50)
@@ -75,7 +83,8 @@ impl EarlyWriter
             for 1 + .dice.below(3)
             {
                 .compute()
-                .values.add(.b.call(.Call, .I64, 0, [.wide(.pick()), .wide(.pick())]))
+                .b.copy(.total, .b.binary(.Add, .I64, .b.binary(.Mul, .I64, .total, .b.constant(.I64, 31)), .wide(.pick())))
+                .values.add(.b.call(.Call, .I64, 0, [.wide(.pick()), .total]))
             }
 
             .b.copy(.result, .b.binary(.Xor, .I64, .b.load(.I64, memory), .wide(.pick())))
@@ -105,6 +114,19 @@ impl EarlyWriter
         }
 
         .b.ret(.I64, .b.call(.Call, .I64, 1, args.toSlice()))
+    }
+
+    // Writes a constant in the variable, or a copy of one.
+    mtd start(number: u64)
+    {
+        if .dice.chance(50)
+        {
+            .b.raw(.Const, .I64, .total, NoValue, NoValue, number)
+        }
+        else
+        {
+            .b.copy(.total, .b.constant(.I64, number))
+        }
     }
 
     mtd pick()->u32 => .dice.pick(.values.toSlice())
@@ -248,4 +270,45 @@ impl EarlyWriter
     b.ret(.I64, b.call(.Call, .I64, 1, [0, 1, 2, 3, b.call(.Call, .I64, 2, [0, 3]), 3, 2, 1]))
     Swag.require(verifyModule(ref b.module).isValid())
     Swag.require(checkModule(ref b.module))
+}
+
+// What a variable holds first is written again after the cut, and takes no place among what is given to the rest.
+#test
+{
+    for writes in 1_u32 until 3
+    {
+        var b: IrBuilder
+        discard b.begin("sums", .I64, [.I64, .I64, .I64])
+        b.current().isKept = true
+        let total = b.value(.I64)
+        let left  = b.value(.I64)
+        let loop  = b.newBlock()
+        let done  = b.newBlock()
+        for i in writes
+        {
+            b.copy(total, b.constant(.I64, i * 5))
+        }
+
+        b.copy(left, b.binary(.Xor, .I64, 0, 1))
+        b.branch(b.compare(.LtU, .I64, left, 2), loop, done)
+        b.enter(loop)
+        b.copy(total, b.binary(.Add, .I64, total, b.call(.Call, .I64, 0, [2, left, 1])))
+        b.copy(left, b.binary(.Add, .I64, left, b.constant(.I64, 3)))
+        b.branch(b.compare(.LtU, .I64, left, 2), loop, done)
+        b.enter(done)
+        b.ret(.I64, total)
+
+        discard b.begin("main", .I64, [.I64, .I64, .I64, .I64])
+        let low = b.binary(.And, .I64, 2, b.constant(.I64, 7))
+        b.ret(.I64, b.call(.Call, .I64, 0, [b.binary(.And, .I64, 0, b.constant(.I64, 3)), b.binary(.And, .I64, 1, b.constant(.I64, 3)), low]))
+        Swag.require(verifyModule(ref b.module).isValid(), verifyModule(ref b.module).message)
+
+        var module = b.module
+        let main   = module.functions.popBack()
+        splitEntries(ref module, false)
+        Swag.require(module.functions.count == (writes == 1 ? 2 : 1), Format.toString("%", writes).toString())
+        module.functions.add(main)
+        Swag.require(verifyModule(ref module).isValid(), verifyModule(ref module).message)
+        Swag.require(checkModule(ref module, ref b.module))
+    }
 }

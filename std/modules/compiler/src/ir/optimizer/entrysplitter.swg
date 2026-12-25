@@ -27,7 +27,7 @@ func splitEntries(module: *IrModule, isWindows: bool, workers = 0_u32)
         for i in start until end
         {
             var rest: IrFunction
-            if not splitter.run(ref module.functions[i], ref rest)
+            if not splitter.run(ref module.functions[i], cast(u32, i), ref rest)
             {
                 continue
             }
@@ -48,9 +48,12 @@ func splitEntries(module: *IrModule, isWindows: bool, workers = 0_u32)
     {
         for ref it in list
         {
-            for ref inst in module.functions[it.function].code where inst.op == .Call and inst.a == NoValue
+            for function in [ref module.functions[it.function], ref it.rest]
             {
-                inst.a = cast(u32, module.functions.count)
+                for ref inst in function.code where inst.op == .Call and inst.a == NoValue
+                {
+                    inst.a = cast(u32, module.functions.count)
+                }
             }
 
             module.functions.add(#move it.rest)
@@ -61,7 +64,7 @@ func splitEntries(module: *IrModule, isWindows: bool, workers = 0_u32)
 // The second part of a function that [[Compiler.splitEntries]] cuts.
 private struct SplitRest
 {
-    function: u32     // Index of the first part, which calls the second one `NoValue` until all are known
+    function: u32     // Index of the first part. Both call the second one `NoValue` until all are known
     rest:     IrFunction
 }
 
@@ -72,6 +75,7 @@ private const MaxEntryInsts  = 40_u32
 
 private struct EntrySplitter
 {
+    skipper:   EntrySkipper
     isWindows: bool
     arrivals:  Array!{u32}      // Jumps to each block
     seen:      Array!{u32}      // The ones that come from the short way
@@ -92,9 +96,9 @@ private struct EntrySplitter
 
 private impl EntrySplitter
 {
-    // Cuts `function` in two, and tells whether it did. `rest` receives the second part, which the first one
+    // Cuts `function`, of index `index`, in two, and tells whether it did. `rest` receives the second part, which the first one
     // calls `NoValue`.
-    mtd run(function, rest: *IrFunction)->bool
+    mtd run(function: *IrFunction, index: u32, rest: *IrFunction)->bool
     {
         if function.blocks.count < 3 or
            function.isWindows or
@@ -114,6 +118,12 @@ private impl EntrySplitter
            not .findPassed(function)
         {
             return false
+        }
+
+        if .exitCount == 1
+        {
+            let cut = EntryCut{index, .exits[0], .entry.toSlice(), .passed.toSlice(), ref .arrivals, ref .writes, ref .origins, ref .isPassed, ref .inRest}
+            .skipper.run(function, ref cut)
         }
 
         .buildRest(function, rest)
@@ -466,7 +476,44 @@ private impl EntrySplitter
             }
         }
 
+        if value >= function.paramCount and .startsConstant(function, value, origin)
+        {
+            if function.code[origin].op == .Copy
+            {
+                .pass(function, function.code[origin].a)
+            }
+
+            .repeated.add(origin)
+            return
+        }
+
         .passed.add(value)
+    }
+
+    // Tells whether the short way only writes the variable `value` at `origin`, with a constant.
+    mtd startsConstant(function: *IrFunction, value, origin: u32)->bool
+    {
+        let inst = ref function.code[origin]
+        if inst.op != .Const and
+           (inst.op != .Copy or
+            .origins[inst.a] == NoValue or
+            .writes[inst.a] != 1 or
+            function.code[.origins[inst.a]].op != .Const)
+        {
+            return false
+        }
+
+        var count = 0_u32
+        for block in .entry
+        {
+            let info = function.blocks[block]
+            for ref it in function.code[info.first until info.first + info.count] where writesValue(it) and it.dst == value
+            {
+                count += 1
+            }
+        }
+
+        return count == 1
     }
 
     mtd buildRest(function, rest: *IrFunction)
@@ -514,6 +561,7 @@ private impl EntrySplitter
         {
             var inst = function.code[origin]
             inst.dst += count
+            inst.a   += inst.op == .Copy ? count : 0
             rest.code.add(inst)
         }
 

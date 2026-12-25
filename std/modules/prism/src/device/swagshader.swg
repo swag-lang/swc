@@ -28,6 +28,13 @@ const SwagFullScreen    = #run swagFile("fullscreen.swg", #include("shaders/full
 const CoverScreenSwag   = #run kept(swagStage("coverScreen", [SwagCommon, SwagFullScreen]))
 const CoverFarPlaneSwag = #run kept(swagStage("coverFarPlane", [SwagCommon, SwagFullScreen]))
 
+// The files that several passes share.
+const SwagBrdf            = #run swagFile("brdf.swg", #include("../lighting/shaders/brdf.swg"))
+const SwagIbl             = #run swagFile("ibl.swg", #include("../lighting/shaders/ibl.swg"))
+const SwagFrame           = #run swagFile("frame.swg", #include("../renderer/shaders/frame.swg"))
+const SwagDepthCopy       = #run swagFile("depthcopy.swg", #include("../renderer/screenspace/shaders/depthcopy.swg"))
+const SwagVisibilityDraws = #run swagFile("visibilitydraws.swg", #include("../renderer/visibility/shaders/visibilitydraws.swg"))
+
 // Returns a source of shaders written in Swag as the executable embeds it, without its comments.
 //
 // Call it through `#run`, as [[shaderText]].

@@ -391,7 +391,7 @@ impl ScreenSpaceLighting
         return result
     }
 
-    private const DepthCopySwag  = #run swagShader("copyDepth", "depthcopy.swg", #include("shaders/depthcopy.swg"))
+    private const DepthCopySwag  = #run kept(swagStage("copyDepth", [SwagCommon, SwagDepthCopy]))
     private const DebugViewSwag  = #run screenShader("showScreenSignal", "debugview.swg", #include("shaders/debugview.swg"))
     private const CutSwag        = #run screenShader("detectCut", "cut.swg", #include("shaders/cut.swg"))
     private const OpaqueCopySwag = #run screenShader("copyOpaque", "opaquecopy.swg", #include("shaders/opaquecopy.swg"))

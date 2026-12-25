@@ -191,6 +191,8 @@ struct ForwardConstants
 }
 
 #assert(#sizeof(ForwardConstants) % 16 == 0)
+#assert(#sizeof(ForwardConstants) == #sizeof(Shading.ForwardPush))
+#assert(#sizeof(FrameRecord) == #sizeof(Shading.FrameConstants))
 
 // The push constants of a deformed forward draw: its forward constants, then those of its
 // deformation, as `renderer/world/shaders/forward.deformed.vert` reads them.

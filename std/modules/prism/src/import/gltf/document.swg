@@ -554,8 +554,20 @@ struct OrthographicEntry
     znear: f32
 }
 
+struct CameraLighting
+{
+    compensation:   f32
+    exposureLimits: Array!{f32}
+}
+
+struct CameraExtensions
+{
+    PRISM_lighting: CameraLighting
+}
+
 struct CameraEntry
 {
+    extensions: CameraExtensions
     name: String
     #[Serialization.Key("type")]
     kind:         String
@@ -613,17 +625,44 @@ struct HeightFogEntry
     maxDistance:   f32 = 120
 }
 
+struct MeteringEntry
+{
+    min:        Array!{f32}
+    max:        Array!{f32}
+    blend:      f32
+    exposure:   Array!{f32}
+    colorGain:  Array!{f32}
+    filmCurve:  Array!{f32}
+    colorPower: Array!{f32}
+    shadows:    Array!{f32}
+    localContrast: Array!{f32}
+    saturation: f32 = 1
+}
+
 struct LightingEntry
 {
-    fog:        HeightFogEntry
-    scattering: Array!{f32}
-    sky:        Array!{f32}
-    indirect:   Array!{f32}
-    rectangles: Array!{RectangleEntry}
+    visibleEmissionOnly: Array!{u32}
+    shadowless:          Array!{u32}
+    frontFaceShadow:     Array!{u32}
+    sourceRadii:         Array!{f32}
+    meteringVolumes:     Array!{MeteringEntry}
+    exposure:            Array!{f32}
+    colorGain:           Array!{f32}
+    filmCurve:           Array!{f32}
+    colorPower:          Array!{f32}
+    shadows:             Array!{f32}
+    localContrast:       Array!{f32}
+    saturation:          f32 = 1
+    fog:                 HeightFogEntry
+    scattering:          Array!{f32}
+    sky:                 Array!{f32}
+    indirect:            Array!{f32}
+    rectangles:          Array!{RectangleEntry}
 }
 
 struct DecalEntry
 {
+    facing:   f32
     material: u32 = Missing
     matrix:   Array!{f32}
 }

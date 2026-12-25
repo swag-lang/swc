@@ -30,6 +30,7 @@ struct Camera
         farPlane:    f32                           // Distance of the far clipping plane, 0 for none with a perspective camera.
         xShift:      f32                           // Shift of the view to the right, in halves of its width: 1 centers it on its right edge.
         yShift:      f32                           // Shift of the view upward, in halves of its height.
+        metering:    CameraMetering                // Exposure adjustments to apply after the scene volumes.
     }
 }
 
@@ -64,5 +65,17 @@ impl Camera
         result.m[2, 0] = .xShift
         result.m[2, 1] = .yShift
         return result
+    }
+}
+
+// Exposure adjustments carried by an authored camera into a metered view.
+struct CameraMetering
+{
+    public
+    {
+        compensation: f32      // Additional exposure in stops, positive to brighten.
+        overrideRange: bool    // Whether this camera replaces the scene's exposure limits.
+        minEv100:      f32     // Lower EV100 limit when the range is overridden.
+        maxEv100:      f32     // Upper EV100 limit when the range is overridden.
     }
 }

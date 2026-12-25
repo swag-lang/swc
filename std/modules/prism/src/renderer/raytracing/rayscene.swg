@@ -756,9 +756,12 @@ impl RayScene
     const TextureMappingFlag       = 256_u32     // The next seven bits mark the affine mappings.
     const ClosedGlassFlag          = 32768_u32
     const ProbeGlassFlag           = 65536_u32
+    const VisibleEmissionOnlyFlag  = 131072_u32
+    const ShadowlessFlag           = 262144_u32
+    const FrontFaceShadowFlag      = 524288_u32
     const AlphaFlags               = MaskedFlag | BlendedFlag
     const DeformingLightFlag       = 0x80000000_u32     // In the flags of an emissive triangle alone.
-    const RayCandidateFlags        = AlphaFlags | ShadowFilterFlag | ThinGlassFlag | ProbeGlassFlag
+    const RayCandidateFlags        = AlphaFlags | ShadowlessFlag | FrontFaceShadowFlag | ShadowFilterFlag | ThinGlassFlag | ProbeGlassFlag
     private const SkinDeformation  = 1_u8
     private const MorphDeformation = 2_u8
 
@@ -896,7 +899,7 @@ impl RayScene
         {
             .animatesMaterials        = true
             .animated[material.index] = true
-            .emits[material.index]    = not material.reach.unlit and not (material.reach.emissive * material.reach.emissiveStrength).isZero()
+            .emits[material.index]    = lightsScene(material.reach)
             discard .tracedMaterial(renderer, material.index, material.reach)
         }
 
@@ -2036,11 +2039,14 @@ private impl RayScene
         .garbage   = 0
     }
 
+    func lightsScene(material: Material)->bool
+        => not material.unlit and not material.visibleEmissionOnly and not (material.emissive * material.emissiveStrength).isZero()
+
     mtd addTracedMaterial(renderer: *const Renderer, index: u32, material: Material)
     {
         .hasBlendedMaterials = .hasBlendedMaterials or material.alphaMode == .Blend
         .animated.add(false)
-        .emits.add(not material.unlit and not (material.emissive * material.emissiveStrength).isZero())
+        .emits.add(lightsScene(material))
         .materials.add(.tracedMaterial(renderer, index, material))
     }
 
@@ -2089,6 +2095,21 @@ private impl RayScene
         else if material.alphaMode == .Blend
         {
             result.flags |= BlendedFlag
+        }
+
+        if material.frontFaceShadow and not material.doubleSided
+        {
+            result.flags |= FrontFaceShadowFlag
+        }
+
+        if material.shadowless
+        {
+            result.flags |= ShadowlessFlag
+        }
+
+        if material.visibleEmissionOnly
+        {
+            result.flags |= VisibleEmissionOnlyFlag
         }
 
         if result.flags & AlphaFlags
@@ -2195,7 +2216,7 @@ private impl RayScene
     func emissionOf(scene: *const Scene, primitive: *const Primitive, material: Material)->Array!{Vector3}
     {
         var result: #returntype
-        if (material.emissive * material.emissiveStrength).isZero() or material.unlit
+        if not lightsScene(material)
         {
             return result
         }

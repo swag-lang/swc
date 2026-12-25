@@ -106,6 +106,9 @@ const float TraceGuardParallel = 0.5;
 vec4 traceGuard = vec4(0.0);
 
 // Material flags, in the bits of the W component of the material's third texel.
+const uint TraceVisibleEmissionOnly = 131072u;
+const uint TraceShadowless          = 262144u;
+const uint TraceFrontFaceShadow     = 524288u;
 const uint TraceMaterialUnlit       = 1u;
 const uint TraceMaterialDoubleSided = 2u;
 const uint TraceMaterialMasked      = 4u;
@@ -654,6 +657,8 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
 #else
     uint flags      = traceMaterialFlags(primitive.z);
 #endif
+    if (anyHit && (flags & TraceShadowless) != 0u)
+        return false;
     bool hasAlpha   = (flags & TraceMaterialAlpha) != 0u;
 #ifdef TRACE_GLASS_REFLECTION
     if (traceGlassReceiver && (flags & (TraceMaterialBlended | TraceSpecularTransmission)) == TraceMaterialBlended)
@@ -707,6 +712,9 @@ bool traceInstanceTriangles(uint instance, vec3 worldOrigin, vec3 worldDirection
             // Moller and Trumbore 1997, both faces.
             vec3 p    = cross(direction, e2);
             float det = dot(e1, p);
+            // Shadow rays start at the receiver, opposite to a shadow map's view.
+            if (anyHit && (flags & TraceFrontFaceShadow) != 0u && det >= 0.0)
+                continue;
 #ifdef TRACE_GLASS_REFLECTION
             if (traceGlassReceiver && (flags & TraceMaterialDoubleSided) == 0u && det <= 0.0)
                 continue;
@@ -869,6 +877,11 @@ bool traceCandidateRejected(rayQueryEXT query, vec3 origin, vec3 direction, bool
 #else
     uint  instance  = uint(rayQueryGetIntersectionInstanceCustomIndexEXT(query, false));
     uint flags = traceCandidateFlags(query) & (TraceProxyBit - 1u);
+    if (anyHit && (flags & TraceShadowless) != 0u)
+        return true;
+    if (anyHit && (flags & TraceFrontFaceShadow) != 0u &&
+        !traceCameraBackFace(query, tracePrimitive(floatBitsToUint(traceInstance(instance * 7u + 6u).x))))
+        return true;
     bool hasAlpha = (flags & TraceMaterialAlpha) != 0u;
 #ifdef TRACE_GLASS_REFLECTION
     // The alpha compositor already applies the coverage of films in front of the glass.
@@ -1209,6 +1222,10 @@ TraceSurface traceSurface(TraceHit hit, vec3 rayDirection, bool placement, float
     s.unlit     = (flags & TraceMaterialUnlit) != 0u;
 
     vec3 emitted = emission.rgb;
+#if defined(TRACE_PROBE_HISTORY) || defined(PROBE_TRACES)
+    if ((flags & TraceVisibleEmissionOnly) != 0u)
+        emitted = vec3(0.0);
+#endif
     if (textures.w != 0u)
         emitted *= traceHitMap(textures.w, samplers.w, coords, s.material, flags, TraceMapEmissive).rgb;
     s.emission = s.front || (flags & TraceMaterialDoubleSided) != 0u ? emitted : vec3(0.0);

@@ -87,6 +87,8 @@ struct View
     scene:            maybe *Scene        // Scene waiting to be uploaded, owned.
     variant:          u32 = NoVariant     // Material variant of the following frames.
     wanted:           FrameRequest
+    sceneVolumes:     Array!{MeteringVolume}
+    sceneMetering:    AutoExposure
     sceneFog:         VolumetricFogSettings
     settings:         RenderSettings = HighQualitySettings     // Settings of following requests, those of `High` until [[Prism.View.setRenderSettings]].
     uploaded:         RenderSettings     // Settings the shown scene was uploaded with.
@@ -230,8 +232,10 @@ impl View
             Memory.delete(.scene)
         }
 
-        .sceneFog = owned.fog
-        .scene   = owned
+        .sceneVolumes  = #move owned.meteringVolumes
+        .sceneMetering = owned.metering
+        .sceneFog      = owned.fog
+        .scene         = owned
         .variant = NoVariant
         .wake.signal()
     }
@@ -271,6 +275,51 @@ impl View
         Sync.scopedLock(ref .mutex)
         .serial    += 1
         .wanted    = {camera, Math.max(width, 1), Math.max(height, 1), background, .settings, .serial, picking}
+        if .settings.autoExposure.enabled and (.sceneMetering.enabled or not .sceneVolumes.isEmpty() or
+                                               camera.metering.overrideRange or camera.metering.compensation != 0)
+        {
+            var meter = .sceneMetering
+            if not meter.enabled
+            {
+                meter = {minEv100: .settings.autoExposure.minEv100, maxEv100: .settings.autoExposure.maxEv100}
+            }
+
+            for ref volume in .sceneVolumes
+            {
+                blendMetering(ref meter, volume, camera.position())
+            }
+
+            if camera.metering.overrideRange
+            {
+                meter.minEv100 = camera.metering.minEv100
+                meter.maxEv100 = camera.metering.maxEv100
+            }
+
+            meter.compensation += camera.metering.compensation
+            .wanted.settings.autoExposure.minEv100      = meter.minEv100
+            .wanted.settings.autoExposure.maxEv100      = meter.maxEv100
+            .wanted.settings.autoExposure.compensation += meter.compensation
+            .wanted.settings.autoExposure.colorGain    *= meter.colorGain
+            .wanted.settings.autoExposure.saturation   *= meter.saturation
+            .wanted.settings.autoExposure.colorPower   *= meter.colorPower
+            if meter.localContrast.z > 0
+            {
+                .wanted.settings.autoExposure.localContrast = meter.localContrast
+            }
+
+            if meter.shadowRange > 0
+            {
+                .wanted.settings.autoExposure.shadowRange = meter.shadowRange
+                .wanted.settings.autoExposure.shadowGain  = meter.shadowGain * .settings.autoExposure.colorGain
+                .wanted.settings.autoExposure.shadowPower = meter.shadowPower * .settings.autoExposure.colorPower
+            }
+
+            if meter.filmCurve.x > 0
+            {
+                .wanted.settings.autoExposure.filmCurve = meter.filmCurve
+            }
+        }
+
         if .sceneFog.density > 0 and .settings.volumetricFog.density == 0
         {
             .wanted.settings.volumetricFog.density       = .sceneFog.density
@@ -1331,4 +1380,37 @@ internal func fallbacksChanged(vulkan: *VulkanDevice, swapped: *u32)->bool
     let changed = shaders.pendingPipelines != 0 or shaders.swappedPipelines != deref swapped
     deref swapped = shaders.swappedPipelines
     return changed
+}
+
+private func blendMetering(meter: *AutoExposure, volume: *const MeteringVolume, eye: Vector3)
+{
+    let lo = volume.bounds.min
+    let hi = volume.bounds.max
+    let closest = Vector3{Math.clamp(eye.x, lo.x, hi.x), Math.clamp(eye.y, lo.y, hi.y), Math.clamp(eye.z, lo.z, hi.z)}
+    let distance = (eye - closest).length()
+    if distance > volume.blend
+    {
+        return
+    }
+
+    let weight = volume.blend > 0 ? 1 - distance / volume.blend : 1
+    let local  = volume.metering
+    meter.minEv100     += (local.minEv100 - meter.minEv100) * weight
+    meter.maxEv100     += (local.maxEv100 - meter.maxEv100) * weight
+    meter.compensation += (local.compensation - meter.compensation) * weight
+    meter.colorGain    += (local.colorGain - meter.colorGain) * weight
+    meter.saturation   += (local.saturation - meter.saturation) * weight
+    meter.colorPower   += (local.colorPower - meter.colorPower) * weight
+    if local.localContrast.z > 0
+    {
+        meter.localContrast += (local.localContrast - meter.localContrast) * weight
+    }
+
+    meter.shadowRange  += (local.shadowRange - meter.shadowRange) * weight
+    meter.shadowGain   += (local.shadowGain - meter.shadowGain) * weight
+    meter.shadowPower  += (local.shadowPower - meter.shadowPower) * weight
+    if local.filmCurve.x > 0
+    {
+        meter.filmCurve += (local.filmCurve - meter.filmCurve) * weight
+    }
 }

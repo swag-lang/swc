@@ -118,6 +118,15 @@ func whiteFurnace()->Pixel.Image
     Swag.require(left.r > 150 and left.g < 100 and left.b < 100)
     Swag.require(right.g > 150 and right.r < 100 and right.b < 100)
     Swag.require(edge.b > 150 and edge.r < 100 and edge.g < 100)
+
+    // Facing coverage depends on orientation, independent of the depth of the box.
+    scene.decals[0].facing = 0.5
+    scene.decals[0].boxToWorld.m[0, 2] = -4
+    let front = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(27, 32)
+    Swag.require(front.r > 150 and front.b < 100)
+    scene.decals[0].boxToWorld.m[0, 2] = 4
+    let back = (expect drawn(gpu, ref renderer, ref scene)).pixelColor(27, 32)
+    Swag.require(back.b > 150 and back.r < 100)
 }
 
 // Under a uniform white environment, a white surface reflects as much light as it receives:

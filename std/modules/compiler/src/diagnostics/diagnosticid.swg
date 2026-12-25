@@ -45,6 +45,10 @@ enum DiagnosticId: u16
     ParserErrInvalidLiteralSuffix
     ParserErrCstyleLogicalOp
     ParserErrPrefixAmpersand
+    ParserErrNotBeforeOperator
+    ParserErrOrElseBeforeOperator
+    ParserErrChainedComparison
+    ParserErrMixedBitArithmetic
     ParserErrPostfixDeref
     ParserErrUnnamedRead
     ParserErrForRangeMissingLowerBound
@@ -655,6 +659,10 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.ParserErrInvalidLiteralSuffix,               "parser_err_invalid_literal_suffix",                 .Error,   "literal suffix '{tok}' is not supported; [help] use a scalar numeric type, 'bool', or 'rune'"},
     {.ParserErrCstyleLogicalOp,                    "parser_err_cstyle_logical_op",                      .Error,   "C-style boolean operator '{tok}' is not part of Swag; [help] use '{value}' instead"},
     {.ParserErrCstyleLogicalOp,                    "parser_err_cstyle_logical_op",                      .Error,   "C-style boolean operator '{tok}' is not part of Swag; [help] use 'and', 'or', or 'not' instead"},
+    {.ParserErrNotBeforeOperator,                   "parser_err_not_before_operator",                   .Error,   "'not' applies before '{sym}', not to its result; [help] write '({value})' to keep this reading, or 'not (...)' to negate the result of '{sym}'"},
+    {.ParserErrOrElseBeforeOperator,                "parser_err_orelse_before_operator",                .Error,   "'orelse' takes '{value}' as its fallback; [help] write '({value})' to keep this reading, or parenthesize 'orelse' with its left operand"},
+    {.ParserErrChainedComparison,                   "parser_err_chained_comparison",                    .Error,   "'{sym}' compares the result of another comparison; [help] write '({value})' to keep this reading, or join two comparisons with 'and'"},
+    {.ParserErrMixedBitArithmetic,                  "parser_err_mixed_bit_arithmetic",                  .Error,   "'{sym}' mixes with arithmetic without parentheses; [help] write '({value})' to keep this reading, or parenthesize the operands of '{sym}'"},
     {.ParserErrPrefixAmpersand,                    "parser_err_prefix_ampersand",                       .Error,   "'&' is the bitwise AND operator and takes no address; [help] write 'ref <operand>' to take an address"},
     {.ParserErrPostfixDeref,                       "parser_err_postfix_deref",                          .Error,   "'[]' after an expression is not a dereference; [help] write 'deref <operand>' to read or write the pointed value"},
     {.ParserErrUnnamedRead,                        "parser_err_unnamed_read",                           .Error,   "'_' is the unnamed binding and holds no value; [help] give the binding a name to read it"},

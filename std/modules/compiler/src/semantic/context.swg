@@ -861,7 +861,7 @@ func allocationOf(memory: maybe *const CompilerMemory, address: u64)->[..] const
         }
 
         // A region holds one block, which ends with it.
-        let first = cast([*] const u64, base + Page - 1 & ~(Page - 1))
+        let first = cast([*] const u64, (base + Page - 1) & ~(Page - 1))
         if first[1] == base and first[2] == block.count
         {
             return Swag.makeSlice(cast([*] const u8, base + block.count - first[0]), first[0])

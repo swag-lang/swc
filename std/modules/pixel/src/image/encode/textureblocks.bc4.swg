@@ -20,7 +20,7 @@ private func buildBc4Fits(weights: [..] const s32, divisor: s32)->[32896] u16
             for weight, index in weights
             {
                 let delta = cast(s32, value) - cast(s32, span) * weight / divisor
-                let score = (delta * delta << 3) | cast(s32, index)
+                let score = ((delta * delta) << 3) | cast(s32, index)
                 best = Math.min(best, score)
             }
 

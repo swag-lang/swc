@@ -61,7 +61,7 @@ impl RangeReader
             try .refill()
         }
 
-        let split = 1 + ((.range - 1) * probability >> 8)
+        let split = 1 + (((.range - 1) * probability) >> 8)
         let pivot = cast(u64, split) << 56
         let bit   = .code >= pivot
         let range = bit ? .range - split : split

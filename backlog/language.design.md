@@ -711,17 +711,16 @@ propose language declarations where they can express facts that the compiler can
 - Next: remove the recovery from expressions and decide how `? .A` is told from `?.`.
 - Done when: the three conditions compile alike.
 
-### language.design.094 — Remove the precedence traps of `not`, `orelse` and comparisons
+### language.design.094 — Spell the negated type test `is not`
 
-- Evidence: `not n == 0` is `(not n) == 0`, `a is not s32` does not exist, `m?.n orelse 0 > 5` is
-  `orelse (0 > 5)`, `a == b == c` chains on booleans, and `1 << a + 1` is `1 << (a + 1)`.
-- Evidence: the table of the reference shows `ref` as a level where `&` belongs, and leaves `is` out
+- Evidence: `a is not s32` does not exist, so the negation is `not (a is s32)`.
+- Evidence: the parser rejects the forms of `not`, `orelse`, comparisons and arithmetic beside shifts
+  or bit operators that read as something else, instead of giving them a new meaning
   ([003_006_operators.swg](../reference/modules/language/src/003_006_operators.swg)).
-- Proposed contract: `not` binds looser than a comparison, `orelse` tighter, comparisons do not chain,
-  `is not` exists, and mixing shifts or bit operators with arithmetic takes parentheses.
-- Next: fix the table now. Then report each mixed form and count it in the workspaces before changing what
-  any expression means.
-- Done when: the table matches the parser, and no expression above has a meaning a reader can mistake.
+- Next: parse `is not T` as `not (a is T)`, and reject `as` after it. Then decide whether `not a == b`
+  and `a orelse b > 5` stay rejected or take the proposed meaning, and whether shifts beside `&`, `^`
+  or `|` need parentheses too.
+- Done when: `is not` exists, or is refused as a decision, and both questions are answered.
 
 ### language.design.095 — Separate the items of every list by the same rule
 

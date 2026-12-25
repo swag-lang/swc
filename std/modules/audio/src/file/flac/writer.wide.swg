@@ -257,7 +257,7 @@ private impl Writer
             return
         }
 
-        .writeBits(0x10 + 2 * plan.order | wastedFlag, 8)
+        .writeBits((0x10 + 2 * plan.order) | wastedFlag, 8)
         .writeWastedBits(wasted)
         for index in plan.order
         {

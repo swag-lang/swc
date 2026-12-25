@@ -344,8 +344,8 @@ impl FrameWork
             let shift = frame.chroma[c]
             .canvas.colors[c] = makePlane(divideUp(frame.codedWidth, 1_u32 << shift[0]),
                                           divideUp(frame.codedHeight, 1_u32 << shift[1]),
-                                          frame.blockWidth * 8 >> shift[0],
-                                          frame.blockHeight * 8 >> shift[1])
+                                          (frame.blockWidth * 8) >> shift[0],
+                                          (frame.blockHeight * 8) >> shift[1])
         }
     }
 

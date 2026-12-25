@@ -701,7 +701,7 @@ impl BorrowTable
             const Second = 0xC2B2_AE3D_27D4_EB4F_u64
             let bounds = cast(u64, place.first) << 32 | place.last
             var item   = (cast(u64, place.region) << 32 | place.stride) * #wrap First
-            item = (item ^ item >> 32 ^ place.offset ^ bounds * #wrap Second) * #wrap Second
+            item = (item ^ item >> 32 ^ place.offset ^ (bounds * #wrap Second)) * #wrap Second
             sum += #wrap (item ^ item >> 29)
         }
 

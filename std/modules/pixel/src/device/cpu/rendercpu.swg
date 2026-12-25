@@ -876,7 +876,7 @@ private impl RenderCpu
         }
         else if Format == .Gray8
         {
-            return cast(u32, row[x]) * 0x0001_0101_u32 | 0xFF00_0000_u32
+            return (cast(u32, row[x]) * 0x0001_0101_u32) | 0xFF00_0000_u32
         }
         else if Format == .RGB16 or Format == .RGBA16
         {
@@ -4130,7 +4130,7 @@ private impl RenderCpu
                 let b      = cast(u32, pixels[indices[1]])
                 let c      = cast(u32, pixels[indices[2]])
                 let d      = cast(u32, pixels[indices[3]])
-                let values = cast(Math.Simd.U32x4, [a, b, c, d]) * 0x0001_0101_u32 | 0xFF00_0000_u32
+                let values = (cast(Math.Simd.U32x4, [a, b, c, d]) * 0x0001_0101_u32) | 0xFF00_0000_u32
                 return cast #bit(Math.Simd.U8x16, values)
             }
             else if Format == .BGR8 or Format == .RGB8

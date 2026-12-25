@@ -102,7 +102,7 @@
                let bytes = Swag.vecSplat(cast(u8, a[0])) + cast(#simd [16] u8, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 255])
                Swag.print(twist(bytes, 3) == 0xFFFF, twist(bytes, 1) == 0xFFFF, "\n")
                let long: #simd [2] s64 = [-5_000_000_000, 7]
-               let next = long * long >> 3
+               let next = (long * long) >> 3
                Swag.print(next[0], " ", next[1], "\n")
                let real: #simd [4] f32 = [1, 2.5, -3, 0]
                let half = 1.0 / (real + 1)

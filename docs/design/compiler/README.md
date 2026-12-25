@@ -162,6 +162,9 @@ it, so discuss the contract before the code.
 - The `#init` functions of the needed modules, then their `#premain` ones, run before any `#run`, and their `#drop`
   ones last. The order is that of the modules, then of the sources, never the one in which conditions such as
   `#global if` let the compiler find them. Their `#test`, `#main` and `#run` belong to their own program and are left out.
+- The order of the sources of a module follows their names, which should decide nothing. A condition that decides what
+  is declared cannot ask `#defined` about a name that a condition of its module declares (`checkDefinedSubject` in
+  `semantic/declaration.swg`).
 - `semantic/globalend.swg` ends the global variables: after the `#drop` functions of a module, one function runs the
   `opDrop` of its variables, and a module without any has no such function. Code that runs at compile time ends nothing.
   A script that starts before all its code is there waits for the rest at its end, which can use more variables. When

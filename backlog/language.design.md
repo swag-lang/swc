@@ -678,16 +678,6 @@ propose language declarations where they can express facts that the compiler can
 - Next: make it file-local, build the workspaces and count the files that need a `using` of their own.
 - Done when: the two-file program is refused and the workspaces compile.
 
-### language.design.087 — `#static if` with `#defined` depends on the names of the files
-
-- Evidence: `a.swg` declares `X` under `#static if not #defined(Y)`, and `b.swg` declares `Y` under
-  `#static if not #defined(X)`. Only `X` exists. Swapping the two contents keeps only `Y`. The reference
-  says that global declarations take any order.
-- Proposed contract: a condition around a declaration cannot ask whether a declaration of its own module
-  exists. `#defined` stays for tags, configuration and imported modules, or a cycle is an error.
-- Next: list the uses of `#defined` in the workspaces by what they ask for.
-- Done when: the pair above is reported whatever the files are called.
-
 ### language.design.088 — Two `#run` blocks that write the same global depend on the file names
 
 - Evidence: with `G = G * 10 + 1` in `a.swg` and `G = G * 10 + 2` in `b.swg`, `G` is 12, and swapping the

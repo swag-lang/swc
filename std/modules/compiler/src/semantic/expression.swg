@@ -3768,6 +3768,13 @@ private func hasTag(body: *Body, argument: NodeId)->Operand
 private func isDefined(body: *Body, node: NodeId)->Operand
 {
     let tree = body.tree()
+
+    // Conditions are applied in the order of the sources, so their outcome cannot depend on one another.
+    if body.program.choosing != 0 and not checkDefinedSubject(body, node)
+    {
+        return Operand.error()
+    }
+
     if tree.kindOf(node) == .Identifier
     {
         let name  = body.nameOf(node)

@@ -295,7 +295,7 @@ A partition writes only what no other one can reach:
 - the element of its own index: `values[index]`, or `values[index * 4 + k]` with `k < 4`. All the accesses to `values`
   in the body, the reads too, have the same form. The rule compares the forms, and proves nothing else;
 - the part that a splitter gives it: `rows[index]`, where `rows` is `Swag.partsOf(pixels, width)`. A splitter is a type of the runtime,
-  checked once. Tiles and strides come when a loop needs them;
+  checked once. No loop goes over the parts themselves: the form with an index says the same. Tiles and strides come when a loop needs them;
 - its own part of a reduction, joined at the end: `reduce sum with +`. The variable is an integer and the operator is `+`, `&`, `|` or
   `^`, so that the order of the parts changes nothing. The body only adds to its part, and never reads it;
 - atomic and guarded storage.

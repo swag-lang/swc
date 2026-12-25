@@ -40,9 +40,12 @@ struct ClosureUses
     private
     {
         places:  ThreadPlaces
-        params:  HashTable!{u64, bool}     // By function and parameter: whether what it receives only runs during the call
+        shown:   maybe *const FunctionInfo          // The function of `places`
+        params:  Array!{u64}                        // By function: its parameters whose closure only runs during the call, one bit for each
         escapes: HashTable!{u32, ClosureEscape}     // By function that does more than its signature says: the instruction
+        judged:  Array!{u64}                        // By function: its parameters that `params` tells of
         uses:    Array!{ClosureUse}
+        bodies:  Array!{u32}     // By function: its place in `uses` plus one, or zero
         ranges:  HashTable!{u32, {a, b: u32}}     // By function: the closures that it makes
         steps:   Array!{ClosureStep}
         aliases: Array!{ThreadPlace}
@@ -52,21 +55,21 @@ struct ClosureUses
 impl ClosureUses
 {
     // Returns whether a closure given to a parameter can only run during the call, on the thread of the caller.
-    mtd const runsDuringCall(function, param: u32)->bool
-    {
-        let known = .params.tryFind(keyOf(function, param))
-        return known != null and known.value
-    }
+    //
+    // Those after the first 64 parameters are taken for closures that the callee keeps.
+    mtd const runsDuringCall(function, param: u32)->bool => param < 64 and .params[function] >> param & 1 != 0
+
+    // Returns whether a function has a parameter that only runs during the call.
+    mtd const hasCallback(function: u32)->bool => .params[function] != 0
+
+    // Returns all the closures that only run during a call.
+    mtd const all()->[..] const ClosureUse => .uses.toSlice()
 
     // Returns where a closure is given, when it only runs during calls of the function that makes it, or null.
     mtd const useOf(body: u32)->maybe *const ClosureUse
     {
-        for ref use in .uses where use.body == body
-        {
-            return use
-        }
-
-        return null
+        let place = .bodies[body]
+        return place == 0 ? null : ref .uses[place - 1]
     }
 
     // Returns the closures that only run during the calls of a function that [[readUses]] read.
@@ -86,9 +89,12 @@ impl ClosureUses
     // Reads the parameters of every function.
     mtd readParams(program: *const Program, signatures: *const StrictSignatures, effects: *const ThreadEffects)
     {
+        .params.resize(program.functions.count)
+        .judged.resize(program.functions.count)
+        .bodies.resize(program.functions.count)
         for ref info, i in program.functions
         {
-            for param in info.paramCount where isClosure(program, info, param)
+            for param in info.paramCount where isClosure(program, info, param) and not .isJudged(cast(u32, i), param)
             {
                 let function = cast(u32, i)
                 let place    = ThreadPlace{.Value, argumentOf(program, info, param), 0}
@@ -98,6 +104,7 @@ impl ClosureUses
                     let escape = .follow(program, signatures, effects, {function, place})
                     let isSaid = program.units[info.unit].isStrict and not signatures.of(function).isInferred
                     result = escape == NoValue
+                    .keepSteps(program, result)
                     if not result and
                        isSaid and
                        signatures.of(function).result >> Math.min(param, 63) & 1 == 0
@@ -106,7 +113,9 @@ impl ClosureUses
                     }
                 }
 
-                .params.add(keyOf(function, param), result)
+                let bit = param < 64 ? 1_u64 << param : 0_u64
+                .params[function] |= result ? bit : 0_u64
+                .judged[function] |= bit
             }
         }
     }
@@ -122,14 +131,15 @@ impl ClosureUses
 
         let code  = ref program.module.functions[info.target]
         let first = cast(u32, .uses.count)
-        for ref inst, at in code.code where inst.op == .Call
+        for at in effects.sitesOf(function) where code.code[at].op == .Call and .hasCallback(program.owners[code.code[at].a])
         {
+            let inst   = ref code.code[at]
             let callee = program.owners[inst.a]
             let called = ref program.functions[callee]
             for param in called.paramCount where .runsDuringCall(callee, param)
             {
                 // The search of the previous one read other functions.
-                .places.readClosure(program, code, info, effects.testCalls())
+                .show(program, effects, info)
                 let place = .places.placeOf(code.arguments[inst.b + argumentOf(program, called, param)])
                 let body  = .places.closureAt(program, place)
                 if body == NoValue or not program.functions[body].isLambda
@@ -137,18 +147,18 @@ impl ClosureUses
                     continue
                 }
 
-                var isKnown: bool
-                for ref use in .uses where use.body == body
+                let known = .bodies[body]
+                if known != 0
                 {
-                    use.at  = NoValue
-                    isKnown = true
+                    .uses[known - 1].at = NoValue
                 }
 
-                if not isKnown and
+                if known == 0 and
                    .isMadeOnce(program, code, program.functions[body].target, place) and
                    .follow(program, signatures, effects, {function, place}) == NoValue
                 {
-                    .uses.add({body, function, cast(u32, at), param})
+                    .uses.add({body, function, at, param})
+                    .bodies[body] = cast(u32, .uses.count)
                 }
             }
         }
@@ -162,6 +172,33 @@ impl ClosureUses
 
 private impl ClosureUses
 {
+    // Returns whether `params` tells of a parameter.
+    mtd const isJudged(function, param: u32)->bool => param < 64 and .judged[function] >> param & 1 != 0
+
+    // Notes the parameters that a closure went through when it only runs during the call: it is the same for each of them.
+    mtd keepSteps(program: *const Program, isDuring: bool)
+    {
+        for ref step in .steps where isDuring and step.place.root == .Value and step.place.offset == 0
+        {
+            let param = paramAt(program, ref program.functions[step.function], step.place.index)
+            if param < 64
+            {
+                .params[step.function] |= 1_u64 << param
+                .judged[step.function] |= 1_u64 << param
+            }
+        }
+    }
+
+    // Reads what the addresses of a function show, unless it was the last one read.
+    mtd show(program: *const Program, effects: *const ThreadEffects, info: *const FunctionInfo)
+    {
+        if .shown != info
+        {
+            .shown = info
+            .places.readClosure(program, ref program.module.functions[info.target], info, effects.testCalls())
+        }
+    }
+
     // Returns whether no other closure of a function has the same body.
     mtd const isMadeOnce(program: *const Program, code: *const IrFunction, target: u32, place: ThreadPlace)->bool
     {
@@ -258,7 +295,7 @@ private impl ClosureUses
     {
         let info = ref program.functions[step.function]
         let code = ref program.module.functions[info.target]
-        .places.readClosure(program, code, info, effects.testCalls())
+        .show(program, effects, info)
         .aliases.clear()
         .aliases.add(step.place)
 
@@ -312,7 +349,15 @@ private impl ClosureUses
                     return false
                 }
 
-                if hasCode(program, info)
+                if .isJudged(callee, param)
+                {
+                    // The search of this one told it.
+                    if .params[callee] >> param & 1 == 0
+                    {
+                        return false
+                    }
+                }
+                else if hasCode(program, info)
                 {
                     .add({callee, {.Value, i, 0}})
                 }
@@ -442,8 +487,6 @@ impl ThreadPlaces
         return target == NoValue ? NoValue : program.owners[target]
     }
 }
-
-private func keyOf(function, param: u32)->u64 => cast(u64, function) << 32 | param
 
 private func isClosure(program: *const Program, info: *const FunctionInfo, param: u32)->bool
     where never writes

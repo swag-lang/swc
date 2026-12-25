@@ -36,6 +36,14 @@ struct ThreadEffect
     floor: u32      // The lowest level that it waits for, `NoLevel` when each wait has a limit of time
 }
 
+// Tells what a method of `Swag.AtomicValue` does.
+enum AtomicUse: u8
+{
+    None
+    Read
+    Write
+}
+
 // How far the search for the effect of a function went.
 private enum EffectState: u8
 {
@@ -44,26 +52,45 @@ private enum EffectState: u8
     Done
 }
 
+// Tells whether the clauses of a function say what it does.
+private enum ClauseState: u8
+{
+    Unread
+    Silent
+    Said
+}
+
 private struct FoundEffect
 {
     using effect: ThreadEffect
     state:        EffectState
     call:         ThreadCall
-    order:        u32          // Place among the functions being searched
-    low:          u32          // The first of these that it leads to
-    firstTask:    u32          // First of the bodies that it starts in tasks
-    taskCount:    u32          // Number of these
-    firstLend:    u32          // First of what it leaves to tasks
-    lendCount:    u32          // Number of these
-    firstWrite:   u32          // First of its writes through what it captured
-    writeCount:   u32          // Number of these
-    executor:     SymbolId     // The executor that it runs on, or zero
-    submitted:    u32          // The lowest level of the executors that it gives tasks to, or `NoLevel`
-    callbacks:    u64          // Parameters whose closure it runs during its call, one bit for each
-    isTurn:       bool         // It is the body of a parallel loop
-    isCircle:     bool         // It leads to itself, so that its callers cannot be told what its body does
-    isOpen:       bool         // It starts one that nothing names, so that they can do anything
-    isAlone:      bool         // Only itself was needed to know its effect, and not a circle of functions
+    order:        u32           // Place among the functions being searched
+    low:          u32           // The first of these that it leads to
+    firstTask:    u32           // First of the bodies that it starts in tasks
+    taskCount:    u32           // Number of these
+    firstLend:    u32           // First of what it leaves to tasks
+    lendCount:    u32           // Number of these
+    firstWrite:   u32           // First of its writes through what it captured
+    writeCount:   u32           // Number of these
+    executor:     SymbolId      // The executor that it runs on, or zero
+    submitted:    u32           // The lowest level of the executors that it gives tasks to, or `NoLevel`
+    callbacks:    u64           // Parameters whose closure it runs during its call, one bit for each
+    isTurn:       bool          // It is the body of a parallel loop
+    isCircle:     bool          // It leads to itself, so that its callers cannot be told what its body does
+    isOpen:       bool          // It starts one that nothing names, so that they can do anything
+    isAlone:      bool          // Only itself was needed to know its effect, and not a circle of functions
+    atomic:       AtomicUse     // What it does with an atomic value
+    readsAtomic:  bool          // Its body reads an atomic value
+    writesAtomic: bool          // Its body writes one
+    namesGlobal:  bool          // Its body names a variable of the program
+    locks:        bool          // Its body takes a lock
+    isLighter:    bool          // Its effect lost the locks of its own variables
+    isRead:       bool          // Its instructions were read
+    clauses:      ClauseState
+    stated:       ThreadEffect     // What its clauses say, when they are `Said`
+    firstSite:    u32     // First of the instructions of its body that matter here
+    siteCount:    u32     // Number of these
 }
 
 // Holds the lock that a closure runs under, because the closure is written in a call of `waitUntil`.
@@ -82,40 +109,47 @@ struct ThreadEffects
 
     private
     {
-        items:    Array!{FoundEffect}      // By the number of the function in the program
-        closed:   Array!{u32}              // Strict functions whose effect was found, each one after those that it calls
-        lent:     Array!{TaskLend}         // What the functions leave to tasks, together for each function
-        writes:   Array!{TaskWrite}        // What the closures write, together for each one
-        closures: ClosureUses              // The closures that only run during a call
-        waited:   Array!{WaitedLock}       // The locks of the functions that only `waitUntil` calls
-        owner:    NameId                   // `Up`
-        owners:   HashTable!{u32, u32}     // For the end of an `Own`, the first of its `ends` plus one
-        ends:     Array!{u32}              // What the end of the object of an `Own` runs, then `NoValue`, for each one
-        tested:   Array!{u32}              // Functions of the module that only test the code
-        request:  u32                      // Lowest level that an allocator takes
-        ofMethod: HashTable!{u32, u32}     // For a method that implements one of an interface, the declaration of this one
-        tasks:    Array!{u32}              // Functions that tasks run, for each one that starts them
-        places:   ThreadPlaces             // Those of `readCode`
-        readCode: maybe *const IrFunction
-        ownedBy:  maybe *const TaskChecker     // Tells the variables that no task has, while a function is read again
-        globals:  Array!{ThreadGlobal}         // Variables of the program, in the order of their places
-        promises: bool     // The program has a promise
+        items:      Array!{FoundEffect}      // By the number of the function in the program
+        closed:     Array!{u32}              // Strict functions whose effect was found, each one after those that it calls
+        lent:       Array!{TaskLend}         // What the functions leave to tasks, together for each function
+        writes:     Array!{TaskWrite}        // What the closures write, together for each one
+        closures:   ClosureUses              // The closures that only run during a call
+        waited:     Array!{WaitedLock}       // The locks of the functions that only `waitUntil` calls
+        owner:      NameId                   // `Up`
+        owners:     HashTable!{u32, u32}     // For the end of an `Own`, the first of its `ends` plus one
+        ends:       Array!{u32}              // What the end of the object of an `Own` runs, then `NoValue`, for each one
+        tested:     Array!{u32}              // Functions of the module that only test the code
+        steps:      Array!{EffectStep}       // The functions being searched, each one called by the one before
+        opened:     Array!{u32}              // Those whose effect is not known yet
+        sites:      Array!{u32}              // Instructions that matter, together for each function
+        readers:    Array!{u32}              // For each function, the last one whose code calls it, plus one
+        request:    u32                      // Lowest level that an allocator takes
+        ofMethod:   HashTable!{u32, u32}     // For a method that implements one of an interface, the declaration of this one
+        tasks:      Array!{u32}              // Functions that tasks run, for each one that starts them
+        places:     ThreadPlaces             // Those of `readCode`
+        readCode:   maybe *const IrFunction
+        ownedBy:    maybe *const TaskChecker     // Tells the variables that no task has, while a function is read again
+        globals:    Array!{ThreadGlobal}         // Variables of the program, in the order of their places
+        promises:   bool                         // The program has a promise
+        watches:    bool                         // The program has a variable that a lock guards or that an executor owns
+        hasLighter: bool                         // A function has `isLighter`
     }
 }
 
 // Holds a variable of the program.
 struct ThreadGlobal
 {
-    offset: u64
-    size:   u64
-    symbol: SymbolId
+    offset:    u64
+    size:      u64
+    symbol:    SymbolId
+    isWatched: bool     // A lock guards it, or an executor owns it
 }
 
 // Holds a function whose body is being searched.
 private struct EffectStep
 {
     function: u32
-    at:       u32     // Its next instruction
+    at:       u32     // The next one of its sites
 }
 
 impl ThreadEffects
@@ -129,6 +163,7 @@ impl ThreadEffects
         .executors.read(program, ref .levels)
         .owner = program.names.intern("Up")
         .items.resize(program.functions.count)
+        .readers.resize(program.functions.count)
         for i in cast(u32, program.functions.count)
         {
             let info = ref program.functions[i]
@@ -140,10 +175,13 @@ impl ThreadEffects
 
             .readLendClauses(program, i, info)
             .items[i].executor = .statedExecutor(program, info)
+            if moduleOf(program, info.unit) == RuntimeModule
+            {
+                .items[i].atomic = atomicUseOf(program, info)
+                continue
+            }
 
-            if info.symbol == 0 or
-               program.symbols[info.container].kind != .Implementation or
-               moduleOf(program, info.unit) == RuntimeModule
+            if info.symbol == 0 or program.symbols[info.container].kind != .Implementation
             {
                 continue
             }
@@ -162,7 +200,10 @@ impl ThreadEffects
 
         for ref symbol, i in program.symbols where symbol.kind == .Global and symbol.state == .Done and symbol.value.type != Native.Invalid
         {
-            .globals.add({symbol.value.bits, program.types.sizeOf(symbol.type), cast(u32, i)})
+            let uses      = symbol.attributes.uses
+            let isWatched = uses != 0 and (.levels.guardOf(program, uses) != 0 or .executors.boundOf(program, uses) != 0)
+            .globals.add({symbol.value.bits, program.types.sizeOf(symbol.type), cast(u32, i), isWatched})
+            .watches = .watches or isWatched
         }
 
         .globals.sort(func(a, b) => a.offset <=> b.offset)
@@ -194,9 +235,20 @@ impl ThreadEffects
         }
 
         // Each one comes after those that it calls. In a circle of functions, one of them has to say it.
+        if .executors.isEmpty()
+        {
+            return
+        }
+
         for function in .closed
         {
             .inferExecutor(program, function)
+        }
+
+        // A closure that only runs during a call runs where its function does.
+        for ref use in .closures.all()
+        {
+            .items[use.body].executor = .executorAround(use.body)
         }
     }
 
@@ -231,14 +283,19 @@ impl ThreadEffects
     // The functions come in the order of [[calledFirst]], so that what it calls was done before.
     mtd leaveOwnLocks(program: *const Program, function: u32, checker: *const TaskChecker)
     {
-        let item = .items.opIndexPtr(function)
-        let info = ref program.functions[function]
-        if not item.isAlone or info.target >= program.module.functions.count
+        let item   = .items.opIndexPtr(function)
+        let info   = ref program.functions[function]
+        let isFree = not item.waits and .levels.isWithin(item.level, .levels.bottomOf(RuntimeModule))
+        if isFree or
+           not item.isAlone or
+           info.target >= program.module.functions.count or
+           not .canBeLighter(program, function)
         {
             return
         }
 
-        var step = EffectStep{function: function}
+        let before = item.effect
+        var step   = EffectStep{function: function}
         item.level = NoLevel
         item.waits = false
         item.floor = NoLevel
@@ -246,6 +303,30 @@ impl ThreadEffects
         let missing = .nextCall(program, ref step)
         .ownedBy = null
         Swag.assert(missing == NoValue)
+        item.isLighter = item.level != before.level or item.waits != before.waits or item.floor != before.floor
+        .hasLighter    = .hasLighter or item.isLighter
+    }
+
+    // Returns whether a function takes a lock itself, or runs one whose own locks were left out.
+    private mtd const canBeLighter(program: *const Program, function: u32)->bool
+    {
+        let item = ref .items[function]
+        if item.locks or not .hasLighter
+        {
+            return item.locks
+        }
+
+        let code = ref program.module.functions[program.functions[function].target].code
+        for at in .sitesOf(function) where code[at].op == .Call
+        {
+            let callee = program.owners[code[at].a]
+            if .items[callee].isLighter or .hasCallback(callee)
+            {
+                return true
+            }
+        }
+
+        return item.taskCount != 0 or .owners.contains(function)
     }
 
     // Keeps what the body of a closure writes through what it captured.
@@ -282,23 +363,22 @@ impl ThreadEffects
     }
 
     // Returns the executor that a function runs on, or zero when it runs anywhere.
+    mtd const executorOf(function: u32)->SymbolId => .items[function].executor
+
+    // Returns whether the body of a function reads an atomic value and writes one.
+    mtd const changesAtomic(function: u32)->bool => .items[function].readsAtomic and .items[function].writesAtomic
+
+    // Returns whether the body of a function can name a variable of the program.
+    mtd const canNameGlobal(function: u32)->bool => .items[function].namesGlobal or not .items[function].isRead
+
+    // Returns the instructions of a function that matter for the locks, the waits and the tasks, in their order: its calls, the
+    // functions that it takes as values, and the variables that a lock guards or that an executor owns.
     //
-    // A closure that only runs during a call runs where its function does.
-    mtd const executorOf(function: u32)->SymbolId
+    // Only the first call of a function is there, unless its arguments change what it does.
+    mtd const sitesOf(function: u32)->[..] const u32
     {
-        var index = function
-        while .items[index].executor == 0
-        {
-            let use = .closures.useOf(index)
-            if use == null
-            {
-                return 0
-            }
-
-            index = use.function
-        }
-
-        return .items[index].executor
+        let item = ref .items[function]
+        return rangeOf(ref .sites, item.firstSite, item.siteCount)
     }
 
     // Returns whether a closure given to a parameter can only run during the call, on the thread of the caller.
@@ -306,6 +386,9 @@ impl ThreadEffects
     // It then has the executor of the caller, and the locks that the caller holds there. What the signature of the callee says does
     // not count what the closure does: the caller adds it.
     mtd const runsDuringCall(function, param: u32)->bool => .closures.runsDuringCall(function, param)
+
+    // Returns whether a function has a parameter that only runs during the call.
+    mtd const hasCallback(function: u32)->bool => .closures.hasCallback(function)
 
     // Returns where a closure is given, when it only runs during calls of the function that makes it, or null.
     mtd const closureUseOf(body: u32)->maybe *const ClosureUse => .closures.useOf(body)
@@ -441,8 +524,14 @@ impl ThreadEffects
     // Returns what a call of a function does.
     mtd const of(program: *const Program, function: u32)->ThreadEffect
     {
+        let item = ref .items[function]
+        if item.clauses != .Unread
+        {
+            return item.clauses == .Said ? item.stated : item.effect
+        }
+
         var effect: ThreadEffect
-        return .isStated(program, function, ref effect) ? effect : .items[function].effect
+        return .isStated(program, function, ref effect) ? effect : item.effect
     }
 
     // Returns what the body of a function does.
@@ -686,55 +775,141 @@ private impl ThreadEffects
             return
         }
 
-        var steps:  Array!{EffectStep}
-        var opened: Array!{u32}
-        .open(program, first, ref steps, ref opened)
-        while not steps.isEmpty()
+        .steps.clear()
+        .opened.clear()
+        .open(program, first)
+        while not .steps.isEmpty()
         {
-            let step = steps.backPtr()
+            let step = .steps.backPtr()
             let next = step.at == Swag.U32.Max ? NoValue : .nextCall(program, step)
             if next != NoValue
             {
-                .open(program, next, ref steps, ref opened)
+                .open(program, next)
                 continue
             }
 
             // Its last call is known.
             let done = step.function
-            steps.removeBack()
-            .close(program, done, ref opened)
-            if not steps.isEmpty()
+            .steps.removeBack()
+            .close(program, done)
+            if not .steps.isEmpty()
             {
-                .join(program, steps.back().function, done)
+                .join(program, .steps.back().function, done)
             }
         }
     }
 
-    mtd open(program: *const Program, function: u32, steps: *Array!{EffectStep}, opened: *Array!{u32})
+    // Returns whether the clauses of a function say what it does, and reads them once.
+    mtd isSaid(program: *const Program, function: u32)->bool
+    {
+        let item = .items.opIndexPtr(function)
+        if item.clauses == .Unread
+        {
+            item.clauses = .isStated(program, function, ref item.stated) ? .Said : .Silent
+        }
+
+        return item.clauses == .Said
+    }
+
+    // Finds the executor of a closure that only runs during a call of the function that makes it, or zero.
+    mtd const executorAround(body: u32)->SymbolId
+    {
+        var index = body
+        while .items[index].executor == 0
+        {
+            let use = .closures.useOf(index)
+            if use == null
+            {
+                return 0
+            }
+
+            index = use.function
+        }
+
+        return .items[index].executor
+    }
+
+    // Notes the instructions of a function that matter, see [[sitesOf]].
+    mtd readSites(program: *const Program, function: u32, code: *const IrFunction)
+    {
+        let item     = .items.opIndexPtr(function)
+        let isStrict = program.units[program.functions[function].unit].isStrict
+        item.firstSite = cast(u32, .sites.count)
+        item.isRead    = true
+        for ref inst, i in code.code
+        {
+            var isSite = false
+            switch inst.op
+            {
+            case .Call:
+                let callee = program.owners[inst.a]
+                let call   = .items[callee].call
+                let isOnce = call == .None and not .closures.hasCallback(callee)
+                isSite            = call != .Test and (not isOnce or .readers[callee] != function + 1)
+                .readers[callee]  = function + 1
+                item.locks        = item.locks or call == .Lock or call == .LockShared
+                item.readsAtomic  = item.readsAtomic or .items[callee].atomic == .Read
+                item.writesAtomic = item.writesAtomic or .items[callee].atomic == .Write
+
+            case .CallIndirect:
+                isSite = true
+
+            case .FuncAddress:
+                isSite = isStrict
+
+            case .GlobalAddress where not isStrict:
+                item.namesGlobal = item.namesGlobal or inst.detail != 1
+
+            case .GlobalAddress:
+                item.namesGlobal = item.namesGlobal or inst.detail != 1
+                let known    = program.relocationAt(inst.imm)
+                let variable = .watches and inst.detail != 1 ? .globalAt(inst.imm) : null
+                isSite = known != null and known.isFunction or variable != null and variable.isWatched
+
+            default:
+                break
+            }
+
+            if isSite
+            {
+                .sites.add(cast(u32, i))
+            }
+        }
+
+        item.siteCount = cast(u32, .sites.count) - item.firstSite
+    }
+
+    mtd open(program: *const Program, function: u32)
     {
         let item = .items.opIndexPtr(function)
         item.state = .Open
-        item.order = cast(u32, opened.count)
+        item.order = cast(u32, .opened.count)
         item.low   = item.order
-        opened.add(function)
-        steps.add({function: function})
-
-        // What the end of an `Own` does is known without its code.
-        if .owners.contains(function)
-        {
-            return
-        }
+        .opened.add(function)
+        .steps.add({function: function})
 
         // Those of the system take no lock. The code of the other ones is not here because nothing calls them.
-        let info = ref program.functions[function]
+        let info    = ref program.functions[function]
+        let isOwner = .owners.contains(function)
         if info.target >= program.module.functions.count or info.bodyState == .Failed
         {
-            steps.backPtr().at = Swag.U32.Max
-            item.level         = info.kind == .Normal and info.attributes.foreign == 0 ? AnyLevel : item.level
+            if isOwner
+            {
+                return
+            }
+
+            .steps.backPtr().at = Swag.U32.Max
+            item.level = info.kind == .Normal and info.attributes.foreign == 0 ? AnyLevel : item.level
             return
         }
 
-        .readTasks(program, function, ref program.module.functions[info.target])
+        // What the end of an `Own` does is known without its code.
+        let code = ref program.module.functions[info.target]
+        .readSites(program, function, code)
+        if not isOwner
+        {
+            .readTasks(program, function, code)
+        }
     }
 
     // Returns what the addresses of a function show.
@@ -755,9 +930,10 @@ private impl ThreadEffects
     {
         let item = .items.opIndexPtr(function)
         item.firstTask = cast(u32, .tasks.count)
-        for ref inst in code.code where inst.op == .Call
+        for i in item.siteCount
         {
-            let call = .items[program.owners[inst.a]].call
+            let inst = code.code.opIndexPtr(.sites[item.firstSite + i])
+            let call = inst.op == .Call ? .items[program.owners[inst.a]].call : ThreadCall.None
             if call == .Start or call == .WaitUntil
             {
                 let body = bodyStarted(program, code, .placesOf(program, function, code), inst)
@@ -917,11 +1093,10 @@ private impl ThreadEffects
         {
             // It releases its memory after what its object does.
             item.level = .levels.lowest(item.level, .request)
-            var effect: ThreadEffect
             while .ends[owner.value - 1 + step.at] != NoValue
             {
                 let callee = .ends[owner.value - 1 + step.at]
-                if .items[callee].state == .Unknown and not .isStated(program, callee, ref effect)
+                if .items[callee].state == .Unknown and not .isSaid(program, callee)
                 {
                     return callee
                 }
@@ -935,20 +1110,21 @@ private impl ThreadEffects
         }
 
         let code = ref program.module.functions[program.functions[step.function].target]
-        while step.at < code.code.count
+        while step.at < item.siteCount
         {
-            let inst = code.code.opIndexPtr(step.at)
+            let at   = .sites[item.firstSite + step.at]
+            let inst = code.code.opIndexPtr(at)
             step.at += 1
             if inst.op == .CallIndirect
             {
-                let param = .hasCallback(program, step.function) ? .callbackCalled(program, step.function, .placesOf(program, step.function, code), inst) : NoValue
+                let param = .hasCallback(step.function) ? .callbackCalled(program, step.function, .placesOf(program, step.function, code), inst) : NoValue
                 if param != NoValue
                 {
                     item.callbacks |= 1_u64 << param
                     continue
                 }
 
-                item.level = .levels.lowest(item.level, .ofIndirect(program, step.function, step.at - 1).level)
+                item.level = .levels.lowest(item.level, .ofIndirect(program, step.function, at).level)
             }
 
             if inst.op != .Call
@@ -1006,8 +1182,7 @@ private impl ThreadEffects
                 item.floor = .levels.lowest(item.floor, effect.floor)
 
             case .None:
-                var effect: ThreadEffect
-                if .items[callee].state == .Unknown and not .isStated(program, callee, ref effect)
+                if .items[callee].state == .Unknown and not .isSaid(program, callee)
                 {
                     // Its effect comes first, then this call again.
                     step.at -= 1
@@ -1027,26 +1202,20 @@ private impl ThreadEffects
         return NoValue
     }
 
-    // Returns whether a function has a parameter that only runs during the call.
-    mtd const hasCallback(program: *const Program, function: u32)->bool
-    {
-        for i in program.functions[function].paramCount where .closures.runsDuringCall(function, i)
-        {
-            return true
-        }
-
-        return false
-    }
-
     // Adds to a function what the closures that it gives do. Returns the first one whose effect is not known yet, or `NoValue`.
     mtd joinCallbacks(program: *const Program, function, callee: u32, code: *const IrFunction, inst: *const IrInst)->u32
     {
+        if not .hasCallback(callee)
+        {
+            return NoValue
+        }
+
         let item = .items.opIndexPtr(function)
         let info = ref program.functions[callee]
         if .items[callee].state == .Open and callee != function
         {
             // It is not known yet which ones it runs.
-            item.level = .hasCallback(program, callee) ? AnyLevel : item.level
+            item.level = AnyLevel
             return NoValue
         }
 
@@ -1082,12 +1251,12 @@ private impl ThreadEffects
     // Adds to a function what one that it calls does.
     mtd join(program: *const Program, function, callee: u32)
     {
-        let item = .items.opIndexPtr(function)
-        var effect: ThreadEffect
-        if not .isStated(program, callee, ref effect)
+        let item   = .items.opIndexPtr(function)
+        let isSaid = .isSaid(program, callee)
+        let other  = ref .items[callee]
+        var effect = isSaid ? other.stated : other.effect
+        if not isSaid
         {
-            let other = ref .items[callee]
-            effect = other.effect
             if other.state == .Open
             {
                 item.low      = Math.min(item.low, other.low)
@@ -1103,7 +1272,7 @@ private impl ThreadEffects
     }
 
     // Ends the search of a function, and of those that wait for it.
-    mtd close(program: *const Program, function: u32, opened: *Array!{u32})
+    mtd close(program: *const Program, function: u32)
     {
         let item = deref ref .items[function]
         if item.low != item.order
@@ -1112,11 +1281,11 @@ private impl ThreadEffects
             return
         }
 
-        let isOne = opened.back() == function
+        let isOne = .opened.back() == function
         .items[function].isAlone = isOne and not item.isCircle
         while true
         {
-            let last  = opened.popBack()
+            let last  = .opened.popBack()
             let known = .items.opIndexPtr(last)
             known.level = .levels.lowest(known.level, item.level)
             known.waits = known.waits or item.waits
@@ -1373,6 +1542,25 @@ private func nameOfReceiver(program: *const Program, function: u32)->string
 {
     let type = program.functions[function].receiver
     return program.types.kindOf(type) == .Struct ? program.names.get(program.symbols[program.types.structOf(type).symbol].name) : ""
+}
+
+// Returns what a function of the runtime does with an atomic value, by its name.
+private func atomicUseOf(program: *const Program, info: *const FunctionInfo)->AtomicUse
+{
+    if info.symbol == 0 or program.types.kindOf(info.receiver) != .Struct
+    {
+        return .None
+    }
+
+    let name    = program.names.get(program.symbols[info.symbol].name)
+    let isRead  = Utf8.startsWith(name, "load")
+    let isWrite = Utf8.startsWith(name, "store")
+    if not isRead and not isWrite or program.names.get(program.symbols[program.types.structOf(info.receiver).symbol].name) != "AtomicValue"
+    {
+        return .None
+    }
+
+    return isRead ? .Read : .Write
 }
 
 // Returns what a function of the runtime does, by its name.

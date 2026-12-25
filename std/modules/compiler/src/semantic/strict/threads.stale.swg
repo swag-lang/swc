@@ -116,15 +116,7 @@ private impl StaleChecker
         }
 
         let function = unwrap .function
-        var isRead, isWritten = false
-        for ref inst in function.code.code where inst.op == .Call
-        {
-            let name = nameOfAtomicCall(function.program, function.program.owners[inst.a])
-            isRead    = isRead or Utf8.startsWith(name, "load")
-            isWritten = isWritten or Utf8.startsWith(name, "store")
-        }
-
-        return isRead and isWritten
+        return function.effects.changesAtomic(function.index)
     }
 
     // ------------------------------------------------------------------------------------------------

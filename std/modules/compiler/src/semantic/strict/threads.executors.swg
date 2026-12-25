@@ -50,6 +50,9 @@ impl ThreadExecutors
         }
     }
 
+    // Returns whether the program has no executor, so that nothing is bound to one.
+    mtd const isEmpty()->bool => .items.isEmpty()
+
     // Returns the executor that a source of `module` names, or zero.
     mtd const find(program: *const Program, levels: *const ThreadLevels, module: u32, name: NameId)->SymbolId
     {

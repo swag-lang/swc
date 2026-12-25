@@ -102,8 +102,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   looked for it in the code before, and did not find it for an interface that a variable holds in two registers.
 - Evidence: a closure is one value for the checker, with its code and its captures, whatever holds it (`memoryclosure.swg`). The cases are
   `memory.closure_value.swg`, `memory.closure_values.swg`, `memory.closure_capture.swg`, `memory.closure_argument.swg`,
-  `memory.taken_again.swg` and `memory.move_capture.swg`. `strictwatch.swg` with 40 seeds and every form accepts 1 function of 342 with an
-  ended or released storage, through an interface; it accepted 49 of 217 with 25 seeds before.
+  `memory.taken_again.swg` and `memory.move_capture.swg`. `strictwatch.swg` with 40 seeds and every form accepts none of 342 with an
+  ended or released storage; it accepted 49 of 217 with 25 seeds before.
 - Decided: a closure can move a capture that is empty after its move, such as a `String`, and not an `Own`. Tests of `tests/jit`,
   `tests/native` and `core` show that the place is empty for the next call, and that the value is released once.
 - Evidence: a hole is left (`memory.closure_stored.swg`). When the checker does not know the code of a closure that an object has, a call that
@@ -215,9 +215,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   method that gives a part of what a closure captured by value was no access of the turn: it is one now.
 - Evidence: `reduce sum with +` is in the language, for every source. A read of the part in the loop is `sema_err_reduction_read` and not
   `strict_err_shared_write`: nothing else needs this syntax to be free there.
-- Question: a reduction takes no floating-point number, no minimum, no maximum and no type of the program (language.parallelism.013).
-- Question: `threads.parts.later.swg` writes `parallel for |pixels| row, index in Swag.partsOf(pixels, width)`, which is a new form of the
-  loop. Proposal: leave it out. `parallel for |rows| index in rows.count` with `rows[index]` says the same without new syntax.
+- Evidence: with every source strict, the summaries and the checks of the threads take 88 M instructions in `core` and 178 M in
+  `compiler`, for 284 M and 537 M before. A function whose calls neither lock, wait, start a task nor receive a closure is read once.
+- A reduction takes no floating-point number, since the order of the parts would change a sum. A minimum and a maximum wait for a need
+  (language.parallelism.013).
 - For the Threads agent, from `swagvault`: the message asks for `where waits`, and the parser takes `waits` alone as an expression
   (`tests/strict/open/threads.waits_alone.swg`). The clause of a call that waits for a dialog or for a request has no level to name.
 - For the Threads agent, from `Volume.readPhysicalRun` of `swagvault`: a number that a structure copies counts as lent when the structure

@@ -1279,6 +1279,11 @@ impl MemoryChecker
                     continue
                 }
 
+                if .isToldByOwner()
+                {
+                    break
+                }
+
                 let isSilent = .endSilently(ref event)
                 if not isSilent or .isFirstTime()
                 {
@@ -1382,6 +1387,11 @@ impl MemoryChecker
         if .isInferred()
         {
             .addFound(StrictFact{kind: .Ends, place: place})
+            return
+        }
+
+        if .isToldByOwner()
+        {
             return
         }
 

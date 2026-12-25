@@ -504,6 +504,14 @@ impl MemoryChecker
     // Returns whether no function was judged yet with what the module shows and ends.
     private mtd const isFirstTime()->bool => not .signatures!.hidden.isAnySilent() and not .program!.checksClauses
 
+    // Returns whether the function is one of another module, which told what it ends without a clause when it was checked. Only that module
+    // knows the storage that it hides. An instance is of the module that asked for it.
+    private mtd isToldByOwner()->bool
+    {
+        let program = unwrap .program
+        return program.units[.info!.unit].isLazy and instanceOf(program, .info.container) == 0
+    }
+
     // Puts apart the last error, about a clause that is owed only when some function shows the storage. The fields that can hide this storage are
     // the last ones that were found.
     private mtd keepSilent(isSilent: bool, known: u64)

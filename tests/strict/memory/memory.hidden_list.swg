@@ -86,6 +86,21 @@ impl Hidden
             discard timer.name.length     // swc-expected-error {{strict_err_ended_view}}
         }
     }
+
+    // Right: the view is taken again after each of them.
+    mtd takesAgain(runner: *const Runner, what: func||(), object: IRun)
+    {
+        for i in .items.count
+        {
+            runner.run!()
+            what()
+            object.run()
+            if i < .items.count
+            {
+                discard .items[i].name.length
+            }
+        }
+    }
 }
 
 // Right: the same, through a window.

@@ -57,7 +57,8 @@ whole layout.
 
 ### std.net.013 — Verify and bound the HTTP client session
 
-- Evidence: `Http.Client` is built and type-checked for Windows, but its cases ran on Linux only.
+- Evidence: `Http.Client` and `Http.FetchQueue` are built and type-checked for Windows, but their
+  cases ran on Linux only.
   It keeps up to eight idle libcurl handles without an idle lifetime, gives no per-origin
   connection limit, speaks HTTP/1.1 only, and has no explicit proxy or shutdown contract.
   [Go HTTP transport](https://github.com/golang/go/blob/master/src/net/http/transport.go)

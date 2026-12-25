@@ -321,64 +321,10 @@ private func isValidIpv4Tail(address: string)->bool
 //
 // UTF-8 text is encoded byte by byte. Spaces become `%20`, not `+`; separators such as `&`,
 // `=`, `/` and `%` are encoded so the result can be inserted as one query value or path segment.
-func encodeComponent(bytes: [..] const u8)->String
-{
-    const Hex = "0123456789ABCDEF"
-    var result: #returntype
-    for byte in bytes
-    {
-        if Latin1.isAsciiLetterOrDigit(byte) or
-           byte == '-' or
-           byte == '.' or
-           byte == '_' or
-           byte == '~'
-        {
-            result.append(byte)
-        }
-        else
-        {
-            result.append('%'_u8)
-            result.append(Hex[byte >> 4])
-            result.append(Hex[byte & 15])
-        }
-    }
-
-    return result
-}
+func encodeComponent(bytes: [..] const u8)->String => Percent.encode(bytes)
 
 // Decodes percent escapes in one URL component into its original bytes.
 //
 // `+` remains `+`. A truncated escape or a non-hexadecimal digit fails; unescaped bytes are
 // copied without interpreting or validating UTF-8.
-func decodeComponent(text: string)->Array!{u8} fail
-{
-    var result: #returntype
-    var index = 0_u64
-    while index < text.count
-    {
-        let byte = text[index]
-        if byte != '%'
-        {
-            result.add(byte)
-            index += 1
-            continue
-        }
-
-        if text.count - index < 3
-        {
-            fail Errors.InvalidFormatError{}
-        }
-
-        let high = Latin1.hexValue(text[index + 1])
-        let low  = Latin1.hexValue(text[index + 2])
-        if high == 0xFF or low == 0xFF
-        {
-            fail Errors.InvalidFormatError{}
-        }
-
-        result.add((high << 4) | low)
-        index += 3
-    }
-
-    return result
-}
+func decodeComponent(text: string)->Array!{u8} fail => try Percent.decode(text)

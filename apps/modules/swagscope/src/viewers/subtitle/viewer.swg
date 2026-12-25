@@ -1423,7 +1423,7 @@ impl Panel
     mtd exportNormalizedTranscriptTo(path: string) fail
     {
         let text = try .normalizedTranscript()
-        try File.writeAllText(path, text)
+        try File.writeAllTextAtomic(path, text)
     }
 
     mtd promptExportNormalizedTranscript()

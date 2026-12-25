@@ -18,7 +18,7 @@ func waitFrameRequest(f: *HeadlessFixture)
 
 func hasTemporaryExport(folder: string)->bool
 {
-    for ref info in expect Directory.enumerateFiles(folder) where Utf8.startsWith(Path.fileName(info.fullName), ".swag-export-")
+    for ref info in expect Directory.enumerateFiles(folder) where File.isStagedPath(info.fullName)
     {
         return true
     }

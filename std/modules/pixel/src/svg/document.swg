@@ -180,7 +180,7 @@ impl Document
     mtd const save(fileName: string) fail
     {
         let text = .toString()
-        try File.writeAllText(fileName, text.toString())
+        try File.writeAllTextAtomic(fileName, text.toString())
     }
 }
 

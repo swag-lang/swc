@@ -1134,16 +1134,15 @@ impl Catalog
         where ends me
     {
         try .checkInitialized()
-        let temporaryPath = Format.toString("%.rebuild-%", .path, Guid128.random())
-        defer #fail discard catch File.delete(temporaryPath)
+        var staged = File.stage(.path.toString())
 
         var replacement: Catalog
         replacement.root        = .root
-        replacement.path        = temporaryPath
+        replacement.path        = staged.path
         replacement.initialized = true
-        try catalogAppendFileHeader(temporaryPath)
+        try catalogAppendFileHeader(staged.path.toString())
         try replacement.refresh()
-        try File.move(.path.toString(), temporaryPath)
+        try staged.commit()
         replacement.path = .path
         deref me         = #move replacement
     }
@@ -1426,12 +1425,10 @@ impl Catalog
             return
         }
 
-        let previous  = .path
-        let temporary = Format.toString("%.compact-%", previous, Guid128.random())
+        var staged = File.stage(.path.toString())
 
         let header = try catalogHeader()
-        var output = try File.open(temporary, .CreateNew, .Write, .Zero)
-        defer #fail discard catch File.delete(temporary)
+        var output = try File.open(staged.path.toString(), .CreateNew, .Write, .Zero)
         try output.writeAll(header.toSlice())
         for ref id, entry in .entries
         {
@@ -1441,9 +1438,8 @@ impl Catalog
         let checkpointOffset = try output.position()
         let finalHeader      = try catalogHeader(checkpointOffset)
         try output.writeAllAt(0, finalHeader.toSlice())
-        try output.flush()
         try output.closeChecked()
-        try File.move(previous.toString(), temporary)
+        try staged.commit()
         .journalBytes = 0
         .eventsSinceCheckpoint = 0
     }

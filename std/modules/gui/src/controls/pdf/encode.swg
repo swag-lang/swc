@@ -3474,14 +3474,17 @@ func encodeDocument(document: *const Document, format: CrossReferenceFormat)->Ar
 
 internal func saveDocument(document: *const Document, fileName: string, format: CrossReferenceFormat) fail
 {
-    // Finish encoding all fallible content before opening the destination.
+    // Finish encoding all fallible content before writing, and publish only a whole document.
     var writer = #move try prepareDocumentWriter(document, borrowStreams: true, format: format)
     if writer.streams.isEmpty()
     {
-        discard try File.writeAllBytes(fileName, writer.bytes.toSlice())
+        try File.writeAllBytesAtomic(fileName, writer.bytes.toSlice())
         return
     }
 
-    var file = try File.openWrite(fileName)
+    var staged = File.stage(fileName)
+    var file   = try File.openWrite(staged.path.toString())
     try writer.flush(ref file)
+    file.close()
+    try staged.commit()
 }

@@ -1351,9 +1351,8 @@ impl Writer
         let headerBytes = try .layoutHeader()
         let headerSize  = headerBytes.count()
         let prefix      = .makePrefix(ref headerBytes)
-        let temporary   = Format.toString("%.scc-tmp-%", fileName, Guid64.random())
-        var output      = try File.open(temporary, .CreateNew, .Write, .Delete)
-        defer #fail discard catch File.delete(temporary)
+        var staged      = File.stage(fileName)
+        var output      = try File.open(staged.path.toString(), .CreateNew, .Write, .Delete)
         try output.writeAll(prefix)
         try output.writeBuckets(ref headerBytes)
 
@@ -1390,9 +1389,8 @@ impl Writer
         // the file on platforms where seeking does not materialize it.
         try output.resize(.header.declaredFileSize)
 
-        try output.flush()
         try output.closeChecked()
-        try File.move(fileName, temporary)
+        try staged.commit()
     }
 
     // Assigns every chunk offset and returns the encoded header that holds them.

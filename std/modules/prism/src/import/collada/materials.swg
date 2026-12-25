@@ -358,37 +358,14 @@ private func setFor(symbol: string, bindings: [..] const TexCoordBinding, sets: 
 // plain paths where a URL is due.
 func pathOfUrl(url: string)->String
 {
-    var text = url
-    if Utf8.startsWith(text, "file://")
+    var result: String
+    if Path.fromFileUri(ref result, url, allowHost: true, lenient: true)
     {
-        text = text["file://".count to]
-
-        // `/C:/` is an absolute path with a drive.
-        if text.count > 2 and text[0] == '/' and text[2] == ':'
-        {
-            text = text[1 to]
-        }
+        return result
     }
 
-    var bytes: Array!{u8}
-    var index = 0_u64
-    while index < text.count
-    {
-        if text[index] == '%' and
-           index + 2 < text.count and
-           Latin1.isHexDigit(text[index + 1]) and
-           Latin1.isHexDigit(text[index + 2])
-        {
-            bytes.add(cast(u8, Latin1.hexValue(text[index + 1]) * 16 + Latin1.hexValue(text[index + 2])))
-            index += 3
-            continue
-        }
-
-        bytes.add(text[index])
-        index += 1
-    }
-
-    return Utf8.isValid(bytes.toSlice()) ? String.from(cast(string, bytes.toSlice())) : url
+    let bytes = catch Percent.decode(url, keepMalformed: true) { return String.from(url) }
+    return String.from(Utf8.isValid(bytes.toSlice()) ? cast(string, bytes.toSlice()) : url)
 }
 
 // Returns the bytes that pairs of hexadecimal digits spell, none for any other text.

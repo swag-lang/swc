@@ -193,6 +193,7 @@ struct Inliner
         original:  IrFunction      // Copy of a function that is inserted in itself
         liveness:  CallLiveness
         total:     RecursionTotal
+        quick:     QuickPart
         shared:    u32 = NoValue     // Value of the callee that is one of the caller too
 
         budget:      u64              // Instructions that the caller can still gain
@@ -215,6 +216,7 @@ private const MaxOnlySize     = 400      // Instructions of a function called in
 private const MaxCalleeSlots  = 128      // Bytes of stack variables
 private const MaxInlinedSize  = 400      // Instructions of a function that asks to be copied
 const MaxUnfoldedSize         = 160      // Instructions of a function that holds copies of itself
+private const MaxQuickCalls   = 4        // Calls of a function to itself that get a copy of its short way
 private const KeptRegisters   = 6        // Registers that keep their value during a call
 private const AlwaysInlined   = 6        // Instructions that cost no more than the call
 private const MinGrowthBudget = 200      // Instructions a caller can always gain
@@ -324,11 +326,11 @@ private impl Inliner
 impl Inliner
 {
     // Puts several levels of the calls that function `index` makes to itself in one call, and tells
-    // whether there was one. `graph` must be built.
+    // whether there was one. `graph` must be built. Without room for that, it only does the short way before the calls.
     //
     // Each level keeps its values during the calls of the next ones, so their number stops at what
     // the registers can hold: writing them to memory costs as much as the calls.
-    mtd unfold(function: *IrFunction, index: u32, graph: *const FlowGraph)->bool
+    mtd unfold(function: *IrFunction, index: u32, graph: *FlowGraph)->bool
     {
         var calls = 0_u64
         for ref inst in function.code where isCallTo(inst, index)
@@ -364,6 +366,17 @@ impl Inliner
             }
 
             .shared = NoValue
+        }
+
+        if total == size and calls <= MaxQuickCalls
+        {
+            graph.findLoops()
+            if .quick.run(function, index, graph, ref .original)
+            {
+                graph.forgetValues()
+                .insertLevel(function, index)
+                return true
+            }
         }
 
         return total != size

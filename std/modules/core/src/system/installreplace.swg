@@ -333,8 +333,5 @@ private func writeJournal(target, state: string, changes: [..] const Change) fai
         text += "\n"
     }
 
-    let journal = Path.combine(target, JournalName)
-    let written = Format.toString("%.new", journal)
-    try File.writeAllText(written.toString(), text.toString())
-    try File.move(journal, written.toString(), replace: true)
+    try File.writeAllTextAtomic(Path.combine(target, JournalName).toString(), text.toString())
 }

@@ -118,16 +118,14 @@ impl HeldMemory
     mtd save(path: string)->bool
     {
         Swag.assert(not .isOpen)
-        let made = Format.toString("%.%", path, Env.Process.currentProcessId())
-        catch .write(made)
+        var staged = File.stage(path)
+        catch .write(staged.path.toString())
         {
-            discard catch File.delete(made)
             return false
         }
 
-        catch File.move(path, made)
+        catch staged.commit(durable: false)
         {
-            discard catch File.delete(made)
             return false
         }
 

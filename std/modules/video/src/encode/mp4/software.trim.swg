@@ -190,17 +190,9 @@ func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, a
     }
 
     // The target may already be a temporary file belonging to the caller.
-    let targetPath    = try Path.absolute(targetFileName)
-    let temporaryName = Format.toString(".swag-trim-%.tmp", Guid128.random())
-    let temporary     = Path.combine(Path.directoryName(targetPath), temporaryName)
-    var ownsTemporary = true
-    defer
-    {
-        if ownsTemporary
-        {
-            discard catch File.delete(temporary)
-        }
-    }
+    let targetPath = try Path.absolute(targetFileName)
+    var staged     = File.stage(targetPath.toString())
+    let temporary  = staged.path.toString()
 
     var result: #returntype
     scope
@@ -339,8 +331,7 @@ func trimSoftwareRecording(sourceFileName, targetFileName: string, firstFrame, a
         fail SoftwareTrimCancelledError{}
     }
 
-    try File.move(targetPath, temporary)
-    ownsTemporary = false
+    try staged.commit()
     return result
 }
 

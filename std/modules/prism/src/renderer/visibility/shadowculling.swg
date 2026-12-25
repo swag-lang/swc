@@ -149,11 +149,12 @@ impl ShadowCulling
         for eligible, primitive in renderer.cullPrimitives
         {
             let material = renderer.primitives[primitive].material
+
             // GPU buckets merge mirrored and ordinary draws. A single-sided
             // caster needs its own winding in the CPU draw list.
-            let surface  = ref renderer.materials[material]
-            let lit      = not surface.filtersLight and not surface.castsNoShadow and not surface.frontFaceShadow
-            let seeded   = primitive < .seeds.count and .seeds[primitive].paged != PipelineCache.Missing
+            let surface = ref renderer.materials[material]
+            let lit     = not surface.filtersLight and not surface.castsNoShadow and not surface.frontFaceShadow
+            let seeded  = primitive < .seeds.count and .seeds[primitive].paged != PipelineCache.Missing
             .primitives.add((eligible or seeded) and lit)
         }
 
@@ -246,7 +247,8 @@ impl Renderer
     private mtd shadowSeedPipelines(primitive: u32)->ShadowSeedPipelines fail
     {
         let gpu = ref .primitives[primitive]
-        if .materials[gpu.material].filtersLight or .materials[gpu.material].castsNoShadow or
+        if .materials[gpu.material].filtersLight or
+           .materials[gpu.material].castsNoShadow or
            .materials[gpu.material].frontFaceShadow or
            not .seedsClusterCut(primitive) or
            not gpu.indexCount or
@@ -440,19 +442,19 @@ impl Renderer
             .groups    = cast(u32, (slots + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
             .levels    = me.gpuCulling.treeCulling ? table.tree.levels : 0
             .leaves    = table.tree.leaves
-            .constants = InstanceCullConstants{drawTable: table.buffer.descriptor.index,
-                                               cullTable: table.cullBuffer.descriptor.index,
-                                               boxes: table.primitiveBoxes.descriptor.index,
-                                               meshes: table.meshPrimitives.descriptor.index,
-                                               input: buffer.inputDescriptor.index,
-                                               output: buffer.outputDescriptor.index,
-                                               slotCount: cast(u32, slots),
-                                               bucketCount: cast(u32, buckets),
-                                               frustum: cast(u32, frustum),
-                                               phase: InstanceCullConstants.ShadowViews,
-                                               viewCount: viewCount,
-                                               tree: me.gpuCulling.treeCulling ? table.tree.buffer.descriptor.index : GpuCulling.NoTree,
-                                               scratch: cast(u32, scratch)}
+            .constants = Shading.InstanceCullPush{drawTable: table.buffer.descriptor.index,
+                                                  cullTable: table.cullBuffer.descriptor.index,
+                                                  boxes: table.primitiveBoxes.descriptor.index,
+                                                  meshes: table.meshPrimitives.descriptor.index,
+                                                  input: buffer.inputDescriptor.index,
+                                                  output: buffer.outputDescriptor.index,
+                                                  slotCount: cast(u32, slots),
+                                                  bucketCount: cast(u32, buckets),
+                                                  frustum: cast(u32, frustum),
+                                                  phase: .ShadowViews,
+                                                  viewCount: viewCount,
+                                                  tree: me.gpuCulling.treeCulling ? table.tree.buffer.descriptor.index : Shading.NoCullTree,
+                                                  scratch: cast(u32, scratch)}
             if seeding
             {
                 .constants.seedBase     = cut.cut.constants.seedBase

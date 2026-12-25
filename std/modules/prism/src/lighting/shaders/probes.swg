@@ -20,6 +20,24 @@ struct ProbeCascade
     baseSpacing:    f32     // Spacing that bounds the bias, in the first cascade.
 }
 
+// Returns how much of a probe a receiver sees, from the moments of the distances in the direction of the receiver.
+//
+// The lengths are parts of the spacing: `distance` is that of the probe, and `height` how far it is above the receiver, which it sees
+// with the cosine `facing`.
+func probeDepthBound(moments: F32x2, distance, facing, height: f32)->f32
+{
+    // Only a receiver beyond the mean depth needs Chebyshev attenuation. Guard zero variance and zero excess, which occur together at
+    // an unoccluded probe.
+    let excess = Swag.max(distance - moments.x, 0)
+
+    // Keep the depth spread small at grazing angles: at a beam edge the filter mixes nearby hits with distant sky, which would let
+    // light leak. A probe looking nearly straight into the receiving surface can see a perpendicular surface in the same angular
+    // footprint. Allow the spread of those distances when the probe is well in front of the receiver.
+    let deviation = mix(0.05_f32, 0.20_f32, smoothstep(0.75, 0.95, facing) * smoothstep(0.35, 0.70, height))
+    let variance  = clamp(moments.y - moments.x * moments.x, 0.0_f32, deviation * deviation)
+    return excess > 0 ? variance / (variance + excess * excess) : 1.0_f32
+}
+
 // The constants of a volume, with the bytes of `GpuProbeVolume`.
 struct ProbeConstants
 {
@@ -601,16 +619,7 @@ impl ProbeField
             let facing     = alongNormal * (1 / Swag.sqrt(Swag.max(Swag.vecDot(toCenter, toCenter), 1e-12)))
             let wrap       = 0.5 * (facing + 1)
 
-            // Only a receiver beyond the mean depth needs Chebyshev attenuation. Guard zero variance and zero excess, which occur
-            // together at an unoccluded probe.
-            let excess = Swag.max(distance * cascade.inverseSpacing - moments.x, 0)
-
-            // Keep the depth spread small at grazing angles: at a beam edge the filter mixes nearby hits with distant sky, which would let
-            // light leak. A probe looking nearly straight into the receiving surface can see a perpendicular surface in the same angular
-            // footprint. Allow the spread of those distances when the probe is well in front of the receiver.
-            let deviation = mix(0.05_f32, 0.20_f32, smoothstep(0.75, 0.95, facing) * smoothstep(0.35, 0.70, alongNormal / spacing))
-            let variance  = clamp(moments.y - moments.x * moments.x, 0.0_f32, deviation * deviation)
-            let bound     = excess > 0 ? variance / (variance + excess * excess) : 1.0_f32
+            let bound = probeDepthBound(moments, distance * cascade.inverseSpacing, facing, alongNormal / spacing)
 
             // The visibility lobe can straddle the roof at a corner. Fade probes behind the receiver plane over half the default bias,
             // keeping their coverage so the environment cannot replace the blocked light.

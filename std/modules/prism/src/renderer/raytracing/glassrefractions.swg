@@ -5,7 +5,7 @@ using Core.Math, Core
 // Full-resolution exit paths for smooth, visible volumes in a bounded part of the view.
 struct GlassRefractionPass
 {
-    const MaxRoughness = 0.08_f32
+    const MaxRoughness = Shading.RefractionRoughness
     const PixelBudget  = 40960_u32
 
     pipeline:    PipelineHandle
@@ -20,6 +20,15 @@ struct GlassRefractionPass
 
 impl GlassRefractionPass
 {
+    // The pass in Swag, on a device without ray queries, then with them.
+    private const SwagSources: [2] string = [#run shaderOf(.None), #run shaderOf(.Top)]
+
+    private func shaderOf(mode: Shading.TraceMode)->string
+    {
+        let files = [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights, swagFile("glassrefraction.swg", #include("shaders/glassrefraction.swg"))]
+        return kept(swagStage("traceGlassRefraction", files, [cast(u64, mode | .Solid)]))
+    }
+
     func workPixels(region: TransmissionRegion)->u64
     {
         let groupsX = (region.right - region.left + 7) / 8
@@ -38,9 +47,10 @@ impl GlassRefractionPass
         return result
     }
 
-    func pipelineDesc(source: string)->ComputePipelineDesc
+    // Returns the pipeline of the pass, of which `source` is the whole GLSL.
+    func pipelineDesc(source: string, hasTop: bool)->ComputePipelineDesc
     {
-        return {shaders: {glslCompute: source, name: "glassrefraction.comp"}, pushConstantBytes: cast(u32, #sizeof(TraceConstants))}
+        return {shaders: {glslCompute: source, swagCompute: SwagSources[hasTop ? 1 : 0], name: "glassrefraction.comp"}, pushConstantBytes: cast(u32, #sizeof(TraceConstants))}
     }
 
     mtd declare(graph: *RenderGraph, top: GraphResource, width, height: u32)

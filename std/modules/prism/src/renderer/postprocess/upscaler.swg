@@ -2,31 +2,6 @@
 
 using Core, Core.Math
 
-// Push constants of `shaders/upscale.comp`; the spatial variant reads the color, the destination
-// and the output size alone.
-struct TemporalUpscaleConstants
-{
-    view:              u32
-    color:             u32
-    depth:             u32
-    motion:            u32
-    history:           u32
-    weights:           u32
-    destination:       u32
-    weightDestination: u32
-    historyValid:      u32
-    outputWidth:       u32
-    outputHeight:      u32
-    clipGamma:         f32
-    maxWeight:         f32
-    lockDecay:         f32
-    previousDepth:     u32
-    depthTolerance:    f32
-    cut:               u32
-    opaque:            u32
-    response:          f32
-}
-
 // Push constants of `shaders/sharpen.frag`.
 struct SharpenConstants
 {
@@ -96,6 +71,9 @@ impl Upscaler
     const OutputFormat = TextureFormat.Rgba16Float
 
     private const UpscaleSource = #run shaderText(#include("shaders/upscale.comp"))
+    private const SwagUpscale   = #run swagFile("upscale.swg", #include("shaders/upscale.swg"))
+    private const TemporalSwag  = #run kept(swagStage("upscaleTemporal", [SwagCommon, SwagScreenSpace, SwagUpscale]))
+    private const SpatialSwag   = #run kept(swagStage("upscaleFrame", [SwagCommon, SwagScreenSpace, SwagUpscale]))
     private const SharpenSource = #run shaderText(#include("shaders/sharpen.frag"))
     private const SpatialDefine = "#define SPATIAL\n"
 
@@ -115,16 +93,27 @@ impl Upscaler
                 pushConstantBytes: cast(u32, #sizeof(SharpenConstants))}
     }
 
+    // Returns the GLSL of the temporal or of the spatial upscaler.
+    internal func source(isTemporal: bool)->String => ScreenSpaceLighting.source(UpscaleSource, isTemporal ? "" : SpatialDefine)
+
+    // Returns the stage of the temporal or of the spatial upscaler, whose GLSL is `glsl`.
+    internal func shaders(glsl: string, isTemporal: bool)->ShaderSources
+    {
+        return {glslCompute: glsl, swagCompute: isTemporal ? TemporalSwag : SpatialSwag, name: isTemporal ? "upscale.temporal.comp" : "upscale.spatial.comp"}
+    }
+
     // Starts building the pipelines of both upscalers and of the sharpening pass on the shared
     // task pool of `device`.
     internal func preparePipelines(device: *VulkanDevice, fullScreenVertex: string)
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        let temporal = ScreenSpaceLighting.source(UpscaleSource)
-        let spatial  = ScreenSpaceLighting.source(UpscaleSource, SpatialDefine)
-        device.prepareComputePipeline({shaders: {glslCompute: temporal, name: "upscale.temporal.comp"}})
-        device.prepareComputePipeline({shaders: {glslCompute: spatial, name: "upscale.spatial.comp"}})
+        for isTemporal in [true, false]
+        {
+            let glsl = source(isTemporal)
+            device.prepareComputePipeline({shaders: shaders(glsl, isTemporal)})
+        }
+
         device.preparePipeline(sharpenDesc(fullScreenVertex))
     }
 
@@ -134,11 +123,13 @@ impl Upscaler
         let bytes = ScreenDispatch.PushConstantBytes
         if temporal and not .temporalPipeline.id
         {
-            .temporalPipeline = try device.createComputePipeline({shaders: {glslCompute: ScreenSpaceLighting.source(UpscaleSource), name: "upscale.temporal.comp"}, pushConstantBytes: bytes})
+            let glsl = source(true)
+            .temporalPipeline = try device.createComputePipeline({shaders: shaders(glsl, true), pushConstantBytes: bytes})
         }
         else if not temporal and not .spatialPipeline.id
         {
-            .spatialPipeline = try device.createComputePipeline({shaders: {glslCompute: ScreenSpaceLighting.source(UpscaleSource, SpatialDefine), name: "upscale.spatial.comp"}, pushConstantBytes: bytes})
+            let glsl = source(false)
+            .spatialPipeline = try device.createComputePipeline({shaders: shaders(glsl, false), pushConstantBytes: bytes})
         }
     }
 
@@ -188,42 +179,42 @@ impl Upscaler
                       screenSpace.previousDepthValid and
                       graph.isHistoryValid(colors.previous) and
                       graph.isHistoryValid(weights.previous)
-        let constants = TemporalUpscaleConstants{view: screenSpace.viewDescriptor.index,
-                                                 historyValid: valid ? 1 : 0,
-                                                 outputWidth: width,
-                                                 outputHeight: height,
-                                                 clipGamma: settings.antiAliasing.clipGamma,
-                                                 maxWeight: MaxWeight,
-                                                 lockDecay: 1.0 / cast(f32, Math.max(jitterPhases, 1)),
-                                                 depthTolerance: settings.temporal.depthTolerance,
-                                                 response: settings.antiAliasing.transparencyResponse}
+        let constants = Shading.UpscalePush{view: screenSpace.viewDescriptor.index,
+                                            hasHistory: valid ? 1 : 0,
+                                            width: width,
+                                            height: height,
+                                            clipGamma: settings.antiAliasing.clipGamma,
+                                            maxWeight: MaxWeight,
+                                            lockDecay: 1.0 / cast(f32, Math.max(jitterPhases, 1)),
+                                            depthTolerance: settings.temporal.depthTolerance,
+                                            response: settings.antiAliasing.transparencyResponse}
         .upscale = ScreenDispatch.of(.temporalPipeline, constants, width, height)
-        .upscale.bind(#offsetof(TemporalUpscaleConstants.color), sceneColor, .Color, 0)
-        .upscale.bind(#offsetof(TemporalUpscaleConstants.depth), screenSpace.gbuffer, .Depth)
-        .upscale.bind(#offsetof(TemporalUpscaleConstants.motion), screenSpace.gbuffer, .Color, 1)
-        .upscale.bind(#offsetof(TemporalUpscaleConstants.destination), colors.current, .Storage)
-        .upscale.bind(#offsetof(TemporalUpscaleConstants.weightDestination), weights.current, .Storage)
+        .upscale.bind(#offsetof(Shading.UpscalePush.color), sceneColor, .Color, 0)
+        .upscale.bind(#offsetof(Shading.UpscalePush.depth), screenSpace.gbuffer, .Depth)
+        .upscale.bind(#offsetof(Shading.UpscalePush.motion), screenSpace.gbuffer, .Color, 1)
+        .upscale.bind(#offsetof(Shading.UpscalePush.destination), colors.current, .Storage)
+        .upscale.bind(#offsetof(Shading.UpscalePush.weightDestination), weights.current, .Storage)
         let pass = graph.addPass("temporal upscale", .Compute)
         graph.read(pass, screenSpace.gbuffer)
         graph.use(pass, screenSpace.gbuffer, .DepthRead)
         graph.read(pass, sceneColor)
         if screenSpace.opaque.isValid()
         {
-            .upscale.bind(#offsetof(TemporalUpscaleConstants.opaque), screenSpace.opaque, .Texture)
+            .upscale.bind(#offsetof(Shading.UpscalePush.opaque), screenSpace.opaque, .Texture)
             graph.read(pass, screenSpace.opaque)
         }
 
         if valid
         {
-            .upscale.bind(#offsetof(TemporalUpscaleConstants.history), colors.previous, .Texture)
-            .upscale.bind(#offsetof(TemporalUpscaleConstants.weights), weights.previous, .Texture)
-            .upscale.bind(#offsetof(TemporalUpscaleConstants.previousDepth), screenSpace.previousDepth, .Texture)
+            .upscale.bind(#offsetof(Shading.UpscalePush.history), colors.previous, .Texture)
+            .upscale.bind(#offsetof(Shading.UpscalePush.weights), weights.previous, .Texture)
+            .upscale.bind(#offsetof(Shading.UpscalePush.previousDepth), screenSpace.previousDepth, .Texture)
             graph.read(pass, colors.previous)
             graph.read(pass, weights.previous)
             graph.read(pass, screenSpace.previousDepth)
             if screenSpace.cut.isValid()
             {
-                .upscale.bind(#offsetof(TemporalUpscaleConstants.cut), screenSpace.cut, .Texture)
+                .upscale.bind(#offsetof(Shading.UpscalePush.cut), screenSpace.cut, .Texture)
                 graph.read(pass, screenSpace.cut)
             }
         }
@@ -240,11 +231,11 @@ impl Upscaler
         where ends graph
     {
         let result    = graph.createTexture("upscaled scene", {width: width, height: height, format: .Rgba16Float, mipmaps: false, storage: true})
-        let constants = TemporalUpscaleConstants{outputWidth: width, outputHeight: height}
+        let constants = Shading.UpscalePush{width: width, height: height}
         let kind      = graph.resources[color.id - 1].kind == .Target ? ScreenBindingKind.Color : ScreenBindingKind.Texture
         .upscale = ScreenDispatch.of(.spatialPipeline, constants, width, height)
-        .upscale.bind(#offsetof(TemporalUpscaleConstants.color), color, kind, 0)
-        .upscale.bind(#offsetof(TemporalUpscaleConstants.destination), result, .Storage)
+        .upscale.bind(#offsetof(Shading.UpscalePush.color), color, kind, 0)
+        .upscale.bind(#offsetof(Shading.UpscalePush.destination), result, .Storage)
         let pass = graph.addPass("spatial upscale", .Compute)
         graph.read(pass, color)
         graph.write(pass, result)

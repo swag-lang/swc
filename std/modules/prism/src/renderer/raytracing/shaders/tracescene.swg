@@ -76,6 +76,55 @@ struct TraceInstance
 
 const InstanceDeforming = 1_u32     // In the last word: a pose moves its vertices.
 
+impl TraceFrame
+{
+    // Returns the depth of a point in front of the camera.
+    mtd const viewDepth(position: F32x3)->f32
+    {
+        let clip = transform(.viewProjection, [position.x, position.y, position.z, 1])
+        return .lens.y == 0 ? clip.w : .lens.x + (clip.z * 0.5 + 0.5) * .lens.y
+    }
+
+    // Returns the unit direction from a point to the camera.
+    mtd const towardCamera(position: F32x3)->F32x3
+    {
+        let m = .viewProjection
+        return normalize(.lens.y == 0 ? .cameraPosition.xyz - position : -cast(F32x3, [m[0].z, m[1].z, m[2].z]))
+    }
+
+    // Returns the point of the scene at a depth of the image, from -1 to 1, in an image of `size` texels.
+    mtd const unproject(pixel, size: F32x2, depth: f32)->F32x3
+    {
+        let ndc   = pixel / size * 2 - 1
+        let point = transform(.inverseViewProjection, [ndc.x, ndc.y, depth, 1])
+        return point.xyz / point.w
+    }
+}
+
+impl TraceScene
+{
+    // Returns a number from 1 to 2^24 that names a placement, negative when a pose moves it.
+    //
+    // The names that give the coverage do not change with the order of the instances. Take the transform too, so that the light of a
+    // placement that moves does not last from the motion of the camera alone. Each side of a surface has its own name.
+    mtd const placementName(instance: u32, isBack: bool)->f32
+    {
+        const Factors: U32x4 = [0x9E3779B1, 0x85EBCA77, 0xC2B2AE3D, 0x27D4EB2F]
+        let record = .instance(instance)
+        let info   = record.info
+        let rows   = record.toWorld
+        var key    = pcg(info.x ^ pcg(info.y))
+        for row in [rows.x, rows.y, rows.z]
+        {
+            let words = cast #bit (U32x4, row) * Factors
+            key = pcg(key ^ pcg(words.x + #wrap words.y + #wrap words.z + #wrap words.w))
+        }
+
+        let name = cast(f32, Swag.max(key & 0x7FFFFF, 1) | (isBack ? 0x800000_u32 : 0))
+        return (info.w & InstanceDeforming) == 0 ? name : -name
+    }
+}
+
 struct TraceMaterial
 {
     base:             F32x4          // Color and opacity.
@@ -202,6 +251,7 @@ impl TraceScene
     mtd const instance(index: u32)->*const TraceInstance => ref bufferAt!{TraceInstance}(.world.y)[index]
     mtd const primitive(index: u32)->U32x4               => bufferAt!{TracePrimitive}(.geometry.w)[index].words
     mtd const triangle(index: u32)->U32x4                => bufferAt!{U32x4}(.geometry.z)[index]
+    mtd const isDeforming(index: u32)->bool              => (.instance(index).info.w & InstanceDeforming) != 0
     mtd const materialFlags(index: u32)->u32             => cast #bit (u32, .material(index).emission.w)
 
     // Returns a row of the vertices: each one has three, its position, normal and tangent, with the first coordinates in the W of
@@ -352,4 +402,57 @@ func traceOffset(position, geometric, direction: F32x3)->F32x3
 {
     let error = Swag.max(1e-4, Swag.vecDot(Swag.abs(position), Swag.abs(geometric)) * 9.53674316e-7)
     return position + geometric * (Swag.vecDot(geometric, direction) >= 0 ? error : -error)
+}
+
+// Returns a direction around a normal, by its cosine: `u` is the square of the radius, and `phi` the angle.
+func cosineDirection(normal: F32x3, u, phi: f32)->F32x3
+{
+    let up: F32x3 = Swag.abs(normal.z) < 0.999 ? cast(F32x3, [0, 0, 1]) : [1, 0, 0]
+    let tangent   = normalize(Swag.vecCross(up, normal))
+    return (tangent * Swag.cos(phi) + Swag.vecCross(normal, tangent) * Swag.sin(phi)) * Swag.sqrt(u) + normal * Swag.sqrt(1 - u)
+}
+
+// Returns the unit vector of two octahedral coordinates from -1 to 1.
+func unfoldDirection(p: F32x2)->F32x3
+{
+    let z = 1 - Swag.abs(p.x) - Swag.abs(p.y)
+    let t = Swag.max(-z, 0)
+    return normalize([p.x + (p.x >= 0 ? -t : t), p.y + (p.y >= 0 ? -t : t), z])
+}
+
+// Returns the octahedral coordinates of a unit vector in one word.
+func packDirection(n: F32x3)->u32
+{
+    var p = n.xy / (Swag.abs(n.x) + Swag.abs(n.y) + Swag.abs(n.z))
+    if n.z < 0
+    {
+        p = (1 - Swag.abs(p.yx)) * cast(F32x2, [p.x >= 0 ? 1.0_f32 : -1.0_f32, p.y >= 0 ? 1.0_f32 : -1.0_f32])
+    }
+
+    return Swag.Gpu.packSnorm2x16(p)
+}
+
+func unpackDirection(packed: u32)->F32x3 => unfoldDirection(Swag.Gpu.unpackSnorm2x16(packed))
+
+// Returns a light in one word: three mantissas of nine bits and the exponent that they share. `rounding` is from zero to one.
+func packLight(light: F32x3, rounding: f32)->u32
+{
+    let color    = clamp(light, splat3(0), splat3(65408))
+    let peak     = Swag.max(Swag.max(color.x, color.y), Swag.max(color.z, 1e-7))
+    var exponent = Swag.max(cast(s32, cast #bit (u32, peak) >> 23), 111) - 111
+    var scale    = cast #bit (f32, cast(u32, 151 - exponent) << 23)
+    if Swag.floor(peak * scale + rounding) >= 512
+    {
+        scale    *= 0.5
+        exponent += 1
+    }
+
+    let mantissa = cast(U32x3, color * scale + rounding)
+    return mantissa.x | (mantissa.y << 9) | (mantissa.z << 18) | (cast(u32, exponent) << 27)
+}
+
+func unpackLight(packed: u32)->F32x3
+{
+    let mantissa: U32x3 = [packed & 511, (packed >> 9) & 511, (packed >> 18) & 511]
+    return cast(F32x3, mantissa) * cast #bit (f32, ((packed >> 27) + 103) << 23)
 }

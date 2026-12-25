@@ -8,6 +8,7 @@ enum SurfaceParts: u32
     None           = 0x00
     Transmission   = 0x01     // The light that goes through them.
     SharedEmission = 0x02     // Without the emission that only an image can see, for a light that several frames keep.
+    FrontOnly      = 0x04     // Nothing but the place, for the back of a surface with one side. See [[TraceSurface.isRejected]].
 }
 
 // A point of a surface, with its material.
@@ -18,6 +19,7 @@ struct TraceSurface
     geometric:    F32x3     // Of the triangle, on the same side.
     isFront:      bool      // The ray comes from the side of the normals of the vertices.
     isUnlit:      bool
+    isRejected:   bool     // The back of a surface with one side.
     material:     u32
     baseColor:    F32x3
     metallic:     f32
@@ -42,7 +44,8 @@ func traceAlpha(roughness: f32)->f32
     return r * r
 }
 
-private func refract(direction, normal: F32x3, ratio: f32)->F32x3
+// Returns the direction of a ray past a surface of this ratio of indices, or zeros when it is reflected whole.
+func refract(direction, normal: F32x3, ratio: f32)->F32x3
 {
     let cosine = Swag.vecDot(normal, direction)
     let square = 1 - ratio * ratio * (1 - cosine * cosine)
@@ -52,7 +55,9 @@ private func refract(direction, normal: F32x3, ratio: f32)->F32x3
 impl TraceScene
 {
     // Returns the surface at a hit of a ray, whose maps are averaged over the patch that `footprint` covers across the ray.
-    mtd const surface!{Parts: SurfaceParts}(hit: TraceHit, direction: F32x3, footprint = 0.0_f32)->TraceSurface
+    //
+    // `isPlace` asks for the place of the hit alone. The normal of its triangle is then the authored one, on either side.
+    mtd const surface!{Parts: SurfaceParts}(hit: TraceHit, direction: F32x3, footprint = 0.0_f32, isPlace = false)->TraceSurface
     {
         let record    = .instance(hit.instance)
         let toWorld   = record.toWorld
@@ -84,6 +89,17 @@ impl TraceScene
             position: toWorld.point(a0.xyz * w.x + b0.xyz * w.y + c0.xyz * w.z),
             isFront: Swag.vecDot(geometric, direction) < 0,
             material: primitive.z}
+        if (Parts & .FrontOnly) != .None
+        {
+            let flags = .materialFlags(primitive.z)
+            result.isRejected = not result.isFront and (flags & MaterialDoubleSided) == 0
+            if isPlace or result.isRejected and (flags & (MaterialThinGlass | MaterialShell)) == 0
+            {
+                result.geometric = geometric
+                return result
+            }
+        }
+
         let uvA: F32x2 = [a0.w, a1.w]
         let uvB: F32x2 = [b0.w, b1.w]
         let uvC: F32x2 = [c0.w, c1.w]
@@ -193,7 +209,7 @@ impl TraceScene
 impl Tracer
 {
     // Returns the light that goes on along a ray through a smooth sheet without thickness.
-    private mtd const sheetTransmission(sheet: TraceHit, direction: F32x3)->F32x3
+    mtd const sheetTransmission(sheet: TraceHit, direction: F32x3)->F32x3
     {
         let glass    = .scene.surface!{.None}(sheet, direction)
         let material = .scene.material(glass.material)
@@ -236,7 +252,7 @@ impl Tracer
             return splat3(1)
         }
 
-        if (Mode & .Shells) == .None
+        if (Mode & (.Shells | .Films)) == .None
         {
             return .sheetTransmission(.pane, direction)
         }

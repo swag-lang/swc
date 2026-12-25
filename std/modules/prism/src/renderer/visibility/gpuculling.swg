@@ -222,62 +222,11 @@ struct CulledDraws
     entries: u32     // Entries of the first lists of every bucket, which the second lists repeat.
 }
 
-// The push constants of `shaders/instancecull.comp`.
-struct InstanceCullConstants
-{
-    drawTable:    u32     // Buffer table entries of the draw records,
-    cullTable:    u32     // of the culling records,
-    boxes:        u32     // of the local box of each primitive,
-    meshes:       u32     // of the primitives of each mesh,
-    input:        u32     // of the frame's culling input,
-    output:       u32     // and of its culled buffer.
-    slotCount:    u32     // Slots the pass culls; words the reset copies.
-    bucketCount:  u32
-    frustum:      u32                            // Word of the input where the planes and the transform from world to clip start.
-    visibility:   u32                            // Buffer table entry of the visibility word of each slot, with occlusion.
-    phase:        u32                            // `FrustumOnly`, `FirstPhase`, `SecondPhase` or `ShadowViews`.
-    history:      u32                            // One when the visibility words hold the frame before's.
-    pyramid:      u32                            // Texture table entry of the depth pyramid, which the second phase reads,
-    sampler:      u32                            // and sampler table entry it is read with.
-    levels:       u32                            // Levels of the pyramid.
-    viewCount:    u32                            // Shadow views the `ShadowViews` phase culls for, one dispatch row each.
-    viewSize:     [2] u32                        // Pixels of the depth the pyramid reduces.
-    pyramidSize:  [2] u32                        // Texels of the first level of the pyramid.
-    base:         u32                            // Word of the culled buffer where the arguments start.
-    demand:       u32 = GpuCulling.NoDemand      // Word of the culled buffer where the streaming demand of each primitive starts ([[CullDemand]]).
-    demandWords:  u32                            // Words of that demand, which the reset zeroes.
-    seedBase:     u32                            // Word of the cut buffer where the work block of the cut starts ([[ClusterSeeding]]),
-    seedCapacity: u32                            // the seeds it holds, zero when the frame seeds none,
-    cutViews:     u32                            // the views of the cut the CPU wrote, which the seeded views follow,
-    seeds:        u32                            // the buffer table entry of the cut buffer,
-    cutTable:     u32                            // and that of the views of the cut, where a seed that finds no room finds the classic bucket it draws instead,
-    cutFrame:     u32                            // from the word where the frame's camera starts.
-    tree:         u32 = GpuCulling.NoTree        // Buffer table entry of the hierarchy of boxes over the slots, tested from the top down before its slots ([[InstanceTree]]).
-    scratch:      u32 = GpuCulling.NoCounter     // Word of the culled buffer where the counts of the slots and nodes tested and the lists of the tree's levels start ([[InstanceTree.scratchWords]]).
-    step:         u32                            // The level of the nodes whose children a dispatch tests; for the reset, one to zero the counts.
-}
-
-#assert(#sizeof(InstanceCullConstants) == 128)
-
-impl InstanceCullConstants
-{
-    const FrustumOnly = 0_u32     // The frustum test alone.
-    const FirstPhase  = 1_u32     // The instances visible the frame before.
-    const SecondPhase = 2_u32     // Every instance, against the depth pyramid of the first.
-    const ShadowViews = 3_u32     // The frustum of each of `viewCount` shadow views ([[ShadowCulling]]).
-
-    // Returns the blocks of indirect arguments the pass fills: one per bucket, twice with
-    // occlusion, once per shadow view for the shadow views.
-    mtd const blocks()->u32
-    {
-        switch .phase
-        {
-        case FrustumOnly: return .bucketCount
-        case ShadowViews: return .bucketCount * .viewCount
-        default: return .bucketCount * 2
-        }
-    }
-}
+#assert(#sizeof(Shading.InstanceCullPush) == 128)
+#assert(#sizeof(Shading.CutFrame) == 45 * 4 and
+        #sizeof(Shading.CutShadow) == 28 * 4 and
+        #sizeof(Shading.CutPrimitive) == 12 * 4)
+#assert(#sizeof(Shading.CutGate) == 12 * 4 and #sizeof(Shading.CutWork) == 32 * 4)
 
 // The instances of a world culled on the GPU for the opaque passes of a view (std.prism.012).
 //
@@ -491,13 +440,6 @@ impl GpuCulling
     // then what the streaming demand is measured with: the eye, the pixels one unit covers at a
     // distance of one, and the pixels of the output.
     const FrustumWords = 45_u64
-
-    // Marks a pass that measures no streaming demand.
-    const NoDemand = Swag.U32.Max
-
-    // Marks a pass that tests no hierarchy of boxes over the slots, and one that counts no test.
-    const NoTree    = Swag.U32.Max
-    const NoCounter = Swag.U32.Max
 
     // Marks a primitive of the culling input that the pass measures but does not draw: one the GPU
     // culls whose pipelines are not ready.
@@ -897,7 +839,7 @@ struct InstanceCullPass
     groups:     u32                    // Without a tree, the workgroups over the slots.
     levels:     u32                    // With one, the levels of its nodes,
     leaves:     u32                    // and the nodes of the widest.
-    constants:  InstanceCullConstants
+    constants:  Shading.InstanceCullPush
 }
 
 impl IRenderPass for InstanceCullPass
@@ -913,7 +855,7 @@ impl IRenderPass for InstanceCullPass
         var constants = .constants
         var reset     = constants
         reset.slotCount = 0
-        reset.demand    = GpuCulling.NoDemand
+        reset.demand    = Shading.NoCullDemand
         reset.step      = 0
         if .pyramid.isValid()
         {
@@ -927,8 +869,8 @@ impl IRenderPass for InstanceCullPass
         }
 
         // A pass of the shadow views that only seeds the cut has no arguments to copy.
-        var words = reset.slotCount + (reset.demand != GpuCulling.NoDemand ? reset.demandWords : 0)
-        if reset.scratch != GpuCulling.NoCounter
+        var words = reset.slotCount + (reset.demand != Shading.NoCullDemand ? reset.demandWords : 0)
+        if reset.scratch != Shading.NoCullCounter
         {
             words = Math.max(words, InstanceTree.MaxLevels * 4)
         }
@@ -942,7 +884,7 @@ impl IRenderPass for InstanceCullPass
         }
 
         // The shadow views take one row of groups each, at the root of the tree or over the slots.
-        let rows = constants.phase == InstanceCullConstants.ShadowViews ? constants.viewCount : 1
+        let rows = constants.phase == Shading.InstanceCullPhase.ShadowViews ? constants.viewCount : 1
         commands.setPipeline(.pipelines[1])
         if not .levels
         {
@@ -1125,17 +1067,21 @@ func recordCulledDraws(renderer: *const Renderer, buckets: [..] const CullBucket
 // The instance culling of the camera's opaque draws on the GPU ([[GpuCulling]]).
 impl Renderer
 {
+    const SwagLod        = #run swagFile("lod.swg", #include("shaders/lod.swg"))
+    const SwagCutRecords = #run swagFile("cutrecords.swg", #include("shaders/cutrecords.swg"))
+
     private const InstanceCullSource            = #run shaderText(#include("shaders/instancecull.comp"))
     private const OcclusionPyramidSource        = #run shaderText(#include("shaders/hzb.comp"))
     const OcclusionPyramidSwag                  = #run screenShader("reduceDepth", "hzb.swg", #include("shaders/hzb.swg"), [1])
     private const InstanceCullModes: [2] string = ["INSTANCE_CULL_RESET", "INSTANCE_CULL_TEST"]
+    private const InstanceCullSwag:  [2] string = #run [instanceCullSwag("resetInstances"), instanceCullSwag("cullInstances")]
 
     func supportsInstanceCulling(features: DeviceFeatures)->bool
     {
         return features.compute and
                features.indirect and
                features.storageBuffers and
-               features.maxPushConstantBytes >= #sizeof(InstanceCullConstants)
+               features.maxPushConstantBytes >= #sizeof(Shading.InstanceCullPush)
     }
 
     func instanceCullSource(mode: string)->String
@@ -1146,6 +1092,18 @@ impl Renderer
         source += #run shaderText(#include("shaders/lod.glsl"))
         source += InstanceCullSource
         return source
+    }
+
+    // Returns an entry point of the culling in Swag.
+    private func instanceCullSwag(entry: string)->string
+    {
+        return kept(swagStage(entry, [SwagCommon, SwagLod, SwagCutRecords, swagFile("instancecull.swg", #include("shaders/instancecull.swg"))]))
+    }
+
+    // Returns the stage of the reset or of the culling, whose GLSL is `glsl`.
+    func instanceCullShaders(glsl: string, mode: u64)->ShaderSources
+    {
+        return {glslCompute: glsl, swagCompute: InstanceCullSwag[mode], name: "instancecull.comp"}
     }
 
     func occlusionPyramidSource()->String
@@ -1164,10 +1122,10 @@ impl Renderer
         }
 
         ClusterCutTables.queuePipelines(device)
-        for mode in InstanceCullModes
+        for mode, index in InstanceCullModes
         {
             let source = instanceCullSource(mode)
-            device.prepareComputePipeline({shaders: {glslCompute: source, name: "instancecull.comp"}, pushConstantBytes: cast(u32, #sizeof(InstanceCullConstants))})
+            device.prepareComputePipeline({shaders: instanceCullShaders(source, index), pushConstantBytes: cast(u32, #sizeof(Shading.InstanceCullPush))})
         }
 
         if features.storageTextures and features.sampledDepth
@@ -1542,22 +1500,22 @@ impl Renderer
             .groups    = cast(u32, (slots + GpuCulling.GroupSize - 1) / GpuCulling.GroupSize)
             .levels    = culling.treeCulling ? table.tree.levels : 0
             .leaves    = table.tree.leaves
-            .constants = InstanceCullConstants{drawTable: table.buffer.descriptor.index,
-                                               cullTable: table.cullBuffer.descriptor.index,
-                                               boxes: table.primitiveBoxes.descriptor.index,
-                                               meshes: table.meshPrimitives.descriptor.index,
-                                               input: buffer.inputDescriptor.index,
-                                               output: descriptor,
-                                               slotCount: cast(u32, slots),
-                                               bucketCount: cast(u32, count),
-                                               frustum: cast(u32, frustum),
-                                               phase: occludes ? InstanceCullConstants.FirstPhase : InstanceCullConstants.FrustumOnly,
-                                               history: remembered ? 1 : 0,
-                                               base: cast(u32, base),
-                                               demand: demands ? cast(u32, base + lists) : GpuCulling.NoDemand,
-                                               demandWords: cast(u32, demandWords),
-                                               tree: culling.treeCulling ? table.tree.buffer.descriptor.index : GpuCulling.NoTree,
-                                               scratch: cast(u32, base + outputWords)}
+            .constants = Shading.InstanceCullPush{drawTable: table.buffer.descriptor.index,
+                                                  cullTable: table.cullBuffer.descriptor.index,
+                                                  boxes: table.primitiveBoxes.descriptor.index,
+                                                  meshes: table.meshPrimitives.descriptor.index,
+                                                  input: buffer.inputDescriptor.index,
+                                                  output: descriptor,
+                                                  slotCount: cast(u32, slots),
+                                                  bucketCount: cast(u32, count),
+                                                  frustum: cast(u32, frustum),
+                                                  phase: occludes ? .First : .FrustumOnly,
+                                                  history: remembered ? 1 : 0,
+                                                  base: cast(u32, base),
+                                                  demand: demands ? cast(u32, base + lists) : Shading.NoCullDemand,
+                                                  demandWords: cast(u32, demandWords),
+                                                  tree: culling.treeCulling ? table.tree.buffer.descriptor.index : Shading.NoCullTree,
+                                                  scratch: cast(u32, base + outputWords)}
             if seeding
             {
                 .constants.seedBase     = culling.cut.constants.seedBase
@@ -1581,7 +1539,7 @@ impl Renderer
             culling.secondPass.readback = demands ? buffer.readback : BufferHandle{}
             with culling.secondPass.constants
             {
-                .phase       = InstanceCullConstants.SecondPhase
+                .phase       = .Second
                 .sampler     = me.clampEntry.index
                 .levels      = layout.levels
                 .viewSize    = [frame.width, frame.height]
@@ -1604,8 +1562,8 @@ impl Renderer
         for mode, index in InstanceCullModes where not .instanceCullPipelines[index].isValid()
         {
             let source = instanceCullSource(mode)
-            .instanceCullPipelines[index] = device.adoptCompute({shaders: {glslCompute: source, name: "instancecull.comp"},
-                                                                 pushConstantBytes: cast(u32, #sizeof(InstanceCullConstants))})
+            .instanceCullPipelines[index] = device.adoptCompute({shaders: instanceCullShaders(source, index),
+                                                                 pushConstantBytes: cast(u32, #sizeof(Shading.InstanceCullPush))})
             if not .instanceCullPipelines[index].isValid()
             {
                 break
@@ -1657,7 +1615,7 @@ impl Renderer
         for mode, index in InstanceCullModes where not .instanceCullPipelines[index].isValid()
         {
             let source = instanceCullSource(mode)
-            .instanceCullPipelines[index] = try .device.createComputePipeline({shaders: {glslCompute: source, name: "instancecull.comp"}, pushConstantBytes: cast(u32, #sizeof(InstanceCullConstants))})
+            .instanceCullPipelines[index] = try .device.createComputePipeline({shaders: instanceCullShaders(source, index), pushConstantBytes: cast(u32, #sizeof(Shading.InstanceCullPush))})
         }
     }
 

@@ -47,7 +47,7 @@ impl EmissiveHistory
 }
 
 // The direct light of the emissive triangles of the scene in the raster frame, by reservoir
-// resampling in compute over the [[RayScene]] of the renderer (`shaders/restir.comp`).
+// resampling in compute over the [[RayScene]] of the renderer (`shaders/restir.swg`).
 //
 // Each frame, a first dispatch takes the surface of every pixel from the G-buffer, or by a camera
 // ray where the G-buffer does not tell it all, draws light candidates by power and reuses the
@@ -60,7 +60,7 @@ impl EmissiveHistory
 // previous bank keeps its original size for reprojection when the new render size changes.
 struct EmissiveLighting
 {
-    pipeline:               PipelineHandle
+    pipelines:              [PassCount] PipelineHandle
     history:                [2] EmissiveHistory
     light:                  EmissiveBuffer     // Packed light before the filter. Receiver geometry stays in the surface table.
     radiance:               EmissiveBuffer     // Light and distance read by the forward pass.
@@ -73,7 +73,7 @@ struct EmissiveLighting
     previousJitter:         Vector2     // Sub-pixel offset of the previous frame, in clip units.
 
     // Recorders of the current frame: the choice of the samples, their shading and the filter.
-    passes: [3] EmissiveLightingPass
+    passes: [PassCount] EmissiveLightingPass
 }
 
 impl EmissiveLighting
@@ -81,6 +81,7 @@ impl EmissiveLighting
     const Shader = #run shaderText(#include("shaders/restir.comp"))
 
     const BufferCount = 9_u64
+    const PassCount   = 3_u64
 
     // Bytes a pixel takes in each buffer.
     const SurfaceBytes   = 16_u64
@@ -89,31 +90,61 @@ impl EmissiveLighting
     const PastBytes      = 8_u64
 
     // Reports whether `create` made the pass.
-    mtd const isCreated()->bool => .pipeline.isValid()
+    mtd const isCreated()->bool => .pipelines[0].isValid() and .pipelines[1].isValid() and .pipelines[2].isValid()
 
-    // Returns the compute stage of the pass.
-    func source()->String
+    // Each pass has its pipeline: the filter needs a quarter of the registers of the others, and then runs with more threads.
+    private const DrawSwag:   [2] string = [#run passShader("drawEmissive", .None), #run passShader("drawEmissive", .Top)]
+    private const ShadeSwag:  [2] string = [#run passShader("shadeEmissive", .None), #run passShader("shadeEmissive", .Top)]
+    private const FilterSwag: string     = #run kept(swagStage("filterEmissive", shaderFiles()))
+
+    private func shaderFiles()->[6] string
+    {
+        return [SwagCommon, SwagScreenSpace, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights, swagFile("restir.swg", #include("shaders/restir.swg"))]
+    }
+
+    private func passShader(entry: string, mode: Shading.TraceMode)->string => kept(swagStage(entry, shaderFiles(), [cast(u64, mode)]))
+
+    // Returns the pipeline of a pass, of which `glsl` is the [[source]].
+    func pipelineDesc(device: IDevice, pass: u32, glsl: string)->ComputePipelineDesc
+    {
+        let variant = device.features().rayQuery ? 1_u32 : 0_u32
+        let swag    = pass == 0 ? DrawSwag[variant] : pass == 1 ? ShadeSwag[variant] : FilterSwag
+        let names: [PassCount] string = ["restir.draw", "restir.shade", "restir.filter"]
+        return {shaders: {glslCompute: glsl, swagCompute: swag, name: names[pass]}, pushConstantBytes: cast(u32, #sizeof(EmissiveLightingConstants))}
+    }
+
+    // Returns the compute stage of a pass.
+    func source(pass: u32)->String
     {
         var result = String.from("#version 450\n#define TRACE_PASS_EXTRA\n#define TRACE_RESTIR_HISTORY\n")
+        result += Format.toString("#define RESTIR_PASS %\n", pass)
         result += RayScene.ShaderSource
         result += Shader
         return result
     }
 
-    // Compiles the pass on `device`.
+    // Compiles the passes on `device`.
     func create(device: IDevice)->EmissiveLighting fail
     {
         var result: #returntype
-        let source = EmissiveLighting.source()
-        result.pipeline = try device.createComputePipeline({shaders: {glslCompute: source, name: "restir.comp"},
-                                                            pushConstantBytes: cast(u32, #sizeof(EmissiveLightingConstants))})
+        defer #fail result.release(device)
+        for ref pipeline, pass in result.pipelines
+        {
+            let glsl = source(cast(u32, pass))
+            deref pipeline = try device.createComputePipeline(pipelineDesc(device, cast(u32, pass), glsl))
+        }
+
         return result
     }
 
     mtd release(device: IDevice)
     {
-        device.destroyPipeline(.pipeline)
-        .pipeline = {}
+        for ref pipeline in .pipelines
+        {
+            device.destroyPipeline(deref pipeline)
+            deref pipeline = {}
+        }
+
         for ref bank in .history
         {
             bank.release(device)
@@ -193,9 +224,9 @@ impl EmissiveLighting
         let width   = current.size[0]
         let height  = current.size[1]
         let light   = .light.entry.index
-        for ref pass in .passes
+        for ref pass, i in .passes
         {
-            pass.pipeline                   = .pipeline
+            pass.pipeline                   = .pipelines[i]
             pass.constants.trace            = scene.constants()
             pass.constants.trace.passParams = [width, height, .frame, current.reservoirs.entry.index]
             pass.constants.extra            = [last.filtered.entry.index, current.filtered.entry.index, light, 0]
@@ -206,9 +237,9 @@ impl EmissiveLighting
         }
 
         .passes[0].constants.trace.passTables = [current.surfaces.entry.index, last.surfaces.entry.index, last.reservoirs.entry.index, 0]
-        .passes[1].constants.trace.passTables = [current.surfaces.entry.index, light, current.reservoirs.entry.index, 1]
+        .passes[1].constants.trace.passTables = [current.surfaces.entry.index, light, current.reservoirs.entry.index, 0]
         .passes[1].groupsX                    = (width + 15) / 16     // One pixel in two of each row.
-        .passes[2].constants.trace.passTables = [current.surfaces.entry.index, last.surfaces.entry.index, .radianceEntry(), 2]
+        .passes[2].constants.trace.passTables = [current.surfaces.entry.index, last.surfaces.entry.index, .radianceEntry(), 0]
         .previousViewProjection               = viewProjection
         .previousJitter                       = jitter
         .frame += 1
@@ -256,7 +287,7 @@ impl EmissiveLighting
     }
 }
 
-// Push constants of `shaders/restir.comp`.
+// Push constants of `shaders/restir.swg`.
 struct EmissiveLightingConstants
 {
     trace:        TraceConstants
@@ -282,8 +313,9 @@ impl IRenderPass for EmissiveLightingPass
         var constants = .constants
         if .gbuffer.isValid()
         {
-            // Depth, shape and reflectance, then the mark that they are there.
-            constants.extra = [graph.depthDescriptor(.gbuffer).index, graph.colorDescriptor(.gbuffer, 0).index, graph.colorDescriptor(.gbuffer, 2).index, 1]
+            // Depth, shape and reflectance, then their size, which also tells that they are there.
+            let desc = ref graph.resources[.gbuffer.id - 1].desc
+            constants.extra = [graph.depthDescriptor(.gbuffer).index, graph.colorDescriptor(.gbuffer, 0).index, graph.colorDescriptor(.gbuffer, 2).index, desc.width | (desc.height << 16)]
         }
 
         commands.setPipeline(.pipeline)

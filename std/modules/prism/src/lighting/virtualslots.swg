@@ -62,9 +62,9 @@ impl VirtualSlotGate
 impl VirtualShadowMaps
 {
     const InitialPool   = 4096_u32
-    const CullHeader    = 16_u32     // Words of the header of the table.
-    const CullSlotWords = 15_u32     // Words of the record of a slot in the table.
-    const TemplateWords = 12_u32     // Words of a template: five of arguments, one unused, the center and half extents of a box.
+    const CullHeader    = cast(u32, #sizeof(Shading.SlotTable) / 4)
+    const CullSlotWords = cast(u32, #sizeof(Shading.SlotCasters) / 4)
+    const TemplateWords = cast(u32, #sizeof(Shading.CasterTemplate) / 4)
     const NoView        = Swag.U32.Max
 
     // Creates the output of the culling of the slots for `words` words of draws and the instance

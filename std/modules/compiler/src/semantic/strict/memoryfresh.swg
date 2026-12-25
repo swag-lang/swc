@@ -29,12 +29,12 @@ struct MemoryFresh
 {
     private
     {
-        numberOf: Array!{u8}     // By bit of the flow, or `NoNumber`, or `OnlyFresh` for a value with one write, by a constant
-        holders:  Array!{u32}     // The reverse
-        regionOf: Array!{u32}     // By number: the region of the field, or `NoValue` for a value
+        numberOf: Array!{u8}           // By bit of the flow, or `NoNumber`, or `OnlyFresh` for a value with one write, by a constant
+        holders:  Array!{u32}          // The reverse
+        regionOf: Array!{u32}          // By number: the region of the field, or `NoValue` for a value
         acts:     Array!{FreshAct}     // In the order of the instructions
-        actStart: Array!{u32}     // By block
-        entries:  Array!{u64}     // By block
+        actStart: Array!{u32}          // By block
+        entries:  Array!{u64}          // By block
         waiting:  Array!{u32}
         now:      u64
         next:     u64     // Next act
@@ -274,8 +274,8 @@ impl MemoryChecker
         }
 
         let region = .graph.find(.regionOf[address])
-        let first  = shifted(.shiftOf[address], offset)
-        let word   = first != AnyOffset and .graph.isOne(region) ? .graph.wordOf(region, first) : NoValue
+        let first  = .placeAt(address, offset, 8).first
+        let word   = first != AnyOffset and .graph.isOne(region) and not .isShared(region, first, 8) ? .graph.wordOf(region, first) : NoValue
         return word != NoValue and .graph.words[word].offset == first and .isFollowed(word) ? word : NoValue
     }
 
@@ -290,15 +290,16 @@ impl MemoryChecker
         }
 
         let region  = .graph.find(.regionOf[address])
-        let first   = shifted(.shiftOf[address], offset)
-        let isExact = first != AnyOffset and .graph.isOne(region)
+        let place   = .placeAt(address, offset, size)
+        let first   = place.first
+        let isExact = first != AnyOffset and .graph.isOne(region) and not .isShared(region, first, size)
         var next    = .graph.regions[region].firstWord
         while next != NoValue
         {
             let word = next
             let item = .graph.words[word]
             next = item.next
-            if not .isFollowed(word) or not meets(item.offset, 8, first, size)
+            if not .isFollowed(word) or not meets(item.offset, 8, first, place.size)
             {
                 continue
             }
@@ -342,11 +343,14 @@ impl MemoryChecker
 
         let region = .graph.find(.regionOf[address])
         let first  = .shiftOf[address]
-        var word   = .graph.isOne(region) and first != AnyOffset ? .graph.regions[region].firstWord : NoValue
+        var word   = .graph.isOne(region) and first != AnyOffset and not .isShared(region, first, size) ? .graph.regions[region].firstWord : NoValue
         while word != NoValue
         {
             let item = .graph.words[word]
-            if .isFollowed(word) and item.offset != AnyOffset and first <= item.offset and item.offset < first + #wrap size
+            if .isFollowed(word) and
+               item.offset != AnyOffset and
+               first <= item.offset and
+               item.offset < first + #wrap size
             {
                 .giveValue(at, .flow.firstWord + word, .Fresh, 0, isActing, region)
             }

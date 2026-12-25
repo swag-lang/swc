@@ -95,7 +95,9 @@ impl MemoryChecker
             }
 
             .graph.steps += 1
-            if target != Native.Invalid and target != Native.Void and .isInCase(.graph.regions[region].type, 0, target, shift, place)
+            if target != Native.Invalid and
+               target != Native.Void and
+               .isInCase(.graph.regions[region].type, 0, target, shift, place)
             {
                 .flow.inner.add(holder)
             }
@@ -107,7 +109,10 @@ impl MemoryChecker
     private mtd addMovedParts(event: *const MemoryEvent)
     {
         let place = event.place
-        if place.type == Native.Invalid or not .isExact(ref place) or .types.hasObject(place.type) or not .types.isLost(place.type)
+        if place.type == Native.Invalid or
+           not .isExact(ref place) or
+           .types.hasObject(place.type) or
+           not .types.isLost(place.type)
         {
             return
         }
@@ -117,7 +122,11 @@ impl MemoryChecker
         {
             let holder = .flow.holders[h]
             let isWord = holder >= .flow.firstWord
-            if not isWord and (.nameOf[holder] == 0 or .flow.isPlace[holder] or holder < .code!.paramCount or holder == event.place.base)
+            if not isWord and
+               (.nameOf[holder] == 0 or
+                .flow.isPlace[holder] or
+                holder < .code!.paramCount or
+                holder == event.place.base)
             {
                 continue
             }
@@ -149,10 +158,7 @@ impl MemoryChecker
                 let target = isWord ? .targetOfWord(cast(u32, holder - .flow.firstWord)) : .types.targetOf(.typeOf[holder])
                 let origin = isWord ? wordSource(cast(u32, holder - .flow.firstWord)) : .sourceOf(holder)
                 .graph.steps += 1
-                if origin == source and source != NoSource or
-                   target == Native.Void or
-                   not .types.ownsInside(part.type, target) or
-                   .paramOf(origin, 0) != NoValue
+                if origin == source and source != NoSource or target == Native.Void or not .types.ownsInside(part.type, target) or .paramOf(origin, 0) != NoValue
                 {
                     continue
                 }
@@ -171,7 +177,7 @@ impl MemoryChecker
             let inst = ref .code!.code[.loads[base]]
             if .isAddress(inst.a)
             {
-                let word = .graph.wordOf(.graph.find(.regionOf[inst.a]), shifted(.shiftOf[inst.a], inst.imm))
+                let word = .graph.wordOf(.graph.find(.regionOf[inst.a]), .placeAt(inst.a, inst.imm, 8).first)
                 if word != NoValue
                 {
                     return wordSource(word)
@@ -198,7 +204,10 @@ impl MemoryChecker
         }
 
         let owner = .ownerOf(cast(u32, source >> 32) - 1)
-        if depth > MaxDepth or owner == NoValue or .graph.regions[owner].flags != .Local or not .graph.isOne(owner)
+        if depth > MaxDepth or
+           owner == NoValue or
+           .graph.regions[owner].flags != .Local or
+           not .graph.isOne(owner)
         {
             return NoValue
         }
@@ -273,9 +282,10 @@ impl MemoryChecker
         {
             let isEnded = place.first == AnyOffset or
                           place.size == WholeSize or
-                          place.first <= start and start + size <= place.first + place.size
-            let width   = types.sizeOf(target)
-            let isIn    = shift == AnyOffset ? .types.holds(item, target) : start <= shift and shift + width <= start + size
+                          place.first <= start and
+                          start + size <= place.first + place.size
+            let width = types.sizeOf(target)
+            let isIn  = shift == AnyOffset ? .types.holds(item, target) : start <= shift and shift + width <= start + size
             if isEnded and isIn and width < size
             {
                 return true

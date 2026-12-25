@@ -217,6 +217,8 @@ struct MemoryChecker
     relied:       Array!{SelfPlace}     // Fields that the functions of the source take as showing nothing of their object
     reliedKnown:  MarkTable             // These
     selfTypes:    MarkTable             // By type: 1 when one of its objects can have a view of itself that a call gave it
+    selfFacts:    MarkTable             // By type and offset: what the address can show, once the function asked
+    sources:      RegionVisits          // The regions that are perhaps the one that a store writes, or a part of it
     leaves:       u64                   // Parameters whose objects can keep a view that ended, one bit for each
     indexed:      Array!{IrValue}       // Addresses that a number moved, which no longer tell which element they show
     ended:        Array!{u32}
@@ -263,6 +265,7 @@ struct MemoryChecker
     named:        Array!{RegionLink}     // From an outline to the regions that a variable or a parameter names, `next` being the outline
     climbCount:   Array!{u32}            // By region: how many of its parts the search of where a place comes from has
     climbParts:   MarkTable              // These parts
+    climbWhole:   RegionVisits     // The same, for those that are whole: by region, twice, with one more behind something
     current:      u32                    // Instruction that the first walk reads
     effect:       u32 = NoValue          // Region of the value whose end is read, as in [[Compiler.Semantic.MemoryEvent]]
     given:        Array!{u32}            // By value: function of the program that it is the address of, or `NoValue`
@@ -281,6 +284,7 @@ struct MemoryChecker
     outside:      Array!{u8}      // By region, as [[Compiler.Semantic.OnlyLocal]] and the next ones tell
     lentOut:      Array!{u32}     // Variables of the function that it writes where others can read
     leadingStart: Array!{u32}
+    hasLeading:   bool            // It is the one of the function
     leading:      Array!{u32}
     rootsOf:      Array!{u64}      // By region, twice, with one more behind a view: the parameters that it leads to, as bits
     isQueued:     Array!{bool}     // The same: it waits in `queue`

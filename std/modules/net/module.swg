@@ -118,6 +118,9 @@ using Core, Net
 }
 ```
 
+[[Net.downloadAsset]] then downloads one of the files of the release, and keeps it only when it has
+the announced size and SHA-256 digest.
+
 ## Exchange WebSocket frames
 
 ```swag

@@ -57,6 +57,59 @@ impl MemoryChecker
         .isSettled = true
         .hasRoots  = false
         .findNamed()
+        .hasLeading = false
+        .lentOut.clear()
+        if .events.isEmpty() and .stores.isEmpty() and .items.isEmpty()
+        {
+            // Nothing ends, and nothing is written: only the reads of what the caller has are left, which ask none of this.
+            reset(ref .outside, .graph.regions.count, OnlyLocal)
+            reset(ref .backStart, .graph.regions.count + 1, 0_u32)
+        }
+        else
+        {
+            .readBackLinks()
+            .readOutside()
+            .readLentOut()
+        }
+
+        .foundParts.clear()
+        .flow.wordOwner.clear()
+        for i in .events.count where not .graph.isOver()
+        {
+            let event = .events.opIndexPtr(i)
+            if .isOfCaller(event)
+            {
+                event.isGiven = true
+                continue
+            }
+
+            .spread(event)
+        }
+    }
+
+    // Ties the regions, or takes those of the last time that the function was judged: what the fields show of their own object only
+    // counts from here.
+    private mtd tieRegions()
+    {
+        if let kept = .tied.find(.index)
+        {
+            .graph = kept.graph
+            return
+        }
+
+        let steps = .graph.steps
+        .joinLoose()
+        .tieWays()
+        .graph.trim()
+        if .graph.steps - steps > KeptSteps and not .graph.isOver()
+        {
+            .tied.graphs.add({.index, .graph})
+        }
+    }
+
+    // Lists, by region, those that can be a part of it.
+    private mtd readBackLinks()
+    {
         let count = .graph.regions.count
         reset(ref .backStart, count + 1, 0_u32)
         for ref region, i in .graph.regions where region.up == i
@@ -99,42 +152,6 @@ impl MemoryChecker
 
                 at = link.next
             }
-        }
-
-        .readOutside()
-        .readLentOut()
-        .foundParts.clear()
-        .flow.wordOwner.clear()
-        for i in .events.count where not .graph.isOver()
-        {
-            let event = .events.opIndexPtr(i)
-            if .isOfCaller(event)
-            {
-                event.isGiven = true
-                continue
-            }
-
-            .spread(event)
-        }
-    }
-
-    // Ties the regions, or takes those of the last time that the function was judged: what the fields show of their own object only
-    // counts from here.
-    private mtd tieRegions()
-    {
-        if let kept = .tied.find(.index)
-        {
-            .graph = kept.graph
-            return
-        }
-
-        let steps = .graph.steps
-        .joinLoose()
-        .tieWays()
-        .graph.trim()
-        if .graph.steps - steps > KeptSteps and not .graph.isOver()
-        {
-            .tied.graphs.add({.index, .graph})
         }
     }
 
@@ -268,6 +285,7 @@ impl MemoryChecker
         .climbs.start(.graph.regions.count)
         .climbCount.resize(.graph.regions.count)
         .climbParts.clear()
+        .climbWhole.start(2 * .graph.regions.count)
         .followed.start(2 * .graph.regions.count)
         discard .addPlace(ref start)
         var at = 0_u64
@@ -385,10 +403,14 @@ impl MemoryChecker
             .climbCount[place.region] = 0
         }
 
-        let start = 2 * cast(u64, place.region) + (place.shown != NoValue ? 1_u64 : 0)
-        let whole = mixed(start, WholeSize)
-        let part  = mixed(mixed(mixed(start, 1), place.first), place.size)
-        if .climbParts.contains(whole) or .climbParts.contains(part)
+        let start = 2 * place.region + (place.shown != NoValue ? 1_u32 : 0)
+        if .climbWhole.contains(start)
+        {
+            return false
+        }
+
+        let isWhole = place.first == 0 and place.size == WholeSize
+        if not isWhole and not .climbParts.add(mixed(mixed(start, place.first), place.size), 1)
         {
             return false
         }
@@ -401,7 +423,11 @@ impl MemoryChecker
         }
 
         .climbCount[place.region] += 1
-        .climbParts.set(place.first == 0 and place.size == WholeSize ? whole : part, 1)
+        if place.first == 0 and place.size == WholeSize
+        {
+            discard .climbWhole.add(start)
+        }
+
         return true
     }
 
@@ -571,10 +597,11 @@ impl MemoryChecker
             at += 1
             .graph.steps += 1
             .pushWords(region, 0, WholeSize, event)
+            let isAll = .endsItems(event) or not .hasItem(region)
             for i in .backStart[region] until .backStart[region + 1]
             {
                 let part = .backLinks[i].region
-                if .endsItems(event) or not .isItemOf(region, part)
+                if isAll or not .isItemOf(region, part)
                 {
                     .push(part)
                 }

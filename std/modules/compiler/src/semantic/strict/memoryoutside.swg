@@ -121,6 +121,7 @@ impl MemoryChecker
     // Lists the regions that lead to each one, twice their number, with one more when they are only shown there.
     private mtd readLeading()
     {
+        .hasLeading = true
         let count = .graph.regions.count
         reset(ref .leadingStart, count + 1, 0_u32)
         for ref region, i in .graph.regions where region.up == i

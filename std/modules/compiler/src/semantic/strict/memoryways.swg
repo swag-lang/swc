@@ -123,7 +123,7 @@ struct WayTable
         older:   Array!{WayDone}   // Those of the last time
         doneOf:  MarkTable         // By way: 1 once it is in `done`, for this time
         wrote:   Array!{WayWritten}
-        wroteOf: MarkTable         // What a store writes in one more region, by region, store and offset
+        wroteOf: MarkTable         // What a store writes in one more region, by region, source and offset
         changed: Array!{u32}       // By region: when it, or what its addresses show, last became something else, as this time began
         begin:   u32               // When this time began
         time:    u32               // When the oldest list that the way being followed uses was made
@@ -710,16 +710,20 @@ impl MemoryChecker
                     let isRead = ways.isRead[target] and ways.isRead[from]
                     let links  = .graph.links.count
                     .joinWord(index, place, source, shift)
-                    if .graph.links.count != links or .graph.find(target) != target or .graph.find(from) != from or isNear and not ways.isNear[target]
+                    let isNew = .graph.links.count != links or .graph.find(target) != target or .graph.find(from) != from
+                    if isNew or isNear and not ways.isNear[target]
                     {
                         .joinMarks(word.target, isNear, isRead)
                     }
 
-                    ways.pairs.add({word.target, source, 0, WholeSize})
+                    if isNew
+                    {
+                        ways.pairs.add({word.target, source, 0, WholeSize})
+                    }
                 }
 
                 let holder = .graph.find(place)
-                if .graph.regions[holder].isLoose and isFirstWay(ref ways.wroteOf, holder, store.store, word.offset, 0)
+                if .graph.regions[holder].isLoose and isFirstWay(ref ways.wroteOf, holder, .graph.find(source), word.offset, shift)
                 {
                     ways.stores.add({place, word.offset, store.store})
                 }

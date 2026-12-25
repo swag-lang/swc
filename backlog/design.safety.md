@@ -190,6 +190,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   gives the addresses of a type that lead to another one, listed once, and `addPartsBehind` keeps what a search found for the next call.
   A region with an outline has the words of this one after its own, from a head without a use (`HeadOffset`), so a walk of the
   words has to test their use. `climb` follows the links of a region once. The tables use `MarkTable`, which forgets its keys at once.
+- The time that is left to win is in `tieWays`: 77 to 99% of the checker in the functions that make many windows. Each object that a call
+  made is compared with each place that can hold it, and the whole is followed a second time to see that nothing new comes. No
+  approximation: one that left these objects apart lost 34 errors in `gui` and `swagvault`. The targets are 0.6 s for `swagvault` and
+  4 s for `gui`, with one thread and every source strict ([measures](../docs/design/safety/measures.md#5-the-time-of-each-change-of-a-checker)).
 - For the Memory agent: no function of `swagvault` is too large now. Once the first walk is done, `RegionGraph.trim` leaves one link of
   those that say the same, `climb` keeps its answers (`climbLists`), and stops at the first place that its caller looks for
   (`climbGoal`). `joinLoose` walks the links once. Three functions of `gui` that were too large are judged too.

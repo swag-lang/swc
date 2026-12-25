@@ -157,3 +157,29 @@ Which part comes from the joining of variables alone was not separated.
 
 **Changes to consider:** decision 3 can take the end of the frame as the rule for windows. `Up` for the link to the
 parent has to come with the first checker, since most of the refusals come from this link.
+
+## 5. The time of each change of a checker
+
+What the three checkers and the tables that they share take in `sema`, with one thread and every source of the module strict, imports
+too. Each line compares a commit with its parent, one run after the other, and keeps the best of three to five. The machine runs other
+work, so that only the two numbers of one line compare.
+
+| Change | `core` | `compiler` | `gui` | `swagvault` |
+| --- | --- | --- | --- | --- |
+| `8f2422a269`: the largest functions are judged | 0.12 to 0.16 s | 0.80 to 1.68 s | 7.7 to 13.9 s | 0.65 to 3.0 s |
+| Only what relied on a field is judged again | 0.13 to 0.11 s | 1.79 to 1.41 s | 14.2 to 10.2 s | 2.96 to 2.13 s |
+
+**`8f2422a269` is slower, and why.** Before it, a function above a limit of work was refused. All
+functions are now judged to the end. The time goes to three things:
+
+- Ten functions that make windows take 82% of the time of the memory checker in `swagvault`, and 41% in `gui`.
+- In these, 77 to 99% goes to `tieWays`: each object that a call made is compared with each place that can hold it.
+- A source with a field that can show its own object had all its functions judged twice: 49% of the steps in `swagvault`, 50% in `gui`,
+  38% in `core`, 24% in the compiler.
+
+**The third one is corrected by the second line.** The regions of a function do not depend on what such a field shows, so that the second
+judgement starts from the regions that are already tied. The errors are the same, in the same order, with one, two and four threads.
+Deciding the fields before any judgement, from the stores of the source alone, was tried: taking all of those that could show their
+object as if they did changes hundreds of errors in the compiler, so this can only be a guess to verify.
+
+What stays above the time of before is `tieWays`, in [design.safety.004](../../../backlog/design.safety.md).

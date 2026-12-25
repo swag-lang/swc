@@ -2,7 +2,7 @@
 
 using Swag, Core, SoftGpu.Image
 
-private func nearest(mode: AddressMode)->Sampler
+private func nearest(mode: Image.AddressMode)->Image.Sampler
 {
     return {addressU: mode, addressV: mode, magFilter: .Nearest, minFilter: .Nearest, mipFilter: .None}
 }
@@ -59,8 +59,8 @@ private func nearest(mode: AddressMode)->Sampler
 
 #test
 {
-    var texture         = makeRamp(4, 4, 1)
-    var linear: Sampler = {mipFilter: .None}
+    var texture = makeRamp(4, 4, 1)
+    var linear: Image.Sampler = {mipFilter: .None}
 
     // Half-way between texel centers: the average of the four texels around.
     Swag.require(sampleLod(ref texture, ref linear, 0.5, 0.5) == 16.5)
@@ -82,8 +82,8 @@ private func nearest(mode: AddressMode)->Sampler
 // The reference must not move when the coordinate is exactly a texel center.
 #test
 {
-    var texture         = makeRamp(8, 2, 1)
-    let linear: Sampler = {mipFilter: .None}
+    var texture = makeRamp(8, 2, 1)
+    let linear: Image.Sampler = {mipFilter: .None}
     for x in 8
     {
         let center = (cast(f32, x) + 0.5) / 8
@@ -94,7 +94,7 @@ private func nearest(mode: AddressMode)->Sampler
 #test
 {
     var texture = makeRamp(4, 4, 3)
-    var trilinear: Sampler = {}
+    var trilinear: Image.Sampler = {}
 
     Swag.require(sampleLod(ref texture, ref trilinear, 0.375, 0.125, 0) == 1)
     Swag.require(sampleLod(ref texture, ref trilinear, 0.375, 0.125, 1) == 200)
@@ -115,11 +115,11 @@ private func nearest(mode: AddressMode)->Sampler
     Swag.require(sampleLod(ref texture, ref trilinear, 0.375, 0.125, 0) == 200)
 
     // Without a mip filter only level zero is read, whatever the level of detail.
-    let flat: Sampler = {mipFilter: .None}
+    let flat: Image.Sampler = {mipFilter: .None}
     Swag.require(sampleLod(ref texture, ref flat, 0.375, 0.125, 1.5) == 1)
 
     // A nearest mip filter takes ceil(lod + 1/2) - 1 above one half.
-    let stepped: Sampler = {mipFilter: .Nearest}
+    let stepped: Image.Sampler = {mipFilter: .Nearest}
     Swag.require(sampleLod(ref texture, ref stepped, 0.375, 0.125, 0.5) == 1)
     Swag.require(sampleLod(ref texture, ref stepped, 0.375, 0.125, 0.5001) == 200)
     Swag.require(sampleLod(ref texture, ref stepped, 0.375, 0.125, 1.5) == 200)
@@ -131,7 +131,7 @@ private func nearest(mode: AddressMode)->Sampler
 #test
 {
     var texture = makeRamp(4, 4, 2)
-    let sampler: Sampler = {magFilter: .Nearest, minFilter: .Linear, mipFilter: .None}
+    let sampler: Image.Sampler = {magFilter: .Nearest, minFilter: .Linear, mipFilter: .None}
     Swag.require(sampleLod(ref texture, ref sampler, 0.5, 0.5, 0) == 22)
     Swag.require(sampleLod(ref texture, ref sampler, 0.5, 0.5, 0.0001) == 16.5)
 }

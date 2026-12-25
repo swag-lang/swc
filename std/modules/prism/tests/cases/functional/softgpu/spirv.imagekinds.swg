@@ -3,7 +3,7 @@
 using Swag, Core, SoftGpu.Image
 
 // A sampler that clamps to the edge and filters linearly, with a linear mip filter.
-private func clampSampler()->Sampler
+private func clampSampler()->Image.Sampler
 {
     return {addressU: .ClampToEdge, addressV: .ClampToEdge, addressW: .ClampToEdge}
 }
@@ -42,9 +42,9 @@ func runWhere(name: string, binds: *TestBindings, at: [4] f32, loc: Swag.SourceC
 
 // A cube array of two cubes whose first channel is the number of the face among the twelve, plus one hundred at the
 // second level, and whose second channel counts the texels of the face.
-func numberedCubes()->Texture
+func numberedCubes()->Image.Texture
 {
-    var cubes = expect Texture.create({format: .Rgba32Float, dimension: .CubeArray, width: 2, height: 2, layers: 2, levels: 2})
+    var cubes = expect Image.Texture.create({format: .Rgba32Float, dimension: .CubeArray, width: 2, height: 2, layers: 2, levels: 2})
     for layer in 12_u32
     {
         for i in 4_s32
@@ -63,14 +63,14 @@ func numberedCubes()->Texture
 #test
 {
     var cubes  = numberedCubes()
-    var depths = expect Texture.create({format: .Depth32Float, dimension: .CubeArray, width: 2, height: 2, layers: 2})
+    var depths = expect Image.Texture.create({format: .Depth32Float, dimension: .CubeArray, width: 2, height: 2, layers: 2})
     for layer in 12_u32
     {
         depths.clear(0, layer, {layer < 6 ? 0.25 : 0.75, 0, 0, 0})
     }
 
     Swag.require(cubes.layers == 12)
-    var sampler = Sampler{}
+    var sampler = Image.Sampler{}
     var binds   = TestBindings{}
     binds.addTexture(0, 0, 0, ref cubes)
     binds.addTexture(0, 1, 0, ref depths)
@@ -102,19 +102,19 @@ func numberedCubes()->Texture
 #test
 {
     var failure: Swag.Error
-    discard catch Texture.create({dimension: .CubeArray, width: 4, height: 2, layers: 2}) into failure
+    discard catch Image.Texture.create({dimension: .CubeArray, width: 4, height: 2, layers: 2}) into failure
     Swag.require(failure.value() != null)
     var several: Swag.Error
-    discard catch Texture.create({dimension: .Cube, width: 4, height: 4, layers: 2}) into several
+    discard catch Image.Texture.create({dimension: .Cube, width: 4, height: 4, layers: 2}) into several
     Swag.require(several.value() != null)
 }
 
 // An image of one dimension is a texture of height one: the border above and below its row is never read.
 #test
 {
-    var line   = expect Texture.create({format: .R32Float, width: 4, height: 1, levels: 2})
-    var lines  = expect Texture.create({format: .R32Float, dimension: .Array2D, width: 4, height: 1, layers: 2})
-    var depths = expect Texture.create({format: .Depth32Float, width: 4, height: 1})
+    var line   = expect Image.Texture.create({format: .R32Float, width: 4, height: 1, levels: 2})
+    var lines  = expect Image.Texture.create({format: .R32Float, dimension: .Array2D, width: 4, height: 1, layers: 2})
+    var depths = expect Image.Texture.create({format: .Depth32Float, width: 4, height: 1})
     for x in 4_s32
     {
         line.storeFloat(x, 0, 0, 0, 0, 0, {cast(f32, x + 1) * 10, 0, 0, 1})
@@ -124,7 +124,7 @@ func numberedCubes()->Texture
 
     line.storeFloat(0, 0, 0, 1, 0, 0, {100, 0, 0, 1})
     line.storeFloat(1, 0, 0, 1, 0, 0, {200, 0, 0, 1})
-    var sampler = Sampler{addressU: .ClampToEdge, addressV: .ClampToBorder, borderColor: .OpaqueWhite}
+    var sampler = Image.Sampler{addressU: .ClampToEdge, addressV: .ClampToBorder, borderColor: .OpaqueWhite}
     var binds   = TestBindings{}
     binds.addTexture(0, 0, 0, ref line)
     binds.addTexture(0, 1, 0, ref lines)
@@ -138,9 +138,9 @@ func numberedCubes()->Texture
 }
 
 // Runs `image-clamp.frag` with the smallest level of detail `smallest` over levels of 10, 20 and 30.
-func runClamp(smallest: f32, sampler: *Sampler)->SoftGpu.Spirv.FragmentQuad
+func runClamp(smallest: f32, sampler: *Image.Sampler)->SoftGpu.Spirv.FragmentQuad
 {
-    var image = expect Texture.create({format: .R32Float, width: 4, height: 4, levels: 3})
+    var image = expect Image.Texture.create({format: .R32Float, width: 4, height: 4, levels: 3})
     image.clear(0, 0, {10, 0, 0, 1})
     image.clear(1, 0, {20, 0, 0, 1})
     image.clear(2, 0, {30, 0, 0, 1})
@@ -170,7 +170,7 @@ func runClamp(smallest: f32, sampler: *Sampler)->SoftGpu.Spirv.FragmentQuad
 // `textureGatherOffsets` reads the first texel of the footprint at each of its offsets.
 #test
 {
-    var image = expect Texture.create({format: .R32Float, width: 4, height: 4})
+    var image = expect Image.Texture.create({format: .R32Float, width: 4, height: 4})
     for i in 16_s32
     {
         image.storeFloat(i & 3, i >> 2, 0, 0, 0, 0, {cast(f32, i), 0, 0, 1})
@@ -187,7 +187,7 @@ func runClamp(smallest: f32, sampler: *Sampler)->SoftGpu.Spirv.FragmentQuad
 // The coordinates of a rectangle image count texels.
 #test
 {
-    var image = expect Texture.create({format: .R32Float, width: 4, height: 2})
+    var image = expect Image.Texture.create({format: .R32Float, width: 4, height: 2})
     for i in 8_s32
     {
         image.storeFloat(i & 3, i >> 2, 0, 0, 0, 0, {cast(f32, (i & 3) + 10 * (i >> 2)), 0, 0, 1})
@@ -205,10 +205,10 @@ func runClamp(smallest: f32, sampler: *Sampler)->SoftGpu.Spirv.FragmentQuad
 // The sparse instructions read what the ordinary ones do, and say that every texel is resident.
 #test
 {
-    var image  = expect Texture.create({format: .R32Float, width: 4, height: 4, levels: 2})
-    var depths = expect Texture.create({format: .Depth32Float, width: 4, height: 4})
-    var stored = expect Texture.create({format: .R32Uint, width: 4, height: 4})
-    var whole  = expect Texture.create({format: .R32Uint, width: 4, height: 4})
+    var image  = expect Image.Texture.create({format: .R32Float, width: 4, height: 4, levels: 2})
+    var depths = expect Image.Texture.create({format: .Depth32Float, width: 4, height: 4})
+    var stored = expect Image.Texture.create({format: .R32Uint, width: 4, height: 4})
+    var whole  = expect Image.Texture.create({format: .R32Uint, width: 4, height: 4})
     for i in 16_s32
     {
         image.storeFloat(i & 3, i >> 2, 0, 0, 0, 0, {cast(f32, i), 0, 0, 1})

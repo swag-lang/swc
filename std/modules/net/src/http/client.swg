@@ -16,7 +16,10 @@ using Core
 // Do not combine redirect following with Host, Authorization, Cookie, or Proxy-Authorization
 // headers because those values could be sent to another origin. WinHTTP applies `timeoutMs` per phase,
 // with coarse enforcement; Linux applies it to the whole transfer, including connection setup.
-// The synchronous operation cannot be cancelled while a native call is blocked.
+// Another thread can stop the synchronous operation through `cancellation`, which fails with
+// [[Net.Http.CancelledError]]; see [[Net.Http.Cancellation]] for when it is noticed. With
+// `decompress`, the request announces the codings of [[Net.Http.decodeBody]] unless the caller
+// set `Accept-Encoding`, and `maxBodyBytes` bounds both the received and the decoded body.
 // The result owns its body and includes non-success status codes. When `bodyHandler` is supplied,
 // it receives body chunks during the transfer and `Response.body` remains empty. All final
 // response headers are returned in received order, preserving duplicate names; `Response.location`
@@ -40,7 +43,7 @@ using Core
 func get(host: string, port: u16, path: string, secure = true, options: GetOptions = {})->Response fail
 {
     try validateHttpRequest(host, port, path, options, false)
-    return try requestNative(host, port, path, secure, options, false)
+    return try transfer(null, host, port, path, secure, .Get, options, false)
 }
 
 // Issues a bounded POST with a request body produced incrementally by `bodyReader`.
@@ -59,10 +62,47 @@ func post(host: string, port: u16, path: string, secure = true, options: PostOpt
         fail Errors.BadParameterError{}
     }
 
-    return try requestNative(host, port, path, secure, options, true)
+    return try transfer(null, host, port, path, secure, .Post, options, false)
 }
 
-private func validateHttpRequest(host: string, port: u16, path: string, options: GetOptions, hasRequestBody: bool) fail
+// Sends one validated request, and decodes its body when the options ask for it.
+internal func transfer(session: maybe *NativeSession,
+                       host: string,
+                       port: u16,
+                       path: string,
+                       secure: bool,
+                       method: Method,
+                       options: RequestOptions,
+                       followsBySelf: bool)->Response fail
+{
+    if options.cancellation and options.cancellation.isCancelled()
+    {
+        fail CancelledError{}
+    }
+
+    if not options.decompress
+    {
+        return try requestNative(session, host, port, path, secure, method, options, followsBySelf)
+    }
+
+    var effective = options
+    var announced = false
+    for header in options.headers where isSameName(header.name, "accept-encoding")
+    {
+        announced = true
+    }
+
+    if not announced
+    {
+        effective.headers.add({name: "Accept-Encoding", value: AcceptedEncodings})
+    }
+
+    var response = try requestNative(session, host, port, path, secure, method, effective, followsBySelf)
+    try decodeBody(ref response, options.maxBodyBytes)
+    return response
+}
+
+internal func validateHttpRequest(host: string, port: u16, path: string, options: GetOptions, hasRequestBody: bool) fail
 {
     let followsRedirects = options.maxRedirects > 0
     if host.count == 0 or
@@ -72,6 +112,7 @@ private func validateHttpRequest(host: string, port: u16, path: string, options:
        options.timeoutMs > Swag.S32.Max or
        options.maxRedirects > 10 or
        (hasRequestBody and followsRedirects) or
+       (options.decompress and options.bodyHandler) or
        hasControlByte(host) or
        Utf8.contains(host, ' '_u8) or
        hasControlByte(options.userAgent)

@@ -212,20 +212,10 @@ impl Zip
     // The compressed member length ends at the final Deflate block, before any descriptor.
     func decodeZipDeflate(file: *File.FileStream, entry: *const ZipEntry, offset: u64, write: Compress.InflateWrite) fail
     {
-        var input    = VerifyInput{file: file, offset: offset, remaining: entry.compressedSize}
-        let read     = func|input = ref input|(bytes: [..] u8)->u64 fail { return try input.read(bytes) }
+        let record = entry.zipRecord()
         var failure: Swag.Error
-        let consumed = catch Compress.Inflate.decompressStream(read, write, entry.uncompressedSize) into failure orelse 0
-        if failure.value() is Errors.UnsupportedFormatError
-        {
-            fail Errors.InvalidFormatError{texts().err_SizeMismatch}
-        }
-
-        try failure.raise()
-        if consumed != entry.compressedSize
-        {
-            fail Errors.InvalidFormatError{texts().err_VerifyPackedSize}
-        }
+        catch Compress.Zip.inflate(archiveReader(file), ref record, offset, write) into failure
+        try raiseContainerFailure(ref failure)
     }
 }
 

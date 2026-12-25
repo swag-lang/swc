@@ -15,10 +15,6 @@ private const EndSignature       = 0x06054B50_u32
 private const LocalHeaderSize     = 30_u64
 private const DirectoryHeaderSize = 46_u64
 private const EndRecordSize       = 22_u64
-private const MaxCommentSize      = 65535_u64
-
-private const EncryptedFlag = 0x0001_u16
-private const Utf8NameFlag  = 0x0800_u16
 
 // Identifier of the extra field that holds the alignment padding, the one other USD tools write.
 private const PaddingFieldId = 0x1986_u16
@@ -100,6 +96,22 @@ private func isMemberPath(path: string)->bool
     return true
 }
 
+// Reports a failure of the ZIP reader as a failure of the package, about `subject`.
+private func raisePackageFailure(failure: *const Swag.Error, subject: string) fail
+{
+    if failure.value() is Compress.Zip.ZipError as zip
+    {
+        if zip.isUnsupported()
+        {
+            fail unsupportedError("%: %", subject, zip.message)
+        }
+
+        fail invalidError("%: %", subject, zip.message)
+    }
+
+    try failure.raise()
+}
+
 impl Package
 {
     // Reads the directory of the package `bytes`, which must outlive the result.
@@ -107,38 +119,16 @@ impl Package
     // Every range is checked here. The content of a file is checked when [[Package.read]] copies it.
     func open(bytes: [..] const u8)->Package fail
     {
-        let end            = try findEnd(bytes)
-        let disk           = readLittleEndian!{u16}(bytes, end + 4)
-        let directoryDisk  = readLittleEndian!{u16}(bytes, end + 6)
-        let diskCount      = readLittleEndian!{u16}(bytes, end + 8)
-        let count          = readLittleEndian!{u16}(bytes, end + 10)
-        let directorySize  = cast(u64, readLittleEndian!{u32}(bytes, end + 12))
-        let directoryStart = cast(u64, readLittleEndian!{u32}(bytes, end + 16))
-        if count == Swag.U16.Max or directorySize == Swag.U32.Max or directoryStart == Swag.U32.Max
-        {
-            fail unsupportedError("USD package uses ZIP64 records, which USDZ does not allow")
-        }
-
-        if disk != 0 or directoryDisk != 0 or diskCount != count
-        {
-            fail unsupportedError("USD package is split over several archives")
-        }
-
-        if directoryStart > end or directorySize > end - directoryStart
-        {
-            fail invalidError("USD package has a directory outside of the file")
-        }
-
         var result: #returntype
         result.bytes = bytes
 
-        var cursor       = directoryStart
-        let directoryEnd = directoryStart + directorySize
-        for index in count
+        var failure: Swag.Error
+        catch
         {
-            cursor = try result.readEntry(cursor, directoryEnd, index)
-        }
+            try result.readDirectory()
+        } into failure
 
+        try raisePackageFailure(ref failure, "USD package")
         if result.entries.isEmpty()
         {
             fail invalidError("USD package has no file")
@@ -158,66 +148,47 @@ impl Package
         return result
     }
 
-    // Returns the offset of the record that ends the archive, which a comment can follow.
-    private func findEnd(bytes: [..] const u8)->u64 fail
+    // Reads every record of the central directory.
+    private mtd readDirectory() fail
     {
-        if bytes.count >= EndRecordSize
+        let bytes     = .bytes
+        let tail      = bytes[bytes.count - Math.min(bytes.count, Compress.Zip.EndSearch) until bytes.count]
+        let input     = Compress.Zip.memoryReadAt(bytes)
+        let directory = try Compress.Zip.findDirectory(tail, bytes.count, input)
+
+        // Without ZIP64 records, the directory ends at the record that the comment follows.
+        if directory.end + EndRecordSize != directory.commentOffset
         {
-            var offset   = bytes.count - EndRecordSize
-            let earliest = offset - Math.min(offset, MaxCommentSize)
-            for
-            {
-                if readLittleEndian!{u32}(bytes, offset) == EndSignature and
-                   offset + EndRecordSize + readLittleEndian!{u16}(bytes, offset + 20) == bytes.count
-                {
-                    return offset
-                }
-
-                if offset == earliest
-                {
-                    break
-                }
-
-                offset -= 1
-            }
+            fail unsupportedError("USD package uses ZIP64 records, which USDZ does not allow")
         }
 
-        fail invalidError("USD package has no end of central directory")
+        if directory.offset > directory.end or directory.size > directory.end - directory.offset
+        {
+            fail invalidError("USD package has a directory outside of the file")
+        }
+
+        let records = bytes[directory.offset until directory.offset + directory.size]
+        var at      = 0_u64
+        for directory.count
+        {
+            let record = try Compress.Zip.readEntry(records, at, directory.offset)
+            at += record.length
+            try .readEntry(ref record.entry, input)
+        }
     }
 
-    // Reads the directory record at `cursor` and returns the offset of the next one.
-    private mtd readEntry(cursor, directoryEnd: u64, index: u32)->u64 fail
+    // Adds the file that a directory record describes.
+    private mtd readEntry(record: *const Compress.Zip.Entry, input: Compress.Zip.ReadAt) fail
     {
-        let bytes = .bytes
-        if directoryEnd - cursor < DirectoryHeaderSize or readLittleEndian!{u32}(bytes, cursor) != DirectorySignature
-        {
-            fail invalidError("USD package has a malformed directory record for file %", index)
-        }
-
-        let nameSize    = cast(u64, readLittleEndian!{u16}(bytes, cursor + 28))
-        let extraSize   = cast(u64, readLittleEndian!{u16}(bytes, cursor + 30))
-        let commentSize = cast(u64, readLittleEndian!{u16}(bytes, cursor + 32))
-        let recordSize  = DirectoryHeaderSize + nameSize + extraSize + commentSize
-        if recordSize > directoryEnd - cursor
-        {
-            fail invalidError("USD package has a truncated directory record for file %", index)
-        }
-
-        let nameStart = cursor + DirectoryHeaderSize
-        let name      = cast(string, bytes[nameStart until nameStart + nameSize])
+        let name = cast(string, record.name)
         if not Utf8.isValid(name)
         {
-            fail invalidError("USD package has a file name that is not UTF-8 for file %", index)
+            fail invalidError("USD package has a file name that is not UTF-8")
         }
 
-        let flags          = readLittleEndian!{u16}(bytes, cursor + 8)
-        let method         = readLittleEndian!{u16}(bytes, cursor + 10)
-        let compressedSize = readLittleEndian!{u32}(bytes, cursor + 20)
-        let size           = readLittleEndian!{u32}(bytes, cursor + 24)
-        let local          = cast(u64, readLittleEndian!{u32}(bytes, cursor + 42))
-        if name.count and name[name.count - 1] == '/' and size == 0
+        if name.count and name[name.count - 1] == '/' and record.uncompressedSize == 0
         {
-            return cursor + recordSize     // A directory holds nothing.
+            return     // A directory holds nothing.
         }
 
         if not isMemberPath(name)
@@ -225,45 +196,30 @@ impl Package
             fail invalidError("USD package has a file with the invalid name \"%\"", name)
         }
 
-        if flags & EncryptedFlag
+        if record.flags & Compress.Zip.FlagEncrypted
         {
             fail unsupportedError("USD package file \"%\" is encrypted, which USDZ does not allow", name)
         }
 
-        if method != 0
+        if record.method != Compress.Zip.MethodStored
         {
             fail unsupportedError("USD package file \"%\" is compressed, which USDZ does not allow", name)
         }
 
-        if size == Swag.U32.Max or compressedSize == Swag.U32.Max or local == Swag.U32.Max
+        if record.sizes64
         {
             fail unsupportedError("USD package file \"%\" uses ZIP64 records, which USDZ does not allow", name)
         }
 
-        // The local header repeats the name, but can have other extra fields: it holds the padding.
-        if local > bytes.count or
-           bytes.count - local < LocalHeaderSize or
-           readLittleEndian!{u32}(bytes, local) != LocalSignature
+        if record.compressedSize != record.uncompressedSize
         {
-            fail invalidError("USD package file \"%\" has no local header", name)
+            fail invalidError("USD package file \"%\" has two sizes", name)
         }
 
-        let localNameSize  = cast(u64, readLittleEndian!{u16}(bytes, local + 26))
-        let localExtraSize = cast(u64, readLittleEndian!{u16}(bytes, local + 28))
-        let dataStart      = local + LocalHeaderSize + localNameSize + localExtraSize
-        if compressedSize != size or dataStart > bytes.count or size > bytes.count - dataStart
-        {
-            fail invalidError("USD package file \"%\" has data outside of the package", name)
-        }
-
-        let localName = local + LocalHeaderSize
-        if cast(string, bytes[localName until localName + localNameSize]) != name
-        {
-            fail invalidError("USD package file \"%\" has another name in its local header", name)
-        }
-
-        .entries.add(PackageEntry{name, dataStart, size, readLittleEndian!{u32}(bytes, cursor + 16)})
-        return cursor + recordSize
+        var failure: Swag.Error
+        let offset = catch Compress.Zip.payloadOffset(input, .bytes.count, record) into failure orelse 0
+        try raisePackageFailure(ref failure, Format.toString("USD package file \"%\"", name).toString())
+        .entries.add(PackageEntry{name, offset, record.uncompressedSize, record.crc32})
     }
 
     // Returns the path of the layer the package stands for.
@@ -369,7 +325,7 @@ func writePackage(files: [..] const PackageFile)->Array!{u8} fail
     func writeDescription(output: *Array!{u8}, file: PackageFile, crc: u32, extraSize: u64)
     {
         writeU16(output, 10)     // Version needed to extract: 1.0.
-        writeU16(output, Utf8NameFlag)
+        writeU16(output, Compress.Zip.FlagUtf8)
         writeU16(output, 0)     // Stored.
         writeU16(output, 0)     // Time.
         writeU16(output, PackageDate)

@@ -1,5 +1,6 @@
 /*
-Net provides blocking TCP and UDP, DNS resolution, bounded HTTP requests and servers, and URL helpers.
+Net provides blocking TCP and UDP, DNS resolution, bounded HTTP requests, client sessions and servers,
+cookies, and URL helpers.
 
 ## Connect over TCP
 
@@ -66,6 +67,30 @@ can decide which destinations are acceptable by default. GET can optionally foll
 redirects; HTTPS requests cannot downgrade to HTTP, and redirect following rejects
 origin-sensitive request headers. POST never follows redirects. [[Net.Http.get]] documents timeout
 and header limits.
+
+## Browse from one page to its resources
+
+[[Net.Http.Client]] takes absolute URLs, reuses its connections, follows redirects and keeps cookies
+in a [[Net.Http.CookieJar]]. [[Net.Url.resolve]] turns a reference found in a page into the URL to ask for.
+
+```swag
+#import("net")
+using Core, Net
+
+#main
+{
+    var jar: Http.CookieJar
+    var client = Http.Client{cookies: ref jar}
+    let options = Http.RequestOptions{maxRedirects: 10, decompress: true}
+    let page = try client.request("https://example.com/", options: options)
+
+    let style = try Url.resolve(page.url.toString(), "style.css")
+    let sheet = try client.request(style.toString(), options: options)
+    Console.println(sheet.response.body.count)
+}
+```
+
+Raise a [[Net.Http.Cancellation]] from another thread to stop the requests that share it.
 
 ## Exchange WebSocket frames
 

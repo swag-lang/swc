@@ -1,0 +1,568 @@
+#global namespace Compress.Tar
+#global public
+
+using Core.Errors
+
+// Why a TAR archive cannot be read.
+enum Fault
+{
+    Number             // A header number is not octal, or exceeds 64 bits.
+    Checksum           // A header checksum does not match.
+    Path               // A path is not valid UTF-8.
+    Extended           // An extended header is malformed or too large.
+    Type               // The entry type is not supported.
+    PayloadOutside     // A payload lies outside the archive.
+    LinkLimit          // A link target exceeds [[Core.Compress.Tar.MaxLinkBytes]].
+    LinkPayload        // A link declares a file payload.
+}
+
+// The failure of the TAR reader.
+//
+// `fault` lets a consumer report the cause in its own words, or in another language.
+struct TarError
+{
+    public
+    {
+        using base: Swag.BaseError     // Error state.
+        fault:      Fault     // Cause of the failure.
+        type:       u8        // Entry type of the header, for [[Core.Compress.Tar.Fault.Type]].
+    }
+}
+
+impl TarError
+{
+    // Whether the archive is well formed but uses a feature the reader does not handle.
+    mtd const isUnsupported()->bool => .fault == .Type or .fault == .LinkLimit
+
+    // Builds the error of `fault` with its default message.
+    func from(fault: Fault, type: u8 = 0)->TarError
+    {
+        var result = TarError{{faultMessage(fault)}, fault, type}
+        if fault == .Type
+        {
+            result.message = Errors.mkString(Format.toString("TAR entry type % is not supported", type))
+        }
+
+        return result
+    }
+}
+
+private func faultMessage(fault: Fault)->string
+{
+    switch fault
+    {
+    case .Number:         return "TAR header contains an invalid or unsupported octal number"
+    case .Checksum:       return "TAR header checksum does not match"
+    case .Path:           return "TAR path is not valid UTF-8"
+    case .Extended:       return "TAR extended header is invalid or exceeds the supported limit"
+    case .Type:           return "TAR entry type is not supported"
+    case .PayloadOutside: return "TAR entry payload lies outside the file"
+    case .LinkLimit:      return "TAR link metadata exceeds the supported size"
+    case .LinkPayload:    return "a TAR link declares a file payload"
+    }
+}
+
+const BlockSize        = 512_u64
+const MaxLinkBytes     = 32 * 1024_u64       // Largest accepted link target.
+const MaxExtendedBytes = 1024 * 1024_u64     // Largest accepted extended header.
+
+// What a TAR entry stands for. A link never carries a file payload.
+enum EntryKind
+{
+    File
+    Directory
+    HardLink
+    SymbolicLink
+}
+
+// One member of a TAR archive.
+struct Entry
+{
+    public
+    {
+        path:       String        // Path as stored. It is not a safe file system path.
+        linkTarget: String        // Target of a hard or symbolic link.
+        kind:       EntryKind     // What the member stands for.
+        size:       u64           // Payload bytes, zero for a directory or a link.
+        offset:     u64           // Offset of the header block.
+        dataOffset: u64           // Offset of the payload.
+        mode:       u16           // POSIX mode, when `hasMode` is set.
+        hasMode:    bool
+        modified:   Time.DateTime     // Local modification time, or zero when unavailable.
+    }
+}
+
+// Walks the members of a TAR archive held in memory: ustar, Version 7 and POSIX PAX records.
+//
+// The reader borrows the archive bytes. Payloads are not copied: read `bytes[entry.dataOffset]`
+// for `entry.size` bytes. Compressed archives are decompressed by the caller.
+//
+// ```swag
+// var reader = Compress.Tar.Reader.create(bytes)
+// var entry: Compress.Tar.Entry
+// while try reader.next(ref entry)
+// {
+//     Console.println(entry.path, " ", entry.size)
+// }
+//
+// if not reader.isTerminated() do
+//     Console.println("truncated archive")
+// ```
+struct Reader
+{
+    private
+    {
+        bytes:       [..] const u8 = ""
+        at:          u64
+        zeroHeaders: u8
+        archive:     Overrides     // Records that apply to every following member.
+        pending:     Overrides
+    }
+}
+
+private struct Overrides
+{
+    path:        String
+    linkPath:    String
+    size:        u64
+    hasPath:     bool
+    hasLinkPath: bool
+    hasSize:     bool
+    hasModified: bool
+}
+
+impl Reader
+{
+    // Starts a walk over `bytes`, which must outlive the reader.
+    func create(bytes: [..] const u8)->Reader
+    {
+        var result: #returntype
+        result.bytes = bytes
+        return result
+    }
+
+    // Whether the walk ended on the two zero blocks that close an archive.
+    mtd const isTerminated()->bool => .zeroHeaders >= 2
+
+    // Fills `entry` with the next member, or returns false at the end of the archive.
+    mtd next(entry: *Entry)->bool fail
+    {
+        let fileSize = .bytes.count
+        while .zeroHeaders < 2 and .at <= fileSize and BlockSize <= fileSize - .at
+        {
+            let header  = .bytes[.at until .at + BlockSize]
+            var allZero = true
+            for byte in header where byte
+            {
+                allZero = false
+                break
+            }
+
+            if allZero
+            {
+                .zeroHeaders += 1
+                .at += BlockSize
+                continue
+            }
+
+            .zeroHeaders = 0
+            if not try hasValidChecksum(header)
+            {
+                fail TarError.from(.Checksum)
+            }
+
+            let type = header[156]
+            if type != 0 and
+               type != '0' and
+               type != '1' and
+               type != '2' and
+               type != '5' and
+               type != 'x' and
+               type != 'g'
+            {
+                fail TarError.from(.Type, type)
+            }
+
+            let headerSize = try octal(header[124 until 136])
+            let dataAt     = .at + BlockSize
+            let padded     = try paddedSize(headerSize, fileSize - dataAt)
+
+            if type == 'x' or type == 'g'
+            {
+                if headerSize > MaxExtendedBytes
+                {
+                    fail TarError.from(.Extended)
+                }
+
+                try .applyExtended(.bytes[dataAt until dataAt + headerSize], type == 'g')
+                .at = dataAt + padded
+                continue
+            }
+
+            try .readMember(header, headerSize, entry)
+            return true
+        }
+
+        return false
+    }
+
+    private mtd readMember(header: [..] const u8, headerSize: u64, entry: *Entry) fail
+    {
+        let name         = field(header[0 until 100])
+        let prefix       = field(header[345 until 500])
+        var path: String = name
+        if prefix.count
+        {
+            path = Format.toString("%/%", prefix, name)
+        }
+
+        if not Utf8.isValid(path.toSlice())
+        {
+            fail TarError.from(.Path)
+        }
+
+        if .archive.hasPath
+        {
+            path = .archive.path.toString()
+        }
+
+        if .pending.hasPath
+        {
+            path = .pending.path.toString()
+        }
+
+        let type   = header[156]
+        let isLink = type == '1' or type == '2'
+        var size   = .pending.hasSize ? .pending.size : .archive.hasSize ? .archive.size : headerSize
+        var target: String
+        if isLink
+        {
+            if headerSize or size
+            {
+                fail TarError.from(.LinkPayload)
+            }
+
+            target = .pending.hasLinkPath ? .pending.linkPath.toString() : .archive.linkPath.toString()
+            if target.isEmpty()
+            {
+                target = Zip.decodeText(cast([..] const u8, field(header[157 until 257])), utf8: true)
+            }
+        }
+
+        let useHeaderTime = not .archive.hasModified and not .pending.hasModified
+        .pending = {}
+        if type == '5'
+        {
+            size = 0
+        }
+
+        let dataAt = .at + BlockSize
+        if size > .bytes.count - dataAt
+        {
+            fail TarError.from(.PayloadOutside)
+        }
+
+        let padded = try paddedSize(size, .bytes.count - dataAt)
+        deref entry      = {}
+        entry.offset     = .at
+        entry.dataOffset = dataAt
+        entry.size       = size
+        entry.kind       = type == '1' ? EntryKind.HardLink :
+                           type == '2' ? EntryKind.SymbolicLink :
+                           type == '5' or Utf8.endsWith(path, "/") ? EntryKind.Directory : EntryKind.File
+        entry.path       = #move path
+        entry.linkTarget = #move target
+        readMode(header[100 until 108], entry)
+        if useHeaderTime
+        {
+            entry.modified = dateTime(header[136 until 148])
+        }
+
+        .at = dataAt + padded
+    }
+
+    // Applies one extended header: to the next member, or to all the following ones.
+    private mtd applyExtended(bytes: [..] const u8, isGlobal: bool) fail
+    {
+        var found  = try parseExtended(bytes)
+        let target = isGlobal ? ref .archive : ref .pending
+        target.hasModified = target.hasModified or found.hasModified
+        if found.hasPath
+        {
+            target.path    = #move found.path
+            target.hasPath = true
+        }
+
+        if found.hasLinkPath
+        {
+            target.linkPath    = #move found.linkPath
+            target.hasLinkPath = true
+        }
+
+        if found.hasSize
+        {
+            target.size    = found.size
+            target.hasSize = true
+        }
+    }
+}
+
+// Whether `bytes`, the start of a file of `fileSize` bytes, look like a TAR header: ustar, or the
+// first header of a Version 7 archive, which has no magic field.
+func isHeader(bytes: [..] const u8, fileSize: u64)->bool
+{
+    if bytes.count < BlockSize
+    {
+        return false
+    }
+
+    let header = bytes[until BlockSize]
+    if field(header[257 until 262]) == "ustar"
+    {
+        return true
+    }
+
+    const EndBytes = 2 * BlockSize
+    let type = header[156]
+    if fileSize < BlockSize + EndBytes or
+       not header[0] or
+       (type != 0 and type != '0' and type != '1' and type != '2' and type != '5')
+    {
+        return false
+    }
+
+    for value in header[257 to] where value
+    {
+        return false
+    }
+
+    let size      = catch octal(header[124 until 136]) { return false; }
+    let available = (fileSize - BlockSize - EndBytes) & ~(BlockSize - 1)
+    if size > available or ((type == '1' or type == '2' or type == '5') and size)
+    {
+        return false
+    }
+
+    return catch hasValidChecksum(header) orelse false
+}
+
+// Returns `size` rounded up to whole blocks, which must fit in `available` bytes.
+private func paddedSize(size, available: u64)->u64 fail
+{
+    let padded = size > Swag.U64.Max - (BlockSize - 1) ? Swag.U64.Max : (size + BlockSize - 1) & ~(BlockSize - 1)
+    if size > available or padded > available
+    {
+        fail TarError.from(.PayloadOutside)
+    }
+
+    return padded
+}
+
+// Validates a POSIX header checksum, reading its own field as eight spaces.
+private func hasValidChecksum(header: [..] const u8)->bool fail
+{
+    let checksum = header[148 until 156]
+    let expected = try octal(checksum)
+    const VectorSize = #sizeof(Math.Simd.U8x32)
+    let blocks = header.count / VectorSize
+    var actual: u64
+    for block in blocks
+    {
+        actual += Math.Simd.sumWide(Math.Simd.loadWide(header.buffer + block * VectorSize))
+    }
+
+    for byte in header[blocks * VectorSize to]
+    {
+        actual += byte
+    }
+
+    // The stored digits count as eight spaces, whatever their encoding.
+    actual += checksum.count * 32
+    for byte in checksum
+    {
+        actual -= byte
+    }
+
+    return expected == actual
+}
+
+// Reads an octal TAR number, rejecting base-256 encodings and invalid digits.
+private func octal(bytes: [..] const u8)->u64 fail
+{
+    var result = 0_u64
+    for byte in bytes
+    {
+        if byte == 0 or byte == ' '
+        {
+            continue
+        }
+
+        if byte < '0' or byte > '7' or result > (Swag.U64.Max - (byte - '0')) / 8
+        {
+            fail TarError.from(.Number)
+        }
+
+        result = result * 8 + (byte - '0')
+    }
+
+    return result
+}
+
+private func decimal(bytes: [..] const u8)->u64 fail
+{
+    if not bytes.count
+    {
+        fail TarError.from(.Extended)
+    }
+
+    var result = 0_u64
+    for byte in bytes
+    {
+        if byte < '0' or byte > '9' or result > (Swag.U64.Max - (byte - '0')) / 10
+        {
+            fail TarError.from(.Extended)
+        }
+
+        result = result * 10 + (byte - '0')
+    }
+
+    return result
+}
+
+// A fixed field ends at its first zero byte.
+private func field(bytes: [..] const u8)->string
+{
+    var length = 0_u64
+    while length < bytes.count and bytes[length] != 0
+    {
+        length += 1
+    }
+
+    return cast(string, bytes[until length])
+}
+
+// A missing or unreadable optional mode does not prevent listing the member.
+private func readMode(bytes: [..] const u8, entry: *Entry)
+{
+    if not Latin1.trim(field(bytes)).count
+    {
+        return
+    }
+
+    let mode = catch octal(bytes) { return; }
+    if mode <= Swag.U16.Max
+    {
+        entry.mode    = cast(u16, mode)
+        entry.hasMode = true
+    }
+}
+
+// The twelve-byte field bounds the octal second count well within the calendar range.
+private func dateTime(bytes: [..] const u8)->Time.DateTime
+{
+    var result: #returntype
+    let digits = cast([..] const u8, Latin1.trim(field(bytes)))
+    if not digits.count
+    {
+        return result
+    }
+
+    for byte in digits where byte < '0' or byte > '7'
+    {
+        return result
+    }
+
+    let seconds = catch octal(digits) { return result; }
+    let epoch   = Time.Timestamp.fromDateTime({1970, 1, 1})
+    return Time.Timestamp.fromTicks(epoch.ticks + seconds * Time.TicksPerSecond).toDateTime().toLocal()
+}
+
+// Reads bounded POSIX PAX records, and notes modification times that supersede the header.
+private func parseExtended(bytes: [..] const u8)->Overrides fail
+{
+    var result: #returntype
+    var at = 0_u64
+    while at < bytes.count
+    {
+        var length = 0_u64
+        var digits = 0_u64
+        while at + digits < bytes.count and bytes[at + digits] != ' '
+        {
+            let byte = bytes[at + digits]
+            if byte < '0' or byte > '9' or length > (Swag.U64.Max - (byte - '0')) / 10
+            {
+                fail TarError.from(.Extended)
+            }
+
+            length = length * 10 + (byte - '0')
+            digits += 1
+        }
+
+        if not digits or
+           at + digits >= bytes.count or
+           length <= digits + 2 or
+           length > bytes.count - at
+        {
+            fail TarError.from(.Extended)
+        }
+
+        let end = at + length
+        if bytes[end - 1] != '\n'
+        {
+            fail TarError.from(.Extended)
+        }
+
+        let keyAt    = at + digits + 1
+        var equalsAt = keyAt
+        while equalsAt < end - 1 and bytes[equalsAt] != '='
+        {
+            equalsAt += 1
+        }
+
+        if equalsAt == keyAt or equalsAt >= end - 1
+        {
+            fail TarError.from(.Extended)
+        }
+
+        let key   = cast(string, bytes[keyAt until equalsAt])
+        let value = bytes[equalsAt + 1 until end - 1]
+        if key == "path"
+        {
+            if not Utf8.isValid(value)
+            {
+                fail TarError.from(.Path)
+            }
+
+            result.path    = cast(string, value)
+            result.hasPath = true
+        }
+        else if key == "linkpath"
+        {
+            if value.count > MaxLinkBytes
+            {
+                fail TarError.from(.LinkLimit)
+            }
+
+            if not Utf8.isValid(value)
+            {
+                fail TarError.from(.Extended)
+            }
+
+            result.linkPath    = cast(string, value)
+            result.hasLinkPath = true
+        }
+        else if key == "size"
+        {
+            result.size    = try decimal(value)
+            result.hasSize = true
+        }
+        else if key == "mtime"
+        {
+            result.hasModified = true
+        }
+
+        at = end
+    }
+
+    return result
+}

@@ -207,6 +207,12 @@ struct HtmlView
         sigDocumentChanged: SigArray!{func||(*Wnd)}             // Emitted after document content or layout is rebuilt; heading snapshots may be refreshed here.
         sigScrolled:        SigArray!{func||(*Wnd)}             // Emitted after the document moved under the view.
 
+        // Emitted once for each resource that a document shown by [[Gui.HtmlView.setRemoteText]] wants.
+        //
+        // Answer with [[Gui.HtmlView.provideResource]] or [[Gui.HtmlView.refuseResource]], at once or later,
+        // on the interface thread.
+        sigResourceRequested: SigArray!{func||(*Wnd, string, HtmlResourceKind)}
+
         // Handles a clicked link before built-in fragment or local-file navigation.
         //
         // Return true to consume the activation, including a deliberately blocked destination;
@@ -235,6 +241,8 @@ struct HtmlView
         fixedResizeAnchor:    Math.Point
         fixedResizePending:   bool
         localResourceRoot:    String
+        resources:            HtmlResourceStore     // Active for a document that came from a URL.
+        resourceTimer:        maybe *Timer
 
         late
         {
@@ -544,6 +552,11 @@ internal impl HtmlView
     // resource path and keep that path; unsupported URL forms retain the local document path.
     mtd updateResourceBase()->bool
     {
+        if .resources.isActive()
+        {
+            return .updateRemoteBase()
+        }
+
         if .fileName.isEmpty() or .parser.headElement == HtmlNoNode
         {
             return false
@@ -567,6 +580,115 @@ internal impl HtmlView
         return false
     }
 
+    // Selects the URL the references of a remote page start from: its first base href, or its own.
+    private mtd updateRemoteBase()->bool
+    {
+        var base = .fileName
+        if .parser.headElement != HtmlNoNode
+        {
+            for child in .document.children(.parser.headElement) where .document.constNode(child).tag == .Base and
+                                                                       .document.hasAttribute(child, "href")
+            {
+                let resolved = .resources.resolve(.fileName.toString(), Latin1.trim(.document.attribute(child, "href")))
+                if Utf8.contains(resolved, "://")
+                {
+                    base = resolved
+                }
+
+                break
+            }
+        }
+
+        if base == .images.basePath
+        {
+            return false
+        }
+
+        .images.clear()
+        .images.basePath = base
+        return true
+    }
+
+    // Returns the store the sheets and pictures of a remote page are read from.
+    mtd remoteResources()->maybe *HtmlResourceStore => .resources.isActive() ? ref .resources : null
+
+    // Arranges to announce new requests and to lay out what has arrived, outside the current pass.
+    mtd scheduleResources()
+        where ends any Application.timers
+    {
+        if not .resourceTimer and .resources.isActive() and .resources.hasWork()
+        {
+            .resourceTimer = .addTimer(4_ms)
+        }
+    }
+
+    // Tells the host what the page wants, then lays out what it has supplied.
+    mtd pumpResources()
+    {
+        if .resourceTimer
+        {
+            .removeTimer(.resourceTimer)
+            .resourceTimer = null
+        }
+
+        if not .resources.isActive()
+        {
+            return
+        }
+
+        // What has arrived is laid out first: that is what finds the next references.
+        if .resources.arrived
+        {
+            .applyResources()
+        }
+
+        // The addresses are copied: a host can answer at once, and even replace the page.
+        var wanted: Array!{{ url: String, kind: HtmlResourceKind }}
+        for entry in .resources.takeRequests()
+        {
+            wanted.add({entry.url, entry.kind})
+        }
+
+        let page = .fileName
+        for ref request in wanted
+        {
+            .sigResourceRequested.call(me, request.url.toString(), request.kind)
+            if .fileName != page
+            {
+                return
+            }
+        }
+
+        .scheduleResources()
+    }
+
+    private mtd applyResources()
+    {
+        let styles = .resources.stylesStale
+        .resources.arrived     = false
+        .resources.stylesStale = false
+        if .preparation
+        {
+            .requestPreparation(.Style)
+            return
+        }
+
+        let top     = .scroll.scrollPosition().y
+        let passage = top > 0 ? .readingPosition() : HtmlReadingPosition{}
+        if styles
+        {
+            .styles.clear()
+        }
+
+        .rebuild()
+        if passage.isValid()
+        {
+            discard .restoreReadingPosition(passage)
+        }
+
+        .invalidate()
+    }
+
     // Brings the sheets up to date with the document, reporting their files against its resource base.
     mtd collectStyleSheets(baseChanged = false)
         where ends .pool.gridTemplates
@@ -576,7 +698,13 @@ internal impl HtmlView
         .styles.collect(ref .document, .documentStyle, .readerMode, .styleSource(), baseChanged)
     }
 
-    private mtd styleSource()->HtmlStyleSource => {files: ref .styles.styleFiles, directory: .images.basePath.toString(), root: .localResourceRoot.toString()}
+    private mtd styleSource()->HtmlStyleSource
+    {
+        return {files: ref .styles.styleFiles,
+                directory: .images.basePath.toString(),
+                root: .localResourceRoot.toString(),
+                remote: .remoteResources()}
+    }
 
     // A publication's cover is measured differently when it fits the reading area.
     mtd updatePackagedSvg()
@@ -630,6 +758,7 @@ internal impl HtmlView
         .applyLayout()
         .placeDocument()
         .restoreRegionScrolls(regionScrolls.toSlice())
+        .scheduleResources()
         .sigDocumentChanged.call(me)
     }
 
@@ -1566,6 +1695,11 @@ internal impl HtmlView
     // itself, for a web address, for in-memory content, and for a path outside the resource root.
     public mtd const localLinkFile(url: string)->String
     {
+        if .resources.isActive()
+        {
+            return {}
+        }
+
         let fileName = htmlLocalLinkPath(.images.basePath.toString(), url, .localResourceRoot.toString())
         return not fileName.isEmpty() and Directory.exists(fileName.toString()) ? Path.combine(fileName, "index.html") : fileName
     }
@@ -1590,6 +1724,44 @@ internal impl HtmlView
         .loadFile(path.toString(), resourceRoot: root.toString())
         .pendingPosition = position
         .resolvePending()
+    }
+
+    // Follows what the reader activated: here when the view can, otherwise through the host.
+    mtd followActivation(url: string)
+    {
+        if not .resources.isActive() or Utf8.startsWith(url, "#")
+        {
+            if not .activateLink(url)
+            {
+                .sigLinkActivated.call(me, url)
+            }
+
+            return
+        }
+
+        // The host gets the absolute URL, and nothing for a reference it refuses to resolve.
+        let target = .resources.resolve(.images.basePath.toString(), url)
+        if target.isEmpty()
+        {
+            return
+        }
+
+        let hash = Utf8.indexOf(target.toString(), '#'_rune)
+        if hash != Swag.U64.Max
+        {
+            let page = .fileName.toString()
+            let end  = Math.min(page.count, Utf8.indexOf(page, '#'_rune))
+            if target.toString()[until hash] == page[until end] and
+               .navigateToFragment(Format.toString("#%", target.toString()[hash + 1 to]).toString())
+            {
+                return
+            }
+        }
+
+        if not (.linkHandler and .linkHandler(me, target.toString()))
+        {
+            .sigLinkActivated.call(me, target.toString())
+        }
     }
 
     private mtd activateLink(url: string)->bool
@@ -2434,6 +2606,14 @@ internal impl HtmlView
         .stopLoading()
         .releasePreparation()
         .images.clear()
+        .images.remote = null
+        .resources.clear()
+        if .resourceTimer
+        {
+            .removeTimer(.resourceTimer)
+            .resourceTimer = null
+        }
+
         .document.clear()
         .styles.clear()
         .parser.start(ref .document)
@@ -2561,6 +2741,58 @@ internal impl HtmlView
         .resetSource("", "", "")
         .loadText(source)
     }
+
+    // Replaces the document with the HTML `source` of the page at `url`, and asks for its resources.
+    //
+    // Style sheets, pictures and fonts are not read from disk: each one is announced through
+    // [[Gui.HtmlView.sigResourceRequested]] and laid out once [[Gui.HtmlView.provideResource]]
+    // supplies it, so the view opens no connection of its own. `resolver` gives every reference its
+    // absolute URL, and can refuse the schemes the host does not serve. A link that leaves the page
+    // reaches [[Gui.HtmlView.linkHandler]] or [[Gui.HtmlView.sigLinkActivated]] as an absolute URL.
+    //
+    // A page can have 256 resources of 8 MiB each and 64 MiB together; past that they are refused.
+    // `url` must be absolute. Without a `://` it could be taken for a path, so the view is left
+    // as it is and the method returns false.
+    public mtd setRemoteText(source, url: string, resolver: HtmlResourceResolver)->bool
+        where ends .document.nodes
+        where ends .parser.pending
+        where ends .parser.stack
+        where ends any HtmlDocument.nodes
+    {
+        if not Utf8.contains(url, "://")
+        {
+            return false
+        }
+
+        .resetSource("", "", "")
+        .resources.resolver = resolver
+        .fileName           = url
+        .images.basePath    = url
+        .images.remote      = ref .resources
+        .loadText(source)
+        return true
+    }
+
+    // Supplies the bytes of a resource that [[Gui.HtmlView.sigResourceRequested]] asked for.
+    //
+    // `url` is the one the signal gave. After a redirect, `location` is where the bytes were found,
+    // which is where the references of a style sheet then start from. The bytes are copied, and the
+    // page is laid out again shortly after, keeping the reader's place. A URL that is not awaited is ignored, so the
+    // answer for a page that was replaced does no harm.
+    public mtd provideResource(url: string, bytes: [..] const u8, location = "")
+    {
+        .resources.supply(url, bytes, location)
+        .scheduleResources()
+    }
+
+    // Gives up on a resource: the page is shown without it.
+    public mtd refuseResource(url: string)
+    {
+        .resources.refuse(url)
+    }
+
+    // Returns the number of resources asked for and not yet supplied or refused.
+    public mtd pendingResourceCount()->u64 => .resources.pendingCount()
 
     // Shows `source` as the beginning of an in-memory HTML document whose rest is still being produced.
     //
@@ -2747,10 +2979,7 @@ internal impl IWnd for HtmlView
 
                 // Following the link can replace the document that holds its address.
                 let url = String.from(.document.attribute(.focusedLink, "href"))
-                if not .activateLink(url)
-                {
-                    .sigLinkActivated.call(me, url)
-                }
+                .followActivation(url.toString())
 
                 return
             }
@@ -2816,6 +3045,12 @@ internal impl IWnd for HtmlView
 
     mtd impl onTimerEvent(evt: *TimerEvent)
     {
+        if evt.timer == .resourceTimer and .resourceTimer
+        {
+            .pumpResources()
+            return
+        }
+
         if evt.timer != .loadTimer
         {
             evt.accepted = false
@@ -2886,6 +3121,9 @@ internal impl IWnd for HtmlCanvas
         painter.loadingWnd        = me
         owner.images.loadingPhase = Math.fract(owner.images.loadingPhase + .paintDeltaSeconds() * .themeMetrics().spinner_Speed)
         painter.paint()
+
+        // Painting can be the first to want a background picture.
+        owner.scheduleResources()
     }
 
     mtd impl onMouseEvent(evt: *MouseEvent)
@@ -2990,10 +3228,7 @@ internal impl IWnd for HtmlCanvas
             {
                 // A reference into the document itself is followed here; anything else is a
                 // destination only the host knows how to open.
-                if not owner.activateLink(url)
-                {
-                    owner.sigLinkActivated.call(owner, url)
-                }
+                owner.followActivation(url)
 
                 return
             }

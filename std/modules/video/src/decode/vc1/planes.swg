@@ -40,9 +40,9 @@ impl BitPlane
 
     // Returns the flag of the macroblock `index`, which `bits` reads the header of.
     #[Swag.Inline]
-    mtd const flag(bits: *BitReader, index: u64)->bool => .isRaw ? bits.flag() : .flags[index] != 0
+    mtd const flag(bits: *Mpeg2.BitReader, index: u64)->bool => .isRaw ? bits.flag() : .flags[index] != 0
 
-    mtd read(bits: *BitReader, tiles: *const CodeTable, width, height: u64) fail
+    mtd read(bits: *Mpeg2.BitReader, tiles: *const CodeTable, width, height: u64) fail
     {
         .clear(width * height)
         let isInverted = bits.flag()
@@ -92,7 +92,7 @@ impl BitPlane
     }
 
     // Table 69.
-    private func readMode(bits: *BitReader)->PlaneMode
+    private func readMode(bits: *Mpeg2.BitReader)->PlaneMode
     {
         if bits.flag()
         {
@@ -109,7 +109,7 @@ impl BitPlane
     }
 
     // Table 80.
-    private mtd readPairs(bits: *BitReader)
+    private mtd readPairs(bits: *Mpeg2.BitReader)
     {
         var at = .flags.count & 1
         if at
@@ -132,7 +132,7 @@ impl BitPlane
     }
 
     // Reads the flags of a row or a column, which one bit skips when they are all clear.
-    private mtd readLine(bits: *BitReader, start, step, count: u64)
+    private mtd readLine(bits: *Mpeg2.BitReader, start, step, count: u64)
     {
         if bits.overran() or not bits.flag()
         {
@@ -146,7 +146,7 @@ impl BitPlane
     }
 
     // Figures 89 and 90.
-    private mtd readTiles(bits: *BitReader, tiles: *const CodeTable, width, height: u64) fail
+    private mtd readTiles(bits: *Mpeg2.BitReader, tiles: *const CodeTable, width, height: u64) fail
     {
         let isTall     = height % 3 == 0 and width % 3 != 0
         let tileWidth  = isTall ? 2_u64 : 3_u64

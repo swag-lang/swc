@@ -990,7 +990,7 @@ private impl ShadingApproximation
         var worst = 0.0
         for channel in .channels
         {
-            worst = Math.max(worst, Math.abs(middle[channel] - (start[channel] + end[channel]) * 0.5))
+            worst = Math.max(worst, cast(f32, Math.abs(middle[channel] - (start[channel] + end[channel]) * 0.5)))
         }
 
         // Every split adds a piece; keep room for the intervals still waiting.

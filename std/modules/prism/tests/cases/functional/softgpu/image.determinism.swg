@@ -48,7 +48,7 @@ private impl Fnv
     mtd addSample(value: f32) => .add(cast(u32, cast(s32, Math.roundEven(value * 16))))
 }
 
-private func fill(texture: *Texture, random: *NoiseLcg)
+private func fill(texture: *Image.Texture, random: *NoiseLcg)
 {
     for layer in texture.layers
     {
@@ -68,21 +68,21 @@ private func fill(texture: *Texture, random: *NoiseLcg)
     }
 }
 
-private const Addresses: [5] AddressMode   = [.Repeat, .MirroredRepeat, .ClampToEdge, .ClampToBorder, .MirrorClampToEdge]
-private const MipModes:  [3] MipFilterMode = [.None, .Nearest, .Linear]
-private const LodModes:  [3] LodMode       = [.Implicit, .Explicit, .Gradient]
+private const Addresses: [5] Image.AddressMode   = [.Repeat, .MirroredRepeat, .ClampToEdge, .ClampToBorder, .MirrorClampToEdge]
+private const MipModes:  [3] Image.MipFilterMode = [.None, .Nearest, .Linear]
+private const LodModes:  [3] LodMode = [.Implicit, .Explicit, .Gradient]
 
 #test
 {
     var random: NoiseLcg = {state: 12345}
     var hash:   Fnv
 
-    var flat   = expect Texture.create({format: .Rgba16Float, width: 16, height: 8, levels: 0})
-    var srgb   = expect Texture.create({format: .Rgba8Srgb, width: 8, height: 8, levels: 0})
-    var cube   = expect Texture.create({format: .Rgba32Float, dimension: .Cube, width: 4, height: 4, levels: 0})
-    var volume = expect Texture.create({format: .Rgba32Float, dimension: .Texture3D, width: 4, height: 4, depth: 4, levels: 0})
-    var array  = expect Texture.create({format: .Rgba32Float, dimension: .Array2D, width: 4, height: 4, layers: 3, levels: 0})
-    var depth  = expect Texture.create({format: .Depth32Float, width: 8, height: 8})
+    var flat   = expect Image.Texture.create({format: .Rgba16Float, width: 16, height: 8, levels: 0})
+    var srgb   = expect Image.Texture.create({format: .Rgba8Srgb, width: 8, height: 8, levels: 0})
+    var cube   = expect Image.Texture.create({format: .Rgba32Float, dimension: .Cube, width: 4, height: 4, levels: 0})
+    var volume = expect Image.Texture.create({format: .Rgba32Float, dimension: .Texture3D, width: 4, height: 4, depth: 4, levels: 0})
+    var array  = expect Image.Texture.create({format: .Rgba32Float, dimension: .Array2D, width: 4, height: 4, layers: 3, levels: 0})
+    var depth  = expect Image.Texture.create({format: .Depth32Float, width: 8, height: 8})
     fill(ref flat, ref random)
     fill(ref srgb, ref random)
     fill(ref cube, ref random)
@@ -90,11 +90,11 @@ private const LodModes:  [3] LodMode       = [.Implicit, .Explicit, .Gradient]
     fill(ref array, ref random)
     fill(ref depth, ref random)
 
-    let textures: [6] *Texture = [ref flat, ref srgb, ref cube, ref volume, ref array, ref depth]
+    let textures: [6] *Image.Texture = [ref flat, ref srgb, ref cube, ref volume, ref array, ref depth]
     for round in 1500
     {
         let pick = cast(u32, round) % 6
-        var sampler: Sampler
+        var sampler: Image.Sampler
         sampler.addressU      = Addresses[cast(u32, random.next() * 5)]
         sampler.addressV      = Addresses[cast(u32, random.next() * 5)]
         sampler.addressW      = Addresses[cast(u32, random.next() * 5)]

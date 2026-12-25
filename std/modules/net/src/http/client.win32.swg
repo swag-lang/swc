@@ -6,6 +6,53 @@ using Core, Win32
 
 private const TransferChunkBytes = 8192_u64
 
+// The native state that the requests of one [[Net.Http.Client]] share. WinHTTP pools the
+// connections of a session handle.
+internal struct NativeSession
+{
+    mutex:  Swag.Mutex
+    handle: HINTERNET
+}
+
+impl NativeSession
+{
+    mtd opDrop()
+    {
+        if .handle
+        {
+            discard WinHttpCloseHandle(.handle)
+            .handle = null
+        }
+    }
+
+    // Returns the session handle, opening it for the first request.
+    mtd open(agent: string)->HINTERNET fail
+    {
+        .mutex.lock()
+        defer .mutex.unlock()
+        if not .handle
+        {
+            .handle = try openSession(agent)
+        }
+
+        return .handle
+    }
+}
+
+private func openSession(agent: string)->HINTERNET fail
+{
+    let text = Utf16.toZeroTerminated(agent)
+    return try checkHandle(WinHttpOpen(text.buffer, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, null, null, 0))
+}
+
+private func checkCancellation(options: RequestOptions) fail
+{
+    if options.cancellation and options.cancellation.isCancelled()
+    {
+        fail CancelledError{}
+    }
+}
+
 private func checkWinHttp(result: BOOL) fail
 {
     if not result
@@ -78,6 +125,7 @@ private func writeRequestBody(request: HINTERNET, options: PostOptions) fail
     var chunk: [TransferChunkBytes] u8
     while remaining > 0
     {
+        try checkCancellation(options)
         let requested = Math.min(remaining, chunk.count)
         let reader    = unwrap options.bodyReader
         let read      = reader(options.requestContext, chunk[until requested])
@@ -109,6 +157,7 @@ private func readResponseBody(request: HINTERNET, options: GetOptions, response:
     var chunk: [TransferChunkBytes] u8
     for
     {
+        try checkCancellation(options)
         var received: u32
         try checkWinHttp(WinHttpReadData(request, ref chunk[0], chunk.count, ref received))
         if received == 0
@@ -161,7 +210,14 @@ private func setRedirects(request: HINTERNET, maxRedirects: u32, secure: bool) f
     try setOption(request, WINHTTP_OPTION_MAX_HTTP_AUTOMATIC_REDIRECTS, maxRedirects)
 }
 
-func requestNative(host: string, port: u16, path: string, secure: bool, options: RequestOptions, post: bool)->Response fail
+func requestNative(session: maybe *NativeSession,
+                   host: string,
+                   port: u16,
+                   path: string,
+                   secure: bool,
+                   method: Method,
+                   options: RequestOptions,
+                   followsBySelf: bool)->Response fail
 {
     var headers: String
     for header in options.headers
@@ -169,17 +225,41 @@ func requestNative(host: string, port: u16, path: string, secure: bool, options:
         headers += Format.toString("%: %\r\n", header.name, header.value)
     }
 
-    let agent         = Utf16.toZeroTerminated(options.userAgent)
+    // A shared session has the agent of its first request.
+    if session
+    {
+        var named = false
+        for header in options.headers where isSameName(header.name, "user-agent")
+        {
+            named = true
+        }
+
+        if not named
+        {
+            headers += Format.toString("User-Agent: %\r\n", options.userAgent)
+        }
+    }
+
     let server        = Utf16.toZeroTerminated(authorityHost(host))
     let objectName    = Utf16.toZeroTerminated(path)
     let nativeHeaders = Utf16.toZeroTerminated(headers)
-    let verb          = Utf16.toZeroTerminated(post ? "POST" : "GET")
+    let verb          = Utf16.toZeroTerminated(methodName(method))
 
-    let session = try checkHandle(WinHttpOpen(agent.buffer, WINHTTP_ACCESS_TYPE_DEFAULT_PROXY, null, null, 0))
-    defer discard WinHttpCloseHandle(session)
-    try setTimeouts(session, options.timeoutMs)
+    let opened = session ? try session.open(options.userAgent) : try openSession(options.userAgent)
+    defer
+    {
+        if not session
+        {
+            discard WinHttpCloseHandle(opened)
+        }
+    }
 
-    let connection = try checkHandle(WinHttpConnect(session, server.buffer, port, 0))
+    if not session
+    {
+        try setTimeouts(opened, options.timeoutMs)
+    }
+
+    let connection = try checkHandle(WinHttpConnect(opened, server.buffer, port, 0))
     defer discard WinHttpCloseHandle(connection)
 
     let flags   = secure ? WINHTTP_FLAG_SECURE : 0
@@ -189,19 +269,26 @@ func requestNative(host: string, port: u16, path: string, secure: bool, options:
     try setOption(request, WINHTTP_OPTION_RECEIVE_RESPONSE_TIMEOUT, options.timeoutMs)
     try setRedirects(request, options.maxRedirects, secure)
 
-    let bodyLength = post ? cast(u32, options.requestBodyLength) : 0_u32
-    try checkWinHttp(WinHttpSendRequest(request, nativeHeaders.buffer, Swag.U32.Max, null, 0, bodyLength, 0))
-    if post
+    // The client of a shared session applies its own cookie rules.
+    if session
     {
-        try writeRequestBody(request, options)
+        try setOption(request, WINHTTP_OPTION_DISABLE_FEATURE, WINHTTP_DISABLE_COOKIES)
     }
 
+    let bodyLength = cast(u32, options.requestBodyLength)
+    try checkWinHttp(WinHttpSendRequest(request, nativeHeaders.buffer, Swag.U32.Max, null, 0, bodyLength, 0))
+    try writeRequestBody(request, options)
     try checkWinHttp(WinHttpReceiveResponse(request, null))
+    try checkCancellation(options)
 
     var result: Response
     var statusSize = cast(u32, #sizeof(u32))
     try checkWinHttp(WinHttpQueryHeaders(request, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, null, ref result.status, ref statusSize, null))
     try readResponseHeaders(request, ref result)
-    try readResponseBody(request, options, ref result)
+    if not followsBySelf or not isFollowedRedirect(result.status, ref result, method, options.bodyReader != null)
+    {
+        try readResponseBody(request, options, ref result)
+    }
+
     return result
 }

@@ -35,7 +35,7 @@
                h()
                let i = func|s.a|()->s32 => a
                Swag.print(s.a, i(), "\\n")
-               let j = func|s|()->s32 { s.a += 1; return s.a }
+               let j = func|var s|()->s32 { s.a += 1; return s.a }
                Swag.print(j(), j(), s.a, "\\n")
                let p = 3.5
                let q = "ab"
@@ -229,9 +229,9 @@
 #test
 {
     expectMessages("#main { var a = 1\n a += 1\nlet f = func|a|()->s32 { a += 1\n return a }\n Swag.print(f()) }",
-                   "3:26 sema_err_assign_to_capture: cannot assign to read-only capture 'a'; [help] capture it as 'var a' to give the closure a writable copy, or as 'ref a' to write the outer variable\n3:14 sema_note_capture_declared_here: capture 'a' is declared here")
+                   "3:26 sema_err_assign_to_capture: cannot assign to read-only capture 'a'; [help] capture it with 'func|var a|' to give the closure a writable copy, or with 'func|ref a|' to write the outer variable\n3:14 sema_note_capture_declared_here: capture 'a' is declared here")
     expectMessages("struct S { a = 1 }\n#main { var s: S\n let f = func|s|() { s = S{2} }\n f() }",
-                   "3:22 sema_err_assign_to_capture: cannot assign to read-only capture 's'; [help] capture it as 'var s' to give the closure a writable copy, or as 'ref s' to write the outer variable\n3:15 sema_note_capture_declared_here: capture 's' is declared here")
+                   "3:22 sema_err_assign_to_capture: cannot assign to read-only capture 's'; [help] capture it with 'func|var s|' to give the closure a writable copy, or with 'func|ref s|' to write the outer variable\n3:15 sema_note_capture_declared_here: capture 's' is declared here")
     expectMessages("struct S { a = 1 }\nimpl S { mtd t()->s32 { let f = func|me|()->s32 => a + me.a\n return f() } }\n#main { var s: S\n Swag.print(s.t()) }",
                    "2:52 sema_err_instance_field_needs_receiver: instance field 'a' of 'S' needs a receiver, but this function literal has none; [help] capture the receiver with 'func|me|' and read 'me.a'")
     expectMessages("#main { var a = 1\n a += 1\nlet f: func()->s32 = func|a|()->s32 => a\n Swag.print(f()) }",

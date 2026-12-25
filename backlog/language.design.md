@@ -629,43 +629,17 @@ propose language declarations where they can express facts that the compiler can
 - Next: remove the check in the parser and let `swc format` write the usual form.
 - Done when: the two spellings give the same tree, with tests that include `f(c ? a : b, b: 2)`.
 
-### language.design.082 — Decide whether a struct captured by value can change
+### language.design.085 — Decide whether a declaration and a lent name of one scope clash
 
-- Evidence: the reference says that a copy captured without `var` is read-only. `swc` applies it to the
-  name, but not to the fields of a struct nor to the elements of an array:
-  `let f = func|s|() { s.count += 1 }` compiles, changes the copy that the closure holds, and the next
-  call sees the change. `s = {}` and an `x += 1` on an integer are refused.
-  `tests/jit/compiler/macro_closure_capture.swg` relies on it.
-- Proposed contract: the one of the reference. Without `var`, nothing of the copy can change, and
-  `func|var s|` asks for a copy that keeps its changes from one call to the next.
-- Next: count the closures of the Swag workspaces that change a field or an element captured without `var`, then add
-  `var` to them and refuse the others.
-- Done when: the two compilers refuse a write to any part of a read-only capture, with a message that
-  proposes `var`, and a test covers a field, an element and a method that changes its receiver.
-
-### language.design.084 — The written order of the arguments chooses between two overloads
-
-- Evidence: with `f(a: s64, b: s32)` and `f(a: s32, b: s64)` and `v: s32`, `f(v, v)` calls the second one
-  whichever is declared first, without ambiguity. `f(b: v, a: v)` calls the first one: swapping two named
-  arguments selects another function. `compareArguments` in
-  [call.swg](../std/modules/compiler/src/semantic/call.swg) returns at the first argument that differs.
-- Proposed contract: a candidate wins only when it is at least as good for every parameter. Otherwise the
-  call is ambiguous.
-- Next: report the calls that the first differing argument decides, and count them in the workspaces.
-- Done when: the two calls above are ambiguous, with a test in `tests/errors/sema`.
-- Related: std.compiler.056.
-
-### language.design.085 — Report a name that has two candidates instead of picking one
-
-- Evidence: after `using Color`, `Red` is `Color.Red` even with a constant `Red` around it, so a value added
-  to an imported enum rebinds names in its users. A function `f(s64)` local to a block loses `f(10_s32)` to
-  an outer `f(s32)`. Two `using` fields that both have `x` give `r.x` to the first one declared, so moving
-  a field changes the program.
-- Proposed contract: the nearest scope that declares a name owns all its overloads. A clash between a lent
-  name and a declared one, or between two lenders of the same depth, is an error that asks for a qualifier.
-- Next: add each report alone, in this order: two `using` fields, lent against declared, outer overload.
-  Count what each one refuses in the workspaces.
-- Done when: the three programs above are refused, and the reference states the lookup in one place.
+- Evidence: a scope keeps what it declares over what a `using` lends it, without a report. A module
+  declares `Barrier` while its files write `using Swag`, which lends another one, and `Barrier` is the
+  declared one. About 240 pairs of a source and a name of the workspaces do this, mostly types that a
+  module shares with `Swag`, `Gui`, `Pixel`, or a sibling codec namespace. A lent name that would win
+  over a declaration is already an error.
+- Proposed contract: keep "declared comes first" in one scope, which a reader can tell without the
+  lent scope, unless a case shows that it surprises.
+- Next: decide between that rule and an error, which needs a qualifier at those uses.
+- Done when: the rule is decided, and the reference keeps stating it.
 - Related: language.design.086, std.compiler.056.
 
 ### language.design.086 — Keep a `using` to the file that writes it
@@ -678,27 +652,15 @@ propose language declarations where they can express facts that the compiler can
 - Next: make it file-local, build the workspaces and count the files that need a `using` of their own.
 - Done when: the two-file program is refused and the workspaces compile.
 
-### language.design.087 — `#static if` with `#defined` depends on the names of the files
+### language.design.088 — A `#run` value that writes a global depends on the file names
 
-- Evidence: `a.swg` declares `X` under `#static if not #defined(Y)`, and `b.swg` declares `Y` under
-  `#static if not #defined(X)`. Only `X` exists. Swapping the two contents keeps only `Y`. The reference
-  says that global declarations take any order.
-- Proposed contract: a condition around a declaration cannot ask whether a declaration of its own module
-  exists. `#defined` stays for tags, configuration and imported modules, or a cycle is an error.
-- Next: list the uses of `#defined` in the workspaces by what they ask for.
-- Done when: the pair above is reported whatever the files are called.
-
-### language.design.088 — Two `#run` blocks that write the same global depend on the file names
-
-- Evidence: with `G = G * 10 + 1` in `a.swg` and `G = G * 10 + 2` in `b.swg`, `G` is 12, and swapping the
-  contents changes it. The reference calls the order undefined
-  ([014_002_run.swg](../reference/modules/language/src/014_002_run.swg)), while the design of the compiler
-  promises the order of the sources.
-- Proposed contract: either the order follows the data that each block reads, or a second writer is an
-  error.
-- Next: count the globals of the workspaces that more than one `#run` writes, then make the two documents
-  state one rule.
-- Done when: renaming a source cannot change the value of a global.
+- Evidence: with `const A = #run bump()` in `a.swg` and `const B = #run bump2()` in `b.swg`, both writing the
+  global `G`, the values of `A`, `B` and `G` follow the names of the files. The check of the `#run` blocks
+  (`checkSharedRuns` in [buildrun.swg](../std/modules/compiler/src/semantic/buildrun.swg)) does not see them:
+  they are evaluated when their value is first needed, and write through `keepWrites`.
+- Proposed contract: a `#run` value cannot change a global that another file uses, or cannot change one at all.
+- Next: count the `#run` values of the workspaces that change a global, then choose.
+- Done when: renaming a source cannot change what a `#run` value returns or leaves in a global.
 
 ### language.design.089 — Check the code that nothing instantiates or selects
 

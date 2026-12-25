@@ -75,7 +75,7 @@ func appendGain(bytes: *Array!{u8}, second: f32)
         }
 
         expect Raw.applyDngStage3(ref grid, operations.toSlice(), 144)
-        Swag.require(Math.isEqualEpsilon(grid.pixels[0].x, reverse ? 0.4166667 : 0.35, 0.000002))
+        Swag.require(Math.isEqualEpsilon(grid.pixels[0].x, cast(f32, reverse ? 0.4166667 : 0.35), 0.000002))
         Swag.require(Math.isEqualEpsilon(grid.pixels[0].y, 0.3, 0.000002))
         Swag.require(Math.isEqualEpsilon(grid.pixels[2].z, 0.5, 0.000002))
     }

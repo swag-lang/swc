@@ -95,6 +95,29 @@ Raise a [[Net.Http.Cancellation]] from another thread to stop the requests that 
 [[Net.Http.FetchQueue]] runs several `GET` requests at once on threads of its own and hands the
 results back as they come, which suits a program that must not block while a page loads.
 
+## Find a newer release
+
+[[Net.checkForUpdate]] compares the installed version of a program with the latest release that a
+[[Net.ReleaseSource]] returns. The source is any function; [[Net.latestGitHubRelease]] reads the
+releases of a GitHub repository. Nothing is contacted until the program asks.
+
+```swag
+#import("net")
+using Core, Net
+
+#main
+{
+    let source = func||()->Release fail
+    {
+        return try latestGitHubRelease({owner: "someone", repository: "tool", tagPrefix: "v"})
+    }
+
+    let status = try checkForUpdate(source, "1.4.2")
+    if status.isNewer do
+        Console.println(status.release.pageUrl)
+}
+```
+
 ## Exchange WebSocket frames
 
 ```swag

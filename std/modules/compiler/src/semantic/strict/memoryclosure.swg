@@ -114,7 +114,10 @@ impl MemoryChecker
         while word != NoValue
         {
             let item = ref .graph.words[word]
-            if item.offset != AnyOffset and first != AnyOffset and item.offset != first and meets(item.offset, 8, first, ClosureCaptureSize + 8)
+            if item.offset != AnyOffset and
+               first != AnyOffset and
+               item.offset != first and
+               meets(item.offset, 8, first, ClosureCaptureSize + 8)
             {
                 targets.add(.graph.find(item.target))
             }
@@ -125,7 +128,10 @@ impl MemoryChecker
         for target in targets
         {
             let held = .graph.regions[target].type
-            if type == Native.Invalid or held == Native.Invalid or .types.holds(held, type) or .types.ownsInside(held, type)
+            if type == Native.Invalid or
+               held == Native.Invalid or
+               .types.holds(held, type) or
+               .types.ownsInside(held, type)
             {
                 parts.add({target, 0, WholeSize, false})
             }
@@ -165,7 +171,7 @@ impl MemoryChecker
             return false
         }
 
-        let given = args[0 until args.count - 1]
+        let given   = args[0 until args.count - 1]
         var isKnown = true
         for ref closure in found
         {
@@ -252,7 +258,10 @@ impl MemoryChecker
     // Returns whether a word is in what the closure at a place captured.
     private mtd const isCapture(offset, first: u64)->bool
     {
-        return offset != AnyOffset and first != AnyOffset and offset > first and offset < first + ClosureCaptureSize + 8
+        return offset != AnyOffset and
+               first != AnyOffset and
+               offset > first and
+               offset < first + ClosureCaptureSize + 8
     }
 
     // Lists the closures that calls put behind an address.
@@ -273,26 +282,24 @@ impl MemoryChecker
             return
         }
 
-        for source in sources where source.region != NoValue and not .graph.isOver()
+        if not .isCodeShown
         {
-            var found: Array!{MemoryClosure}
-            .findClosures(source.region, source.first, source.size, ref found)
-            for closure in found where not .graph.isOver()
+            for source in sources where source.region != NoValue and not .graph.isOver()
             {
-                var isKnown: bool
-                .graph.steps += .kept.count
-                for ref kept in .kept where kept.shown == shown and
-                                            kept.closure.region == closure.region and
-                                            kept.closure.first == closure.first
-                {
-                    isKnown = true
-                    break
-                }
+                .findClosures(source.region, source.first, source.size, ref .shownCode)
+            }
 
-                if not isKnown
-                {
-                    .kept.add({shown, closure})
-                }
+            .isCodeShown = true
+        }
+
+        for closure in .shownCode
+        {
+            .graph.steps += 1
+            let key = mixed(mixed(shown, closure.region), closure.first)
+            if not .keptOnce.contains(key)
+            {
+                .keptOnce.set(key, 1)
+                .kept.add({shown, closure})
             }
         }
     }
@@ -309,7 +316,7 @@ impl MemoryChecker
         while step < seen.count and not .graph.isOver()
         {
             let region = seen[step]
-            step += 1
+            step         += 1
             .graph.steps += 1
             .addKept(region, found)
             var word = .graph.regions[region].firstWord
@@ -363,7 +370,11 @@ impl MemoryChecker
             word = item.next
             let target = .graph.find(item.target)
             let shown  = ref .graph.regions[target]
-            if item.use != .None and item.use != .Owned and shown.flags != .Fixed and not shown.isEmpty and meets(item.offset, 8, place.first, place.size)
+            if item.use != .None and
+               item.use != .Owned and
+               shown.flags != .Fixed and
+               not shown.isEmpty and
+               meets(item.offset, 8, place.first, place.size)
             {
                 .events.add(MemoryEvent{at: at, kind: .Ends, place: {region: target, type: shown.type}, closure: place.region, closureAt: place.first, isUnknown: true})
             }
@@ -427,8 +438,8 @@ impl MemoryChecker
         {
             let info = unwrap .info
             for ref capture in rangeOf(ref .program.closureCaptures, info.firstCapture, info.captureCount) where not capture.isAddress and
-                                                                                                                             offset >= capture.offset and
-                                                                                                                             offset < capture.offset + types.sizeOf(capture.type)
+                                                                                                                 offset >= capture.offset and
+                                                                                                                 offset < capture.offset + types.sizeOf(capture.type)
             {
                 type = capture.type
                 rest = offset - capture.offset
@@ -557,7 +568,7 @@ impl MemoryChecker
     private mtd runClosure(at, function: u32, closure: *const MemoryClosure, given: u32)
     {
         let captured = MemoryPlace{region: closure.region, first: shifted(closure.first, 8)}
-        let info = ref .program!.functions[function]
+        let info     = ref .program!.functions[function]
         .judgeGiven(at, function)
         var params: Array!{MemoryPlace}
         params.resize(info.paramCount)

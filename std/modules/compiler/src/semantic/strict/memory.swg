@@ -39,32 +39,32 @@ struct MemoryEvent
     at:          u32     // Index of the instruction
     kind:        MemoryEventKind
     place:       MemoryPlace
-    isStorage:   bool              // The place itself ends too, and not only what it owns
-    isEntry:     bool              // Before the instruction, and not after it
-    isGiven:     bool              // The caller of the function does not see it: a value that goes away at its end
-    callee:      u32 = NoValue     // Function of the program that does it
-    param:       u32 = NoValue     // Its parameter that the place is a part of
-    wayFirst:    u64 = AnyOffset   // Field of this parameter that shows the place, when it only shows it
+    isStorage:   bool                   // The place itself ends too, and not only what it owns
+    isEntry:     bool                   // Before the instruction, and not after it
+    isGiven:     bool                   // The caller of the function does not see it: a value that goes away at its end
+    callee:      u32    = NoValue       // Function of the program that does it
+    param:       u32    = NoValue       // Its parameter that the place is a part of
+    wayFirst:    u64    = AnyOffset     // Field of this parameter that shows the place, when it only shows it
     waySize:     u64
-    given:       u32 = NoValue     // Parameter of the called function that receives the closure that does it
-    closure:     u32 = NoValue     // Region that has the closure that does it
-    closureAt:   u64               // Where in this region
-    capture:     u64 = AnyOffset   // The capture that it ends a part of, as an offset in what the closure captured
+    given:       u32    = NoValue       // Parameter of the called function that receives the closure that does it
+    closure:     u32    = NoValue       // Region that has the closure that does it
+    closureAt:   u64                    // Where in this region
+    capture:     u64    = AnyOffset     // The capture that it ends a part of, as an offset in what the closure captured
     captureSize: u64
-    isCase:      bool              // An assignment gives a union another case
-    isUnknown:   bool              // The code that runs is not known, only what it captured
+    isCase:      bool                        // An assignment gives a union another case
+    isUnknown:   bool                        // The code that runs is not known, only what it captured
     drops:       TypeId = Native.Invalid     // Only what the values of this type own ends, and not where they are
-    effect:      u32 = NoValue     // Region of the value whose end does it, beside what this value owns
+    effect:      u32    = NoValue            // Region of the value whose end does it, beside what this value owns
     effectType:  TypeId = Native.Invalid     // Type of this value
-    object:      u32 = NoValue     // Region of the object that the place is a part of, when the function called renews its views of itself
-    objectFirst: u64               // Where in this region
+    object:      u32    = NoValue            // Region of the object that the place is a part of, when the function called renews its views of itself
+    objectFirst: u64                         // Where in this region
     objectSize:  u64
-    name:        NameId            // Variable that ends, or zero
-    firstRegion: u32               // First of the regions that it ends, in [[Compiler.Semantic.MemoryChecker.ended]]
+    name:        NameId     // Variable that ends, or zero
+    firstRegion: u32        // First of the regions that it ends, in [[Compiler.Semantic.MemoryChecker.ended]]
     regionCount: u32
-    firstPart:   u32               // The same for the regions that also stand for a part of themselves
+    firstPart:   u32     // The same for the regions that also stand for a part of themselves
     partCount:   u32
-    firstInner:  u32               // The same for the addresses of the values of a case, in [[Compiler.Semantic.MemoryFlow.inner]]
+    firstInner:  u32     // The same for the addresses of the values of a case, in [[Compiler.Semantic.MemoryFlow.inner]]
     innerCount:  u32
     guarded:     TypeId = Native.Invalid     // Type of the field that ends too, wherever the struct with it is
 }
@@ -165,78 +165,82 @@ struct MemoryChecker
     types:      MemoryTypes
     graph:      RegionGraph
 
-    regionOf:   Array!{u32}     // By value: what it leads to, or `NoValue` for a number
-    shiftOf:    Array!{u64}
-    baseOf:     Array!{u32}        // By value: the one that it was made from
-    pairOf:     Array!{u32}        // By value: the address that it is the count of, or `NoValue`
-    writes:     Array!{u32}        // By value: number of instructions that write it
-    constants:  Array!{u64}        // By value: its bits, or `AnyOffset`
-    scales:     Array!{u64}        // By value: a number that it is a multiple of, or one
-    typeOf:     Array!{TypeId}     // By value: type of the variable in this register, or `Invalid`
-    nameOf:     Array!{NameId}     // By value: its variable, or zero
-    slotRegion: Array!{u32}
-    slotName:   Array!{NameId}
-    paramPlace: Array!{MemoryPlace}     // By number of the parameter
-    result:     u32     // Region of the result, or `NoValue`
-    error:      u32     // Region of the error, or `NoValue`
-    globals:    MarkTable
-    globalList: Array!{KnownGlobal}     // The variables that `globals` has
-    loose:      MarkTable
-    many:       MarkTable     // By what a list of places is: the region that is any of them
-    events:     Array!{MemoryEvent}
-    stores:     Array!{MemoryStore}
-    judged:     MarkTable     // Stores already judged, by what they do
-    moved:      Array!{MemoryPlace}      // Places whose value went elsewhere
-    moveAts:    Array!{u32}              // Instruction that moves each one
+    regionOf:     Array!{u32}     // By value: what it leads to, or `NoValue` for a number
+    shiftOf:      Array!{u64}
+    baseOf:       Array!{u32}        // By value: the one that it was made from
+    pairOf:       Array!{u32}        // By value: the address that it is the count of, or `NoValue`
+    writes:       Array!{u32}        // By value: number of instructions that write it
+    constants:    Array!{u64}        // By value: its bits, or `AnyOffset`
+    indexFrom:    Array!{u64}        // By address that an index moved before the place of the array was added: where it starts, or `AnyOffset`
+    scales:       Array!{u64}        // By value: a number that it is a multiple of, or one
+    typeOf:       Array!{TypeId}     // By value: type of the variable in this register, or `Invalid`
+    nameOf:       Array!{NameId}     // By value: its variable, or zero
+    slotRegion:   Array!{u32}
+    slotName:     Array!{NameId}
+    paramPlace:   Array!{MemoryPlace}     // By number of the parameter
+    result:       u32     // Region of the result, or `NoValue`
+    error:        u32     // Region of the error, or `NoValue`
+    globals:      MarkTable
+    globalList:   Array!{KnownGlobal}     // The variables that `globals` has
+    loose:        MarkTable
+    many:         MarkTable     // By what a list of places is: the region that is any of them
+    events:       Array!{MemoryEvent}
+    stores:       Array!{MemoryStore}
+    judged:       MarkTable               // Stores already judged, by what they do
+    moved:        Array!{MemoryPlace}     // Places whose value went elsewhere
+    moveAts:      Array!{u32}             // Instruction that moves each one
     movedPlain:   Array!{bool}            // Beside each one: nothing that it owned is lost with it
     ownViews:     Array!{OwnView}
-    chain:        Array!{u32}             // Regions that have the one under judgment as a part, itself first
-    selfStores:   Array!{SelfStore}       // Of all the functions of the source
-    laterObjects: Array!{u32}             // Object of each end that a method can do later
-    heldTypes:    Array!{TypeId}          // Types of the objects that a region stands for
-    shownBy:      Array!{u64}             // Fields of an object that show the region under judgment
-    selfKnown:    MarkTable               // Stores that were looked at for them
-    selfAccepted: MarkTable               // Those that give an object a view of itself, in the source of its type
-    relied:       Array!{SelfPlace}       // Fields that the functions of the source take as showing nothing of their object
-    reliedKnown:  MarkTable               // These
-    leaves:       u64                     // Parameters whose objects can keep a view that ended, one bit for each
-    indexed:      Array!{IrValue}         // Addresses that a number moved, which no longer tell which element they show
-    ended:      Array!{u32}
-    foundParts: Array!{FoundPart}
-    firstFound: u32     // First of `foundParts` for the event that is read
-    isEnd:      Array!{bool}     // By instruction: it runs what a value does at its end
-    isTrusted:  Array!{bool}     // By instruction
+    chain:        Array!{u32}           // Regions that have the one under judgment as a part, itself first
+    selfStores:   Array!{SelfStore}     // Of all the functions of the source
+    laterObjects: Array!{u32}           // Object of each end that a method can do later
+    heldTypes:    Array!{TypeId}        // Types of the objects that a region stands for
+    shownBy:      Array!{u64}           // Fields of an object that show the region under judgment
+    selfKnown:    MarkTable             // Stores that were looked at for them
+    selfAccepted: MarkTable             // Those that give an object a view of itself, in the source of its type
+    relied:       Array!{SelfPlace}     // Fields that the functions of the source take as showing nothing of their object
+    reliedKnown:  MarkTable             // These
+    leaves:       u64                   // Parameters whose objects can keep a view that ended, one bit for each
+    indexed:      Array!{IrValue}       // Addresses that a number moved, which no longer tell which element they show
+    ended:        Array!{u32}
+    foundParts:   Array!{FoundPart}
+    firstFound:   u32     // First of `foundParts` for the event that is read
+    isEnd:        Array!{bool}     // By instruction: it runs what a value does at its end
+    isTrusted:    Array!{bool}     // By instruction
 
     // What the signature of the function lets it do.
     allowed:      Array!{MemoryPlace}
     classes:      Array!{StrictPlace}
-    isJudging:    bool     // A place that the clauses name is no way out
-    facts:        Array!{StrictFact}     // What a function without clause does
-    kept:         Array!{KeptClosure}     // Closures that calls put somewhere
-    captured:     Array!{u32}             // Regions that the captures of this closure show, as its parameters do
-    resultShows:  Array!{u32}             // Regions that a store judged as a part of the result
-    holders:      Array!{u32}             // Regions of the closures that belong to the function
-    captures:     u32 = NoValue           // Region of what this closure captured
+    isJudging:    bool                     // A place that the clauses name is no way out
+    facts:        Array!{StrictFact}       // What a function without clause does
+    kept:         Array!{KeptClosure}      // Closures that calls put somewhere
+    captured:     Array!{u32}              // Regions that the captures of this closure show, as its parameters do
+    resultShows:  Array!{u32}              // Regions that a store judged as a part of the result
+    holders:      Array!{u32}              // Regions of the closures that belong to the function
+    captures:     u32 = NoValue            // Region of what this closure captured
     called:       HashTable!{u32, u32}     // By instruction: a closure that it calls
     circles:      Array!{MemoryCircle}
     callees:      Array!{u32}     // By instruction: function of the program that it calls, or `NoValue`
     loads:        Array!{u32}     // By value: the only instruction that writes it, when it reads the memory, or `NoValue`
     firstFinding: u64             // Findings of the other functions
     drops:        Array!{MemoryDrop}
-    shownTypes:   Array!{ShownType}     // For one call
+    shownTypes:   Array!{ShownType}         // For one call
+    shownCode:    Array!{MemoryClosure}     // For one call: the closures that its sources lead to
+    isCodeShown:  bool                      // They were searched
+    keptOnce:     MarkTable                 // What `kept` has
     steps:        Array!{ShownStep}
     stepped:      RegionVisits
-    shownLists:   MarkTable              // By what a search asked: its place in `lists`
+    shownLists:   MarkTable     // By what a search asked: its place in `lists`
     lists:        Array!{ShownList}
     listed:       Array!{ShownPart}
-    isListed:     bool                   // The search only read types, so that its answer stays the same
+    isListed:     bool             // The search only read types, so that its answer stays the same
     shared:       RegionVisits     // Outlines that another region took during the same search
-    far:          MarkTable     // By type: region of the objects that no name leads to
+    far:          MarkTable        // By type: region of the objects that no name leads to
     visits:       RegionVisits
     climbs:       RegionVisits
-    followed:     RegionVisits           // By region, twice, with one more behind a view: those whose links the search followed
+    followed:     RegionVisits     // By region, twice, with one more behind a view: those whose links the search followed
     climbGoal:    ClimbGoal
-    climbLists:   MarkTable              // By what a search asked: the first of what it found in `climbKept`, and how many follow
+    climbLists:   MarkTable     // By what a search asked: the first of what it found in `climbKept`, and how many follow
     climbKept:    Array!{MemoryRoot}
     isSettled:    bool                   // The regions no longer change
     named:        Array!{RegionLink}     // From an outline to the regions that a variable or a parameter names, `next` being the outline
@@ -250,24 +254,24 @@ struct MemoryChecker
     threads:      Array!{StrictMark}     // Addresses of the variables `tls`
 
     // Used by the search of what an event ends.
-    backStart: Array!{u32}
-    backLinks: Array!{RegionLink}
-    stamps:    Array!{u32}
-    stamp:     u32
-    queue:     Array!{u32}
-    roots:     Array!{MemoryRoot}
-    climbed:   Array!{MemoryRoot}
-    outside:   Array!{u8}     // By region, as [[Compiler.Semantic.OnlyLocal]] and the next ones tell
-    lentOut:   Array!{u32}    // Variables of the function that it writes where others can read
+    backStart:    Array!{u32}
+    backLinks:    Array!{RegionLink}
+    stamps:       Array!{u32}
+    stamp:        u32
+    queue:        Array!{u32}
+    roots:        Array!{MemoryRoot}
+    climbed:      Array!{MemoryRoot}
+    outside:      Array!{u8}      // By region, as [[Compiler.Semantic.OnlyLocal]] and the next ones tell
+    lentOut:      Array!{u32}     // Variables of the function that it writes where others can read
     leadingStart: Array!{u32}
     leading:      Array!{u32}
 
     // Used by one function at a time, for the time of a walk.
-    slotOf: Array!{u32}     // By value: the variable that it is the address of, or `NoValue`
-    sames:  Array!{u32}
-    firstOf:     Array!{u32}            // First variable of each scope, `nextOf` having the next ones
-    nextOf: Array!{u32}     // By region: where its next link goes
-    ways:   WayTable
+    slotOf:  Array!{u32}     // By value: the variable that it is the address of, or `NoValue`
+    sames:   Array!{u32}
+    firstOf: Array!{u32}     // First variable of each scope, `nextOf` having the next ones
+    nextOf:  Array!{u32}     // By region: where its next link goes
+    ways:    WayTable
 
     partSteps:   Array!{MemoryRoot}     // Places above the content that ends
     partSeen:    RegionVisits           // Regions of these
@@ -275,10 +279,10 @@ struct MemoryChecker
     reachedSeen: RegionVisits           // These
     endedSeen:   RegionVisits           // Regions that the event under judgment ends
     outlineSeen: MarkTable              // By outline and part of a place: its regions were already looked at
-    looseTypes:  MarkTable       // Types with a region that can be any part of something
-    wordTargets: MarkTable       // By region and offset: an address at this offset shows it
-    shownFirst:  MarkTable       // By type and offset: the first region that such an address shows
-    joined:      Array!{u64}     // Two regions to make one
+    looseTypes:  MarkTable              // Types with a region that can be any part of something
+    wordTargets: MarkTable              // By region and offset: an address at this offset shows it
+    shownFirst:  MarkTable              // By type and offset: the first region that such an address shows
+    joined:      Array!{u64}            // Two regions to make one
 
     flow:  MemoryFlow
     split: MemorySplit
@@ -353,7 +357,6 @@ impl MemoryChecker
         }
     }
 
-
     // Refuses a function that needs more work than its size allows, and tells nothing else of it.
     private mtd refuseLarge()
     {
@@ -410,6 +413,7 @@ impl MemoryChecker
         .uses.clear()
         .threads.clear()
         .kept.clear()
+        .keptOnce.clear()
         .captured.clear()
         .captures = NoValue
         .called.clear()
@@ -437,6 +441,7 @@ impl MemoryChecker
         reset(ref .pairOf, count, NoValue)
         reset(ref .writes, count, 0_u32)
         reset(ref .constants, count, AnyOffset)
+        reset(ref .indexFrom, count, AnyOffset)
         reset(ref .scales, count, 1_u64)
         reset(ref .typeOf, count, Native.Invalid)
         reset(ref .nameOf, count, 0_u32)
@@ -630,10 +635,11 @@ impl MemoryChecker
     // Reads the types and the names of the variables.
     private mtd readMarks()
     {
-        let code  = unwrap .code
-        let types = ref .program!.types
+        let code   = unwrap .code
+        let types  = ref .program!.types
         let slotOf = ref .slotOf
         reset(slotOf, code.values.count, NoValue)
+
         // Each arm of a choice takes again the address of the variable that has the result.
         let sames = ref .sames
         reset(sames, code.values.count, 0_u32)
@@ -779,15 +785,16 @@ impl MemoryChecker
             return
         }
 
+        let place = .types.sharedPlace(.graph.regions[.graph.find(region)].type, shift).first
         if .regionOf[value] == NoValue
         {
             .regionOf[value] = region
-            .shiftOf[value]  = shift
+            .shiftOf[value]  = place
             return
         }
 
         .graph.unite(.regionOf[value], region)
-        .shiftOf[value] = .shiftOf[value] == shift ? shift : AnyOffset
+        .shiftOf[value] = .shiftOf[value] == place ? place : AnyOffset
     }
 
     // ------------------------------------------------------------------------------------------------

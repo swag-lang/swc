@@ -40,6 +40,7 @@ impl ByteSink
     //
     // `share` controls access by other handles; the default keeps exclusive ownership.
     func createFile(fileName: string, share: File.FileShare = .Zero)->ByteSink fail
+        where result from nothing
     {
         with var result: #returntype
         {
@@ -57,6 +58,7 @@ impl ByteSink
     // The file is left untouched until a write or patch succeeds; a missing file is an error.
     // `share` controls access by other handles; the default keeps exclusive ownership.
     func openAppendFile(fileName: string, share: File.FileShare = .Zero)->ByteSink fail
+        where result from nothing
     {
         with var result: #returntype
         {

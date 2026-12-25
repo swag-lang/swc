@@ -84,6 +84,7 @@ public struct Voice
     {
         late allocationAllocator: IAllocator        // Allocator that owns this voice and its buffers.
         handle:          maybe *void                // Identity of the voice inside the driver.
+        #[Swag.View]
         file:            maybe *const SoundFile     // Borrowed source, alive for the voice's lifetime.
         dataMutex:       Swag.Mutex                 // Serializes buffer feeding with transport changes.
         routingBusCount: u32
@@ -326,6 +327,7 @@ public impl Voice
     // [[Audio.Voice.destroy]] unless a later playback uses
     // [[Audio.VoicePlayFlags.DestroyOnStop]]. Success returns a non-null pointer.
     func create(file: *const SoundFile, createFlags = VoiceCreateFlags.Default)->*Voice fail
+        where ends file
     {
         return try createVoice(file, {}, createFlags)
     }
@@ -337,6 +339,7 @@ public impl Voice
     // [[Audio.SourceChangedError]]. An empty version fails with [[Core.Errors.BadParameterError]].
     // A preloaded payload is already owned by `file`. The ownership rules are those of [[Audio.Voice.create]].
     func createForVersion(file: *const SoundFile, version: File.Version, createFlags = VoiceCreateFlags.Default)->*Voice fail
+        where ends file
     {
         if not version.sameFile(version)
         {
@@ -384,6 +387,7 @@ public impl Voice
     // retained to adjust playback while it remains valid.
     #[Swag.Discardable]
     func play(file: *const SoundFile, createFlags = VoiceCreateFlags.Default, playFlags = VoicePlayFlags.Default)->*Voice fail
+        where ends file
     {
         let voice = try create(file, createFlags)
         defer #fail voice.destroy()
@@ -399,6 +403,8 @@ public impl Voice
     // has no effect.
     // Fails with [[Core.Errors.BadParameterError]] when the voice is not valid.
     mtd play(playFlags = VoicePlayFlags.None) fail
+        where g_Driver keeps .file
+        where g_Driver keeps me
     {
         .dataMutex.lock()
         defer .dataMutex.unlock()
@@ -449,6 +455,8 @@ public impl Voice
     // If the active play flags include
     // [[Audio.VoicePlayFlags.DestroyOnStop]], this also schedules destruction.
     mtd stop() fail
+        where g_Driver keeps .file
+        where g_Driver keeps me
         where ends .codec
         where ends .packetCodec
         where ends .stream
@@ -487,6 +495,8 @@ public impl Voice
     // A streamed voice made with [[Audio.Voice.createForVersion]] keeps its position
     // when the source cannot be opened at the expected revision.
     mtd seekSampleFrame(frame: u64) fail
+        where g_Driver keeps .file
+        where g_Driver keeps me
     {
         .dataMutex.lock()
         defer .dataMutex.unlock()
@@ -504,6 +514,7 @@ public impl Voice
     // valid, repeats its sound or a range, or has stopped at its end, and when `next` is not a packet
     // stream of the same file and format that holds that packet and the frame being heard.
     mtd continueWith(next: *const SoundFile) fail
+        where .file keeps next
     {
         .dataMutex.lock()
         defer .dataMutex.unlock()
@@ -538,6 +549,8 @@ public impl Voice
     // Fails with [[Core.Errors.BadParameterError]] when the voice is not valid, or when the range
     // is empty or ends after the source.
     mtd setLoopRange(start, end: u64) fail
+        where g_Driver keeps .file
+        where g_Driver keeps me
     {
         .dataMutex.lock()
         defer .dataMutex.unlock()
@@ -558,6 +571,8 @@ public impl Voice
     //
     // Calling this on a voice without a range has no effect.
     mtd clearLoopRange() fail
+        where g_Driver keeps .file
+        where g_Driver keeps me
     {
         .dataMutex.lock()
         defer .dataMutex.unlock()
@@ -602,6 +617,8 @@ public impl Voice
     // Destruction is idempotent and completes on the audio update path. Do not
     // use the pointer after requesting destruction.
     mtd destroy()
+        where g_Driver keeps .file
+        where g_Driver keeps me
     {
         if not .markPendingDestroy()
         {
@@ -734,6 +751,7 @@ public impl Voice
     // [[Audio.Voice.setPan]] after handling the error to apply the current pan to every route.
     mtd setRouting(buses: [..] const (*Bus)) fail
         where .allocationAllocator keeps buses
+        where .routingBuses keeps buses
     {
         if not .handle
         {

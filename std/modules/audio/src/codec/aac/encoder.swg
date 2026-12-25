@@ -388,6 +388,7 @@ impl Encoder
     // An invalid input count leaves the encoder state unchanged. `packet` may be reused by the
     // caller and is cleared before encoding. Do not alias it with internal encoder storage.
     mtd encode(samples: [..] const s16, packet: *Array!{u8}) fail
+        where ends packet.buffer
     {
         try .encodeWindowed!{false, false}(samples, packet, .Long)
     }

@@ -48,6 +48,14 @@ private func isCalledOutside(program: *const Program, info: *const FunctionInfo)
     return isPublicSymbol(program, info.symbol)
 }
 
+// Returns whether another module can name a type. A type that is no struct belongs to no module.
+private func isPublicType(program: *const Program, type: TypeId)->bool
+{
+    let types  = ref program.types
+    let symbol = types.kindOf(type) == .Struct ? types.structOf(type).symbol : 0_u32
+    return symbol == 0 or isPublicSymbol(program, symbol)
+}
+
 // Tells whether another module can name a declaration, or reach it with the type that holds it.
 private func isPublicSymbol(program: *const Program, id: SymbolId)->bool
 {
@@ -393,7 +401,7 @@ private impl ClauseCheck
         case .Drops:
             text.append("drops ")
             text.append(.argumentName(info, fact.place.type))
-            return true
+            return isPublicType(.program, fact.place.type)
 
         default:
             text.append("ends ")
@@ -474,9 +482,7 @@ private impl ClauseCheck
         case .Class:
             text.append("any ")
             text.append(program.typeName(place.type))
-            let kind   = program.types.kindOf(place.type)
-            let symbol = kind == .Struct ? program.types.structOf(place.type).symbol : 0_u32
-            let isSeen = symbol == 0 or isPublicSymbol(program, symbol)
+            let isSeen = isPublicType(program, place.type)
             return (place.count == 0 or .walk(place.type, place.steps[0], text, isEnd, false)) and isSeen
 
         case .Global:

@@ -357,6 +357,7 @@ impl Source
     // Windows cursor composition rebuilds the selected area each poll to account for pointer-only changes.
     // The target remains owned by the caller.
     mtd grabInto(target: *Image, copyUnchanged: bool = true, updateChangedOnly: bool = false)->bool fail
+        where ends target
     {
         #static if #os == Swag.TargetOs.Windows
         {

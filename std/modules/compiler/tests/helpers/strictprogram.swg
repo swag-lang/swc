@@ -19,6 +19,7 @@ struct StrictWriter
     isPlain: bool       // This function has no lock and no task, so a fault about them hides no other one
     isWide:  bool       // Also writes what the checkers are known to miss: closures as values, and what they give or keep (design.safety.004)
     hasPart: bool       // Writes a function that receives nodes, and its caller
+    isNamed: bool       // This function names what it ends, so that its caller can be right
     held:    String     // The structure whose own lock is held here, or nothing
 }
 
@@ -201,6 +202,7 @@ const StrictHeader = """
 
     mtd create()->*Node
     where ends .nodes
+    where result from .nodes
     {
     let node = Memory.new!{Node}()
     .nodes.add(node)
@@ -320,6 +322,7 @@ impl StrictWriter
         .budget  = 6 + .dice.below(14)
         .isPlain = .dice.chance(50)
         .hasPart = .dice.chance(20)
+        .isNamed = .hasPart and .dice.chance(90)
         if .hasPart
         {
             .part(number)
@@ -329,7 +332,11 @@ impl StrictWriter
         .line("    where ends any Item")
         if .hasPart
         {
-            .line("    where ends any Node")
+            if not .isNamed
+            {
+                .line("    where ends any Node")
+            }
+
             .line("    where drops Node")
         }
 
@@ -403,7 +410,19 @@ impl StrictWriter
     {
         .line(Format.toString("func part%(top: *Node, keeper: *Keeper) fail", number))
         .line("    where ends any Item")
-        .line("    where ends any Node")
+        if .isNamed
+        {
+            .line("    where ends top.name")
+            .line("    where ends top.nodes")
+            .line("    where ends keeper.node.name")
+            .line("    where ends keeper.node.nodes")
+        }
+        else
+        {
+            // Its caller is always refused, since `keeper` shows such an object.
+            .line("    where ends any Node")
+        }
+
         .line("    where drops Node")
         .open()
         .line("use(cast(u32, top.nodes.count + keeper.node.nodes.count))")
@@ -746,7 +765,7 @@ impl StrictWriter
             switch choice
             {
             case 0: .line(Format.toString("%.clear()", place))
-            case 1: .line(Format.toString(kind == .Node and .hasPart ? "clearNode(%)" : "%.clear()", place))
+            case 1: .line(Format.toString(kind == .Node and .hasPart and not .isNamed ? "clearNode(%)" : "%.clear()", place))
             case 2: .line(Format.toString("%.name.clear()", place))
             default: .line(Format.toString("discard %.create()", place))
             }

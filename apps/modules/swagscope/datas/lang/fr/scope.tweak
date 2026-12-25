@@ -541,8 +541,8 @@ scene_PaneAdd  Ajouter un volet
 scene_PaneFollow  Suivre un volet
 scene_PaneOpen  Ouvrir dans un volet
 scene_PaneListFolder  Lister le dossier
-scene_PaneLink  Lier les volets
-scene_PaneUnlink  Délier les volets
+scene_PaneLink  Lier ce volet
+scene_PaneUnlink  Suit %. Cliquez pour couper la liaison.
 drop_TreeRoot  Ouvrir le dossier dans l’arbre
 drop_ShowInTree  Montrer dans l’arbre
 drop_ShowInFolder  Montrer dans son dossier

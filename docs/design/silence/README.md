@@ -776,24 +776,24 @@ the screen to its work.
 - Reading: the document alone in a centred column, with file steps on its quiet reading line.
   Previous File and Next File place the file ordinal between their glyphs; the ordinal yields
   first in a narrow cell. The controls stop at the ends of the reader's sequence and follow the
-  reading line's visibility. A reader linked to an Explorer has a link glyph on this line. Its
-  tooltip shows the folder path, and clicking it gives keyboard focus to the Explorer.
+  reading line's visibility. A pane that follows another starts this line with its link glyph.
   `Ctrl Space` opens the lens for file, view and reading actions.
   `I` opens file and reading details. A quiet outline glyph in the top strip, `Ctrl Shift O` and the lens open
   the full outline on demand. It remains a scrollable list beside the page, without an
   information card.
 - Panes: every Scope pane, Explorer or viewer, carries one top bar, 40 high: the **Tree · Folder ·
-  File** selector, the pane's navigation and path, then link, add pane and close, with View As,
+  File** selector, the pane's navigation and path, then add pane and close, with View As,
   Contents and Information for a file. It alone names the file and carries its cross: no chip, no
-  title-strip duplicate. A glyph on the edge two panes share cuts or restores their link, and a
+  title-strip duplicate. One quiet glyph starts the bottom line of a pane that follows another, or
+  could, and cuts or restores that link; the edge two panes share carries no mark. A
   drag over a pane names, zone by zone, what releasing does. The bottom line keeps the state and
   the viewer's own actions. A narrow
   pane folds the selector into one button and drops readings before it cuts the name. Over a film,
   and in full screen, the bar floats and comes and goes with the viewer's commands. The
   [pane design](../multiview/panes.md) holds the rest.
 - Explorer: every cell carries its own header line and its own foot line; the window strip
-  holds its tabs and none of the explorer's navigation. The page keeps `clamp(width / 40, 16,
-  32)` of air at each side, its header line is 40 high and the listing starts 6 under it. The header reads, from the start:
+  holds its tabs and none of the explorer's navigation. The page keeps 12 px of air at each side at every
+  width, so a pane fills its room, its header line is 40 high and the listing starts 6 under it. The header reads, from the start:
   the cell's Back, Forward and Parent Folder buttons as one group (a very narrow cell drops
   Forward, then Back); the breadcrumb on the same line, without a folder icon, which keeps the
   last levels, sends earlier ancestors to its overflow and stays editable (`Ctrl L`); the filter

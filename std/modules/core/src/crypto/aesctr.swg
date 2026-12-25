@@ -53,7 +53,7 @@ private func aesCtrSwapCounterPair(counters: AesCtrCounters)->AesCtrWords
 }
 
 #[Swag.NoInline]
-private func aesXorCounterPairsHardware(aes: *Aes, prefixFirst, prefixSecond, firstCounter: u64, input: [*] const u8, output: [*] u8, blockCount: u64)
+private func aesXorCounterPairsHardware(aes: *const Aes, prefixFirst, prefixSecond, firstCounter: u64, input: [*] const u8, output: [*] u8, blockCount: u64)
 {
     const Two:   AesCtrCounters = [0, 2, 0, 2]
     const Four:  AesCtrCounters = [0, 4, 0, 4]
@@ -112,7 +112,7 @@ private func aesXorTail(stream: U8x16, source: [..] const u8, destination: [*] u
 }
 
 // The mode validates its full counter range before selecting the counter width.
-internal func aesXorCounterBlocksHardware!{CounterBits: u32}(aes: *Aes, prefix: U64x2, source: [..] const u8, destination: [..] u8, firstBlock, blockCount: u64)
+internal func aesXorCounterBlocksHardware!{CounterBits: u32}(aes: *const Aes, prefix: U64x2, source: [..] const u8, destination: [..] u8, firstBlock, blockCount: u64)
 {
     let low              = Math.bigEndianToNative(prefix[1])
     let sourceBytes      = source.buffer
@@ -180,7 +180,7 @@ internal func aesXorCounterBlocksHardware!{CounterBits: u32}(aes: *Aes, prefix: 
 }
 
 // Processes complete two-block batches and returns the index of the next block.
-internal func aesXorCounterPairsSoftware!{CounterBits: u32}(aes: *Aes, prefix: U64x2, source: [..] const u8, destination: [..] u8, firstBlock, blockCount: u64)->u64
+internal func aesXorCounterPairsSoftware!{CounterBits: u32}(aes: *const Aes, prefix: U64x2, source: [..] const u8, destination: [..] u8, firstBlock, blockCount: u64)->u64
 {
     let low          = Math.bigEndianToNative(prefix[1])
     let fullBlockEnd = Math.min(firstBlock + blockCount, source.count / AesBlockSize)
@@ -199,7 +199,7 @@ internal func aesXorCounterPairsSoftware!{CounterBits: u32}(aes: *Aes, prefix: U
 }
 
 // The public operation has already checked the final 128-bit counter.
-private func aesCtrCryptBlocks(aes: *Aes, initialCounter: U64x2, source: [..] const u8, destination: [..] u8, firstBlock, blockCount: u64)
+private func aesCtrCryptBlocks(aes: *const Aes, initialCounter: U64x2, source: [..] const u8, destination: [..] u8, firstBlock, blockCount: u64)
 {
     if not blockCount
     {
@@ -232,21 +232,25 @@ private func aesCtrCryptBlocks(aes: *Aes, initialCounter: U64x2, source: [..] co
     }
 }
 
-private func aesCtrCryptBlocksParallel(aes: *Aes, initialCounter: U64x2, source: [..] const u8, destination: [..] u8, blockCount: u64)
+private func aesCtrCryptBlocksParallel(aes: *const Aes, initialCounter: U64x2, source: [..] const u8, destination: [..] u8, blockCount: u64)
 {
     const BatchBlocks = 1024_u64
-    let batchCount = (blockCount - 1) / BatchBlocks + 1
-    parallel for |aes, ref initialCounter, ref source, ref destination, blockCount| batch in batchCount
+    const BatchBytes  = BatchBlocks * AesBlockSize
+    let low     = Math.bigEndianToNative(initialCounter[1])
+    let outputs = Swag.partsOf(destination, BatchBytes)
+    parallel for |aes, ref initialCounter, low, ref source, const outputs, blockCount| batch in outputs.count()
     {
-        let firstBlock = batch * BatchBlocks
-        let count      = Math.min(blockCount - firstBlock, BatchBlocks)
-        aesCtrCryptBlocks(aes, initialCounter, source, destination, firstBlock, count)
+        // Each batch starts with its own counter.
+        let output  = outputs[batch]
+        let first   = batch * BatchBlocks
+        let counter = cast #bit (U64x2, aesCounterBlock!{128}(initialCounter, low, first))
+        aesCtrCryptBlocks(aes, counter, source[batch * BatchBytes until batch * BatchBytes + output.count], output, 0, Math.min(blockCount - first, BatchBlocks))
     }
 }
 
 // The caller supplies one validated counter and 1 to 16 accessible bytes.
 #[Swag.NoInline]
-internal func aesXorOneBlockHardware(aes: *Aes, counter: U8x16, source: [*] const u8, destination: [*] u8, count: u64)
+internal func aesXorOneBlockHardware(aes: *const Aes, counter: U8x16, source: [*] const u8, destination: [*] u8, count: u64)
 {
     let stream = aes.encryptBlockHardware(counter)
     if count == AesBlockSize

@@ -379,19 +379,19 @@ public impl Aes
     }
 
     #[Swag.Inline]
-    internal mtd roundKey(round: u32)->U8x16
+    internal mtd const roundKey(round: u32)->U8x16
     {
         return load(cast([*] const u8, ref .roundKeys[round * 4]))
     }
 
     #[Swag.Inline]
-    internal mtd hardwareRoundKeyWords()->[..] const u32
+    internal mtd const hardwareRoundKeyWords()->[..] const u32
     {
         return .roundKeys[until 4 * (cast(u64, .rounds) + 1)]
     }
 
     #[Swag.Inline]
-    internal mtd encryptBlockHardware(value: U8x16)->U8x16
+    internal mtd const encryptBlockHardware(value: U8x16)->U8x16
     {
         var state = value ^ .roundKey(0)
         for round in 1 until .rounds
@@ -403,7 +403,7 @@ public impl Aes
     }
 
     #[Swag.NoInline]
-    internal mtd encryptCbcMacBlocksHardware(state: *[AesBlockSize] u8, data: [*] const u8, blocks: u64)
+    internal mtd const encryptCbcMacBlocksHardware(state: *[AesBlockSize] u8, data: [*] const u8, blocks: u64)
     {
         var chained = load(ref (deref state)[0])
         for block in blocks
@@ -415,10 +415,10 @@ public impl Aes
     }
 
     #[Swag.Inline]
-    internal mtd hardwareRoundCount() => .rounds
+    internal mtd const hardwareRoundCount() => .rounds
 
     #[Swag.Inline]
-    internal mtd usesHardwareRounds() => .useHardware
+    internal mtd const usesHardwareRounds() => .useHardware
 
     // Converts the intermediate hardware round keys for use by the decryption rounds.
     internal mtd prepareHardwareDecryption()
@@ -433,7 +433,7 @@ public impl Aes
     // The caller provides four complete blocks and has selected the hardware rounds.
     // Decryption uses a schedule prepared by prepareHardwareDecryption.
     #[Swag.Inline]
-    internal mtd xorFourHardware!{Xts: bool, Decrypt: bool}(first, second, third, fourth: U8x16, source: [*] const u8, destination: [*] u8)
+    internal mtd const xorFourHardware!{Xts: bool, Decrypt: bool}(first, second, third, fourth: U8x16, source: [*] const u8, destination: [*] u8)
     {
         #[Swag.Inline]
         func round(value, key: U8x16)->U8x16
@@ -502,7 +502,7 @@ public impl Aes
 
     // The caller provides a complete batch of independent counter blocks.
     #[Swag.Inline]
-    internal mtd xorEightCountersHardware(first, second, third, fourth, fifth, sixth, seventh, eighth: U8x16, source: [*] const u8, destination: [*] u8)
+    internal mtd const xorEightCountersHardware(first, second, third, fourth, fifth, sixth, seventh, eighth: U8x16, source: [*] const u8, destination: [*] u8)
     {
         let initial      = .roundKey(0)
         var firstState   = first ^ initial
@@ -539,18 +539,18 @@ public impl Aes
     }
 
     #[Swag.Inline]
-    private mtd encryptSoftwareRound(state, key: U8x16)->U8x16
+    private mtd const encryptSoftwareRound(state, key: U8x16)->U8x16
     {
         return .mixColumns(shuffle(aesTowerSubstitute(state), AesSoftwareShiftRows)) ^ key
     }
 
     #[Swag.Inline]
-    private mtd encryptLastSoftwareRound(state: U8x16)->U8x16
+    private mtd const encryptLastSoftwareRound(state: U8x16)->U8x16
     {
         return aesTowerDecode(shuffle(aesTowerSubstitute(state), AesSoftwareShiftRows) ^ .roundKey(.rounds))
     }
 
-    internal mtd encryptBlockSoftware(value: U8x16)->U8x16
+    internal mtd const encryptBlockSoftware(value: U8x16)->U8x16
     {
         var state = [aesTowerEncode(value) ^ .roundKey(0)]
         defer Crypto.secureClear(state)
@@ -578,7 +578,7 @@ public impl Aes
 
     // Encrypts two complete counters with the software key schedule.
     #[Swag.Inline]
-    internal mtd xorTwoCountersSoftware(first, second: U8x16, source: [*] const u8, destination: [*] u8)
+    internal mtd const xorTwoCountersSoftware(first, second: U8x16, source: [*] const u8, destination: [*] u8)
     {
         let initial = .roundKey(0)
         var state   = [aesTowerEncode(first) ^ initial, aesTowerEncode(second) ^ initial]
@@ -608,7 +608,7 @@ public impl Aes
     }
 
     #[Swag.Inline]
-    private mtd mixColumns(state: U8x16)->U8x16
+    private mtd const mixColumns(state: U8x16)->U8x16
     {
         const Adjacent = cast(U8x16, [1_u8, 2, 3, 0, 5, 6, 7, 4, 9, 10, 11, 8, 13, 14, 15, 12])
         const Opposite = cast(U8x16, [2_u8, 3, 0, 1, 6, 7, 4, 5, 10, 11, 8, 9, 14, 15, 12, 13])

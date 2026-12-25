@@ -552,16 +552,6 @@ acting on an entry that proposes a boundary change.
 - Evidence: `jsonText` escapes only quote, backslash, line feed, carriage return and tab, so other
   control characters give invalid JSON. `compiler/src/doc/search.swg` does the same.
 
-### std.core.078 — Resolve untrusted relative paths in one place
-
-- Tags: #refactor #dedup #security #api
-- Next: add dot-segment removal and a contained resolve to `Core.Path` next to `isContainedPath`,
-  then replace the private checks of `resources/bundle.swg`, the Scope explorer extraction and
-  package paths, the Prism glTF, OBJ and USD importers and the GUI HTML images. Give the explorer
-  extraction the size and count limits of `Compress.ExtractPlan`.
-- Done when: one tested rule rejects traversal for every consumer.
-- Evidence: `isContainedPath` has a single user; `Path.normalize` only converts separators.
-
 ### std.core.079 — Percent encoding and file URIs in Core
 
 - Tags: #refactor #dedup #conformance #security #api #net

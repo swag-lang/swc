@@ -30,37 +30,6 @@ private func percentDecode(uri: string)->String fail
     return result
 }
 
-// Reports whether a decoded URI names a file inside the document's directory.
-private func isLocalFile(path: string)->bool
-{
-    if path.count == 0 or path[0] == '/' or path[0] == '\\'
-    {
-        return false
-    }
-
-    var segmentStart = 0_u64
-    for index in path.count + 1
-    {
-        let atEnd = index == path.count
-        if not atEnd and path[index] == ':'
-        {
-            return false
-        }
-
-        if atEnd or path[index] == '/' or path[index] == '\\'
-        {
-            if path[segmentStart until index] == ".."
-            {
-                return false
-            }
-
-            segmentStart = index + 1
-        }
-    }
-
-    return Path.isValidPathName(path)
-}
-
 // Extensions the importer reads itself, whatever decoders are registered.
 private const BuiltinExtensions: [20] string = [
     "KHR_materials_emissive_strength",
@@ -301,8 +270,9 @@ impl Parser
     // Returns the full name of the file next to the document that `uri`, read by `element`, names.
     mtd filePath(uri: string, element: string)->String fail
     {
-        let path = try percentDecode(uri)
-        if not isLocalFile(path)
+        let decoded = try percentDecode(uri)
+        var path: String
+        if not Path.resolveContained(ref path, decoded.toString()) or path.isEmpty()
         {
             fail unsupportedError("glTF % refers to \"%\", which is not a file next to the document", element, uri)
         }
@@ -312,7 +282,7 @@ impl Parser
             fail unsupportedError("glTF % refers to the external file \"%\", but the document has no directory", element, uri)
         }
 
-        return Path.combine(.baseDirectory, path)
+        return Path.combine(.baseDirectory, path.toString())
     }
 
     // Returns the bytes `uri` names: a base64 data URI or a file next to the document.

@@ -14,60 +14,14 @@ func resolvePath(baseDirectory: string, reference: string)->String
         return {}
     }
 
-    var parts: Array!{String}
-    for part in Tokenize.split(baseDirectory, '/'_rune) where part.count
-    {
-        parts.add(part)
-    }
-
     var end = 0_u64
     while end < reference.count and reference[end] != '#'_u8 and reference[end] != '?'_u8
     {
         end += 1
     }
 
-    for part in Tokenize.split(reference[0 until end], '/'_rune)
-    {
-        if not part.count or part == "."
-        {
-            continue
-        }
-
-        if part == ".."
-        {
-            if parts.isEmpty()
-            {
-                return {}
-            }
-
-            discard parts.popBack()
-            continue
-        }
-
-        if not Path.isValidFileName(part)
-        {
-            return {}
-        }
-
-        parts.add(part)
-    }
-
-    if parts.isEmpty()
-    {
-        return {}
-    }
-
     var result: String
-    for part in parts
-    {
-        if not result.isEmpty()
-        {
-            result += '/'_u8
-        }
-
-        result += deref part
-    }
-
+    discard Path.resolveContained(ref result, reference[0 until end], baseDirectory)
     return result
 }
 

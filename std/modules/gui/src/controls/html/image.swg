@@ -49,46 +49,18 @@ private func htmlResourcePathInsideRoot(basePath, source, resourceRoot: string, 
         return {}
     }
 
-    var parts: Array!{String}
-    if not packageRooted and base.count > root.count
-    {
-        for part in Tokenize.split(base[root.count + 1 to], '/'_rune) where part.count
-        {
-            parts.add(part)
-        }
-    }
-
-    Path.normalize(ref relative)
-    for part in Tokenize.split(relative.toString(), '/'_rune)
-    {
-        if not part.count or part == "."
-        {
-            continue
-        }
-
-        if part == ".."
-        {
-            if parts.isEmpty()
-            {
-                return {}
-            }
-
-            discard parts.popBack()
-            continue
-        }
-
-        parts.add(part)
-    }
-
-    if parts.isEmpty() and not allowRoot
+    let below = not packageRooted and base.count > root.count ? base[root.count + 1 to] : ""
+    var contained: String
+    if not Path.resolveContained(ref contained, relative.toString(), below) or
+       (contained.isEmpty() and not allowRoot)
     {
         return {}
     }
 
     var result = String.from(root)
-    for part in parts
+    for part in Tokenize.split(contained.toString(), '/'_rune) where part.count
     {
-        result = Path.combine(result.toString(), deref part)
+        result = Path.combine(result.toString(), part)
     }
 
     return result

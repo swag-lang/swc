@@ -16,14 +16,13 @@ impl TextureLoader
     mtd load(scene: *Scene, baseDirectory, name: string)->u32
         where ends scene.textures
     {
-        var relative = String.from(name)
-        relative.replace('\\', "/")
-        if Swag.isCancelled() or not Obj.isLocalFile(relative)
+        var relative: String
+        if Swag.isCancelled() or not Path.resolveContained(ref relative, name) or relative.isEmpty()
         {
             return NoTexture
         }
 
-        let image = .loadImage(scene, Path.combine(baseDirectory, relative))
+        let image = .loadImage(scene, Path.combine(baseDirectory, relative.toString()))
         if image == NoImage
         {
             return NoTexture

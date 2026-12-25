@@ -232,33 +232,3 @@ func isUndefinedNumber(token: string)->bool
            Utf8.startsWith(digits, "inf", .Latin1NoCase) or
            Utf8.startsWith(digits, "1.#")
 }
-
-internal func isLocalFile(path: string, allowParent = false)->bool
-{
-    if path.count == 0 or path[0] == '/' or path[0] == '\\'
-    {
-        return false
-    }
-
-    var segmentStart = 0_u64
-    for index in path.count + 1
-    {
-        let atEnd = index == path.count
-        if not atEnd and path[index] == ':'
-        {
-            return false
-        }
-
-        if atEnd or path[index] == '/' or path[index] == '\\'
-        {
-            if not allowParent and path[segmentStart until index] == ".."
-            {
-                return false
-            }
-
-            segmentStart = index + 1
-        }
-    }
-
-    return Path.isValidPathName(path)
-}

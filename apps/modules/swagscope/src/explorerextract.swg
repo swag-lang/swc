@@ -31,27 +31,26 @@ impl ArchiveExtraction
             return {}
         }
 
-        var result = String.from(target)
-        var parts  = 0_u64
-        for part in Tokenize.split(member[strip.count to], '/'_rune)
+        var name = member[strip.count to]
+        while Utf8.startsWith(name, "./")
         {
-            if not part.count
-            {
-                continue
-            }
-
-            if part == "." or part == ".." or not Path.isValidFileName(part)
-            {
-                return {}
-            }
-
-            result = Path.combine(result, part)
-            parts  += 1
+            name = name[2 to]
         }
 
-        if not parts
+        while name.count and name[name.count - 1] == '/'
+        {
+            name = name[until name.count - 1]
+        }
+
+        if not Path.isContainedPath(name)
         {
             return {}
+        }
+
+        var result = String.from(target)
+        for part in Tokenize.split(name, '/'_rune)
+        {
+            result = Path.combine(result, part)
         }
 
         return result
@@ -82,6 +81,24 @@ impl ArchiveExtraction
         {
             catch
             {
+                // Refuse an archive beyond the limits of an extraction before writing anything.
+                let limits: Compress.ExtractOptions
+                if operation.members.count > limits.maxEntries
+                {
+                    fail Compress.extractFault(.TooManyEntries)
+                }
+
+                var totalSize = 0_u64
+                for ref member in operation.members
+                {
+                    if member.uncompressedSize > limits.maxTotalSize - totalSize
+                    {
+                        fail Compress.extractFault(.TooLarge, member.path.toString())
+                    }
+
+                    totalSize += member.uncompressedSize
+                }
+
                 try Directory.create(operation.target, recurse: true)
                 for ref member in operation.members
                 {

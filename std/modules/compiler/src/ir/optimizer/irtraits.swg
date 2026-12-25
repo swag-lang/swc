@@ -140,6 +140,10 @@ func signedOf(bits: u64, type: IrType)->s64
     return cast #bit (s64, bits << unused) >> unused
 }
 
+// Tells whether all that `inst` changes is the variable of a ray, which no load reads.
+#[Swag.Inline]
+func onlyFollowsRay(inst: *const IrInst)->bool => inst.op == .Device and followsRay(deviceCallOf(inst.detail))
+
 // Tells whether `op` runs another function.
 #[Swag.Inline]
 func isCall(op: IrOp)->bool => op == .Call or op == .CallHost or op == .CallIndirect

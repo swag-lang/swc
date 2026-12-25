@@ -119,7 +119,10 @@ private impl LoopStores
                     let place = .finder.placeOf(function, places, inst)
                     .add(loop, place.object, place.number)
                 }
-                else if traits & .Effect and not (traits & .Ends) and inst.op != .Prefetch
+                else if traits & .Effect and
+                        not (traits & .Ends) and
+                        inst.op != .Prefetch and
+                        not onlyFollowsRay(inst)
                 {
                     .isOpen[loop] = true
                 }

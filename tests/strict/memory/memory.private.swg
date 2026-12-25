@@ -6,7 +6,7 @@ using Core
 
 struct Cache
 {
-    text: String
+    public text: String
 }
 
 private func reset(cache: *Cache)
@@ -60,4 +60,28 @@ private func circleEnd(cache: *Cache, depth: u32)
 {
     cache.text.clear()
     circleStart(cache, depth)
+}
+
+// The same when nothing outside can see the field: the function that others call owes nothing.
+struct HiddenCache
+{
+    text: String
+}
+
+private func resetHidden(cache: *HiddenCache)
+{
+    cache.text.clear()
+}
+
+private func hiddenHeldAcross(cache: *HiddenCache)
+{
+    let text = cache.text.toString()
+    resetHidden(cache)
+    discard text.count     // swc-expected-error {{strict_err_ended_view}}
+}
+
+// Right.
+func resetHiddenForAll(cache: *HiddenCache)
+{
+    resetHidden(cache)
 }

@@ -6,13 +6,13 @@ using Core
 
 struct Item
 {
-    text: String
+    public text: String
 }
 
 struct Slot
 {
     #[Swag.Owns]
-    item: *Item
+    public item: *Item
 }
 
 impl Slot
@@ -100,4 +100,23 @@ func givesOneField(two: *Pair, b: bool)
     where ends two.a.item.text
 {
     change(b ? ref two.a : ref two.b)     // swc-expected-error {{strict_err_missing_clause}}
+}
+
+struct HiddenItem
+{
+    text: String
+}
+
+// Right: nothing shows the text of either.
+func changesHidden(s, other: *HiddenItem, b: bool)
+{
+    let p = b ? s : other
+    p.text.append("a")
+}
+
+func changesHiddenWhileHeld(s, other: *HiddenItem, b: bool)->u64
+{
+    let text = other.text.toString()
+    changesHidden(s, other, b)
+    return text.count     // swc-expected-error {{strict_err_ended_view}}
 }

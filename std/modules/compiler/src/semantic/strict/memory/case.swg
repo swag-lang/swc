@@ -49,10 +49,17 @@ impl MemoryChecker
                 continue
             }
 
+            for place in rangeOf(ref .heldCases, event.firstCase, event.caseCount)
+            {
+                .addCases(.graph.find(place.region), place)
+                .addShownCases(.graph.find(place.region), place)
+            }
+
             let isClass = event.kind == .Class
             let type    = isClass and not event.isStorage ? .typeAt(event.place.type, event.place.first, event.place.size) : event.place.type
             if type == Native.Invalid or event.kind == .Leaves or not .types.hasUnion(type)
             {
+                event.innerCount = cast(u32, .flow.inner.count) - event.firstInner
                 continue
             }
 

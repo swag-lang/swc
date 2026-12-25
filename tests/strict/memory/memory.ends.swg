@@ -6,8 +6,8 @@ using Core
 
 struct Pool
 {
-    names: Array!{String}
-    hits:  Array!{u32}
+    public names: Array!{String}
+    public hits:  Array!{u32}
 }
 
 impl Pool
@@ -83,4 +83,38 @@ func callerOfHit()
     let name = pool.names[0].toString()
     pool.hit(0)
     discard name.count
+}
+
+// The same with fields that nothing outside can see: no clause is owed, and a call that can end them ends their views.
+struct HiddenPool
+{
+    names: Array!{String}
+}
+
+impl HiddenPool
+{
+    // Right.
+    mtd resetSilently()
+    {
+        .names.clear()
+    }
+
+    mtd hit()
+    {
+    }
+
+    mtd resetWhileHeld()
+    {
+        let name = .names[0].toString()
+        .resetSilently()
+        discard name.count     // swc-expected-error {{strict_err_ended_view}}
+    }
+
+    // Wrong too: 'hit' does not say that it ends nothing.
+    mtd hitWhileHeld()
+    {
+        let name = .names[0].toString()
+        .hit()
+        discard name.count     // swc-expected-error {{strict_err_ended_view}}
+    }
 }

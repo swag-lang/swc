@@ -786,6 +786,93 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     Swag.require(lengths[0] == 5 and lengths[1] == 7)
 }
 
+// A shader follows a ray with the operations of the device, in a variable that nothing else touches.
+#test
+{
+    let report = shaders("""
+            struct RayPush { scene: u64; target, mask: u32; origin: F32x3; reach: f32; direction: F32x3 }
+
+            #[Swag.Shader(.Compute), Swag.Workgroup(8, y: 8)]
+            func trace(push: RayPush)
+            {
+                let target = Gpu.buffer!{F32x4}(0, 2, push.target)
+                var query: Gpu.RayQuery
+                Gpu.startRay(ref query, push.scene, .FirstHit | .SkipBack, push.mask, push.origin, 0, push.direction, push.reach)
+                while Gpu.nextCandidate(ref query)
+                {
+                    if Gpu.hitKind(ref query, .Candidate) == .Box
+                    {
+                        Gpu.acceptBox(ref query, 2)
+                    }
+                    else if Gpu.hitCustomIndex(ref query, .Candidate) + Gpu.hitInstance(ref query, .Candidate) > 4
+                    {
+                        Gpu.stopRay(ref query)
+                        break
+                    }
+                    else if Gpu.isHitFrontFacing(ref query, .Candidate) and Gpu.hitDistance(ref query, .Candidate) > 1
+                    {
+                        Gpu.acceptCandidate(ref query)
+                    }
+                }
+
+                if Gpu.hitKind(ref query, .Committed) == .Triangle
+                {
+                    let weights = Gpu.hitWeights(ref query, .Committed)
+                    let place   = Gpu.hitObjectOrigin(ref query, .Committed) + Gpu.hitObjectDirection(ref query, .Committed)
+                    let index   = Gpu.hitPrimitive(ref query, .Committed) + Gpu.hitGeometry(ref query, .Committed)
+                    target[index] = [weights.x, weights.y, place.x, cast(f32, Gpu.hitTableOffset(ref query, .Committed))]
+                }
+            }
+        """)
+    Swag.require(report.shaders[0].statistics.wordAccesses == 0)
+    for op in [
+        SpvOp.RayInitialize,
+        .RayProceed,
+        .RayTerminate,
+        .RayGenerateIntersection,
+        .RayConfirmIntersection,
+        .RayHitDistance,
+        .RayHitWeights]
+    {
+        Swag.require(report.count(op) == 1)
+    }
+
+    Swag.require(report.count(.RayHitType) == 2)
+}
+
+// The lanes of a vector that serve long after another one are read again there, unless little is read in between.
+#test
+{
+    var loads: [2] u32
+    for reads, i in [2, 6]
+    {
+        let text = Format.toString("""
+                #[Swag.Shader(.Compute), Swag.Workgroup(64)]
+                func place(push: Push)
+                {
+                    let i      = Gpu.globalInvocationId().x
+                    let rows   = Gpu.readBuffer!{F32x4}(0, 2, push.source)
+                    let values = Gpu.readBuffer!{f32}(0, 2, push.count)
+                    let row    = rows[i]
+                    var at     = cast(u32, row.w)
+                    if push.scale > 0
+                    {
+                        for % { at = cast(u32, values[at]); }
+                    }
+
+                    if at != 0
+                    {
+                        let point: F32x3 = [cast(f32, at), values[at], 1]
+                        Gpu.buffer!{f32}(0, 2, push.target)[i] = Swag.vecDot(row.xyz, point)
+                    }
+                }
+            """, reads)
+        loads[i] = shaders(text.toString()).count(.Load)
+    }
+
+    Swag.require(loads[1] == loads[0] + 4 + 1)
+}
+
 // The programs that the design measures compile, with every address followed.
 #test
 {
@@ -798,6 +885,7 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
     let tonemap    = #include("../../../../../../docs/design/shaders/measures/tonemap.swg")
     let material   = #include("../../../../../../docs/design/shaders/measures/material.swg")
     let textures   = #include("../../../../../../docs/design/shaders/measures/textures.swg")
+    let rays       = #include("../../../../../../docs/design/shaders/measures/rays.swg")
     for text in [
         cast(string, lights),
         cast(string, cull),
@@ -807,7 +895,8 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
         cast(string, grid),
         cast(string, tonemap),
         cast(string, material),
-        cast(string, textures)]
+        cast(string, textures),
+        cast(string, rays)]
     {
         let report = compileShaders(text)
         for ref shader in report.shaders
@@ -841,6 +930,8 @@ private func numbersOf(shader: *const SpirvShader, decoration: SpvDecoration)->A
         ("Gpu.buffer!{F32x4}(0, 2, 0)[0] = Gpu.gather(Gpu.texture2D(0, 0, 0), Gpu.sampler(0, 1, 0), [0, 0], push.count)", "a channel that is not a constant"),
         ("Gpu.memoryBarrier(cast(Swag.Gpu.MemoryKind, push.count))", "a barrier whose memories are not a constant"),
         ("var x = 1_u32; Gpu.atomicAdd(ref x, push.count)", "an atomic on something else than a buffer or a 'groupshared' variable"),
+        ("var ray: Gpu.RayQuery; Gpu.startRay(ref ray, 0, .None, 1, [0, 0, 0], 0, [0, 0, 1], push.scale); Gpu.buffer!{f32}(0, 2, 0)[0] = Gpu.hitDistance(ref ray, push.count == 0 ? Swag.Gpu.RayHit.Candidate : .Committed)", "a hit that is not a constant"),
+        ("var rays: [2] Gpu.RayQuery; Gpu.startRay(ref rays[push.count], 0, .None, 1, [0, 0, 0], 0, [0, 0, 1], push.scale)", "a ray that is not in a variable of its own"),
         ("discard push; Gpu.discardFragment()", "a function of 'Swag.Gpu' that its stage does not have"),
         ("Gpu.buffer!{f32}(0, 2, 0)[0] = Gpu.dFdx(push.scale)", "a function of 'Swag.Gpu' that its stage does not have"),
         ("Local += 1", "a shader cannot have a 'tls' variable")]

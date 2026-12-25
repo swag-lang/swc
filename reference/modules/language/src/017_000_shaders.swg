@@ -116,6 +116,51 @@ func lightVolume(push: LightPush)
 }
 
 /**
+A shader can follow a ray through a scene. 'Swag.Gpu.startRay' starts it in a variable of type
+'Swag.Gpu.RayQuery', which only the functions of 'Swag.Gpu' read and write. The address of the
+scene is the one that Vulkan gives for an acceleration structure.
+
+'nextCandidate' goes to the next surface that the ray meets and that the shader has to judge.
+'acceptCandidate' keeps it, and 'stopRay' ends the search. The functions whose name starts with
+'hit' describe either the surface to judge, '.Candidate', or the nearest one that was kept,
+'.Committed'. Which one is a constant.
+*/
+
+struct ShadePush
+{
+    scene:         u64     // Address of the scene
+    rays, shadows: u32     // Places in the table of buffers
+}
+
+struct ShadowRay
+{
+    origin:    #simd [3] f32
+    reach:     f32
+    direction: #simd [3] f32
+    padding:   u32
+}
+
+#[Swag.Shader(.Compute), Swag.Workgroup(64)]
+func traceShadows(push: ShadePush)
+{
+    let index = Swag.Gpu.globalInvocationId().x
+    let ray   = Swag.Gpu.readBuffer!{ShadowRay}(0, 2, push.rays)[index]
+    var query: Swag.Gpu.RayQuery
+    Swag.Gpu.startRay(ref query, push.scene, .FirstHit, 0xFF, ray.origin, 0, ray.direction, ray.reach)
+    while Swag.Gpu.nextCandidate(ref query)
+    {
+        // A surface seen from behind does not stop the light.
+        if Swag.Gpu.hitKind(ref query, .Candidate) == .Triangle and Swag.Gpu.isHitFrontFacing(ref query, .Candidate)
+        {
+            Swag.Gpu.acceptCandidate(ref query)
+        }
+    }
+
+    let isLit = Swag.Gpu.hitKind(ref query, .Committed) == .None
+    Swag.Gpu.buffer!{f32}(0, 2, push.shadows)[index] = isLit ? 1 : 0
+}
+
+/**
 # Drawing
 
 A '.Vertex' shader runs for each vertex of a draw, and a '.Fragment' shader for each pixel

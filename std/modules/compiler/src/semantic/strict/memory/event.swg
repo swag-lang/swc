@@ -59,7 +59,7 @@ impl MemoryChecker
         .findNamed()
         .hasLeading = false
         .lentOut.clear()
-        if .events.isEmpty() and .stores.isEmpty() and .items.isEmpty()
+        if .events.isEmpty() and .stores.isEmpty() and .items.isEmpty() and not .canEndHeld()
         {
             // Nothing ends, and nothing is written: only the reads of what the caller has are left, which ask none of this.
             reset(ref .outside, .graph.regions.count, OnlyLocal)
@@ -831,6 +831,12 @@ impl MemoryChecker
             .pushOthers(region, place.type)
         }
 
+        .spreadDown(event)
+    }
+
+    // Adds what the regions found so far own, and gives them all to the event.
+    private mtd spreadDown(event: *MemoryEvent)
+    {
         var at = 0_u64
         while at < .queue.count
         {
@@ -1187,7 +1193,7 @@ impl MemoryChecker
         for i in .events.count
         {
             let event = .events[i]
-            if event.isGiven
+            if event.isGiven or event.isHidden
             {
                 continue
             }
@@ -1252,11 +1258,20 @@ impl MemoryChecker
                 if .isInferred()
                 {
                     // The place can be that of one parameter or of another one: the callers have to know each of them. A view of what
-                    // the first one owns is no other place.
+                    // the first one owns is no other place. One that is too far from what they give is as in any other function.
                     let isHeld = .isHolder(root)
                     if not isFound or isHeld or not isFirstHeld and root.hops == 0
                     {
-                        .addFound(StrictFact{kind: .Ends, place: .factOf(root, true)})
+                        let place = .factOf(root, true)
+                        let isFar = place.root == .Class or .program!.checksClauses
+                        if isFar and .endSilently(ref event)
+                        {
+                            .hasSilentEnd = true
+                        }
+                        else
+                        {
+                            .addFound(StrictFact{kind: .Ends, place: place})
+                        }
                     }
 
                     isFirstHeld = isFound ? isFirstHeld : isHeld
@@ -1264,8 +1279,20 @@ impl MemoryChecker
                     continue
                 }
 
-                let text = .placeText(root)
-                .report(.StrictErrMissingClause, event.at, {"value", String.from(.eventName(ref event))}, {"what", Format.toString("ends %", text)})
+                if .isToldByOwner()
+                {
+                    break
+                }
+
+                let isSilent = .endSilently(ref event)
+                if not isSilent or .isFirstTime()
+                {
+                    let known = .findings!.count
+                    let text  = .placeText(root)
+                    .report(.StrictErrMissingClause, event.at, {"value", String.from(.eventName(ref event))}, {"what", Format.toString("ends %", text)})
+                    .keepSilent(isSilent, known)
+                }
+
                 break
             }
         }
@@ -1347,13 +1374,30 @@ impl MemoryChecker
             place.steps[0] = {event.place.first, event.place.size}
         }
 
+        let isSilent = .endSilently(event)
+        if isSilent
+        {
+            .hasSilentEnd = true
+            if .isInferred() or not .isFirstTime()
+            {
+                return
+            }
+        }
+
         if .isInferred()
         {
             .addFound(StrictFact{kind: .Ends, place: place})
             return
         }
 
+        if .isToldByOwner()
+        {
+            return
+        }
+
+        let known = .findings!.count
         .report(.StrictErrMissingClause, event.at, {"value", String.from(.eventName(event))}, {"what", Format.toString("ends any %", .classText(ref place))})
+        .keepSilent(isSilent, known)
     }
 
     // Returns whether what a call ends hangs from variables of the function, which nobody else can reach.
@@ -1761,6 +1805,7 @@ impl MemoryChecker
     {
         let signature = .signatures!.of(.index)
 
+        .showStored(store, goal)
         if .canBeOwn(store)
         {
             .climbGoal = .Own
@@ -3126,7 +3171,7 @@ func startsPlace(place, inner: *const StrictPlace)->bool
     return true
 }
 
-private func samePlace(left, right: *const StrictPlace)->bool
+func samePlace(left, right: *const StrictPlace)->bool
 {
     if left.root != right.root or
        left.index != right.index or

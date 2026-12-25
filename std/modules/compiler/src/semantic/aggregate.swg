@@ -182,6 +182,12 @@ func initialize(body: *Body, target: Operand)
 {
     let program = body.program
     let record  = deref body.typeOf(target.type)
+    if isRay(program, target.type)
+    {
+        // The function that starts it gives it its first value.
+        return
+    }
+
     if hasFewParts(program, target.type)
     {
         body.builder.clearMemory(target.first, target.bits, record.size)

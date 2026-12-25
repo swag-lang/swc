@@ -7,7 +7,9 @@ using Core
 // A loop whose counter starts with a constant, grows by a constant and is compared with a constant makes a
 // number of turns that running these three instructions gives. Its copies need neither the counter nor its
 // tests, and the addresses they use become constants. The number of turns of a loop inside can depend on
-// the counter of the loop around: both disappear when all these turns are few enough.
+// the counter of the loop around: both disappear when all these turns are few enough. A loop inside that makes many
+// turns, or any number of them, stays in each copy: this is only worth it when it computes something else than an address
+// from the counter, such as a shift, which then has a constant.
 //
 // The copies write the same values as the loop did. [[Compiler.WebRenamer]] separates them.
 struct LoopUnroller
@@ -20,9 +22,11 @@ struct LoopUnroller
         counters:    Array!{Counter}     // One for each loop
         vanishes:    Array!{bool}        // The value is a constant in the copies
         sizes:       Array!{u32}         // Instructions each loop leaves in a copy, without the loops inside
-        isBranched:  Array!{bool}        // The loop has more branches than the one that ends it
-        firstInner:  Array!{u32}         // Loops directly inside each one, as linked lists
+        hasCalls:    Array!{bool}
+        isBranched:  Array!{bool}     // The loop has more branches than the one that ends it
+        firstInner:  Array!{u32}      // Loops directly inside each one, as linked lists
         nextInner:   Array!{u32}
+        isOpen:      bool              // The loops inside stay
         known:       Array!{Known}     // Counters of the loops being run, the innermost one last
         turns:       Array!{u32}       // Copies to write of each loop, zero, or `NoValue` inside an unrolled one
         loopOf:      Array!{u32}       // Unrolled loop each block belongs to, or `NoValue`
@@ -38,6 +42,7 @@ private const MaxTurns        = 16_u32
 private const MaxSize         = 384_u32      // Instructions that replace a loop
 private const MaxBranchedSize = 96_u32       // The same, when the loop has tests of its own
 private const MaxNestSize     = 768_u32      // The same, for a loop that contains other ones
+private const MaxOpenSize     = 160_u32      // The same, when these stay in the copies
 private const MaxGrowth       = 4096_u32     // Instructions added to a function
 private const MinVectorTurns  = 9_u32        // From here on, vectors can do better for a simple loop
 private const MaxDeviceSize   = 1024_u32     // Instead of the first three, for a device
@@ -97,8 +102,19 @@ impl LoopUnroller
             }
 
             var turns: u32
-            let size  = .measure(function, graph, loop, ref turns)
-            let limit = .firstInner[loop] != NoValue ? .maxNestSize() : .isForDevice ? MaxDeviceSize : .isBranched[loop] ? MaxBranchedSize : MaxSize
+            var size  = .measure(function, graph, loop, ref turns)
+            var limit = .firstInner[loop] != NoValue ? .maxNestSize() : .isForDevice ? MaxDeviceSize : .isBranched[loop] ? MaxBranchedSize : MaxSize
+            if size > limit and
+               .firstInner[loop] != NoValue and
+               not .isForDevice and
+               .helpsInside(function, graph, loop)
+            {
+                .isOpen = true
+                size    = .measure(function, graph, loop, ref turns)
+                limit   = MaxOpenSize
+                .isOpen = false
+            }
+
             if size > limit or growth + size > (.isForDevice ? MaxDeviceGrowth : MaxGrowth) or not .isForDevice and .isForVectors(function, graph, loop, turns)
             {
                 continue
@@ -128,6 +144,7 @@ private impl LoopUnroller
         reset(ref .counters, count, Counter{})
         reset(ref .sizes, count, 0)
         reset(ref .isBranched, count, false)
+        reset(ref .hasCalls, count, false)
         reset(ref .firstInner, count, NoValue)
         reset(ref .nextInner, count, NoValue)
         for ref loop, i in graph.loops
@@ -165,6 +182,7 @@ private impl LoopUnroller
                 if not .isForDevice and traitsOf(inst.op) & .ReadsList
                 {
                     .counters[loop].value = NoValue
+                    .hasCalls[loop]       = true
                 }
 
                 if inst.op == .Branch and .counters[loop].latch != i
@@ -194,7 +212,8 @@ private impl LoopUnroller
             .vanishes[inst.dst] = .vanishes[inst.dst] or .vanishes[inst.a] and not .definitions!.isVariable[inst.dst]
             return not .vanishes[inst.dst] and inst.op != .Copy
 
-        case .Add, .Sub, .Mul, .Shl, .Eq, .Ne, .LtS, .LeS, .LtU, .LeU:
+        case .Add, .Sub, .Mul, .And, .Or, .Xor, .Shl,
+             .ShrU, .ShrS, .Eq, .Ne, .LtS, .LeS, .LtU, .LeU:
             let isKnown = .vanishes[inst.a] and .vanishes[inst.b]
             .vanishes[inst.dst] = .vanishes[inst.dst] or isKnown and not .definitions!.isVariable[inst.dst]
 
@@ -364,7 +383,7 @@ private impl LoopUnroller
             while inner != NoValue and size <= .maxNestSize()
             {
                 var ignored: u32
-                let more = .measure(function, graph, inner, ref ignored)
+                let more = .isOpen ? .sizeOfNest(inner) : .measure(function, graph, inner, ref ignored)
                 size  = more == TooLarge ? TooLarge : size + more
                 inner = .nextInner[inner]
             }
@@ -395,6 +414,82 @@ private impl LoopUnroller
 
         .known.resize(index)
         return TooLarge
+    }
+
+    // Returns how many instructions one turn of `loop` has, with one of each loop inside, or `TooLarge`.
+    mtd const sizeOfNest(loop: u32)->u32
+    {
+        var size  = .hasCalls[loop] ? TooLarge : .sizes[loop]
+        var inner = .firstInner[loop]
+        while inner != NoValue and size <= .maxNestSize()
+        {
+            let more = .sizeOfNest(inner)
+            size  = more == TooLarge ? TooLarge : size + more
+            inner = .nextInner[inner]
+        }
+
+        return size
+    }
+
+    // Tells whether a loop inside `loop` computes something from its counter that is not only an address.
+    mtd helpsInside(function: * IrFunction, graph: *const FlowGraph, loop: u32)->bool
+    {
+        let counter = .counters[loop].value
+        if counter == NoValue
+        {
+            return false
+        }
+
+        for ref block, i in function.blocks where graph.loopOf[i] != loop and graph.isInLoop(cast(u32, i), loop)
+        {
+            for ref inst in function.code.toSlice()[block.first until block.first + block.count]
+            {
+                switch inst.op
+                {
+                case .Shl, .ShrS, .ShrU:
+                    if .dependsOn(function, inst.b, counter, 0)
+                    {
+                        return true
+                    }
+
+                case .Eq, .Ne:
+                    if .dependsOn(function, inst.a, counter, 0) or .dependsOn(function, inst.b, counter, 0)
+                    {
+                        return true
+                    }
+
+                default:
+                    break
+                }
+            }
+        }
+
+        return false
+    }
+
+    // Tells whether `value` is only made from `counter` and from constants.
+    mtd dependsOn(function: * IrFunction, value, counter, depth: u32)->bool
+    {
+        const MaxDepth = 4_u32
+
+        if value == counter
+        {
+            return true
+        }
+
+        let at = .definitions!.at[value]
+        if not .vanishes[value] or .definitions.isVariable[value] or at == NoValue or depth > MaxDepth
+        {
+            return false
+        }
+
+        var result = false
+        visitReads(function, ref function.code[at])
+        {
+            result = result or .dependsOn(function, deref operand, counter, depth + 1)
+        }
+
+        return result
     }
 
     // Returns what `value` holds where `block` reads it, given the counters of the loops being run.
@@ -448,7 +543,7 @@ private impl LoopUnroller
         }
     }
 
-    mtd maxNestSize()->u32 => .isForDevice ? MaxDeviceSize : MaxNestSize
+    mtd const maxNestSize()->u32 => .isForDevice ? MaxDeviceSize : MaxNestSize
 
     // Returns whether vectors do better than copies of the turns of `loop`.
     mtd isForVectors(function: *IrFunction, graph: *const FlowGraph, loop, turns: u32)->bool

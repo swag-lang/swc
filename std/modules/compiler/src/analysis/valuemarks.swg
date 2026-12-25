@@ -217,6 +217,7 @@ enum RawKind: u8
     Slice       // A slice or a text made from an address and a count
     Foreign     // The call of a foreign function
     Memory      // A copy, a clear or a comparison of bytes that no type or no count proves
+    Allocator   // The interface of an allocator, made from an object
     Bare        // The call of a function of a source that is not strict, with an address without a type
 }
 

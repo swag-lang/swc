@@ -43,6 +43,7 @@ struct RegionLink
     size:   u64
     from:   u64     // For `Shares`, start of the part of the other one. For `Inside`, `StoredPart` when an address of the function was stored
     next:   u32
+    told:   u32     // A function of the module made the view: place given to it in [[MemoryChecker.tolds]] plus one, or zero
 }
 
 // Holds an address that is in a region.
@@ -73,7 +74,7 @@ struct Region
     isLost:     bool     // It is perhaps something that no link tells the place of
     isOwner:    bool     // It is the storage of a list that owns the objects of its pointers
     isVaried:   bool     // It stands for objects of several types: `type` is `Invalid`, whatever joins it
-    firstType:  u32      // These types, as in [[Compiler.Semantic.RegionType]], or `NoValue` when one of them is not known
+    firstType:  u32      // These types, as in [[Compiler.Semantic.RegionType]], or `NoValue` when they are too many
     isOutline:  bool     // It only has the words of several others, which are each one a place
     firstAlias: u32      // Other variables and parameters that it stands for, as in [[Compiler.Semantic.RegionAlias]]
     firstCode:  u32      // Functions that it is the code of, as in [[Compiler.Semantic.RegionCode]]
@@ -82,7 +83,7 @@ struct Region
     isMade:     bool     // A call of the function gave it, and it can show what the function puts there
 }
 
-// Holds one of the types of the objects that a region stands for.
+// Holds one of the types of the objects that a region stands for, or `Invalid` for an object that no address with a type shows.
 struct RegionType
 {
     type: TypeId
@@ -240,7 +241,7 @@ private func linkKey(start, goal: u32, link: *const RegionLink)->u64
         result = mixed(result, part)
     }
 
-    return result
+    return link.told ? mixed(result, link.told) : result
 }
 
 // Returns the sum of two offsets, one of which can be unknown.
@@ -441,7 +442,8 @@ impl RegionGraph
                .find(known.region) == goal and
                known.first == link.first and
                known.size == link.size and
-               known.from == link.from
+               known.from == link.from and
+               known.told == link.told
             {
                 return
             }
@@ -847,7 +849,7 @@ impl RegionGraph
         }
     }
 
-    // Tells that a region stands for objects of one more type, which is `Invalid` for one that is not known.
+    // Tells that a region stands for objects of one more type, which is `Invalid` for one that no address with a type shows.
     mtd addType(region: u32, type: TypeId)
         where ends .regionTypes
     {
@@ -863,11 +865,6 @@ impl RegionGraph
             let first = item.type
             item.type     = Native.Invalid
             item.isVaried = true
-            if first == Native.Invalid or type == Native.Invalid
-            {
-                return
-            }
-
             .regionTypes.add({first, NoValue})
             .regionTypes.add({type, cast(u32, .regionTypes.count) - 1})
             item.firstType = cast(u32, .regionTypes.count) - 1
@@ -892,7 +889,7 @@ impl RegionGraph
             count += 1
         }
 
-        if type == Native.Invalid or count >= MaxTypes
+        if count >= MaxTypes
         {
             item.firstType = NoValue
             return
@@ -928,7 +925,9 @@ impl RegionGraph
 
         if item.firstType == NoValue
         {
-            .addType(into, Native.Invalid)
+            kept.type      = Native.Invalid
+            kept.isVaried  = true
+            kept.firstType = NoValue
             return
         }
 

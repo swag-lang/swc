@@ -70,6 +70,9 @@ struct LoweringSource
 
     // The setup of the module adds it with `#load`, so it can import and load too.
     public isLoaded: bool
+
+    // It stands for a module that the other sources import: unless it is strict, its code names nothing of theirs.
+    public isBelow: bool
 }
 
 impl LoweringSource
@@ -755,7 +758,7 @@ internal impl Lowering
         let hasModule = source.module < options.modules.count
         let isLazy    = hasModule and options.modules[source.module].isImported or .program.machine.isDevice
         .program.placed.add(cast(u32, .program.units.count))
-        .program.units.add({source.file, source.syntax, deref base, source.isHost, options.isRuntime, isLazy, hasModule ? source.module : Semantic.NoModule, messages: source.messages, isLoaded: source.isLoaded})
+        .program.units.add({source.file, source.syntax, deref base, source.isHost, options.isRuntime, isLazy, hasModule ? source.module : Semantic.NoModule, messages: source.messages, isLoaded: source.isLoaded, isBelow: source.isBelow})
         deref base += cast(u32, source.file.count()) + 1
     }
 

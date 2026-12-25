@@ -8,6 +8,7 @@ enum SpvOp: u16
     Undef                      = 1
     Name                       = 5
     MemberName                 = 6
+    Extension                  = 10
     ExtInstImport              = 11
     ExtInst                    = 12
     MemoryModel                = 14
@@ -135,7 +136,26 @@ enum SpvOp: u16
     Return                     = 253
     Unreachable                = 255
     TerminateInvocation        = 4416
+    ConvertToScene             = 4447     // `OpConvertUToAccelerationStructureKHR`
+    TypeRay                    = 4472     // `OpTypeRayQueryKHR`, then the other instructions of the same family
+    RayInitialize              = 4473
+    RayTerminate               = 4474
+    RayGenerateIntersection    = 4475
+    RayConfirmIntersection     = 4476
+    RayProceed                 = 4477
+    RayHitType                 = 4479
+    TypeScene                  = 5341     // `OpTypeAccelerationStructureKHR`
     DemoteToHelper             = 5380
+    RayHitDistance             = 6018
+    RayHitCustomIndex          = 6019
+    RayHitInstance             = 6020
+    RayHitTableOffset          = 6021
+    RayHitGeometry             = 6022
+    RayHitPrimitive            = 6023
+    RayHitWeights              = 6024
+    RayHitFrontFace            = 6025
+    RayHitObjectDirection      = 6027
+    RayHitObjectOrigin         = 6028
 }
 
 // Instructions of the set `GLSL.std.450`.
@@ -212,6 +232,7 @@ enum SpvCapability: u32
     SampleRateShading                    = 35
     StorageImageExtendedFormats          = 49
     ImageQuery                           = 50
+    RayQuery                             = 4472
     ShaderNonUniform                     = 5301
     RuntimeDescriptorArray               = 5302
     SampledImageArrayNonUniformIndexing  = 5307

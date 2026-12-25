@@ -2980,9 +2980,19 @@ private impl Emitter
         }
         else
         {
-            .asm.mov(inst.type == .I64, target, source.reg)
-            .asm.shiftImm(.Shr, inst.type == .I64, regOperand(target), shift)
-            .asm.extend(false, size, false, target, regOperand(target))
+            // The upper half of the register of a 32-bit integer is not read.
+            let isWide = inst.type == .I64
+            if target != source.reg
+            {
+                .asm.mov(isWide, target, source.reg)
+            }
+
+            // Nothing is above the last field.
+            .asm.shiftImm(.Shr, isWide, regOperand(target), shift)
+            if shift + (8_u8 << size) != (isWide ? 64 : 32)
+            {
+                .asm.extend(false, size, false, target, regOperand(target))
+            }
         }
 
         .storePlace(inst.dst, target)

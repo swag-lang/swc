@@ -36,7 +36,7 @@ struct ClauseCheck
 func isTrustedWhole(info: *const FunctionInfo)->bool => info.attributes.flags & .Trusted != .Zero
 
 // Tells whether a function runs its own code, that a call from another module can reach.
-private func isCalledOutside(program: *const Program, info: *const FunctionInfo)->bool
+func isCalledOutside(program: *const Program, info: *const FunctionInfo)->bool
 {
     const Expanded = AttributeFlags.Macro | .Mixin
     if info.kind != .Normal or
@@ -60,7 +60,7 @@ private func isPublicType(program: *const Program, type: TypeId)->bool
 }
 
 // Tells whether another module can name a declaration, or reach it with the type that holds it.
-private func isPublicSymbol(program: *const Program, id: SymbolId)->bool
+func isPublicSymbol(program: *const Program, id: SymbolId)->bool
 {
     var at = id
     while at != 0

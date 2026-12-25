@@ -349,6 +349,7 @@ impl LinePathList
 
     // Allocates, owns, and returns a new empty path.
     mtd newPath()->*LinePath
+        where result from .paths
         where ends .paths
     {
         let ptr = Memory.new!{LinePath}()
@@ -484,10 +485,11 @@ impl LinePathList
     //
     // Emptying the source is what keeps the paths owned exactly once: they are heap values
     // this type deletes, so they are handed over rather than copied.
-    #[Swag.Trusted("The paths that it releases come from `solved` alone")]
     private mtd appendGroupedByContainment(solved: *LinePathList)
         where ends .paths
+        where ends .paths.elements
         where ends solved
+        where ends solved.paths.elements
     {
         var claimed: Array!{bool}
         claimed.resize(solved.paths.count)

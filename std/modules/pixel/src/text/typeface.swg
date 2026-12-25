@@ -91,9 +91,9 @@ impl TypeFace
         return tf
     }
 
-    #[Swag.Trusted("The paths that it changes are new in `pathList`")]
     func addOutlineToPathList(pathList: *LinePathList, commands: [..] const OutlineCommand)
         where ends pathList
+        where ends pathList.paths.elements
     {
         for cmd in commands
         {

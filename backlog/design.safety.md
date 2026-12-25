@@ -139,6 +139,15 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   behind addresses follows types for 4 addresses, and after them what the code wrote. `strictways.swg`, a test of the compiler module,
   writes 3,456 functions: a chain of 1 to 6 objects, by a view, an `Own`, an `Array` or a field, with one or two fields of the same
   type, from a parameter or a local, each wrong function beside a right one. Of 174 wrong reads of locals tried before, 60 were accepted.
+- Evidence: four wrong programs were accepted on 2026-12-25 and are refused now. What a call wrote in an object that nothing else read was not
+  followed to the variables behind it (`memory.chained_ways.swg`, `memory.untyped_way.swg`). A variable kept its first value after a
+  store through the result of a call (`memory.found_variable.swg`). A view behind five owned levels was forgotten (`memory.deep_ways.swg`).
+- Evidence: right code is refused in 14 places of `gui` and `swagvault` since the first of these corrections, all in functions that were refused a few lines
+  away over the same object. In six of them (`listctrl.swg`, `infosheet.swg`), a pointer field without a mark takes its object for a
+  part of the window: `Swag.View` on it is the answer. In the others, an address without a type stands between the window and what is
+  written, and the window can then be what it shows: the `any` of `Reflection.attributeValue` and `userData` (`properties.build.swg`,
+  `enum.swg`), the captures of `hookOnEvent` (`html/view.swg`), `setView` (`mainwindow.swg` of `swagvault`), and the clause
+  `ends surface` of `Surface.create` (`application.swg`, whose exact way was not isolated). None is a defect of `gui`.
 - Evidence: a place of the checker can stand for several objects, and keeps the list of their types (`RegionType` in `memory/graph.swg`,
   `memory.joined_types.swg`, `memory.mixed_constant.swg`). It kept one type before, which depended on the order: a view was good after
   the end of its object when an array of another type stood beside it in the same value.
@@ -190,8 +199,9 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   code names one of them, or joins it with another kind of region: it then takes a copy (`open`). An address without a type, as the
   state of a closure, stays in each region (`ownWordAt`). Every error of `core` and `compiler` stays, and one of `swagvault` names another
   owner of the same place.
-- For the Memory agent: the search of what is behind an argument changed in `memory/call.swg`, and the errors did not. `MemoryTypes.waysOf`
-  gives the addresses of a type that lead to another one, listed once, and `addPartsBehind` keeps what a search found for the next call.
+- For the Memory agent: a call searches the objects of all its types at once (`memory/goals.swg`): each type is one bit, and `waysTo` gives the
+  addresses of a type that lead to those of a group, listed once. `addPartsBehind` keeps what a search found for the next call, with what
+  it read that no type tells (`SeenRegion` in `memory/call.swg`).
   A region with an outline has the words of this one after its own, from a head without a use (`HeadOffset`), so a walk of the
   words has to test their use. `climb` follows the links of a region once. The tables use `MarkTable`, which forgets its keys at once.
 - Speed: what is left is the limit of the design, 530, 1,795 and 2,638 M instructions of `checkStrict` for `core`, `compiler` and

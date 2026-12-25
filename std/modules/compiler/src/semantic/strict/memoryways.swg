@@ -710,12 +710,16 @@ impl MemoryChecker
                     let isRead = ways.isRead[target] and ways.isRead[from]
                     let links  = .graph.links.count
                     .joinWord(index, place, source, shift)
-                    if .graph.links.count != links or .graph.find(target) != target or .graph.find(from) != from or isNear and not ways.isNear[target]
+                    let isNew = .graph.links.count != links or .graph.find(target) != target or .graph.find(from) != from
+                    if isNew or isNear and not ways.isNear[target]
                     {
                         .joinMarks(word.target, isNear, isRead)
                     }
 
-                    ways.pairs.add({word.target, source, 0, WholeSize})
+                    if isNew
+                    {
+                        ways.pairs.add({word.target, source, 0, WholeSize})
+                    }
                 }
 
                 let holder = .graph.find(place)

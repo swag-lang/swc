@@ -40,9 +40,9 @@ impl MainWindow
     // Both restored settings and interactive changes apply to every currently owned mount.
     mtd publishMountPrivacy()
     {
-        for ref drive in .mountedDrives.drives where drive.volume
+        for ref drive in .mountedDrives.drives where not drive.volume.isEmpty()
         {
-            drive.volume.setPrivateMode(.privacyMode)
+            drive.volume.getMutable().setPrivateMode(.privacyMode)
         }
     }
 
@@ -143,7 +143,7 @@ impl MainWindow
             // The unmount worker borrows this row. Its completion owns removal and reporting.
             if .operation.kind == .Unmount and entry.path == .operation.path
             {
-                if entry.volume and entry.volume.handle
+                if not entry.volume.isEmpty() and entry.volume.get().handle
                 {
                     remaining += 1
                 }
@@ -153,9 +153,9 @@ impl MainWindow
 
             unmounted = true
 
-            let mounted = entry.volume
-            if mounted
+            if not entry.volume.isEmpty()
             {
+                let mounted = entry.volume.getMutable()
                 discard catch mounted.close() as e
                 {
                     synchronizationStopped = true
@@ -171,9 +171,6 @@ impl MainWindow
                     remaining += 1
                     continue
                 }
-
-                entry.volume = null
-                Memory.delete(mounted)
             }
 
             .mountedDrives.drives.removeAtOrdered(index)

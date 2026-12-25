@@ -286,8 +286,9 @@ architecture whether its registers have lanes and whether it is a device, so a n
 - A loop of few turns is written once for each, up to 1,024 instructions, with its choices and its reads of textures.
   The limits of x64 stop at 96 for a loop with a choice, and gave the occlusion test of `clustercut.comp` 39% more latency
   than its references.
-- A program that ends in the middle of a choice ends there. As a jump to its last block, it leaves a scope early, which
-  Mesa turns into a loop around the whole program.
+- What an early return or a `break` skips goes to the other side of its choice, and a flag tells whether to run it when
+  both sides can go on. The usual form, a `switch` that is left early, becomes a loop in Mesa: a copied function with a
+  `return` in its loop then had 6.5 times the latency.
 - A loop is rotated only when its first test is known. The guard that another loop would need costs 5 instructions to
   `lights.comp`.
 - What does not change in a loop leaves it: `lights.comp` gains 11% of inverse throughput on `navi31` and 12% on
@@ -305,11 +306,11 @@ architecture whether its registers have lanes and whether it is a device, so a n
   loop when its lanes do. The fog of `textures` gains 8% of inverse throughput on `navi31` and 10% on `navi21`.
 - It leaves out what is shaped for x64: wide loop counters, merged copies, vectorization and constant splitting. The
   IR of the check above had a counter of 64 bits and two floats copied as one `I64`.
-- In step 1.2 every call is expanded: `lights.comp` needs it to match a GLSL compiler. Large functions then stay calls,
-  which is the work of step 1.3. Prism measured that inlining all of them costs tens of seconds in the driver, and that
-  copying a function with several returns raises the estimated cost of its shaders by 31%
-  ([measures](../../../std/modules/prism/src/device/vulkan/api/shader/glsl/README.md#optimization)). A structure
-  passed by address and only read becomes values, and a result by address becomes a returned structure.
+- Every call is expanded, those of large functions too. Keeping them as calls was the plan, since Prism measured that
+  inlining them costs tens of seconds in the driver, and that copying a function with several returns raises the estimated
+  cost of its shaders by 31%
+  ([measures](../../../std/modules/prism/src/device/vulkan/api/shader/glsl/README.md#optimization)). Neither holds for
+  the copies of `swc`: see [the measures](#large-functions).
 - It takes over what the optimizer of the GLSL compiler learned on 251 shaders, such as a negation that stays beside
   the branch that uses it.
 - A barrier has an effect, which keeps it in place. A derivative or a sample with an implicit level gives the same value
@@ -451,16 +452,16 @@ register, and all of them pass the rule.
 | | `navi21` | 320 against 320 | 283 against 283 | 1499 against 1499 | 40 against 40 |
 | [taa](measures/taa.swg) | `navi31` | 1899 against 1913 | 439 against 435 | 3951 against 3912 | 84 against 84 |
 | | `navi21` | 1715 against 1724 | 682 against 690 | 4092 against 4137 | 80 against 80 |
-| [clustercut](measures/clustercut.swg), the cut | `navi31` | 11398 against 11442 | 3907 against 16225 | 23440 against 81124 | 120 against 120 |
-| | `navi21` | 9940 against 10249 | 5970 against 20523 | 23880 against 82090 | 128 against 128 |
-| clustercut, the occlusion test | `navi31` | 641 against 700 | 341 against 897 | 4088 against 10763 | 60 against 60 |
-| | `navi21` | 573 against 628 | 518 against 1359 | 4142 against 10870 | 64 against 64 |
+| [clustercut](measures/clustercut.swg), the cut | `navi31` | 11385 against 11442 | 1975 against 16225 | 11853 against 81124 | 120 against 120 |
+| | `navi21` | 9933 against 10249 | 3071 against 20523 | 12286 against 82090 | 128 against 128 |
+| clustercut, the occlusion test | `navi31` | 639 against 700 | 341 against 897 | 4088 against 10763 | 60 against 60 |
+| | `navi21` | 572 against 628 | 518 against 1359 | 4142 against 10870 | 64 against 64 |
 | clustercut, the reset | `navi31` | 49 against 49 | 25 against 25 | 398 against 398 | 12 against 12 |
 | | `navi21` | 43 against 43 | 25 against 25 | 399 against 399 | 8 against 8 |
 
-**The latency and the throughput of `clustercut` do not promise a shader four times as fast.** RADV counts the blocks of a
-loop 8 times, and those of a choice for a part. The three versions of the cut have the same cost when each block counts
-once: 130,000 cycles. The references have more loops, among them those that Mesa makes for the calls that return early.
+**The latency and the throughput of `clustercut` do not promise a shader seven times as fast.** RADV counts the blocks of a
+loop 8 times, and those of a choice for a part. The references and the first version of the cut, which had one of these
+loops, have the same cost when each block counts once: 130,000 cycles. The references have more loops, among them those that Mesa makes for the calls that return early.
 The number of instructions is the safe comparison, and a GPU gives the real one.
 
 The results were compared too, on SoftGpu:
@@ -475,6 +476,9 @@ The results were compared too, on SoftGpu:
   push constants: 7,140 dispatches of the cut and 1,560 of the occlusion test, with the same bytes too. Four steps had
   nothing to write there, those that raise the priorities, clear the bits, test a hidden group and queue one again: the
   comparison says nothing about them.
+
+- 3,240 random programs, with loops in choices and functions that return from both, give the same values on SoftGpu as the
+  same functions on x64.
 
 No frame ran on a GPU with these shaders yet. The time on the Arc and the RTX is the part of the rule that is left.
 
@@ -516,9 +520,9 @@ None spills a register.
 | [rays](measures/rays.swg), the nearest hit | `navi31` | 1484 against 1481 | 9082 against 9086 | 72654 against 72686 | 84 against 72 |
 | | `navi21` | 1338 against 1334 | 12633 against 12651 | 75798 against 75905 | 80 against 80 |
 | rays, the light through the transparent surfaces | `navi31` | 1346 against 1351 | 7887 against 7912 | 63097 against 63298 | 72 against 72 |
-| | `navi21` | 1236 against 1237 | 8035 against 8028 | 64279 against 64222 | 64 against 64 |
-| [meshlets](measures/meshlets.swg), the task | `navi31` | 1258 against 1184 | 447 against 976 | 3573 against 7806 | 72 against 72 |
-| | `navi21` | 1219 against 1207 | 495 against 971 | 3542 against 7766 | 64 against 64 |
+| | `navi21` | 1240 against 1237 | 8036 against 8028 | 64285 against 64222 | 64 against 64 |
+| [meshlets](measures/meshlets.swg), the task | `navi31` | 1234 against 1184 | 446 against 976 | 3564 against 7806 | 72 against 72 |
+| | `navi21` | 1199 against 1207 | 495 against 971 | 3533 against 7766 | 64 against 64 |
 | meshlets, the mesh | `navi31` | 398 against 401 | 1367 against 1713 | 10940 against 13700 | 96 against 96 |
 | | `navi21` | 374 against 366 | 1390 against 1592 | 8342 against 9554 | 80 against 80 |
 
@@ -550,7 +554,7 @@ these lanes again when they serve, as the GLSL version does.
 
 **The task is not twice as fast as these numbers say.** RADV gives a part of its cost to a choice inside another one, and
 the Swag version has more of them in one another. When only the loops count, 8 times for each level, it runs 15% fewer
-instructions than the better reference. It is also longer, by 6% on `navi31`, since `swc` writes the three turns of the
+instructions than the better reference. It is also longer, by 4% on `navi31`, since `swc` writes the three turns of the
 test of the frustum one after the other. The mesh is longer by 2% on `navi21`. RADV compiles both stages without the
 extension, which it only announces for a real card.
 
@@ -558,6 +562,26 @@ One other value is above the limit: the instructions of the cutout on `navi31`, 
 versions have the same number of computations and of reads there. The eight others are hints of the scheduler of Mesa,
 such as `s_delay_alu` and `s_clause`, whose number depends on the order of the instructions. `navi21`, which has fewer
 of them, gives the same number for both.
+
+#### Large functions
+
+A function of 40 lines with a loop, a `return` before it, another one in it and `continue`, called 1 and 32 times by a
+compute shader. The third line is the same GLSL with its calls kept, which the driver expands by itself.
+
+| Calls | Version | Instructions | Inverse throughput | Latency | Module | Driver |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 | `swc` | 157 | 131 | 1836 | 4 KB | 2.1 to 2.7 ms |
+| | `glslang` and `spirv-opt -O`, copied | 190 | 159 | 1893 | 4 KB | 2.3 to 3.0 ms |
+| | `glslang`, with calls | 168 | 118 | 1849 | 6 KB | 2.3 to 3.6 ms |
+| 32 | `swc` | 4659 | 3756 | 46121 | 87 KB | 44 to 57 ms |
+| | `glslang` and `spirv-opt -O`, copied | 5929 | 4831 | 48222 | 73 KB | 49 to 55 ms |
+| | `glslang`, with calls | 5072 | 3317 | 46419 | 19 KB | 44 to 47 ms |
+
+These are the values for `navi31`, and `navi21` ranks them alike. The version with calls has the better throughput only
+because RADV gives a smaller part of its cost to each choice inside another one: a turn of its loop runs 115 instructions,
+against 105 for `swc`. The driver takes about the same time for the longer module. It builds `clustercut`, the longest
+shader of Prism, in 213 ms against 360 ms for the version of Prism. So a function kept as a call would only make the
+modules shorter, for a second way to pass addresses in the backend.
 
 With the order of the sums, `lights` also gains 4% of inverse throughput, and the other shaders of step 1.2 stay within
 two instructions of their results.
@@ -745,7 +769,7 @@ depends on it.
 | --- | --- | --- |
 | 1.1 Vectors (done) | `#simd` with two and three lanes, swizzles, the functions of `Swag` on vectors, for x64 only | The tests of the language and the reference cover them, and programs without vectors compile to the same code in the same time |
 | 1.2 Compute (done) | Vectors and typed buffers in the IR, `Swag.Shader`, `shaderOf`, push constants, `groupshared`, atomics, images, GPU plan, SPIR-V backend, `--shaders-dir`, `--shader-stats` | The four test shaders pass the rule |
-| 1.3 Other stages | Vertex and fragment, varyings, derivatives, ray queries, task and mesh stages, specialization constants | One test shader of each kind passes the rule |
+| 1.3 Other stages (done) | Vertex and fragment, varyings, derivatives, ray queries, task and mesh stages, specialization constants | One test shader of each kind passes the rule |
 
 - **It is useful alone.** Step 1.1 gives vectors to every Swag program. After step 1.2, any program that uses Vulkan
   can write its compute shaders in Swag, with or without Prism.

@@ -75,7 +75,7 @@ func headings(view: *Table.Panel)->String
     view.fillLine(ref numbered, 0)
     Swag.require(numbered.itemAt(0).name.text == "2" and numbered.itemAt(2).name.text == "Anchor")
 
-    view.strip.chips[0]!.sigCleared.call(unwrap view.strip.chips[0])
+    view.strip.chips[0].sigCleared.call(view.strip.chips[0])
     Swag.require(headings(view) == "# id price name stock place note " or headings(view) == "# price id name stock place note ", headings(view))
     view.sendCommandEvent("scope.table.resetColumns")
     Swag.require(headings(view) == "# id name price stock place note ")

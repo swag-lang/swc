@@ -42,6 +42,13 @@ enum AppearanceTheme
 // Themes in persisted index order: Dark, Light, System.
 const AppearanceThemeValues: [3] AppearanceTheme = [.Dark, .Light, .System]
 
+// Names a window that waits for the end of a task. The task knows the number and not the window, which can be gone first.
+internal struct TaskTarget
+{
+    id:       u64
+    late wnd: *Wnd
+}
+
 // Owns GUI resources, top-level surfaces, input state, and the event loop.
 struct Application
 {
@@ -172,13 +179,15 @@ struct Application
     postedEvents:             Array!{IEvent}                     // Events queued from any thread, drained each frame.
     postDestroy:              Array!{*Wnd}                       // Windows to destroy once the frame is over.
     pendingTaskNotifications: Swag.AtomicValue!{u32}             // Callbacks still able to post to this application.
+    taskTargets:              Array!{TaskTarget}                 // Windows that wait for the end of a task, under 'mutexPostedEvents'.
+    lastTaskTarget:           u64                                // Number given to the last of 'taskTargets'.
     hookOnEvent:              Array!{*Wnd}                       // Windows watching every event of the application.
     endModalExit:             maybe WndId                        // Result the innermost modal loop exits with.
     inModalLoop:              u32                                // Depth of the modal loop nesting.
     quitCode:                 s32                                // Exit code the run loop returns.
     mustQuit:                 bool                               // Whether the run loop stops at the end of the frame.
     endModal:                 bool                               // Whether the innermost modal loop stops.
-    mutexPostedEvents:        Swag.Mutex                         // Guards 'postedEvents' against other threads.
+    mutexPostedEvents:        Swag.Mutex                         // Guards 'postedEvents' and 'taskTargets' against other threads.
     timers:                   Array!{*Timer}                     // Active timers, and those of `timersToDelete`.
     timersToDelete:           Array!{*Timer}                     // Removed timers, released with `toDelete`.
     frameEvents:              Array!{*Wnd}                       // Windows asking for a per-frame event.
@@ -1482,14 +1491,14 @@ impl Application
         .sendDestroyEvents()
         .collectRetiredPdfWorkers(true)
 
-        Swag.assert(.pendingTaskNotifications.load() == 0, "task notification outlived its application")
-
         for it in .postedEvents
         {
             .toDelete.add({ptr: it.buffer, type: Swag.kindOf(it)})
         }
 
+        // A window waits here for the tasks that it holds.
         .deletePointers()
+        Swag.assert(.pendingTaskNotifications.load() == 0, "task notification outlived its application")
 
         // A window that nothing owns any more can still have timers.
         for timer in .timers
@@ -2359,7 +2368,7 @@ impl Application
     // Sends the destroy event to `wnd`, unregisters it, and queues its storage for release.
     // Callers close a window with `Wnd.destroy`, which defers this to the end of the frame.
     internal mtd destroyWnd(wnd: *Wnd)
-        where .toDelete keeps wnd.itf
+        where .toDelete keeps wnd.allocation
         where ends .toDelete
     {
         .retireUserHotKeys(wnd)
@@ -2371,6 +2380,7 @@ impl Application
             frame.view = null
         }
 
+        .forgetTaskTargets(wnd)
         .unregisterWnd(wnd)
 
         // Remove from parent
@@ -2380,9 +2390,9 @@ impl Application
             Swag.assert(detached)
         }
 
-        if wnd.isAllocated
+        if wnd.allocation
         {
-            .toDelete.add({ptr: wnd.itf.buffer, type: Swag.kindOf(wnd.itf)})
+            .toDelete.add({ptr: wnd.allocation, type: unwrap wnd.allocatedType})
         }
     }
 
@@ -2507,6 +2517,48 @@ impl Application
 
         Sync.scopedLock(ref .mutexPostedEvents)
         .postedEvents.add(event)
+    }
+
+    // Lists `wnd` as the receiver of the end of a task, and returns the number that names it for [[Gui.Application.postTaskEvent]].
+    internal mtd addTaskTarget(wnd: *Wnd)->u64
+        where .taskTargets keeps wnd
+        where ends .taskTargets
+    {
+        Sync.scopedLock(ref .mutexPostedEvents)
+        .lastTaskTarget += 1
+        .taskTargets.add(TaskTarget{.lastTaskTarget, wnd})
+        return .lastTaskTarget
+    }
+
+    // Takes a window that ends out of the receivers. A hidden one stays: it still learns that its tasks ended.
+    private mtd forgetTaskTargets(wnd: *Wnd)
+        where ends .taskTargets
+    {
+        Sync.scopedLock(ref .mutexPostedEvents)
+        for index in reversed(.taskTargets.count) where .taskTargets[index].wnd == wnd
+        {
+            .taskTargets.removeAt(index)
+        }
+    }
+
+    // Tells the window that `id` names that `task` ended, from any thread. A window that is gone has no number any more: the lock is held
+    // until the event is in the queue, where the end of the window finds it.
+    internal mtd postTaskEvent(id: u64, task: *const Swag.TaskState)
+        where .postedEvents keeps task
+        where ends .postedEvents
+        where ends .taskTargets
+    {
+        Sync.scopedLock(ref .mutexPostedEvents)
+        for target, index in .taskTargets where target.id == id
+        {
+            let evt = Event.create!{TaskEvent}()
+            evt.target     = target.wnd
+            evt.task       = task
+            evt.submission = task.currentSubmission()
+            .postedEvents.add(evt)
+            .taskTargets.removeAt(index)
+            return
+        }
     }
 
     // Delivers an event synchronously through the GUI routing chain.

@@ -40,13 +40,14 @@ func requireView(source: string, view: Transform2, expected: [..] const Expected
 // Chromium over white.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'>\
         <mask id='m' maskUnits='userSpaceOnUse' x='10' y='10' width='50' height='40'><rect width='100' height='100' fill='white'/><circle cx='30' cy='30' r='8' fill='#444'/></mask>\
         <g mask='url(#m)'><rect x='15' y='15' width='60' height='30' fill='red'/></g>\
         <filter id='f' x='0' y='0' width='1.5' height='1.5' color-interpolation-filters='sRGB'><feDropShadow dx='14' dy='6' stdDeviation='0' flood-color='blue'/></filter>\
         <g filter='url(#f)'><rect x='15' y='60' width='40' height='16' fill='lime'/></g>\
-        </svg>"""
+        </svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {12, 30, 0xFFFFFFFF},
@@ -71,11 +72,12 @@ func requireView(source: string, view: Transform2, expected: [..] const Expected
 // An element that is turned inside the drawing turns its filter with it.
 #test
 {
-    const Source = """\
+    const Source = """
         <svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'>\
         <filter id='f' x='-.5' y='-.5' width='2' height='2' color-interpolation-filters='sRGB'><feOffset dx='20' result='o'/><feMerge><feMergeNode in='o'/><feMergeNode in='SourceGraphic'/></feMerge></filter>\
         <rect width='16' height='30' fill='red' filter='url(#f)' transform='translate(60 10) rotate(90)'/>\
-        <rect width='16' height='30' fill='blue' filter='url(#f)' transform='translate(40 55) scale(-1 1)'/></svg>"""
+        <rect width='16' height='30' fill='blue' filter='url(#f)' transform='translate(40 55) scale(-1 1)'/></svg>
+        """
 
     const Expected: [?] ExpectedPixel = [
         {45, 15, 0xFFFF0000},

@@ -1288,8 +1288,6 @@ impl ViewerWindow
             .refreshPaneBar()
             .workspace.tabs.layoutTabs()
         }
-
-        .explorer?.refreshNavigation()
     }
 
     // Lays the home out again for the history or theme in force.

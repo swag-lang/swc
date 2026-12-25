@@ -11,12 +11,14 @@ using Swag, Core
     theme.setDark()
 
     let sheet = """
-                /ThemePalette
-                ground              0xFF102030
-                signature.mark      0xFF00A0FF
-                signature.ground    0xFF00A0FF
-                signature.onGround  0xFF000000
-                """
+
+        /ThemePalette
+        ground              0xFF102030
+        signature.mark      0xFF00A0FF
+        signature.ground    0xFF00A0FF
+        signature.onGround  0xFF000000
+
+        """
 
     expect theme.applySheet(sheet)
 
@@ -44,11 +46,13 @@ using Swag, Core
     theme.setDark()
 
     let sheet = """
-                /ThemeImageRects
-                btnPush_Normal.radius   3
-                /ThemePalette
-                alternate.ground        0xFF7F00FF
-                """
+
+        /ThemeImageRects
+        btnPush_Normal.radius   3
+        /ThemePalette
+        alternate.ground        0xFF7F00FF
+
+        """
 
     expect theme.applySheet(sheet)
 
@@ -70,10 +74,12 @@ using Swag, Core
     theme.setDark()
 
     let sheet = """
-                /ThemePalette
-                signature.mark      0xFF00A0FF
-                signature.ground    0xFFFF8000
-                """
+
+        /ThemePalette
+        signature.mark      0xFF00A0FF
+        signature.ground    0xFFFF8000
+
+        """
 
     expect theme.applySheet(sheet)
 
@@ -95,9 +101,11 @@ using Swag, Core
     theme.setDark()
 
     let sheet = """
-                /ThemePalette
-                alternate.mark      $signature.mark
-                """
+
+        /ThemePalette
+        alternate.mark      $signature.mark
+
+        """
 
     expect theme.applySheet(sheet)
     Swag.require(theme.colors.arc == theme.colors.focusRing)
@@ -114,11 +122,13 @@ using Swag, Core
     theme.setDark()
 
     let sheet = """
-                /ThemeColors
-                btnPush_Bk  0xFF123456
-                /ThemePalette
-                raised      0xFFAABBCC
-                """
+
+        /ThemeColors
+        btnPush_Bk  0xFF123456
+        /ThemePalette
+        raised      0xFFAABBCC
+
+        """
 
     expect theme.applySheet(sheet)
 

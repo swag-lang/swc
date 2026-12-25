@@ -32,10 +32,12 @@ private func filledColors(resources: string, content: string, extra: [..] const 
 
     let resources = "/ColorSpace << /CsGray /DeviceGray /CsCmyk /DeviceCMYK /CsSpot [/Separation /Spot /DeviceCMYK 5 0 R] >>"
     let content = #raw """
-/CsGray cs 0.25 scn 0 0 5 5 re f
-/CsCmyk cs 0 0 0 1 scn 0 0 5 5 re f
-/CsSpot cs 0.25 scn 0 0 5 5 re f
-"""
+
+        /CsGray cs 0.25 scn 0 0 5 5 re f
+        /CsCmyk cs 0 0 0 1 scn 0 0 5 5 re f
+        /CsSpot cs 0.25 scn 0 0 5 5 re f
+
+        """
 
     let colors = filledColors(resources, content, extra.toSlice())
     Swag.require(colors.count == 3)
@@ -53,12 +55,14 @@ private func filledColors(resources: string, content: string, extra: [..] const 
     const Function  = "/FunctionType 0 /Domain [0 1] /Range [0 1 0 1 0 1 0 1] /Size [2] /BitsPerSample 8"
     const Resources = "/ColorSpace << /Spot [/Separation /BlueInk /DeviceCMYK 5 0 R] /Alias /Spot /Broken [/Separation /BadInk /DeviceCMYK 6 0 R] >>"
     const Content = #raw """
-/Alias cs 0 0 5 5 re f
-0.5 scn 10 0 5 5 re f
-/Alias CS 2 SCN 20 0 5 5 re S
-q /Broken cs 0.25 scn 30 0 5 5 re f Q
-0 scn 40 0 5 5 re f
-"""
+
+        /Alias cs 0 0 5 5 re f
+        0.5 scn 10 0 5 5 re f
+        /Alias CS 2 SCN 20 0 5 5 re S
+        q /Broken cs 0.25 scn 30 0 5 5 re f Q
+        0 scn 40 0 5 5 re f
+
+        """
 
     var zlib: Compress.ZLib
     let compressed = expect zlib.compress(Samples)

@@ -80,10 +80,12 @@ func loadRtfBytes(source: string)->Rtf.Document fail
 // Font-local pages override the document default until the font or enclosing group changes.
 #test
 {
-    const Source = """{\\rtf1\\ansi\\ansicpg1250\\deff0
+    const Source = """
+        {\\rtf1\\ansi\\ansicpg1250\\deff0
         {\\fonttbl{\\f0\\fcharset0 Arial;}{\\f1\\fcharset204 Arial CYR;}{\\f2\\fcharset161 Arial Greek;}{\\f3\\fcharset204\\cpg1253 Arial Greek Alt;}}
         Vytvo\\'f8en\\'ed {\\f1\\'cf\\'f0\\'e5\\'e2\\'e5\\'ee} {\\f2\\'ec\\'e5\\'f4\\'dc} {\\f3\\'c5\\'eb\\'eb\\'e7\\'ed\\'e9\\'ea\\'dc} P\\'f8ekladatel\\'e9
-        {\\*\\unknown\\ansicpg932 hidden.}}"""
+        {\\*\\unknown\\ansicpg932 hidden.}}
+        """
     let document = expect loadRtfBytes(Source)
     for text in ["Vytvoření", "Превео", "μετά", "Ελληνικά", "Překladatelé"]
     {
@@ -96,8 +98,10 @@ func loadRtfBytes(source: string)->Rtf.Document fail
 // Each charset of the font table reads its own page: East Asian, Windows and OEM bytes alike.
 #test
 {
-    const Source = """{\\rtf1\\ansi\\ansicpg1252{\\fonttbl{\\f0 A;}{\\f1\\fcharset128 MS Mincho;}{\\f2\\fcharset134 SimSun;}{\\f3\\fcharset129 Batang;}{\\f4\\fcharset136 MingLiU;}{\\f5\\fcharset177 David;}{\\f6\\fcharset178 Arabic;}{\\f7\\fcharset186 Baltic;}{\\f8\\fcharset222 Thai;}{\\f9\\cpg437 OEM;}}
-        \\f1 \\'93\\'fa\\'96\\'7b\\'8c\\'ea\\'82\\'cc\\'95\\'5c\\'8e\\'a6 \\f2 \\'bc\\'f2\\'cc\\'e5\\'d6\\'d0\\'ce\\'c4 \\f3 \\'c7\\'d1\\'b1\\'b9\\'be\\'ee \\f4 \\'c1\\'63\\'c5\\'e9\\'a4\\'a4\\'a4\\'e5\\'a5\\'5c\\'af\\'e0 \\f5 \\'f9\\'ec\\'e5\\'ed \\f6 \\'d3\\'e1\\'c7\\'e3 \\f7 \\'e0\\'fe\\'75\\'6f\\'6c\\'61\\'73 \\f8 \\'e4\\'b7\\'c2 \\f9 \\'c9\\'cd\\'bb\\par}"""
+    const Source = """
+        {\\rtf1\\ansi\\ansicpg1252{\\fonttbl{\\f0 A;}{\\f1\\fcharset128 MS Mincho;}{\\f2\\fcharset134 SimSun;}{\\f3\\fcharset129 Batang;}{\\f4\\fcharset136 MingLiU;}{\\f5\\fcharset177 David;}{\\f6\\fcharset178 Arabic;}{\\f7\\fcharset186 Baltic;}{\\f8\\fcharset222 Thai;}{\\f9\\cpg437 OEM;}}
+        \\f1 \\'93\\'fa\\'96\\'7b\\'8c\\'ea\\'82\\'cc\\'95\\'5c\\'8e\\'a6 \\f2 \\'bc\\'f2\\'cc\\'e5\\'d6\\'d0\\'ce\\'c4 \\f3 \\'c7\\'d1\\'b1\\'b9\\'be\\'ee \\f4 \\'c1\\'63\\'c5\\'e9\\'a4\\'a4\\'a4\\'e5\\'a5\\'5c\\'af\\'e0 \\f5 \\'f9\\'ec\\'e5\\'ed \\f6 \\'d3\\'e1\\'c7\\'e3 \\f7 \\'e0\\'fe\\'75\\'6f\\'6c\\'61\\'73 \\f8 \\'e4\\'b7\\'c2 \\f9 \\'c9\\'cd\\'bb\\par}
+        """
     let document = expect loadRtfBytes(Source)
     for text in ["日本語の表示", "简体中文", "한국어", "繁體中文功能", "שלום", "سلام", "ąžuolas", "ไทย", "╔═╗"]
     {

@@ -16,23 +16,27 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
         {part: "xl/worksheets/sheet.xml",            source: "<worksheet><sheetViews><sheetView><pane xSplit='1' ySplit='1' state='frozen'/></sheetView></sheetViews><sheetData><row r='1'/><row r='2'/><row r='120'/></sheetData><drawing id='d'/></worksheet>"},
         {part: "xl/worksheets/_rels/sheet.xml.rels", source: "<Relationships><Relationship Id='d' Type='local/drawing' Target='../drawings/drawing.xml'/></Relationships>"},
         {part: "xl/drawings/drawing.xml",            source: """
+
             <xdr:wsDr>
-              <xdr:twoCellAnchor editAs='oneCell'>
-                <xdr:from><xdr:col>0</xdr:col><xdr:colOff>95250</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>38100</xdr:rowOff></xdr:from>
-                <xdr:to><xdr:col>1</xdr:col><xdr:row>1</xdr:row></xdr:to>
-                <xdr:pic><a:blipFill><a:blip r:embed='p'/></a:blipFill><xdr:spPr><a:xfrm><a:ext cx='114300' cy='114300'/></a:xfrm></xdr:spPr></xdr:pic>
-              </xdr:twoCellAnchor>
-              <xdr:oneCellAnchor>
-                <xdr:from><xdr:col>1</xdr:col><xdr:row>1</xdr:row></xdr:from>
-                <xdr:ext cx='95250' cy='95250'/>
-                <xdr:pic><a:blip r:embed='external'/></xdr:pic>
-              </xdr:oneCellAnchor>
-            </xdr:wsDr>"""},
+            <xdr:twoCellAnchor editAs='oneCell'>
+            <xdr:from><xdr:col>0</xdr:col><xdr:colOff>95250</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>38100</xdr:rowOff></xdr:from>
+            <xdr:to><xdr:col>1</xdr:col><xdr:row>1</xdr:row></xdr:to>
+            <xdr:pic><a:blipFill><a:blip r:embed='p'/></a:blipFill><xdr:spPr><a:xfrm><a:ext cx='114300' cy='114300'/></a:xfrm></xdr:spPr></xdr:pic>
+            </xdr:twoCellAnchor>
+            <xdr:oneCellAnchor>
+            <xdr:from><xdr:col>1</xdr:col><xdr:row>1</xdr:row></xdr:from>
+            <xdr:ext cx='95250' cy='95250'/>
+            <xdr:pic><a:blip r:embed='external'/></xdr:pic>
+            </xdr:oneCellAnchor>
+            </xdr:wsDr>
+            """},
         {part: "xl/drawings/_rels/drawing.xml.rels", source: """
+
             <Relationships>
-              <Relationship Id='p' Type='local/image' Target='../media/mark.png'/>
-              <Relationship Id='external' Type='local/image' Target='https://example.invalid/mark.png' TargetMode='External'/>
-            </Relationships>"""}]
+            <Relationship Id='p' Type='local/image' Target='../media/mark.png'/>
+            <Relationship Id='external' Type='local/image' Target='https://example.invalid/mark.png' TargetMode='External'/>
+            </Relationships>
+            """}]
     var entries: Array!{ZipFixtureEntry}
     for member in parts
     {
@@ -80,40 +84,44 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     let parts: [7] Part = [
         {"xl/workbook.xml",                    "<workbook><sheets><sheet name='Home' id='h'/><sheet name='Details' id='d'/></sheets></workbook>"},
         {"xl/_rels/workbook.xml.rels",         """
+
             <Relationships>
-              <Relationship Id="h" Type="local/worksheet" Target="worksheets/home.xml"/>
-              <Relationship Id="d" Type="local/worksheet" Target="worksheets/details.xml"/>
-            </Relationships>"""},
+            <Relationship Id="h" Type="local/worksheet" Target="worksheets/home.xml"/>
+            <Relationship Id="d" Type="local/worksheet" Target="worksheets/details.xml"/>
+            </Relationships>
+            """},
         {"xl/worksheets/home.xml",             "<worksheet><cols><col min='1' max='4' width='12'/></cols><sheetData><row r='7'/></sheetData><drawing id='drawing'/></worksheet>"},
         {"xl/worksheets/details.xml",          "<worksheet><sheetData><row r='2'><c r='B2' t='inlineStr'><is><t>Saved destination</t></is></c></row></sheetData></worksheet>"},
         {"xl/worksheets/_rels/home.xml.rels",  "<Relationships><Relationship Id='drawing' Type='local/drawing' Target='../drawings/drawing.xml'/></Relationships>"},
         {"xl/drawings/drawing.xml",            """
+
             <xdr:wsDr>
-              <xdr:oneCellAnchor>
-                <xdr:from><xdr:col>0</xdr:col><xdr:row>1</xdr:row></xdr:from>
-                <xdr:ext cx="1428750" cy="381000"/>
-                <xdr:sp>
-                  <xdr:nvSpPr><xdr:cNvPr id="1" name="Details"><a:hlinkClick r:id="link"/></xdr:cNvPr></xdr:nvSpPr>
-                  <xdr:spPr>
-                    <a:prstGeom prst="roundRect"/>
-                    <a:solidFill><a:srgbClr val="A0C6E8"/></a:solidFill>
-                  </xdr:spPr>
-                  <xdr:txBody><a:bodyPr anchor="ctr"/><a:p>
-                    <a:pPr algn="ctr"/><a:r><a:rPr b="1" sz="1100"/><a:t>See details</a:t></a:r>
-                  </a:p></xdr:txBody>
-                </xdr:sp>
-                <xdr:clientData/>
-              </xdr:oneCellAnchor>
-              <xdr:twoCellAnchor editAs="absolute">
-                <xdr:from><xdr:col>1</xdr:col><xdr:row>0</xdr:row></xdr:from>
-                <xdr:to><xdr:col>2</xdr:col><xdr:row>1</xdr:row></xdr:to>
-                <xdr:sp><xdr:spPr>
-                  <a:xfrm rot="5400000"><a:off x="2286000" y="1143000"/><a:ext cx="762000" cy="285750"/></a:xfrm>
-                  <a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="1E8054"/></a:solidFill>
-                </xdr:spPr></xdr:sp>
-                <xdr:clientData/>
-              </xdr:twoCellAnchor>
-            </xdr:wsDr>"""},
+            <xdr:oneCellAnchor>
+            <xdr:from><xdr:col>0</xdr:col><xdr:row>1</xdr:row></xdr:from>
+            <xdr:ext cx="1428750" cy="381000"/>
+            <xdr:sp>
+            <xdr:nvSpPr><xdr:cNvPr id="1" name="Details"><a:hlinkClick r:id="link"/></xdr:cNvPr></xdr:nvSpPr>
+            <xdr:spPr>
+            <a:prstGeom prst="roundRect"/>
+            <a:solidFill><a:srgbClr val="A0C6E8"/></a:solidFill>
+            </xdr:spPr>
+            <xdr:txBody><a:bodyPr anchor="ctr"/><a:p>
+            <a:pPr algn="ctr"/><a:r><a:rPr b="1" sz="1100"/><a:t>See details</a:t></a:r>
+            </a:p></xdr:txBody>
+            </xdr:sp>
+            <xdr:clientData/>
+            </xdr:oneCellAnchor>
+            <xdr:twoCellAnchor editAs="absolute">
+            <xdr:from><xdr:col>1</xdr:col><xdr:row>0</xdr:row></xdr:from>
+            <xdr:to><xdr:col>2</xdr:col><xdr:row>1</xdr:row></xdr:to>
+            <xdr:sp><xdr:spPr>
+            <a:xfrm rot="5400000"><a:off x="2286000" y="1143000"/><a:ext cx="762000" cy="285750"/></a:xfrm>
+            <a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="1E8054"/></a:solidFill>
+            </xdr:spPr></xdr:sp>
+            <xdr:clientData/>
+            </xdr:twoCellAnchor>
+            </xdr:wsDr>
+            """},
         {"xl/drawings/_rels/drawing.xml.rels", "<Relationships><Relationship Id='link' Type='local/hyperlink' Target='#Details!B2'/></Relationships>"}]
     var entries: Array!{ZipFixtureEntry}
     for ref part in parts
@@ -165,21 +173,23 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     var theme = Package.OfficeTheme.defaults()
     theme.colors[4] = "204080"
     let source = """
+
         <xdr:sp>
-          <xdr:spPr><a:prstGeom prst="rect"/>
-            <a:gradFill><a:gsLst>
-              <a:gs pos="0"><a:schemeClr val="accent1"><a:tint val="50000"/></a:schemeClr></a:gs>
-              <a:gs pos="100000"><a:schemeClr val="accent1"/></a:gs>
-            </a:gsLst><a:lin ang="5400000"/></a:gradFill>
-            <a:ln><a:noFill/></a:ln>
-          </xdr:spPr>
-          <xdr:txBody><a:bodyPr wrap="none"/>
-            <a:p><a:pPr algn="ctr"><a:defRPr b="1"/></a:pPr>
-              <a:r><a:rPr><a:solidFill><a:srgbClr val="C52B46"/></a:solidFill></a:rPr><a:t>First</a:t></a:r>
-              <a:r><a:rPr b="0"><a:solidFill><a:srgbClr val="29729B"/></a:solidFill></a:rPr><a:t>Second</a:t></a:r>
-            </a:p>
-          </xdr:txBody>
-        </xdr:sp>"""
+        <xdr:spPr><a:prstGeom prst="rect"/>
+        <a:gradFill><a:gsLst>
+        <a:gs pos="0"><a:schemeClr val="accent1"><a:tint val="50000"/></a:schemeClr></a:gs>
+        <a:gs pos="100000"><a:schemeClr val="accent1"/></a:gs>
+        </a:gsLst><a:lin ang="5400000"/></a:gradFill>
+        <a:ln><a:noFill/></a:ln>
+        </xdr:spPr>
+        <xdr:txBody><a:bodyPr wrap="none"/>
+        <a:p><a:pPr algn="ctr"><a:defRPr b="1"/></a:pPr>
+        <a:r><a:rPr><a:solidFill><a:srgbClr val="C52B46"/></a:solidFill></a:rPr><a:t>First</a:t></a:r>
+        <a:r><a:rPr b="0"><a:solidFill><a:srgbClr val="29729B"/></a:solidFill></a:rPr><a:t>Second</a:t></a:r>
+        </a:p>
+        </xdr:txBody>
+        </xdr:sp>
+        """
     var shape  = Xlsx.readWorksheetShape(source, ref theme, [])
     Swag.require(shape.present and shape.horizontal == .Center and not shape.wrap and shape.line == 0)
     Swag.require(shape.gradient.stops.count == 2 and shape.gradient.angle == 90)
@@ -196,15 +206,17 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     let source = """
+
         <xdr:sp><xdr:spPr><a:prstGeom prst="rect"/>
-          <a:solidFill><a:srgbClr val="E1EED4"/></a:solidFill>
+        <a:solidFill><a:srgbClr val="E1EED4"/></a:solidFill>
         </xdr:spPr><xdr:txBody><a:bodyPr/><a:p>
-          <mc:AlternateContent><mc:Choice Requires="a14"><a14:m><m:oMathPara><m:oMath>
-            <m:sSup><m:e><m:r><m:t>𝑥</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup>
-            <m:r><m:t>=</m:t></m:r>
-            <m:f><m:num><m:r><m:t>12</m:t></m:r></m:num><m:den><m:r><m:t>3</m:t></m:r></m:den></m:f>
-          </m:oMath></m:oMathPara></a14:m></mc:Choice><mc:Fallback/></mc:AlternateContent>
-        </a:p></xdr:txBody></xdr:sp>"""
+        <mc:AlternateContent><mc:Choice Requires="a14"><a14:m><m:oMathPara><m:oMath>
+        <m:sSup><m:e><m:r><m:t>𝑥</m:t></m:r></m:e><m:sup><m:r><m:t>2</m:t></m:r></m:sup></m:sSup>
+        <m:r><m:t>=</m:t></m:r>
+        <m:f><m:num><m:r><m:t>12</m:t></m:r></m:num><m:den><m:r><m:t>3</m:t></m:r></m:den></m:f>
+        </m:oMath></m:oMathPara></a14:m></mc:Choice><mc:Fallback/></mc:AlternateContent>
+        </a:p></xdr:txBody></xdr:sp>
+        """
     let theme  = Package.OfficeTheme.defaults()
     var shape  = Xlsx.readWorksheetShape(source, ref theme, [])
     Swag.require(shape.present and shape.text.isEmpty() and not shape.equation.isEmpty())

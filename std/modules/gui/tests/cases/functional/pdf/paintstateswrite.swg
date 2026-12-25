@@ -8,11 +8,13 @@ using Core, Pixel, Pdf
     addObject(ref objects, 6, "<< /Type /ExtGState /ca 0.753 /BM /Screen >>")
     addStreamObject(ref objects, 7, "/Type /XObject /Subtype /Image /Width 1 /Height 1 /ColorSpace /DeviceRGB /BitsPerComponent 8", [255_u8, 0, 0])
     let resources = "/ExtGState << /M 5 0 R /S 6 0 R >> /Font << /F << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> >> /XObject << /Im 7 0 R >>"
-    let content   = """q 10 10 100 80 re W n
-                     /M gs 1 0 0 rg 0 0 1 RG 20 20 40 30 re B
-                     q /S gs 30 0 0 30 60 20 cm /Im Do Q
-                     BT /F 18 Tf 1 0 0 1 20 70 Tm (Faded) Tj ET
-                     Q 0 1 0 rg 90 30 60 40 re f"""
+    let content   = """
+        q 10 10 100 80 re W n
+        /M gs 1 0 0 rg 0 0 1 RG 20 20 40 30 re B
+        q /S gs 30 0 0 30 60 20 cm /Im Do Q
+        BT /F 18 Tf 1 0 0 1 20 70 Tm (Faded) Tj ET
+        Q 0 1 0 rg 90 30 60 40 re f
+        """
     let source    = expect Document.decode(singlePagePdf(resources, cast([..] const u8, content), objects.toSlice()).toSlice())
     let encoded   = expect source.encode()
     let decoded   = expect Document.decode(encoded.toSlice())

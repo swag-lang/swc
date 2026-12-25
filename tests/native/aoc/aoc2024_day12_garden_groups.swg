@@ -7,29 +7,35 @@
 // scope break-to-label, function overloading.
 
 const SmallInput =
-    """AAAA
-BBCD
-BBCC
-EEEC"""
+    """
+        AAAA
+        BBCD
+        BBCC
+        EEEC
+        """
 
 const LargeInput =
-    """RRRRIICCFF
-RRRRIICCCF
-VVRRRCCFFF
-VVRCCCJFFF
-VVVVCJJCFE
-VVIVGJJJCE
-VVIIVJJJCE
-MIIIIIJJEE
-MIIISIJEEE
-MMMISSJEEE"""
+    """
+        RRRRIICCFF
+        RRRRIICCCF
+        VVRRRCCFFF
+        VVRCCCJFFF
+        VVVVCJJCFE
+        VVIVGJJJCE
+        VVIIVJJJCE
+        MIIIIIJJEE
+        MIIISIJEEE
+        MMMISSJEEE
+        """
 
 const IslandInput =
-    """OOOOO
-OXOXO
-OOOOO
-OXOXO
-OOOOO"""
+    """
+        OOOOO
+        OXOXO
+        OOOOO
+        OXOXO
+        OOOOO
+        """
 
 // ---------------------------------------------------------------------------
 // Direction enum and offsets

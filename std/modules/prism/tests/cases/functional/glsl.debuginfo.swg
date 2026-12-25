@@ -44,31 +44,33 @@ func placesOf(words: [..] const u32)->String
 #test
 {
     const Text = """
-                 #version 460
-                 layout(location = 0) out vec4 o; layout(location = 1) flat in int n;
-                 float g(float x)
-                 {
-                     return x * 2.0;
-                 }
-                 void main()
-                 {
-                     float s = 0.0;
-                     for (int i = 0; i < n; i++)
-                     {
-                         if (i == 3)
-                             continue;
-                         s += g(float(i));
-                     }
-                     switch (n)
-                     {
-                     case 1: s = 2.0; break;
-                     default: s += 1.0;
-                     }
-                     bool b = n > 2 && s > 3.0;
-                     o = vec4(s, b ? 1.0 : 0.0,
-                         0.0, 1.0);
-                 }
-                 """
+
+        #version 460
+        layout(location = 0) out vec4 o; layout(location = 1) flat in int n;
+        float g(float x)
+        {
+         return x * 2.0;
+        }
+        void main()
+        {
+         float s = 0.0;
+         for (int i = 0; i < n; i++)
+         {
+             if (i == 3)
+                 continue;
+             s += g(float(i));
+         }
+         switch (n)
+         {
+         case 1: s = 2.0; break;
+         default: s += 1.0;
+         }
+         bool b = n > 2 && s > 3.0;
+         o = vec4(s, b ? 1.0 : 0.0,
+             0.0, 1.0);
+        }
+
+        """
     var expected: String
 
     // The first line of the text is empty.
@@ -91,18 +93,20 @@ func placesOf(words: [..] const u32)->String
 #test
 {
     let words  = expect compileDebug("""
-                                    #version 450
-                                    #extension GL_GOOGLE_cpp_style_line_directive : enable
-                                    layout(location = 0) out vec4 o;
-                                    void main() {
-                                    #line 50 "other.glsl"
-                                    o = vec4(1);
-                                    #line 7
-                                    o += vec4(2);
-                                    #line 9 0
-                                    o += vec4(4);
-                                    }
-                                    """)
+
+        #version 450
+        #extension GL_GOOGLE_cpp_style_line_directive : enable
+        layout(location = 0) out vec4 o;
+        void main() {
+        #line 50 "other.glsl"
+        o = vec4(1);
+        #line 7
+        o += vec4(2);
+        #line 9 0
+        o += vec4(4);
+        }
+
+        """)
     let places = placesOf(words.toSlice())
     Swag.require(places == "other.glsl:50 other.glsl:7 test.glsl:9 ", places)
 }

@@ -64,9 +64,11 @@ private func markedPixels(frame: *const Image)->u64
     let source  = [220_u8, 10, 20, 220, 10, 20, 220, 10, 20, 220, 10, 20]
     addStreamObject(ref objects, 7, "/Type /XObject /Subtype /Image /Width 2 /Height 2 /ColorSpace /DeviceRGB /BitsPerComponent 8", source)
     let resources = "/ExtGState << /M 5 0 R >> /XObject << /Im 7 0 R >>"
-    let content   = """q /M gs 100 0 0 100 0 0 cm /Im Do Q
-                     q 1 0 0 1 100 0 cm /M gs 100 0 0 100 0 0 cm /Im Do Q
-                     q /M gs -100 0 0 100 100 0 cm /Im Do Q"""
+    let content   = """
+        q /M gs 100 0 0 100 0 0 cm /Im Do Q
+        q 1 0 0 1 100 0 cm /M gs 100 0 0 100 0 0 cm /Im Do Q
+        q /M gs -100 0 0 100 100 0 cm /Im Do Q
+        """
     let document  = transparencyDocument(resources, content, objects.toSlice())
     let page      = ref document.pages[0]
     Swag.require(page.items.count == 3)
@@ -322,9 +324,11 @@ private func markedPixels(frame: *const Image)->u64
 
     const Resources = "/ExtGState << /A 5 0 R /L 6 0 R >> /XObject << /Im 8 0 R >>"
     const Marks     = """
+
         q /A gs 10 0 0 10 0 0 cm /Im Do Q
         q 1 0 0 1 12 4 cm /A gs 10 0 0 10 0 0 cm /Im Do Q
         q /L gs 10 0 0 10 0 0 cm /Im Do Q
+
         """
     let document = transparencyDocument(Resources, Marks, objects.toSlice())
     let page     = ref document.pages[0]

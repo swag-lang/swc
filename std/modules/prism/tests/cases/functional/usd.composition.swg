@@ -82,40 +82,42 @@ func valueOf(stage: Usd.Composition, prim, name: string)->String
 #test
 {
     let stage = composeText("""
-class "I" {
-    int a = 2
-    int b = 2
-}
-class "S" {
-    int a = 5
-    int b = 5
-    int c = 5
-    int d = 5
-    int e = 5
-}
-def "R" {
-    int a = 4
-    int b = 4
-    int c = 4
-    int d = 4
-}
-def "P" (
-    inherits = </I>
-    references = </R>
-    specializes = </S>
-    variants = { string v = "x" }
-    prepend variantSets = "v"
-) {
-    int a = 1
-    variantSet "v" = {
-        "x" {
-            int a = 3
-            int b = 3
-            int c = 3
+
+        class "I" {
+        int a = 2
+        int b = 2
         }
-    }
-}
-""")
+        class "S" {
+        int a = 5
+        int b = 5
+        int c = 5
+        int d = 5
+        int e = 5
+        }
+        def "R" {
+        int a = 4
+        int b = 4
+        int c = 4
+        int d = 4
+        }
+        def "P" (
+        inherits = </I>
+        references = </R>
+        specializes = </S>
+        variants = { string v = "x" }
+        prepend variantSets = "v"
+        ) {
+        int a = 1
+        variantSet "v" = {
+        "x" {
+        int a = 3
+        int b = 3
+        int c = 3
+        }
+        }
+        }
+
+        """)
     Swag.require(stage.missing.isEmpty())
     Swag.require(valueOf(stage, "/P", "a") == "1")
     Swag.require(valueOf(stage, "/P", "b") == "2")
@@ -158,22 +160,24 @@ def "P" (
     source.add("broken.usda", "#usda 1.0\ndef \"")
     source.add("m.usda", "#usda 1.0\ndef \"M\" {}\n")
     let stage = compose("""
-def "A" (references = @none.usda@) {
-    int a = 1
-}
-def "B" (references = @m.usda@</Nope>) {
-    int a = 1
-}
-def "C" (references = </D>) {
-    int a = 1
-}
-def "D" (references = </C>) {
-    int a = 1
-}
-def "E" (references = @broken.usda@</E>) {
-    int a = 1
-}
-""", ref source)
+
+        def "A" (references = @none.usda@) {
+        int a = 1
+        }
+        def "B" (references = @m.usda@</Nope>) {
+        int a = 1
+        }
+        def "C" (references = </D>) {
+        int a = 1
+        }
+        def "D" (references = </C>) {
+        int a = 1
+        }
+        def "E" (references = @broken.usda@</E>) {
+        int a = 1
+        }
+
+        """, ref source)
     Swag.require(stage.missing.count >= 4)
     for path in ["/A", "/B", "/C", "/D", "/E"]
     {
@@ -185,20 +189,22 @@ def "E" (references = @broken.usda@</E>) {
 #test
 {
     let stage  = composeText("""
-class "M" {
-    def "G" {}
-}
-def "A" (
-    instanceable = true
-    references = </M>
-) {
-}
-def "B" (
-    instanceable = true
-    references = </M>
-) {
-}
-""")
+
+        class "M" {
+        def "G" {}
+        }
+        def "A" (
+        instanceable = true
+        references = </M>
+        ) {
+        }
+        def "B" (
+        instanceable = true
+        references = </M>
+        ) {
+        }
+
+        """)
     let first  = stage.layer.findPrim("/A")
     let second = stage.layer.findPrim("/B")
     Swag.require(stage.layer.prims[first].prototype == Usd.NoPrim)

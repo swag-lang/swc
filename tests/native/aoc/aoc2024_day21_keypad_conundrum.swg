@@ -7,11 +7,13 @@
 // memoisation with open-addressing hash map, with blocks, recursive DP.
 
 const SampleInput =
-    """029A
-980A
-179A
-456A
-379A"""
+    """
+        029A
+        980A
+        179A
+        456A
+        379A
+        """
 
 // ---------------------------------------------------------------------------
 // Keypad positions (compile-time)

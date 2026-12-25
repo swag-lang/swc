@@ -713,12 +713,14 @@ func recordPdfFailure(view: *Wnd, reason: string)
 #test
 {
     const Packet = """
+
         <rdf:RDF xmlns:rdf="http://www.w3.org/1999/02/22-rdf-syntax-ns#">
-          <rdf:Description xmlns:descr="http://purl.org/dc/elements/1.1/" xmlns:meta="http://ns.adobe.com/xap/1.0/">
-            <descr:title>Packet title</descr:title>
-            <meta:MetadataDate>2024-08-03T10:15:40+05:30</meta:MetadataDate>
-          </rdf:Description>
+        <rdf:Description xmlns:descr="http://purl.org/dc/elements/1.1/" xmlns:meta="http://ns.adobe.com/xap/1.0/">
+        <descr:title>Packet title</descr:title>
+        <meta:MetadataDate>2024-08-03T10:15:40+05:30</meta:MetadataDate>
+        </rdf:Description>
         </rdf:RDF>
+
         """
     var host: HeadlessHost
     host.setup(960, 680)

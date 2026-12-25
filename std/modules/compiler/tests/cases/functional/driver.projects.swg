@@ -124,13 +124,15 @@ using Core
     work.add("b.swg", "\nfunc f(value: s32) { discard value }\n")
     let output = work.run("sema -f a.swg -f b.swg")
     const Expected =
-        """a.swg:1:11-14: error[sema_err_cannot_cast]: argument 1 for call to 'f' has type 'string', but parameter 'value' needs 's32'
-               #main { f("x"); let r = 1 / 0 }
-           b.swg:2:8-13: note: parameter 'value' of 'f' is declared here
-               func f(value: s32) { discard value }
-           a.swg:1:27-28: error[safety_err_division_zero]: division by zero
-               #main { f("x"); let r = 1 / 0 }
-               1:29-30: zero divisor is here
-           """
+        """
+            a.swg:1:11-14: error[sema_err_cannot_cast]: argument 1 for call to 'f' has type 'string', but parameter 'value' needs 's32'
+                #main { f("x"); let r = 1 / 0 }
+            b.swg:2:8-13: note: parameter 'value' of 'f' is declared here
+                func f(value: s32) { discard value }
+            a.swg:1:27-28: error[safety_err_division_zero]: division by zero
+                #main { f("x"); let r = 1 / 0 }
+                1:29-30: zero divisor is here
+
+            """
     Swag.require(Utf8.startsWith(cast([..] const u8, output), Expected), output.toString())
 }

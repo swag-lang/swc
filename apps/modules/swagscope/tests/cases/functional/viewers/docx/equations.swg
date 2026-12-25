@@ -143,11 +143,13 @@ func samples()->String
 // A revision around a formula or inside it is listed with its text, and the accepted reading leaves out what it deletes.
 #test
 {
-    let document = loadEquations("""<w:p><w:r><w:t>Before </w:t></w:r>
+    let document = loadEquations("""
+        <w:p><w:r><w:t>Before </w:t></w:r>
         <w:ins w:id="1" w:author="Ann"><m:oMath><m:r><m:t>111</m:t></m:r></m:oMath></w:ins>
         <w:del w:id="2" w:author="Bob"><m:oMath><m:r><m:t>222</m:t></m:r></m:oMath></w:del>
         <m:oMath><m:f><m:num><m:r><m:t>333</m:t></m:r><w:del w:id="3" w:author="Bob"><m:r><m:t>444</m:t></m:r></w:del></m:num>
-        <m:den><w:ins w:id="4" w:author="Ann"><m:r><m:t>555</m:t></m:r></w:ins></m:den></m:f></m:oMath></w:p>""")
+        <m:den><w:ins w:id="4" w:author="Ann"><m:r><m:t>555</m:t></m:r></w:ins></m:den></m:f></m:oMath></w:p>
+        """)
     Swag.require(document.changes.count == 4)
     for text, index in ["111", "222", "444", "555"]
     {

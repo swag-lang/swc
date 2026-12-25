@@ -17,21 +17,23 @@ func pointerDocument(pointer: string, values: [..] const f32, interpolation = "L
     numbers.add(values)
     let bytes = Swag.makeSlice(cast([*] const u8, numbers.storage()), numbers.count * 4)
     let types:  [4] string = ["SCALAR", "VEC2", "VEC3", "VEC4"]
-    var result: String = #raw """{"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_animation_pointer", "KHR_lights_punctual", "KHR_texture_transform", "KHR_node_visibility"],
-"extensions": {"KHR_lights_punctual": {"lights": [{"type": "point"}, {"type": "spot"}]}},
-"cameras": [{"type": "perspective", "perspective": {"yfov": 1, "znear": 0.1}}, {"type": "orthographic", "orthographic": {"xmag": 1, "ymag": 1, "znear": 0.1, "zfar": 9}}],
-"images": [{"uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="}],
-"textures": [{"source": 0}],
-"materials": [{}, {"pbrMetallicRoughness": {"metallicRoughnessTexture": {"index": 0}}, "extensions": {"KHR_materials_clearcoat": {"clearcoatNormalTexture": {"index": 0}}}}],
-"buffers": [{"uri": "data:application/octet-stream;base64,BYTES", "byteLength": LENGTH}],
-"bufferViews": [{"buffer": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 8}, {"buffer": 0, "byteOffset": 44, "byteLength": VALUES}],
-"accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
-  {"bufferView": 1, "componentType": 5126, "count": 2, "type": "SCALAR"},
-  {"bufferView": 2, "componentType": 5126, "count": 2, "type": "TYPE"}],
-"meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 1}]}],
-"nodes": [{"mesh": 0}, {"extensions": {"KHR_lights_punctual": {"light": 1}}}, {"camera": 1}],
-"animations": [{"samplers": [{"input": 1, "output": 2, "interpolation": "INTERPOLATION"}],
-  "channels": [{"sampler": 0, "target": {"path": "pointer", "extensions": {"KHR_animation_pointer": {"pointer": "POINTER"}}}}]}]}"""
+    var result: String = #raw """
+        {"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_animation_pointer", "KHR_lights_punctual", "KHR_texture_transform", "KHR_node_visibility"],
+        "extensions": {"KHR_lights_punctual": {"lights": [{"type": "point"}, {"type": "spot"}]}},
+        "cameras": [{"type": "perspective", "perspective": {"yfov": 1, "znear": 0.1}}, {"type": "orthographic", "orthographic": {"xmag": 1, "ymag": 1, "znear": 0.1, "zfar": 9}}],
+        "images": [{"uri": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=="}],
+        "textures": [{"source": 0}],
+        "materials": [{}, {"pbrMetallicRoughness": {"metallicRoughnessTexture": {"index": 0}}, "extensions": {"KHR_materials_clearcoat": {"clearcoatNormalTexture": {"index": 0}}}}],
+        "buffers": [{"uri": "data:application/octet-stream;base64,BYTES", "byteLength": LENGTH}],
+        "bufferViews": [{"buffer": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 8}, {"buffer": 0, "byteOffset": 44, "byteLength": VALUES}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+        {"bufferView": 1, "componentType": 5126, "count": 2, "type": "SCALAR"},
+        {"bufferView": 2, "componentType": 5126, "count": 2, "type": "TYPE"}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "material": 1}]}],
+        "nodes": [{"mesh": 0}, {"extensions": {"KHR_lights_punctual": {"light": 1}}}, {"camera": 1}],
+        "animations": [{"samplers": [{"input": 1, "output": 2, "interpolation": "INTERPOLATION"}],
+        "channels": [{"sampler": 0, "target": {"path": "pointer", "extensions": {"KHR_animation_pointer": {"pointer": "POINTER"}}}}]}]}
+        """
     result.replace("BYTES", Base64.encode(bytes))
     result.replace("LENGTH", Format.toString("%", bytes.count))
     result.replace("VALUES", Format.toString("%", values.count * 8))

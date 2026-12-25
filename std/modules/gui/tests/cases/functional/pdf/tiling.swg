@@ -5,10 +5,12 @@ using Core, Pixel, Pdf
 {
     const Pattern   = "/Type /Pattern /PatternType 1 /PaintType 1 /TilingType 1 /Resources << >>"
     const Content   = """
+
         q /Pattern cs /A scn 10 5 38 18 re f Q
         q /Cs cs /B scn 60 4 25 20 re f Q
         q /Cs cs /A scn 1 0 0 1 33 35 cm 5 0 13 15 re W n 0 0 30 30 re f Q
         q /Pattern cs /A scn 1 0 1 rg 0 70 3 3 re f Q
+
         """
     const Resources = "/ColorSpace << /Cs [/Pattern] >> /Pattern << /A 5 0 R /B 6 0 R >>"
     var extra: Array!{u8}
@@ -47,9 +49,11 @@ using Core, Pixel, Pdf
 {
     const Base      = "/Type /Pattern /PatternType 1 /TilingType 1 /Resources << >>"
     const Content   = """
+
         /Pattern cs /Many scn 0 0 100 80 re f
         /Pattern cs /Empty scn 0 0 100 80 re f
         /Pattern cs /Wide scn 0 0 100 80 re f
+
         """
     const Resources = "/Pattern << /Many 5 0 R /Empty 6 0 R /Wide 7 0 R >>"
     var extra: Array!{u8}
@@ -70,10 +74,12 @@ using Core, Pixel, Pdf
 {
     const Base      = "/Type /Pattern /PatternType 1 /TilingType 1 /Resources << >>"
     const Content   = """
+
         /Pattern cs /Checker scn 0 0 40 40 re f
         /Tinted cs 0 0.5 0 /Cross scn 50 0 40 40 re f
         /Pattern cs /Overlap scn 0 50 40 20 re f
         /Pattern cs /Turned scn 50 50 40 40 re f
+
         """
     const Resources = "/ColorSpace << /Tinted [/Pattern /DeviceRGB] >> /Pattern << /Checker 5 0 R /Cross 6 0 R /Overlap 7 0 R /Turned 8 0 R >>"
     var extra: Array!{u8}
@@ -161,6 +167,7 @@ using Core, Pixel, Pdf
     const Matrix    = "/Matrix [10000000000 0 0 10000000000 0 0]"
     const Resources = "/Pattern << /HugeX 5 0 R /HugeY 6 0 R /Regular 7 0 R >>"
     const Content   = """
+
         /Pattern cs /HugeX scn 0 0 512 8 re f
         /HugeY scn 0 0 512 8 re f
         /Regular scn
@@ -172,6 +179,7 @@ using Core, Pixel, Pdf
         0 5 512 1 re f
         0 6 512 1 re f
         0 7 512 1 re f
+
         """
     var step: String
     step += "1"

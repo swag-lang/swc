@@ -31,9 +31,11 @@
 
 // A raw literal spans several lines with the triple delimiter, and re-indentation still
 // applies: that is layout, not escaping.
-const RawBlock = #raw """line1
-                         line2
-                         line3"""
+const RawBlock = #raw """
+    line1
+    line2
+    line3
+    """
 
 #test
 {
@@ -41,11 +43,15 @@ const RawBlock = #raw """line1
 }
 
 // An escaped end-of-line is an escape, so a raw literal keeps the line break.
-const RawKeepsEol = #raw """a\
-b"""
+const RawKeepsEol = #raw """
+    a\
+    b
+    """
 
-const CookedFoldsEol = """a\
-b"""
+const CookedFoldsEol = """
+    a\
+    b
+    """
 
 #test
 {

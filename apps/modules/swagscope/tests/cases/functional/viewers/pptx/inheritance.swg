@@ -98,14 +98,18 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
     var theme   = Pptx.SlideTheme.defaults()
     var images: Package.ImageCatalog
     let upright = expect Pptx.SlidePage.parse("""
+
         <p:sld><p:spTree><p:grpSp><p:grpSpPr>
-          <a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
+        <a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
         </p:grpSpPr><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="476250" cy="476250"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr><p:txBody><a:p><a:r><a:t>Stretched</a:t></a:r></a:p></p:txBody></p:sp></p:grpSp></p:spTree></p:sld>
+
         """, ref theme, ref images)
     let skewed  = expect Pptx.SlidePage.parse("""
+
         <p:sld><p:spTree><p:grpSp><p:grpSpPr>
-          <a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
+        <a:xfrm><a:off x="0" y="0"/><a:ext cx="1905000" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
         </p:grpSpPr><p:sp><p:spPr><a:xfrm rot="2700000"><a:off x="0" y="0"/><a:ext cx="476250" cy="476250"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr><p:txBody><a:p><a:r><a:t>Skewed</a:t></a:r></a:p></p:txBody></p:sp></p:grpSp></p:spTree></p:sld>
+
         """, ref theme, ref images)
     Swag.require(not upright.simplified and upright.shapes[0].bounds == Math.Rectangle{0, 0, 100, 50})
     Swag.require(skewed.simplified and Utf8.contains(skewed.readingHtml(), "Skewed"))
@@ -117,17 +121,19 @@ func near(value, expected: f32, tolerance: f32 = 0.05)->bool => Math.abs(value -
     let theme = Pptx.SlideTheme.defaults()
     var images: Package.ImageCatalog
     let page  = expect Pptx.SlidePage.parse("""
+
         <p:sld><p:spTree><p:grpSp><p:grpSpPr>
-          <a:xfrm flipH="1"><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/>
-           <a:chOff x="0" y="0"/><a:chExt cx="1905000" cy="952500"/></a:xfrm>
+        <a:xfrm flipH="1"><a:off x="952500" y="952500"/><a:ext cx="1905000" cy="952500"/>
+        <a:chOff x="0" y="0"/><a:chExt cx="1905000" cy="952500"/></a:xfrm>
         </p:grpSpPr>
         <p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm>
-          <a:prstGeom prst="unknownFuturePreset"/>
+        <a:prstGeom prst="unknownFuturePreset"/>
         </p:spPr></p:sp>
         <p:sp><p:spPr><a:xfrm><a:off x="1428750" y="0"/><a:ext cx="476250" cy="952500"/></a:xfrm>
-          <a:prstGeom prst="rect"/>
+        <a:prstGeom prst="rect"/>
         </p:spPr><p:txBody><a:p><a:r><a:t>Placed label</a:t></a:r></a:p></p:txBody></p:sp>
         </p:grpSp></p:spTree></p:sld>
+
         """, ref theme, ref images)
     Swag.require(page.simplified and page.usesFittedCanvas() and page.shapes[0].unsupported)
     Swag.require(page.shapes[1].bounds == Math.Rectangle{100, 100, 50, 100})

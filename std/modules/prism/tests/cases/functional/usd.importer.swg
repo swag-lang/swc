@@ -2,17 +2,18 @@
 
 using Core, Core.Math
 
-const Everything = """#usda 1.0
-(
+const Everything = """
+    #usda 1.0
+    (
     metersPerUnit = 0.01
     startTimeCode = 1
     upAxis = "Z"
-)
-def Xform "World" (
+    )
+    def Xform "World" (
     prepend variantSets = "kind"
     variants = { string kind = "a" }
-)
-{
+    )
+    {
     double3 xformOp:translate:pivot = (1, 2, 3)
     float3 xformOp:rotateXYZ.timeSamples = { 1: (0, 0, 0), 9: (90, 20, 10) }
     uniform token[] xformOpOrder = ["xformOp:translate:pivot", "xformOp:rotateXYZ", "!invert!xformOp:translate:pivot"]
@@ -20,37 +21,38 @@ def Xform "World" (
 
     def Mesh "Body"
     {
-        int[] faceVertexCounts = [5, 4, 3]
-        int[] faceVertexIndices = [0, 1, 2, 3, 4, 0, 4, 5, 6, 1, 6, 7]
-        int[] holeIndices = [2]
-        point3f[] points = [(0, 0, 0), (4, 0, 0), (1, 1, 0), (4, 4, 0), (0, 4, 0), (0, 4, 2), (0, 0, 2), (4, 0, 2)]
-        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] ( interpolation = "faceVarying" )
-        int[] primvars:st:indices = [0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3]
-        color3f[] primvars:displayColor = [(1, 0, 0), (0, 1, 0), (0, 0, 1)] ( interpolation = "uniform" )
-        def GeomSubset "Part"
-        {
-            uniform token familyName = "materialBind"
-            int[] indices = [1]
-        }
+    int[] faceVertexCounts = [5, 4, 3]
+    int[] faceVertexIndices = [0, 1, 2, 3, 4, 0, 4, 5, 6, 1, 6, 7]
+    int[] holeIndices = [2]
+    point3f[] points = [(0, 0, 0), (4, 0, 0), (1, 1, 0), (4, 4, 0), (0, 4, 0), (0, 4, 2), (0, 0, 2), (4, 0, 2)]
+    texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] ( interpolation = "faceVarying" )
+    int[] primvars:st:indices = [0, 1, 2, 3, 0, 1, 2, 3, 0, 1, 2, 3]
+    color3f[] primvars:displayColor = [(1, 0, 0), (0, 1, 0), (0, 0, 1)] ( interpolation = "uniform" )
+    def GeomSubset "Part"
+    {
+    uniform token familyName = "materialBind"
+    int[] indices = [1]
+    }
     }
 
     def PointInstancer "Set"
     {
-        rel prototypes = [</World/Set/Ball>, </World/Set/Tip>]
-        int[] protoIndices = [0, 1, 0]
-        point3f[] positions = [(0, 0, 0), (1, 0, 0), (2, 0, 0)]
-        quath[] orientations = [(1, 0, 0, 0), (0, 1, 0, 0), (1, 0, 0, 0)]
-        int64[] invisibleIds = [2]
-        def Sphere "Ball" {}
-        def Cone "Tip" {}
+    rel prototypes = [</World/Set/Ball>, </World/Set/Tip>]
+    int[] protoIndices = [0, 1, 0]
+    point3f[] positions = [(0, 0, 0), (1, 0, 0), (2, 0, 0)]
+    quath[] orientations = [(1, 0, 0, 0), (0, 1, 0, 0), (1, 0, 0, 0)]
+    int64[] invisibleIds = [2]
+    def Sphere "Ball" {}
+    def Cone "Tip" {}
     }
 
     def Points "Cloud" { point3f[] points = [(0, 0, 0), (1, 1, 1)] }
     def SphereLight "Lamp" { float inputs:intensity = 3; float inputs:shaping:cone:angle = 30 }
     def Camera "Lens" { float focalLength = 35 }
     def Volume "Fog" {}
-}
-"""
+    }
+
+    """
 
 // Checks what a renderer trusts: every index of the scene names something.
 func checkIndices(scene: *const Scene)

@@ -151,16 +151,18 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     let source = """
-                 <worksheet><sheetData>
-                   <row r='1'>
-                     <c r='A1'><v>2</v></c>
-                     <c r='B1'><f>A1+1</f><v>3</v></c>
-                     <c r='C1'><f>B1+1</f></c>
-                     <c r='D1'><f t='shared' si='4'/><v>5</v></c>
-                     <c r='E1' t='str'><f>IF(A1,"","abc")</f><v/></c>
-                   </row>
-                 </sheetData></worksheet>
-                 """
+
+        <worksheet><sheetData>
+        <row r='1'>
+         <c r='A1'><v>2</v></c>
+         <c r='B1'><f>A1+1</f><v>3</v></c>
+         <c r='C1'><f>B1+1</f></c>
+         <c r='D1'><f t='shared' si='4'/><v>5</v></c>
+         <c r='E1' t='str'><f>IF(A1,"","abc")</f><v/></c>
+        </row>
+        </sheetData></worksheet>
+
+        """
     let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
     var host: HeadlessHost
@@ -186,11 +188,13 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     let source = """
-                 <worksheet><cols><col min='2' max='2' hidden='1'/></cols><sheetData>
-                   <row r='1'><c r='A1' t='inlineStr'><is><t>First</t></is></c><c r='B1'><v>2</v></c><c r='C1'><v>3</v></c></row>
-                   <row r='2'><c r='A2' t='inlineStr'><is><t>With &quot;quote&quot;</t></is></c><c r='B2'><v>5</v></c></row>
-                 </sheetData></worksheet>
-                 """
+
+        <worksheet><cols><col min='2' max='2' hidden='1'/></cols><sheetData>
+        <row r='1'><c r='A1' t='inlineStr'><is><t>First</t></is></c><c r='B1'><v>2</v></c><c r='C1'><v>3</v></c></row>
+        <row r='2'><c r='A2' t='inlineStr'><is><t>With &quot;quote&quot;</t></is></c><c r='B2'><v>5</v></c></row>
+        </sheetData></worksheet>
+
+        """
     let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
     var host: HeadlessHost
@@ -256,16 +260,18 @@ using Core, Gui, Gui.Testing, Viewers
     let panel  = assume cast(*Xlsx.Panel, window.currentView)
     panel.showSheet(0)
     panel.workbook.definedNames = Xlsx.readDefinedNames(#raw """
+
         <workbook><definedNames>
-            <definedName name="amount" localSheetId="0">'Reading room budget'!$B$3</definedName>
-            <definedName name="amount">'Dates &amp; time'!$B$2</definedName>
-            <definedName name="block">='Reading room budget'!$B$3:$D$4</definedName>
-            <definedName name="constant">1</definedName>
-            <definedName name="relative">'Reading room budget'!B3</definedName>
-            <definedName name="far">'Reading room budget'!$Z$99</definedName>
-            <definedName name="noncontiguous">'Reading room budget'!$B$3,$D$4</definedName>
-            <definedName name="hiddenRecord">'Reading room budget'!$B$5</definedName>
-        </definedNames></workbook>""")
+        <definedName name="amount" localSheetId="0">'Reading room budget'!$B$3</definedName>
+        <definedName name="amount">'Dates &amp; time'!$B$2</definedName>
+        <definedName name="block">='Reading room budget'!$B$3:$D$4</definedName>
+        <definedName name="constant">1</definedName>
+        <definedName name="relative">'Reading room budget'!B3</definedName>
+        <definedName name="far">'Reading room budget'!$Z$99</definedName>
+        <definedName name="noncontiguous">'Reading room budget'!$B$3,$D$4</definedName>
+        <definedName name="hiddenRecord">'Reading room budget'!$B$5</definedName>
+        </definedNames></workbook>
+        """)
 
     let local = expect panel.definedCellDestination("AMOUNT")
     Swag.require(local.sheet == 0 and local.first.label() == "B3" and local.name == "amount")
@@ -296,19 +302,21 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     let source = """
+
         <worksheet>
-          <sheetViews>
-            <sheetView workbookViewId="1" topLeftCell="A2"><selection activeCell="A2" sqref="A2"/></sheetView>
-            <sheetView workbookViewId="0" topLeftCell="C30">
-              <selection activeCell="F34" sqref="D1 E33:G36"/>
-            </sheetView>
-          </sheetViews>
-          <cols><col min="1" max="20" width="12"/></cols>
-          <sheetData>
-            <row r="34"><c r="F34" t="inlineStr"><is><t>Saved selection</t></is></c></row>
-            <row r="120"><c r="T120"><v>1</v></c></row>
-          </sheetData>
+        <sheetViews>
+        <sheetView workbookViewId="1" topLeftCell="A2"><selection activeCell="A2" sqref="A2"/></sheetView>
+        <sheetView workbookViewId="0" topLeftCell="C30">
+        <selection activeCell="F34" sqref="D1 E33:G36"/>
+        </sheetView>
+        </sheetViews>
+        <cols><col min="1" max="20" width="12"/></cols>
+        <sheetData>
+        <row r="34"><c r="F34" t="inlineStr"><is><t>Saved selection</t></is></c></row>
+        <row r="120"><c r="T120"><v>1</v></c></row>
+        </sheetData>
         </worksheet>
+
         """
     let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)
@@ -326,18 +334,20 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     let source = """
+
         <worksheet>
-          <sheetViews><sheetView workbookViewId="0">
-            <pane xSplit="2.0" ySplit="2.0" topLeftCell="F12" activePane="topLeft" state="frozen"/>
-            <selection pane="bottomRight" activeCell="F14" sqref="F14"/>
-            <selection pane="topLeft" activeCell="B1" sqref="B1"/>
-          </sheetView></sheetViews>
-          <cols><col min="1" max="20" width="12"/></cols>
-          <sheetData>
-            <row r="1"><c r="B1" t="inlineStr"><is><t>Frozen selection</t></is></c></row>
-            <row r="120"><c r="T120"><v>1</v></c></row>
-          </sheetData>
+        <sheetViews><sheetView workbookViewId="0">
+        <pane xSplit="2.0" ySplit="2.0" topLeftCell="F12" activePane="topLeft" state="frozen"/>
+        <selection pane="bottomRight" activeCell="F14" sqref="F14"/>
+        <selection pane="topLeft" activeCell="B1" sqref="B1"/>
+        </sheetView></sheetViews>
+        <cols><col min="1" max="20" width="12"/></cols>
+        <sheetData>
+        <row r="1"><c r="B1" t="inlineStr"><is><t>Frozen selection</t></is></c></row>
+        <row r="120"><c r="T120"><v>1</v></c></row>
+        </sheetData>
         </worksheet>
+
         """
     let path   = formattedWorkbookVariant("xl/worksheets/one.xml", "", source, replacePart: true)
     defer discard catch File.delete(path)

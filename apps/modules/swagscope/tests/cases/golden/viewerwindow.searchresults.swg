@@ -9,15 +9,17 @@ using Core, Gui, Gui.Testing
     let path = goldenTempFile("Field notes.txt")
     defer discardIsolatedScopeFixture(path)
     const Source = """
-Lake survey
 
-The north shore comes into view from the trail.
-At noon the east shore shelters three boats.
-The south shore is quiet by evening.
-The west shore is steep beyond the landing.
+        Lake survey
 
-The survey continues tomorrow.
-"""
+        The north shore comes into view from the trail.
+        At noon the east shore shelters three boats.
+        The south shore is quiet by evening.
+        The west shore is steep beyond the landing.
+
+        The survey continues tomorrow.
+
+        """
     discard expect File.writeAllText(path, Source)
 
     var host: HeadlessHost

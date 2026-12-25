@@ -3,44 +3,46 @@
 using Core, Core.Math
 
 const Stepped = """
+
     def Mesh "Face"
     {
-        uniform token subdivisionScheme = "none"
-        int[] faceVertexCounts = [3]
-        int[] faceVertexIndices = [0, 1, 2]
-        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
-        uniform token[] skel:blendShapes = ["plain", "bent", "lost"]
-        rel skel:blendShapeTargets = [</Face/Plain>, </Face/Bent>, </Face/Lost>]
-        rel skel:animationSource = </Move>
-        def BlendShape "Plain"
-        {
-            uniform vector3f[] offsets = [(0, 1, 0), (0, 1, 0), (0, 1, 0)]
-        }
-        def BlendShape "Bent"
-        {
-            uniform vector3f[] offsets = [(0, 0, 1)]
-            uniform int[] pointIndices = [2]
-            uniform vector3f[] inbetweens:late = [(0, 0, 100)] (
-                weight = 0.75
-            )
-            uniform vector3f[] inbetweens:early = [(0, 0, 10)] (
-                weight = 0.25
-            )
-            uniform vector3f[] inbetweens:early:normalOffsets = [(1, 0, 0)]
-            uniform vector3f[] inbetweens:none = [(0, 0, 7)]
-            uniform vector3f[] inbetweens:full = [(0, 0, 7)] (
-                weight = 1
-            )
-        }
+    uniform token subdivisionScheme = "none"
+    int[] faceVertexCounts = [3]
+    int[] faceVertexIndices = [0, 1, 2]
+    point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+    uniform token[] skel:blendShapes = ["plain", "bent", "lost"]
+    rel skel:blendShapeTargets = [</Face/Plain>, </Face/Bent>, </Face/Lost>]
+    rel skel:animationSource = </Move>
+    def BlendShape "Plain"
+    {
+    uniform vector3f[] offsets = [(0, 1, 0), (0, 1, 0), (0, 1, 0)]
+    }
+    def BlendShape "Bent"
+    {
+    uniform vector3f[] offsets = [(0, 0, 1)]
+    uniform int[] pointIndices = [2]
+    uniform vector3f[] inbetweens:late = [(0, 0, 100)] (
+    weight = 0.75
+    )
+    uniform vector3f[] inbetweens:early = [(0, 0, 10)] (
+    weight = 0.25
+    )
+    uniform vector3f[] inbetweens:early:normalOffsets = [(1, 0, 0)]
+    uniform vector3f[] inbetweens:none = [(0, 0, 7)]
+    uniform vector3f[] inbetweens:full = [(0, 0, 7)] (
+    weight = 1
+    )
+    }
     }
     def SkelAnimation "Move"
     {
-        uniform token[] blendShapes = ["bent", "plain"]
-        float[] blendShapeWeights.timeSamples = {
-            0: [-1, 0],
-            3: [2, 6],
-        }
+    uniform token[] blendShapes = ["bent", "plain"]
+    float[] blendShapeWeights.timeSamples = {
+    0: [-1, 0],
+    3: [2, 6],
     }
+    }
+
     """
 
 // Inbetweens are morph targets of their own, whose weights follow the path that OpenUSD does,

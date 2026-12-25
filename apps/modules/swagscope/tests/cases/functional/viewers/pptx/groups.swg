@@ -8,15 +8,17 @@ using Core, Viewers
     var theme = Pptx.SlideTheme.defaults()
     var images: Package.ImageCatalog
     let page  = expect Pptx.SlidePage.parse("""
+
         <p:sld><p:spTree><p:grpSp>
-          <p:nvGrpSpPr><p:cNvPr id="1" name="Group"/></p:nvGrpSpPr>
-          <p:grpSpPr><a:xfrm><a:off x="952500" y="1905000"/><a:ext cx="3810000" cy="1905000"/><a:chOff x="95250" y="190500"/><a:chExt cx="1905000" cy="952500"/></a:xfrm></p:grpSpPr>
-          <p:sp><p:nvSpPr><p:cNvPr id="2" name="Child"/></p:nvSpPr><p:spPr>
-            <a:xfrm><a:off x="190500" y="285750"/><a:ext cx="381000" cy="190500"/></a:xfrm>
-            <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
-            <a:solidFill><a:srgbClr val="336699"/></a:solidFill>
-          </p:spPr><p:txBody><a:p><a:r><a:rPr sz="1800"/><a:t>Grouped label</a:t></a:r></a:p></p:txBody></p:sp>
+        <p:nvGrpSpPr><p:cNvPr id="1" name="Group"/></p:nvGrpSpPr>
+        <p:grpSpPr><a:xfrm><a:off x="952500" y="1905000"/><a:ext cx="3810000" cy="1905000"/><a:chOff x="95250" y="190500"/><a:chExt cx="1905000" cy="952500"/></a:xfrm></p:grpSpPr>
+        <p:sp><p:nvSpPr><p:cNvPr id="2" name="Child"/></p:nvSpPr><p:spPr>
+        <a:xfrm><a:off x="190500" y="285750"/><a:ext cx="381000" cy="190500"/></a:xfrm>
+        <a:prstGeom prst="rect"><a:avLst/></a:prstGeom>
+        <a:solidFill><a:srgbClr val="336699"/></a:solidFill>
+        </p:spPr><p:txBody><a:p><a:r><a:rPr sz="1800"/><a:t>Grouped label</a:t></a:r></a:p></p:txBody></p:sp>
         </p:grpSp></p:spTree></p:sld>
+
         """, ref theme, ref images)
 
     Swag.require(not page.simplified and page.shapes.count == 1)
@@ -31,21 +33,27 @@ using Core, Viewers
     var theme   = Pptx.SlideTheme.defaults()
     var images: Package.ImageCatalog
     let flipped = expect Pptx.SlidePage.parse("""
+
         <p:sld><p:spTree><p:grpSp><p:grpSpPr>
-          <a:xfrm flipH="1"><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
+        <a:xfrm flipH="1"><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
         </p:grpSpPr><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr><p:txBody><a:p><a:r><a:t>Flipped text stays readable</a:t></a:r></a:p></p:txBody></p:sp></p:grpSp></p:spTree></p:sld>
+
         """, ref theme, ref images)
     let nested  = expect Pptx.SlidePage.parse("""
+
         <p:sld><p:spTree><p:grpSp><p:grpSpPr>
-          <a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
+        <a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
         </p:grpSpPr><p:grpSp><p:grpSpPr>
-          <a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
+        <a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm>
         </p:grpSpPr><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr></p:sp></p:grpSp></p:grpSp></p:spTree></p:sld>
+
         """, ref theme, ref images)
     let turned  = expect Pptx.SlidePage.parse("""
+
         <p:sld><p:spTree><p:grpSp><p:grpSpPr>
-          <a:xfrm rot="5400000"><a:off x="952500" y="0"/><a:ext cx="1905000" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="1905000" cy="952500"/></a:xfrm>
+        <a:xfrm rot="5400000"><a:off x="952500" y="0"/><a:ext cx="1905000" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="1905000" cy="952500"/></a:xfrm>
         </p:grpSpPr><p:sp><p:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/></p:spPr></p:sp></p:grpSp></p:spTree></p:sld>
+
         """, ref theme, ref images)
 
     // A quarter turn about the group center (200, 50) moves the child's center from (150, 50) to (200, 0).
@@ -62,10 +70,12 @@ using Core, Viewers
 {
     var theme = Pptx.SlideTheme.defaults()
     let shape = expect Pptx.SlideShape.parse("""
+
         <p:sp><p:spPr><a:noFill/><a:ln><a:noFill/></a:ln><a:extLst>
-          <a:ext><a14:hiddenFill><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a14:hiddenFill></a:ext>
-          <a:ext><a14:hiddenLine><a:solidFill><a:srgbClr val="808080"/></a:solidFill></a14:hiddenLine></a:ext>
+        <a:ext><a14:hiddenFill><a:solidFill><a:srgbClr val="FFFFFF"/></a:solidFill></a14:hiddenFill></a:ext>
+        <a:ext><a14:hiddenLine><a:solidFill><a:srgbClr val="808080"/></a:solidFill></a14:hiddenLine></a:ext>
         </a:extLst></p:spPr></p:sp>
+
         """, ref theme)
     Swag.require(shape.fill.isEmpty() and shape.line.isEmpty())
 }

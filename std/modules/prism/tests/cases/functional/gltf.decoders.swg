@@ -39,14 +39,16 @@ impl Gltf.IBufferViewDecoder for InvertingViewDecoder
         deref value = ~deref value
     }
 
-    var json: String = #raw """{"asset": {"version": "2.0"}, "extensionsUsed": ["EXT_meshopt_compression"], "extensionsRequired": ["EXT_meshopt_compression"],
-"buffers": [{"uri": "data:application/octet-stream;base64,BUFFER", "byteLength": 36},
-            {"byteLength": 36, "extensions": {"EXT_meshopt_compression": {"fallback": true}}}],
-"bufferViews": [{"buffer": 1, "byteLength": 36, "byteStride": 12,
-                 "extensions": {"EXT_meshopt_compression": {"buffer": 0, "byteLength": 36, "byteStride": 12, "count": 3, "mode": "ATTRIBUTES"}}}],
-"accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
-"meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
-"nodes": [{"mesh": 0}]}"""
+    var json: String = #raw """
+        {"asset": {"version": "2.0"}, "extensionsUsed": ["EXT_meshopt_compression"], "extensionsRequired": ["EXT_meshopt_compression"],
+        "buffers": [{"uri": "data:application/octet-stream;base64,BUFFER", "byteLength": 36},
+        {"byteLength": 36, "extensions": {"EXT_meshopt_compression": {"fallback": true}}}],
+        "bufferViews": [{"buffer": 1, "byteLength": 36, "byteStride": 12,
+        "extensions": {"EXT_meshopt_compression": {"buffer": 0, "byteLength": 36, "byteStride": 12, "count": 3, "mode": "ATTRIBUTES"}}}],
+        "accessors": [{"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}}]}],
+        "nodes": [{"mesh": 0}]}
+        """
     json.replace("BUFFER", Base64.encode(inverted.toSlice()))
     Swag.require(decodeFailure(json).startsWith("glTF buffer view 0 cannot be decompressed: "))
 
@@ -78,12 +80,14 @@ impl Gltf.IImageDecoder for WhiteImageDecoder
 {
     let red:  [8] u8 = [255, 0, 0, 255, 255, 0, 0, 255]
     let ktx2         = expect Pixel.Image.create(2, 1, .RGBA8, red).encodeToBytes("red.ktx2")
-    var json: String = #raw """{"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_texture_basisu"], "extensionsRequired": ["KHR_texture_basisu"],
-"buffers": [{"uri": "data:application/octet-stream;base64,BUFFER", "byteLength": SIZE}],
-"bufferViews": [{"buffer": 0, "byteLength": SIZE}],
-"images": [{"bufferView": 0, "mimeType": "image/ktx2"}],
-"textures": [{"extensions": {"KHR_texture_basisu": {"source": 0}}}],
-"materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}]}"""
+    var json: String = #raw """
+        {"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_texture_basisu"], "extensionsRequired": ["KHR_texture_basisu"],
+        "buffers": [{"uri": "data:application/octet-stream;base64,BUFFER", "byteLength": SIZE}],
+        "bufferViews": [{"buffer": 0, "byteLength": SIZE}],
+        "images": [{"bufferView": 0, "mimeType": "image/ktx2"}],
+        "textures": [{"extensions": {"KHR_texture_basisu": {"source": 0}}}],
+        "materials": [{"pbrMetallicRoughness": {"baseColorTexture": {"index": 0}}}]}
+        """
     json.replace("BUFFER", Base64.encode(ktx2.toSlice()))
     json.replace("SIZE", Format.toString("%", ktx2.count))
 
@@ -126,13 +130,15 @@ impl Gltf.IPrimitiveDecoder for TriangleDecoder
 // rejects bytes that are not a Draco stream; a registered decoder replaces it.
 #test
 {
-    let json = #raw """{"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_draco_mesh_compression"], "extensionsRequired": ["KHR_draco_mesh_compression"],
-"buffers": [{"uri": "data:application/octet-stream;base64,AAAA", "byteLength": 3}],
-"bufferViews": [{"buffer": 0, "byteLength": 3}],
-"accessors": [{"componentType": 5126, "count": 3, "type": "VEC3"}, {"componentType": 5123, "count": 3, "type": "SCALAR"}],
-"meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1,
-  "extensions": {"KHR_draco_mesh_compression": {"bufferView": 0, "attributes": {"POSITION": 7}}}}]}],
-"nodes": [{"mesh": 0}]}"""
+    let json = #raw """
+        {"asset": {"version": "2.0"}, "extensionsUsed": ["KHR_draco_mesh_compression"], "extensionsRequired": ["KHR_draco_mesh_compression"],
+        "buffers": [{"uri": "data:application/octet-stream;base64,AAAA", "byteLength": 3}],
+        "bufferViews": [{"buffer": 0, "byteLength": 3}],
+        "accessors": [{"componentType": 5126, "count": 3, "type": "VEC3"}, {"componentType": 5123, "count": 3, "type": "SCALAR"}],
+        "meshes": [{"primitives": [{"attributes": {"POSITION": 0}, "indices": 1,
+        "extensions": {"KHR_draco_mesh_compression": {"bufferView": 0, "attributes": {"POSITION": 7}}}}]}],
+        "nodes": [{"mesh": 0}]}
+        """
     Swag.require(decodeFailure(json).startsWith("glTF mesh 0 primitive 0 cannot be decompressed: "))
 
     Gltf.registerDecoder!{TriangleDecoder}()

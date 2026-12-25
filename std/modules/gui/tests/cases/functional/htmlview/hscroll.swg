@@ -8,10 +8,12 @@ using Core
     var host: Testing.HeadlessHost
     host.setup(1050, 240)
     let view = HtmlView.createText(ref host.root, """
-<style>body,pre{margin:0}#fraction{width:50%;height:12px}</style>
-<div id="fraction"></div><pre id="code">012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789<a id="link" href="#destination">link</a> <span id="tail">TAIL_VALUE</span></pre>
-<p id="destination">After the wide line</p>
-""")
+
+        <style>body,pre{margin:0}#fraction{width:50%;height:12px}</style>
+        <div id="fraction"></div><pre id="code">012345678901234567890123456789012345678901234567890123456789012345678901234567890123456789<a id="link" href="#destination">link</a> <span id="tail">TAIL_VALUE</span></pre>
+        <p id="destination">After the wide line</p>
+
+        """)
     view.resize(400, 240)
     view.applyLayout()
     view.rebuild()
@@ -76,10 +78,12 @@ using Core
     var host: Testing.HeadlessHost
     host.setup(400, 180)
     let view = HtmlView.createText(ref host.root, """
-<style>body{margin:0}section{width:180px}pre{width:750px;margin:0}</style>
-<section style="overflow:hidden"><pre>This content is wider than its clip.</pre></section>
-<section style="overflow:auto"><pre>Another independently clipped region.</pre></section>
-""")
+
+        <style>body{margin:0}section{width:180px}pre{width:750px;margin:0}</style>
+        <section style="overflow:hidden"><pre>This content is wider than its clip.</pre></section>
+        <section style="overflow:auto"><pre>Another independently clipped region.</pre></section>
+
+        """)
     view.resize(400, 180)
     view.applyLayout()
     view.rebuild()

@@ -144,16 +144,18 @@ using Core, Viewers
     let entry = ref entries[0]
     entry.name = "word/document.xml"
     entry.plain.add("""
+
         <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
-          <w:tbl>
-            <w:tr><w:trPr><w:tblHeader/></w:trPr>
-              <w:tc><w:p><w:bookmarkStart w:id="1" w:name="TableHeading"/><w:r><w:t>Heading</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p></w:tc>
-            </w:tr>
-            <w:tr><w:trPr><w:tblHeader w:val="false"/></w:trPr><w:tc><w:p><w:r><w:t>First body row</w:t></w:r></w:p></w:tc></w:tr>
-            <w:tr><w:tc><w:p><w:r><w:rPr><w:b/></w:rPr><w:lastRenderedPageBreak/><w:t>Second body row</w:t></w:r></w:p></w:tc></w:tr>
-          </w:tbl>
-          <w:sectPr/>
+        <w:tbl>
+        <w:tr><w:trPr><w:tblHeader/></w:trPr>
+        <w:tc><w:p><w:bookmarkStart w:id="1" w:name="TableHeading"/><w:r><w:t>Heading</w:t></w:r><w:bookmarkEnd w:id="1"/></w:p></w:tc>
+        </w:tr>
+        <w:tr><w:trPr><w:tblHeader w:val="false"/></w:trPr><w:tc><w:p><w:r><w:t>First body row</w:t></w:r></w:p></w:tc></w:tr>
+        <w:tr><w:tc><w:p><w:r><w:rPr><w:b/></w:rPr><w:lastRenderedPageBreak/><w:t>Second body row</w:t></w:r></w:p></w:tc></w:tr>
+        </w:tbl>
+        <w:sectPr/>
         </w:body></w:document>
+
         """)
     entry.packed = entry.plain
     let path = Gui.Testing.tempFilePath("scope-word-leading-table-break-", ".docx")
@@ -173,16 +175,18 @@ using Core, Viewers
     let entry = ref entries[0]
     entry.name = "word/document.xml"
     entry.plain.add("""
+
         <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
-          <w:p><w:r><w:t>Before table</w:t></w:r></w:p>
-          <w:tbl>
-            <w:tr><w:tc><w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>Outer row</w:t></w:r></w:p>
-              <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Inner row</w:t><w:br w:type="page"/><w:t> still here</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
-            </w:tc></w:tr>
-            <w:tr><w:tc><w:p><w:r><w:t>Following row</w:t></w:r></w:p></w:tc></w:tr>
-          </w:tbl>
-          <w:sectPr/>
+        <w:p><w:r><w:t>Before table</w:t></w:r></w:p>
+        <w:tbl>
+        <w:tr><w:tc><w:p><w:pPr><w:pageBreakBefore/></w:pPr><w:r><w:t>Outer row</w:t></w:r></w:p>
+        <w:tbl><w:tr><w:tc><w:p><w:r><w:t>Inner row</w:t><w:br w:type="page"/><w:t> still here</w:t></w:r></w:p></w:tc></w:tr></w:tbl>
+        </w:tc></w:tr>
+        <w:tr><w:tc><w:p><w:r><w:t>Following row</w:t></w:r></w:p></w:tc></w:tr>
+        </w:tbl>
+        <w:sectPr/>
         </w:body></w:document>
+
         """)
     entry.packed = entry.plain
     let path = Gui.Testing.tempFilePath("scope-word-nested-table-break-", ".docx")
@@ -201,12 +205,14 @@ using Core, Viewers
 #test
 {
     const Source = """
+
         <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>
-          <w:p><w:pPr><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>
-            <w:sectPrChange w:id="1" w:author="A"><w:sectPr><w:pgSz w:w="6000" w:h="6000"/></w:sectPr></w:sectPrChange></w:sectPr></w:pPr><w:r><w:t>Portrait</w:t></w:r></w:p>
-          <w:p><w:r><w:t>Wide one</w:t><w:br w:type="page"/><w:t>Wide two</w:t></w:r></w:p>
-          <w:sectPr><w:pgSz w:w="15840" w:h="12240"/></w:sectPr>
-        </w:body></w:document>"""
+        <w:p><w:pPr><w:sectPr><w:pgSz w:w="12240" w:h="15840"/><w:pgMar w:top="1440" w:right="1440" w:bottom="1440" w:left="1440"/>
+        <w:sectPrChange w:id="1" w:author="A"><w:sectPr><w:pgSz w:w="6000" w:h="6000"/></w:sectPr></w:sectPrChange></w:sectPr></w:pPr><w:r><w:t>Portrait</w:t></w:r></w:p>
+        <w:p><w:r><w:t>Wide one</w:t><w:br w:type="page"/><w:t>Wide two</w:t></w:r></w:p>
+        <w:sectPr><w:pgSz w:w="15840" w:h="12240"/></w:sectPr>
+        </w:body></w:document>
+        """
     let entries: [1] StoredZipFile = [{name: "word/document.xml", bytes: cast([..] const u8, Source)}]
     let path = Gui.Testing.tempFilePath("scope-word-sections-", ".docx")
     defer discard catch File.delete(path)

@@ -6,9 +6,11 @@ using Core
 #test
 {
     const Source = """
+
         <svg width='37' height='29'>
-          <path fill='#244769' fill-rule='%' d='M1.25 1H35.5V27H1.25Z M7 5H22V17H7Z'/>
+        <path fill='#244769' fill-rule='%' d='M1.25 1H35.5V27H1.25Z M7 5H22V17H7Z'/>
         </svg>
+
         """
     for rule in ["evenodd", "nonzero"]
     {
@@ -37,11 +39,13 @@ using Core
 #test
 {
     const Source = """
+
         <svg width='40' height='25' fill='#b8286d'>
-          <path d='M1 1H25V19H1Z' fill-opacity='.5'/>
-          <path d='M15 5H38V23H15Z' fill-opacity='.5'/>
-          <path d='M0 0H40V25H0Z' opacity='0'/>
+        <path d='M1 1H25V19H1Z' fill-opacity='.5'/>
+        <path d='M15 5H38V23H15Z' fill-opacity='.5'/>
+        <path d='M0 0H40V25H0Z' opacity='0'/>
         </svg>
+
         """
     let drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
     let image   = drawing.rasterize(40, 25, 1)
@@ -56,11 +60,13 @@ using Core
 #test
 {
     const Source = """
+
         <svg width='48' height='32'>
-          <path fill-rule='evenodd' d='M1 1H47V31H1Z M2 2C12 2 12 6 2 6Z
-                                     M35 22C45 22 45 28 35 28Z
-                                     M14 16C18 16 26 2 28 16C24 30 18 16 14 16Z'/>
+        <path fill-rule='evenodd' d='M1 1H47V31H1Z M2 2C12 2 12 6 2 6Z
+                       M35 22C45 22 45 28 35 28Z
+                       M14 16C18 16 26 2 28 16C24 30 18 16 14 16Z'/>
         </svg>
+
         """
     let drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
     var cpu:      RenderCpu
@@ -84,11 +90,13 @@ using Core
 #test
 {
     const Source = """
+
         <svg width='40' height='24'>
-          <defs><clipPath id='c'><rect width='13' height='20'/></clipPath></defs>
-          <g clip-path='url(#c)'><path d='M1.25 1H37V23H1.25Z' fill='#162442'/></g>
-          <path d='M22 4H35V18H22Z' fill='#b8286d'/>
+        <defs><clipPath id='c'><rect width='13' height='20'/></clipPath></defs>
+        <g clip-path='url(#c)'><path d='M1.25 1H37V23H1.25Z' fill='#162442'/></g>
+        <path d='M22 4H35V18H22Z' fill='#b8286d'/>
         </svg>
+
         """
     let drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
     let image   = drawing.rasterize(40, 24, 1)
@@ -112,11 +120,13 @@ using Core
 #test
 {
     const Source = """
+
         <svg width='33' height='25'>
-          <defs><clipPath id='c'><rect x='5.25' y='3' width='19.5' height='16'/></clipPath></defs>
-          <path clip-path='url(#c)' d='M0 10H28' stroke='#ff0000' stroke-opacity='.5' stroke-width='4'/>
-          <rect x='27' y='16' width='4' height='4' fill='#0000ff'/>
+        <defs><clipPath id='c'><rect x='5.25' y='3' width='19.5' height='16'/></clipPath></defs>
+        <path clip-path='url(#c)' d='M0 10H28' stroke='#ff0000' stroke-opacity='.5' stroke-width='4'/>
+        <rect x='27' y='16' width='4' height='4' fill='#0000ff'/>
         </svg>
+
         """
     let drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
     var cpu:      RenderCpu
@@ -138,10 +148,12 @@ using Core
 #test
 {
     const Source = """
+
         <svg width='25' height='21'>
-          <path d='M1.5 1.5H22V19H1.5Z' fill-opacity='.5'/>
-          <path d='M1.5 1.5H13V16H1.5Z' fill-opacity='.5'/>
+        <path d='M1.5 1.5H22V19H1.5Z' fill-opacity='.5'/>
+        <path d='M1.5 1.5H13V16H1.5Z' fill-opacity='.5'/>
         </svg>
+
         """
     let drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
     let image   = drawing.rasterize(25, 21, 2)
@@ -157,9 +169,11 @@ using Core
 #test
 {
     const Source = """
+
         <svg width='11' height='7'>
-          <path d='M1 .125H4V.375H1Z M5 .15625H8V.34375H5Z M1 1.625H4V1.375H1Z'/>
+        <path d='M1 .125H4V.375H1Z M5 .15625H8V.34375H5Z M1 1.625H4V1.375H1Z'/>
         </svg>
+
         """
     let drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
     let image   = drawing.rasterize(11, 7, 1)
@@ -173,14 +187,18 @@ using Core
 #test
 {
     const ShortNumbers = """
+
         <svg width='32' height='20'>
-          <path d='M+2 1e0l+12-0 0+9-1.2e1 .0Z M1.6e1,2H2e1v+8h-4z M24 3L+28 3 +26 1e1'/>
+        <path d='M+2 1e0l+12-0 0+9-1.2e1 .0Z M1.6e1,2H2e1v+8h-4z M24 3L+28 3 +26 1e1'/>
         </svg>
+
         """
     const Equivalent   = """
+
         <svg width='32' height='20'>
-          <path d='M2 1H14V10H2Z M16 2H20V10H16Z M24 3L28 3 26 10Z'/>
+        <path d='M2 1H14V10H2Z M16 2H20V10H16Z M24 3L28 3 26 10Z'/>
         </svg>
+
         """
     let options   = Svg.ParseOptions{preferScanFills: true}
     let drawing   = expect Svg.Drawing.parse(ShortNumbers, options)
@@ -399,11 +417,13 @@ using Core
 {
     const Width = 2053
     let drawing = expect Svg.Drawing.parse("""
+
         <svg width='2053' height='14' fill='#4433a1'>
-          <path fill-opacity='.46' d='M.125 1.25h27.5v11.5h-27.5z'/>
-          <path fill-opacity='.37' d='M.625 2.375h18l8 8h-18z'/>
-          <path d='M6.25 4.75h16.5v5.25h-16.5z'/>
-        </svg>""", {preferScanFills: true})
+        <path fill-opacity='.46' d='M.125 1.25h27.5v11.5h-27.5z'/>
+        <path fill-opacity='.37' d='M.625 2.375h18l8 8h-18z'/>
+        <path d='M6.25 4.75h16.5v5.25h-16.5z'/>
+        </svg>
+        """, {preferScanFills: true})
     var cpu:      RenderCpu
     let renderer: IRenderer = ref cpu
     renderer.init()
@@ -422,10 +442,12 @@ using Core
 #test
 {
     const Preprojected = """
+
         <svg width="32" height="24">
-          <path fill-rule="nonzero" d="M-4 -2H32V14H-4Z M16 7.875L10 12H22Z"/>
-          <path fill-rule="evenodd" d="M-4 15H32V26H-4Z M16 15.875L22 21H10Z"/>
+        <path fill-rule="nonzero" d="M-4 -2H32V14H-4Z M16 7.875L10 12H22Z"/>
+        <path fill-rule="evenodd" d="M-4 15H32V26H-4Z M16 15.875L22 21H10Z"/>
         </svg>
+
         """
     let source    = expect File.readAllText(getTestFixturePath("svg.scanfill.axis-aligned.svg"))
     let options   = Svg.ParseOptions{preferScanFills: true}

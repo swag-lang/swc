@@ -32,35 +32,37 @@ private func drawingWorkbook(drawing: string)->String
 #test
 {
     const Drawing = """
+
         <xdr:wsDr>
-          <xdr:absoluteAnchor><xdr:pos x="381000" y="381000"/><xdr:ext cx="1905000" cy="952500"/>
-            <xdr:grpSp><xdr:nvGrpSpPr/>
-              <xdr:grpSpPr><a:xfrm><a:off x="381000" y="381000"/><a:ext cx="1905000" cy="952500"/><a:chOff x="9525" y="9525"/><a:chExt cx="952500" cy="476250"/></a:xfrm></xdr:grpSpPr>
-              <xdr:sp><xdr:spPr><a:xfrm><a:off x="9525" y="9525"/><a:ext cx="476250" cy="238125"/></a:xfrm>
-                <a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="C02030"/></a:solidFill></xdr:spPr></xdr:sp>
-              <xdr:sp><xdr:spPr><a:xfrm flipV="1"><a:off x="485775" y="247650"/><a:ext cx="476250" cy="238125"/></a:xfrm>
-                <a:prstGeom prst="triangle"/><a:solidFill><a:srgbClr val="2040C0"/></a:solidFill></xdr:spPr></xdr:sp>
-            </xdr:grpSp><xdr:clientData/>
-          </xdr:absoluteAnchor>
-          <xdr:absoluteAnchor><xdr:pos x="2857500" y="381000"/><xdr:ext cx="952500" cy="952500"/>
-            <xdr:grpSp><xdr:nvGrpSpPr/>
-              <xdr:grpSpPr><a:xfrm rot="5400000" flipH="1"><a:off x="2857500" y="381000"/><a:ext cx="952500" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm></xdr:grpSpPr>
-              <xdr:grpSp><xdr:nvGrpSpPr/>
-                <xdr:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="476250" cy="190500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="381000"/></a:xfrm></xdr:grpSpPr>
-                <xdr:sp><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="381000"/></a:xfrm>
-                  <a:prstGeom prst="rtTriangle"/><a:solidFill><a:srgbClr val="20A040"/></a:solidFill></xdr:spPr></xdr:sp>
-              </xdr:grpSp>
-            </xdr:grpSp><xdr:clientData/>
-          </xdr:absoluteAnchor>
-          <xdr:absoluteAnchor><xdr:pos x="381000" y="1714500"/><xdr:ext cx="1905000" cy="571500"/>
-            <xdr:cxnSp><xdr:nvCxnSpPr/><xdr:spPr><a:xfrm flipV="1"><a:off x="381000" y="1714500"/><a:ext cx="1905000" cy="571500"/></a:xfrm>
-              <a:prstGeom prst="straightConnector1"/><a:ln w="38100"><a:solidFill><a:srgbClr val="101010"/></a:solidFill><a:tailEnd type="triangle"/></a:ln></xdr:spPr></xdr:cxnSp><xdr:clientData/>
-          </xdr:absoluteAnchor>
-          <xdr:absoluteAnchor><xdr:pos x="2857500" y="1714500"/><xdr:ext cx="952500" cy="571500"/>
-            <xdr:cxnSp><xdr:nvCxnSpPr/><xdr:spPr><a:xfrm><a:off x="2857500" y="1714500"/><a:ext cx="952500" cy="571500"/></a:xfrm>
-              <a:prstGeom prst="bentConnector3"/><a:ln w="38100"><a:solidFill><a:srgbClr val="803090"/></a:solidFill></a:ln></xdr:spPr></xdr:cxnSp><xdr:clientData/>
-          </xdr:absoluteAnchor>
-        </xdr:wsDr>"""
+        <xdr:absoluteAnchor><xdr:pos x="381000" y="381000"/><xdr:ext cx="1905000" cy="952500"/>
+        <xdr:grpSp><xdr:nvGrpSpPr/>
+        <xdr:grpSpPr><a:xfrm><a:off x="381000" y="381000"/><a:ext cx="1905000" cy="952500"/><a:chOff x="9525" y="9525"/><a:chExt cx="952500" cy="476250"/></a:xfrm></xdr:grpSpPr>
+        <xdr:sp><xdr:spPr><a:xfrm><a:off x="9525" y="9525"/><a:ext cx="476250" cy="238125"/></a:xfrm>
+        <a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="C02030"/></a:solidFill></xdr:spPr></xdr:sp>
+        <xdr:sp><xdr:spPr><a:xfrm flipV="1"><a:off x="485775" y="247650"/><a:ext cx="476250" cy="238125"/></a:xfrm>
+        <a:prstGeom prst="triangle"/><a:solidFill><a:srgbClr val="2040C0"/></a:solidFill></xdr:spPr></xdr:sp>
+        </xdr:grpSp><xdr:clientData/>
+        </xdr:absoluteAnchor>
+        <xdr:absoluteAnchor><xdr:pos x="2857500" y="381000"/><xdr:ext cx="952500" cy="952500"/>
+        <xdr:grpSp><xdr:nvGrpSpPr/>
+        <xdr:grpSpPr><a:xfrm rot="5400000" flipH="1"><a:off x="2857500" y="381000"/><a:ext cx="952500" cy="952500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="952500"/></a:xfrm></xdr:grpSpPr>
+        <xdr:grpSp><xdr:nvGrpSpPr/>
+        <xdr:grpSpPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="476250" cy="190500"/><a:chOff x="0" y="0"/><a:chExt cx="952500" cy="381000"/></a:xfrm></xdr:grpSpPr>
+        <xdr:sp><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="381000"/></a:xfrm>
+        <a:prstGeom prst="rtTriangle"/><a:solidFill><a:srgbClr val="20A040"/></a:solidFill></xdr:spPr></xdr:sp>
+        </xdr:grpSp>
+        </xdr:grpSp><xdr:clientData/>
+        </xdr:absoluteAnchor>
+        <xdr:absoluteAnchor><xdr:pos x="381000" y="1714500"/><xdr:ext cx="1905000" cy="571500"/>
+        <xdr:cxnSp><xdr:nvCxnSpPr/><xdr:spPr><a:xfrm flipV="1"><a:off x="381000" y="1714500"/><a:ext cx="1905000" cy="571500"/></a:xfrm>
+        <a:prstGeom prst="straightConnector1"/><a:ln w="38100"><a:solidFill><a:srgbClr val="101010"/></a:solidFill><a:tailEnd type="triangle"/></a:ln></xdr:spPr></xdr:cxnSp><xdr:clientData/>
+        </xdr:absoluteAnchor>
+        <xdr:absoluteAnchor><xdr:pos x="2857500" y="1714500"/><xdr:ext cx="952500" cy="571500"/>
+        <xdr:cxnSp><xdr:nvCxnSpPr/><xdr:spPr><a:xfrm><a:off x="2857500" y="1714500"/><a:ext cx="952500" cy="571500"/></a:xfrm>
+        <a:prstGeom prst="bentConnector3"/><a:ln w="38100"><a:solidFill><a:srgbClr val="803090"/></a:solidFill></a:ln></xdr:spPr></xdr:cxnSp><xdr:clientData/>
+        </xdr:absoluteAnchor>
+        </xdr:wsDr>
+        """
     let path = drawingWorkbook(Drawing)
     defer discard catch File.delete(path)
 
@@ -101,25 +103,27 @@ private func drawingWorkbook(drawing: string)->String
 #test
 {
     const Drawing = """
+
         <xdr:wsDr>
-          <xdr:absoluteAnchor><xdr:pos x="0" y="0"/><xdr:ext cx="952500" cy="952500"/>
-            <xdr:pic><xdr:blipFill><a:blip r:embed="missing"/></xdr:blipFill></xdr:pic><xdr:clientData/>
-          </xdr:absoluteAnchor>
-          <xdr:absoluteAnchor><xdr:pos x="0" y="0"/><xdr:ext cx="952500" cy="952500"/>
-            <mc:AlternateContent><mc:Choice Requires="xdr14"><xdr:contentPart/></mc:Choice><mc:Fallback/></mc:AlternateContent><xdr:clientData/>
-          </xdr:absoluteAnchor>
-          <xdr:absoluteAnchor><xdr:pos x="0" y="0"/><xdr:ext cx="952500" cy="952500"/>
-            <xdr:sp><xdr:nvSpPr><xdr:cNvPr id="4" name="Button" hidden="1"/></xdr:nvSpPr>
-              <xdr:spPr><a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="C02030"/></a:solidFill></xdr:spPr></xdr:sp><xdr:clientData/>
-          </xdr:absoluteAnchor>
-          <xdr:absoluteAnchor><xdr:pos x="0" y="0"/><xdr:ext cx="952500" cy="952500"/>
-            <mc:AlternateContent>
-              <mc:Choice Requires="sle15"><xdr:graphicFrame/></mc:Choice>
-              <mc:Fallback><xdr:sp><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm>
-                <a:prstGeom prst="diamond"/><a:solidFill><a:srgbClr val="2040C0"/></a:solidFill></xdr:spPr></xdr:sp></mc:Fallback>
-            </mc:AlternateContent><xdr:clientData/>
-          </xdr:absoluteAnchor>
-        </xdr:wsDr>"""
+        <xdr:absoluteAnchor><xdr:pos x="0" y="0"/><xdr:ext cx="952500" cy="952500"/>
+        <xdr:pic><xdr:blipFill><a:blip r:embed="missing"/></xdr:blipFill></xdr:pic><xdr:clientData/>
+        </xdr:absoluteAnchor>
+        <xdr:absoluteAnchor><xdr:pos x="0" y="0"/><xdr:ext cx="952500" cy="952500"/>
+        <mc:AlternateContent><mc:Choice Requires="xdr14"><xdr:contentPart/></mc:Choice><mc:Fallback/></mc:AlternateContent><xdr:clientData/>
+        </xdr:absoluteAnchor>
+        <xdr:absoluteAnchor><xdr:pos x="0" y="0"/><xdr:ext cx="952500" cy="952500"/>
+        <xdr:sp><xdr:nvSpPr><xdr:cNvPr id="4" name="Button" hidden="1"/></xdr:nvSpPr>
+        <xdr:spPr><a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="C02030"/></a:solidFill></xdr:spPr></xdr:sp><xdr:clientData/>
+        </xdr:absoluteAnchor>
+        <xdr:absoluteAnchor><xdr:pos x="0" y="0"/><xdr:ext cx="952500" cy="952500"/>
+        <mc:AlternateContent>
+        <mc:Choice Requires="sle15"><xdr:graphicFrame/></mc:Choice>
+        <mc:Fallback><xdr:sp><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm>
+        <a:prstGeom prst="diamond"/><a:solidFill><a:srgbClr val="2040C0"/></a:solidFill></xdr:spPr></xdr:sp></mc:Fallback>
+        </mc:AlternateContent><xdr:clientData/>
+        </xdr:absoluteAnchor>
+        </xdr:wsDr>
+        """
     let path = drawingWorkbook(Drawing)
     defer discard catch File.delete(path)
     let workbook = expect Xlsx.Workbook.load(path)
@@ -133,13 +137,15 @@ private func drawingWorkbook(drawing: string)->String
 #test
 {
     const Drawing = """
+
         <xdr:wsDr>
-          <xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>952500</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>190500</xdr:rowOff></xdr:from>
-            <xdr:ext cx="381000" cy="762000"/>
-            <xdr:sp><xdr:spPr><a:xfrm rot="16200000"><a:off x="762000" y="381000"/><a:ext cx="762000" cy="381000"/></a:xfrm>
-              <a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="2040C0"/></a:solidFill></xdr:spPr></xdr:sp><xdr:clientData/>
-          </xdr:oneCellAnchor>
-        </xdr:wsDr>"""
+        <xdr:oneCellAnchor><xdr:from><xdr:col>0</xdr:col><xdr:colOff>952500</xdr:colOff><xdr:row>0</xdr:row><xdr:rowOff>190500</xdr:rowOff></xdr:from>
+        <xdr:ext cx="381000" cy="762000"/>
+        <xdr:sp><xdr:spPr><a:xfrm rot="16200000"><a:off x="762000" y="381000"/><a:ext cx="762000" cy="381000"/></a:xfrm>
+        <a:prstGeom prst="rect"/><a:solidFill><a:srgbClr val="2040C0"/></a:solidFill></xdr:spPr></xdr:sp><xdr:clientData/>
+        </xdr:oneCellAnchor>
+        </xdr:wsDr>
+        """
     let path = drawingWorkbook(Drawing)
     defer discard catch File.delete(path)
 
@@ -166,10 +172,12 @@ private func drawingWorkbook(drawing: string)->String
 #test
 {
     const Pattern = """
+
         <xdr:wsDr><xdr:absoluteAnchor><xdr:pos x="0" y="0"/><xdr:ext cx="952500" cy="952500"/>
-          <xdr:sp><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/>
-            <a:solidFill><a:srgbClr val="2040C0"/></a:solidFill>%</xdr:spPr>
-            <xdr:txBody><a:bodyPr %/><a:p>%</a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:absoluteAnchor></xdr:wsDr>"""
+        <xdr:sp><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/>
+        <a:solidFill><a:srgbClr val="2040C0"/></a:solidFill>%</xdr:spPr>
+        <xdr:txBody><a:bodyPr %/><a:p>%</a:p></xdr:txBody></xdr:sp><xdr:clientData/></xdr:absoluteAnchor></xdr:wsDr>
+        """
     const Plain   = "<a:r><a:rPr sz='1100'/><a:t>Label</a:t></a:r>"
     let looks = [
         {look: "",                                                                                                   body: "",                   text: Plain,                                                                                   simplified: false},
@@ -195,16 +203,18 @@ private func drawingWorkbook(drawing: string)->String
 #test
 {
     const Drawing = """
+
         <xdr:wsDr>
-          <xdr:absoluteAnchor><xdr:pos x="0" y="0"/><xdr:ext cx="952500" cy="952500"/>
-            <xdr:pic><xdr:blipFill><a:blip r:embed="vector"/></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"/></xdr:spPr></xdr:pic><xdr:clientData/>
-          </xdr:absoluteAnchor>
-          <xdr:absoluteAnchor><xdr:pos x="0" y="0"/><xdr:ext cx="952500" cy="952500"/>
-            <xdr:sp><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/>
-              <a:blipFill><a:blip r:embed="vector"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>
-              <a:ln><a:solidFill><a:srgbClr val="2040C0"/></a:solidFill></a:ln></xdr:spPr></xdr:sp><xdr:clientData/>
-          </xdr:absoluteAnchor>
-        </xdr:wsDr>"""
+        <xdr:absoluteAnchor><xdr:pos x="0" y="0"/><xdr:ext cx="952500" cy="952500"/>
+        <xdr:pic><xdr:blipFill><a:blip r:embed="vector"/></xdr:blipFill><xdr:spPr><a:prstGeom prst="rect"/></xdr:spPr></xdr:pic><xdr:clientData/>
+        </xdr:absoluteAnchor>
+        <xdr:absoluteAnchor><xdr:pos x="0" y="0"/><xdr:ext cx="952500" cy="952500"/>
+        <xdr:sp><xdr:spPr><a:xfrm><a:off x="0" y="0"/><a:ext cx="952500" cy="952500"/></a:xfrm><a:prstGeom prst="rect"/>
+        <a:blipFill><a:blip r:embed="vector"/><a:stretch><a:fillRect/></a:stretch></a:blipFill>
+        <a:ln><a:solidFill><a:srgbClr val="2040C0"/></a:solidFill></a:ln></xdr:spPr></xdr:sp><xdr:clientData/>
+        </xdr:absoluteAnchor>
+        </xdr:wsDr>
+        """
     let path = drawingWorkbook(Drawing)
     defer discard catch File.delete(path)
     let workbook = expect Xlsx.Workbook.load(path)

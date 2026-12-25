@@ -9,26 +9,28 @@ using Core
 //
 // `g_TestFailed` is the one of the runtime, which this text replaces: a test can read it, and clear it.
 private const VerdictText = """
-namespace Swag
-{
+
+    namespace Swag
+    {
     var g_TestFailed: bool
 
     func __failCheck(host: u64, message: maybe string, loc: SourceCodeLocation)
     {
-        let text = message orelse ""
-        let file = loc.fileName orelse ""
-        if __ReportCheck(host, cast(u64, text.buffer), text.count, cast(u64, file.buffer), file.count, loc.lineStart, loc.colStart) == 0
-        {
-            __failWith(host, 4, message, loc)
-        }
+    let text = message orelse ""
+    let file = loc.fileName orelse ""
+    if __ReportCheck(host, cast(u64, text.buffer), text.count, cast(u64, file.buffer), file.count, loc.lineStart, loc.colStart) == 0
+    {
+    __failWith(host, 4, message, loc)
+    }
 
-        g_TestFailed = true
+    g_TestFailed = true
     }
 
     func __beginTest() { g_TestFailed = false; }
     func __endTest(host: u64) { __EndChecks(host, g_TestFailed ? 1 : 0); }
-}
-"""
+    }
+
+    """
 
 // Holds a test and the function that runs it.
 struct JudgedTest

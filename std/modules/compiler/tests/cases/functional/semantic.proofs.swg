@@ -2,17 +2,19 @@
 // a call does not, whatever the function writes.
 
 private const Methods =
-    """struct S { p: maybe *s32, k: s32 }
-       impl S { mtd clear() { .p = null }; mtd const look()->s32 => .k; mtd take()->s32 { .p = null; return 1 }
-        mtd fails() fail { .p = null; fail 1_s32 } }
-       func free(s: *S) { s.p = null }
-       func change(s: *S) { s.p = null }
-       func changeField(p: *maybe *s32) { deref p = null }
-       func changeCount(k: *s32) { deref k = 2 }
-       func callIt(f: func||()) { f() }
-       func text()->maybe string { return "a" }
-       func other() {}
-       """
+    """
+        struct S { p: maybe *s32, k: s32 }
+        impl S { mtd clear() { .p = null }; mtd const look()->s32 => .k; mtd take()->s32 { .p = null; return 1 }
+         mtd fails() fail { .p = null; fail 1_s32 } }
+        func free(s: *S) { s.p = null }
+        func change(s: *S) { s.p = null }
+        func changeField(p: *maybe *s32) { deref p = null }
+        func changeCount(k: *s32) { deref k = 2 }
+        func callIt(f: func||()) { f() }
+        func text()->maybe string { return "a" }
+        func other() {}
+
+        """
 
 private const Message = "sema_err_nullable_deref: cannot dereference 'maybe *s32', which can still be null; [help] test the pointer against null before dereferencing. Use '!' only when null would break an invariant"
 
@@ -218,18 +220,20 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
 #test
 {
     let source =
-        """enum T { A, B }
-           union P(T) { case .A: a: s32
-            case .B: b: s32 }
-           struct C { f: maybe func(), n: s32 }
-           struct S { p: P, c: C, k: s32 }
-           func hello() { Swag.print("h") }
-           impl S { mtd count() { .k += 1; .next() }
-            mtd next() { .k += 1 }
-            mtd test() { if .c.f { .count(); .c.f() }
-             if .p is .A { .count(); Swag.print(.p.a, .k) } } }
-           #main { var s = S{p: .A{7}, c: C{ref hello, 0}, k: 0}
-            s.test() }"""
+        """
+            enum T { A, B }
+            union P(T) { case .A: a: s32
+             case .B: b: s32 }
+            struct C { f: maybe func(), n: s32 }
+            struct S { p: P, c: C, k: s32 }
+            func hello() { Swag.print("h") }
+            impl S { mtd count() { .k += 1; .next() }
+             mtd next() { .k += 1 }
+             mtd test() { if .c.f { .count(); .c.f() }
+              if .p is .A { .count(); Swag.print(.p.a, .k) } } }
+            #main { var s = S{p: .A{7}, c: C{ref hello, 0}, k: 0}
+             s.test() }
+            """
     expectOutput(source, "h74")
 }
 
@@ -237,10 +241,12 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
 #test
 {
     let source =
-        """struct S { p: maybe *S, k: s32 }
-           impl S { mtd clear() { .p = null; .k = 5 } }
-           #main { var o: S; var s = S{ref o, 1}
-            if s.p { s.p.clear(); Swag.print(s.p.k) } }"""
+        """
+            struct S { p: maybe *S, k: s32 }
+            impl S { mtd clear() { .p = null; .k = 5 } }
+            #main { var o: S; var s = S{ref o, 1}
+             if s.p { s.p.clear(); Swag.print(s.p.k) } }
+            """
     expectOutput(source, "5")
 }
 
@@ -264,20 +270,22 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
 #test
 {
     let source =
-        """struct V { file: maybe *s32; n: s32 }
-           interface IBack { mtd frames(v: *V)->s32 }
-           struct Back { x: s32 }
-           impl IBack for Back { mtd impl frames(v: *V)->s32 { v.n += 1; return v.n } }
-           var g: Back
-           func tick(v: *V) { v.n += 1 }
-           impl V { mtd frames()->s32 { let b: IBack = g; return b.frames(me) }
-               mtd next() { tick(me) }
-               mtd read()->s32 { if not .file { return 0 }
-                   .next()
-                   let n = .frames()
-                   tick(me)
-                   return n + deref .file } }
-           #main { var x = 5_s32; var v = V{ref x, 0}; Swag.print(v.read()) }"""
+        """
+            struct V { file: maybe *s32; n: s32 }
+            interface IBack { mtd frames(v: *V)->s32 }
+            struct Back { x: s32 }
+            impl IBack for Back { mtd impl frames(v: *V)->s32 { v.n += 1; return v.n } }
+            var g: Back
+            func tick(v: *V) { v.n += 1 }
+            impl V { mtd frames()->s32 { let b: IBack = g; return b.frames(me) }
+                mtd next() { tick(me) }
+                mtd read()->s32 { if not .file { return 0 }
+                    .next()
+                    let n = .frames()
+                    tick(me)
+                    return n + deref .file } }
+            #main { var x = 5_s32; var v = V{ref x, 0}; Swag.print(v.read()) }
+            """
     expectOutput(source, "7")
 }
 
@@ -285,15 +293,17 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
 #test
 {
     let source =
-        """struct D { n: s32 }
-           impl D { mtd read(i: s32)->s32 { .n += i; return .n } }
-           struct R { d: maybe *D }
-           impl R { mtd read()->s32 { let d = .d
-                   if not d { return 0 }
-                   var sum = 0_s32
-                   for i in 3 { sum += d.read(cast(s32, i)) }
-                   return sum } }
-           #main { var d: D; var r = R{ref d}; Swag.print(r.read()) }"""
+        """
+            struct D { n: s32 }
+            impl D { mtd read(i: s32)->s32 { .n += i; return .n } }
+            struct R { d: maybe *D }
+            impl R { mtd read()->s32 { let d = .d
+                    if not d { return 0 }
+                    var sum = 0_s32
+                    for i in 3 { sum += d.read(cast(s32, i)) }
+                    return sum } }
+            #main { var d: D; var r = R{ref d}; Swag.print(r.read()) }
+            """
     expectOutput(source, "4")
 }
 
@@ -301,22 +311,24 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
 #test
 {
     let source =
-        """struct Sps { width: s32 }
-           impl Sps { mtd offset()->s32 { .width += 1; return .width } }
-           struct Dec { sps: maybe *Sps; list: [2, 2] s32; info: [2] s32 }
-           struct P { dec: maybe *Dec; qp: s32 }
-           impl P { mtd apply() { .qp = .dec!.sps!.offset() }
-               mtd note() { let dec = unwrap .dec
-                   let a = ref dec.info[0]
-                   let b = ref dec.list[1, 1]
-                   deref a = 1
-                   deref b = 1 }
-               mtd run()->s32 { if not .dec { return 0 }
-                   if not .dec.sps { return 1 }
-                   .apply()
-                   .note()
-                   return .dec.sps.width + .qp } }
-           #main { var s: Sps; var d: Dec; d.sps = ref s; var p: P; p.dec = ref d; Swag.print(p.run()) }"""
+        """
+            struct Sps { width: s32 }
+            impl Sps { mtd offset()->s32 { .width += 1; return .width } }
+            struct Dec { sps: maybe *Sps; list: [2, 2] s32; info: [2] s32 }
+            struct P { dec: maybe *Dec; qp: s32 }
+            impl P { mtd apply() { .qp = .dec!.sps!.offset() }
+                mtd note() { let dec = unwrap .dec
+                    let a = ref dec.info[0]
+                    let b = ref dec.list[1, 1]
+                    deref a = 1
+                    deref b = 1 }
+                mtd run()->s32 { if not .dec { return 0 }
+                    if not .dec.sps { return 1 }
+                    .apply()
+                    .note()
+                    return .dec.sps.width + .qp } }
+            #main { var s: Sps; var d: Dec; d.sps = ref s; var p: P; p.dec = ref d; Swag.print(p.run()) }
+            """
     expectOutput(source, "2")
 }
 
@@ -324,39 +336,41 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
 #test
 {
     let source =
-        """struct M { n: s32 }
-           impl M { mtd lock() { .n += 1 } }
-           struct S { m: M; k: s32 }
-           func locked(m: *M) { m.lock() }
-           #[Swag.Macro]
-           func twice(what: #code)
-           {
-               let count = 1
-               defer discard count
-               #inject(what)
-           }
-           var g: s32
-           func may()->s32 fail
-           {
-               if g < 0 { fail 1_s32 }
-               return 2
-           }
-           func read(s: maybe *S)->s32 fail
-           {
-               if not s { return 0 }
-               locked(ref s.m)
-               twice()
-               {
-                   let a = try may()
-                   s.k += a
-               }
-               twice()
-               {
-                   s.k += try may()
-               }
-               return s.k + s.m.n
-           }
-           #main { var s: S; Swag.print(catch read(ref s) orelse 9) }"""
+        """
+            struct M { n: s32 }
+            impl M { mtd lock() { .n += 1 } }
+            struct S { m: M; k: s32 }
+            func locked(m: *M) { m.lock() }
+            #[Swag.Macro]
+            func twice(what: #code)
+            {
+                let count = 1
+                defer discard count
+                #inject(what)
+            }
+            var g: s32
+            func may()->s32 fail
+            {
+                if g < 0 { fail 1_s32 }
+                return 2
+            }
+            func read(s: maybe *S)->s32 fail
+            {
+                if not s { return 0 }
+                locked(ref s.m)
+                twice()
+                {
+                    let a = try may()
+                    s.k += a
+                }
+                twice()
+                {
+                    s.k += try may()
+                }
+                return s.k + s.m.n
+            }
+            #main { var s: S; Swag.print(catch read(ref s) orelse 9) }
+            """
     expectOutput(source, "5")
 }
 
@@ -364,21 +378,23 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
 #test
 {
     let source =
-        """struct Dec { n: s32 }
-           struct P { dec: maybe *Dec; qp: s32 }
-           impl P
-           {
-               #[Swag.Mixin]
-               mtd bump() { .qp += 1 }
-               mtd read()->s32 { .bump(); return .qp }
-               mtd run()->s32
-               {
-                   if not .dec { return 0 }
-                   discard .read()
-                   return .dec.n + .qp
-               }
-           }
-           #main { var d = Dec{4}; var p = P{ref d, 1}; Swag.print(p.run()) }"""
+        """
+            struct Dec { n: s32 }
+            struct P { dec: maybe *Dec; qp: s32 }
+            impl P
+            {
+                #[Swag.Mixin]
+                mtd bump() { .qp += 1 }
+                mtd read()->s32 { .bump(); return .qp }
+                mtd run()->s32
+                {
+                    if not .dec { return 0 }
+                    discard .read()
+                    return .dec.n + .qp
+                }
+            }
+            #main { var d = Dec{4}; var p = P{ref d, 1}; Swag.print(p.run()) }
+            """
     expectOutput(source, "6")
 }
 
@@ -392,20 +408,22 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
 #test
 {
     let source =
-        """struct S { p: maybe *s32 }
-           #[Swag.Inline] func some(x: s32)->s32 => x
-           struct R { v: s32 }
-           struct St { refr: maybe *R }
-           struct W { style: St }
-           impl W
-           {
-               #[Swag.Inline]
-               {
-                   mtd metrics()->s32 { return .style.refr!.v }
-                   mtd met2() => ref .style.refr!.v
-               }
-           }
-           #main { var r = R{3}; var w: W; w.style.refr = ref r; Swag.print(w.metrics(), deref w.met2(), w.metrics()) }"""
+        """
+            struct S { p: maybe *s32 }
+            #[Swag.Inline] func some(x: s32)->s32 => x
+            struct R { v: s32 }
+            struct St { refr: maybe *R }
+            struct W { style: St }
+            impl W
+            {
+                #[Swag.Inline]
+                {
+                    mtd metrics()->s32 { return .style.refr!.v }
+                    mtd met2() => ref .style.refr!.v
+                }
+            }
+            #main { var r = R{3}; var w: W; w.style.refr = ref r; Swag.print(w.metrics(), deref w.met2(), w.metrics()) }
+            """
     expectOutput(source, "333")
 }
 
@@ -413,26 +431,28 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
 #test
 {
     let source =
-        """struct S { w: s32 }
-           struct D { k: maybe *S; n: s32 }
-           struct P { d: maybe *D; n: s32 }
-           impl P
-           {
-               mtd run()->s32
-               {
-                   let d   = unwrap .d
-                   let w   = d.k!.w
-                   var sum = 0_s32
-                   while .n < w
-                   {
-                       .n  = .n + 1
-                       sum += d.k!.w
-                   }
-           
-                   return sum
-               }
-           }
-           #main { var s = S{3}; var d: D; d.k = ref s; var p: P; p.d = ref d; Swag.print(p.run()) }"""
+        """
+            struct S { w: s32 }
+            struct D { k: maybe *S; n: s32 }
+            struct P { d: maybe *D; n: s32 }
+            impl P
+            {
+                mtd run()->s32
+                {
+                    let d   = unwrap .d
+                    let w   = d.k!.w
+                    var sum = 0_s32
+                    while .n < w
+                    {
+                        .n  = .n + 1
+                        sum += d.k!.w
+                    }
+
+                    return sum
+                }
+            }
+            #main { var s = S{3}; var d: D; d.k = ref s; var p: P; p.d = ref d; Swag.print(p.run()) }
+            """
     expectOutput(source, "9")
 }
 
@@ -440,11 +460,13 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
 #test
 {
     let source =
-        """struct S { w: s32 }
-           struct D { k: maybe *S; n: s32 }
-           struct P { d: maybe *D; n: s32 }
-           impl D { mtd test()->bool { return .n == .k!.w } }
-           #main { var s = S{3}; var d: D; d.k = ref s; d.n = 3; Swag.print(d.test()) }"""
+        """
+            struct S { w: s32 }
+            struct D { k: maybe *S; n: s32 }
+            struct P { d: maybe *D; n: s32 }
+            impl D { mtd test()->bool { return .n == .k!.w } }
+            #main { var s = S{3}; var d: D; d.k = ref s; d.n = 3; Swag.print(d.test()) }
+            """
     expectOutput(source, "true")
 }
 
@@ -463,21 +485,23 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
 #test
 {
     let source =
-        #raw """struct Count  { v: s32 }
-           struct Window { t: maybe *Count }
-           func fire(t: *Count) { t.v += 1; }
-           #main
-           {
-               var t: Count
-               var w = Window{t: ref t}
-               for 3 where w.t
-               {
-                   fire(unwrap w.t)
-                   w.t = null
-               }
+        #raw """
+            struct Count  { v: s32 }
+            struct Window { t: maybe *Count }
+            func fire(t: *Count) { t.v += 1; }
+            #main
+            {
+            var t: Count
+            var w = Window{t: ref t}
+            for 3 where w.t
+            {
+               fire(unwrap w.t)
+               w.t = null
+            }
 
-               Swag.print(t.v, "\n")
-           }"""
+            Swag.print(t.v, "\n")
+            }
+            """
     expectOutput(source, "1\n")
 }
 
@@ -485,15 +509,17 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
 #test
 {
     let source =
-        #raw """struct Event  { isSeen: bool; p: s32 }
-           struct Window { e: maybe *Event }
-           #main
-           {
-               var e = Event{true, 7}
-               var w = Window{e: ref e}
-               while w.e!.isSeen { e.isSeen = false; }
-               Swag.print(w.e.p, "\n")
-           }"""
+        #raw """
+            struct Event  { isSeen: bool; p: s32 }
+            struct Window { e: maybe *Event }
+            #main
+            {
+            var e = Event{true, 7}
+            var w = Window{e: ref e}
+            while w.e!.isSeen { e.isSeen = false; }
+            Swag.print(w.e.p, "\n")
+            }
+            """
     expectOutput(source, "7\n")
 }
 
@@ -501,25 +527,27 @@ private func expectKept(code: string, methods = "", caller = #callerlocation)
 #test
 {
     const Source = """
+
         struct S { x: s32 = 5 }
         #main
         {
-            let info = cast(*const Swag.TypeInfoStruct, #typeof(S))
-            var s: S
-            if info.opInit != null
-            {
-                let init = info.opInit
-                let same = init
-                s.x = 1
-                same(ref s)
-                Swag.print(s.x)
-            }
-
-            s.x = 2
-            let init = unwrap info.opInit
-            init(ref s)
-            Swag.print(s.x)
+        let info = cast(*const Swag.TypeInfoStruct, #typeof(S))
+        var s: S
+        if info.opInit != null
+        {
+        let init = info.opInit
+        let same = init
+        s.x = 1
+        same(ref s)
+        Swag.print(s.x)
         }
+
+        s.x = 2
+        let init = unwrap info.opInit
+        init(ref s)
+        Swag.print(s.x)
+        }
+
         """
     expectOutput(Source, "55")
     expectMessages("struct S { x: s32 }\nfunc f() { let i = cast(*const Swag.TypeInfoStruct, #typeof(S)); let d = i.opInit; var s: S; d(ref s) }", """2:94 sema_err_nullable_call: cannot call a 'maybe func(maybe *void)' value that can still be null; [help] test the function value against null before calling. Use '!' only when null would break an invariant""")

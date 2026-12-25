@@ -2,47 +2,49 @@
 
 using Core
 
-const Lines = """using Core
+const Lines = """
+    using Core
 
-                 struct Node { name: String; next: maybe *Node }
-                 struct Bag  { items: Array!{Node}; shown: maybe *Node; total: u64 }
+    struct Node { name: String; next: maybe *Node }
+    struct Bag  { items: Array!{Node}; shown: maybe *Node; total: u64 }
 
-                 interface Shape
-                 {
-                     mtd reset(node: *Node)
-                 }
+    interface Shape
+    {
+        mtd reset(node: *Node)
+    }
 
-                 impl Bag
-                 {
-                     mtd clear() { .items.clear() }
-                     mtd keep(node: *Node) { .shown = node }
-                     mtd count(value: *const u64) { .total += deref value }
-                     mtd const pick(other: *const Node, useOther: bool)->*const Node => useOther ? other : ref .items[0]
-                     private mtd hidden() { .items.clear() }
-                 }
+    impl Bag
+    {
+        mtd clear() { .items.clear() }
+        mtd keep(node: *Node) { .shown = node }
+        mtd count(value: *const u64) { .total += deref value }
+        mtd const pick(other: *const Node, useOther: bool)->*const Node => useOther ? other : ref .items[0]
+        private mtd hidden() { .items.clear() }
+    }
 
-                 impl Shape for Bag
-                 {
-                     mtd impl reset(node: *Node) { .items.clear(); node.next = null }
-                 }
+    impl Shape for Bag
+    {
+        mtd impl reset(node: *Node) { .items.clear(); node.next = null }
+    }
 
-                 func longest(a, b: string)->string
-                 {
-                     return a.count > b.count ? a : b
-                 }
+    func longest(a, b: string)->string
+    {
+        return a.count > b.count ? a : b
+    }
 
-                 func constant(a, b: string)->string => a == b ? "x" : "y"
-                 func destroy(node: maybe *Node) { Memory.delete(node) }
-                 func swapThem!{T}(x, y: *T) { let z = deref x; deref x = deref y; deref y = z }
+    func constant(a, b: string)->string => a == b ? "x" : "y"
+    func destroy(node: maybe *Node) { Memory.delete(node) }
+    func swapThem!{T}(x, y: *T) { let z = deref x; deref x = deref y; deref y = z }
 
-                 #main
-                 {
-                     var a, b: Node
-                     swapThem(ref a.next, ref b.next)
-                     destroy(null)
-                     Swag.print(longest(constant("", ""), "yes"), "\\n")
-                 }
-                 """
+    #main
+    {
+        var a, b: Node
+        swapThem(ref a.next, ref b.next)
+        destroy(null)
+        Swag.print(longest(constant("", ""), "yes"), "\\n")
+    }
+
+    """
 
 const Expected = [
     "mtd reset(node: *Node)\n        where ends me\n",
@@ -84,43 +86,45 @@ const Expected = [
 // Only the functions that make a caller forget what proves a test have to say that they never write, with what they call.
 #test
 {
-    const Row = """using Core
+    const Row = """
+        using Core
 
-                   struct Row { count: u64; values: [8] u64 }
+        struct Row { count: u64; values: [8] u64 }
 
-                   func isFull(row: *const Row)->bool => countOf(row) == 8
-                   func countOf(row: *const Row)->u64 => row.count
-                   func isEmpty(row: *const Row)->bool => row.count == 0
-                   func empty(row: *Row) { row.count = 0 }
+        func isFull(row: *const Row)->bool => countOf(row) == 8
+        func countOf(row: *const Row)->u64 => row.count
+        func isEmpty(row: *const Row)->bool => row.count == 0
+        func empty(row: *Row) { row.count = 0 }
 
-                   func first(row: *Row)->u64
-                   {
-                       if row.count < 8
-                       {
-                           let isLast = isFull(row)
-                           return isLast ? 0 : row.values[row.count]
-                       }
+        func first(row: *Row)->u64
+        {
+            if row.count < 8
+            {
+                let isLast = isFull(row)
+                return isLast ? 0 : row.values[row.count]
+            }
 
-                       return isEmpty(row) ? 1 : 2
-                   }
+            return isEmpty(row) ? 1 : 2
+        }
 
-                   func second(row: *Row)->u64
-                   {
-                       if row.count < 8
-                       {
-                           empty(row)
-                           return row.values[row.count]
-                       }
+        func second(row: *Row)->u64
+        {
+            if row.count < 8
+            {
+                empty(row)
+                return row.values[row.count]
+            }
 
-                       return 0
-                   }
+            return 0
+        }
 
-                   #main
-                   {
-                       var row: Row
-                       discard first(ref row) + second(ref row)
-                   }
-                   """
+        #main
+        {
+            var row: Row
+            discard first(ref row) + second(ref row)
+        }
+
+        """
 
     var work = DriverWorkspace{root: rootOfSources()}
     work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")

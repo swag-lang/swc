@@ -682,7 +682,13 @@ propose language declarations where they can express facts that the compiler can
   file then depend on the headers of all the others, which also prevents checking a file alone.
 - Proposed contract: a `using` lends its names to its file. A module-wide one, if it stays, is declared in
   one place that a reader knows, such as `module.swg`.
-- Next: make it file-local, build the workspaces and count the files that need a `using` of their own.
+- Evidence: measured on 2026-12-25 by logging every name that only the `using` of another file
+  provides: about 710 files would need a `using` of their own, 877 pairs of a file and a namespace,
+  fed by 111 lending files. `Swag` (182 files), `Core` (171), `Core.Math` (124) and `Gui` (105) lead,
+  and 258 files need nothing but `Swag` or `Core`. The count is a floor: it misses code that no
+  configuration of the sweep selects and generic bodies that nothing instantiates.
+- Next: choose between writing the `using` in each file, and keeping module-wide ones declared in
+  `module.swg` (69 declarations over 12 modules would cover the same names), then migrate.
 - Done when: the two-file program is refused and the workspaces compile.
 
 ### language.design.088 — A `#run` value that writes a global depends on the file names
@@ -706,17 +712,6 @@ propose language declarations where they can express facts that the compiler can
   definition. Then check the rest against the `where` constraints.
 - Next: resolve the independent names of generic bodies and count the reports in the workspaces.
 - Done when: the generic above is reported without any instantiation.
-
-### language.design.090 — The value of a `"""` string depends on the column of its quotes
-
-- Tags: #design #language
-- Evidence: the same two lines give two values after `const a = """x` and after `const abcdefgh = """x`,
-  because the indentation removed is that of the opening quotes. Renaming a constant changes its data. A
-  literal whose quotes end their line also keeps a first and a last newline.
-- Proposed contract: the opening `"""` ends its line, the indentation of the closing one is removed, and
-  the first and last newlines are not part of the value.
-- Next: count the literals whose value the new rule changes, then let `swc format` rewrite them.
-- Done when: moving or renaming the start of a literal cannot change its value.
 
 ### language.design.092 — Let `{` after a condition or a return type always open the body
 

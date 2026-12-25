@@ -6,32 +6,34 @@
 #test
 {
     let source =
-        #raw """alias Four = #simd [4] s32
-           struct Pair { tag: u8; wide: #simd [8] f32; four: Four }
-           func bump(value: Four, amount: s32)->Four => value + amount
-           func swap(pair: *Pair, value: Four)->Four
-           {
-               pair.four = [9, 9, 9, 9]
-               return value
-           }
-           const Known: Four = [5, 6, 7, 8]
-           #main
-           {
-               var pair: Pair
-               pair.four = [1, 2, 3, 4]
-               pair.wide[7] = 2.5
-               let copy = pair.four
-               pair.four[2] = 30
-               let held = swap(ref pair, pair.four)
-               Swag.print(#sizeof(Pair), #alignof(Four), #sizeof(Four), " ", copy[2], held[2], pair.four[0], pair.wide[7], "\n")
-               let next = bump(Known, 10)
-               var sum = 0
-               for i in 4 { sum = sum * 100 + next[i] }
-               Swag.print(sum, " ", (Swag.vecSplat(3_s32) * Known)[3], " ", #typeof(Four).name, "\n")
-               let list = cast([4] s32, next)
-               let bits = cast #bit (#simd [2] u64, cast(Four, [1, 0, 2, 0]))
-               Swag.print(list[1], " ", bits[1], "\n")
-           }"""
+        #raw """
+            alias Four = #simd [4] s32
+            struct Pair { tag: u8; wide: #simd [8] f32; four: Four }
+            func bump(value: Four, amount: s32)->Four => value + amount
+            func swap(pair: *Pair, value: Four)->Four
+            {
+            pair.four = [9, 9, 9, 9]
+            return value
+            }
+            const Known: Four = [5, 6, 7, 8]
+            #main
+            {
+            var pair: Pair
+            pair.four = [1, 2, 3, 4]
+            pair.wide[7] = 2.5
+            let copy = pair.four
+            pair.four[2] = 30
+            let held = swap(ref pair, pair.four)
+            Swag.print(#sizeof(Pair), #alignof(Four), #sizeof(Four), " ", copy[2], held[2], pair.four[0], pair.wide[7], "\n")
+            let next = bump(Known, 10)
+            var sum = 0
+            for i in 4 { sum = sum * 100 + next[i] }
+            Swag.print(sum, " ", (Swag.vecSplat(3_s32) * Known)[3], " ", #typeof(Four).name, "\n")
+            let list = cast([4] s32, next)
+            let bits = cast #bit (#simd [2] u64, cast(Four, [1, 0, 2, 0]))
+            Swag.print(list[1], " ", bits[1], "\n")
+            }
+            """
     expectOutput(source, "641616 33092.50000000\n15161718 24 #simd [4] s32\n16 2\n")
 }
 
@@ -39,26 +41,28 @@
 #test
 {
     let source =
-        #raw """alias Four = #simd [4] s32
-           #[Swag.NoInline] func change(lanes: *Four) { deref lanes += 1_s32 }
-           #[Swag.NoInline]
-           func fresh()->s32
-           {
-               var lanes = Swag.vecSplat(5_s32)
-               let first = lanes[0]
-               change(ref lanes)
-               lanes[1] = 9
-               return first * 100 + lanes[0] * 10 + lanes[1]
-           }
-           #main
-           {
-               Swag.print(fresh(), " ", fresh(), "\n")
-               var wide = Swag.vecSplatWide(-511_s16)
-               let kept = Swag.vecSplatWide(-511_s16)
-               wide /= -255_s16
-               wide /= 2_s16
-               Swag.print(wide[0], " ", wide[15], " ", kept[0], "\n")
-           }"""
+        #raw """
+            alias Four = #simd [4] s32
+            #[Swag.NoInline] func change(lanes: *Four) { deref lanes += 1_s32 }
+            #[Swag.NoInline]
+            func fresh()->s32
+            {
+            var lanes = Swag.vecSplat(5_s32)
+            let first = lanes[0]
+            change(ref lanes)
+            lanes[1] = 9
+            return first * 100 + lanes[0] * 10 + lanes[1]
+            }
+            #main
+            {
+            Swag.print(fresh(), " ", fresh(), "\n")
+            var wide = Swag.vecSplatWide(-511_s16)
+            let kept = Swag.vecSplatWide(-511_s16)
+            wide /= -255_s16
+            wide /= 2_s16
+            Swag.print(wide[0], " ", wide[15], " ", kept[0], "\n")
+            }
+            """
     expectOutput(source, "569 569\n1 1 -511\n")
 }
 
@@ -66,17 +70,19 @@
 #test
 {
     let source =
-        #raw """alias Eight = #simd [8] f32
-           alias Two   = #simd [2] f64
-           #[Swag.NoInline] func scaled(lanes: Eight, by: f32)->Eight => lanes * Swag.vecSplatWide(by)
-           #[Swag.NoInline] func filled(by: f32)->Eight => Swag.vecSplatWide(by)
-           #[Swag.NoInline] func same(value: f64)->Two => Swag.vecSplat(value * 2)
-           #main
-           {
-               let list = cast([8] f32, scaled(filled(1.5), 2))
-               let two  = cast([2] f64, same(0.25))
-               Swag.print(list[0] == 3, list[7] == 3, two[0] == 0.5, two[1] == 0.5, "\n")
-           }"""
+        #raw """
+            alias Eight = #simd [8] f32
+            alias Two   = #simd [2] f64
+            #[Swag.NoInline] func scaled(lanes: Eight, by: f32)->Eight => lanes * Swag.vecSplatWide(by)
+            #[Swag.NoInline] func filled(by: f32)->Eight => Swag.vecSplatWide(by)
+            #[Swag.NoInline] func same(value: f64)->Two => Swag.vecSplat(value * 2)
+            #main
+            {
+            let list = cast([8] f32, scaled(filled(1.5), 2))
+            let two  = cast([2] f64, same(0.25))
+            Swag.print(list[0] == 3, list[7] == 3, two[0] == 0.5, two[1] == 0.5, "\n")
+            }
+            """
     expectOutput(source, "truetruetruetrue\n")
 }
 
@@ -84,68 +90,74 @@
 #test
 {
     let source =
-        #raw """func show(value: #simd [4] s32) { for i in 4 { Swag.print(value[i], i == 3 ? "\n" : " ") } }
-           func twist(a: #simd [16] u8, count: u32)->u32 => Swag.vecMask((a << count) == (a * cast(u8, 1 << count)))
-           #main
-           {
-               let a: #simd [4] s32 = [7, -8, 2_147_483_647, 0]
-               let b: #simd [4] s32 = [2, 3, 1, -5]
-               show(a + b)
-               show(a * b)
-               show(a / 3)
-               show(a % b[0])
-               show(-a)
-               show(~a & 15)
-               show(a >> 1)
-               let below = a < b
-               Swag.print(below[1], " ", below[2], " ", Swag.vecMask(a >= b), "\n")
-               let bytes = Swag.vecSplat(cast(u8, a[0])) + cast(#simd [16] u8, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 255])
-               Swag.print(twist(bytes, 3) == 0xFFFF, twist(bytes, 1) == 0xFFFF, "\n")
-               let long: #simd [2] s64 = [-5_000_000_000, 7]
-               let next = (long * long) >> 3
-               Swag.print(next[0], " ", next[1], "\n")
-               let real: #simd [4] f32 = [1, 2.5, -3, 0]
-               let half = 1.0 / (real + 1)
-               Swag.print(half[0], " ", half[2], " ", Swag.vecMask(half > real), "\n")
-           }"""
-    expectOutput(source, """9 -5 -2147483648 -5
-14 -24 2147483647 0
-2 -2 715827882 0
-1 0 1 0
--7 8 -2147483647 0
-8 7 0 15
-3 -4 1073741823 0
-4294967295 0 13
-truetrue
-819156990786306048 6
-0.50000000 -0.50000000 12
-""")
+        #raw """
+            func show(value: #simd [4] s32) { for i in 4 { Swag.print(value[i], i == 3 ? "\n" : " ") } }
+            func twist(a: #simd [16] u8, count: u32)->u32 => Swag.vecMask((a << count) == (a * cast(u8, 1 << count)))
+            #main
+            {
+            let a: #simd [4] s32 = [7, -8, 2_147_483_647, 0]
+            let b: #simd [4] s32 = [2, 3, 1, -5]
+            show(a + b)
+            show(a * b)
+            show(a / 3)
+            show(a % b[0])
+            show(-a)
+            show(~a & 15)
+            show(a >> 1)
+            let below = a < b
+            Swag.print(below[1], " ", below[2], " ", Swag.vecMask(a >= b), "\n")
+            let bytes = Swag.vecSplat(cast(u8, a[0])) + cast(#simd [16] u8, [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 255])
+            Swag.print(twist(bytes, 3) == 0xFFFF, twist(bytes, 1) == 0xFFFF, "\n")
+            let long: #simd [2] s64 = [-5_000_000_000, 7]
+            let next = (long * long) >> 3
+            Swag.print(next[0], " ", next[1], "\n")
+            let real: #simd [4] f32 = [1, 2.5, -3, 0]
+            let half = 1.0 / (real + 1)
+            Swag.print(half[0], " ", half[2], " ", Swag.vecMask(half > real), "\n")
+            }
+            """
+    expectOutput(source, """
+        9 -5 -2147483648 -5
+        14 -24 2147483647 0
+        2 -2 715827882 0
+        1 0 1 0
+        -7 8 -2147483647 0
+        8 7 0 15
+        3 -4 1073741823 0
+        4294967295 0 13
+        truetrue
+        819156990786306048 6
+        0.50000000 -0.50000000 12
+
+        """)
 }
 
 // Runs the intrinsics on constants and on numbers only known when the program runs.
 #test
 {
     let source =
-        #raw """func number(value: u32)->u32 => value
-           #main
-           {
-               let a: #simd [4] u32 = [number(1), number(20), 3, 40]
-               let b = Swag.vecSplat(number(10))
-               let least = Swag.min(a, b)
-               Swag.print(Swag.vecReduceAdd(a), " ", Swag.vecReduceMax(least), " ", Swag.vecReduceXor(a), "\n")
-               let mixed = Swag.vecShuffle2(a, b, [3, 4, 0, 1])
-               let turned = Swag.vecShuffle(a, [number(3), 2, 1, 0])
-               Swag.print(mixed[0], " ", mixed[1], " ", mixed[3], " ", turned[0], " ", turned[3], "\n")
-               let both = Swag.vecJoin(a, b)
-               Swag.print(Swag.vecHalfHi(both)[0], " ", Swag.vecReduceAdd(Swag.vecWidenLo(both)), "\n")
-               let picked = Swag.vecSelect(a > b, a, b)
-               Swag.print(picked[0], " ", picked[1], " ", Swag.vecAny(a == b), Swag.vecAll(a != b), "\n")
-               let ones = Swag.countOnes(a)
-               let zeros = Swag.leadingZeros(a)
-               Swag.print(ones[2], " ", zeros[2], " ", Swag.rol(a, 31)[0], " ", Swag.byteSwap(a)[0], "\n")
-               let product = Swag.vecCarrylessMul(cast(#simd [2] u64, [5, 0]), [0, 3], 0x10)
-               Swag.print(product[0], " ", Swag.vecMulHigh(a << 30, b)[1], "\n")
-           }"""
+        #raw """
+            func number(value: u32)->u32 => value
+            #main
+            {
+            let a: #simd [4] u32 = [number(1), number(20), 3, 40]
+            let b = Swag.vecSplat(number(10))
+            let least = Swag.min(a, b)
+            Swag.print(Swag.vecReduceAdd(a), " ", Swag.vecReduceMax(least), " ", Swag.vecReduceXor(a), "\n")
+            let mixed = Swag.vecShuffle2(a, b, [3, 4, 0, 1])
+            let turned = Swag.vecShuffle(a, [number(3), 2, 1, 0])
+            Swag.print(mixed[0], " ", mixed[1], " ", mixed[3], " ", turned[0], " ", turned[3], "\n")
+            let both = Swag.vecJoin(a, b)
+            Swag.print(Swag.vecHalfHi(both)[0], " ", Swag.vecReduceAdd(Swag.vecWidenLo(both)), "\n")
+            let picked = Swag.vecSelect(a > b, a, b)
+            Swag.print(picked[0], " ", picked[1], " ", Swag.vecAny(a == b), Swag.vecAll(a != b), "\n")
+            let ones = Swag.countOnes(a)
+            let zeros = Swag.leadingZeros(a)
+            Swag.print(ones[2], " ", zeros[2], " ", Swag.rol(a, 31)[0], " ", Swag.byteSwap(a)[0], "\n")
+            let product = Swag.vecCarrylessMul(cast(#simd [2] u64, [5, 0]), [0, 3], 0x10)
+            Swag.print(product[0], " ", Swag.vecMulHigh(a << 30, b)[1], "\n")
+            }
+            """
     expectOutput(source, "64 10 62\n40 10 20 40 1\n10 41\n10 20 falsetrue\n2 30 2147483648 16777216\n15 0\n")
 }
 
@@ -153,29 +165,33 @@ truetrue
 #test
 {
     let source =
-        #raw """func f(a, b: #simd [4] s32, c: #simd [4] u32, d: #simd [4] f32)
-           {
-               discard a / b
-               discard a + c
-               discard d & d
-               discard -c
-               discard a == c
-               let e: #simd [4] s32 = [1, 2, 3]
-               let g = cast(#simd [4] s32, 5)
-               let h: #simd [2] bool = [true, false]
-           }
-           #main { }"""
+        #raw """
+            func f(a, b: #simd [4] s32, c: #simd [4] u32, d: #simd [4] f32)
+            {
+            discard a / b
+            discard a + c
+            discard d & d
+            discard -c
+            discard a == c
+            let e: #simd [4] s32 = [1, 2, 3]
+            let g = cast(#simd [4] s32, 5)
+            let h: #simd [2] bool = [true, false]
+            }
+            #main { }
+            """
     let expected =
-        """3:11 sema_err_simd_operator: '#simd [4] s32' does not support operator '/' on its lanes
-           4:11 sema_err_binary_operand_type: binary operator '+' cannot be applied to types '#simd [4] s32' and '#simd [4] u32'
-           4:9 sema_note_operand_has_type: operand has type '#simd [4] s32'
-           5:11 sema_err_simd_operator: '#simd [4] f32' does not support operator '&' on its lanes
-           6:9 sema_err_negate_unsigned: cannot negate an unsigned type '#simd [4] u32'
-           7:11 sema_err_compare_operand_type: cannot compare '#simd [4] s32' with '#simd [4] u32' using '=='
-           7:9 sema_note_operand_has_type: operand has type '#simd [4] s32'
-           8:24 sema_err_simd_lane_count: '#simd [4] s32' needs 4 lane values, found 3
-           9:9 sema_err_simd_scalar_cast: cannot cast from 'integer' to '#simd [4] s32', because filling every lane with one value copies it instead of converting it; [help] write 'Swag.vecSplat' to broadcast the scalar
-           10:8 sema_err_simd_element_type: a '#simd' vector accepts u8, s8, u16, s16, u32, s32, u64, s64, f32 or f64 lanes, found 'bool'"""
+        """
+            3:11 sema_err_simd_operator: '#simd [4] s32' does not support operator '/' on its lanes
+            4:11 sema_err_binary_operand_type: binary operator '+' cannot be applied to types '#simd [4] s32' and '#simd [4] u32'
+            4:9 sema_note_operand_has_type: operand has type '#simd [4] s32'
+            5:11 sema_err_simd_operator: '#simd [4] f32' does not support operator '&' on its lanes
+            6:9 sema_err_negate_unsigned: cannot negate an unsigned type '#simd [4] u32'
+            7:11 sema_err_compare_operand_type: cannot compare '#simd [4] s32' with '#simd [4] u32' using '=='
+            7:9 sema_note_operand_has_type: operand has type '#simd [4] s32'
+            8:24 sema_err_simd_lane_count: '#simd [4] s32' needs 4 lane values, found 3
+            9:9 sema_err_simd_scalar_cast: cannot cast from 'integer' to '#simd [4] s32', because filling every lane with one value copies it instead of converting it; [help] write 'Swag.vecSplat' to broadcast the scalar
+            10:8 sema_err_simd_element_type: a '#simd' vector accepts u8, s8, u16, s16, u32, s32, u64, s64, f32 or f64 lanes, found 'bool'
+            """
     expectMessages(source, expected)
 }
 
@@ -183,14 +199,18 @@ truetrue
 #test
 {
     let source =
-        """#[Swag.Foreign("c", callconv: Swag.CallConv.C)]
-           func take(count: s32, v: #simd [4] s32);
-           #[Swag.Foreign("c", callconv: Swag.CallConv.C)]
-           func give()->#simd [4] f32;
-           #main { }"""
+        """
+            #[Swag.Foreign("c", callconv: Swag.CallConv.C)]
+            func take(count: s32, v: #simd [4] s32);
+            #[Swag.Foreign("c", callconv: Swag.CallConv.C)]
+            func give()->#simd [4] f32;
+            #main { }
+            """
     let expected =
-        """2:6 sema_err_foreign_simd_type: a foreign function with a C calling convention does not accept the simd type '#simd [4] s32'; [help] simd values only cross a foreign boundary with 'callconv: Swag.CallConv.Swag'
-           4:6 sema_err_foreign_simd_type: a foreign function with a C calling convention does not accept the simd type '#simd [4] f32'; [help] simd values only cross a foreign boundary with 'callconv: Swag.CallConv.Swag'"""
+        """
+            2:6 sema_err_foreign_simd_type: a foreign function with a C calling convention does not accept the simd type '#simd [4] s32'; [help] simd values only cross a foreign boundary with 'callconv: Swag.CallConv.Swag'
+            4:6 sema_err_foreign_simd_type: a foreign function with a C calling convention does not accept the simd type '#simd [4] f32'; [help] simd values only cross a foreign boundary with 'callconv: Swag.CallConv.Swag'
+            """
     expectMessages(source, expected)
 }
 
@@ -205,34 +225,36 @@ truetrue
 #test
 {
     let source =
-        """#[Swag.NoInline]
-           func divide()->s16
-           {
-               var v = Swag.vecSplat(-511_s16)
-               v /= -255_s16
-               return cast([8] s16, v)[7]
-           }
-           #[Swag.NoInline]
-           func set()->s16
-           {
-               var v = Swag.vecSplat(-511_s16)
-               let old = cast([8] s16, v)[7]
-               v = Swag.vecSplat(5_s16)
-               return old + cast([8] s16, v)[7]
-           }
-           #[Swag.NoInline]
-           func share(a: #simd [4] s32)->s32
-           {
-               var v = a << 0
-               v += 1
-               var w = v >> 0
-               w /= 3
-               return cast([4] s32, a)[1] * 100 + cast([4] s32, v)[1] * 10 + cast([4] s32, w)[1]
-           }
-           #main
-           {
-               Swag.print(divide(), " ", divide(), " ", divide(), " ")
-               Swag.print(set(), " ", set(), " ", share(Swag.vecSplat(8_s32)))
-           }"""
+        """
+            #[Swag.NoInline]
+            func divide()->s16
+            {
+                var v = Swag.vecSplat(-511_s16)
+                v /= -255_s16
+                return cast([8] s16, v)[7]
+            }
+            #[Swag.NoInline]
+            func set()->s16
+            {
+                var v = Swag.vecSplat(-511_s16)
+                let old = cast([8] s16, v)[7]
+                v = Swag.vecSplat(5_s16)
+                return old + cast([8] s16, v)[7]
+            }
+            #[Swag.NoInline]
+            func share(a: #simd [4] s32)->s32
+            {
+                var v = a << 0
+                v += 1
+                var w = v >> 0
+                w /= 3
+                return cast([4] s32, a)[1] * 100 + cast([4] s32, v)[1] * 10 + cast([4] s32, w)[1]
+            }
+            #main
+            {
+                Swag.print(divide(), " ", divide(), " ", divide(), " ")
+                Swag.print(set(), " ", set(), " ", share(Swag.vecSplat(8_s32)))
+            }
+            """
     expectOutput(source, "2 2 2 -506 -506 893")
 }

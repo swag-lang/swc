@@ -5,11 +5,15 @@ using Core, Gui.Testing, Viewers
 // Makes a three-chapter EPUB for package rendition and viewport metadata tests.
 func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: string)->String
 {
-    const Container = """<?xml version="1.0"?>
-<container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"""
-    const Manifest  = """<item id="one" href="Text/one.xhtml" media-type="application/xhtml+xml"/>
-<item id="two" href="Text/two.xhtml" media-type="application/xhtml+xml"/>
-<item id="three" href="Text/three.xhtml" media-type="application/xhtml+xml"/>"""
+    const Container = """
+        <?xml version="1.0"?>
+        <container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>
+        """
+    const Manifest  = """
+        <item id="one" href="Text/one.xhtml" media-type="application/xhtml+xml"/>
+        <item id="two" href="Text/two.xhtml" media-type="application/xhtml+xml"/>
+        <item id="three" href="Text/three.xhtml" media-type="application/xhtml+xml"/>
+        """
     let package = Format.toString("<package><metadata>%</metadata><manifest>%</manifest><spine %>%</spine></package>",
                                   metadata,
                                   Manifest,
@@ -29,12 +33,16 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
 // Package spread defaults and spine page-side hints are retained for the layout planner.
 #test
 {
-    const Metadata = """<meta property="rendition:spread" content="none"/>
-                   <meta property="rendition:orientation">portrait</meta>"""
+    const Metadata = """
+        <meta property="rendition:spread" content="none"/>
+        <meta property="rendition:orientation">portrait</meta>
+        """
     const Page     = "<html><head/><body>Page</body></html>"
-    let fileName = renditionEpub(Metadata, "page-progression-direction=\"rtl\"", """<itemref idref="one" properties="page-spread-left"/>
-                                <itemref idref="two" properties="page-spread-center"/>
-                                <itemref idref="three" properties="page-spread-left page-spread-right"/>""", Page, Page, Page)
+    let fileName = renditionEpub(Metadata, "page-progression-direction=\"rtl\"", """
+        <itemref idref="one" properties="page-spread-left"/>
+        <itemref idref="two" properties="page-spread-center"/>
+        <itemref idref="three" properties="page-spread-left page-spread-right"/>
+        """, Page, Page, Page)
     defer discard catch File.delete(fileName)
 
     let book = expect Epub.Book.load(fileName)
@@ -185,15 +193,19 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
 {
     const Metadata   = "<meta property=\"rendition:layout\">reflowable</meta>"
     const FlowPage   = "<html><head><meta name=\"viewport\" content=\"width=400,height=600\"/></head><body>Flow</body></html>"
-    const FixedPage  = """<html><head>
-<meta name="viewport" content="width=1440px; height=1920px , width=2 height=2"/>
-<meta name="viewport" content="width=2,height=2"/>
-</head><body>Fixed</body></html>"""
+    const FixedPage  = """
+        <html><head>
+        <meta name="viewport" content="width=1440px; height=1920px , width=2 height=2"/>
+        <meta name="viewport" content="width=2,height=2"/>
+        </head><body>Fixed</body></html>
+        """
     const NoViewport = "<html><head/><body>Fixed without viewport</body></html>"
     let fileName = renditionEpub(Metadata,
                                  "page-progression-direction=\"rtl\"",
-                                 """<itemref idref="one" properties="unrelated	rendition:layout-pre-paginated"/>
-<itemref idref="two"/><itemref idref="three" properties="rendition:layout-pre-paginated rendition:layout-reflowable"/>""",
+                                 """
+                                     <itemref idref="one" properties="unrelated	rendition:layout-pre-paginated"/>
+                                     <itemref idref="two"/><itemref idref="three" properties="rendition:layout-pre-paginated rendition:layout-reflowable"/>
+                                     """,
                                  FixedPage,
                                  FlowPage,
                                  NoViewport)
@@ -218,8 +230,10 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
     const FlowPage    = "<html><head><meta name=\"viewport\" content=\"width=400,height=600\"/></head><body>Flow</body></html>"
     const FixedPage   = "<html><head><meta name=\"viewport\" content=\"width=900,height=1200\"/></head><body>Fixed</body></html>"
     const BoundedPage = "<html><head><meta name=\"viewport\" content=\"width=100001,height=1600\"/></head><body>Bounded</body></html>"
-    let fileName = renditionEpub(Metadata, "", """<itemref idref="one" properties="rendition:layout-reflowable"/>
-<itemref idref="two"/><itemref idref="three"/>""", FlowPage, FixedPage, BoundedPage)
+    let fileName = renditionEpub(Metadata, "", """
+        <itemref idref="one" properties="rendition:layout-reflowable"/>
+        <itemref idref="two"/><itemref idref="three"/>
+        """, FlowPage, FixedPage, BoundedPage)
     defer discard catch File.delete(fileName)
 
     let book = expect Epub.Book.load(fileName)
@@ -265,8 +279,10 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
     const FirstPage  = "<html><head><meta name=\"viewport\" content=\"width=640,height=960\"/></head><body>First</body></html>"
     const ReflowPage = "<html><head><meta name=\"viewport\" content=\"width=device-width,height=800\"/></head><body>Reflow</body></html>"
     const DevicePage = "<html><head><meta name=\"viewport\" content=\"width=device-width,height=device-height\"/></head><body>Third</body></html>"
-    let fileName = renditionEpub(Metadata, "", """<itemref idref="one"/><itemref idref="two" properties="rendition:layout-reflowable"/>
-<itemref idref="three"/>""", FirstPage, ReflowPage, DevicePage)
+    let fileName = renditionEpub(Metadata, "", """
+        <itemref idref="one"/><itemref idref="two" properties="rendition:layout-reflowable"/>
+        <itemref idref="three"/>
+        """, FirstPage, ReflowPage, DevicePage)
     defer discard catch File.delete(fileName)
 
     let book = expect Epub.Book.load(fileName)
@@ -335,9 +351,11 @@ func renditionEpub(metadata, spineAttributes, spineItems, first, second, third: 
 #test
 {
     const Metadata   = "<meta property=\"rendition:layout\">pre-paginated</meta>"
-    const FirstPage  = """<html><head><meta name="viewport" content="width=1440,height=1920"/><style>
-html,body{margin:0;width:100%;height:100%} #art{display:block;position:absolute;left:1000px;top:200px;width:300px;height:300px;background:#ff0000}
-</style></head><body><a id="art" href="two.xhtml">Continue</a></body></html>"""
+    const FirstPage  = """
+        <html><head><meta name="viewport" content="width=1440,height=1920"/><style>
+        html,body{margin:0;width:100%;height:100%} #art{display:block;position:absolute;left:1000px;top:200px;width:300px;height:300px;background:#ff0000}
+        </style></head><body><a id="art" href="two.xhtml">Continue</a></body></html>
+        """
     const ReflowPage = "<html><head><meta name=\"viewport\" content=\"width=900,height=1200\"/></head><body>Flow</body></html>"
     const DevicePage = "<html><head><meta name=\"viewport\" content=\"width=device-width,height=device-height\"/></head><body>Device</body></html>"
     let fileName = renditionEpub(Metadata, "", """<itemref idref="one"/><itemref idref="two" properties="rendition:layout-reflowable"/><itemref idref="three"/>""", FirstPage, ReflowPage, DevicePage)
@@ -396,12 +414,16 @@ html,body{margin:0;width:100%;height:100%} #art{display:block;position:absolute;
 #test
 {
     const Container = """<?xml version="1.0"?><container><rootfiles><rootfile full-path="book.opf"/></rootfiles></container>"""
-    const Package   = """<package><metadata><meta property="rendition:layout">pre-paginated</meta></metadata>
-<manifest><item id="page" href="Text/page.xhtml" media-type="application/xhtml+xml"/><item id="art" href="Images/art.svg" media-type="image/svg+xml"/></manifest>
-<spine><itemref idref="page"/></spine></package>"""
-    const Page      = """<html><head><meta name="viewport" content="width=8,height=4"/><style>
-html,body{margin:0;width:100%;height:100%;background:#0000ff;background-image:url("../Images/art.svg")}
-</style></head><body/></html>"""
+    const Package   = """
+        <package><metadata><meta property="rendition:layout">pre-paginated</meta></metadata>
+        <manifest><item id="page" href="Text/page.xhtml" media-type="application/xhtml+xml"/><item id="art" href="Images/art.svg" media-type="image/svg+xml"/></manifest>
+        <spine><itemref idref="page"/></spine></package>
+        """
+    const Page      = """
+        <html><head><meta name="viewport" content="width=8,height=4"/><style>
+        html,body{margin:0;width:100%;height:100%;background:#0000ff;background-image:url("../Images/art.svg")}
+        </style></head><body/></html>
+        """
     const Art       = "<svg width='2' height='1'><rect width='2' height='1' fill='#ff0000'/></svg>"
     let bytes = storedZipBytes([{name: "mimetype", bytes: cast([..] const u8, "application/epub+zip")},
                                 {name: "META-INF/container.xml", bytes: cast([..] const u8, Container)},

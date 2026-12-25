@@ -6,38 +6,44 @@ using Core, Gui, Gui.Testing, Viewers
 #test
 {
     let worksheet = """
+
         <document-content><body><spreadsheet><table name="Downloads">
-          <table-column style-name="wide"/>
-          <table-row style-name="tall"><table-cell><p>Saved values</p></table-cell></table-row>
-          <table-row style-name="tall"/><table-row style-name="tall"><table-cell/>
-            <table-cell><p>Before</p><frame x="0.25in" y="0.125in" width="4in" height="3in">
-              <object href="./Chart One"/><image href="./ObjectReplacements/Chart One"/>
-            </frame><p>After</p></table-cell><table-cell><frame x="0" y="0" width="4in" height="3in">
-              <object href="https://example.test/Chart"/>
-            </frame></table-cell>
-          </table-row><table-row number-rows-repeated="1048573"/>
-        </table></spreadsheet></body></document-content>"""
+        <table-column style-name="wide"/>
+        <table-row style-name="tall"><table-cell><p>Saved values</p></table-cell></table-row>
+        <table-row style-name="tall"/><table-row style-name="tall"><table-cell/>
+        <table-cell><p>Before</p><frame x="0.25in" y="0.125in" width="4in" height="3in">
+        <object href="./Chart One"/><image href="./ObjectReplacements/Chart One"/>
+        </frame><p>After</p></table-cell><table-cell><frame x="0" y="0" width="4in" height="3in">
+        <object href="https://example.test/Chart"/>
+        </frame></table-cell>
+        </table-row><table-row number-rows-repeated="1048573"/>
+        </table></spreadsheet></body></document-content>
+        """
     let styles    = """
+
         <styles><style name="wide" family="table-column"><table-column-properties column-width="1in"/></style>
-          <style name="tall" family="table-row"><table-row-properties row-height="0.25in"/></style></styles>"""
+        <style name="tall" family="table-row"><table-row-properties row-height="0.25in"/></style></styles>
+        """
     let object    = """
+
         <document-content><automatic-styles>
-          <style name="series" family="chart"><chart-properties symbol-type="named-symbol" symbol-name="diamond"/>
-            <graphic-properties stroke-color="#004586" stroke-width="3pt"/></style>
+        <style name="series" family="chart"><chart-properties symbol-type="named-symbol" symbol-name="diamond"/>
+        <graphic-properties stroke-color="#004586" stroke-width="3pt"/></style>
         </automatic-styles><body><chart><chart class="chart:line">
-          <title><p>Download totals</p></title><legend legend-position="start"/><plot-area>
-            <axis dimension="x"><title><p>Month</p></title></axis>
-            <axis dimension="y"><title><p>Count</p></title><grid/></axis><series style-name="series"/>
-          </plot-area><table>
-            <table-header-rows><table-row><table-cell/><table-cell><p>Release <span>one</span></p><desc>QGIS.A2</desc></table-cell></table-row></table-header-rows>
-            <table-rows>
-              <table-row><table-cell><p>Month 1</p></table-cell><table-cell value="21"/></table-row>
-              <table-row><table-cell><p>Month 2</p></table-cell><table-cell value="15"/></table-row>
-              <table-row><table-cell><p>Month 3</p></table-cell><table-cell value="NaN"/></table-row>
-              <table-row><table-cell><p>Month 4</p></table-cell><table-cell value="7"/></table-row>
-              <table-row number-rows-repeated="14"><table-cell number-columns-repeated="2"/></table-row>
-            </table-rows>
-          </table></chart></chart></body></document-content>"""
+        <title><p>Download totals</p></title><legend legend-position="start"/><plot-area>
+        <axis dimension="x"><title><p>Month</p></title></axis>
+        <axis dimension="y"><title><p>Count</p></title><grid/></axis><series style-name="series"/>
+        </plot-area><table>
+        <table-header-rows><table-row><table-cell/><table-cell><p>Release <span>one</span></p><desc>QGIS.A2</desc></table-cell></table-row></table-header-rows>
+        <table-rows>
+        <table-row><table-cell><p>Month 1</p></table-cell><table-cell value="21"/></table-row>
+        <table-row><table-cell><p>Month 2</p></table-cell><table-cell value="15"/></table-row>
+        <table-row><table-cell><p>Month 3</p></table-cell><table-cell value="NaN"/></table-row>
+        <table-row><table-cell><p>Month 4</p></table-cell><table-cell value="7"/></table-row>
+        <table-row number-rows-repeated="14"><table-cell number-columns-repeated="2"/></table-row>
+        </table-rows>
+        </table></chart></chart></body></document-content>
+        """
     let parts     = [{name: "mimetype", value: "application/vnd.oasis.opendocument.spreadsheet"},
                      {name: "content.xml", value: worksheet},
                      {name: "styles.xml", value: styles},

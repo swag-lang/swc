@@ -6,35 +6,39 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
 #test
 {
     const Styles  = """
+
         <document-styles><styles>
-          <fill-image name="Photo" href="Pictures/star%20field.jpg"/>
-          <page-layout name="Page"><page-layout-properties page-width="1in" page-height="0.5in"/></page-layout>
-          <style name="Bitmap" family="drawing-page"><drawing-page-properties fill="bitmap" fill-image-name="Photo"
-            repeat="repeat" fill-image-width="0cm" fill-image-height="0cm" fill-image-ref-point="center"/></style>
-          <style name="Stretch" family="drawing-page"><drawing-page-properties repeat="stretch"/></style>
-          <style name="Color" family="drawing-page"><drawing-page-properties fill="solid" fill-color="#2468ac"/></style>
-          <style name="Hidden" family="drawing-page"><drawing-page-properties background-visible="false"/></style>
-          <style name="AutoParagraph" family="paragraph"><text-properties use-window-font-color="true"/></style>
-          <style name="AutoRun" family="text"><text-properties use-window-font-color="true"/></style>
-          <style name="Explicit" family="text"><text-properties color="#f22a19" use-window-font-color="true"/></style>
-          <master-page name="Master" page-layout-name="Page" style-name="Bitmap"/>
-        </styles></document-styles>"""
+        <fill-image name="Photo" href="Pictures/star%20field.jpg"/>
+        <page-layout name="Page"><page-layout-properties page-width="1in" page-height="0.5in"/></page-layout>
+        <style name="Bitmap" family="drawing-page"><drawing-page-properties fill="bitmap" fill-image-name="Photo"
+        repeat="repeat" fill-image-width="0cm" fill-image-height="0cm" fill-image-ref-point="center"/></style>
+        <style name="Stretch" family="drawing-page"><drawing-page-properties repeat="stretch"/></style>
+        <style name="Color" family="drawing-page"><drawing-page-properties fill="solid" fill-color="#2468ac"/></style>
+        <style name="Hidden" family="drawing-page"><drawing-page-properties background-visible="false"/></style>
+        <style name="AutoParagraph" family="paragraph"><text-properties use-window-font-color="true"/></style>
+        <style name="AutoRun" family="text"><text-properties use-window-font-color="true"/></style>
+        <style name="Explicit" family="text"><text-properties color="#f22a19" use-window-font-color="true"/></style>
+        <master-page name="Master" page-layout-name="Page" style-name="Bitmap"/>
+        </styles></document-styles>
+        """
     const Content = """
+
         <document-content><body><presentation>
-          <page name="Fitted" master-page-name="Master">
-            <frame text-style-name="AutoParagraph" x="0.1in" y="0.1in" width="0.25in" height="0.2in">
-              <text-box><p>Left option<span style-name="Explicit"> explicit</span></p></text-box></frame>
-            <frame x="0.6in" y="0.1in" width="0.25in" height="0.2in">
-              <text-box><p><span style-name="AutoRun">Right option</span></p></text-box></frame>
-            <custom-shape x="0.4in" y="0.2in" width="0.1in" height="0.1in"><p>Note</p><enhanced-geometry type="cloud-callout"/></custom-shape>
-          </page>
-          <page name="Stretched" master-page-name="Master" style-name="Stretch"/>
-          <page name="Color only" master-page-name="Master" style-name="Color"/>
-          <page name="No background" master-page-name="Master" style-name="Hidden">
-            <frame text-style-name="AutoParagraph" x="0.1in" y="0.1in" width="0.25in" height="0.2in">
-              <text-box><p>Default ink</p></text-box></frame></page>
-          <page name="Reading" master-page-name="Master"><frame><text-box><p>Missing bounds</p></text-box></frame></page>
-        </presentation></body></document-content>"""
+        <page name="Fitted" master-page-name="Master">
+        <frame text-style-name="AutoParagraph" x="0.1in" y="0.1in" width="0.25in" height="0.2in">
+        <text-box><p>Left option<span style-name="Explicit"> explicit</span></p></text-box></frame>
+        <frame x="0.6in" y="0.1in" width="0.25in" height="0.2in">
+        <text-box><p><span style-name="AutoRun">Right option</span></p></text-box></frame>
+        <custom-shape x="0.4in" y="0.2in" width="0.1in" height="0.1in"><p>Note</p><enhanced-geometry type="cloud-callout"/></custom-shape>
+        </page>
+        <page name="Stretched" master-page-name="Master" style-name="Stretch"/>
+        <page name="Color only" master-page-name="Master" style-name="Color"/>
+        <page name="No background" master-page-name="Master" style-name="Hidden">
+        <frame text-style-name="AutoParagraph" x="0.1in" y="0.1in" width="0.25in" height="0.2in">
+        <text-box><p>Default ink</p></text-box></frame></page>
+        <page name="Reading" master-page-name="Master"><frame><text-box><p>Missing bounds</p></text-box></frame></page>
+        </presentation></body></document-content>
+        """
 
     var image = Image.create(120, 72, .RGB8)
     image.fill(Color.fromRgb(240, 150, 101))

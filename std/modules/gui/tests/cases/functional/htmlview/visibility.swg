@@ -19,16 +19,18 @@ private func pointOnRun(view: *HtmlView, block, text: string)->Math.Point
 {
     var host: Testing.HeadlessHost
     let view    = openHeadlessHtmlView(ref host, """
-<style>
-<!--
-body{margin:0}h2{margin:12px 0}
-a.copiable-link{visibility:hidden;text-decoration:none;line-height:0em}
-span:hover a.copiable-link{visibility:visible;font-size:150px}
--->
-</style>
-<h2 id=heading><span>Heading<a class=copiable-link href=#destination>&para;</a></span></h2>
-<div style="height:400px"></div><h2 id=destination>Destination</h2><div style="height:300px"></div>
-""", 480, 240)
+
+        <style>
+        <!--
+        body{margin:0}h2{margin:12px 0}
+        a.copiable-link{visibility:hidden;text-decoration:none;line-height:0em}
+        span:hover a.copiable-link{visibility:visible;font-size:150px}
+        -->
+        </style>
+        <h2 id=heading><span>Heading<a class=copiable-link href=#destination>&para;</a></span></h2>
+        <div style="height:400px"></div><h2 id=destination>Destination</h2><div style="height:300px"></div>
+
+        """, 480, 240)
     let trigger = pointOnRun(view, "heading", "Heading")
     let glyph   = pointOnRun(view, "heading", "¶")
     let rest    = host.render(view)
@@ -59,21 +61,23 @@ span:hover a.copiable-link{visibility:visible;font-size:150px}
 {
     var host: Testing.HeadlessHost
     let view        = openHeadlessHtmlView(ref host, """
-<style>
-body{margin:0}
-.hide{visibility:hidden}
-#pulse:hover{visibility:hidden}
-#pulse:hover .strong{visibility:visible!important}
-#pulse:hover .weak{visibility:visible}
-#restore{visibility:visible}
-</style>
-<div id=pulse>Trigger
-  <a id=normal href=#pulse>Inherited</a>
-  <a id=weak class="hide weak" href=#pulse style="visibility:hidden">Weak</a>
-  <a id=strong class="hide strong" href=#pulse style="visibility:hidden">Strong</a>
-</div>
-<div class=hide><a id=restore href=#pulse>Restored</a></div>
-""", 480, 240)
+
+        <style>
+        body{margin:0}
+        .hide{visibility:hidden}
+        #pulse:hover{visibility:hidden}
+        #pulse:hover .strong{visibility:visible!important}
+        #pulse:hover .weak{visibility:visible}
+        #restore{visibility:visible}
+        </style>
+        <div id=pulse>Trigger
+        <a id=normal href=#pulse>Inherited</a>
+        <a id=weak class="hide weak" href=#pulse style="visibility:hidden">Weak</a>
+        <a id=strong class="hide strong" href=#pulse style="visibility:hidden">Strong</a>
+        </div>
+        <div class=hide><a id=restore href=#pulse>Restored</a></div>
+
+        """, 480, 240)
     let inherited   = pointOnRun(view, "pulse", "Inherited")
     let weakPoint   = pointOnRun(view, "pulse", "Weak")
     let strongPoint = pointOnRun(view, "pulse", "Strong")

@@ -56,12 +56,14 @@ func isNear(a, b: Vector3)->bool => (a - b).length() < 1e-6
 // A mirrored placement keeps its negative determinant, by which renderers turn its faces.
 #test
 {
-    let resources = Format.toString("""<object id="1">%</object>
-                                       <object id="2"><components>
-                                         <component objectid="1" transform="2 0 0 0 2 0 0 0 2 1 0 0"/>
-                                         <component objectid="1" transform="-1 0 0 0 1 0 0 0 1 0 0 0"/>
-                                       </components></object>
-                                       <object id="3"><components><component objectid="2"/><component objectid="2"/></components></object>""", TriangleMesh3mf)
+    let resources = Format.toString("""
+        <object id="1">%</object>
+        <object id="2"><components>
+          <component objectid="1" transform="2 0 0 0 2 0 0 0 2 1 0 0"/>
+          <component objectid="1" transform="-1 0 0 0 1 0 0 0 1 0 0 0"/>
+        </components></object>
+        <object id="3"><components><component objectid="2"/><component objectid="2"/></components></object>
+        """, TriangleMesh3mf)
     let scene     = expect load3mf(modelPart3mf("unit=\"meter\"", resources, "<item objectid=\"3\" transform=\"0 1 0 -1 0 0 0 0 1 0 0 5\"/>"))
     Swag.require(scene.meshes.count == 1 and scene.nodes.count == 8 and scene.triangleCount() == 4)
 
@@ -76,8 +78,10 @@ func isNear(a, b: Vector3)->bool => (a - b).length() < 1e-6
 // Objects of type `other` never print: they stay in the hierarchy, hidden. Supports are shown.
 #test
 {
-    let resources = Format.toString("""<object id="1">%</object><object id="2" type="other">%</object><object id="3" type="support">%</object>
-                                       <object id="4"><components><component objectid="1"/><component objectid="2"/><component objectid="3"/></components></object>""",
+    let resources = Format.toString("""
+        <object id="1">%</object><object id="2" type="other">%</object><object id="3" type="support">%</object>
+        <object id="4"><components><component objectid="1"/><component objectid="2"/><component objectid="3"/></components></object>
+        """,
                                     TriangleMesh3mf,
                                     TriangleMesh3mf,
                                     TriangleMesh3mf)

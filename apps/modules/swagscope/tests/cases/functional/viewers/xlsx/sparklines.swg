@@ -8,30 +8,36 @@ using Core, Gui, Gui.Testing, Pixel, Viewers
     let parts = [
         {part: "xl/workbook.xml",            source: "<workbook><sheets><sheet name='Summary' id='s'/><sheet name='Source data' id='d' state='hidden'/></sheets></workbook>"},
         {part: "xl/_rels/workbook.xml.rels", source: """
+
             <Relationships>
-              <Relationship Id='s' Type='local/worksheet' Target='worksheets/summary.xml'/>
-              <Relationship Id='d' Type='local/worksheet' Target='worksheets/data.xml'/>
-            </Relationships>"""},
+            <Relationship Id='s' Type='local/worksheet' Target='worksheets/summary.xml'/>
+            <Relationship Id='d' Type='local/worksheet' Target='worksheets/data.xml'/>
+            </Relationships>
+            """},
         {part: "xl/worksheets/summary.xml",  source: """
+
             <worksheet><sheetData><row r='4' ht='29'/><row r='5' ht='29'/></sheetData>
-              <extLst><ext><x14:sparklineGroups>
-                <x14:sparklineGroup type='column' displayXAxis='1' first='1' last='1' negative='1'>
-                  <x14:colorSeries rgb='FF378642'/><x14:colorFirst rgb='FFD4A530'/>
-                  <x14:colorLast rgb='FFD4A530'/><x14:colorNegative rgb='FFB94353'/>
-                  <x14:colorAxis rgb='FF505050'/>
-                  <x14:sparklines><x14:sparkline><xm:f>'Source data'!$A$1:$E$1</xm:f><xm:sqref>$C$4</xm:sqref></x14:sparkline></x14:sparklines>
-                </x14:sparklineGroup>
-                <x14:sparklineGroup displayEmptyCellsAs='span' markers='1' lineWeight='1.5'>
-                  <x14:colorSeries rgb='FF206D82'/><x14:colorMarkers rgb='FF9649A8'/>
-                  <x14:sparklines><x14:sparkline><xm:f>'Source data'!A2:D2</xm:f><xm:sqref>$D$5</xm:sqref></x14:sparkline></x14:sparklines>
-                </x14:sparklineGroup>
-              </x14:sparklineGroups></ext></extLst>
-            </worksheet>"""},
+            <extLst><ext><x14:sparklineGroups>
+            <x14:sparklineGroup type='column' displayXAxis='1' first='1' last='1' negative='1'>
+            <x14:colorSeries rgb='FF378642'/><x14:colorFirst rgb='FFD4A530'/>
+            <x14:colorLast rgb='FFD4A530'/><x14:colorNegative rgb='FFB94353'/>
+            <x14:colorAxis rgb='FF505050'/>
+            <x14:sparklines><x14:sparkline><xm:f>'Source data'!$A$1:$E$1</xm:f><xm:sqref>$C$4</xm:sqref></x14:sparkline></x14:sparklines>
+            </x14:sparklineGroup>
+            <x14:sparklineGroup displayEmptyCellsAs='span' markers='1' lineWeight='1.5'>
+            <x14:colorSeries rgb='FF206D82'/><x14:colorMarkers rgb='FF9649A8'/>
+            <x14:sparklines><x14:sparkline><xm:f>'Source data'!A2:D2</xm:f><xm:sqref>$D$5</xm:sqref></x14:sparkline></x14:sparklines>
+            </x14:sparklineGroup>
+            </x14:sparklineGroups></ext></extLst>
+            </worksheet>
+            """},
         {part: "xl/worksheets/data.xml",     source: """
+
             <worksheet><cols><col min='5' max='5' hidden='1'/></cols><sheetData>
-              <row r='1'><c r='A1'><v>2</v></c><c r='B1'><v>-4</v></c><c r='C1'><v>8</v></c><c r='D1'><v>5</v></c><c r='E1'><v>100</v></c></row>
-              <row r='2'><c r='A2'><v>1</v></c><c r='C2'><v>4</v></c><c r='D2'><v>2</v></c></row>
-            </sheetData></worksheet>"""}]
+            <row r='1'><c r='A1'><v>2</v></c><c r='B1'><v>-4</v></c><c r='C1'><v>8</v></c><c r='D1'><v>5</v></c><c r='E1'><v>100</v></c></row>
+            <row r='2'><c r='A2'><v>1</v></c><c r='C2'><v>4</v></c><c r='D2'><v>2</v></c></row>
+            </sheetData></worksheet>
+            """}]
     var entries: Array!{ZipFixtureEntry}
     for ref member in parts
     {

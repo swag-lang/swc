@@ -3,8 +3,10 @@
 using Core, Gui, Net
 
 const Page = """
+
     <body style='margin: 0'><link rel=stylesheet href=style.css>
     <div id=box></div><img id=picture src=picture.svg>
+
     """
 const Sheet   = "#box { width: 60px; height: 10px; background: #ff0000 }"
 const Picture = "<svg xmlns='http://www.w3.org/2000/svg' width='24' height='12'><rect width='24' height='12' fill='#0000ff'/></svg>"

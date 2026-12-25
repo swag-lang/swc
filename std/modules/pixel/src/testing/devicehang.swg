@@ -16,24 +16,28 @@ using Core, Ogl
 func submitDeviceHang()
 {
     const Vertex   = """
+
         #version 330 core
         void main()
         {
-            vec2 corner = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
-            gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+        vec2 corner = vec2((gl_VertexID << 1) & 2, gl_VertexID & 2);
+        gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
         }
+
         """
     const Fragment = """
+
         #version 330 core
         uniform int count;
         out vec4 color;
         void main()
         {
-            float value = gl_FragCoord.x * 0.001 + gl_FragCoord.y * 0.002;
-            for (int i = 0; i < count; i++)
-                value = fract(sin(value * 1.0001 + float(i)) * 43758.5453);
-            color = vec4(value, value, value, 1.0);
+        float value = gl_FragCoord.x * 0.001 + gl_FragCoord.y * 0.002;
+        for (int i = 0; i < count; i++)
+        value = fract(sin(value * 1.0001 + float(i)) * 43758.5453);
+        color = vec4(value, value, value, 1.0);
         }
+
         """
 
     func compile(kind: GLenum, source: string)->GLuint

@@ -3,47 +3,49 @@
 using Core, Core.Math
 
 const TiledLook = """
+
     def Material "Look"
     {
-        token outputs:surface.connect = </Look/S.outputs:surface>
-        def Shader "S"
-        {
-            uniform token info:id = "UsdPreviewSurface"
-            color3f inputs:diffuseColor.connect = </Look/Color.outputs:rgb>
-            float inputs:roughness.connect = </Look/Rough.outputs:r>
-            token outputs:surface
-        }
-        def Shader "Color"
-        {
-            uniform token info:id = "UsdUVTexture"
-            asset inputs:file = @maps/color.<UDIM>.png@
-            float4 inputs:fallback = (0.25, 0.5, 0.75, 1)
-            float2 inputs:st.connect = </Look/Place.outputs:result>
-            float3 outputs:rgb
-        }
-        def Shader "Place"
-        {
-            uniform token info:id = "UsdTransform2d"
-            float2 inputs:in.connect = </Look/Uv.outputs:result>
-            float2 inputs:scale = (1, 1)
-            float2 inputs:translation = (0, 0)
-            float2 outputs:result
-        }
-        def Shader "Rough"
-        {
-            uniform token info:id = "UsdUVTexture"
-            asset inputs:file = @rough.png@
-            token inputs:wrapS = "repeat"
-            float2 inputs:st.connect = </Look/Uv.outputs:result>
-            float outputs:r
-        }
-        def Shader "Uv"
-        {
-            uniform token info:id = "UsdPrimvarReader_float2"
-            string inputs:varname = "st"
-            float2 outputs:result
-        }
+    token outputs:surface.connect = </Look/S.outputs:surface>
+    def Shader "S"
+    {
+    uniform token info:id = "UsdPreviewSurface"
+    color3f inputs:diffuseColor.connect = </Look/Color.outputs:rgb>
+    float inputs:roughness.connect = </Look/Rough.outputs:r>
+    token outputs:surface
     }
+    def Shader "Color"
+    {
+    uniform token info:id = "UsdUVTexture"
+    asset inputs:file = @maps/color.<UDIM>.png@
+    float4 inputs:fallback = (0.25, 0.5, 0.75, 1)
+    float2 inputs:st.connect = </Look/Place.outputs:result>
+    float3 outputs:rgb
+    }
+    def Shader "Place"
+    {
+    uniform token info:id = "UsdTransform2d"
+    float2 inputs:in.connect = </Look/Uv.outputs:result>
+    float2 inputs:scale = (1, 1)
+    float2 inputs:translation = (0, 0)
+    float2 outputs:result
+    }
+    def Shader "Rough"
+    {
+    uniform token info:id = "UsdUVTexture"
+    asset inputs:file = @rough.png@
+    token inputs:wrapS = "repeat"
+    float2 inputs:st.connect = </Look/Uv.outputs:result>
+    float outputs:r
+    }
+    def Shader "Uv"
+    {
+    uniform token info:id = "UsdPrimvarReader_float2"
+    string inputs:varname = "st"
+    float2 outputs:result
+    }
+    }
+
     """
 
 // Builds the scene of `body` with [[TiledLook]]. The first channel of each tile is its number.
@@ -96,16 +98,18 @@ func areaOf(primitive: *const Primitive)->f32
 #test
 {
     let scene = expect tiledScene("""
+
         def Mesh "Quad"
         {
-            rel material:binding = </Look>
-            int[] faceVertexCounts = [4, 4]
-            int[] faceVertexIndices = [0, 1, 2, 3, 0, 1, 2, 3]
-            point3f[] points = [(0, 0, 0), (3, 0, 0), (3, 2, 0), (0, 2, 0)]
-            texCoord2f[] primvars:st = [(0.5, 0), (3.5, 0), (3.5, 2), (0.5, 2), (1, 1), (2, 1), (2, 2), (1, 2)] (
-                interpolation = "faceVarying"
-            )
+        rel material:binding = </Look>
+        int[] faceVertexCounts = [4, 4]
+        int[] faceVertexIndices = [0, 1, 2, 3, 0, 1, 2, 3]
+        point3f[] points = [(0, 0, 0), (3, 0, 0), (3, 2, 0), (0, 2, 0)]
+        texCoord2f[] primvars:st = [(0.5, 0), (3.5, 0), (3.5, 2), (0.5, 2), (1, 1), (2, 1), (2, 2), (1, 2)] (
+        interpolation = "faceVarying"
+        )
         }
+
         """, [1001, 1002, 1003, 1011, 1012, 1013, 1014])
     let mesh  = ref scene.meshes[0]
     Swag.require(mesh.primitives.count == 8 and scene.materials.count == 8)
@@ -156,41 +160,43 @@ func areaOf(primitive: *const Primitive)->f32
     look.replace("scale = (1, 1)", "scale = (2, 1)")
     look.replace("translation = (0, 0)", "translation = (3, 4)")
     let scene      = expect tiledScene("""
+
         def SkelRoot "Root"
         {
-            rel skel:skeleton = </Root/Bones>
-            def Skeleton "Bones"
-            {
-                uniform token[] joints = ["A", "A/B"]
-                uniform matrix4d[] bindTransforms = [((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1)), ((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))]
-                uniform matrix4d[] restTransforms = [((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1)), ((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))]
-            }
-            def Mesh "Strip" (prepend apiSchemas = ["SkelBindingAPI"])
-            {
-                rel material:binding = </Look>
-                int[] faceVertexCounts = [4]
-                int[] faceVertexIndices = [0, 1, 2, 3]
-                point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
-                normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)]
-                texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
-                    interpolation = "vertex"
-                )
-                int[] primvars:skel:jointIndices = [0, 1, 1, 0] (
-                    elementSize = 1
-                    interpolation = "vertex"
-                )
-                float[] primvars:skel:jointWeights = [1, 1, 1, 1] (
-                    elementSize = 1
-                    interpolation = "vertex"
-                )
-                uniform token[] skel:blendShapes = ["wide"]
-                rel skel:blendShapeTargets = </Root/Strip/Wide>
-                def BlendShape "Wide"
-                {
-                    uniform vector3f[] offsets = [(0, 0, 0), (4, 0, 0), (4, 0, 0), (0, 0, 0)]
-                }
-            }
+        rel skel:skeleton = </Root/Bones>
+        def Skeleton "Bones"
+        {
+        uniform token[] joints = ["A", "A/B"]
+        uniform matrix4d[] bindTransforms = [((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1)), ((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))]
+        uniform matrix4d[] restTransforms = [((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1)), ((1,0,0,0),(0,1,0,0),(0,0,1,0),(0,0,0,1))]
         }
+        def Mesh "Strip" (prepend apiSchemas = ["SkelBindingAPI"])
+        {
+        rel material:binding = </Look>
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)]
+        normal3f[] normals = [(0, 0, 1), (0, 0, 1), (0, 0, 1), (0, 0, 1)]
+        texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+        interpolation = "vertex"
+        )
+        int[] primvars:skel:jointIndices = [0, 1, 1, 0] (
+        elementSize = 1
+        interpolation = "vertex"
+        )
+        float[] primvars:skel:jointWeights = [1, 1, 1, 1] (
+        elementSize = 1
+        interpolation = "vertex"
+        )
+        uniform token[] skel:blendShapes = ["wide"]
+        rel skel:blendShapeTargets = </Root/Strip/Wide>
+        def BlendShape "Wide"
+        {
+        uniform vector3f[] offsets = [(0, 0, 0), (4, 0, 0), (4, 0, 0), (0, 0, 0)]
+        }
+        }
+        }
+
         """, [1044, 1045], look.toString())
     let primitives = ref scene.meshes[0].primitives
     Swag.require(primitives.count == 2 and scene.ignoredExtensions.isEmpty())
@@ -221,16 +227,18 @@ func areaOf(primitive: *const Primitive)->f32
 #test
 {
     const Body = """
+
         def Mesh "Wild"
         {
-            rel material:binding = </Look>
-            int[] faceVertexCounts = [3, 3, 3]
-            int[] faceVertexIndices = [0, 1, 2, 0, 1, 2, 0, 1, 2]
-            point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
-            texCoord2f[] primvars:st = [(-1e30, -1e30), (1e30, 0), (0, 1e30), (nan, 0), (inf, 1), (0, 0), (-5, -5), (25, -5), (-5, 25)] (
-                interpolation = "faceVarying"
-            )
+        rel material:binding = </Look>
+        int[] faceVertexCounts = [3, 3, 3]
+        int[] faceVertexIndices = [0, 1, 2, 0, 1, 2, 0, 1, 2]
+        point3f[] points = [(0, 0, 0), (1, 0, 0), (0, 1, 0)]
+        texCoord2f[] primvars:st = [(-1e30, -1e30), (1e30, 0), (0, 1e30), (nan, 0), (inf, 1), (0, 0), (-5, -5), (25, -5), (-5, 25)] (
+        interpolation = "faceVarying"
+        )
         }
+
         """
     let scene = expect tiledScene(Body, [1001, 1100])
     var area: f32
@@ -259,37 +267,39 @@ func areaOf(primitive: *const Primitive)->f32
     other.replace("maps/color", "maps/other")
     other.replace("varname = \"st\"", "varname = \"other\"")
     let text = Format.toString("""
+
         #usda 1.0
         (
-            defaultPrim = "Model"
-            metersPerUnit = 1
+        defaultPrim = "Model"
+        metersPerUnit = 1
         )
         %
         %
         def Material "Plain" {}
         def Xform "Model" (
-            variants = { string look = "first" }
-            prepend variantSets = "look"
+        variants = { string look = "first" }
+        prepend variantSets = "look"
         )
         {
-            def Mesh "Quad"
-            {
-                int[] faceVertexCounts = [4]
-                int[] faceVertexIndices = [0, 1, 2, 3]
-                point3f[] points = [(0, 0, 0), (2, 0, 0), (2, 1, 0), (0, 1, 0)]
-                texCoord2f[] primvars:st = [(0, 0), (2, 0), (2, 1), (0, 1)] (
-                    interpolation = "vertex"
-                )
-                texCoord2f[] primvars:other = [(0, 1), (2, 1), (2, 2), (0, 2)] (
-                    interpolation = "vertex"
-                )
-            }
-            variantSet "look" = {
-                "first" { over "Quad" { rel material:binding = </Look> } }
-                "second" { over "Quad" { rel material:binding = </Other> } }
-                "third" { over "Quad" { rel material:binding = </Plain> } }
-            }
+        def Mesh "Quad"
+        {
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(0, 0, 0), (2, 0, 0), (2, 1, 0), (0, 1, 0)]
+        texCoord2f[] primvars:st = [(0, 0), (2, 0), (2, 1), (0, 1)] (
+        interpolation = "vertex"
+        )
+        texCoord2f[] primvars:other = [(0, 1), (2, 1), (2, 2), (0, 2)] (
+        interpolation = "vertex"
+        )
         }
+        variantSet "look" = {
+        "first" { over "Quad" { rel material:binding = </Look> } }
+        "second" { over "Quad" { rel material:binding = </Other> } }
+        "third" { over "Quad" { rel material:binding = </Plain> } }
+        }
+        }
+
         """, Latin1.trim(TiledLook), other)
     var source: MemorySource
     source.addImage("rough.png", 1, 1, .Gray8, [77_u8])
@@ -327,20 +337,22 @@ func areaOf(primitive: *const Primitive)->f32
     for scheme in ["none", "catmullClark"]
     {
         let scene = expect tiledScene(Format.toString("""
+
             def Mesh "Flap"
             {
-                rel material:binding = </Look>
-                uniform token subdivisionScheme = "%"
-                int[] faceVertexCounts = [4]
-                int[] faceVertexIndices = [0, 1, 2, 3]
-                point3f[] points.timeSamples = {
-                    0: [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)],
-                    24: [(0, 0, 0), (1, 0, 1), (1, 1, 1), (0, 1, 0)],
-                }
-                texCoord2f[] primvars:st = [(0.25, 0), (1.5, 0), (1.5, 1), (0.25, 1)] (
-                    interpolation = "vertex"
-                )
+            rel material:binding = </Look>
+            uniform token subdivisionScheme = "%"
+            int[] faceVertexCounts = [4]
+            int[] faceVertexIndices = [0, 1, 2, 3]
+            point3f[] points.timeSamples = {
+            0: [(0, 0, 0), (1, 0, 0), (1, 1, 0), (0, 1, 0)],
+            24: [(0, 0, 0), (1, 0, 1), (1, 1, 1), (0, 1, 0)],
             }
+            texCoord2f[] primvars:st = [(0.25, 0), (1.5, 0), (1.5, 1), (0.25, 1)] (
+            interpolation = "vertex"
+            )
+            }
+
             """, scheme).toString(), [1001, 1002])
         let mesh  = ref scene.meshes[0]
         Swag.require(mesh.primitives.count == 2 and mesh.targetCount() == 1)
@@ -375,14 +387,16 @@ func areaOf(primitive: *const Primitive)->f32
 #test
 {
     const Quad = """
+
         def Mesh "Quad"
         {
-            rel material:binding = </Look>
-            int[] faceVertexCounts = [4]
-            int[] faceVertexIndices = [0, 1, 2, 3]
-            point3f[] points = [(0, 0, 0), (2, 0, 0), (2, 1, 0), (0, 1, 0)]
-            texCoord2f[] primvars:st = [(0, 0), (2, 0), (2, 1), (0, 1)] ( interpolation = "vertex" )
+        rel material:binding = </Look>
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(0, 0, 0), (2, 0, 0), (2, 1, 0), (0, 1, 0)]
+        texCoord2f[] primvars:st = [(0, 0), (2, 0), (2, 1), (0, 1)] ( interpolation = "vertex" )
         }
+
         """
     var look = String.from(TiledLook)
     look.replace("float4 inputs:fallback = (0.25, 0.5, 0.75, 1)", "float4 inputs:scale.timeSamples = { 0: (1, 1, 1, 1), 24: (0, 1, 1, 1) }")

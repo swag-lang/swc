@@ -4,41 +4,45 @@
 private func manyFunctions(count: u32)->String
 {
     var text: String
-    text.append("""#global private
-#[Swag.NoInline]
-func release(address: *void)
-{
-    var request: Swag.AllocatorRequest
-    request.address = address
-    request.size    = 16
-    (unwrap Swag.getContext().allocator).free(ref request)
-}
-#[Swag.NoInline]
-func leave(address: *void) { release(address) }
-#[Swag.NoInline]
-func same1(p: *s32)->*s32 => p
-var kept: maybe *s32
-func work0(p: *s32, v: s32)->*s32 => v > 0 ? work1(p, v - 1) : p
-func work1(p: *s32, v: s32)->*s32 => v > 1 ? work0(p, v - 2) : p
-""")
+    text.append("""
+        #global private
+        #[Swag.NoInline]
+        func release(address: *void)
+        {
+        var request: Swag.AllocatorRequest
+        request.address = address
+        request.size    = 16
+        (unwrap Swag.getContext().allocator).free(ref request)
+        }
+        #[Swag.NoInline]
+        func leave(address: *void) { release(address) }
+        #[Swag.NoInline]
+        func same1(p: *s32)->*s32 => p
+        var kept: maybe *s32
+        func work0(p: *s32, v: s32)->*s32 => v > 0 ? work1(p, v - 1) : p
+        func work1(p: *s32, v: s32)->*s32 => v > 1 ? work0(p, v - 2) : p
+
+        """)
     for i in 2 until count
     {
         // Each function gives back what it receives, after calls of others that are far before it or next to it.
-        text.append(Format.toString("""func work%(p: *s32, v: s32)->*s32
-{
-    var a = [v, v + 1, v + 2, v + 3]
-    var view: maybe *s32
-    scope { var local = v; view = ref local; a[0] += deref view }
-    for i in 4 { a[i] += deref work%(ref a[i], v - 1) }
-    let steps: [2] func(*s32, s32)->*s32 = [ref work%, ref work%]
-    deref p += a[0] + a[1] * a[2] - a[3]
-    return steps[cast(u32, v & 1)](work%(p, v - 1), v - 2)
-}
-#[Swag.NoInline]
-func same%(p: *s32)->*s32 => same%(p)
-const Steps%: [1] func(*s32)->*s32 = [ref same%]
-func later%(v: s32)->*s32 { var own = v; let steps: [..] const func(*s32)->*s32 = Steps%; return steps[0](ref own) }
-""",
+        text.append(Format.toString("""
+            func work%(p: *s32, v: s32)->*s32
+            {
+            var a = [v, v + 1, v + 2, v + 3]
+            var view: maybe *s32
+            scope { var local = v; view = ref local; a[0] += deref view }
+            for i in 4 { a[i] += deref work%(ref a[i], v - 1) }
+            let steps: [2] func(*s32, s32)->*s32 = [ref work%, ref work%]
+            deref p += a[0] + a[1] * a[2] - a[3]
+            return steps[cast(u32, v & 1)](work%(p, v - 1), v - 2)
+            }
+            #[Swag.NoInline]
+            func same%(p: *s32)->*s32 => same%(p)
+            const Steps%: [1] func(*s32)->*s32 = [ref same%]
+            func later%(v: s32)->*s32 { var own = v; let steps: [..] const func(*s32)->*s32 = Steps%; return steps[0](ref own) }
+
+            """,
                                     i,
                                     i / 2,
                                     i - 1,

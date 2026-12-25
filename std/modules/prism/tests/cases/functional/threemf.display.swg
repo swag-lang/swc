@@ -11,11 +11,13 @@ func isNear(a, b: Vector3)->bool => isNear(a.x, b.x) and isNear(a.y, b.y) and is
 func loadSolid(groups: string, images: [..] const Pixel.Image = [])->Scene fail
 {
     var package: TestPackage
-    let resources = Format.toString("""%<object id="1" pid="9" pindex="0"><mesh><vertices>
-                                         <vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/><vertex x="0" y="0" z="1"/>
-                                       </vertices><triangles>
-                                         <triangle v1="0" v2="2" v3="1" p1="1"/><triangle v1="0" v2="1" v3="3"/><triangle v1="0" v2="3" v3="2"/><triangle v1="1" v2="2" v3="3"/>
-                                       </triangles></mesh></object>""", groups)
+    let resources = Format.toString("""
+        %<object id="1" pid="9" pindex="0"><mesh><vertices>
+          <vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/><vertex x="0" y="0" z="1"/>
+        </vertices><triangles>
+          <triangle v1="0" v2="2" v3="1" p1="1"/><triangle v1="0" v2="1" v3="3"/><triangle v1="0" v2="3" v3="2"/><triangle v1="1" v2="2" v3="3"/>
+        </triangles></mesh></object>
+        """, groups)
     package.addPart("_rels/.rels", TestRelationships3mf)
     package.addPart("3D/main.model", modelPart3mf("unit=\"meter\"", resources, "<item objectid=\"1\"/>"))
     for image, index in images
@@ -33,9 +35,11 @@ const Bases = "<basematerials id=\"9\" displaypropertiesid=\"3\"><base name=\"Go
 // Official samples refer to them from a base material and give their elements an undeclared prefix.
 #test
 {
-    const Metals = """<m:pbmetallicdisplayproperties id="3">
-                        <m:pbmetallic name="Shiny" metallicness="1" roughness="0.25"/><ms:pbmetallic name="Dull" metallicness="0.5" roughness="7"/>
-                      </m:pbmetallicdisplayproperties>"""
+    const Metals = """
+        <m:pbmetallicdisplayproperties id="3">
+          <m:pbmetallic name="Shiny" metallicness="1" roughness="0.25"/><ms:pbmetallic name="Dull" metallicness="0.5" roughness="7"/>
+        </m:pbmetallicdisplayproperties>
+        """
     let single = "<basematerials id=\"9\"><base name=\"Gold\" displaycolor=\"#FFFF00\" displaypropertiesid=\"3\"/><base name=\"Red\" displaycolor=\"#FF0000\"/></basematerials>"
     for groups in [Bases, single]
     {
@@ -56,9 +60,11 @@ const Bases = "<basematerials id=\"9\" displaypropertiesid=\"3\"><base name=\"Go
 // A reflectance becomes the specular color that gives it, and a glossiness its complement.
 #test
 {
-    let scene = expect loadSolid(Format.toString("""%<m:pbspeculardisplayproperties id="3">
-                                                       <m:pbspecular name="Lacquer" specularcolor="#FF0000" glossiness="0.75"/><m:pbspecular name="Plain"/>
-                                                     </m:pbspeculardisplayproperties>""", Bases))
+    let scene = expect loadSolid(Format.toString("""
+        %<m:pbspeculardisplayproperties id="3">
+           <m:pbspecular name="Lacquer" specularcolor="#FF0000" glossiness="0.75"/><m:pbspecular name="Plain"/>
+         </m:pbspeculardisplayproperties>
+        """, Bases))
     let shiny = ref scene.materials[scene.meshes[0].primitives[1].material]
     let plain = ref scene.materials[scene.meshes[0].primitives[0].material]
     Swag.require(shiny.metallic == 0 and shiny.roughness == 0.25 and isNear(shiny.specular.color, {25, 0, 0}))
@@ -71,10 +77,12 @@ const Bases = "<basematerials id=\"9\" displaypropertiesid=\"3\"><base name=\"Go
 // solid, four times its volume over its area.
 #test
 {
-    let scene    = expect loadSolid(Format.toString("""%<m:translucentdisplayproperties id="3">
-                                                         <m:translucent name="Resin" attenuation="1 2 4" refractiveindex="1.4 1.5 1.6" roughness="0.1"/>
-                                                         <m:translucent name="Clear" attenuation="0 0 0" refractiveindex="1 1 1"/>
-                                                       </m:translucentdisplayproperties>""", Bases))
+    let scene    = expect loadSolid(Format.toString("""
+        %<m:translucentdisplayproperties id="3">
+          <m:translucent name="Resin" attenuation="1 2 4" refractiveindex="1.4 1.5 1.6" roughness="0.1"/>
+          <m:translucent name="Clear" attenuation="0 0 0" refractiveindex="1 1 1"/>
+        </m:translucentdisplayproperties>
+        """, Bases))
     let resin    = ref scene.materials[scene.meshes[0].primitives[1].material]
     let clear    = ref scene.materials[scene.meshes[0].primitives[0].material]
     let area     = 1.5 + Math.sqrt(3.0_f32) / 2
@@ -110,9 +118,11 @@ const Bases = "<basematerials id=\"9\" displaypropertiesid=\"3\"><base name=\"Go
                  lost.ignoredExtensions.count == 1)
 }
 
-const Coordinates = """<m:texture2d id="20" path="/3D/0.png" contenttype="image/png" tilestyleu="clamp"/><m:texture2d id="21" path="/3D/1.png" contenttype="image/png"/>
-                       <m:texture2d id="22" path="/3D/2.png" contenttype="image/png"/>
-                       <m:texture2dgroup id="9" texid="20" displaypropertiesid="3"><m:tex2coord u="0" v="0"/><m:tex2coord u="1" v="0"/></m:texture2dgroup>"""
+const Coordinates = """
+    <m:texture2d id="20" path="/3D/0.png" contenttype="image/png" tilestyleu="clamp"/><m:texture2d id="21" path="/3D/1.png" contenttype="image/png"/>
+    <m:texture2d id="22" path="/3D/2.png" contenttype="image/png"/>
+    <m:texture2dgroup id="9" texid="20" displaypropertiesid="3"><m:tex2coord u="0" v="0"/><m:tex2coord u="1" v="0"/></m:texture2dgroup>
+    """
 
 func solid(color: Pixel.Color)->Pixel.Image
 {

@@ -18,16 +18,19 @@ struct RayQueryConstants
 }
 
 const LightingFullScreen = """
+
     #version 450
     void main()
     {
-        vec2 corner = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
-        gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
+    vec2 corner = vec2((gl_VertexIndex << 1) & 2, gl_VertexIndex & 2);
+    gl_Position = vec4(corner * 2.0 - 1.0, 0.0, 1.0);
     }
+
     """
 
 // Stores a gradient into a 16-bit float storage texture and a count into an integer one.
 const StoreCompute = """
+
     #version 450
     layout(local_size_x = 4, local_size_y = 4) in;
     PRISM_PUSH_CONSTANTS { uint gradientIndex; uint countIndex; uint unused0; uint unused1; };
@@ -35,84 +38,98 @@ const StoreCompute = """
     PRISM_IMAGE(r32ui, uimage2D, counts);
     void main()
     {
-        ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
-        imageStore(prismImage(gradients, gradientIndex), texel, vec4(float(texel.x) * 0.25, float(texel.y) * 0.25, 0.5, 1.0));
-        imageStore(prismImage(counts, countIndex), texel, uvec4(uint(texel.y * 4 + texel.x) + 100u));
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    imageStore(prismImage(gradients, gradientIndex), texel, vec4(float(texel.x) * 0.25, float(texel.y) * 0.25, 0.5, 1.0));
+    imageStore(prismImage(counts, countIndex), texel, uvec4(uint(texel.y * 4 + texel.x) + 100u));
     }
+
     """
 
 // Loads one texel of a texture without a sampler.
 const FetchFragment = """
+
     #version 450
     PRISM_PUSH_CONSTANTS { uint textureIndex; uint x; uint y; uint unused0; };
     layout(location = 0) out vec4 fragment;
     void main() { fragment = texelFetch(prismTextures2D[textureIndex], ivec2(x, y), 0); }
+
     """
 
 // Fills a storage texture with one value.
 const FillCompute = """
+
     #version 450
     layout(local_size_x = 8, local_size_y = 8) in;
     PRISM_PUSH_CONSTANTS { uint imageIndex; uint value; uint unused0; uint unused1; };
     PRISM_IMAGE(rgba16f, image2D, images);
     void main() { imageStore(prismImage(images, imageIndex), ivec2(gl_GlobalInvocationID.xy), vec4(float(value))); }
+
     """
 
 // Copies a sampled texture into a storage texture.
 const CopyCompute = """
+
     #version 450
     layout(local_size_x = 8, local_size_y = 8) in;
     PRISM_PUSH_CONSTANTS { uint imageIndex; uint textureIndex; uint unused0; uint unused1; };
     PRISM_IMAGE(rgba16f, image2D, images);
     void main()
     {
-        ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
-        imageStore(prismImage(images, imageIndex), texel, texelFetch(prismTextures2D[textureIndex], texel, 0));
+    ivec2 texel = ivec2(gl_GlobalInvocationID.xy);
+    imageStore(prismImage(images, imageIndex), texel, texelFetch(prismTextures2D[textureIndex], texel, 0));
     }
+
     """
 
 // Writes a color to output zero and a value to output one.
 const TwoOutputsFragment = """
+
     #version 450
     layout(location = 0) out vec4 color;
     layout(location = 1) out vec4 extra;
     void main()
     {
-        color = vec4(0.0, 1.0, 0.0, 1.0);
-        extra = vec4(0.25, 0.75, 0.0, 1.0);
+    color = vec4(0.0, 1.0, 0.0, 1.0);
+    extra = vec4(0.25, 0.75, 0.0, 1.0);
     }
+
     """
 
 // Reads color image one of a target and its depth image at the center.
 const ResolveFragment = """
+
     #version 450
     PRISM_PUSH_CONSTANTS { uint colorIndex; uint depthIndex; uint samplerIndex; uint unused0; };
     layout(location = 0) out vec4 fragment;
     void main()
     {
-        vec2 extra  = textureLod(prismTexture2D(none, colorIndex, samplerIndex), vec2(0.5), 0.0).xy;
-        float depth = textureLod(prismTexture2D(none, depthIndex, samplerIndex), vec2(0.5), 0.0).x;
-        fragment = vec4(extra, depth, 1.0);
+    vec2 extra  = textureLod(prismTexture2D(none, colorIndex, samplerIndex), vec2(0.5), 0.0).xy;
+    float depth = textureLod(prismTexture2D(none, depthIndex, samplerIndex), vec2(0.5), 0.0).x;
+    fragment = vec4(extra, depth, 1.0);
     }
+
     """
 
 // Samples a slice of a 3D texture, or a layer of a 2D array, by its push constants.
 const VolumeFragment = """
+
     #version 450
     PRISM_PUSH_CONSTANTS { uint textureIndex; uint samplerIndex; uint slice; uint array; };
     layout(location = 0) out vec4 fragment;
     void main()
     {
-        if (array != 0u)
-            fragment = textureLod(prismTextureArray(textureIndex, samplerIndex), vec3(0.5, 0.5, float(slice)), 0.0);
-        else
-            fragment = textureLod(prismTexture3D(textureIndex, samplerIndex), vec3(0.5, 0.5, (float(slice) + 0.5) / 4.0), 0.0);
+    if (array != 0u)
+    fragment = textureLod(prismTextureArray(textureIndex, samplerIndex), vec3(0.5, 0.5, float(slice)), 0.0);
+    else
+    fragment = textureLod(prismTexture3D(textureIndex, samplerIndex), vec3(0.5, 0.5, (float(slice) + 0.5) / 4.0), 0.0);
     }
+
     """
 
 // Traces two rays along +z: one through the triangle of the scene, one beside it. Each writes its
 // distance, the custom index of the instance hit and the barycentrics of the hit, or -1.
 const TraceCompute = """
+
     #version 450
     #extension GL_EXT_ray_tracing : require
     layout(local_size_x = 2) in;
@@ -120,23 +137,24 @@ const TraceCompute = """
     PRISM_BUFFER(Results) { vec4 hits[]; } PRISM_BUFFER_INSTANCE(results);
     void main()
     {
-        uint ray = gl_GlobalInvocationID.x;
-        vec3 origin = ray == 0u ? vec3(0.25, 0.25, -1.0) : vec3(5.0, 5.0, -1.0);
-        rayQueryEXT query;
-        rayQueryInitializeEXT(query, accelerationStructureEXT(topAddress), gl_RayFlagsOpaqueEXT, 0xFF, origin, 0.0, vec3(0.0, 0.0, 1.0), 100.0);
-        while (rayQueryProceedEXT(query))
-        {
-        }
-
-        vec4 hit = vec4(-1.0);
-        if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionTriangleEXT)
-        {
-            vec2 barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
-            hit = vec4(rayQueryGetIntersectionTEXT(query, true), float(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true)), barycentrics);
-        }
-
-        prismBuffer(results, resultIndex).hits[ray] = hit;
+    uint ray = gl_GlobalInvocationID.x;
+    vec3 origin = ray == 0u ? vec3(0.25, 0.25, -1.0) : vec3(5.0, 5.0, -1.0);
+    rayQueryEXT query;
+    rayQueryInitializeEXT(query, accelerationStructureEXT(topAddress), gl_RayFlagsOpaqueEXT, 0xFF, origin, 0.0, vec3(0.0, 0.0, 1.0), 100.0);
+    while (rayQueryProceedEXT(query))
+    {
     }
+
+    vec4 hit = vec4(-1.0);
+    if (rayQueryGetIntersectionTypeEXT(query, true) == gl_RayQueryCommittedIntersectionTriangleEXT)
+    {
+    vec2 barycentrics = rayQueryGetIntersectionBarycentricsEXT(query, true);
+    hit = vec4(rayQueryGetIntersectionTEXT(query, true), float(rayQueryGetIntersectionInstanceCustomIndexEXT(query, true)), barycentrics);
+    }
+
+    prismBuffer(results, resultIndex).hits[ray] = hit;
+    }
+
     """
 
 // Draws a full screen triangle with `pipeline` into a 1 by 1 texture and returns its texel.

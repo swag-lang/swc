@@ -39,6 +39,25 @@ using Core, Core.Math
     Swag.check(gi.constants.rays[2] == 131072)
 }
 
+// Streamed batches postpone the restart until a full sweep can finish.
+// Camera motion alone and later sweeps must leave the placements intact.
+#test
+{
+    var gi: GlobalIllumination
+    gi.volume.counts       = [16, 8, 16]
+    gi.volume.cascadeCount = 3
+    gi.volume.raysPerProbe = 128
+    gi.volume.rayBudget    = 131072
+    for frame in 20
+    {
+        gi.volume.frame = cast(u32, frame) + 1
+        gi.settleGeometry(frame < 4 ? 1 : 2)
+        Swag.check(gi.constants.cascades[3] == (frame < 10 ? 0 : 11))
+    }
+
+    Swag.check(gi.placementFrame == 11)
+}
+
 // A grid that takes one step keeps the probes it shares with the one before; a far jump or a new
 // spacing keeps none.
 #test

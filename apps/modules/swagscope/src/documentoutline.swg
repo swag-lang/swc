@@ -239,7 +239,6 @@ impl DocumentOutline
     mtd clear()
         where ends .rowTitles
         where ends any Application
-        where ends any Timer
     {
         .stopTimer(ref .rowTimer)
         .listed = 0
@@ -390,7 +389,6 @@ impl DocumentOutline
     mtd setFilter(filter: string)
         where ends .rowTitles
         where ends any Application
-        where ends any Timer
     {
         if .filter == filter
         {

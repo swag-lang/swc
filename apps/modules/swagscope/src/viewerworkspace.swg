@@ -423,8 +423,6 @@ struct ViewerWorkspace
     late primary:        *ViewerWindow
     late tabs:           *SceneTabs
     late newTabButton:   *IconButton
-    linkGlyphs:          Array!{*IconButton}     // Glyphs on the edges two panes share.
-    linkEdges:           Array!{PaneEdge}
     dropZones:           maybe *PaneDropZones
     columnDividers:      [3] maybe *SceneDivider
     rowDividers:         [3] maybe *SceneDivider
@@ -1666,7 +1664,7 @@ impl ViewerWorkspace
                 }
 
                 .updateMediaViewport(view.document)
-                view.document.paneBar.refresh()
+                view.document.refreshPaneBar()
                 view.document.paneBar.form.invalidate()
             }
         }
@@ -1706,8 +1704,6 @@ impl ViewerWorkspace
             .columnDividers[index]!.place(.dividerRect(columns: true, track: index + 1))
             .rowDividers[index]!.place(.dividerRect(columns: false, track: index + 1))
         }
-
-        .placeLinkGlyphs()
 
         .switchBackdrop?.setPosition(area, computeLayout: false)
         .refreshComparison()

@@ -378,7 +378,6 @@ impl Panel
 
     mtd stopLoading()
         where ends any Application
-        where ends any Timer
     {
         .stopTimer(ref .loadTimer)
 
@@ -732,7 +731,6 @@ impl Panel
 
     mtd retire()->bool
         where ends any Application
-        where ends any Timer
     {
         .retiring = true
         .stopLoading()

@@ -97,6 +97,7 @@ impl DeepFrame
     // Fails with [[Core.Errors.UnsupportedFormatError]] when the picture has another transfer curve, or
     // primaries that [[Pixel.ColorPrimaries.fromCicp]] does not know.
     mtd const convertToLinear(target: *Image) fail
+        where ends target
     {
         if not .color.isHighDynamicRange()
         {

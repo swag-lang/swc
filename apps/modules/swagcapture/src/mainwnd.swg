@@ -978,7 +978,6 @@ impl MainWnd
 
     mtd showResidentNotice(title, message: string, preview: Image = {})
         where ends any Application
-        where ends any Gui.Timer
         where ends any TrayNotice.sigDismissed
     {
         .closeResidentNotice()
@@ -1000,7 +999,6 @@ impl MainWnd
 
     mtd closeResidentNotice()
         where ends any Application
-        where ends any Gui.Timer
         where ends any TrayNotice.sigDismissed
     {
         let notice = .residentNotice
@@ -1028,7 +1026,6 @@ impl MainWnd
 
     mtd showHub()
         where ends any Application
-        where ends any Gui.Timer
         where ends any TrayNotice.sigDismissed
     {
         .closeResidentNotice()
@@ -1058,7 +1055,6 @@ impl MainWnd
     // Puts the window on screen, in front of the others.
     mtd showWindow()
         where ends any Application
-        where ends any Gui.Timer
         where ends any TrayNotice.sigDismissed
     {
         .closeResidentNotice()

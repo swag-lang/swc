@@ -716,6 +716,7 @@ On 2026-12-25, by the owner:
 13. **A theme ends between two events**, as a window does. The last style that leaves a `Theme` gives it to its `Application`, which
     releases it once the event is over, so that a function that measures a control ends no theme. A style without an application, or
     that outlives it, keeps the themes that it left until it ends itself.
+    A timer ends in the same way: `Application.removeTimer` stops it at once, and it is released when the event is over.
 
 On the same day, by the lead of the work, from the questions of the agents:
 

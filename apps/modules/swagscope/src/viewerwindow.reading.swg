@@ -229,7 +229,6 @@ impl ViewerWindow
 
     mtd stopSlide()
         where ends any Application
-        where ends any Timer
     {
         if not .slideTimer
         {
@@ -282,7 +281,6 @@ impl ViewerWindow
 
     mtd setPicturePlaying(playing: bool, restart = false)
         where ends any Application
-        where ends any Timer
     {
         .sceneSlidesPaused = not playing
         if .currentView is Viewers.Picture.Panel as picture where picture.imageView.movie.isAnimated()

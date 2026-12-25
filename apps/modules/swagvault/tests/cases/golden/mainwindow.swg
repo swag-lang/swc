@@ -189,6 +189,7 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
 
         let menu = unwrap host.capturedPopupMenu()
         Swag.require(menu.items.count == 3)
+        host.finishAnimations()
         let image = host.render(ref host.surfaceWnd)
         Pixel.Testing.assertImageGolden(ref image, "unlock.modify.encre")
         deref captured = true
@@ -228,6 +229,7 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
         let menu = unwrap host.capturedPopupMenu()
         Swag.require(menu.items.count == 11)
         Swag.require(menu.items[1]!.separator and menu.items[4]!.separator and menu.items[8]!.separator)
+        host.finishAnimations()
         let image = host.render(ref host.surfaceWnd)
         Pixel.Testing.assertImageGolden(ref image, "list.context.papier")
         deref captured = true
@@ -315,6 +317,7 @@ func assertSurfaceGolden(host: *Testing.HeadlessHost, window: *MainWindow, dark:
         }
 
         Swag.require(host.capturedPopupMenu() != null)
+        host.finishAnimations()
         var image = host.render(ref host.surfaceWnd)
         Pixel.Testing.assertImageGolden(ref image, "options.timeout.menu")
         deref captured = true

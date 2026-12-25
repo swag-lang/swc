@@ -6,8 +6,8 @@ using Core
 // Numbers the shapes of the records that describe types and variables, after the three ones without them.
 private enum Record: u8
 {
-    Function = 4       // One that returns a value
-    Procedure          // One that returns nothing
+    Function = 4     // One that returns a value
+    Procedure        // One that returns nothing
     Base
     Pointer
     AnyPointer
@@ -15,7 +15,7 @@ private enum Record: u8
     Bounds
     Structure
     Union
-    Unknown            // Bytes that nothing describes
+    Unknown     // Bytes that nothing describes
     Member
     Enumeration
     SignedValue
@@ -148,8 +148,12 @@ impl DebugWriter
         {
             switch event.step
             {
-            case .Close: bytes.add(0_u8)
-            case .Variable: .writeVariable(function, event.index)
+            case .Close:
+                bytes.add(0_u8)
+
+            case .Variable:
+                .writeVariable(function, event.index)
+
             case .Open where event.count == 1:
                 let range = scopes.ranges[event.index]
                 bytes.add(cast(u8, Record.Block))
@@ -335,7 +339,10 @@ private func isNameless(record: Record)->bool
 {
     switch record
     {
-    case .Pointer, .AnyPointer, .Array, .Bounds, .Code, .CodeWithoutResult, .Argument, .Block, .ScatteredBlock: return true
+    case .Pointer, .AnyPointer, .Array, .Bounds, .Code,
+         .CodeWithoutResult, .Argument, .Block, .ScatteredBlock:
+        return true
+
     default: return false
     }
 }

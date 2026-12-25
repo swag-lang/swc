@@ -265,6 +265,7 @@ func requireNear(actual, expected: Vector4)
     let gpu: IDevice = device
     if not gpu.features().storageTextures
     {
+        reportSkippedCase()
         return
     }
 

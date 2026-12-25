@@ -26,18 +26,7 @@ func clusterRenderer(gpu: IDevice, scene: *const Scene, directory: string, gpuCu
 // frame.
 func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, camera: OrbitCamera, target: TargetHandle, settle: u32, done: func(*Renderer)->bool)->Pixel.Image
 {
-    for 100
-    {
-        drawMeshesUntil(renderer, world, camera, target, done)
-        let before = renderer.meshStreamingStats()
-        drawMeshesUntil(renderer, world, camera, target, done)
-        let after = renderer.meshStreamingStats()
-        if after.loadedRegions == before.loadedRegions and after.releasedRegions == before.releasedRegions
-        {
-            break
-        }
-    }
-
+    drawClustersUntil(renderer, world, camera, target, done)
     for settle
     {
         expect renderer.render(world, camera, target, {0, 0, 0, 1})
@@ -67,6 +56,7 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
     {
         if paged and not gpu.features().indirectCount
         {
+            reportSkippedCase()
             continue
         }
 
@@ -185,6 +175,7 @@ func drawClusters(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld, 
         let onGpu = route != 0
         if onGpu and not gpu.features().indirectCount
         {
+            reportSkippedCase()
             continue
         }
 
@@ -591,33 +582,18 @@ func cameraDrawsOf(renderer: *const Renderer, primitive: u32)->u64
     Swag.require(image.pixels.toSlice() == expected.pixels.toSlice(), "the clusters the cones leave out show")
 }
 
-// Draws `views` of `world` in batches until the loader of `renderer` holds nothing and no draw
-// fades for six frames in a row.
+// Draws `views` of `world` in batches until the streaming of `renderer` stays settled.
 func settleViews(renderer: *Renderer, world: *RenderWorld, views: [..] const RenderView)
 {
     var idle = 0_u32
-    var timer: Time.Stopwatch
-    timer.start()
-    while timer.elapsedMilliseconds() < 60_000
+    let draw = func|renderer, world, views = ref views, ref idle|()->bool
     {
-        expect renderer.renderViews(world, views)
-        let stats = renderer.meshStreamingStats()
-        let quiet = stats.loader.queued == 0 and
-                    stats.loader.reading == 0 and
-                    stats.loader.waiting == 0 and
-                    stats.loader.decoding == 0 and
-                    stats.loader.ready == 0 and
-                    stats.fading == 0
-        idle = quiet ? idle + 1 : 0
-        if idle == 6
-        {
-            return
-        }
-
-        Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+        expect renderer.renderViews(world, deref views)
+        idle = renderer.isStreamingSettled() ? idle + 1 : 0
+        return idle >= renderer.frames.count() + 4
     }
 
-    Swag.require(false, "the streamed primitives did not settle")
+    Threading.waitUntil("the streamed primitives of the views settle", draw)
 }
 
 // Two views of a grid of instances drawn in one batch (std.prism.098): the instance culling of
@@ -682,21 +658,16 @@ func settleViews(renderer: *Renderer, world: *RenderWorld, views: [..] const Ren
 
     // The batch draws until a settled run of frames loads and releases no cluster: the demand of
     // the GPU's cut comes back a few frames late.
-    var settled = false
-    for 100
+    let wait = func|onGpu = ref onGpu, world = ref world, views = ref views|()->bool
     {
         let before = onGpu.meshStreamingStats()
-        settleViews(ref onGpu, ref world, views)
-        settleViews(ref onGpu, ref world, views)
+        settleViews(onGpu, world, deref views)
+        settleViews(onGpu, world, deref views)
         let after = onGpu.meshStreamingStats()
-        if after.loadedRegions == before.loadedRegions and after.releasedRegions == before.releasedRegions
-        {
-            settled = true
-            break
-        }
+        return after.loadedRegions == before.loadedRegions and after.releasedRegions == before.releasedRegions
     }
 
-    Swag.require(settled, "the streamed primitives did not settle")
+    Threading.waitUntil("a settled batch of views loads and releases no cluster", wait)
     var visited = 0_u32
     for view, index in views
     {
@@ -758,6 +729,7 @@ func cameraCutDraws(gpu: IDevice, renderer: *Renderer)->{clusters: u64, classic:
     let gpu: IDevice = device
     if not gpu.features().indirectCount
     {
+        reportSkippedCase()
         return
     }
 
@@ -900,6 +872,7 @@ func coveredPixels(image: Pixel.Image)->u32
     let gpu: IDevice = device
     if not gpu.features().indirectCount
     {
+        reportSkippedCase()
         return
     }
 
@@ -1436,6 +1409,7 @@ func printClusterBin(name: string, frame: RasterizedClusters, bin: VisibilityRas
     {
         if meshShaders and not features.meshShaders
         {
+            reportSkippedCase()
             continue
         }
 

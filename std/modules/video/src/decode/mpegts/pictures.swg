@@ -161,7 +161,10 @@ impl PictureIndex
     }
 
     mtd addTime(time: ProgramTime)
-        where ends .times { .times.add({.splitter.position, time}) }
+        where ends .times
+    {
+        .times.add({.splitter.position, time})
+    }
 
     // Ends the access unit in progress at the current position. When bytes were lost there, it is
     // incomplete, and the pictures after it miss a reference.

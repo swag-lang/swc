@@ -89,9 +89,6 @@ func sameBytes(path: string, bytes: [..] const u8)->bool
     return complete and read.toSlice() == bytes
 }
 
-// Some filesystems round write times to two seconds; wait beyond that before ordering eviction.
-func pause() => Threading.Thread.sleep(Time.Duration.fromMilliseconds(2100))
-
 // A payload written under a key reads back from a cooked pack, under that key and kind only, as
 // a second cache over the same directory finds it once the write is done. A read of the cache that
 // wrote it waits for the write.
@@ -213,14 +210,14 @@ func pause() => Threading.Thread.sleep(Time.Duration.fromMilliseconds(2100))
     for i in 3
     {
         writeNow(ref first, keys[i], noiseBytes(20_000, cast(u32, i)).toSlice())
-        pause()
+        waitForFileClock()
     }
 
     // The first is read again: the second is now the least recently used.
     Swag.require(first.read(.Environment, keys[0]).count == 20_000)
-    pause()
+    waitForFileClock()
     writeNow(ref first, keys[3], noiseBytes(20_000, 3).toSlice())
-    pause()
+    waitForFileClock()
 
     let size = fileSize(first.path(.Environment, keys[0]))
     for i in 4
@@ -236,7 +233,7 @@ func pause() => Threading.Thread.sleep(Time.Duration.fromMilliseconds(2100))
 
     // The third is read; a fifth write evicts the least recently used, now the first.
     Swag.require(second.read(.Environment, keys[2]).count == 20_000)
-    pause()
+    waitForFileClock()
     writeNow(ref second, keys[4], noiseBytes(20_000, 4).toSlice())
     Swag.require(bounded.stats().evicted == 2 and bounded.stats().evictedBytes == size * 2)
     Swag.require(second.read(.Environment, keys[0]).isEmpty() and second.read(.Environment, keys[1]).isEmpty())
@@ -273,14 +270,14 @@ func pause() => Threading.Thread.sleep(Time.Duration.fromMilliseconds(2100))
     }
 
     Swag.require(File.exists(Path.combine(directory, "notes.txt")))
-    pause()
+    waitForFileClock()
 
     // The current keys are written, then used by each run.
     let current: [2] Cook.Key = [testKey(8), testKey(9)]
     for key, i in current
     {
         writeNow(ref cache, key, noiseBytes(20_000, cast(u32, 8 + i)).toSlice())
-        pause()
+        waitForFileClock()
     }
 
     for key in current
@@ -326,9 +323,7 @@ func pause() => Threading.Thread.sleep(Time.Duration.fromMilliseconds(2100))
         expect File.delete(path)
         writeCopy(ref cache, .Environment, key, payload.toSlice())
         let job = cache.pending.back()
-        var waiting: Time.Stopwatch
-        waiting.start()
-        while job.work.isPending() and waiting.elapsedMilliseconds() < 60_000
+        while job.work.isPending()
         {
             if File.exists(path)
             {
@@ -338,7 +333,6 @@ func pause() => Threading.Thread.sleep(Time.Duration.fromMilliseconds(2100))
             Threading.Thread.yield()
         }
 
-        Swag.require(not job.work.isPending(), "the environment cache write did not finish")
         cache.wait()
         Swag.require(sameBytes(path, whole.toSlice()))
     }

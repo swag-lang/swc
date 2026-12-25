@@ -36,13 +36,13 @@ func letElements()
 {
     let bytes: [2] u8 = [1, 2]
     discard letElementsRead(bytes)
-    letElementsWrite(bytes)     // swc-expected-error {{sema_err_cannot_cast_const}}
-    letElementsPoint(bytes)     // swc-expected-error {{sema_err_cannot_cast_const}}
+    letElementsWrite(bytes)             // swc-expected-error {{sema_err_cannot_cast_const}}
+    letElementsPoint(bytes)             // swc-expected-error {{sema_err_cannot_cast_const}}
     letElementsWrite(bytes[0 to 1])     // swc-expected-error {{sema_err_cannot_cast_const}}
 
     let holder = LetElementsHolder{1, [1, 2]}
     letElementsWrite(holder.bytes)     // swc-expected-error {{sema_err_cannot_cast_const}}
-    letElementsChange(holder)     // swc-expected-error {{sema_err_cannot_cast_const}}
+    letElementsChange(holder)          // swc-expected-error {{sema_err_cannot_cast_const}}
     let reader: const ILetElementsReader = holder
     discard reader.value()
 }

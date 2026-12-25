@@ -316,7 +316,7 @@ private func lowerSplat(body: *Body, node, valueNode: NodeId, isWide: bool)->Ope
     }
 
     body.locate(node)
-    let shape = vectorOf(body, type, (isWide ? 256 : 128) / bitWidth(kind))
+    let shape  = vectorOf(body, type, (isWide ? 256 : 128) / bitWidth(kind))
     let filled = splat(body, shape, lane)
 
     // The lanes of a constant are in the module data, which a variable must not take as its own storage.

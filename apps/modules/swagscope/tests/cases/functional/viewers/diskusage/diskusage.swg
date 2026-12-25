@@ -31,13 +31,21 @@ func scanFixture(paths: [..] const String)->Model
 
 func settleUsageResults(host: *Testing.HeadlessHost, panel: *Panel)
 {
-    let deadline = Time.monotonicMicroseconds() + 10_000_000
-    while panel.work.started
+    Threading.waitUntil("the usage worker to end", func|host, panel|()->bool
     {
         host.pump()
-        Swag.require(Time.monotonicMicroseconds() < deadline)
-        Threading.Thread.sleep(1_ms)
-    }
+        return not panel.work.started
+    })
+}
+
+// Delivers usage work until the whole scan is projected.
+func settleUsageScan(host: *Testing.HeadlessHost, panel: *Panel)
+{
+    Threading.waitUntil("the usage scan to complete", func|host, panel|()->bool
+    {
+        host.pump()
+        return panel.projected.ready and panel.state == .Complete
+    })
 }
 
 // Overlapping roots contribute once and the file totals are also available at their parent.
@@ -215,20 +223,18 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     let token  = Format.toString("paths: %", root)
     Swag.require(window.runWindowCommand("scope.location.openDiskusage", [token.toString()]))
     Swag.require(window.locationView.view is Panel)
-    let panel  = assume cast(*Panel, window.locationView.view)
-    let finish = Time.monotonicMicroseconds() + 10_000_000
+    let panel = assume cast(*Panel, window.locationView.view)
     panel.sendCommandEvent("scope.diskUsage.pauseDiskScan")
     panel.resultsMode.setSelectedIndex(2)
     Swag.require(panel.query.mode == .Duplicates and panel.state == .Paused and panel.filesList.lineCount() == 0)
     settleUsageResults(ref host, panel)
     Swag.require(panel.projected.mode == .Duplicates and panel.projected.duplicatesReady)
     panel.sendCommandEvent("scope.diskUsage.pauseDiskScan")
-    while panel.state != .Complete or not panel.projected.duplicatesReady
+    Threading.waitUntil("the duplicates of the whole scan", func|host = ref host, panel|()->bool
     {
         host.pump()
-        Swag.require(Time.monotonicMicroseconds() < finish)
-        Threading.Thread.sleep(1_ms)
-    }
+        return panel.state == .Complete and panel.projected.duplicatesReady
+    })
 
     panel.resultsMode.setSelectedIndex(0)
     settleUsageResults(ref host, panel)
@@ -428,25 +434,27 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     Swag.require(panel.selected.name == "c.bin")
 
     panel.refresh()
-    let nested = Path.combine(root, "nested")
+    var nested = Path.combine(root, "nested")
     let next   = Format.toString("paths: %", nested)
     Swag.require(window.runWindowCommand("scope.location.openDiskusage", [next.toString()]))
-    while not window.isLocationViewer() or window.locationRequest.paths[0] != nested
+    Threading.waitUntil("the nested folder to be analyzed", func|host = ref host, window, ref nested|()->bool
     {
         host.pump()
-        host.fireTimer(window.startupTimer)
-        Swag.require(Time.monotonicMicroseconds() < finish)
-        Threading.Thread.sleep(1_ms)
-    }
+        if window.startupTimer
+        {
+            host.fireTimer(window.startupTimer)
+        }
+
+        return window.isLocationViewer() and window.locationRequest.paths[0] == nested
+    })
 
     window.closeFile()
-    while window.locationView.view
+    Threading.waitUntil("the usage view to close", func|host = ref host, window|()->bool
     {
         window.continueStartup()
         host.pump()
-        Swag.require(Time.monotonicMicroseconds() < finish)
-        Threading.Thread.sleep(1_ms)
-    }
+        return window.locationView.view == null
+    })
 }
 
 // The tree folds from its marks in one click, its columns take the widths the reader drags, and the
@@ -462,14 +470,8 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
     let workspace = ViewerWorkspace.create(ref host.surfaceWnd, createViewerPluginRegistry())
     let window    = workspace.primary
     Swag.require(window.openLocationViewer("diskusage", [root]))
-    let panel  = assume cast(*Panel, window.locationView.view)
-    let finish = Time.monotonicMicroseconds() + 10_000_000
-    while not panel.projected.ready or panel.state != .Complete
-    {
-        host.pump()
-        Swag.require(Time.monotonicMicroseconds() < finish)
-        Threading.Thread.sleep(1_ms)
-    }
+    let panel = assume cast(*Panel, window.locationView.view)
+    settleUsageScan(ref host, panel)
 
     discard host.render(ref host.surfaceWnd)
 
@@ -612,14 +614,16 @@ func createTestLocation(parent: *Wnd, paths: [..] const String)->Viewer.Location
 
     func waitForAnalysis(host: *Testing.HeadlessHost, viewer: *ViewerWindow, path: string)
     {
-        let deadline = Time.monotonicMicroseconds() + 10_000_000
-        while not viewer.isLocationViewer()
+        Threading.waitUntil("the folder to be analyzed", func|host, viewer|()->bool
         {
             host.pump()
-            host.fireTimer(viewer.startupTimer)
-            Swag.require(Time.monotonicMicroseconds() < deadline)
-            Threading.Thread.sleep(1_ms)
-        }
+            if viewer.startupTimer
+            {
+                host.fireTimer(viewer.startupTimer)
+            }
+
+            return viewer.isLocationViewer()
+        })
 
         Swag.require(Path.equals(viewer.locationRequest.paths[0], path))
         settleUsageResults(host, assume cast(*Panel, viewer.locationView.view))
@@ -1094,14 +1098,8 @@ struct UsageCapture
         host.notify(.LanguageChanged)
         let window = workspace.primary
         Swag.require(window.openLocationViewer("diskusage", [root]))
-        let panel  = assume cast(*Panel, window.locationView.view)
-        let finish = Time.monotonicMicroseconds() + 10_000_000
-        while not panel.projected.ready or panel.state != .Complete
-        {
-            host.pump()
-            Swag.require(Time.monotonicMicroseconds() < finish)
-            Threading.Thread.sleep(1_ms)
-        }
+        let panel = assume cast(*Panel, window.locationView.view)
+        settleUsageScan(ref host, panel)
 
         for tile in panel.projected.map where tile.entry.name == "rushes.mov"
         {

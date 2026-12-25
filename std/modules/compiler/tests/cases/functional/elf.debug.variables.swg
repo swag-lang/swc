@@ -39,18 +39,18 @@ const ShownSource = """\
                     }
                     """
 
-const Compound  = 0x13_u64
-const Joined    = 0x17_u64
-const Pointer   = 0x0F_u64
-const Listed    = 0x01_u64
-const Bound     = 0x21_u64
-const Choice    = 0x04_u64
-const Chosen    = 0x28_u64
-const Part      = 0x0D_u64
-const Argument  = 0x05_u64
-const Variable  = 0x34_u64
-const Block     = 0x0B_u64
-const Function  = 0x2E_u64
+const Compound = 0x13_u64
+const Joined   = 0x17_u64
+const Pointer  = 0x0F_u64
+const Listed   = 0x01_u64
+const Bound    = 0x21_u64
+const Choice   = 0x04_u64
+const Chosen   = 0x28_u64
+const Part     = 0x0D_u64
+const Argument = 0x05_u64
+const Variable = 0x34_u64
+const Block    = 0x0B_u64
+const Function = 0x2E_u64
 
 func buildShown(level: OptimizationLevel, output = NativeOutput.Executable, isDebugged = true)->Array!{u8}
 {
@@ -180,8 +180,8 @@ func rangesOf(records: *const DwarfRecords, index: u32)->Array!{struct { first, 
 // The addresses of an object are left to the linker, and nothing describes a variable when nobody asks for it.
 #test
 {
-    let bytes = buildShown(.Fast, .Object)
-    let elf   = ElfReader.open(bytes.toSlice(), 1)
+    let bytes   = buildShown(.Fast, .Object)
+    let elf     = ElfReader.open(bytes.toSlice(), 1)
     let symbols = elf.symbols(".symtab")
     let records = DwarfRecords.open(ref elf)
     let place   = records.number(records.find(Variable, "counter"), DwarfRecords.Location) + 1 - elf.section(".debug_info").offset

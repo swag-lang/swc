@@ -14,25 +14,24 @@
     for 2
     {
         surface.invalidate()
-        var settled = false
-        for 200
+
+        // Idle is sixteen turns in a row that present nothing: a late native message can ask for
+        // one more frame, which starts the count again.
+        var frames: u64
+        var idle:   u32
+        Threading.waitUntil("the window to stop presenting", func|ref app, surface, ref frames, ref idle|()->bool
         {
             app.runFrame()
-            if not surface.isDirty
+            if surface.isDirty or app.frameTrace.frames != frames
             {
-                settled = true
-                break
+                frames = app.frameTrace.frames
+                idle   = 0
+                return false
             }
-        }
 
-        Swag.require(settled)
-        let frames = app.frameTrace.frames
-        for 16
-        {
-            app.runFrame()
-        }
-
-        Swag.require(app.frameTrace.frames == frames)
+            idle += 1
+            return idle >= 16
+        })
     }
 
     surface.invalidate()

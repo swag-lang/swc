@@ -4,19 +4,12 @@ using Core, Gui
 
 internal func completeTreeSelection(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, name: string)
 {
-    let deadline = Time.monotonicMilliseconds() + 5_000
-    while true
+    Threading.waitUntil(Format.toString("The tree did not reveal %", name), func|host, tree, name|()->bool
     {
         host.pump()
         let line = tree.list.selectedLine()
-        if line and line.itemAt(0).name.text == name and not tree.hasPendingWork()
-        {
-            return
-        }
-
-        Swag.require(Time.monotonicMilliseconds() < deadline, Format.toString("The tree did not reveal %", name))
-        Threading.Thread.sleep(1_ms)
-    }
+        return line and line.itemAt(0).name.text == name and not tree.hasPendingWork()
+    })
 }
 
 // Gives the tree `drives` in place of the drives of the machine, from a file kept in `folder`.
@@ -38,23 +31,17 @@ internal func setTreeDrives(window: *ViewerWindow, folder: string, drives: [..] 
 // Lets the tree follow the disk, and nothing else, until `isReached` holds.
 func followTree(host: *Testing.HeadlessHost, tree: *ExplorerFolderTree, isReached: func||()->bool, wanted: string)
 {
-    let deadline = Time.monotonicMilliseconds() + 10_000
-    while true
+    Threading.waitUntil(wanted, func|host, tree, ref isReached|()->bool
     {
         host.pump()
         if isReached() and not tree.hasPendingWork()
         {
-            return
-        }
-
-        if Time.monotonicMilliseconds() >= deadline
-        {
-            Swag.require(false, Format.toString("%\n%", wanted, treeText(tree)))
+            return true
         }
 
         host.fireTimer(tree.timer)
-        Threading.Thread.sleep(2_ms)
-    }
+        return false
+    })
 }
 
 // Writes the visible rows, one by line, indented by level.
@@ -1089,17 +1076,20 @@ func createFolders(root: string, folders: [..] const string)
                     executor: ref item.executor)
     }
 
-    let added    = Path.combine(disk, "Added")
+    var added    = Path.combine(disk, "Added")
     let heldBack = Path.combine(stuck, "Added")
     expect Directory.create(added)
     expect Directory.create(heldBack)
-    let deadline = Time.monotonicMilliseconds() + 10_000
-    while not treeFolder(tree, added)
+    Threading.waitUntil("a stuck drive holds back the other one", func|host = ref host, tree, ref added|()->bool
     {
-        Swag.require(Time.monotonicMilliseconds() < deadline, "A stuck drive holds back the other one")
+        if treeFolder(tree, added)
+        {
+            return true
+        }
+
         host.fireTimer(tree.timer)
-        Threading.Thread.sleep(2_ms)
-    }
+        return false
+    })
 
     Swag.require(not treeFolder(tree, heldBack))
     gate.store(1)
@@ -2021,8 +2011,8 @@ struct OlderScene
     waitFolder(ref host, tree, inside)
 
     // The listing opens a file and becomes a reader, which keeps following the tree.
-    let index  = scene.viewInCell(1)
-    let reader = unwrap scene.views[index].document
+    let index   = scene.viewInCell(1)
+    let reader  = unwrap scene.views[index].document
     let listing = unwrap reader.explorer
     for slot in listing.shown where not listing.entries[slot].directory
     {
@@ -2035,6 +2025,7 @@ struct OlderScene
 
     var target = reader.localToSurface(reader.clientRect().center())
     host.surface.surfaceToScreen(ref target)
+
     // Starting the drag needs a desktop; the drop it ends with is delivered directly.
     Swag.require(host.dropFiles(target, [inside.toString()]) != .None)
     host.pump()

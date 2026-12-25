@@ -53,13 +53,19 @@ func pollUntilLogReload(host: *Testing.HeadlessHost, window: *ViewerWindow)
 
     Swag.require(not window.pendingFile.isEmpty())
     completeQueuedViewerFile(host, window)
-    for 64 where window.readingState.restoring
+    Threading.waitUntil("the followed log to restore its position", func|host, window|()->bool
     {
+        if not window.readingState.restoring
+        {
+            return true
+        }
+
         let view = assume cast(*PlainText.Panel, window.currentView)
         completeTextReads(host, view)
         host.fireTimer(window.fileWatchTimer)
         discard host.render(ref host.surfaceWnd)
-    }
+        return not window.readingState.restoring
+    })
 
     Swag.require(not window.readingState.restoring)
 }

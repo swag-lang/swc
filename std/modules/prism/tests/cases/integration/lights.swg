@@ -1105,6 +1105,7 @@ func penumbraWidth(image: Pixel.Image, viewProjection: Matrix4x4, inside, outsid
     let gpu: IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 

@@ -67,7 +67,7 @@ func compareVisibility(gpu: Prism.IDevice, renderer: *Prism.Renderer, scene: *Pr
         renderer.settings.visibilityBuffer = visibility
         expect renderer.render(world, camera, target, background)
         let result = expect gpu.readTarget(target)
-        let output = Path.combine(Env.getSpecialDirectory(.Temp), path)
+        let output = testCapturePath(path)
         expect result.save(output.toString())
         return result
     }
@@ -187,6 +187,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     let gpu: Prism.IDevice = device
     if not gpu.features().primitiveIds
     {
+        reportSkippedCase()
         return
     }
 
@@ -203,6 +204,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
     {
         if screenSpace and (gpu.features().maxColorImages < 4 or not Prism.ScreenSpaceLighting.supports(gpu.features()))
         {
+            reportSkippedCase()
             continue
         }
 
@@ -210,6 +212,7 @@ func visibilityRenderer(gpu: Prism.IDevice)->Prism.Renderer
         {
             if onGpu and not Prism.Renderer.supportsInstanceCulling(gpu.features())
             {
+                reportSkippedCase()
                 continue
             }
 

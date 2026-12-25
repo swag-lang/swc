@@ -384,9 +384,14 @@ it, so discuss the contract before the code.
   module and one of the calls is in a loop or in a function that calls itself back: a parser then keeps its position in a
   register while it reads a text. A larger function that two loops call is copied too when the constants that it
   gets remove a third of it, such as the direction of an image filter.
+  A small function that calls itself gets copies of itself, up to 160 instructions. What its first level keeps during the
+  calls can be in memory: only one call out of several levels reads it again.
 - `indexstepper.swg`, in the backend, reads the memory at an index that was just moved from the new index: `text[at]` after
   `next = at + 1` becomes `text[next - 1]`, whose displacement costs nothing. The old index then ends where the new one
   starts, and `mergeCopies` in the allocator gives one register to all the variables that follow each other this way.
+- A Linux executable that is always loaded at the same place reads the variables of a module at an address that is in the
+  instruction, beside an index. No register then holds the start of a table. Libraries, Windows executables and the code
+  that the JIT writes compute it from the address of the instruction. `ProcessStart.isFixed` says which one a file is.
 - `lateblocks.swg`, in the backend, writes after the function what a loop only runs when an integer is equal to a constant,
   such as the escapes in a text. The other turns take no jump before the end of the loop.
 - `testsplitter.swg`, in the backend, gives two branches to a condition that needs a number to be under a limit and its
@@ -397,6 +402,15 @@ it, so discuss the contract before the code.
   turn would wait for it. At the end, for the rest, when a selection or a vector no longer needs a branch without work.
 - `branchhoister.swg` computes before a branch what both of its sides start by computing, such as the place of a key in a
   table: a load that takes long no longer waits for a branch that the processor did not guess.
+- `edgesplitter.swg` takes out of the middle of a loop of one block the tests that only matter at its ends, such as
+  `max(x - 2, 0)` in a filter that reads the neighbors of a pixel. The loop as it was does up to eight turns at each end,
+  and a copy without these tests, which the backend can then give vectors, does the others. A short row only takes the
+  loop as it was.
+- `earlyloader.swg` reads before a branch what the next test needs, when both ways lead to that test and write nothing:
+  the load is done by the time the processor knows that it did not guess the first branch.
+- `rootpairer.swg`, in the backend, computes two square roots or two divisions of `f64` at once when they do not depend on
+  each other, wherever they are in a block, and moves before the first one what the second one needs. Each result has the
+  same bits.
 - `packer.swg` also computes the four bytes of a pixel on lanes of 32 bits, as the scalar code does, and takes the low byte
   of each lane at the end. The operations need the same shifts and neighbor bytes, in any order of the stores. A division
   by a constant becomes a product and a shift when the dividend is known to have 16 bits: an exact one, not a rounded one.

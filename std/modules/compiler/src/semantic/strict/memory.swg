@@ -100,11 +100,12 @@ struct MemoryStore
     given:  u32 = NoValue     // Value of the only argument that the callee keeps, when a call does it
 }
 
-// Holds a pointer that goes in a list that owns its objects.
+// Holds a pointer that goes in a list or in a field that owns its objects.
 struct MemoryItem
 {
-    at:    u32
-    value: IrValue     // The pointer, or `NoValue` for several ones
+    at:     u32
+    value:  IrValue           // The pointer, or `NoValue` for several ones
+    region: u32 = NoValue     // Place of the pointer, when only this one tells whether it is in such a list
 }
 
 // Holds a closure that a place has.
@@ -200,7 +201,7 @@ struct MemoryChecker
     stores:       Array!{MemoryStore}
     items:         Array!{MemoryItem}
     gives:         Array!{u32}     // Calls that give an object to their caller
-    origins:       Array!{u32}     // Those that a pointer comes from
+    origins:       Array!{u32}     // Those that a pointer comes from, and the reads of a field that owns its object
     releasedItems: Array!{u32}     // Regions of the objects of a list that the event under study ends
     judged:       MarkTable               // Stores already judged, by what they do
     moved:        Array!{MemoryPlace}     // Places whose value went elsewhere

@@ -22,10 +22,21 @@ var g_B: [N] u32
         {
             let v = g_A[i]
             sum += v
-            if v < lo { lo = v }
-            if v > hi { hi = v }
+            if v < lo
+            {
+                lo = v
+            }
+
+            if v > hi
+            {
+                hi = v
+            }
+
             let u = g_B[i]
-            if u > top { top = u }
+            if u > top
+            {
+                top = u
+            }
         }
 
         s += cast(u64, cast(u32, sum)) + cast(u64, cast(u32, lo)) + cast(u64, cast(u32, hi)) + cast(u64, top)

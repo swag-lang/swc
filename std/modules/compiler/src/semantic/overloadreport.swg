@@ -295,8 +295,12 @@ private func givenText(body: *Body, argument: *const CallArgument)->String
     let node = argument.isEvaluated ? 0_u32 : insideParens(body.tree(), argument.node)
     switch node == 0 ? AstKind.Invalid : body.tree().kindOf(node)
     {
-    case .ArrayLiteral:  return "array literal"
-    case .StructLiteral: return "struct literal"
+    case .ArrayLiteral:
+        return "array literal"
+
+    case .StructLiteral:
+        return "struct literal"
+
     default:
         let isType = isInfoPointer(body.program, argument.value.type) and
                      argument.node != 0 and

@@ -61,13 +61,16 @@ using Core, Gui, Pixel, Win32
     window.sendEvent(ref contextMenu)
     let panel       = unwrap window.resident.menu
     let menuSurface = unwrap panel.surface
-    var menuWatch: Time.Stopwatch
-    menuWatch.start()
-    while not (expect Testing.verifyNativePresentation(menuSurface))
+    Threading.waitUntil("the resident menu to be presented", func|menuSurface|()->bool
     {
-        Swag.require(menuWatch.elapsedMilliseconds() < 5000, "resident menu presentation exceeded its deadline")
+        if expect Testing.verifyNativePresentation(menuSurface)
+        {
+            return true
+        }
+
         g_App.runFrame()
-    }
+        return false
+    })
 
     var nativeBounds: RECT
     let gotBounds = GetWindowRect(menuSurface.win32Handle(), ref nativeBounds)
@@ -105,13 +108,11 @@ using Core, Gui, Pixel, Win32
     volume.close()
     let forwarded = expect forwardVaultLaunch("vault-resident-journey", path)
     Swag.require(forwarded and not surface.isHidden)
-    var launchWatch: Time.Stopwatch
-    launchWatch.start()
-    while window.chosenLockedPath() != path.toString() or window.operation.kind != .None
+    Threading.waitUntil("the vault launch to select the container", func|window, path = path.toString()|()->bool
     {
-        Swag.require(launchWatch.elapsedMilliseconds() < 5000, "vault launch did not select the container")
         g_App.runFrame()
-    }
+        return window.chosenLockedPath() == path and window.operation.kind == .None
+    })
 
     Swag.require(window.list.card.panel.isLocallyVisible())
     Swag.require(window.mountPassword.isEmpty() and window.statusMessage == .Ready)

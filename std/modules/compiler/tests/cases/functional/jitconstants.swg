@@ -73,11 +73,21 @@ private func termsOf(x: u32)->u32
         let right  = k & 1 ? total : number
         switch termOf(k)
         {
-        case .Mul: total = left * #wrap right
-        case .Sub: total = left - #wrap right
-        case .Xor: total = left ^ right
-        case .And: total = left & right
-        case .Add: total = left + #wrap right
+        case .Mul:
+            total = left * #wrap right
+
+        case .Sub:
+            total = left - #wrap right
+
+        case .Xor:
+            total = left ^ right
+
+        case .And:
+            total = left & right
+
+        case .Add:
+            total = left + #wrap right
+
         default:
             let other  = number ^ 0x5555
             let isLess = cast #bit(s32, left) < cast #bit(s32, right)

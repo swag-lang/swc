@@ -51,13 +51,7 @@ func webmTrackPrefix(kind: u8, codec: string, enabled: bool)->Array!{u8}
 
 func waitForMatroskaSubtitles(reader: *Reader, count: u32)
 {
-    var attempts: u32
-    while reader.subtitleTrackCount() != count and attempts < 1000
-    {
-        Threading.Thread.sleep(1_ms)
-        attempts += 1
-    }
-
+    reader.waitForIndex()
     Swag.require(reader.subtitleTrackCount() == count)
 }
 
@@ -516,21 +510,6 @@ func waitForMatroskaSubtitles(reader: *Reader, count: u32)
     waitForMatroskaAudio(ref reader, 2)
     Swag.require(reader.audioTrack(0) != null)
 
-    var attempts: u32
-    var hasCompleteAudio = false
-    while not hasCompleteAudio and attempts < 5000
-    {
-        let audioTrack = reader.audioTrack(0)
-        if audioTrack
-        {
-            hasCompleteAudio = audioTrack.durationInSeconds() >= 590
-        }
-
-        Threading.Thread.sleep(1_ms)
-        attempts += 1
-    }
-
-    Swag.require(hasCompleteAudio)
     Swag.require(Math.isEqualEpsilon(reader.audioTrack(0)!.durationInSeconds(), 599.641, 0.05))
 }
 

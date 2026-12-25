@@ -2,6 +2,37 @@
 
 using Core, Gui, Swag, Viewers.DiskUsage
 
+// Waits for the index named by `root` to be built.
+func waitForFileIndex(root: string)
+{
+    Threading.waitUntil("the file index to be built", func|root|()->bool => not fileIndexStatus(root).running)
+}
+
+// Waits for the running index, asking the command tools ask, and leaves its last answer in `status`.
+func waitForIndexStatus(catalog: *Commands.Catalog, status: *IndexStatus)
+{
+    Threading.waitUntil("the indexing command to end", func|catalog, status|()->bool
+    {
+        expect catalog.run("scope.files",
+                           "scope.files.indexStatus",
+                           receive: func|status|(value) fail
+                           {
+                               deref status = try cast(IndexStatus, value)
+                           })
+        return not status.running
+    })
+}
+
+// Delivers what the lens file search found.
+func completeLensSearch(host: *Testing.HeadlessHost, window: *ViewerWindow)
+{
+    Threading.waitUntil("the lens file search", func|host, window|()->bool
+    {
+        host.pump()
+        return not window.fileLensSearch.load.started
+    })
+}
+
 // Indexing and searching use the same commands exposed to external tools.
 #test
 {
@@ -22,22 +53,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
     expect catalog.run("scope.files", "scope.files.index", ["root:", root, "refresh: true"])
 
     var status: IndexStatus
-    let deadline = Time.monotonicMicroseconds() + 10_000_000
-    while Time.monotonicMicroseconds() < deadline
-    {
-        expect catalog.run("scope.files",
-                           "scope.files.indexStatus",
-                           receive: func|result = ref status|(value) fail
-                           {
-                               deref result = try cast(IndexStatus, value)
-                           })
-        if not status.running
-        {
-            break
-        }
-
-        Threading.Thread.sleep(1_ms)
-    }
+    waitForIndexStatus(ref catalog, ref status)
 
     Swag.require(not status.running and status.error.isEmpty())
     Swag.require(status.entries == 3 and status.failedDirectories == 0)
@@ -78,22 +94,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
     // An unverifiable saved index is served while a fresh scan runs.
     expect File.writeAllText(Path.combine(root, "newest.dat"), "new")
     expect catalog.run("scope.files", "scope.files.index", ["root:", root])
-    let reloadDeadline = Time.monotonicMicroseconds() + 10_000_000
-    while Time.monotonicMicroseconds() < reloadDeadline
-    {
-        expect catalog.run("scope.files",
-                           "scope.files.indexStatus",
-                           receive: func|result = ref status|(value) fail
-                           {
-                               deref result = try cast(IndexStatus, value)
-                           })
-        if not status.running
-        {
-            break
-        }
-
-        Threading.Thread.sleep(1_ms)
-    }
+    waitForIndexStatus(ref catalog, ref status)
 
     Swag.require(not status.running and status.error.isEmpty())
     results = {}
@@ -167,12 +168,8 @@ using Core, Gui, Swag, Viewers.DiskUsage
     preview.destroyWindows()
     preview = {}
 
-    let deadline = Time.monotonicMicroseconds() + 10_000_000
-    while fileIndexStatus(first).running or fileIndexStatus(second).running
-    {
-        Swag.require(Time.monotonicMicroseconds() < deadline)
-        Threading.Thread.sleep(1_ms)
-    }
+    waitForFileIndex(first)
+    waitForFileIndex(second)
 
     Swag.require(not fileIndexStatus("").paused)
     for folder, index in [first, second]
@@ -187,11 +184,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
     }
 
     expect startFileIndex(scratch, true)
-    while fileIndexStatus(scratch).running
-    {
-        Swag.require(Time.monotonicMicroseconds() < deadline)
-        Threading.Thread.sleep(1_ms)
-    }
+    waitForFileIndex(scratch)
 
     let indexed = findPublishedFiles("scope-index-fixture.txt")
     var page: Array!{IndexedFile}
@@ -230,13 +223,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
 
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     window.lens.open("/scope-index-fixture.txt")
-    let lensDeadline = Time.monotonicMicroseconds() + 10_000_000
-    while window.fileLensSearch.load.started
-    {
-        Swag.require(Time.monotonicMicroseconds() < lensDeadline)
-        host.pump()
-        Threading.Thread.sleep(1_ms)
-    }
+    completeLensSearch(ref host, window)
 
     var displayed: bool
     for section in window.lens.results.sections where section!.label == appStrings().lens_IndexedFiles
@@ -270,22 +257,12 @@ using Core, Gui, Swag, Viewers.DiskUsage
                  secondMatch.title == SecondName and
                  not secondMatch.disabled)
 
-    while window.fileLensSearch.load.started
-    {
-        Swag.require(Time.monotonicMicroseconds() < lensDeadline)
-        host.pump()
-        Threading.Thread.sleep(1_ms)
-    }
+    completeLensSearch(ref host, window)
 
     Swag.require(window.lens.results.sections[0]!.count == 1 and window.lens.chosenEntry()!.title == SecondName)
 
     window.lens.open("/no-such-indexed-file")
-    while window.fileLensSearch.load.started
-    {
-        Swag.require(Time.monotonicMicroseconds() < lensDeadline)
-        host.pump()
-        Threading.Thread.sleep(1_ms)
-    }
+    completeLensSearch(ref host, window)
 
     Swag.require(window.lens.results.entryCount() == 1)
     for section in window.lens.results.sections
@@ -298,12 +275,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
 
     var file = Path.combine(second, SecondName)
     window.lens.setQuery(Format.toString("/%", SecondName))
-    while window.fileLensSearch.load.started
-    {
-        Swag.require(Time.monotonicMicroseconds() < lensDeadline)
-        host.pump()
-        Threading.Thread.sleep(1_ms)
-    }
+    completeLensSearch(ref host, window)
 
     var menuChecked: bool
     host.app.sigFrame += func|host = ref host, window, ref file, ref menuChecked|(_)
@@ -342,12 +314,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
     Swag.require(Path.equals(window.currentFile, file) and window.currentView and not window.isExploring())
 
     window.lens.open(Format.toString("/scope-index-Perso/%", MovieName))
-    while window.fileLensSearch.load.started
-    {
-        Swag.require(Time.monotonicMicroseconds() < lensDeadline)
-        host.pump()
-        Threading.Thread.sleep(1_ms)
-    }
+    completeLensSearch(ref host, window)
 
     let movie      = unwrap window.lens.chosenEntry()
     let movieGlyph = window.theme().fileGlyph(MovieName, false)
@@ -357,12 +324,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
     Swag.require(movie.glyph.color == movieGlyph.color and movie.glyph.color.a != 0)
 
     window.lens.open("/scope-index-Perso/")
-    while window.fileLensSearch.load.started
-    {
-        Swag.require(Time.monotonicMicroseconds() < lensDeadline)
-        host.pump()
-        Threading.Thread.sleep(1_ms)
-    }
+    completeLensSearch(ref host, window)
 
     let directory   = unwrap window.lens.chosenEntry()
     let folderGlyph = window.theme().fileGlyph(directory.title, true)
@@ -396,15 +358,10 @@ using Core, Gui, Swag, Viewers.DiskUsage
         expect File.writeAllText(Path.combine(folder, name), "page")
     }
 
-    let deadline = Time.monotonicMicroseconds() + 10_000_000
     for folder in [root, child]
     {
         expect startFileIndex(folder.toString(), true)
-        while fileIndexStatus(folder.toString()).running
-        {
-            Swag.require(Time.monotonicMicroseconds() < deadline)
-            Threading.Thread.sleep(1_ms)
-        }
+        waitForFileIndex(folder.toString())
     }
 
     var host: Testing.HeadlessHost
@@ -413,13 +370,7 @@ using Core, Gui, Swag, Viewers.DiskUsage
     let window = ViewerWindow.create(ref host.surfaceWnd, createViewerPluginRegistry())
     defer window.destroy()
     window.lens.open(Query)
-    let lensDeadline = Time.monotonicMicroseconds() + 10_000_000
-    while window.fileLensSearch.load.started
-    {
-        Swag.require(Time.monotonicMicroseconds() < lensDeadline)
-        host.pump()
-        Threading.Thread.sleep(1_ms)
-    }
+    completeLensSearch(ref host, window)
 
     let search = ref window.fileLensSearch
     let first  = String.from(window.lens.chosenEntry()!.title)

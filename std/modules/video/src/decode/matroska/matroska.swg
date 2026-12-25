@@ -4290,6 +4290,17 @@ impl IDeferredDecoder for Decoder
 
     mtd impl isIndexing()->bool => .fileIndex != null and Atomic.get(ref .fileIndex.soundStatus) == SoundIndexRunning
 
+    mtd impl waitForIndex()
+    {
+        if .fileIndex
+        {
+            // No decode is in flight on this thread, so nothing needs the scan held back any more.
+            .resumeSoundIndex()
+            .fileIndex.windowBuild.wait()
+            .fileIndex.soundIndex.wait()
+        }
+    }
+
     mtd impl requestCancel()
     {
         if .fileIndex

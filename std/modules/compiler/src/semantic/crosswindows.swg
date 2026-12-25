@@ -19,47 +19,41 @@ func bindWindows(program: *Program, interpreter: *Interpreter, memory: *Compiler
         let index = cast(u32, i)
         switch host.name.toString()
         {
-        case "AcquireSRWLockExclusive", "AcquireSRWLockShared", "ReleaseSRWLockExclusive", "ReleaseSRWLockShared":
+        case "AcquireSRWLockExclusive", "AcquireSRWLockShared",
+             "ReleaseSRWLockExclusive", "ReleaseSRWLockShared":
             interpreter.bindHost(index, func(_) {})
 
-        case "TryAcquireSRWLockExclusive", "TryAcquireSRWLockShared":
-            interpreter.bindHost(index, func(call) { call.result = 1 })
-
+        case "TryAcquireSRWLockExclusive", "TryAcquireSRWLockShared": interpreter.bindHost(index, func(call) { call.result = 1 })
         case "GetLocalTime":  interpreter.bindHost(index, func(call) { writeClock(call, Time.DateTime.now()) })
         case "GetSystemTime": interpreter.bindHost(index, func(call) { writeClock(call, Time.DateTime.utcNow()) })
         case "VirtualAlloc":  interpreter.bindHost(index, func|memory|(call) { call.result = reservePages(call, memory) })
         case "VirtualFree":   interpreter.bindHost(index, func|memory|(call) { call.result = freePages(call, memory) })
 
-        case "TlsAlloc", "FlsAlloc":
-            interpreter.bindHost(index, func|memory|(call)
+        case "TlsAlloc", "FlsAlloc": interpreter.bindHost(index, func|memory|(call)
+        {
+            memory.slots.add(0)
+            call.result = memory.slots.count - 1
+        })
+
+        case "TlsFree", "FlsFree": interpreter.bindHost(index, func(call) { call.result = 1 })
+
+        case "TlsGetValue", "FlsGetValue": interpreter.bindHost(index, func|memory|(call)
+        {
+            let slot = call.arguments[0]
+            call.result = slot < memory.slots.count ? memory.slots[slot] : 0
+        })
+
+        case "TlsSetValue", "FlsSetValue": interpreter.bindHost(index, func|memory|(call)
+        {
+            let slot = call.arguments[0]
+            if slot < memory.slots.count
             {
-                memory.slots.add(0)
-                call.result = memory.slots.count - 1
-            })
+                memory.slots[slot] = call.arguments[1]
+                call.result        = 1
+            }
+        })
 
-        case "TlsFree", "FlsFree":
-            interpreter.bindHost(index, func(call) { call.result = 1 })
-
-        case "TlsGetValue", "FlsGetValue":
-            interpreter.bindHost(index, func|memory|(call)
-            {
-                let slot = call.arguments[0]
-                call.result = slot < memory.slots.count ? memory.slots[slot] : 0
-            })
-
-        case "TlsSetValue", "FlsSetValue":
-            interpreter.bindHost(index, func|memory|(call)
-            {
-                let slot = call.arguments[0]
-                if slot < memory.slots.count
-                {
-                    memory.slots[slot] = call.arguments[1]
-                    call.result        = 1
-                }
-            })
-
-        default:
-            break
+        default: break
         }
     }
 }

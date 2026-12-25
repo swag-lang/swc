@@ -2194,6 +2194,13 @@ impl PdfView
         return result
     }
 
+    // Reports whether the frame painted last shows everything it asked for: no page is being
+    // decoded or flattened finer, and no raster is being made.
+    //
+    // Pages are requested while painting and published by a later frame, so a tool that captures
+    // the view paints and asks again until this answers true.
+    mtd const isSettled()->bool => not .cache.isLoading() and not .preparing and (not .raster.page or .raster.isDone())
+
     // Reports whether the page at `index` is decoded and held in memory, readable or not.
     mtd const isPageDecoded(index: u64)->bool => .cache.isResident(index)
 

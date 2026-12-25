@@ -496,7 +496,6 @@ struct HandoffRun
     handles: Array!{InstanceHandle}
     frames:  u32
     done:    u32     // Raised atomically when the writer finishes.
-    failed:  u32     // Raised atomically when either thread exceeds its deadline.
 }
 
 // Slots every frame moves together, all to the frame's number.
@@ -541,19 +540,7 @@ func changeWorld(thread: *const Threading.Thread)
         discard run.handoff.publish(ref run.source)
     }
 
-    var published = run.handoff.publish(ref run.source)
-    var timer: Time.Stopwatch
-    timer.start()
-    while not published and timer.elapsedMilliseconds() < 60_000
-    {
-        Threading.Thread.sleep(1_ms)
-        published = run.handoff.publish(ref run.source)
-    }
-
-    if not published
-    {
-        Swag.atomicStore(ref run.failed, 1_u32)
-    }
+    Threading.waitUntil("the reader takes the last frame", func|run|()->bool => run.handoff.publish(ref run.source))
 
     Swag.atomicStore(ref run.done, 1_u32)
 }
@@ -589,8 +576,6 @@ func changeWorld(thread: *const Threading.Thread)
         expect thread.init(ref changeWorld, run)
         expect thread.start()
         var seen = 0_f32
-        var timer: Time.Stopwatch
-        timer.start()
         while true
         {
             let finished = Swag.atomicLoad(ref run.done) != 0
@@ -616,18 +601,10 @@ func changeWorld(thread: *const Threading.Thread)
                 break
             }
 
-            if timer.elapsedMilliseconds() >= 120_000
-            {
-                Swag.atomicStore(ref run.failed, 1_u32)
-                break
-            }
-
             Threading.Thread.sleep(1_ms)
         }
 
         thread.wait()
-        Swag.require(Swag.atomicLoad(ref run.done) != 0, "world hand-off writer did not finish")
-        Swag.require(Swag.atomicLoad(ref run.failed) == 0, "world hand-off did not complete before its deadline")
         held += run.handoff.published
         Swag.require(seen == cast(f32, Frames))
         requireMirror(ref mirror, ref run.source)

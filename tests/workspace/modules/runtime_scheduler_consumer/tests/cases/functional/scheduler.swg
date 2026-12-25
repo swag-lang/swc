@@ -29,14 +29,12 @@ private func sleep(milliseconds: u32)
         parked = false
         SchedulerDll.submitObserved(ref task, ref started, ref parked,
                                     priority: round % 2 == 0 ? Swag.TaskPriority.Background : Swag.TaskPriority.Normal)
-        for 1000
+        // Waiting for the start keeps the join from running the task here. The launcher stops a hang.
+        while not started.isRaised()
         {
-            if started.isRaised()
-            {
-                break
-            }
             sleep(1)
         }
+
         task.wait()
         Swag.require(started.isRaised() and parked and task.isDone())
         if limit != 0

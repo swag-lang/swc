@@ -88,7 +88,7 @@ impl BorrowLoopList
     }
 
     mtd const isFull()->bool => .count == .capacity
-    mtd toSlice()->[..] T => Swag.makeSlice(.buffer, .count)
+    mtd toSlice()->[..] T    => Swag.makeSlice(.buffer, .count)
 
     #[Swag.Macro]
     mtd opVisit!{ptr: bool}(stmt: #code(item, index: u64))

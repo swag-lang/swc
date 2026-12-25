@@ -50,4 +50,4 @@ The program is in `hello/.output/hello/executable/release/x86_64`.
 | `reference` | The language reference as programs |
 
 On Linux, a program with a window needs X11 or XWayland and the packages `libegl1 libgl1 libxcursor1 libxtst6
-libxkbcommon-x11-0`, and `libfaudio0` for sound (names of Debian and Ubuntu).
+libxkbcommon-x11-0`, and `libfaudio0` for sound (names of Debian and Ubuntu). A program that uses HTTP needs `libcurl4`.

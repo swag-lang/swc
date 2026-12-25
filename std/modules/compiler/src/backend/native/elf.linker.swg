@@ -29,8 +29,8 @@ private struct InputSection
     link:     u32
     info:     u32
     align:    u64
-    isPlaced: bool                  // It is in a part of the program
-    isLeft:   bool                  // Another object gave the same one already
+    isPlaced: bool     // It is in a part of the program
+    isLeft:   bool     // Another object gave the same one already
     part:     Native.LinkedPart
     place:    u32
 }
@@ -58,7 +58,7 @@ private struct Definition
 {
     object: u32
     symbol: u32
-    rank:   u8      // A common one, a weak one, then a normal one
+    rank:   u8     // A common one, a weak one, then a normal one
 }
 
 // Describes a symbol of a shared library.
@@ -75,21 +75,21 @@ private struct Linker
     out:         *Native.Linked
     libraries:   [..] const NativeArchive
     objects:     Array!{InputObject}
-    providers:   HashTable!{string, u32}              // Object that defines each symbol of the archives
+    providers:   HashTable!{string, u32}     // Object that defines each symbol of the archives
     definitions: HashTable!{string, Definition}
     groups:      HashTable!{string, bool}
     offered:     HashTable!{string, LibrarySymbol}
     imports:     HashTable!{string, u32}
-    commons:     HashTable!{string, u32}              // Place of each one in the data
-    slots:       HashTable!{u64, u32}                 // Slot with the address of a byte of a part
-    stubs:       HashTable!{u32, u32}                 // Jump to each import
-    copies:      HashTable!{u32, u32}                 // Copy of the variable of each import
-    waiting:     Array!{u32}                          // Taken objects whose symbols are not looked for yet
-    order:       Array!{u32}                          // Taken objects
-    frames:      HashTable!{u32, u32}                 // Function that each field of the frames refers to
-    start:       u32                                  // Function that runs the constructors
-    stop:        u32                                  // Function that runs the destructors of a library that is unloaded
-    handle:      u32                                  // Bytes that name the program for the functions that run at its end
+    commons:     HashTable!{string, u32}     // Place of each one in the data
+    slots:       HashTable!{u64, u32}        // Slot with the address of a byte of a part
+    stubs:       HashTable!{u32, u32}        // Jump to each import
+    copies:      HashTable!{u32, u32}        // Copy of the variable of each import
+    waiting:     Array!{u32}                 // Taken objects whose symbols are not looked for yet
+    order:       Array!{u32}                 // Taken objects
+    frames:      HashTable!{u32, u32}        // Function that each field of the frames refers to
+    start:       u32                         // Function that runs the constructors
+    stop:        u32                         // Function that runs the destructors of a library that is unloaded
+    handle:      u32                         // Bytes that name the program for the functions that run at its end
 }
 
 private const BindGlobal = 1_u8
@@ -615,11 +615,21 @@ private impl Linker
 
             switch type
             {
-            case 0:  break
-            case 1:  .out.add(section.part, .Address, field, place, addend)
-            case 2, 4: .out.add(section.part, .Distance, field, try .nearOf(place, name), addend)
-            case 24: .out.add(section.part, .Distance8, field, try .nearOf(place, name), addend)
-            case 9, 41, 42: .out.add(section.part, .Distance, field, .slotOf(place), addend)
+            case 0:
+                break
+
+            case 1:
+                .out.add(section.part, .Address, field, place, addend)
+
+            case 2, 4:
+                .out.add(section.part, .Distance, field, try .nearOf(place, name), addend)
+
+            case 24:
+                .out.add(section.part, .Distance8, field, try .nearOf(place, name), addend)
+
+            case 9, 41, 42:
+                .out.add(section.part, .Distance, field, .slotOf(place), addend)
+
             case 10, 11:
                 if .program.isRelocatable
                 {
@@ -690,7 +700,7 @@ private impl Linker
 
         let text = .out.part(.Text)
         .start = .out.room(.Text, 16, 0)
-        text.add([0x48_u8, 0x83, 0xEC, 0x08])                          // sub rsp, 8
+        text.add([0x48_u8, 0x83, 0xEC, 0x08])     // sub rsp, 8
         for i in functions.count
         {
             // The last one that is added runs first: the objects end in the opposite order of their starts.
@@ -704,11 +714,11 @@ private impl Linker
 
         for place in .constructors()
         {
-            text.add([0x31_u8, 0xFF, 0x31, 0xF6, 0x31, 0xD2])          // No argument
-            .addLoad([0xFF_u8, 0x15], place)                           // call [function]
+            text.add([0x31_u8, 0xFF, 0x31, 0xF6, 0x31, 0xD2])     // No argument
+            .addLoad([0xFF_u8, 0x15], place)     // call [function]
         }
 
-        text.add([0x48_u8, 0x83, 0xC4, 0x08, 0xC3])                    // add rsp, 8, then ret
+        text.add([0x48_u8, 0x83, 0xC4, 0x08, 0xC3])     // add rsp, 8, then ret
         if .program.output == .SharedLibrary
         {
             try .writeStop()
@@ -733,13 +743,13 @@ private impl Linker
             .stop = .out.room(.Text, 16, 0)
             .addLoad([0x48_u8, 0x8D, 0x3D], .handle)     // lea rdi, [handle]
             text.add([0x48_u8, 0x83, 0xEC, 0x08])        // sub rsp, 8
-            text.add(0xE8_u8)                            // call __cxa_finalize
+            text.add(0xE8_u8)     // call __cxa_finalize
             text.addLittleEndian(0_u32)
             .out.add(.Text, .Distance, cast(u32, text.count - 4), leave, -4)
-            text.add([0x48_u8, 0x83, 0xC4, 0x08])        // add rsp, 8
+            text.add([0x48_u8, 0x83, 0xC4, 0x08])     // add rsp, 8
         }
 
-        text.add(0xC3_u8)                                // ret
+        text.add(0xC3_u8)     // ret
     }
 
     // Adds an instruction that reads a place of the data.
@@ -817,7 +827,7 @@ private impl Linker
             {
                 let found = .definitions[it.symbol]
                 let owner = ref .objects[found.object].symbols[found.symbol]
-                place     = Native.LinkedPlace{.Part, .objects[found.object].sections[owner.section].part, 0, .objects[found.object].sections[owner.section].place + owner.value}
+                place = Native.LinkedPlace{.Part, .objects[found.object].sections[owner.section].part, 0, .objects[found.object].sections[owner.section].place + owner.value}
             }
 
             slots[slots.count - 1] = cast(u32, .slotOf(place).offset)
@@ -883,7 +893,9 @@ private func readSections(object: *InputObject) fail
 
     for ref section, i in object.sections
     {
-        if section.type != 0 and section.type != cast(u32, InputType.Zeros) and (section.offset > bytes.count or section.size > bytes.count - section.offset)
+        if section.type != 0 and
+           section.type != cast(u32, InputType.Zeros) and
+           (section.offset > bytes.count or section.size > bytes.count - section.offset)
         {
             try refuse(Format.toString("'%' ends inside a section", object.name))
         }

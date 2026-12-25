@@ -235,6 +235,8 @@ func referenceSdfInside(edges: [..] const Edge, x, y: f64)->bool
 #[Swag.TestTag("parallel")]
 #test
 {
+    let savedWorkers = Swag.workerCount()
+    defer Swag.setWorkerCount(savedWorkers)
     Swag.setWorkerCount(4)
     var faceScope: FaceScope
     faceScope.init()

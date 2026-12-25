@@ -34,32 +34,13 @@ func writePreviewFile()->String
 
 func completeHexViewerSearch(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
-    var steps = 0_u32
-    while window.searchTimer and steps < 128
-    {
-        host.fireTimer(window.searchTimer)
-        steps += 1
-    }
-
-    Swag.require(window.searchTimer == null)
+    drainViewerSearch(host, window)
 }
 
 func completeHexViewerOpen(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
     completeViewerWindowClassification(host, window)
-    var steps = 0_u32
-    while window.activeChoiceIndex < window.instances.count and steps < 4_096
-    {
-        let instance = ref window.instances[window.activeChoiceIndex]
-        if not instance.view or not instance.isLoading or not instance.isLoading()
-        {
-            break
-        }
-
-        Threading.Thread.sleep(1_ms)
-        host.fireTimers()
-        steps += 1
-    }
+    Threading.waitUntil("the hexadecimal document to load", func|host, window|()->bool => advanceViewerLoading(host, window))
 }
 
 // Switches `window` to the hexadecimal viewer, and returns it once its document is open.

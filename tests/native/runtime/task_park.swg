@@ -9,35 +9,25 @@
     func Sleep(milliseconds: u32)
 }
 
-func awaitFlag(flag: *Swag.AtomicFlag)->bool
+// The waits below have no deadline: the launcher stops a test that hangs.
+func awaitFlag(flag: *Swag.AtomicFlag)
 {
-    for 1000
+    while not flag.isRaised()
     {
-        if flag.isRaised()
-        {
-            return true
-        }
         Sleep(1)
     }
-    return false
 }
 
-func awaitParked(count: u32)->bool
+func awaitParked(count: u32)
 {
     let scheduler = Swag.schedulerInstance()
-    for 1000
+    while scheduler.joining.load() < count
     {
-        if scheduler.joining.load() >= count
-        {
-            return true
-        }
         Sleep(1)
     }
-    return false
 }
 
 // A running task's join must park and wake even while unrelated accepted work stays blocked.
-// The child has a bounded observation window so the old busy waiter fails without hanging.
 #test
 {
     if Swag.jit()
@@ -45,6 +35,7 @@ func awaitParked(count: u32)->bool
         return
     }
     Swag.setWorkerCount(4)
+    Swag.startWorkers()
     var release, blocked, started: Swag.AtomicFlag
     var parked = false
     var blocker, target: Swag.Task
@@ -53,6 +44,14 @@ func awaitParked(count: u32)->bool
         release.raise()
         blocker.wait()
     }
+    // The target takes a worker first, so a machine with a single one still runs it.
+    target.submit(func|ref started, ref parked|()
+    {
+        started.raise()
+        awaitParked(1)
+        parked = true
+    })
+    awaitFlag(ref started)
     blocker.submit(func|ref blocked, ref release|()
     {
         blocked.raise()
@@ -61,18 +60,18 @@ func awaitParked(count: u32)->bool
             Sleep(1)
         }
     })
-    target.submit(func|ref started, ref parked|()
+
+    // With a single worker the blocker stays queued, which is unrelated accepted work as well.
+    if Swag.workerCount() >= 2
     {
-        started.raise()
-        parked = awaitParked(1)
-    })
-    let blockerStarted = awaitFlag(ref blocked)
-    let targetStarted  = awaitFlag(ref started)
+        awaitFlag(ref blocked)
+    }
+
     target.wait()
     let blockerPending = blocker.isPending()
     release.raise()
     blocker.wait()
-    Swag.require(blockerStarted and targetStarted and parked)
+    Swag.require(parked)
     Swag.require(blockerPending)
     Swag.require(Swag.schedulerInstance().joining.load() == 0)
 }
@@ -119,11 +118,12 @@ func observe(param: maybe *void)->u32
         target.submit(func|ref started, ref parked|()
         {
             started.raise()
-            parked = awaitParked(3)
+            awaitParked(3)
+            parked = true
         })
-        let targetStarted = awaitFlag(ref started)
+        awaitFlag(ref started)
         var observers: [2] Observer
-        let allocator     = Swag.getContext().allocator
+        let allocator = Swag.getContext().allocator
         for ref observer in observers
         {
             observer.context.allocator        = allocator
@@ -144,7 +144,7 @@ func observe(param: maybe *void)->u32
             let closed = CloseHandle(observer.handle)
             joined = joined and waited == 0 and closed != 0 and observer.finished
         }
-        Swag.require(targetStarted and parked and joined)
+        Swag.require(parked and joined)
         Swag.require(Swag.schedulerInstance().joining.load() == 0)
     }
 }

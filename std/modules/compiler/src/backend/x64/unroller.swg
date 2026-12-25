@@ -24,10 +24,10 @@ struct Unroller
         moved:     Array!{u32}     // New position of each instruction
         names:     Array!{u32}     // Value that replaces each value, in the current copy
         renamed:   Array!{u32}     // Values of `names` that are not themselves
-        head:      u32      // First block of the loop
-        latch:     u32      // Last block, that jumps back
+        head:      u32             // First block of the loop
+        latch:     u32             // Last block, that jumps back
         counter:   u32
-        growth:    u32      // Position of the instruction that changes the counter
+        growth:    u32     // Position of the instruction that changes the counter
         compare:   u32
         step:      u64
         copies:    u32
@@ -120,7 +120,11 @@ private impl Unroller
         const MaxBlocks = 6_u32
 
         let last = ref .body().insts[.body().blocks[block].end - 1]
-        if last.op != .Branch or not (last.flags & .Fused) or last.a > block or last.b != block + 1 or block - last.a >= MaxBlocks
+        if last.op != .Branch or
+           not (last.flags & .Fused) or
+           last.a > block or
+           last.b != block + 1 or
+           block - last.a >= MaxBlocks
         {
             return false
         }
@@ -145,7 +149,7 @@ private impl Unroller
         switch test.op
         {
         case .LtU, .LtS, .Ne: break
-        default:              return false
+        default: return false
         }
 
         .counter = test.a
@@ -181,8 +185,8 @@ private impl Unroller
         const MaxSize = 40_u32
 
         .isRead = false
-        var count  = 0_u32
-        let body   = .body()
+        var count = 0_u32
+        let body  = .body()
         for i in body.blocks[.head].first until body.blocks[.latch].end
         {
             let inst = ref body.insts[i]
@@ -203,7 +207,10 @@ private impl Unroller
                     return false
                 }
             }
-            else if inst.op != .Load and inst.op != .Store and inst.op != .Branch and not (traits(inst.op) & .Pure)
+            else if inst.op != .Load and
+                    inst.op != .Store and
+                    inst.op != .Branch and
+                    not (traits(inst.op) & .Pure)
             {
                 return false
             }
@@ -373,8 +380,8 @@ private impl Unroller
         switch inst.op
         {
         case .Load, .Store, .SlotAddress: return inst.c
-        case .Branch, .Select:            return NoValue
-        default:                          return inst.flags & (.MemA | .MemB) ? inst.c : NoValue
+        case .Branch, .Select: return NoValue
+        default: return inst.flags & (.MemA | .MemB) ? inst.c : NoValue
         }
     }
 
@@ -425,7 +432,9 @@ private impl Unroller
             let test  = ref body.insts[.compare]
             let first = zeroExtend(inst.type, inst.imm)
             let end   = zeroExtend(test.type, test.imm)
-            if end > cast(u64, Swag.S32.Max / 2) or first >= end or (test.op == .Ne and (end - first) % .step)
+            if end > cast(u64, Swag.S32.Max / 2) or
+               first >= end or
+               (test.op == .Ne and (end - first) % .step)
             {
                 return false
             }
@@ -757,8 +766,12 @@ private impl Unroller
 
         switch inst.op
         {
-        case .Branch, .SlotAddress, .Load: break
-        case .Store:                       inst.b = .nameOf(inst.b)
+        case .Branch, .SlotAddress, .Load:
+            break
+
+        case .Store:
+            inst.b = .nameOf(inst.b)
+
         default:
             inst.a = .nameOf(inst.a)
             inst.b = .nameOf(inst.b)

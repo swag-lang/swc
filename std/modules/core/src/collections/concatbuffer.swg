@@ -374,6 +374,7 @@ impl ConcatBuffer
     // not depend on the architecture that produced them.
     #[Swag.Inline]
     mtd addLittleEndian!{T}(val: T)
+        where ends .firstBucket
     {
         .addNative(Math.nativeToLittleEndian(val))
     }
@@ -381,6 +382,7 @@ impl ConcatBuffer
     // Writes the integer `val` at the cursor in big-endian byte order.
     #[Swag.Inline]
     mtd addBigEndian!{T}(val: T)
+        where ends .firstBucket
     {
         .addNative(Math.nativeToBigEndian(val))
     }
@@ -388,6 +390,7 @@ impl ConcatBuffer
     // Writes the raw bytes of the struct `val` contiguously at the cursor, like [[addBytes]].
     #[Swag.Inline]
     mtd addStruct!{T}(val: T)
+        where ends .firstBucket
     {
         .addBytes(Swag.makeSlice(cast([*] const u8, ref val), #sizeof(T)))
     }

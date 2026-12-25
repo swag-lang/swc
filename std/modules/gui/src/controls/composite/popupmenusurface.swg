@@ -50,7 +50,7 @@ impl PopupMenuSurface
         let scale  = surface.dpiScale
         let width  = Math.ceil((menu.position.width + 2 * shadow) * scale)
         let height = Math.ceil((menu.position.height + 2 * shadow) * scale)
-        let work   = Env.monitorForPoint(monitorPoint).physicalWorkArea
+        let work   = surface.app.workAreaAt(monitorPoint)
 
         // Anchor the menu body, excluding its transparent shadow. A point menu flips beside
         // the pointer at an edge instead of sliding the pointer into the middle of its rows.

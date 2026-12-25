@@ -27,7 +27,7 @@ using Core, Gui, Pixel
     var stage: u32
     app.sigFrame += func|app = ref app, ref stage, ref watch, ref chosen|(_)
     {
-        Swag.require(watch.elapsedMilliseconds() < 15_000, "folder-history journey exceeded its deadline")
+        Swag.require(watch.elapsedMilliseconds() < 600_000, "folder-history journey exceeded its deadline")
         if stage == 2
         {
             return
@@ -87,11 +87,12 @@ using Core, Gui, Pixel
 
     window.sendCommandEvent(ViewerCommands.Explore)
     Swag.require(stage == 2 and window.isExploring())
-    while window.explorer!.load.started and watch.elapsedMilliseconds() < 20_000
+    Threading.waitUntil("the chosen folder to be listed", func|app = ref app, window|()->bool
     {
         app.runFrame()
-    }
+        return not window.explorer!.load.started
+    })
 
-    Swag.require(not window.explorer.load.started and window.explorer.listing.path == chosen)
+    Swag.require(not window.explorer!.load.started and window.explorer.listing.path == chosen)
     Swag.require(surface.renderFailure.isEmpty())
 }

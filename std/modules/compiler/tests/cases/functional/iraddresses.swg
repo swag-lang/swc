@@ -6,11 +6,11 @@ using Core
 private enum AddressShape
 {
     Plain
-    Unscaled         // The index is a number of bytes
-    StoredBelow      // The access after the loop is a store
-    OtherIndex       // Something writes the index before the use, which keeps the address
-    OtherSum         // One of the definitions is another sum
-    Escaping         // The address itself is needed
+    Unscaled        // The index is a number of bytes
+    StoredBelow     // The access after the loop is a store
+    OtherIndex      // Something writes the index before the use, which keeps the address
+    OtherSum        // One of the definitions is another sum
+    Escaping        // The address itself is needed
 }
 
 private const FirstKept = AddressShape.OtherIndex
@@ -71,7 +71,7 @@ private func addSearch(module: *IrModule, shape: AddressShape)
         addSearch(ref module, shape)
         let original = module
         let function = ref module.functions[0]
-        var graph: FlowGraph
+        var graph:  FlowGraph
         var sinker: AddressSinker
         graph.build(function)
         let isSunk = sinker.run(function, ref graph)

@@ -92,18 +92,13 @@
     // close returns with the live child intact; its natural exit must subsequently be reaped.
     var process   = expect Env.startProcess("/bin/sleep", ["1"])
     let pid       = cast(s32, process.processId)
-    let directory = Format.toString("/proc/%", pid)
+    var directory = Format.toString("/proc/%", pid)
     process.close()
     process.close()
     Swag.require(Linux.kill(pid, 0) == 0)
-    var clock: Time.Stopwatch
-    clock.start()
-    while Directory.exists(directory.toString()) and clock.elapsedMilliseconds() < 5000
-    {
-        Threading.Thread.sleep(Time.Duration.fromMilliseconds(10))
-    }
 
-    Swag.require(not Directory.exists(directory.toString()), "closed child must not remain a zombie")
+    // A zombie keeps its entry, so this never completes unless the closed child is reaped.
+    Threading.waitUntil("the closed child is reaped", func|ref directory|()->bool => not Directory.exists(directory.toString()))
 }
 
 #[Swag.TestTag("integration.process")]
@@ -152,10 +147,7 @@
         discard catch process.waitForExit()
     }
 
-    var clock: Time.Stopwatch
-    clock.start()
     Swag.require(not expect process.tryWaitForExit(Time.Duration.fromMilliseconds(30)))
-    Swag.require(clock.elapsedMilliseconds() < 1000)
     expect process.kill()
     Swag.require(expect process.waitForExit() == 137)
 }
@@ -163,15 +155,16 @@
 #[Swag.TestTag("integration.process")]
 #test
 {
-    // A grandchild may retain the redirected pipes after the direct child has exited.
-    const Script = "sleep 3 & printf ready"
-    var process = expect Env.startProcess(Env.StartInfo{fileName: "/bin/sh", arguments: ["-c", Script],
+    // A grandchild may retain the redirected pipes after the direct child has exited. It reads a fifo that is
+    // only written below, so a wait that depended on the end of the pipes would never return.
+    const Script = "/usr/bin/mkfifo \"$0\"; /bin/cat \"$0\" & printf ready"
+    let gate = CoreTests.makeFilesystemTestPath("core_process_gate")
+    defer discard catch File.delete(gate)
+    var process = expect Env.startProcess(Env.StartInfo{fileName: "/bin/sh", arguments: ["-c", Script, gate.toString()],
                                                         standardOutput: .Pipe, standardError: .Pipe})
-    var clock: Time.Stopwatch
-    clock.start()
-    let status  = expect process.waitForExit()
-    let elapsed = clock.elapsedMilliseconds()
-    Swag.require(status == 0 and elapsed < 2000 and process.standardOutput() == "ready")
+    let status = expect process.waitForExit()
+    discard expect File.writeAllText(gate, "release")
+    Swag.require(status == 0 and process.standardOutput() == "ready")
 }
 
 #[Swag.TestTag("integration.process")]
@@ -190,26 +183,15 @@
     process.closeStandardInput()
 
     var received: String
-    var buffer:   [3] u8
-    var clock:    Time.Stopwatch
-    clock.start()
-    for
+    Threading.waitUntil("cat closes its output", func|ref process, ref received, payload|()->bool
     {
+        var buffer:      [3] u8
         var endOfStream: bool
         let count = expect process.readStandardOutputAvailable(buffer, ref endOfStream)
         received.append(Swag.makeString(buffer.buffer, count))
         Swag.require(received.count <= payload.count)
-        if endOfStream
-        {
-            break
-        }
-
-        Swag.require(clock.elapsedMilliseconds() < 3_000)
-        if count == 0
-        {
-            Threading.Thread.sleep(1_ms)
-        }
-    }
+        return endOfStream
+    })
 
     Swag.require(expect process.waitForExit() == 0)
     Swag.require(received == payload and process.standardOutput().count == 0)

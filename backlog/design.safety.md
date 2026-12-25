@@ -254,9 +254,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   - a view of the list that leaves by a result, or in a field of a public type, makes the clause needed again, with a message where the
     clause is missing;
   - inside the module, a callback, a method of an interface and a stored closure are calls that can write.
-- Evidence: a list or a field with `Swag.Owns` is judged when `add` puts an object in it. The write of an element or of the field, the copy of
-  the list and the `delete` of a view of a kept object are not, so that two owners can release one object
-  (`tests/strict/open/memory.owned_twice.swg`).
+- Refused on purpose: `Memory.delete(.item)` then `.item = Memory.new!{Item}()`, for a field with `Swag.Owns`. The program can have a handle or
+  a closure that leads to the struct, so that the second call could read the field. Make the new object first, or write null before.
 - Question for the owner, from `gui`: the functions that run the loop of the events, as `Application.runFrame` and a modal box, can end each
   thing that the application releases between two events: windows, themes, timers, images, items. About 87 functions of `gui`, and each
   strict function that calls one, need more than ten clauses for it. Proposal: one name for "what the application releases between two

@@ -527,6 +527,7 @@ struct Vectorizer
         isFlat:    bool                // The analysis reads a copy made by `flattener`
         isTwice:   bool                // The loop writes the same value several times
         isWoven:   bool                // Neighbor elements can be written together
+        isMixed:   bool                // The lanes of an element with several fields can have several sizes
         hasWeave:  bool                // The loop writes elements apart from each other
         mask:      u32                 // Truth value on which the current instruction depends, or `NoValue`
         first:     u32                 // Its instructions
@@ -601,7 +602,7 @@ impl Vectorizer
                 }
 
                 let entry   = cast(u32, .blocks.count)
-                let copies  = .fields == 1 ? .mostCopies() : .fields
+                let copies  = .fields == 1 or .isMixed ? .mostCopies() : .fields
                 var isBuilt = .build(copies) or (.fields != 3 and copies > 1 and .build(copies / 2))
                 if not isBuilt and .separatePicks()
                 {
@@ -937,9 +938,10 @@ private impl Vectorizer
     {
         .isTwice  = false
         .isWoven  = false
+        .isMixed  = false
         .hasWeave = false
         .stride   = 0
-        if .analyzeLoop(1) or (not .isFlat and .stride and .analyzeLoop(.stride))
+        if .analyzeLoop(1) or (not .isFlat and .stride and .analyzeFields(.stride))
         {
             return true
         }
@@ -953,6 +955,42 @@ private impl Vectorizer
 
         .isWoven = .hasWeave
         return .isWoven and .analyzeLoop(1)
+    }
+
+    // Analyzes the loop on elements of `fields` fields.
+    mtd analyzeFields(fields: u32)->bool
+    {
+        let isFound = .analyzeLoop(fields)
+        if (isFound and not .hasNarrowMemory()) or not Math.isPowerOf2(fields)
+        {
+            return isFound
+        }
+
+        // Lanes as narrow as the elements in memory do more at once.
+        .body().vectorOps.resize(.firstOp)
+        .isMixed = true
+        if .analyzeLoop(fields)
+        {
+            return true
+        }
+
+        .isMixed = false
+        return isFound and .analyzeLoop(fields)
+    }
+
+    // Returns whether the loop reads or writes elements that are smaller than its lanes.
+    mtd hasNarrowMemory()->bool
+    {
+        for i in .firstOp until cast(u32, .body().vectorOps.count)
+        {
+            let op = ref .body().vectorOps[i]
+            if (op.shape == .Load or op.shape == .Store) and sizeLog2(op.from) < sizeLog2(op.type)
+            {
+                return true
+            }
+        }
+
+        return false
     }
 
     // Analyzes the loop from `block` to `latch`. Its copy, if any, stays on success.
@@ -1052,7 +1090,7 @@ private impl Vectorizer
 
         if .body().vectorOps.count == .firstOp or
            not .checkResults() or
-           not (fields == 1 ? .lower() : .haveSameSize() and .haveAllFields())
+           not (fields == 1 ? .lower() : .haveAllFields() and (.isMixed ? .lower() : .haveSameSize()))
         {
             .body().vectorOps.resize(.firstOp)
             return false
@@ -1464,6 +1502,7 @@ private impl Vectorizer
                other.c == op.c and
                other.scalar == op.scalar and
                other.imm == op.imm and
+               other.isSigned == op.isSigned and
                op.shape != .Load and
                op.shape != .Store and
                not (other.fields & 1_u32 << .field)
@@ -2628,22 +2667,21 @@ private impl Vectorizer
                 return false
             }
 
-            if .fields == 1
+            if .fields == 1 or .isMixed
             {
                 return .setVector(inst.dst, .extendLow(index, from, inst.type, isSigned))
             }
 
-            .extendLoad(index, inst.type, isSigned)
-            return .setVector(inst.dst, index)
+            return .extendLoad(index, inst.type, isSigned) and .setVector(inst.dst, index)
         }
 
         let fact = .factOf(inst.a, at)
-        if fact.kind != .Vector
+        if fact.kind != .Vector or not .setField(fact.field)
         {
             return false
         }
 
-        if .fields == 1
+        if .fields == 1 or .isMixed
         {
             return .setVector(inst.dst, fact.isMask ? .numberOf(fact, inst.type) : .extendLow(fact.index, from, inst.type, isSigned))
         }
@@ -2665,17 +2703,26 @@ private impl Vectorizer
             return false
         }
 
-        .extendLoad(fact.index, inst.type, isSigned)
-        return .setVector(inst.dst, fact.index)
+        return .extendLoad(fact.index, inst.type, isSigned) and .setVector(inst.dst, fact.index)
     }
 
     // Makes load `index` extend what it reads to `type`, which changes the values its lanes can hold.
-    mtd extendLoad(index: u32, type: IrType, isSigned: bool)
+    //
+    // The other fields that it reads must be extended in the same way.
+    mtd extendLoad(index: u32, type: IrType, isSigned: bool)->bool
     {
         let op = ref .body().vectorOps[index]
+        if .field != NoValue and
+           (op.fields & ~(1_u32 << .field)) and
+           (op.type != type or op.isSigned != isSigned)
+        {
+            return false
+        }
+
         op.type     = type
         op.isSigned = isSigned
         op.max      = .greatestOf(deref op)
+        return true
     }
 
     // Extends the low bits of `index`, those of type `from`, to type `type`.
@@ -2749,7 +2796,7 @@ private impl Vectorizer
             // The two extensions of a value without a sign are the same.
             let isKept = isSigned and not from.isMask and from.max > greatestSigned(from.type)
             let op     = VectorOp{shape: .Widen, type: next, isSigned: isKept, isMask: from.isMask, a: at}
-            let twin   = .findTwin(op)
+            let twin   = .fields == 1 ? .findTwin(op) : NoValue
             at = twin != NoValue ? twin : .addOp(op)
         }
 
@@ -2762,7 +2809,7 @@ private impl Vectorizer
     {
         const MostSteps = 64_u32     // An operation read several times is visited as often
 
-        if .fields > 1
+        if .fields > 1 and not .isMixed
         {
             return index
         }
@@ -2940,7 +2987,7 @@ private impl Vectorizer
         while at != NoValue and sizeLog2(.body().vectorOps[at].type) > size
         {
             let from = .body().vectorOps[at]
-            if .fields > 1 or isFloat(from.type)
+            if (.fields > 1 and not .isMixed) or isFloat(from.type)
             {
                 return NoValue
             }
@@ -2959,7 +3006,7 @@ private impl Vectorizer
             }
 
             let op   = VectorOp{shape: .Narrow, type: next, isMask: from.isMask, a: at}
-            let twin = .findTwin(op)
+            let twin = .fields == 1 ? .findTwin(op) : NoValue
             at = twin != NoValue ? twin : .addOp(op)
         }
 

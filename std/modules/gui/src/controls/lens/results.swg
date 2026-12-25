@@ -53,12 +53,12 @@ struct Entry
 {
     public
     {
-        title:  String     // Words of the row; the characters the query matched are highlighted.
-        detail: String     // Faint reading at the end of the row: a line, a path, a reason.
-        shortcut: String   // Keys that run the row, drawn as caps at its trailing edge, after the detail.
-        about:  String     // What the command is for, faint after the title when the row has room for it.
-        lead:   String     // Mono reading leading the row, such as a line number; shown instead of the glyph.
-        glyph:  Icon       // Glyph leading the row when it has no lead reading.
+        title:    String     // Words of the row; the characters the query matched are highlighted.
+        detail:   String     // Faint reading at the end of the row: a line, a path, a reason.
+        shortcut: String     // Keys that run the row, drawn as caps at its trailing edge, after the detail.
+        about:    String     // What the command is for, faint after the title when the row has room for it.
+        lead:     String     // Mono reading leading the row, such as a line number; shown instead of the glyph.
+        glyph:    Icon       // Glyph leading the row when it has no lead reading.
         // Paints alternate title content in place of the words and match marks. The title stays
         // searchable, and the callback receives a borrowed painter and content rectangle.
         paint: maybe func||(*Painter, Math.Rectangle)
@@ -83,12 +83,12 @@ struct Entry
         spans:      Array!{Span}             // Runs of the title the query matched; the lens fills it when a source leaves it empty.
     }
 
-    answered:        bool       // The row was matched as it was added, and `score` and `spans` hold that answer.
-    score:           s32        // How well the query answered the title; the lens ranks the rows by it.
-    catalogTarget:   String     // Catalog target that runs the command `bindId` names, for a row of a module command.
-    signature:       String     // Arguments the command takes, shown after its name in the console.
+    answered:        bool             // The row was matched as it was added, and `score` and `spans` hold that answer.
+    score:           s32              // How well the query answered the title; the lens ranks the rows by it.
+    catalogTarget:   String           // Catalog target that runs the command `bindId` names, for a row of a module command.
+    signature:       String           // Arguments the command takes, shown after its name in the console.
     declined:        bool             // The owner of the command refuses to run it now, for the reason in `detail`.
-    completesOption: bool       // The row names an option of the typed command line, which it completes rather than runs.
+    completesOption: bool             // The row names an option of the typed command line, which it completes rather than runs.
     argument:        ArgumentRole     // Part the row plays in the arguments of the typed command line.
 }
 
@@ -151,7 +151,7 @@ struct Section
         inline:       bool                // Whether the rows show side by side as the segments of one row, for an exclusive choice.
         inlineGlyphs: bool                // Whether inline segments with a glyph display it in place of their text. The title still names the choice.
         note:         String              // Faint sentences under the label, wrapped to the lens, such as the arguments a command takes; empty for none.
-        reason:     String     // Why the command of a help page cannot run, as its lines show it.
+        reason:       String              // Why the command of a help page cannot run, as its lines show it.
     }
 
     order:      Array!{u64}     // Rows the lens shows, by index into `entries`, in the order it shows them.

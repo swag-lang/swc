@@ -43,7 +43,7 @@ struct SummaryEntry
     first:      u32
     last:       u32
     size:       u64
-    firstPlace: u32      // Index of what they can be, in the places of the summary
+    firstPlace: u32     // Index of what they can be, in the places of the summary
     placeCount: u32
     isRange:    bool     // As in [[Compiler.BorrowEntry]]
     fix:        u8       // The same
@@ -149,8 +149,8 @@ struct SummaryWriter
         lost:    Array!{u32}
         ended:   Array!{u32}
         trapped: Array!{TrappedWord}
-        known:   Array!{u32}               // Region of the summary being written for each one of the function, or `NoValue`
-        owner:   CallSummary               // This summary, without its lists
+        known:   Array!{u32}     // Region of the summary being written for each one of the function, or `NoValue`
+        owner:   CallSummary     // This summary, without its lists
         pages:   Array!{Array!{u64}}
     }
 }
@@ -291,14 +291,20 @@ impl BorrowSummaries
     // States that the function can return what it received as argument `param`, or the address it finds there.
     mtd returnForeign(param: u32, isIndirect: bool)
         where ends .giving.places
-        where ends .giving.regions { .giving.addResult(param, isIndirect) }
+        where ends .giving.regions
+    {
+        .giving.addResult(param, isIndirect)
+    }
 
     // States that the function can write such an address where argument `goal` points to, or in a place that lasts
     // when it is `NoValue`.
     mtd storeForeign(goal, param: u32, isIndirect: bool)
         where ends .giving.entries
         where ends .giving.places
-        where ends .giving.regions { .giving.addStore(goal, param, isIndirect) }
+        where ends .giving.regions
+    {
+        .giving.addStore(goal, param, isIndirect)
+    }
 
     // States that the function can look at the memory of others.
     mtd watchForeign() { .giving.owner.canTrap = true }
@@ -318,7 +324,10 @@ impl BorrowSummaries
     // States that the function can write anything where argument `param` points to.
     mtd loseForeign(param: u32)
         where ends .giving.lost
-        where ends .giving.regions { .giving.lost.add(.giving.addArgument(param)) }
+        where ends .giving.regions
+    {
+        .giving.lost.add(.giving.addArgument(param))
+    }
 
     // States that nothing is known of a function.
     mtd giveUp(function: u32)
@@ -517,7 +526,10 @@ private func isSamePath(first: [..] const SummaryRegion, region, receiver: u32, 
     var right = second[other]
     while left.parent != NoValue and right.parent != NoValue
     {
-        if left.offset != right.offset or left.stride != right.stride or left.first != right.first or left.last != right.last
+        if left.offset != right.offset or
+           left.stride != right.stride or
+           left.first != right.first or
+           left.last != right.last
         {
             return false
         }
@@ -566,7 +578,10 @@ impl SummaryWriter
 
             let isParam   = root == .Parameter or isFresh
             let isContext = root == .Context
-            if function == summaries.settled and isParam and not entry.isRange and .showsItself(table, entry)
+            if function == summaries.settled and
+               isParam and
+               not entry.isRange and
+               .showsItself(table, entry)
             {
                 continue
             }

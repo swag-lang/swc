@@ -31,7 +31,11 @@ case "$action" in
         ;;
     sync)
         windows_source=$(wslpath -u "$windows_source")
-        git fetch "$windows_source" master
+        # The branch that the Windows checkout is on: master, or the frozen one of a release.
+        branch=$(git ls-remote --symref "$windows_source" HEAD | sed -n 's#^ref: refs/heads/\([^[:space:]]*\).*#\1#p')
+        branch=${branch:-master}
+        git fetch "$windows_source" "$branch"
+        git switch "$branch" 2>/dev/null || git switch -c "$branch"
         exec git merge --ff-only FETCH_HEAD
         ;;
     build)

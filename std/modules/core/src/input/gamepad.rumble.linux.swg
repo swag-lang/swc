@@ -5,7 +5,7 @@
 // Kernel effects belong to an open descriptor. Native storage avoids borrowing a caller allocator.
 private struct EvdevRumble
 {
-    #[Swag.View]
+    #[Swag.Owns]
     next:          maybe *EvdevRumble
     index:         u32
     descriptor:    s32

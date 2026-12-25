@@ -198,8 +198,8 @@ private func xcbTestSymbol!{T}(library: *void, name: string)->T
         }
 
         defer free(event)
-        Swag.require(event.response_type == (kind | 0x80))
-        let received = cast([*]u8, event)
+        Swag.require(event!.response_type == (kind | 0x80))
+        let received = assume cast([*]u8, event)
 
         // X11 replaces the sequence field, but none of the input payload.
         Swag.require(received[1] == bytes[1])

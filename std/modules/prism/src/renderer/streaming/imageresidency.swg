@@ -1,6 +1,6 @@
 #global public
 
-using Core, Core.Math
+using Core, Core.Math, Core.Math.Geometry
 
 // Residency of streamed images (std.prism.024): which levels each image keeps on the GPU.
 //

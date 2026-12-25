@@ -32,7 +32,7 @@ impl MemoryChecker
         let types     = ref program.types
         let info      = ref program.functions[callee]
         let signature = .signatures!.of(callee)
-        if not signature.hasResult or info.paramCount == 0 or types.kindOf(info.receiver) != .Struct or not .types.hasView(info.returnType)
+        if not signature.hasResult or .hasResultPlace(callee) or info.paramCount == 0 or types.kindOf(info.receiver) != .Struct
         {
             return false
         }
@@ -42,6 +42,19 @@ impl MemoryChecker
         {
             let type = types.plainOf(types.fields[i].type)
             if types.kindOf(type) == .BlockPointer and types.plainOf(types.get(type).element) == types.plainOf(info.returnType)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    private mtd const hasResultPlace(function: u32)->bool
+    {
+        for ref clause in .signatures!.of(function).clauses where clause.kind == .Result
+        {
+            for ref place in rangeOf(ref .program!.clausePlaces, clause.firstPlace, clause.placeCount) where place.root == .Param or place.root == .Global
             {
                 return true
             }

@@ -1237,6 +1237,11 @@ func pointedBy(body: *Body, value: Operand, node: NodeId)->Operand
 
     body.locate(node)
     var result = Operand.place(record.element, body.scalar(value), flags: flags)
+    if record.kind == .BlockPointer
+    {
+        markRaw(body, .Index, node, result.first)
+    }
+
     result.path = value.path
     return result
 }
@@ -2221,6 +2226,11 @@ private func elementOf(body: *Body, whole: Operand, indexNode, node: NodeId)->Op
             count = parts.second
         }
 
+        if isPointer or record.kind == .CString
+        {
+            markRaw(body, .Index, node, base.first)
+        }
+
         flags = record.kind == .String or record.kind == .Variadic or record.flags & .Const ? .Zero : .Mutable
     }
 
@@ -2595,6 +2605,11 @@ private func evaluateCast(body: *Body, node: NodeId)->Operand
         wraps: modifiers & NodeModifier.Wrap != 0,
         bits: modifiers & NodeModifier.Bit != 0,
         unconst: modifiers & NodeModifier.UnConst != 0})
+
+    if not result.isError()
+    {
+        markRawCast(body, value.type, type, modifiers & NodeModifier.UnConst != 0, node)
+    }
 
     // The result of a cast is a value: it cannot be assigned.
     result.flags &= ~(OperandFlags.Mutable | .Checked)

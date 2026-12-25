@@ -205,9 +205,9 @@ private func useOf(program: *Program, field: *const Field, isInOwner: bool, allo
     switch kind
     {
     case .Pointer, .BlockPointer:   return isInOwner ? .Owned : .View
-    case .Slice, .CString, .String: return isInOwner ? .Unknown : .View
-    case .Any, .Interface:          return .View
-    default: return .None
+    case .Slice, .CString, .String,
+         .Any, .Interface:          return .View
+    default:                        return .None
     }
 }
 

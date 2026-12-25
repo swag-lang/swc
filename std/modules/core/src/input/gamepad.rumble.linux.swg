@@ -5,6 +5,7 @@
 // Kernel effects belong to an open descriptor. Native storage avoids borrowing a caller allocator.
 private struct EvdevRumble
 {
+    #[Swag.View]
     next:          maybe *EvdevRumble
     index:         u32
     descriptor:    s32
@@ -29,6 +30,7 @@ private var g_RumbleStopping: bool
 }
 
 // Caller holds the mutex. Closing the evdev file removes all effects created through that file.
+#[Swag.Trusted("The state left the list, so its descriptor and its storage are given back once")]
 private func removeEvdevRumble(index: u32)
     where holds g_RumbleMutex
 {
@@ -78,6 +80,7 @@ public impl Gamepad
     // an owned effect. Otherwise the effect remains until updated, stopped, disconnected or Core
     // shutdown. Non-finite speeds fail before device access. A native failure releases that
     // slot's previous effect. Hotplug may renumber slots.
+    #[Swag.Trusted("The kernel only uses the structures given to each call, and a new state is zeroed storage of its size")]
     func setVibration(padIndex: u32, left, right: f32) fail
     {
         try validateGamepadVibrationSpeeds(left, right)

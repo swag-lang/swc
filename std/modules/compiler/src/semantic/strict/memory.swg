@@ -95,6 +95,7 @@ struct MemoryStore
     size:   u64
     callee: u32 = NoValue
     base:   u32 = NoValue     // Value that led to what it shows
+    given:  u32 = NoValue     // Value of the only argument that the callee keeps, when a call does it
 }
 
 // Holds a pointer that goes in a list that owns its objects.
@@ -202,6 +203,14 @@ struct MemoryChecker
     moveAts:    Array!{u32}              // Instruction that moves each one
     movedPlain:   Array!{bool}            // Beside each one: nothing that it owned is lost with it
     ownViews:     Array!{OwnView}
+    chain:        Array!{u32}             // Regions that have the one under judgment as a part, itself first
+    selfStores:   Array!{SelfStore}       // Of all the functions of the source
+    heldTypes:    Array!{TypeId}          // Types of the objects that a region stands for
+    shownBy:      Array!{u64}             // Fields of an object that show the region under judgment
+    selfKnown:    MarkTable               // Stores that were looked at for them
+    selfAccepted: MarkTable               // Those that give an object a view of itself, in the source of its type
+    relied:       Array!{SelfPlace}       // Fields that the functions of the source take as showing nothing of their object
+    reliedKnown:  MarkTable               // These
     leaves:       u64                     // Parameters whose objects can keep a view that ended, one bit for each
     indexed:      Array!{IrValue}         // Addresses that a number moved, which no longer tell which element they show
     ended:      Array!{u32}
@@ -312,6 +321,7 @@ impl MemoryChecker
         .findings   = findings
         .types.start(function.program, ref function.signatures.structs)
         .firstFinding = findings.count
+        .firstFinding = findings.count
         .graph.clear()
         .splitVariables()
         .start()
@@ -326,6 +336,7 @@ impl MemoryChecker
         .finish()
         if not .graph.isOver()
         {
+            .findSelfStores()
             .judgeStores()
             .judgeItems()
             .judgeEvents()
@@ -338,7 +349,20 @@ impl MemoryChecker
         }
 
         .refuseLarge()
+        .judgeRaws()
     }
+
+    // Refuses the operations that nothing proves. Trusted code keeps them.
+    private mtd judgeRaws()
+    {
+        for ref mark in .marks!.raws
+        {
+            var finding = StrictFinding{unit: mark.unit, start: mark.start, length: mark.length, id: .StrictErrUntrustedOperation}
+            finding.args[0] = {"what", String.from(textOfRaw(mark.kind))}
+            .findings!.add(#move finding)
+        }
+    }
+
 
     // Refuses a function that needs more work than its size allows, and tells nothing else of it.
     private mtd refuseLarge()
@@ -875,4 +899,18 @@ impl MemoryChecker
 private func isIn(unit: *const SourceUnit, position: u32)->bool
 {
     return not unit.isOwn and position >= unit.base and position - unit.base < unit.source.count()
+}
+
+// Returns what the message says of an operation that nothing proves.
+private func textOfRaw(kind: RawKind)->string
+{
+    switch kind
+    {
+    case .Index:   return "the element of a block without a bound"
+    case .Number:  return "an address made from a number"
+    case .Type:    return "an address that another type is read through"
+    case .Const:   return "the write that '#unconst' opens"
+    case .Slice:   return "the count of this view"
+    case .Foreign: return "what a foreign function does"
+    }
 }

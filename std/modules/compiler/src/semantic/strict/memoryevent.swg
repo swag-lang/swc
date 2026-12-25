@@ -825,15 +825,18 @@ impl MemoryChecker
         let kind = Slice.contains(.lentOut.toSlice(), region) ? OfOthers : .outside[region]
         if kind == OnlyLocal
         {
+            .pushOwnViews(region)
             return
         }
 
+        .listHolders(region)
         .graph.steps += .graph.regions.count / 4
         for i in .graph.regions.count where .graph.regions[i].up == i and not .graph.regions[i].isShowing
         {
             if .outside[i] + kind > 2 and
                .endsRegion(type, cast(u32, i), false) and
-               (i != region or kind == OfOthers)
+               (i != region or kind == OfOthers) and
+               not .isApart(cast(u32, i), 0)
             {
                 .push(cast(u32, i))
             }
@@ -858,6 +861,12 @@ impl MemoryChecker
 
             if not .judgeItemEnd(ref event)
             {
+                continue
+            }
+
+            if event.kind == .Drops and event.place.base != NoValue and .slotOf[event.place.base] != NoValue
+            {
+                // A variable of the function ends with what it owns, whatever can show it.
                 continue
             }
 
@@ -1315,6 +1324,12 @@ impl MemoryChecker
 
     private mtd judgeResult(store: *const MemoryStore)
     {
+        if .givesElement(.index)
+        {
+            // Its callers know that the element shows what the list had.
+            return
+        }
+
         let signature = .signatures!.of(.index)
         let info      = unwrap .info
         if signature.isInferred
@@ -1427,6 +1442,11 @@ impl MemoryChecker
             {
                 if root.shown == NoValue
                 {
+                    if .selfAccepted.contains(selfKeyOf(store, .graph.find(store.target.region), .graph.find(store.source)))
+                    {
+                        continue
+                    }
+
                     .report(.StrictErrEscapingView, store.at)
                     return
                 }

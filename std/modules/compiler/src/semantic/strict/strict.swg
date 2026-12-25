@@ -74,9 +74,18 @@ private struct StrictWorker
     memory:   MemoryChecker
     threads:  ThreadChecker
     values:   ValueChecker
-    findings: Array!{StrictFinding}
     order:    Array!{u32}     // Functions of a source, each one after those that it calls and that have no clause
     visits:   MarkTable       // Functions that are in the order, or 0 for those that wait for one
+}
+
+// Holds the strict functions of a source, and what the checkers say of them.
+private struct StrictUnit
+{
+    functions: Array!{u32}
+    findings:  Array!{StrictFinding}
+    stores:    Array!{SelfStore}
+    relied:    Array!{SelfPlace}     // Fields that the source takes as showing nothing of their object
+    isDone:    bool
 }
 
 // Tells whether a body comes from a source, and not from the compiler or from another library.
@@ -112,7 +121,7 @@ func checkStrict(program: *Program, workers = 0_u32)
 {
     // A source is checked by one thread: what one of its functions does tells what another one needs.
     var list:  Array!{u32}
-    var units: Array!{Array!{u32}}
+    var units: Array!{StrictUnit}
     var known: HashTable!{u32, u32}
     for ref info, i in program.functions where info.bodyState == .Done and
                                                info.attributes.foreign == 0 and
@@ -126,11 +135,11 @@ func checkStrict(program: *Program, workers = 0_u32)
         let entry = known.findOrAdd(info.unit)
         if entry.value == 0
         {
-            units.add(Array!{u32}{})
+            units.add(StrictUnit{})
             entry.value = cast(u32, units.count)
         }
 
-        units[entry.value - 1].add(cast(u32, i))
+        units[entry.value - 1].functions.add(cast(u32, i))
         list.add(cast(u32, i))
     }
 
@@ -151,7 +160,8 @@ func checkStrict(program: *Program, workers = 0_u32)
         }
 
         units.clear()
-        units.add(list)
+        units.add(StrictUnit{})
+        units[0].functions = list
     }
 
     effects.read(program, ref signatures, ref list)
@@ -162,43 +172,7 @@ func checkStrict(program: *Program, workers = 0_u32)
     var states: Array!{StrictWorker}
     discard states.emplaceInitAddress(threads)
 
-    let shared = cast(*const Program, program)
-    Driver.forEachIndex(threads, threads, func|shared, ref states, ref units, ref signatures, ref effects|(number: u64)
-    {
-        let state = ref states[number]
-        var at    = number
-        while at < units.count
-        {
-            state.sort(shared, ref signatures, ref units[at])
-            for index in state.order
-            {
-                let info     = shared.functions.opIndexPtr(index)
-                let function = StrictFunction{
-                    program: shared,
-                    signatures: ref signatures,
-                    index: index,
-                    info: info,
-                    code: ref shared.module.functions[info.target],
-                    marks: ref shared.marks[info.target],
-                    effects: ref effects}
-                if shared.checksClauses
-                {
-                    // Nothing was known of those that call each other in a circle.
-                    signatures.change(index).isInferred = true
-                    state.memory.check(ref function, ref state.findings)
-                    state.memory.tell(signatures.change(index))
-                    continue
-                }
-
-                state.memory.check(ref function, ref state.findings)
-                state.threads.check(ref function, ref state.findings)
-                state.values.check(ref function, ref state.findings)
-                state.memory.tell(signatures.change(index))
-            }
-
-            at += states.count
-        }
-    })
+    checkUnits(program, ref states, ref units, ref signatures, ref effects)
 
     if program.checksClauses
     {
@@ -207,14 +181,112 @@ func checkStrict(program: *Program, workers = 0_u32)
         return
     }
 
-    checkGlobals(program, ref signatures, ref effects, ref states[0].findings)
-    checkFields(program, ref signatures.structs, ref states[0].findings)
+    // A source that relied on a field that shows its own object is judged again, now that all of these are known.
+    var stores: Array!{SelfStore}
+    for ref unit in units
+    {
+        for ref store in unit.stores
+        {
+            stores.add(#move store)
+        }
+    }
+
+    signatures.selves.add(ref program.types, ref stores)
+    var isAgain: bool
+    for ref unit in units
+    {
+        for ref place in unit.relied where signatures.selves.has(ref program.types, place)
+        {
+            unit.isDone = false
+        }
+
+        isAgain = isAgain or not unit.isDone
+    }
+
+    if isAgain
+    {
+        checkUnits(program, ref states, ref units, ref signatures, ref effects)
+    }
+
+    var findings: Array!{StrictFinding}
+    for ref unit in units
+    {
+        for ref item in unit.findings
+        {
+            findings.add(#move item)
+        }
+    }
+
+    // A field that already shows its own object by the source of its type learns nothing from another source.
+    for ref store in stores where store.isApart and
+                                  store.finding.length != 0 and
+                                  not signatures.selves.has(ref program.types, ref store.place) and
+                                  (store.from.type == Native.Invalid or signatures.selves.has(ref program.types, ref store.from))
+    {
+        findings.add(#move store.finding)
+    }
+
+    checkGlobals(program, ref signatures, ref effects, ref findings)
+    checkFields(program, ref signatures.structs, ref findings)
     let errors = program.errors
-    report(program, ref states)
+    report(program, #move findings)
     if program.errors == errors
     {
         leaveProven(program, ref list)
     }
+}
+
+// Runs the checkers on the sources that are not done, each one by one thread.
+private func checkUnits(program: *const Program, states: *Array!{StrictWorker}, units: *Array!{StrictUnit}, signatures: *StrictSignatures, effects: *const ThreadEffects)
+{
+    let threads = cast(u32, states.count)
+    Driver.forEachIndex(threads, threads, func|program, states, units, signatures, effects|(number: u64)
+    {
+        let state = ref states[number]
+        var at    = number
+        while at < units.count
+        {
+            let unit = ref units[at]
+            at += states.count
+            if unit.isDone
+            {
+                continue
+            }
+
+            unit.findings.clear()
+            state.memory.startUnit()
+            state.sort(program, signatures, ref unit.functions)
+            for index in state.order
+            {
+                let info     = program.functions.opIndexPtr(index)
+                let function = StrictFunction{
+                    program: program,
+                    signatures: signatures,
+                    index: index,
+                    info: info,
+                    code: ref program.module.functions[info.target],
+                    marks: ref program.marks[info.target],
+                    effects: effects}
+                if program.checksClauses
+                {
+                    // Nothing was known of those that call each other in a circle.
+                    signatures.change(index).isInferred = true
+                    state.memory.check(ref function, ref unit.findings)
+                    state.memory.tell(signatures.change(index))
+                    continue
+                }
+
+                state.memory.check(ref function, ref unit.findings)
+                state.threads.check(ref function, ref unit.findings)
+                state.values.check(ref function, ref unit.findings)
+                state.memory.tell(signatures.change(index))
+            }
+
+            unit.isDone = true
+            unit.stores = #move state.memory.selfStores
+            unit.relied = #move state.memory.relied
+        }
+    })
 }
 
 // Takes the conditions out of the strict functions, whose callers have proven them all.
@@ -364,17 +436,8 @@ func addFinding(findings: *Array!{StrictFinding}, function: *const StrictFunctio
 }
 
 // Reports the findings in the order of the sources, each one once: the instances of a generic function have the same.
-private func report(program: *Program, states: *Array!{StrictWorker})
+private func report(program: *Program, all: #move Array!{StrictFinding})
 {
-    var all: Array!{StrictFinding}
-    for ref state in states
-    {
-        for ref item in state.findings
-        {
-            all.add(#move item)
-        }
-    }
-
     var order: Array!{u32}
     for i in all.count
     {

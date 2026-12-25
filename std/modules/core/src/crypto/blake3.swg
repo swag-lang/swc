@@ -157,6 +157,7 @@ private func blake3HashPartialBlock(data: [..] const u8, destination: [*] u32)
     Crypto.secureClear(block)
 }
 
+#[Swag.Trusted("The caller gives 'Count' words of 4 bytes")]
 private func blake3ReadWords!{Count: u64}(block: [*] const u8)->[Count] u32
 {
     let source = cast([*] const u32, block)
@@ -638,6 +639,7 @@ private func blake3WideSplat(value: u32)->Blake3WideVector
 }
 
 // Transpose each 128-bit half in two unpack stages, then exchange pairs of halves.
+#[Swag.Trusted("The caller gives 8 rows, 'Stride' vectors apart")]
 #[Swag.Mixin]
 private func blake3TransposeWide!{Stride: u64 = 1}(row0, row1, row2, row3, row4, row5, row6, row7: Blake3WideVector, destination: [*] Blake3WideVector)
 {
@@ -686,6 +688,7 @@ private struct Blake3WideScratch
     leaves:  [Blake3SubtreeChunks] Blake3Cv
 }
 
+#[Swag.Trusted("The caller gives 8 whole chunks, and each index stays in one of them")]
 #[Swag.NoInline]
 private func blake3WideChunkCvs!{PackedRotate: bool, RetainLast: bool = false}(input: [*] const u8, counter: u64, key: *const Blake3Cv, flags: u32, scratch: *Blake3WideScratch)
 {
@@ -822,6 +825,7 @@ private func blake3HashBatches(input: [*] const u8, output: [*] Blake3Cv, batche
     }
 }
 
+#[Swag.Trusted("The caller gives 'subtrees' whole subtrees of input, and as many outputs")]
 private func blake3HashSubtrees(input: [*] const u8, output: [*] Blake3Cv, subtrees, firstChunk: u64, key: Blake3Cv, flags: u32)
 {
     parallel for |input, output, firstChunk, key, flags| subtree in subtrees

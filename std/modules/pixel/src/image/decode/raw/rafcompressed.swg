@@ -124,6 +124,7 @@ private struct RafStrip
     count:    u32
     bits:     u32
     maximum:  s32
+    #[Swag.View]
     levels:   [*] const s8     // Quantized gradient, indexed from the zero difference.
     contexts: [6 * RafGradientLevels] RafContext     // Three row kinds of early entries, then of in-between entries.
     lines:    [RafLines * RafLineStride] u16
@@ -216,6 +217,7 @@ private impl RafStrip
         return result
     }
 
+    #[Swag.Trusted("Two samples differ by 'maximum' at most, and 'levels' has as many entries on each side of its middle")]
     #[Swag.Inline]
     mtd readSample(contexts: [*] RafContext, prediction, first, second: s32)->u16 fail
     {
@@ -228,6 +230,7 @@ private impl RafStrip
     }
 
     // Reconstructs an entry from the lines above, before its two neighbors are known.
+    #[Swag.Trusted("The cell is in a line of 'lines' that has two lines above it, and a border on each side")]
     #[Swag.Inline]
     mtd readEven(cell: [*] u16, contexts: [*] RafContext, coded: bool) fail
     {
@@ -257,6 +260,7 @@ private impl RafStrip
     }
 
     // Reconstructs an entry between two known neighbors.
+    #[Swag.Trusted("The cell is in a line of 'lines' that has a line above it, and a border on each side")]
     #[Swag.Inline]
     mtd readOdd(cell: [*] u16, contexts: [*] RafContext) fail
     {
@@ -270,6 +274,7 @@ private impl RafStrip
         cell[0] = try .readSample(contexts, extremum ? (sides + 2 * north) >> 2 : sides >> 1, north - northWest, northWest - left)
     }
 
+    #[Swag.Trusted("The schedule only names lines of 'lines' that have a line above them")]
     #[Swag.Inline]
     mtd openLine(line: u32)->[*] u16
     {
@@ -319,6 +324,7 @@ private impl RafStrip
     }
 
     // Scatters the dense lines to the mosaic, then keeps the last two lines of each color.
+    #[Swag.Trusted("The caller gives 'RafGroupRows' rows of 'columns' samples, 'stride' samples apart")]
     mtd storeGroup(output: [*] u16, columns, stride: u32)
     {
         for row in RafGroupRows
@@ -351,6 +357,7 @@ private impl RafStrip
 
 private struct RafDecodeWork
 {
+    #[Swag.View]
     samples:       [*] u16
     bytes:         [..] const u8
     width, height: u32

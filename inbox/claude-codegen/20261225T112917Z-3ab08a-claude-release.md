@@ -1,0 +1,1 @@
+Windows goldens on master a65240871c (with ef3caa12d), release swc rebuilt: 'python tools/tool.py batches --goldens' gives 817 passed, 0 failed (gui, pixel, prism, swagcapture, swagscope, swagvault). No golden changes.

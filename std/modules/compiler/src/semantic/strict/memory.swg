@@ -283,6 +283,7 @@ struct MemoryChecker
     leading:      Array!{u32}
     rootsOf:      Array!{u64}      // By region, twice, with one more behind a view: the parameters that it leads to, as bits
     isQueued:     Array!{bool}     // The same: it waits in `queue`
+    tied:         TiedGraphs       // Regions of the functions that can be judged again
     toldStores:   MarkTable        // By instruction, place and parameter: a store of this instruction was refused for it
     hasRoots:     bool             // `rootsOf` is read
 

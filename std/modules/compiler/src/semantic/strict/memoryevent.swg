@@ -5,14 +5,53 @@ using Core
 
 // What each event ends, where each place comes from, and whether the signature says what the body does.
 
+// Steps from which the ties of a function are worth a copy of its regions.
+private const KeptSteps = 1_000_u64
+
+// Holds the regions of the functions of a source once they are tied, for those that are judged again.
+struct TiedGraphs
+{
+    graphs: Array!{TiedGraph}
+}
+
+struct TiedGraph
+{
+    function: u32
+    graph:    RegionGraph
+}
+
+impl TiedGraphs
+{
+    mtd find(function: u32)->maybe *TiedGraph
+        where result from me
+    {
+        for ref item in .graphs where item.function == function
+        {
+            return item
+        }
+
+        return null
+    }
+
+    // Forgets the regions of a function.
+    mtd forget(function: u32)
+        where ends .graphs
+        where ends any TiedGraph
+    {
+        for i in .graphs.count where .graphs[i].function == function
+        {
+            .graphs.removeAt(i)
+            return
+        }
+    }
+}
+
 impl MemoryChecker
 {
     // Ends the first walk: the regions are the last ones from here.
     private mtd finish()
     {
-        .joinLoose()
-        .tieWays()
-        .graph.trim()
+        .tieRegions()
         .climbLists.clear()
         .climbKept.clear()
         .isSettled = true
@@ -76,6 +115,26 @@ impl MemoryChecker
             }
 
             .spread(event)
+        }
+    }
+
+    // Ties the regions, or takes those of the last time that the function was judged: what the fields show of their own object only
+    // counts from here.
+    private mtd tieRegions()
+    {
+        if let kept = .tied.find(.index)
+        {
+            .graph = kept.graph
+            return
+        }
+
+        let steps = .graph.steps
+        .joinLoose()
+        .tieWays()
+        .graph.trim()
+        if .graph.steps - steps > KeptSteps and not .graph.isOver()
+        {
+            .tied.graphs.add({.index, .graph})
         }
     }
 

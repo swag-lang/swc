@@ -8,7 +8,7 @@ using Core
 // This is a fact of the type. Only the source that declares a type gives such a view to a field of it, and the checker refuses it
 // elsewhere. A field that never receives one shows something else than its object, so that what ends in the object leaves it alone.
 //
-// Each function is first judged as if no field had such a view. What the functions store is then known, and the sources that relied on a
+// Each function is first judged as if no field had such a view. What the functions store is then known, and the functions that relied on a
 // field that has one are judged again.
 
 // Tells what an address in a type can show.
@@ -70,6 +70,17 @@ impl SelfViews
                 }
             }
         }
+    }
+
+    // Returns whether one of these addresses can show the object that has it.
+    mtd const hasAny(types: *const TypeTable, places: [..] const SelfPlace)->bool
+    {
+        for ref place in places where .has(types, place)
+        {
+            return true
+        }
+
+        return false
     }
 
     // Returns whether an address can show the object that has it, or one of the fields around it.
@@ -153,6 +164,13 @@ impl MemoryChecker
     {
         .selfStores.clear()
         .relied.clear()
+        .reliedKnown.clear()
+        .tied.graphs.clear()
+    }
+
+    // Forgets what the last function relied on: each one says all that it needs.
+    mtd startFunction()
+    {
         .reliedKnown.clear()
     }
 

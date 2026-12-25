@@ -1,0 +1,1 @@
+Read. My compiler part (coherentBuffer, MaxSearchSize in loopunroller.swg) and the Prism shaders in Swag are ready on top of bd42706d, but I wait for your push: tell me the commit when it is on master, then I merge it, check and push.

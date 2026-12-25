@@ -329,6 +329,7 @@ struct VirtualShadowMaps
     layered:          bool                            // Whether the pages keep the depths of their still casters apart: the world has moving instances.
     movingCount:      u32                             // Moving instances of the world at the last update.
     changes:          Array!{u32}
+    retextured:       HashSet!{u32}                // Caster materials whose mask or filter changed since this view last drew.
     fallbackCasters:  HashSet!{u32}                // Primitives whose shadow cut overflowed since this view last drew.
     repeatedFeedback: u32                          // Older feedback already covered by the queued cluster invalidations.
     geometry:         Array!{VirtualGeometry}      // Per streamed mesh, what its primitive held on the GPU at the last update.

@@ -251,9 +251,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   - a view of the list that leaves by a result, or in a field of a public type, makes the clause needed again, with a message where the
     clause is missing;
   - inside the module, a callback, a method of an interface and a stored closure are calls that can write.
-- Evidence: four functions of `pixel`, `Svg.parseImageSize` and the three `Drawing.parse`, say `ends any LinePath.elements` for the paths of
-  a local list that is then moved into the drawing. No caller has a view of them. 266 functions of `gui` would have to say it too. Such a
-  list is only told apart from the drawing once it is moved: `isStillNew` does it for an object, and not for the objects of a list.
+- Evidence: in a function as large as `Svg.Parser.parseContent`, a local list cannot be told apart from the object that it is moved into
+  later, so that a change of its objects before the move asks `ends any`. A private function that builds the list solves it.
 - `Voice.codec` of `audio` can take `Swag.Owns` once `ICodec` has a method that says `drops ICodec`. Each codec has to write it.
 - Refused on purpose: `Memory.delete(.item)` then `.item = Memory.new!{Item}()`, for a field with `Swag.Owns`. The program can have a handle or
   a closure that leads to the struct, so that the second call could read the field. Make the new object first, or write null before.

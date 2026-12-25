@@ -8,7 +8,7 @@ enum FlowKind: u8
     Code         // The instructions of a block, without the last one
     Choice       // Runs one of two lists
     Loop         // Runs a list again until something leaves it
-    Scope        // Runs a list once, which can be left early when `isUsed`
+    Scope        // Runs a list once, which can be left early. None is left once the structure is built.
     Break        // Goes to what follows `owner`
     Continue     // Starts the next turn of the loop `owner`
     Assign       // Gives a constant to a value
@@ -20,8 +20,7 @@ enum FlowKind: u8
 struct FlowNode
 {
     kind:     FlowKind
-    isUsed:   bool              // Something leaves the scope early
-    isFlag:   bool              // The choice compares `value` with `constant`
+    isFlag:   bool     // The choice compares `value` with `constant`
     next:     u32 = NoValue     // What comes after in the same list
     block:    u32 = NoValue     // Block of a `Code`, or first block of a `Loop` or of a `Scope`
     target:   u32 = NoValue     // Block that comes after the part, or that an exit goes to
@@ -30,32 +29,34 @@ struct FlowNode
     value:    u32 = NoValue     // Condition of a choice, or value of an `Assign`
     constant: u32
     owner:    u32 = NoValue     // Loop or scope that an exit leaves
-    detour:   u32 = NoValue     // First exit that crosses the loop or the scope
+    detour:   u32 = NoValue     // First exit that crosses the part
 }
 
-// Tells that an exit crosses a loop or a scope: it leaves it like any other exit, and goes on after it.
+// Tells that an exit crosses a loop or a choice: it goes to the end of it, and goes on from there.
 struct FlowDetour
 {
     next:     u32     // The next one of the same part, or `NoValue`
     kind:     FlowKind
     owner:    u32
     target:   u32
-    constant: u32     // Value of the flag that tells it
+    flag:     u32     // Value that tells which exit it is, or zero for none
+    constant: u32
 }
 
 // Turns the blocks of a function into nested loops and choices, as SPIR-V wants them.
 //
 // The code of Swag has no `goto`, so its graph can always be written this way: a block goes where its immediate
 // dominator needs it, and one that several others lead to comes after a scope that they leave. This is the method of
-// "Beyond Relooper" by N. Ramsey, with a place after each loop for what follows it. Most scopes are only left at their
-// end and disappear.
+// "Beyond Relooper" by N. Ramsey, with a place after each loop for what follows it.
+//
+// SPIR-V has no scope. A `switch` that is left early can stand for one, but the drivers of Mesa make a loop of it. So what
+// an exit skips goes to the other side of its choice instead.
 struct FlowStructure
 {
     nodes:   Array!{FlowNode}
     detours: Array!{FlowDetour}
     root:    u32     // First part of the function
     flags:   u32     // Number of values added to tell where an exit goes
-    scopes:  u32     // Number of scopes that are left early
 
     private
     {
@@ -94,7 +95,6 @@ impl FlowStructure
         .detours.clear()
         .frames.clear()
         .flags    = 0
-        .scopes   = 0
         .function = function
         .graph    = graph
         graph.findLoops()
@@ -112,7 +112,8 @@ impl FlowStructure
         }
 
         .root = .place(0, NoValue).first
-        .resolve(.root)
+        .crossLoops(.root)
+        .root = .closeScopes(.root)
     }
 }
 
@@ -189,7 +190,7 @@ private impl FlowStructure
         while child != NoValue
         {
             let isHere = kind != .Loop or not graph.isInLoop(child, loop)
-            if isHere and .entriesOf(child) > 1 and not .isTarget(child) and not .isEnd(child)
+            if isHere and .entriesOf(child) > 1 and not .isTarget(child)
             {
                 var at = .frames.count
                 .frames.add(Frame{NoValue, child, NoValue})
@@ -272,17 +273,12 @@ private impl FlowStructure
 
             if frame.target == block
             {
-                .nodes[frame.node].isUsed = true
                 return .listOf({kind: .Break, target: block, owner: frame.node})
             }
         }
 
         return .place(block, next)
     }
-
-    // Tells whether a block only ends the program. Each way to it does the same by itself: leaving a scope early for
-    // that costs more, because the drivers of Mesa make a loop of such a scope.
-    mtd const isEnd(block: u32)->bool => .function!.blocks[block].count == 1 and .function.terminatorOf(block).op == .Return
 
     mtd const isTarget(block: u32)->bool
     {
@@ -390,12 +386,11 @@ private impl FlowStructure
 }
 
 // ------------------------------------------------------------------------------------------------
-// Exits
+// Exits of loops
 private impl FlowStructure
 {
-    // Makes each exit of a list one that SPIR-V has: out of the innermost loop, to its next turn, or out of the
-    // innermost scope when no loop is between.
-    mtd resolve(first: u32)
+    // Makes each exit of a list one that leaves no loop but its own.
+    mtd crossLoops(first: u32)
     {
         var at = first
         while at != NoValue
@@ -404,17 +399,13 @@ private impl FlowStructure
             switch node.kind
             {
             case .Choice:
-                .resolve(node.first)
-                .resolve(node.second)
-
-            case .Scope where not node.isUsed:
-                .resolve(node.first)
+                .crossLoops(node.first)
+                .crossLoops(node.second)
 
             case .Loop, .Scope:
                 .frames.add(Frame{at, node.target, node.kind == .Loop ? node.block : NoValue})
-                .resolve(node.first)
+                .crossLoops(node.first)
                 discard .frames.popBack()
-                .scopes += node.kind == .Scope ? 1_u32 : 0
                 .addDetours(at)
 
             case .Break, .Continue:
@@ -442,16 +433,14 @@ private impl FlowStructure
             }
         }
 
-        let isLoop = .frames[at - 1].header != NoValue
-        if loop == NoValue and (isLoop or at == .frames.count)
+        if loop == NoValue
         {
             return
         }
 
-        // Leaves the part that is in the way, which then goes on.
-        let through  = loop != NoValue ? loop : .frames.back().node
+        // Leaves the loop that is in the way, which then goes on.
         var constant = 1_u32
-        var known    = .nodes[through].detour
+        var known    = .nodes[loop].detour
         while known != NoValue
         {
             let detour = .detours[known]
@@ -465,34 +454,41 @@ private impl FlowStructure
             known    = detour.next
         }
 
+        let first = .nodes[loop].detour
+        let flag  = first != NoValue ? .detours[first].flag : .newFlag()
         if known == NoValue
         {
-            if .nodes[through].detour == NoValue
-            {
-                .nodes[through].value = .function!.addValue(.I32)
-                .flags += 1
-            }
-
-            .detours.add(FlowDetour{.nodes[through].detour, node.kind, node.owner, node.target, constant})
-            .nodes[through].detour = cast(u32, .detours.count - 1)
+            .addDetour(loop, FlowDetour{NoValue, node.kind, node.owner, node.target, flag, constant})
         }
 
-        let exit = .addNode({kind: .Break, target: .nodes[through].target, owner: through, next: node.next})
-        .nodes[index] = {kind: .Assign, next: exit, value: .nodes[through].value, constant: constant}
+        let exit = .addNode({kind: .Break, target: .nodes[loop].target, owner: loop, next: node.next})
+        .nodes[index] = {kind: .Assign, next: exit, value: flag, constant: constant}
     }
 
-    // Goes on with the exits that crossed a loop or a scope.
+    mtd newFlag()->u32
+    {
+        .flags += 1
+        return .function!.addValue(.I32)
+    }
+
+    mtd addDetour(node: u32, detour: FlowDetour)
+    {
+        .detours.add(detour)
+        .detours.backPtr().next = .nodes[node].detour
+        .nodes[node].detour     = cast(u32, .detours.count - 1)
+    }
+
+    // Goes on with the exits that crossed a loop.
     mtd addDetours(index: u32)
     {
         var at   = .nodes[index].detour
         var last = index
         let rest = .nodes[index].next
-        let flag = .nodes[index].value
         while at != NoValue
         {
             let detour = .detours[at]
             let exit   = .addNode({kind: detour.kind, target: detour.target, owner: detour.owner})
-            let choice = .addNode({kind: .Choice, target: .nodes[index].target, isFlag: true, value: flag, constant: detour.constant, first: exit})
+            let choice = .addNode({kind: .Choice, block: .nodes[index].block, target: .nodes[index].target, isFlag: true, value: detour.flag, constant: detour.constant, first: exit})
             .nodes[last].next = choice
             last = choice
             at   = detour.next
@@ -501,6 +497,199 @@ private impl FlowStructure
         if last != index
         {
             .nodes[last].next = rest
+        }
+    }
+}
+
+// ------------------------------------------------------------------------------------------------
+// Exits of scopes
+
+// Describes where the exits of a scope go once it is closed.
+private struct ScopeEnd
+{
+    owner:  u32     // The scope
+    target: u32     // Block that comes after the scope
+    after:  u32     // Block that comes after the list being closed, for what does not leave the scope
+    flag:   u32     // Value that tells an exit to what comes after the list, or `NoValue` when the scope ends with it
+}
+
+private impl FlowStructure
+{
+    // Puts the parts of each scope of a list in place of the scope, and returns the first part of the list.
+    mtd closeScopes(first: u32)->u32
+    {
+        var list: FlowList
+        var at = first
+        while at != NoValue
+        {
+            let node = .nodes[at]
+            .nodes[at].next = NoValue
+            if node.kind == .Scope
+            {
+                let inner = .closeScopes(node.first)
+                .append(ref list, .closeScope(inner, ScopeEnd{at, node.target, node.target, NoValue}))
+            }
+            else
+            {
+                let inner  = .closeScopes(node.first)
+                let second = .closeScopes(node.second)
+                .nodes[at].first  = inner
+                .nodes[at].second = second
+                .append(ref list, at)
+            }
+
+            at = node.next
+        }
+
+        return list.first
+    }
+
+    // Makes each exit of a list that leaves the scope go to the end of the list, and returns its first part.
+    //
+    // What such an exit skips goes to the other side of its choice. When both sides can go on, a flag tells whether to
+    // run it.
+    mtd closeScope(first: u32, end: ScopeEnd)->u32
+    {
+        var list: FlowList
+        var at = first
+        while at != NoValue
+        {
+            let node = .nodes[at]
+            .nodes[at].next = NoValue
+            if node.kind == .Break and node.owner == end.owner
+            {
+                if end.flag != NoValue
+                {
+                    .nodes[at] = {kind: .Assign, value: end.flag, constant: 1}
+                    .append(ref list, at)
+                }
+
+                break
+            }
+
+            if node.kind != .Choice or not .hasExit(node.first, end.owner) and not .hasExit(node.second, end.owner)
+            {
+                .append(ref list, at)
+                at = node.next
+                continue
+            }
+
+            if node.next != NoValue and .isEndReached(node.first) and .isEndReached(node.second)
+            {
+                var side = end
+                side.after = node.target
+                if side.flag == NoValue
+                {
+                    side.flag = .newFlag()
+                    .append(ref list, .addNode({kind: .Assign, value: side.flag}))
+                }
+
+                .closeChoice(at, side)
+                let rest  = .closeScope(node.next, end)
+                let guard = .addNode({kind: .Choice, block: node.block, target: end.after, isFlag: true, value: side.flag, constant: 1, second: rest})
+                .tellExit(guard, end)
+                .append(ref list, at)
+                .append(ref list, guard)
+                break
+            }
+
+            if node.next != NoValue
+            {
+                let side = .isEndReached(node.first) ? ref .nodes[at].first : ref .nodes[at].second
+                deref side = .concat(deref side, node.next)
+            }
+
+            .closeChoice(at, end)
+            .append(ref list, at)
+            break
+        }
+
+        return list.first
+    }
+
+    // Closes both sides of a choice that nothing follows in its list.
+    mtd closeChoice(index: u32, end: ScopeEnd)
+    {
+        let first  = .closeScope(.nodes[index].first, end)
+        let second = .closeScope(.nodes[index].second, end)
+        .nodes[index].first  = first
+        .nodes[index].second = second
+        .nodes[index].target = end.after
+        .tellExit(index, end)
+    }
+
+    // Tells that an exit can go through the end of a part.
+    mtd tellExit(index: u32, end: ScopeEnd)
+    {
+        if end.flag != NoValue
+        {
+            .addDetour(index, FlowDetour{NoValue, .Break, end.owner, end.target, end.flag, 1})
+        }
+    }
+
+    // Tells whether something in a list leaves a scope.
+    mtd const hasExit(first, owner: u32)->bool
+    {
+        var at = first
+        while at != NoValue
+        {
+            let node = .nodes[at]
+            if node.kind == .Break and node.owner == owner or node.kind == .Choice and (.hasExit(node.first, owner) or .hasExit(node.second, owner))
+            {
+                return true
+            }
+
+            at = node.next
+        }
+
+        return false
+    }
+
+    // Tells whether something can reach the end of a list.
+    mtd const isEndReached(first: u32)->bool
+    {
+        if first == NoValue
+        {
+            return true
+        }
+
+        let last = .nodes[.lastOf(first)]
+        switch last.kind
+        {
+        case .Break, .Continue, .Return, .Stop: return false
+        case .Choice: return .isEndReached(last.first) or .isEndReached(last.second)
+        default:      return true
+        }
+    }
+
+    mtd const lastOf(first: u32)->u32
+    {
+        var last = first
+        while .nodes[last].next != NoValue
+        {
+            last = .nodes[last].next
+        }
+
+        return last
+    }
+
+    mtd concat(first, second: u32)->u32
+    {
+        if first == NoValue
+        {
+            return second
+        }
+
+        .nodes[.lastOf(first)].next = second
+        return first
+    }
+
+    // Adds a list to the end of another one.
+    mtd append(list: *FlowList, first: u32)
+    {
+        if first != NoValue
+        {
+            .join(list, FlowList{first, .lastOf(first)})
         }
     }
 }

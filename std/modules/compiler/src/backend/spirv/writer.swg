@@ -117,7 +117,6 @@ impl SpirvWriter
             instructions: countInstructions(result.words.toSlice()),
             wordAccesses: .memory.wordAccesses,
             splitVectors: .memory.splitVectors,
-            earlyExits: .structure.scopes,
             exitFlags: .structure.flags}
 
         return result
@@ -150,7 +149,13 @@ private impl SpirvWriter
         let isVariable = ref .definitions.isVariable
         for ref node, i in .structure.nodes where node.detour != NoValue
         {
-            isVariable[node.value] = true
+            var at = node.detour
+            while at != NoValue
+            {
+                isVariable[.structure.detours[at].flag] = true
+                at = .structure.detours[at].next
+            }
+
             for value in cast(u32, isVariable.count) where not isVariable[value] and .isLiveAfter(cast(u32, i), value)
             {
                 // What is written before the part, or by its first block, is there on every way out of it.
@@ -166,7 +171,7 @@ private impl SpirvWriter
     mtd isLiveAfter(node, value: u32)->bool
     {
         let part = .structure.nodes[node]
-        if part.target != NoValue and .liveness.isLive(part.target, value) or part.detour != NoValue and part.value == value
+        if part.target != NoValue and .liveness.isLive(part.target, value)
         {
             return true
         }
@@ -174,12 +179,13 @@ private impl SpirvWriter
         var at = part.detour
         while at != NoValue
         {
-            if .liveness.isLive(.structure.detours[at].target, value)
+            let detour = .structure.detours[at]
+            if detour.flag == value or .liveness.isLive(detour.target, value)
             {
                 return true
             }
 
-            at = .structure.detours[at].next
+            at = detour.next
         }
 
         return false
@@ -314,6 +320,9 @@ private impl SpirvWriter
             var isReached = true
             switch node.kind
             {
+            case .Scope:
+                unreachable
+
             case .Code:
                 .writeBlock(node.block)
 
@@ -325,9 +334,6 @@ private impl SpirvWriter
 
             case .Loop:
                 isReached = .writeLoop(at)
-
-            case .Scope:
-                isReached = node.isUsed ? .writeScope(at) : .writeList(node.first)
 
             case .Break:
                 .goTo(ref .breaks[node.owner])
@@ -464,29 +470,12 @@ private impl SpirvWriter
         return false
     }
 
-    mtd writeScope(index: u32)->bool
-    {
-        let node = .structure.nodes[index]
-        .clearFlag(index)
-        .breaks[index].label = .words.newId()
-        let body = .words.newId()
-        .words.emit(.SelectionMerge, [.breaks[index].label, 0])
-        .words.emit(.Switch, [.words.uint(0), body])
-        .startLabel(body)
-        if .writeList(node.first)
-        {
-            .goTo(ref .breaks[index])
-        }
-
-        return .end(index)
-    }
-
     mtd clearFlag(index: u32)
     {
         let node = .structure.nodes[index]
         if node.detour != NoValue
         {
-            .current[.variableOf[node.value]] = .words.uint(0)
+            .current[.variableOf[.structure.detours[node.detour].flag]] = .words.uint(0)
         }
     }
 

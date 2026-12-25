@@ -39,7 +39,7 @@ private const Source =
     var work: DriverWorkspace
     work.add("s.swg", Source)
     let actual = work.run("sema -f s.swg --shaders-dir out/shaders --shader-stats")
-    Swag.require(Utf8.contains(actual, "fillAll, 45 instructions, 0 word views, 0 split vectors, 0 early exits, 0 exit flags\n"), actual.toString())
+    Swag.require(Utf8.contains(actual, "fillAll, 45 instructions, 0 word views, 0 split vectors, 0 exit flags\n"), actual.toString())
     Swag.require(work.has("out/shaders/S.fillAll.spv"))
 }
 

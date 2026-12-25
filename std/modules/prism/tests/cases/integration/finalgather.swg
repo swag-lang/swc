@@ -1,6 +1,6 @@
 #global private
 
-using Core.Math
+using Core.Math, Prism.Vulkan
 
 // With a 90 degree field of view and 128 rows, a tile spans a quarter
 // of the distance to a front-facing plane. Move through the overlap

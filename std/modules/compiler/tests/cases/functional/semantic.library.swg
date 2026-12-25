@@ -1,3 +1,5 @@
+using Core
+
 // What the standard library asks of the analysis, one small program for each point.
 
 #test

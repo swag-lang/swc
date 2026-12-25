@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gui.Testing, Pixel, Viewers
+using Core, Gui.Testing, Pixel, Gui, Viewers
 
 // An inherited bitmap resolves against the theme's relationships and stays behind slide content.
 #test

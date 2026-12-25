@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // Every parametric shape is closed, faces outward and has the size its attributes give.
 #test

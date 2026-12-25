@@ -1,6 +1,6 @@
 #global private
 
-using Core
+using Core, Swag
 
 // The optimizer keeps every rounding of the source: it never fuses a product into a sum, turns a
 // division into a product or reorders a sum. A thousand inputs give the same bits with and

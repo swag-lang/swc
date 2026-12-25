@@ -1,6 +1,6 @@
 #global namespace Pdf
 
-using Core, Core.Errors, Core.Math, Pixel
+using Core, Core.Errors, Core.Math, Pixel, Swag
 
 private const CatalogObject = 1_u32
 private const PagesObject   = 2_u32

@@ -1,4 +1,4 @@
-using Core, Gui, Pixel
+using Core, Gui, Pixel, Swag
 
 // Geometry of the sample a line-end glyph draws.
 const CapPlainStroke  = 6.0     // Stroke a plain end is drawn on: heavy enough to show its shape.

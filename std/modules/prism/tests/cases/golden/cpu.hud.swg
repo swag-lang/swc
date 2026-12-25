@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // The HUD over the cube when budgets are exceeded: the statistics panel at the top right, with
 // the readings of the memory and of the resolution under their heading, and above them the

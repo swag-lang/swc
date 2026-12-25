@@ -1,6 +1,6 @@
 #global private
 
-using Core
+using Core, Prism.Vulkan
 
 // Every input is a maintained GLB fixture, loaded through Prism's real importer and renderer.
 #[Swag.TestTag("integration.renderer.vulkan")]

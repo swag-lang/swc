@@ -1,6 +1,6 @@
 #global public
 
-using Core, Core.Math
+using Core, Core.Math, Swag
 
 // Counters of the primitives a [[Prism.Renderer]] streams from their files
 // ([[Prism.ImportOptions.deferMeshBuffers]]).

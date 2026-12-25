@@ -1,6 +1,6 @@
 #global private
 
-using Swag
+using Swag, Core
 
 // Section kinds of the packs the tests write.
 const TextureKind = 1_u32

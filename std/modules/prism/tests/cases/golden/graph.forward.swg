@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // The forward frame of the glTF cube with the cheapest settings: a depth prepass, the shading
 // pass drawn against that depth, and the output pass, whatever the shaders do. This golden also

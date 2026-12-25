@@ -1,4 +1,4 @@
-using Core, Core.Math, Pdf
+using Core, Core.Math, Pixel, Pdf
 
 // Standard metrics are read from the built-in tables, so a run can be measured without any
 // font file on the machine.

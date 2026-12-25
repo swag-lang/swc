@@ -1,6 +1,6 @@
 #global private
 
-using Core
+using Core, Pixel
 
 // A caret inside a continuation still names the same authored line and column.
 #test

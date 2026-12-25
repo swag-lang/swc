@@ -1,7 +1,7 @@
 #global internal
 #global namespace SoftGpu
 
-using Swag, Core
+using Swag, Core, Core.Math
 
 // An attachment kept in memory, for exercising the rasterizer without a texture module.
 //

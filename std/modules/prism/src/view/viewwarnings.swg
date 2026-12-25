@@ -1,6 +1,6 @@
 #global public
 
-using Core
+using Core, Swag
 
 // An important budget that the frames of a [[Prism.View]] exceed, as [[Prism.View.warnings]]
 // lists it and the HUD shows it in the statistics panel at the top right ([[Prism.ViewHud.warnings]]).

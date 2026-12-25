@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Gui, Pixel
 
 // accept() matches the action's own 'CommandPrefix' (see acceptOwnCmdIds): an
 // action must accept its own ids and reject those of every other action.

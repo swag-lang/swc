@@ -1,4 +1,4 @@
-using Core, Gui, Pixel
+using Core, Gui, Pixel, Swag
 
 // The commands that change the capture image itself: trim, resize, expand, flip, rotate, and
 // restore the original.

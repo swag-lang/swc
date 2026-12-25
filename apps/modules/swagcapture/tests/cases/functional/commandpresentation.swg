@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Gui
 
 // The caption menu reads the lens registrations, opens three levels where a family needs them,
 // and sends a chosen command through the application's normal route.

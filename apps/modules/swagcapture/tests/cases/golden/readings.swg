@@ -1,6 +1,6 @@
 #global private
 
-using Swag
+using Swag, Core
 
 // The editor readings are quiet menu controls on Encre.
 #[Swag.TestTag("golden")]

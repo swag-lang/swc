@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Pixel
 
 var CompositeSliderChangedCount: u32
 var CompositeInfoDismissedCount: u32

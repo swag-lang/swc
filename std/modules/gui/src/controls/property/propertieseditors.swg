@@ -1,6 +1,6 @@
 #global public
 
-using Core, Pixel
+using Core, Pixel, Swag
 
 // Builds the editor row of the property fields whose type it claims.
 //

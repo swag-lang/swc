@@ -1,6 +1,6 @@
 #global private
 
-using Audio, Core, Gui
+using Audio, Core, Gui, Swagscope.Viewers
 
 // Switch tabs before the video replaces Explorer, then resume the file in its original pane.
 #[Swag.TestTag("integration.application.journey")]

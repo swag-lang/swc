@@ -1,4 +1,4 @@
-using Core, Gui
+using Core, Gui, Swag
 
 impl Capture
 {

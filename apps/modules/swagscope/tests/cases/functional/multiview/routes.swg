@@ -1,6 +1,6 @@
 #global private
 
-using Core, Gui, Audio
+using Core, Gui, Audio, Pixel, Swagscope.Viewers
 
 #test
 {

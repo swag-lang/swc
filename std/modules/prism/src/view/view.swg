@@ -1,6 +1,6 @@
 #global public
 
-using Core, Core.Math
+using Core, Core.Math, Swag
 
 // What the owner of a view last asked to see.
 internal struct FrameRequest

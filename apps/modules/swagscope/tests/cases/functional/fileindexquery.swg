@@ -1,6 +1,6 @@
 #global private
 
-using Core, Swag
+using Core, Swag, Gui
 
 // Every query answers the index and a displayed path alike.
 #test

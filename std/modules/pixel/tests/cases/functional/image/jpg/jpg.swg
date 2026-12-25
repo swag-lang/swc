@@ -1,4 +1,4 @@
-using Swag, Core
+using Swag, Core, Core.Errors
 
 func assertNearByte(value, expected: u8, tolerance: u8)
 {

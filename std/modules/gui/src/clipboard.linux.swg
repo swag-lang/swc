@@ -1,6 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 
-using Core, Pixel, Gui.Properties
+using Core, Pixel, Gui.Properties, Swag
 
 namespace LinuxSelection
 {

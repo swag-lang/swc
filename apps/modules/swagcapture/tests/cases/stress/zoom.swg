@@ -1,6 +1,6 @@
 #global private
 
-using Swag, Core
+using Swag, Core, Pixel
 
 // Exercises zoom over large shadowed annotations at a desktop-sized viewport.
 // An optional SCC path exercises the same sequence on a saved capture.

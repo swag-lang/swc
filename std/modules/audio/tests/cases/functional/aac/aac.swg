@@ -1,4 +1,4 @@
-using Core
+using Core, Core.Errors
 
 private func aacTestPackets(path: string)->Array!{SoundPacket} fail
 {

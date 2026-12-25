@@ -1,4 +1,4 @@
-using Core, Pdf
+using Core, Pixel, Pdf
 
 // The LZW example of the PDF specification, which exercises the clear code, the
 // output-before-definition case, and the end-of-data code in nine bytes.

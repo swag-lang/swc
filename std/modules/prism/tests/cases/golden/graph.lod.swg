@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Core.Math.Geometry
 
 // What a view of a dense mesh draws from the cluster hierarchy of the mesh, and what streaming that
 // takes. The hierarchy is cooked from the waves surface of 144 by 144 cells, packed, and read back

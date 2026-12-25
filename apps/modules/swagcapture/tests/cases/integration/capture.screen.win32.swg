@@ -1,7 +1,7 @@
 #global if #os == Swag.TargetOs.Windows
 #global private
 
-using Swag, Core
+using Swag, Core, Gui
 
 // The native window accepts exclusion before it is used as recording chrome.
 #[Swag.TestTag("integration.host.windows")]

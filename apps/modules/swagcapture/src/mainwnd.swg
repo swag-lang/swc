@@ -1,4 +1,4 @@
-using Core, Gui, Pixel
+using Core, Gui, Pixel, Swag
 
 // The main window once [[MainWnd.create]] has run. Headless fixtures that build a panel on its
 // own leave it null.

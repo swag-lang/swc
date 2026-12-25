@@ -1,5 +1,7 @@
 #global private
 
+using Prism.Vulkan
+
 // Reads the number of pixels with more than two frames of filtered emissive light.
 func accumulatedEmissivePixels(gpu: IDevice, history: *const EmissiveHistory)->u64
 {

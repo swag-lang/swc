@@ -1,6 +1,6 @@
 #global private
 
-using Core.Math
+using Core.Math, Core
 
 // Renders a camera feed into a sampled target, displays it on an emissive screen, and
 // composes the screen and a second camera into distinct rectangles of one display target.

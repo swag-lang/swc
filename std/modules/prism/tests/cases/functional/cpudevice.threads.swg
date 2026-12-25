@@ -1,6 +1,6 @@
 #global private
 
-using Core, Core.Math
+using Core, Core.Math, Prism.Vulkan
 
 // Renders the glTF cube with the screen-space effects, the bloom and the automatic exposure on, which
 // run compute passes beside the draws, once with the device on the calling thread and once with

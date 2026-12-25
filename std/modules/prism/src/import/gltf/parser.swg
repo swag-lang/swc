@@ -1,6 +1,6 @@
 #global namespace Gltf
 
-using Core, Core.Math
+using Core, Core.Math, Swag
 
 // Decodes the `%XX` escapes of a URI reference.
 private func percentDecode(uri: string)->String fail

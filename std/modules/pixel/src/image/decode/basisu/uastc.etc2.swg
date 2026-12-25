@@ -13,7 +13,7 @@
 // applies the bias, and picks each texel's selector by luminance, without searching.
 #global namespace Uastc
 
-using Core, Core.Errors, Core.Math
+using Core, Core.Errors, Core.Math, Pixel.Jp2Tier1
 
 // Which modes store each hint. Every mode but the solid one has the first BC1 hint.
 const HasBc1Hint1: [19] bool = [true, true, true, true, true, true, true, true, false, true, false, false, false, true, true, true, true, true, true]

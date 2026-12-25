@@ -1,7 +1,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global private
 
-using Core, Pixel, Video
+using Core, Pixel, Video, Screen
 
 private func checkedDynamicX11(connection: *void, check: Linux.xcb_request_check_fn, request: Linux.xcb_void_cookie_t)
 {

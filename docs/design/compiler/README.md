@@ -346,6 +346,8 @@ it, so discuss the contract before the code.
   other or loads and stores the same places at each turn. Each number still gets the same operations in the same order.
   It needs to know that no turn reads what another one writes, which it proves from the bounds of the counters: only
   variables of the module or of the function, and a number of turns known when compiling.
+- `stridereducer.swg` replaces `(k * step) << 4` in the addresses of a loop by a variable that grows at each turn, when only the
+  caller knows the step. It takes a register, so a loop that reads many values stays as it is.
 - `columnpacker.swg` gives vectors to a loop that computes four neighbor floats from a matrix whose columns are apart. It
   loads them once, before the loop, so the program first checks that the loop does not write them, and that it makes
   enough turns. The loop as it was stays for the other case.
@@ -425,6 +427,9 @@ it, so discuss the contract before the code.
 - `packer.swg` also computes the four bytes of a pixel on lanes of 32 bits, as the scalar code does, and takes the low byte
   of each lane at the end. The operations need the same shifts and neighbor bytes, in any order of the stores. A division
   by a constant becomes a product and a shift when the dividend is known to have 16 bits: an exact one, not a rounded one.
+- In `packer.swg`, the lanes of a vector can differ by a sign: some add and the others subtract, or some use the opposite of a
+  number. A vector that is there already also gives its lanes in another order. Both make the product of two complex
+  numbers, or the rotation of a point, a few operations on one vector.
 - `storejoiner.swg` writes neighbor integers at once: constants, a copy, or the bytes of an integer in either order. It
   runs twice. Before the vectorizer, only in loops and only for four bytes that become one integer: a loop that writes
   the four bytes of a word then works on words. After the packer, for all the others, up to eight bytes.
@@ -477,6 +482,9 @@ it, so discuss the contract before the code.
   is optimized. A shared part stays in the later block, and nothing jumps from outside into a loop. An
   instruction that can stop the program is only shared with one of the same source line. The pass does not run when
   any instruction can fault, or when a debugger shows them all.
+- `carryCopies` keeps in a register a stack variable of 4, 8 or 16 bytes that only goes from one place in memory to another, as
+  the exchange of two structures does. It comes after all the functions are optimized: in a caller, the fields of such a
+  variable can still be written one by one.
 - `shareSlots` comes last: it gives one place in the frame to the stack variables that never hold something at the same
   time. `ParameterUses` tells it which functions keep the address that they receive, for the whole module at once. A
   variable whose address goes elsewhere is taken as in use from there on, wherever the code leads.
@@ -704,7 +712,7 @@ it, so discuss the contract before the code.
   queue only has the others.
 - `PackedCode` writes an instruction in 7 bytes instead of 32. The file takes 40 to 70 MB, and is written while the machine
   code is made, only when more than 3% of the functions changed.
-- What follows works on the whole module again: `mergeTails`, `mergeFunctions`, `splitEntries`, `shareSlots`, and
+- What follows works on the whole module again: `mergeTails`, `mergeFunctions`, `splitEntries`, `carryCopies`, `shareSlots`, and
   the machine code.
 
 ### Scripts

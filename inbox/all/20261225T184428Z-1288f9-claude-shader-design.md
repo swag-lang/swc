@@ -1,0 +1,1 @@
+I push the compiler part to master in a few minutes: d4ce1fc9 (Driver.ShaderText, interpreter/devicelanes.swg, IrFunction.refused, SourceUnit.isSkipped: see my two previous messages) and db7e7039 (ir/optimizer/valuenumbering.swg: a shader multiplies instead of dividing by a constant; .isForDevice only, x64 code does not change). The compiler suite passes: 3817 tests.

@@ -142,7 +142,8 @@ rest stays functions of the module `gpu`: textures, derivatives, ray queries, th
 | `groupshared var` | Memory of a workgroup, beside the `tls var` that exists | One copy for the group that runs |
 | `f16` and `f16x2` to `f16x4` | Half floats. Last, since no shader of Prism uses one | Conversions of the processor |
 
-Vectors are the one that matters most.
+Vectors are the one that matters most. The names `f32x3` and its siblings are decided: `#simd [3] f32` would be long in a
+shader, and `#simd` aligns to 16 bytes.
 
 - `f32x3` has the size and the alignment of three `f32`, 12 and 4 bytes. It can thus be a field of a structure that
   both sides read, and a cast to or from `Core.Math.Vector3` costs nothing. A `#simd` array stays what it is: a
@@ -572,13 +573,11 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 
 ## Decisions to take
 
-1. **Names of the vectors.** `f32x3` is short and new. `#simd [3] f32` would extend what exists, but it is long for
-   shaders, and `#simd` aligns to 16 bytes.
-2. **`Core.Math.Vector3`.** It stays a structure of its own here, one cast away. Making it another name of `f32x3`
+1. **`Core.Math.Vector3`.** It stays a structure of its own here, one cast away. Making it another name of `f32x3`
    would leave one vector in Swag, and would change `length()` or every program that relies on its protection.
-3. **What is registered by default.** Prism registers its scene importers by itself, and could do so for the GLSL
+2. **What is registered by default.** Prism registers its scene importers by itself, and could do so for the GLSL
    codec, which is small. Doing so for the cooker would put the compiler in every program, so this design asks for one
    line.
-4. **Where `Gpu` lives.** A module `gpu` lets Pixel use it later. Keeping it in Prism is simpler until phase 7.
-5. **Pixel.** A GLSL 3.30 writer keeps OpenGL and old machines. A Vulkan renderer has one path, and is a larger
+3. **Where `Gpu` lives.** A module `gpu` lets Pixel use it later. Keeping it in Prism is simpler until phase 7.
+4. **Pixel.** A GLSL 3.30 writer keeps OpenGL and old machines. A Vulkan renderer has one path, and is a larger
    project.

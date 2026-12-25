@@ -155,6 +155,14 @@ struct AutoExposure
         localStrength:   f32 = 0.125     // Share of the local/global exposure difference applied before tone mapping, from 0 (off) to 1 (full).
         lowPercentile:   f32 = 0.1       // Share of the darkest pixels left out of the average.
         highPercentile:  f32 = 0.9       // Share of pixels, from the darkest, beyond which the brightest are left out.
+        saturation:      f32 = 1         // Linear color saturation before tone mapping. Zero gives gray.
+        colorGain:       Vector3 = {1, 1, 1} // Linear RGB gains after metering and before tone mapping.
+        colorPower:      Vector3 = {1, 1, 1} // Positive RGB exponents applied before the gains.
+        shadowPower:     Vector3 = {1, 1, 1} // RGB exponents at black, blended into the main correction.
+        shadowGain:      Vector3 = {1, 1, 1} // RGB gains of the shadow correction.
+        localContrast:   Vector3             // Local shadow, highlight and detail contrast about exposed middle gray. Zero uses localStrength.
+        shadowRange:     f32                 // Upper luminance of the shadow correction. Zero disables it.
+        filmCurve:       Vector3             // Optional log film slope, toe and shoulder for the neutral mapper. Zero keeps its standard curve.
         adaptationSpeed: f32 = 2         // Rate at which the exposure follows a change, per second; zero adapts at once.
     }
 }

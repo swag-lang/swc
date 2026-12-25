@@ -62,6 +62,11 @@ private func reachedNumber(path: AnimationPath, slot: TextureSlot)->f32
 // Reports whether shadow maps filter light through a surface of `material` instead of stopping it.
 func filtersLight(material: *const Material)->bool
 {
+    if material.shadowless
+    {
+        return false
+    }
+
     let transparent      = material.alphaMode == .Blend or (not material.unlit and material.transmission > 0)
     let thinTransmission = not transparent and
                            not material.unlit and
@@ -77,7 +82,7 @@ func filtersLight(material: *const Material)->bool
 // Reports whether a surface of `material` lets light through without filtering it in shadow maps.
 func castsNoShadow(material: *const Material)->bool
 {
-    return (material.alphaMode == .Blend or (not material.unlit and material.transmission > 0)) and not filtersLight(material)
+    return material.shadowless or ((material.alphaMode == .Blend or (not material.unlit and material.transmission > 0)) and not filtersLight(material))
 }
 
 impl Renderer

@@ -11,8 +11,11 @@ struct OutputConstants
     localGrid:   [2] s32         // Local exposure map size, or zero when it is off.
     resources:   [4] u32         // Bloom chain entry, first texel of its upsampled level zero, exposure state entry; zero for none.
     post:        Vector4         // Bloom intensity, then the width and height of bloom level zero.
-    local:       Vector4         // Local strength, source width and height, then map spacing.
+    contrast:    u32             // Two half floats for scene contrast, zero for standard local exposure.
+    local:       Vector3         // Source width and height, then map spacing.
     sceneColor:  ColorSource     // Table entries of the resolved scene color.
+    shadowRange: f32
+    grade:       [8] u32         // Pairs of half floats, leaving the pass within 128 bytes.
     dither:      f32             // Quantization step of the display a screen-fixed noise spans before rounding, zero for a float display.
 }
 

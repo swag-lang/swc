@@ -182,6 +182,11 @@ internal impl Renderer
             bits &= ~ShaderKey.SharedTransmissionColorBit
         }
 
+        if pass == .Shadow and not .materials[gpu.material].frontFaceShadow
+        {
+            bits |= ShaderKey.DoubleSidedBit
+        }
+
         var key = ShaderKey.forPass(bits, pass, mirrored, .multisample)
         if integratedCapture
         {
@@ -376,15 +381,14 @@ internal impl Renderer
             attributeCount += 1
         }
 
-        // A shadow view draws both faces of its casters, so that open meshes and the back faces
-        // of closed ones cast, with the depth bias of the settings.
+        // Shadow maps keep both faces unless the material requests front faces only.
         let shadow    = pass == .Shadow
         let paneDepth = pass == .TransmissionDepth
         let gbuffer   = pass == .GBuffer
         var desc      = PipelineDesc{shaders: {shaders.vertex, shaders.fragment, name: MaterialPipelineNames[cast(u64, pass)]},
                                      fallback: {neutral.vertex, neutral.fragment},
                                      attributes: attributes[0 until attributeCount],
-                                     cullMode: shadow or key.has(ShaderKey.DoubleSidedBit) ? .None : .Back,
+                                     cullMode: key.has(ShaderKey.DoubleSidedBit) ? .None : .Back,
                                      frontFace: key.has(ShaderKey.MirroredBit) ? .Clockwise : .CounterClockwise,
                                      depthCompare: pass == .Opaque ? .Equal : .Less,
                                      depthWrite: pass == .Depth or

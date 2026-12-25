@@ -2,6 +2,10 @@
 
 using Core, Core.Math, Swag
 
+private func packPair(a, b: f32)->u32
+    => cast(u32, CpuTexel.floatToHalf(Math.clamp(a, 0, 65504))) |
+       (cast(u32, CpuTexel.floatToHalf(Math.clamp(b, 0, 65504))) << 16)
+
 // One level of the bloom chain: its size and its first texel in the chain buffer.
 struct BloomLevel
 {
@@ -223,6 +227,15 @@ impl PostProcess
         let metering = auto.enabled
         if auto.enabled
         {
+            output.constants.shadowRange = auto.shadowRange
+            let gain  = auto.colorGain
+            let power = auto.colorPower
+            let dark  = auto.shadowGain
+            let curve = auto.shadowPower
+            let film  = auto.filmCurve
+            output.constants.grade = [packPair(gain.x, power.x), packPair(gain.y, power.y), packPair(gain.z, power.z),
+                                      packPair(dark.x, curve.x), packPair(dark.y, curve.y), packPair(dark.z, curve.z),
+                                      packPair(film.x, film.y), packPair(film.z, auto.localContrast.z)]
             output.exposure = graph.importBuffer("exposure", .exposure)
             output.constants.resources[2] = .exposureEntry.index
         }
@@ -267,6 +280,7 @@ impl PostProcess
 
         if metering
         {
+            output.constants.post.w = auto.saturation - 1
             let histogram = graph.importBuffer("exposure histogram", .histogram)
             .exposurePass = {histogramPipeline: .histogramPipeline, resolvePipeline: .resolvePipeline, histogram: histogram, source: source}
             .exposurePass.counting.tables = [.histogramEntry.index, 0, .samplerEntry.index, 0]
@@ -297,7 +311,9 @@ impl PostProcess
 
                 output.localExposure       = local
                 output.constants.localGrid = [cast(s32, width), cast(s32, height)]
-                output.constants.local     = {Math.clamp(auto.localStrength, 0, 1), cast(f32, level.width), cast(f32, level.height), cast(f32, LocalMapStep)}
+                output.constants.local = {cast(f32, level.width), cast(f32, level.height), cast(f32, LocalMapStep)}
+                output.constants.contrast = auto.localContrast.z > 0 ?
+                    packPair(auto.localContrast.x, auto.localContrast.y) : packPair(Math.clamp(auto.localStrength, 0, 1), 0)
             }
         }
     }

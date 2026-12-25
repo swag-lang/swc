@@ -38,6 +38,29 @@ candela of the rectangle, which faces local -Z. Other readers keep the point fal
 The optional `visibleFraction` scales the rectangle's radiance by the share of its emitting
 area left uncovered by a fixed housing inside the shadow map's near plane. It ranges from
 zero to one and defaults to one. Leave it at one for occlusion resolved by the renderer.
+For automatic exposure, `exposure` gives minimum EV100, maximum EV100 and compensation in
+stops (defaults to [-4, 16, 0]). Compensated limits must lie between -32 and 32 EV100.
+`colorGain` gives three positive linear RGB multipliers (defaults to white). Either field
+sets scene metering, as does a nonnegative `saturation` other than one. The view adds
+its compensation and multiplies its gains and saturation. Each entry in `meteringVolumes`
+supplies the same settings inside its world-space `min` and `max` corners. Optional
+`blend` extends the transition outside the box in meters. Later entries take precedence.
+Optional `colorPower` gives three positive exponents applied before gain and saturation. Optional `shadows` supplies a positive luminance limit, three RGB gains and
+three positive exponents for dark colors, fading to the main correction at the limit.
+Optional `localContrast` gives shadow, highlight and detail contrast about middle
+gray when local exposure is enabled. Scales run from zero to two with positive detail.
+Optional `filmCurve` replaces the neutral tone curve with a logarithmic film
+response anchored at middle gray. It takes slope (positive), toe (0 to 0.82) and
+shoulder (0.18 to 1). Explicit choices of other tone mappers take precedence.
+On a camera, `PRISM_lighting.compensation` adds exposure in stops after scene volumes
+and `exposureLimits` replaces their minimum and maximum EV100. Manual exposure ignores both.
+The `visibleEmissionOnly` material indices mark fixture surfaces whose light is supplied
+separately. Their emission stays visible to cameras and reflections. The `shadowless`
+indices mark materials that transmit direct light regardless of camera opacity.
+The `frontFaceShadow` indices restrict single-sided materials to faces oriented toward the light for shadows.
+The optional `sourceRadii` array gives the emitting sphere radius in meters for each
+point or spot light in file order. Zero keeps a punctual source and is required for
+rectangles and directional lights.
 The optional `indirect` array supplies a nonnegative bounce multiplier per light in file order.
 The `scattering` array does the same for volumetric scattering. The optional `fog` object
 sets `density`, `baseHeight`, `heightFalloff`, `albedo`, `anisotropy` and `maxDistance` in
@@ -45,6 +68,8 @@ the units of [[Prism.VolumetricFogSettings]]. The view controls fog quality and 
 
 `PRISM_decals.decals` lists [[Prism.Decal]] projections in paint order. Each has a
 `material` index and a column-major affine `matrix` from the unit box to world space.
+An optional `facing` cosine in (0, 1] fades coverage toward grazing incidence and excludes
+back faces. Zero or omission retains two-sided depth fading.
 Opaque lit surfaces receive the base color, metallic, roughness and normal maps in box UVs.
 
 A specular-glossiness material keeps its reflectance as the specular color of a surface that is not

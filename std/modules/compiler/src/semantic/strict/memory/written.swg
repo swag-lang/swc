@@ -60,8 +60,6 @@ struct WayWritten
         shownOf:  MarkTable          // By type: its own ones in `shown`
         hasShown: MarkTable          // By type, and by what one of its addresses shows
     }
-
-    joined: MarkTable     // By word and by source: when they were tied
 }
 
 impl MemoryChecker
@@ -395,22 +393,11 @@ impl MemoryChecker
                 .graph.steps += 1
                 let target = .graph.find(word.target)
                 let from   = .graph.find(source.region)
-                let holder = .graph.find(item.place)
                 if target == from
                 {
                     continue
                 }
 
-                // The same two regions, as long as neither became something else.
-                let key   = mixed(mixed(cast(u64, item.word) << 32 | from, source.shift), target)
-                let known = written.joined.find(key)
-                let last  = Math.max(.graph.regions[holder].changed, Math.max(.graph.regions[target].changed, .graph.regions[from].changed))
-                if known != Swag.U64.Max and last <= known
-                {
-                    continue
-                }
-
-                written.joined.set(key, .graph.clock)
                 let isNear = ways.isNear[target] or ways.isNear[from]
                 let isRead = ways.isRead[target] and ways.isRead[from]
                 let links  = .graph.links.count

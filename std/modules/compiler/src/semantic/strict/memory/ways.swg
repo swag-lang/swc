@@ -43,7 +43,6 @@ struct WayItem
 struct WayTable
 {
     known:   MarkTable         // By the two regions of a tie: when it was made
-    changed: Array!{u32}       // By region: when it, or what its addresses show, last became something else, as this time began
     own:     Array!{u32}       // Addresses of the region being looked at
     reads:   u64               // Regions that the code reads
     others:  Array!{u32}       // Those of the place that it can be
@@ -75,9 +74,6 @@ impl MemoryChecker
         ways.nearLinks.clear()
         ways.changes = 0
         ways.known.clear()
-        .cover.tied.clear()
-        .written.joined.clear()
-        reset(ref ways.changed, .graph.regions.count, 0_u32)
         .forgetLists()
         .graph.trim()
 
@@ -111,30 +107,9 @@ impl MemoryChecker
 
             state = now
             .forgetLists()
-            .findChanged()
             .tieCover()
             .tieWritten()
         }
-    }
-
-    // Finds when each region, or what its addresses show, last became something else.
-    private mtd findChanged()
-    {
-        let ways = ref .ways
-        for ref region, i in .graph.regions where region.up == i
-        {
-            var last = region.changed
-            var at   = region.firstWord
-            while at != NoValue
-            {
-                last = Math.max(last, .graph.regions[.graph.find(.graph.words[at].target)].changed)
-                at   = .graph.words[at].next
-            }
-
-            ways.changed[i] = last
-        }
-
-        .graph.steps += .graph.regions.count
     }
 
     // Forgets the lists that the ways made.
@@ -144,13 +119,6 @@ impl MemoryChecker
         ways.ownedOf.clear()
         ways.groups.clear()
         ways.items.clear()
-    }
-
-    // Tells the words that a region has from those that it had.
-    private mtd const keyOfWords(region: u32)->u64
-    {
-        let item = ref .graph.regions[region]
-        return mixed(cast(u64, region) << 32 | item.firstWord, cast(u64, item.wordCount) << 32 | item.type)
     }
 
     // Tells whether an address of a region shows something that the code has an address of.

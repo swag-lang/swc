@@ -73,8 +73,6 @@ struct WayCover
         kindOf:  MarkTable
         inner:   Array!{u32}        // Addresses of the place being tied
     }
-
-    tied: MarkTable     // By place and by what can be there: when they were tied
 }
 
 private const KindAny   = 0_u64     // Any address
@@ -421,7 +419,7 @@ impl MemoryChecker
     private mtd tiePlace(place: CoverPlace)
     {
         let cover = ref .cover
-        if .outside[place.region] != OnlyLocal or .isTied(ref place)
+        if .outside[place.region] != OnlyLocal
         {
             return
         }
@@ -492,55 +490,6 @@ impl MemoryChecker
         let known = .cover.kindOf.find(key)
         .graph.steps += 1
         return known != Swag.U64.Max and .cover.sets.isShared(set, .cover.kinds[known].set)
-    }
-
-    // Returns whether a place, its parts and the regions that can be there are what they were when they were tied, and remembers them.
-    private mtd isTied(place: *const CoverPlace)->bool
-    {
-        let cover = ref .cover
-        var key   = mixed(.keyOfWords(place.region), 0)
-        var last  = .ways.changed[place.region]
-        for i in cover.sets.width
-        {
-            var bits = cover.sets.bits[place.set + i]
-            while bits != 0
-            {
-                let region = cover.regions[(i << 6) + Swag.trailingZeros(bits)]
-                bits &= bits - #wrap 1
-                last  = Math.max(last, .ways.changed[region])
-                .graph.steps += 1
-            }
-        }
-
-        // The number of a region is not the same each time.
-        var part = place.firstPart
-        while part != NoValue
-        {
-            let item = cover.parts[part]
-            var one  = mixed(item.first, item.size)
-            for i in cover.sets.width
-            {
-                var bits = cover.sets.bits[item.set + i]
-                while bits != 0
-                {
-                    one   = mixed(one, cover.regions[(i << 6) + Swag.trailingZeros(bits)])
-                    bits &= bits - #wrap 1
-                }
-            }
-
-            key   = key + #wrap one
-            part  = item.next
-            .graph.steps += 1
-        }
-
-        let known = cover.tied.find(key)
-        if known != Swag.U64.Max and last <= known
-        {
-            return true
-        }
-
-        cover.tied.set(key, .graph.clock)
-        return false
     }
 
     // Ties an address to those of one kind of the regions of a set.

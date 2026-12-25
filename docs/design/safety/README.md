@@ -624,8 +624,6 @@ This loses no error:
 - What is written goes from place to place by kind of address: those that show one type, or the one at the same offset when the region and
   the place are the same object. An address whose kind is not known counts as all of them.
 - The sets only grow while a turn finds them, and nothing is tied before they are known. The order does not change them.
-- A place is skipped when neither its addresses, nor its sets, nor any region of these sets became something else since it was tied.
-  The rules would then give the ties that it has.
 - Two things can narrow a rule from one turn to the next: a region of an unknown type receives one, and an address that could own what
   it shows turns out to own it. The ties made before stay. So the checker can tie too much,
   and refuse a right function, but it does not forget a tie.

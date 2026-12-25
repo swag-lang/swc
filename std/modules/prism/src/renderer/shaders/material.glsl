@@ -1112,10 +1112,10 @@ float contactShadowVisibility(SceneLight light, float receiverDepth)
 // shadow of the light the frame traces it for, else the shadow map times the contact mask. The
 // traced shadow is read at the pixel, or at the neighbor pixel whose surface lies nearest in depth
 // when the pixel holds another surface.
-vec3 sceneLightVisibility(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth)
+vec3 sceneLightVisibility(SceneLight light, vec3 worldPosition, vec3 normal, mat2x3 footprint, float viewDepth, bool directional)
 {
 #ifdef PASS_OPAQUE
-    if (contactShadows.z != 0u && light.kind == LightDirectional && light.directionalSlot == contactShadows.y)
+    if (contactShadows.z != 0u && directional && light.directionalSlot == contactShadows.y)
     {
         uint  map    = contactShadows.x;
         ivec2 pixel  = ivec2(gl_FragCoord.xy);
@@ -1145,8 +1145,8 @@ vec3 sceneLightVisibility(SceneLight light, vec3 worldPosition, vec3 normal, mat
         return vec3(traced.a * lightMediumTransmittance(worldPosition, -light.direction));
     }
 #endif
-    float contact = contactShadowVisibility(light, viewDepth);
-    return contact > 0.0 ? lightVisibility(light, worldPosition, normal, footprint, viewDepth) * contact : vec3(0.0);
+    float contact = directional ? contactShadowVisibility(light, viewDepth) : 1.0;
+    return contact > 0.0 ? lightVisibility(directional, light, worldPosition, normal, footprint, viewDepth) * contact : vec3(0.0);
 }
 #endif
 
@@ -1623,13 +1623,13 @@ LightIncidence sunIncidence(MaterialInfo m, vec3 v, vec3 l, vec3 illuminance, fl
 }
 
 // Returns what the light `light` of the light grid brings to the point `position`.
-LightIncidence lightIncidence(MaterialInfo m, vec3 v, vec3 position, SceneLight light)
+LightIncidence lightIncidence(MaterialInfo m, vec3 v, vec3 position, SceneLight light, bool directional)
 {
-    vec3 toLight = lightPointToLight(light, position);
+    vec3 toLight = directional ? -light.direction : light.position - position;
 #ifdef PRISM_PUNCTUAL_ONLY
     return punctualIncidence(m, v, toLight, lightIntensity(light, toLight));
 #else
-    if (light.kind == LightDirectional)
+    if (directional)
         return sunIncidence(m, v, toLight, light.intensity, light.extentX, light.extentY);
     if (!lightIsSized(light))
         return punctualIncidence(m, v, toLight, lightIntensity(light, toLight));
@@ -1787,6 +1787,25 @@ void prepareLighting(inout MaterialInfo m, vec3 v)
 #endif
 }
 
+#ifdef PRISM_LIGHTS
+vec3 directLighting(MaterialInfo m, vec3 v, Surface s, SceneLight light, mat2x3 footprint, float viewDepth, bool directional)
+{
+    LightIncidence incident = lightIncidence(m, v, s.position, light, directional);
+    if (!incident.reaches)
+        return vec3(0.0);
+
+    vec3 shadowNormal = m.ng;
+#ifdef MATERIAL_DIFFUSE_TRANSMISSION
+    if (dot(shadowNormal, incident.l) < 0.0)
+        shadowNormal = -shadowNormal;
+#endif
+    vec3 shadow = sceneLightVisibility(light, s.position, shadowNormal, footprint, viewDepth, directional);
+    if (any(greaterThan(shadow, vec3(0.0))))
+        return shadeLight(m, v, incident) * shadow;
+    return vec3(0.0);
+}
+#endif
+
 // Returns the radiance the surface sends toward the viewer at `s`, and its opacity in alpha.
 vec4 shadeSurface(Surface s)
 {
@@ -1816,21 +1835,17 @@ vec4 shadeSurface(Surface s)
     mat2x3 footprint = mat2x3(dFdx(s.position), dFdy(s.position));
 #endif
     LightList lights = lightList(s.position, gl_FragCoord.xy);
-    for (uint i = 0u; i < lightListCount(lights); i++)
+    // Directionals precede the cluster list. Keep the two loops separate so
+    // local lights never carry cascade, virtual page or contact mask state.
+    for (uint i = 0u; i < lights.directional; ++i)
     {
-        SceneLight     light    = lightListLight(lights, i);
-        LightIncidence incident = lightIncidence(m, v, s.position, light);
-        if (!incident.reaches)
-            continue;
-
-        vec3 shadowNormal = m.ng;
-#ifdef MATERIAL_DIFFUSE_TRANSMISSION
-        if (dot(shadowNormal, incident.l) < 0.0)
-            shadowNormal = -shadowNormal;
-#endif
-        vec3 shadow = sceneLightVisibility(light, s.position, shadowNormal, footprint, lights.viewDepth);
-        if (any(greaterThan(shadow, vec3(0.0))))
-            color += shadeLight(m, v, incident) * shadow;
+        SceneLight light = lightRecord(lightDirectional(i).x);
+        color += directLighting(m, v, s, light, footprint, lights.viewDepth, true);
+    }
+    for (uint i = 0u; i < lights.count; ++i)
+    {
+        SceneLight light = lightRecord(lightClusterLight(lights.first + i));
+        color += directLighting(m, v, s, light, footprint, lights.viewDepth, false);
     }
 #endif
     color += m.emissive;

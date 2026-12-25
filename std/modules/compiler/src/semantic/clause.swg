@@ -258,7 +258,7 @@ func addNeverLocks(program: *Program, index: u32)
         return
     }
 
-    for ref clause in program.clauses[info.firstClause until info.firstClause + info.clauseCount] where clause.kind == .Locks or clause.kind == .Waits
+    for ref clause in rangeOf(ref program.clauses, info.firstClause, info.clauseCount) where clause.kind == .Locks or clause.kind == .Waits
     {
         return
     }

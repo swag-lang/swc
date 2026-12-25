@@ -81,8 +81,9 @@ impl VisibilityTiles
     // Vertex stage of the resolves.
     const VertexSource = #run shaderText(#include("shaders/visibilitytiles.vert"))
 
-    // The same stage in Swag, taken once the resolves have their fragment stage in Swag too.
-    const PlaceTileSwag = #run swagShader("placeVisibilityTile", "visibilitytiles.swg", #include("shaders/visibilitytiles.swg"))
+    // The same stage in Swag, whose file has the push constants of both stages.
+    const SwagFile      = #run swagFile("visibilitytiles.swg", #include("shaders/visibilitytiles.swg"))
+    const PlaceTileSwag = #run kept(swagStage("placeVisibilityTile", [SwagCommon, SwagFrame, SwagFile]))
 
     private const ClassifySource = #run shaderText(#include("shaders/visibilityclassify.comp"))
 

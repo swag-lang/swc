@@ -22,13 +22,11 @@ struct MaterialConstants
     maps:                [20] U32x2     // Texture and sampler of each map.
 }
 
-// Returns a perceptual roughness widened by the variation of the unit normal `n` across the pixel, so that a lobe narrower than the
-// normals it covers does not alias: Tokuyoshi and Kaplanyan, "Improved Geometric Specular Antialiasing" (2019), with their kernel
+// Returns a perceptual roughness widened by the variation of the unit normal across the pixel, whose derivatives are `dx` and `dy`, so
+// that a lobe narrower than the normals it covers does not alias: Tokuyoshi and Kaplanyan, "Improved Geometric Specular Antialiasing" (2019), with their kernel
 // variance and clamp.
-func filteredRoughness(n: F32x3, roughness, slopeVariance: f32)->f32
+func filteredRoughness(dx, dy: F32x3, roughness, slopeVariance: f32)->f32
 {
-    let dx       = Swag.Gpu.dFdx(n)
-    let dy       = Swag.Gpu.dFdy(n)
     let variance = 0.15915494 * (Swag.vecDot(dx, dx) + Swag.vecDot(dy, dy))
     let kernel   = Swag.min(2 * variance + slopeVariance, 0.18)
     let alpha    = roughness * roughness
@@ -41,16 +39,38 @@ func decodeDisplay(color: F32x3)->F32x3
     return Swag.vecSelect(color > 0.04045, Swag.pow((color + 0.055) / 1.055, splat3(2.4)), color / 12.92)
 }
 
+// What the resolve of the visibility buffer knows of the triangle of a pixel, in place of the derivatives of the device: the other pixels
+// of the quad can show other triangles.
+struct SurfaceQuad
+{
+    side:         F32x2     // From the pixel to the other one of its row, then of its column. The derivatives go from the even one to the odd one.
+    placeDx:      F32x3     // Derivatives of the place in the world,
+    placeDy:      F32x3
+    texDx:        [4] F32x2     // and of each set of coordinates.
+    texDy:        [4] F32x2
+    across, down: SurfaceFrame     // Frames of the triangle at the other pixels.
+    recorded:     F32x4            // Normal, then roughness, of the G-buffer, for a key that takes them from there.
+}
+
+// A normal, and how it changes across the pixel. A forward pass finds the changes later, by its own derivatives.
+struct MappedNormal
+{
+    normal, dx, dy: F32x3
+    variance:       f32     // Of the slopes that the map does not resolve.
+}
+
 // What reads a material at a fragment.
 struct MaterialReader
 {
     key:       SurfaceKey
     options:   SurfaceOptions
     material:  *const MaterialConstants
-    table:     u32           // Buffer table entry of the material records.
-    bias:      f32           // Of the levels of the maps: negative when the frame renders below its output size and the temporal upscaler restores the detail.
-    texCoords: [4] F32x2     // The sets that the mesh has, then the first one.
-    color:     F32x4         // Of the vertices.
+    table:     u32             // Buffer table entry of the material records.
+    bias:      f32             // Of the levels of the maps: negative when the frame renders below its output size and the temporal upscaler restores the detail.
+    texCoords: [4] F32x2       // The sets that the mesh has, then the first one.
+    color:     F32x4           // Of the vertices.
+    isFront:   bool            // The viewer sees the front of the surface. Only the passes that shade it tell.
+    quad:      SurfaceQuad     // For the resolve only.
 }
 
 impl MaterialReader
@@ -78,16 +98,50 @@ impl MaterialReader
         return [Swag.vecDot(row.xy, uv) + row.z, Swag.vecDot(next.xy, uv) + next.z]
     }
 
-    private mtd const sample(map: U32x2, at: F32x2)->F32x4
+    // Reports whether the fragment shades a pixel of the visibility buffer.
+    private mtd const isResolved()->bool => .options.pass() == .VisibilityResolve
+
+    // Returns the derivatives of the coordinates where the resolve reads `map`.
+    private mtd const steps(map: SurfaceMap)->{dx, dy: F32x2}
     {
-        return Swag.Gpu.sample(textureAt(map.x), samplerAt(map.y), at, .bias)
+        let place = cast(u32, map) * 2
+        let row   = .material.mappings[place]
+        let set   = .key.extraSets() != 0 ? cast(u32, clamp(cast(s32, row.w), 0_s32, 3_s32)) : 0
+        let dx    = .quad.texDx[set]
+        let dy    = .quad.texDy[set]
+        if not .key.has(SurfaceKey.TextureTransform) and not .options.has(SurfaceOptions.Fallback)
+        {
+            return {dx, dy}
+        }
+
+        let next = .material.mappings[place + 1]
+        return {[Swag.vecDot(row.xy, dx), Swag.vecDot(next.xy, dx)], [Swag.vecDot(row.xy, dy), Swag.vecDot(next.xy, dy)]}
+    }
+
+    // Returns the derivatives of `place`, the one of the surface in the world.
+    mtd const placeSteps(place: F32x3)->{dx, dy: F32x3}
+    {
+        return .isResolved() ? {.quad.placeDx, .quad.placeDy} : {Swag.Gpu.dFdx(place), Swag.Gpu.dFdy(place)}
+    }
+
+    // Samples a texture of `map` at `at`, with a bias of its level.
+    private mtd const sample(map: SurfaceMap, from: U32x2, at: F32x2, bias: f32)->F32x4
+    {
+        if .isResolved()
+        {
+            let {dx, dy} = .steps(map)
+            let scale    = Swag.exp2(bias)
+            return Swag.Gpu.sampleGradient(textureAt(from.x), samplerAt(from.y), at, dx * scale, dy * scale)
+        }
+
+        return Swag.Gpu.sample(textureAt(from.x), samplerAt(from.y), at, bias)
     }
 
     // Returns the texel of `map`, one when the material has none.
     mtd const read(map: SurfaceMap)->F32x4
     {
         var found: U32x2
-        return .find(map, ref found) ? .sample(found, .coordinates(map)) : splat4(1)
+        return .find(map, ref found) ? .sample(map, found, .coordinates(map), .bias) : splat4(1)
     }
 
     // Returns the texel of `map`, which holds a parameter of a lobe, averaged over the footprint of the shading. The normal maps keep the
@@ -95,7 +149,7 @@ impl MaterialReader
     mtd const readLobe(map: SurfaceMap)->F32x4
     {
         var found: U32x2
-        return .find(map, ref found) ? Swag.Gpu.sample(textureAt(found.x), samplerAt(found.y), .coordinates(map)) : splat4(1)
+        return .find(map, ref found) ? .sample(map, found, .coordinates(map), 0) : splat4(1)
     }
 
     private mtd const showsView(map: SurfaceMap)->bool => (cast(u32, .material.emissive.w) & (1_u32 << cast(u32, map))) != 0
@@ -131,17 +185,17 @@ impl MaterialReader
 
     mtd const alphaCutoff()->f32 => .material.dielectric.z
 
-    // Returns the texel of a normal map, in the range 0 to 1, which `find` has found.
-    private mtd const normalTexel(map: SurfaceMap, descriptors: U32x2)->F32x3
+    // Returns the texel of a normal map at `uv`, in the range 0 to 1.
+    private mtd const normalTexel(map: SurfaceMap, uv: F32x2)->F32x3
     {
-        let uv     = .coordinates(map)
-        var result = .sample(descriptors, uv).xyz
+        let descriptors = .material.maps[cast(u32, map)]
+        var result      = .sample(map, descriptors, uv, .bias).xyz
 
         // A companion holds the filtered Z of a map of two channels, read like it.
         let third = cast(u32, .material.mappings[cast(u32, map) * 2 + 1].w)
         if third != 0 and not .showsView(map)
         {
-            result.z = .sample([third, descriptors.y], uv).x
+            result.z = .sample(map, [third, descriptors.y], uv, .bias).x
         }
 
         // A map of two channels has a zero blue, even in a cooked pack. A map of three encodes an outward Z at or above one half.
@@ -230,16 +284,14 @@ private func sampleDecal(map: U32x2, uv, dx, dy: F32x2)->F32x4
 
 impl SurfaceCore
 {
-    // Puts the decals of `table` that cover `place` on the surface.
-    mtd projectDecals(table, materialTable: u32, place, face: F32x3)
+    // Puts the decals of `table` that cover `place` on the surface. `dx` and `dy` are the derivatives of the place.
+    mtd projectDecals(table, materialTable: u32, place, face, dx, dy: F32x3)
     {
         // The grid has its origin, its cells by meter and their counts, then the lists of the cells.
         let rows  = bufferAt!{F32x4}(table)
         let size  = rows[2].xyz
         let cell  = cast(U32x3, clamp((place - rows[0].xyz) * rows[1].xyz, splat3(0), size - 1))
         let range = cast #bit (U32x4, rows[3 + (cell.z * cast(u32, size.y) + cell.y) * cast(u32, size.x) + cell.x])
-        let dx    = Swag.Gpu.dFdx(place)
-        let dy    = Swag.Gpu.dFdy(place)
         for i in range.x until range.y
         {
             let decal        = cast(*const Decal, ref rows[cast #bit (u32, rows[i].x)])
@@ -303,15 +355,58 @@ impl SurfaceCore
 
 impl MaterialReader
 {
+    // Returns the normal of `map` on `frame`, or the one of the frame without a map.
+    mtd const mappedNormal(map: SurfaceMap, frame: *const SurfaceFrame, scale: f32)->MappedNormal
+    {
+        let isMapped = .key.hasMap(map) and frame.isOriented
+        let uv       = .coordinates(map)
+        var result   = MappedNormal{normal: frame.normal}
+        if isMapped
+        {
+            result.normal = frame.tilted(.normalTexel(map, uv), scale, ref result.variance)
+        }
+
+        if .isResolved()
+        {
+            let {dx, dy} = .steps(map)
+            let side     = .quad.side
+            result.dx = side.x * (.neighborNormal(map, ref .quad.across, uv + side.x * dx, scale, isMapped) - result.normal)
+            result.dy = side.y * (.neighborNormal(map, ref .quad.down, uv + side.y * dy, scale, isMapped) - result.normal)
+        }
+
+        return result
+    }
+
+    // Returns the normal of the triangle at another pixel of the quad.
+    private mtd const neighborNormal(map: SurfaceMap, frame: *const SurfaceFrame, uv: F32x2, scale: f32, isMapped: bool)->F32x3
+    {
+        var variance: f32
+        return isMapped and frame.isOriented ? frame.tilted(.normalTexel(map, uv), scale, ref variance) : frame.normal
+    }
+
+    // Returns the roughness of a lobe around `normal`, which `mapped` gave.
+    mtd const lobeRoughness(mapped: *const MappedNormal, normal: F32x3, roughness: f32)->f32
+    {
+        let dx = .isResolved() ? mapped.dx : Swag.Gpu.dFdx(normal)
+        let dy = .isResolved() ? mapped.dy : Swag.Gpu.dFdy(normal)
+        return filteredRoughness(dx, dy, roughness, mapped.variance)
+    }
+
     // Returns the core of the material on `frame`, at `place` in the world.
     mtd const core(frame: *const SurfaceFrame, baseColor, place: F32x3)->SurfaceCore
     {
-        var result   = SurfaceCore{baseColor: baseColor, normal: frame.normal, specular: 1, occlusion: 1}
-        var variance = 0.0_f32
-        let values   = .material.surface
-        if .key.hasMap(.Normal) and frame.isOriented
+        let isRecorded = .key.has(SurfaceKey.RecordedNormal)
+        let values     = .material.surface
+        var result     = SurfaceCore{baseColor: baseColor, specular: 1, occlusion: 1}
+        var mapped: MappedNormal
+        if isRecorded
         {
-            result.normal = frame.tilted(.normalTexel(.Normal, .material.maps[cast(u32, SurfaceMap.Normal)]), values.z, ref variance)
+            result.normal = .quad.recorded.xyz
+        }
+        else
+        {
+            mapped        = .mappedNormal(.Normal, frame, values.z)
+            result.normal = mapped.normal
         }
 
         result.metallic  = .key.has(SurfaceKey.Dielectric) ? 0.0_f32 : values.x
@@ -331,10 +426,16 @@ impl MaterialReader
         result.roughness = clamp(result.roughness, 0.0_f32, 1.0_f32)
         if .key.has(SurfaceKey.Decals)
         {
-            result.projectDecals(cast(u32, .material.attenuationColor.w), .table, place, frame.normal)
+            let {dx, dy} = .placeSteps(place)
+            let normal   = result.normal
+            result.projectDecals(cast(u32, .material.attenuationColor.w), .table, place, frame.normal, dx, dy)
+            if isRecorded
+            {
+                result.normal = normal
+            }
         }
 
-        result.roughness = filteredRoughness(result.normal, result.roughness, variance)
+        result.roughness = isRecorded ? .quad.recorded.w : .lobeRoughness(ref mapped, result.normal, result.roughness)
 
         let ior   = .material.dielectric.x
         let ratio = (ior - 1) / (ior + 1)

@@ -161,6 +161,19 @@ func tracedVisibility(map: u32, at: F32x4, depth: f32)->f32
     return traced.w
 }
 
+// Returns what the scene stores of an opaque surface at `place`, whose light is `color`.
+func opaqueLight(frame: *const FrameConstants, at: F32x4, place, color: F32x3)->F32x4
+{
+    var light = color
+    if frame.exposure.y == 0
+    {
+        let away = place - frame.cameraPosition.xyz
+        light += emittedLight(frame, at, Swag.sqrt(Swag.vecDot(away, away)))
+    }
+
+    return withAlpha(storedLight(light * frame.exposure.x), 1)
+}
+
 // Shades an opaque surface, over the depth of the passes before it.
 #[Swag.Shader(.Fragment), Swag.EarlyDepthTest]
 func shadeOpaque!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, given: ForwardPush)->F32x4
@@ -173,12 +186,5 @@ func shadeOpaque!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}, g
 
     let frame = frameAt(push.frame)
     let at    = Swag.Gpu.fragmentPosition()
-    var color = shadeSurface!{Key, Options}(ref input, push, frame, at).xyz
-    if frame.exposure.y == 0
-    {
-        let away = input.place - frame.cameraPosition.xyz
-        color += emittedLight(frame, at, Swag.sqrt(Swag.vecDot(away, away)))
-    }
-
-    return withAlpha(storedLight(color * frame.exposure.x), 1)
+    return opaqueLight(frame, at, input.place, shadeSurface!{Key, Options}(ref input, push, frame, at).xyz)
 }

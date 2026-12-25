@@ -45,6 +45,9 @@ private func surfaceFiles()->string
 private const SwagPagedVertex    = #run swagFile("pagedvertex.swg", #include("../shaders/pagedvertex.swg"))
 private const SwagDeformedVertex = #run swagFile("deformedvertex.swg", #include("../shaders/deformedvertex.swg"))
 
+// The resolve of the visibility buffer, which decodes the same pages, after the files that shade the surfaces.
+private const SwagResolve = #run swagFile("visibilityresolve.swg", #include("../shaders/visibilityresolve.swg"))
+
 // The files that shade the surfaces, after those of [[SwagSurface]].
 const SwagSurfaceLight = #run lightFiles()
 
@@ -72,8 +75,8 @@ private func lightFiles()->string
 private const StateMask = ShaderKey.DoubleSidedBit | ShaderKey.MirroredBit | (7_u64 << ShaderKey.PassShift) | ShaderKey.ProbesBit | ShaderKey.FilteredLightBit |
                           ShaderKey.PunctualOnlyBit | ShaderKey.SamplesMask | ShaderKey.PagedBit | ShaderKey.DeformedBit | ShaderKey.NeutralBit | ShaderKey.NoShadowMapsBit | ShaderKey.PointLightsOnlyBit
 
-// Returns the stages of the variant `key` of a forward pass in Swag, empty for the resolve of the visibility buffer, which only exists in
-// GLSL. `hasReflectance` tells whether the G-buffer has a third image, `hasLights` whether the pass reads the lights of the frame, and
+// Returns the stages of the variant `key` of a forward pass in Swag, empty for the opaque materials of the transparent pass, which nothing
+// draws. `hasReflectance` tells whether the G-buffer has a third image, `hasLights` whether the pass reads the lights of the frame, and
 // `hasStores` whether its fragments can write in a buffer.
 func swagSurfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores: bool)->{vertex, fragment: String}
 {
@@ -101,12 +104,10 @@ func swagSurfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores: boo
         entry = "identifySurface"
 
     case .Opaque:
-        if key.has(ShaderKey.GBufferNormalBit)
-        {
-            return result
-        }
-
         entry = "shadeOpaque"
+
+    case .VisibilityResolve:
+        entry = "resolveSurface"
 
     case .Transparent:
         let isBlended = key.alphaMode() == .Blend
@@ -119,9 +120,6 @@ func swagSurfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores: boo
 
     case .AlphaCapture:
         entry = "captureSurface"
-
-    default:
-        return result
     }
 
     var options = cast(u64, pass)
@@ -150,7 +148,7 @@ func swagSurfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores: boo
         }
 
         // No depth marks the transparent surfaces.
-        if hasStores and pass != .Opaque
+        if hasStores and (pass == .Transparent or pass == .AlphaCapture)
         {
             options |= Shading.SurfaceOptions.MarksPages
         }
@@ -161,6 +159,13 @@ func swagSurfaceStages(key: ShaderKey, hasReflectance, hasLights, hasStores: boo
     // The keys that share a code share its text, and so its compilation.
     let bits       = key.bits & ~StateMask
     let vertexBits = bits & (ShaderKey.PrimitiveMask | ShaderKey.VisibilityBit | (3_u64 << ShaderKey.AlphaShift))
+    if pass == .VisibilityResolve
+    {
+        result.vertex   = VisibilityTiles.PlaceTileSwag
+        result.fragment = swagStage(entry, [SwagSurface, SwagSurfaceLight, ClusterPagePool.SwagFile, SwagPagedVertex, SwagVisibilityDraws, VisibilityTiles.SwagFile, SwagResolve], [bits, options])
+        return result
+    }
+
     if key.has(ShaderKey.PagedBit)
     {
         result.vertex = swagStage("placePagedSurface", [SwagSurface, ClusterPagePool.SwagFile, SwagPagedVertex], [vertexBits, options & 15])

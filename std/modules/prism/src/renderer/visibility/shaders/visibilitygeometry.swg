@@ -33,8 +33,6 @@ impl VisibilityDraw
     const MeshTailHeader   = 4_u32
     const MeshTaskClusters = 32_u32     // That a task workgroup takes.
 
-    const VertexFloats = 12_u32     // Of the first vertex stream: position, normal, first coordinates, tangent.
-
     // Returns the groups of the software rasterization of each entry of a bucket: one for each chunk of an instance, and one for a
     // cluster, which one raster draws whole.
     mtd const entryGroups()->u32 => .commands != 0 ? 1_u32 : .entryChunks()

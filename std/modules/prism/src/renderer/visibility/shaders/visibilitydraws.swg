@@ -44,6 +44,8 @@ impl VisibilityDraw
     const Second      = 8_u32      // and whose second list of occlusion it draws too.
     const Masked      = 16_u32     // Its material tests its alpha against a cutoff.
 
+    const VertexFloats = 12_u32     // Of the first vertex stream: position, normal, first coordinates, tangent.
+
     // Returns the chunks of each instance or cluster of a bucket.
     mtd const entryChunks()->u32 => (.triangles + VisibilityChunkTriangles - 1) / VisibilityChunkTriangles
 

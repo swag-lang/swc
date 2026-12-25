@@ -41,29 +41,18 @@ impl SurfaceKey
 
 impl MaterialReader
 {
-    // Returns the normal of `map` on `frame`, or the one of the frame without a map.
-    private mtd const mappedNormal(map: SurfaceMap, frame: *const SurfaceFrame, scale: f32, variance: *f32)->F32x3
-    {
-        if not .key.hasMap(map) or not frame.isOriented
-        {
-            return frame.normal
-        }
-
-        return frame.tilted(.normalTexel(map, .material.maps[cast(u32, map)]), scale, variance)
-    }
-
     // Returns the layers of the material on `frame`, whose core is `core`.
     mtd const layers(frame: *const SurfaceFrame, core: *const SurfaceCore)->SurfaceLayers
     {
         var result: SurfaceLayers
         if .key.has(SurfaceKey.Clearcoat)
         {
-            let values   = .material.clearcoat
-            var variance = 0.0_f32
+            let values = .material.clearcoat
+            let mapped = .mappedNormal(.ClearcoatNormal, frame, values.z)
             result.coat          = values.x * .read(.Clearcoat).x
-            result.coatNormal    = .mappedNormal(.ClearcoatNormal, frame, values.z, ref variance)
+            result.coatNormal    = mapped.normal
             result.coatRoughness = clamp(values.y * .readLobe(.ClearcoatRoughness).y, 0.0_f32, 1.0_f32)
-            result.coatRoughness = filteredRoughness(result.coatNormal, result.coatRoughness, variance)
+            result.coatRoughness = .lobeRoughness(ref mapped, result.coatNormal, result.coatRoughness)
         }
 
         if .key.has(SurfaceKey.Sheen)

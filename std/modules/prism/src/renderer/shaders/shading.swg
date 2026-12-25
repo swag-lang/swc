@@ -74,15 +74,21 @@ impl MaterialReader
     }
 }
 
-// Returns the light that a fragment sends to the viewer, before the exposure, and its opacity.
+// Returns the light that a fragment of a mesh sends to the viewer, before the exposure, and its opacity.
 func shadeSurface!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Options}, push: *const ForwardPush, frame: *const FrameConstants, at: F32x4)->F32x4
+{
+    var reader = materialReader!{Key, Options}(input, push, frame)
+    reader.isFront = Swag.Gpu.isFrontFacing()
+    let normal = SurfaceKey{Key}.has(SurfaceKey.FlatNormals) ? faceNormal(frame, input.place) : input.normal
+    return shadeRead!{Key, Options}(input, normal, ref reader, push, frame, at)
+}
+
+// Returns the light of a surface of normal `normal`, before the exposure, and its opacity, from what reads its material.
+func shadeRead!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Options}, normal: F32x3, reader: *const MaterialReader, push: *const ForwardPush, frame: *const FrameConstants, at: F32x4)->F32x4
 {
     let key       = SurfaceKey{Key}
     let options   = SurfaceOptions{Options}
     let isBlended = options.isBlended()
-    let isFront   = Swag.Gpu.isFrontFacing()
-    let normal    = key.has(SurfaceKey.FlatNormals) ? faceNormal(frame, input.place) : input.normal
-    let reader    = materialReader!{Key, Options}(input, push, frame)
     let baseColor = reader.baseColor()
     let toCamera  = frame.towardCamera(input.place)
     if frame.exposure.y > 0
@@ -98,7 +104,7 @@ func shadeSurface!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Opt
     }
 
     let sky     = Sky{ref frame.environment, options.has(SurfaceOptions.PunctualOnly)}
-    let shape   = surfaceFrame(normal, input.tangent, isFront)
+    let shape   = surfaceFrame(normal, input.tangent, reader.isFront)
     let draw    = ref bufferAt!{DrawConstants}(push.drawTable)[input.instance]
     let core    = reader.core(ref shape, baseColor.xyz, input.place)
     var surface = LitSurface.seen(key, core, shape.normal, input.place, normalize(toCamera), sky)
@@ -138,7 +144,8 @@ func shadeSurface!{Key: u64, Options: u64}(input: *const SurfaceVertex!{Key, Opt
     {
         let lights   = SceneLights{push.lightData, options.has(SurfaceOptions.PointsOnly)}
         let list     = lights.listAt(input.place, at.xy)
-        var receiver = ShadowSurface{input.place, surface.face, Swag.Gpu.dFdx(input.place), Swag.Gpu.dFdy(input.place), list.depth}
+        let {dx, dy} = reader.placeSteps(input.place)
+        var receiver = ShadowSurface{input.place, surface.face, dx, dy, list.depth}
         for i in list.directional + list.count
         {
             let light = lights.light(ref list, i)

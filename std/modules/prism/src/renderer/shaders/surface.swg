@@ -42,6 +42,7 @@ impl SurfaceOptions
 
     // The pass asks for the pages of the virtual shadow maps that its surfaces read.
     const MarksPages = 0x1000_u64
+
     // The vertices have joints, which move them.
     const Deformed = 0x2000_u64
 
@@ -126,6 +127,9 @@ impl SurfaceKey
     const ViewTextures            = 1_u64 << 52
     const Decals                  = 1_u64 << 59
     const CapturesVisibility      = 1_u64 << 63
+
+    // The resolve of the visibility buffer reads the normal and the roughness that the G-buffer recorded with its draws.
+    const RecordedNormal = 1_u64 << 58
 
     mtd const has(bit: u64)->bool           => (.bits & bit) != 0
     mtd const hasMap(map: SurfaceMap)->bool => (.bits & (1_u64 << cast(u64, cast(u32, map)))) != 0
@@ -307,9 +311,8 @@ impl ForwardPush
 // the motion of the surface.
 func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Options}, before: F32x3, push: *const ForwardPush, instance: u32)->SurfaceVertex!{Key, Options}
 {
-    let options = SurfaceOptions{Options}
-    let frame   = frameAt(push.frame)
-    let draw    = ref bufferAt!{DrawConstants}(push.drawTable)[instance]
+    let frame = frameAt(push.frame)
+    let draw  = ref bufferAt!{DrawConstants}(push.drawTable)[instance]
     var world, clip: F32x4
     #[Swag.StrictFloat]
     {
@@ -317,7 +320,7 @@ func surfaceVertex!{Key: u64, Options: u64}(input: *const SurfaceInput!{Key, Opt
         clip  = strictTransform(frame.viewProjection, world)
     }
 
-    if options.pass() == .Shadow or options.pass() == .ShadowFilter
+    #static if SurfaceOptions{Options}.pass() == .Shadow or SurfaceOptions{Options}.pass() == .ShadowFilter
     {
         clip.z = push.casterDepth(frame, clip)
     }

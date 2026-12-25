@@ -88,7 +88,7 @@
     Swag.require(not s)
 
     s = "abc"
-    Swag.require(not s == false)
+    Swag.require((not s) == false)
 }
 
 // A slice answers a condition with its data pointer, so only a '?' slice asks a question.
@@ -96,7 +96,7 @@
 {
     var a: [2] s32
     var s: maybe [..] s32 = a
-    Swag.require(not s == false)
+    Swag.require((not s) == false)
 
     s = null
     Swag.require(not s)

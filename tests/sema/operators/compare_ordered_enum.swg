@@ -53,7 +53,7 @@ impl OrderCounter
 #assert(OrderSigned.Low < OrderSigned.Zero)
 #assert(OrderUnsigned.Large > OrderUnsigned.Small)
 #assert(OrderReal.Half <= OrderReal.Two)
-#assert(OrderSigned.High <=> OrderSigned.Low == 1)
+#assert((OrderSigned.High <=> OrderSigned.Low) == 1)
 
 #[Swag.NoInline]
 func isBefore(left, right: OrderSigned)->bool => left < right

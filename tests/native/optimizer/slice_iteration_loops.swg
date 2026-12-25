@@ -51,7 +51,7 @@ func skipAndStop(a: [..] const s32, stop: s32, visited: *u64)->s32
             continue
         }
 
-        result        = result * 3 ^ v
+        result        = (result * 3) ^ v
         deref visited = i + 100
     }
 
@@ -106,7 +106,7 @@ func check(a: [..] const s32)
 
         if not stopped and (a[i] & 1) == 0
         {
-            kept = kept * 3 ^ a[i]
+            kept = (kept * 3) ^ a[i]
             seen = i + 100
         }
 

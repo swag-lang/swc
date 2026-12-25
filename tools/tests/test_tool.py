@@ -269,8 +269,11 @@ class ToolTests(unittest.TestCase):
         for windows in (False, True):
             self.invoke(['tests', 'smoke', '-bc', 'release'], windows=windows)
             names = [stage.name for stage in self.stages]
-            self.assertEqual(names, ['smoke-example', 'examples', 'apps'] if windows else ['examples', 'apps'])
+            self.assertEqual(names, [*(['smoke-example'] if windows else []), 'start-scripts', 'examples', 'apps'])
             for stage in self.stages:
+                if stage.name == 'start-scripts':
+                    self.assertTrue(stage.command[1].endswith('script-start.py'))
+                    continue
                 self.assertEqual(stage.command[1], 'smoke')
                 self.assertNotIn('--test-tag', stage.command)
             self.assertNotIn('SWAG_RUNTIME_THREADS', self.environment)

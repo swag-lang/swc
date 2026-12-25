@@ -134,7 +134,7 @@ using Swag, Core, Core.Errors
     let words = cast([*] u16, image.pixels.storage())
     for index in image.byteCount / 2
     {
-        words[index] = cast #wrap(u16, 11 * index ^ (index >> 3))
+        words[index] = cast #wrap(u16, (11 * index) ^ (index >> 3))
     }
 
     const Compressions: [2] Fits.Compression = [.GzipShuffle, .HCompress]

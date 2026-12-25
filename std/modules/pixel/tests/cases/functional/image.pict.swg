@@ -26,7 +26,7 @@ private func makePict(width, height, count: u16, headerOffset = 0_u64)->Array!{u
     pictWord(bytes, 42, 10)
     pictRect(bytes, 44, width, height)
     pictWord(bytes, 52, 0x009A)
-    pictWord(bytes, 58, 0x8000 | width * 4)
+    pictWord(bytes, 58, 0x8000 | (width * 4))
     pictRect(bytes, 60, width, height)
     pictWord(bytes, 70, 4)
     pictWord(bytes, 84, 16)

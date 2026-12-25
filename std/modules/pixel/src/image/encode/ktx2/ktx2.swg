@@ -128,7 +128,7 @@ func writeDfd(target: [*] u32, image: Image, typeSize: u32, channelIds: *[4] u8,
     {
         let sample      = target + 7 + channel * 4
         let channelType = (deref channelIds)[channel] | (floating ? 0x80 : 0)
-        sample[0] = channel * bits | ((bits - 1) << 16) | (cast(u32, channelType) << 24)
+        sample[0] = (channel * bits) | ((bits - 1) << 16) | (cast(u32, channelType) << 24)
         sample[2] = lower
         sample[3] = upper
     }

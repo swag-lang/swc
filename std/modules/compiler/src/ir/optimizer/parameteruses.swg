@@ -163,7 +163,7 @@ private impl ParameterFinder
     mtd run(function: *const IrFunction)
     {
         .use = {}
-        if function.code.isEmpty()
+        if function.code.isEmpty() or function.isReplaced
         {
             return
         }

@@ -373,7 +373,7 @@ private func readRawSample!{Bgr: bool, Alpha: bool, Gray: bool = false}(source: 
     #static if Gray
     {
         let alpha = Alpha ? source[1] : 0xFF
-        return cast(u32, source[0]) * 0x010101 | (cast(u32, alpha) << 24)
+        return (cast(u32, source[0]) * 0x010101) | (cast(u32, alpha) << 24)
     }
     else
     {
@@ -778,7 +778,7 @@ impl Encoder
         {
             let input = source + column * PixelBytes
             let alpha = Alpha ? input[1] : 0xFF
-            destination[column] = cast(u32, input[0]) * 0x010101 | (cast(u32, alpha) << 24)
+            destination[column] = (cast(u32, input[0]) * 0x010101) | (cast(u32, alpha) << 24)
         }
     }
 
@@ -2864,7 +2864,7 @@ impl Encoder
         if pixelBytes <= 2
         {
             let alpha = pixelBytes == 2 ? source[1] : 0xFF
-            let color = cast(u32, source[0]) * 0x010101 | (cast(u32, alpha) << 24)
+            let color = (cast(u32, source[0]) * 0x010101) | (cast(u32, alpha) << 24)
             return {rows: cast(s32, rows), color: color}
         }
 

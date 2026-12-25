@@ -6,7 +6,7 @@ var g_T: [N] f64
 
 func evalA(i, j: s64)->f64
 {
-    return 1.0 / cast(f64, ((i + j) * (i + j + 1) >> 1) + i + 1)
+    return 1.0 / cast(f64, (((i + j) * (i + j + 1)) >> 1) + i + 1)
 }
 
 func mulAv(x: [..] const f64, y: [..] f64)

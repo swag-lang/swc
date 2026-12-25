@@ -44,6 +44,13 @@ impl ConditionWriter
             return
         }
 
+        // A truth value can have another content from there on.
+        if .truths.count and .next(5) == 0
+        {
+            .b.raw(Ops[.next(6)], .type, .truths[.next(cast(u32, .truths.count))], .operand(), .operand(), 0)
+            return
+        }
+
         if .next(6)
         {
             .truths.add(.b.compare(Ops[.next(6)], .type, .operand(), .operand()))
@@ -99,6 +106,11 @@ impl ConditionWriter
             .b.raw(.Select, .type, .next(2) ? source : .variable(), shifted, .variable(), cast(u64, isOdd))
 
         case 4:
+            if .next(3) == 0
+            {
+                .b.copy(.truths[.next(cast(u32, .truths.count))], truth)
+            }
+
             if .type != .I8 and .next(2)
             {
                 .b.copy(.variable(), .b.emit(.ExtendU, .type, .type, truth))

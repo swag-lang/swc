@@ -517,11 +517,11 @@ private func longestTests(function: *IrFunction, block: u32)->u32
                 }
             }
 
-            // Three constants are compared: once or twice each, however many tests there are.
+            // Three constants are compared: once each, or nearly. A few programs of a longer run keep two more.
             if not isWritten
             {
                 let tests = longestTests(ref module.functions[0], 0)
-                Swag.require(tests <= 6, Format.toString("seed %: % tests", seed, tests).toString())
+                Swag.require(tests <= (seed < 60 ? 4_u32 : 6), Format.toString("seed %: % tests", seed, tests).toString())
             }
         }
     }

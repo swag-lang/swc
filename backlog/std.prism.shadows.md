@@ -6,6 +6,7 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 
 ### std.prism.shadows.001 — Cast shadows from every light
 
+- Tags: #feature #optim #gpu #rendering #3d
 - The six woven Sponza materials share their base color texture with
   `KHR_materials_diffuse_transmission` at a factor of 0.5. In the realtime renderer,
   each affected light view keeps the nearest thin surface in a separate color map up
@@ -145,6 +146,7 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 
 ### std.prism.shadows.002 — Shape lights with photometric profiles and projected textures
 
+- Tags: #feature #conformance #gpu #rendering #3d
 - Evidence: punctual lights follow the glTF range window and spot cone, and area lights use LTC,
   but architectural and product scenes describe real fixtures by IES or EULUMDAT profiles, and
   games project patterns through light cookies.
@@ -158,6 +160,7 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 
 ### std.prism.shadows.003 — Preserve small emitter shadows on the floor of the sculpture hall
 
+- Tags: #bug #gpu #rendering #3d
 - Next: reduce variance near the hidden strips with direct mesh lighting on.
   Check receivers outside the opaque pass, including transparent surfaces.
 - Evidence: `render-benchmark/reports/hall/report.html` compares four panels at
@@ -197,6 +200,7 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 
 ### std.prism.shadows.004 — Recover soft light on the foreground pedestals under spot lights
 
+- Tags: #bug #gpu #rendering #3d
 - Next: compare indirect light at the front and back faces of the plinths.
   Check the second bounce off the ceiling before adjusting the visibility bias.
 - Evidence: `render-benchmark/reports/exhibit/report.html` compares three
@@ -214,6 +218,7 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 
 ### std.prism.shadows.005 — Shadow the sun through virtual shadow maps fed by the clusters
 
+- Tags: #feature #optim #gpu #rendering #3d
 - Evidence: `shadows.virtual` (`VirtualShadowSettings`, on in High and UltraHigh) shadows up to two
   directional lights through virtual shadow maps (`src/lighting/virtualshadows.swg`): clipmap
   levels of 128 by 128 pages of 112 texels plus an 8-texel border around the camera, a pool of
@@ -328,6 +333,7 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 
 ### std.prism.shadows.006 — Make the cost of the virtual shadow pages follow what moves
 
+- Tags: #optim #gpu #rendering #3d
 - Evidence: `amazon-lumberyard-bistro-exterior.glb` (986 MB, 1296 instances, 2.8 M triangles) ran
   at 4.5 frames a second in Swag Scope (1280x800, Arc, High): 256 `virtual shadow page` passes for
   107 to 128 ms of GPU and 48 ms of CPU a frame, with 11 pages drawn and 420 of 431 waiting, so
@@ -536,6 +542,7 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 
 ### std.prism.shadows.007 — Keep and stagger the classic shadow maps
 
+- Tags: #optim #gpu #rendering #3d
 - Evidence: a pose change drops the whole atlas (`viewworlds.swg`), and a frame with several views
   retains nothing. Every cascade follows the camera each frame and no local light slows its updates
   with distance. Local tiles are handed out by importance each frame while retention matches views
@@ -552,6 +559,7 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 
 ### std.prism.shadows.010 — Reclaim virtual shadow caster storage after a transient burst
 
+- Tags: #optim #memory #gpu #3d
 - Evidence: `readCounters` grows the slot pool to
   `PoolUsed`, rounding up by doubling. `prepareSlotDraws`
   keeps the resulting buffer when later frames need fewer
@@ -568,6 +576,7 @@ Classic and virtual shadow maps, shadow-caster submission, projected light shape
 
 ### std.prism.shadows.011 — Isolate a one-frame lighting discontinuity during a camera turn
 
+- Tags: #bug #investigate #gpu #rendering #3d
 - Evidence: at 584/30 s in the Bistro streaming clip on Vulkan High, a bright strip can
   cross the left edge of the shaded wall and pavement. The two replays have identical
   packed normals and roughness across that frame, including the strip.

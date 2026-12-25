@@ -7,6 +7,7 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 ### app.scope.midi.002 — MIDI transport has no loop, metronome, count-in, or playback rate
 
+- Tags: #feature #ui #audio
 - Evidence: the transport plays, seeks and repeats the whole score. The reader cannot loop a
   tick/time/measure range, hear or see a metronome, start with count-in, or audition at a temporary
   tempo percentage.
@@ -17,6 +18,7 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 ### app.scope.midi.003 — The piano roll has no overview, bar address, or navigation history
 
+- Tags: #feature #ui #audio
 - Evidence: playback has a play head, a click-to-seek timeline and Go To Time. The map between ticks and
   tempo-aware seconds is `Document.timeline`, SMPTE division included; bars still follow the first meter alone.
   There is no overview, current tick or bar:beat:ticks readout, address in either form, selection range,
@@ -28,6 +30,7 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 ### app.scope.midi.004 — Selected notes have no visible detail inspector
 
+- Tags: #feature #ui #audio
 - Evidence: the pointer and the keyboard select one note, and the accessibility tree gives its
   name, track, onset, duration and velocity. Nothing visible states them, nor its tick/time/bar
   position, channel, release velocity, instrument, or overlapping note relationships.
@@ -39,6 +42,7 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 ### app.scope.midi.005 — Non-note MIDI events cannot be viewed on an event list
 
+- Tags: #feature #ui #audio
 - Evidence: parsing uses tempo, time signature, key signature, track name, and notes. Program
   changes, controllers, pitch bend and pressure are kept for playback alone, without their tick or
   byte range. SysEx, lyrics, markers, cue points, ports, channel prefixes, sequence numbers, text,
@@ -51,6 +55,7 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 ### app.scope.midi.006 — Meter, key, markers and lyrics lack navigable timeline lanes
 
+- Tags: #feature #ui #audio
 - Evidence: the optional tempo ruler locates each authored tempo event by its tick and shows
   fractional BPM and elapsed source time for a selected mark in SMF formats 0 and 1. The
   transport shows the tempo in force at the play head. Elapsed times for independent format-2
@@ -68,6 +73,7 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 ### app.scope.midi.007 — Channels cannot be filtered, and tracks cannot be regrouped or understood
 
+- Tags: #feature #ui #audio
 - Evidence: tracks can be muted and soloed, which changes playback and the roll, and reset. The
   information sheet lists each lane with the first channel it plays on, the instrument of the first program
   it selects and its note count. Channels cannot be muted or filtered, so a format 0 file has one switch.
@@ -78,6 +84,7 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 ### app.scope.midi.008 — Controller, pitch, velocity, aftertouch, and program automation have no lanes
 
+- Tags: #feature #ui #audio
 - Evidence: the piano roll encodes note rectangles only. Continuous and discrete performance data
   cannot be graphed, probed, correlated with notes, or checked for dense/redundant events.
 - Next: add one selectable automation lane with step/linear presentation appropriate to each MIDI
@@ -88,6 +95,7 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 ### app.scope.midi.009 — Preserve selected MIDI notes during vertical fit and pitch zoom
 
+- Tags: #test #validate #ui #audio
 - Next: check vertical fit and pitch zoom against the selected note, including channel-10 percussion
   and mixed-channel scores.
 - Done when: vertical fit and zoom keep selected notes visible, preserve their identity and
@@ -96,6 +104,7 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 ### app.scope.midi.010 — SMF timing and structural edge cases have no explicit support matrix
 
+- Tags: #feature #conformance #robustness #audio
 - Evidence: format 2 shares one score timeline and cannot preserve independent track tempos.
   Multiple End-of-Track events, running-status boundaries, RMID, karaoke conventions, huge deltas,
   conflicting tempo tracks and malformed-track recovery need explicit policies. [Mido](https://github.com/mido/mido/blob/main/docs/files/midi.rst)
@@ -108,6 +117,7 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 ### app.scope.midi.011 — Large MIDI files are fully materialized and hard-capped
 
+- Tags: #optim #memory #startup #audio
 - Evidence: opening reads the entire file and materializes tracks and up to one million notes
   before publication. The source byte buffer is released after parsing; decoded records remain
   resident. Event-dense captures can hit the 32 MiB or note cap despite needing only a small visible
@@ -121,6 +131,7 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 ### app.scope.midi.012 — MIDI event reports and piano-roll images cannot be exported
 
+- Tags: #feature #ui #audio
 - Evidence: the viewer has no copy-note/event, CSV/JSON event export, tempo-map export, or piano-roll
   image export. The current MIDI `Document` retains notes, timing summaries
   and the channel messages playback needs, not every raw event; complete event retention remains
@@ -133,6 +144,7 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 ### app.scope.midi.013 — A selected MIDI range cannot be written as a new SMF file
 
+- Tags: #feature #conformance #audio
 - Evidence: the reader has no SMF writer and does not retain every event or its source range.
   A playable excerpt needs the program, controller and timing state at its selected start.
 - Next: define a normalized writer over the event model in app.scope.midi.005, including initial
@@ -144,6 +156,7 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 ### app.scope.midi.014 — MIDI has no optional notation reading view
 
+- Tags: #feature #ui #rendering #audio
 - Evidence: the piano roll accurately shows pitch and time but cannot present familiar staff
   notation. [Synthesia](https://www.synthesiagame.com/support/guide/displaySheetMusic) offers a
   score beside its falling notes. MIDI has no authoritative spelling, voices or engraved rhythm,
@@ -161,6 +174,7 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 ### app.scope.midi.016 — Explain how note-on, note-off and pedal events become displayed notes
 
+- Tags: #feature #test #ui #audio
 - Evidence: `parseTrack` has one active note slot per channel and pitch. A repeated note-on closes
   that slot, an unmatched note-off is dropped, and track end closes surviving notes. The roll
   does not show these recovery decisions or distinguish key release from pedal-held sounding time.
@@ -175,6 +189,7 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 ### app.scope.midi.017 — Summarize pitch, velocity and activity in a selected score range
 
+- Tags: #feature #ui #audio
 - Evidence: the information sheet reports aggregate track and note counts and the global pitch
   extent. It cannot show per-track pitch-class distribution, velocity range, density or polyphony
   over time. [pretty_midi](https://github.com/craffel/pretty-midi/blob/main/pretty_midi/pretty_midi.py)
@@ -187,6 +202,7 @@ Reference product: [Synthesia](https://www.synthesiagame.com/support/guide/displ
 
 ### app.scope.midi.018 — Multi-port scores and bank variations play as plain General MIDI
 
+- Tags: #feature #conformance #audio
 - Evidence: `Audio.Midi.Synthesizer` has sixteen channels and one kit. A file that names several ports
   shares those channels between them, bank select and SysEx are ignored, and there is no reverb or chorus.
 - Next: keep one channel set per port meta event in `Audio.Midi.Event`, then weigh GS/XG drum

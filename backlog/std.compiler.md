@@ -6,6 +6,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.009 — Pass every module of the test workspace, and hold all native libraries
 
+- Tags: #test #linux #build #compiler
 - Evidence: `python3 tools/tool.py linux-tests workspace --build-cfg release` passes the 40 modules of
   `tests/workspace` on Linux.
 - Evidence: a plain `swc test` of `runtime_context_dynamic_consumer` fails, and is not meant to pass. The test needs the
@@ -25,6 +26,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.011 — Describe programs to a debugger
 
+- Tags: #feature #validate #windows #build #compiler #tooling
 - Evidence: with `--debug`, gdb shows the parameters, the locals, the blocks and the globals of a Linux program, in
   `devmode` and in `release`. `winedbg` shows the same values from the `.pdb` under Wine 9. `lld-link` makes a `.pdb`
   with these records from a COFF object. Visual Studio has not opened one.
@@ -37,6 +39,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.012 — Reach the speed of the best native compilers
 
+- Tags: #optim #simd #compiler
 - Evidence: with `-bc release`, on a loaded machine with interleaved runs, 21 small kernels (filters, codecs, hashes,
   searches, pixels) take, as a geometric mean, 0.59 times the time of clang 18 `-O2`, 0.88 times that of clang
   `-O3 -march=x86-64-v3`, and 0.98 times that of the best of clang and gcc with these options. The largest gaps with that
@@ -76,6 +79,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.013 — Compile the sources of a module in parallel
 
+- Tags: #optim #concurrency #compiler
 - Evidence: the driver reads, lexes and parses the sources of a module on `Core` jobs, with the same
   output for any number of workers. Its scaling was only measured on a loaded machine. In the semantic
   pass, threads share the judgments of the values and of the views. The bodies stay on one thread, and take the
@@ -114,6 +118,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.017 — Finish the validation of the x64 JIT on Windows
 
+- Tags: #bug #test #validate #windows #compiler
 - Evidence: on Windows 11, the tests of the module pass in release and in `devmode`, and the suites of
   `tests` give the same results as on Linux but for the points below.
 - Evidence: the code of the JIT has no unwind table there (`RtlAddFunctionTable`), so no debugger or handler of the
@@ -129,6 +134,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.024 — Run long compile-time evaluations as machine code
 
+- Tags: #optim #safety #startup #compiler
 - Evidence: most of the 1261 evaluations of the semantic pass of `core` run a few instructions, and four run
   millions. The P-256 table alone charges 38 million, after the fusion of instructions. The interpreter
   spends about 3 ns on each, and a third of that finds the next one, so fusing more brings little.
@@ -145,6 +151,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.029 — Bring the analysis of the views under a tenth of the semantic pass
 
+- Tags: #optim #safety #compiler
 - Evidence: the analysis adds 14 % to the instructions of the semantic pass on `core` and `pixel`, and 18 % on
   `gui`. Without the summaries of the calls, it adds 8 to 9 %, but finds 81 of the errors that
   `tests/sanity` expects in place of 243. It took 57 % on `gui` before the first corrections.
@@ -159,6 +166,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.030 — Shorten the first run of a script
 
+- Tags: #optim #startup #compiler
 - Evidence: on four threads, the first run of a script that imports `core` and prints one line takes 32 ms once
   the syntax of the modules is in the cache. A script that opens a window starts with the functions that others
   used, while the rest is compiled. After a change, `examples/scripts/chess.swgs` runs after 0.45 s and draws
@@ -170,6 +178,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.034 — Decide the tolerance of the second lossy pass of JPEG 2000
 
+- Tags: #design #test #conformance #image #compiler
 - Evidence: the test of `std/modules/pixel/tests` in `image.exr.j2k.swg:29` accepts a relative distance of
   1e-3 after a second lossy pass. In a release executable, one sample of 1360 is at 1.27e-3. In devmode, where no
   multiplication is fused, the largest distance is 0.954e-3, which nearly reaches the tolerance already.
@@ -179,6 +188,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.035 — Record the last golden images with `swc`
 
+- Tags: #test #validate #rendering #tooling
 - Evidence: decision of the owner: `release` fuses the multiplications, and every golden reference comes from `swc`.
   210 references were recorded again on Linux: `pixel` 1, `gui` 42, `swagvault` 9,
   `swagcapture` 55, `swagscope` 95 and `prism` 8, one of them a text. Windows passes the first 202. Without the fusion, every image compared with the references of before was
@@ -196,6 +206,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.036 — Pass the language suites on Windows
 
+- Tags: #test #validate #windows #compiler
 - Evidence: `swc suite -d tests/<suite> -bc release` passes every source of `jit`, `sema`, `errors/sema`,
   `errors/native`, `sanity` and `native` on Linux, and those of `safety` with `--tag Swag.AllocatorSafety`, which the
   allocator needs in release. Windows has not run them since the last sources were corrected.
@@ -212,6 +223,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.037 — Store the large constants that are almost all zeros once, or not at all
 
+- Tags: #optim #validate #memory #startup #windows #compiler
 - Evidence: the constants of `swagscope.exe` had 54.7 MB in release, mostly zeros. They were the default values of large
   structs, written whole again for each struct that holds one. Nested copies are now left out, and long runs of zeros are
   not stored: `.const` has 12.3 MB, and the file 39.2 MB, when `swc` makes it on Linux.
@@ -221,6 +233,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.040 — Follow an HTTP redirect on Windows
 
+- Tags: #bug #investigate #windows #net
 - Evidence: `std/modules/net/tests/cases/functional/http.swg:167` ends with `uncaught runtime error
   [[Net.NetworkError]]` at line 176 with `swc`, on Windows 11 in release.
 - Next: print the code of the error, then compare the call of WinHTTP that fails.
@@ -228,6 +241,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.044 — State what a foreign function without a borrow summary does
 
+- Tags: #design #safety #api #language #compiler
 - Evidence: a call follows the `returns`, `stores`, `into`, `frees` masks and their indirect forms that
   `Swag.BorrowSummary` gives to a function of the C convention. A structure that is passed or returned by value, the
   lists of fields and globals, and the functions that a module exports with the Swag convention are not followed.
@@ -244,6 +258,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.046 — Give the unchecked memory operations one visible marker
 
+- Tags: #design #safety #language #compiler
 - Evidence: a cast to a pointer, an index on `[*] T`, a pointer arithmetic, a read of the other member of a union, a
   raw copy and a foreign call can all break memory, and nothing common marks them. The `GAP` comments of
   `tests/safety/corpus` show programs of this kind that are accepted.
@@ -255,6 +270,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.047 — State what a program without unchecked operations cannot do
 
+- Tags: #test #doc #safety #language #compiler
 - Evidence: the pages `013_002_safety.swg`, `013_003_sanity.swg` and `013_004_borrowing.swg` of the reference each
   describe a mechanism. None says whether a use after free, a read out of bounds or a race is possible in a program
   that uses no unchecked operation, nor in which configuration.
@@ -265,6 +281,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.048 — Let a module declare the unchecked operations that it uses
 
+- Tags: #feature #design #security #safety #language #compiler
 - Evidence: a program that imports a module does not learn whether it makes addresses, calls foreign code or touches
   the disk. A `#run` that calls `File.writeAllText` writes its file during `swc run`, before the program starts.
 - Next: after the list of std.compiler.046, count which modules of `std` need each kind of operation. If most need
@@ -275,6 +292,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.049 — Give the largest stack that a program can use
 
+- Tags: #feature #safety #compiler
 - Evidence: a stack that is exhausted is only seen while the program runs. The compiler knows the frame of each function
   and the direct calls. Only a recursion, an indirect call and a function that foreign code calls have no bound.
 - Next: add the frames along the direct calls of each entry point, and list the functions that remove the bound.
@@ -283,6 +301,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.050 — Prove a guard once in place of at each turn
 
+- Tags: #optim #safety #compiler
 - Evidence: read in the code of `release-safe`. The four loops have no guard in the form that normally runs: `for i in n` that
   reads `a[i]`, the loop on an `Array`, the one over `a.count`, and the one that reads `a[i]` and `b[i]` after
   `if a.count != b.count { return 0 }`. The first two are copied without their guards by `loopguardmover.swg`, and the loop that
@@ -315,6 +334,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.053 — Offer an edit for a mistyped name
 
+- Tags: #feature #build #compiler #tooling
 - Evidence: `unknown name 'compte'` and `struct 'Item' has no member 'valeu'` come with `help: use 'compute' instead`,
   but without an `edit` record, so `swc fix` cannot apply them. Only corrections of the parser write one, such as
   `and` for `&&`.
@@ -325,6 +345,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.054 — Answer a question about the meaning of a source
 
+- Tags: #feature #api #build #compiler #tooling
 - Evidence: no command gives the type of an expression, the overload that a call selects, the declaration behind a name
   or the uses of a symbol. `sema` computes them and prints none. No command shows the text of an expanded macro and
   where each part comes from. The semantic pass of a script that imports `core` takes about 0.1 s, so a command that
@@ -337,6 +358,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.055 — Check a change before it is written
 
+- Tags: #feature #build #compiler #tooling
 - Evidence: the module accepts sources from memory, but the commands only read files. A tool has to write a change
   in the checkout to know whether it compiles.
 - Next: accept a list of files to add, replace or remove, with the digest of what each one replaces, for `sema` and for
@@ -347,6 +369,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.056 — Report the calls whose meaning changed
 
+- Tags: #feature #build #compiler #tooling
 - Evidence: a new import, a new overload or another default value can change what a call does in a source that still
   compiles. A difference of texts does not show these calls.
 - Next: compare two states of a module: the function that each call selects, its conversions and its defaults. Find
@@ -357,6 +380,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.057 — Propose cleanups that keep the meaning of a program
 
+- Tags: #feature #refactor #build #compiler #tooling
 - Evidence: a search on the text finds functions that only return an expression, variables used once and long
   qualifiers. It cannot tell which ones hold an owner, choose an overload or set the order of the effects.
 - Next: start with a missing import that only one module can satisfy, the qualifier of a name, and the names of
@@ -367,6 +391,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.058 — Say what a command runs and what it changes
 
+- Tags: #feature #doc #security #build #tooling
 - Evidence: `--dry-run` shows the inputs and the stages, but not which `#run` would start, which directories would be
   written, or that a cache would be. The help of a command does not say that it executes code of the project.
 - Next: list for each command what it reads, writes and starts. Put it in `swc help <command>`, and let `--dry-run`
@@ -376,6 +401,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.059 — Separate what a program prints from the records of the compiler
 
+- Tags: #bug #feature #test #build #compiler #tooling
 - Evidence: a test that prints `hello` without an end of line before it fails gives
   `hellot002.swg:3:53-59: error[sema_err_assert_failed]`. The text of the program and the records share the same output, so
   a program can also print a line that reads as a record.
@@ -386,6 +412,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.060 — Explain why a module is in a program
 
+- Tags: #feature #build #tooling
 - Evidence: `info` lists directories, and `--dry-run` lists the modules of a workspace without their
   imports. Nothing says which import brings a module in, nor from where it is taken.
 - Evidence: two modules that import each other give `workspace dependency cycle detected involving module 'alpha'`. The
@@ -398,6 +425,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.061 — List the tests, and run one of them again
 
+- Tags: #feature #test #build #tooling
 - Evidence: a test has no name but its place, such as `t002.swg:2`, which another line changes. `--test-file` and
   `--test-tag` choose groups. No option lists the tests that they choose, nor runs a single one.
 - Evidence: in an executable, a test that stops ends the run. The report says `2 did not pass`, and not that a third
@@ -410,6 +438,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.062 — Show the values of a comparison that fails
 
+- Tags: #feature #test #tooling
 - Evidence: `Swag.check(f(10) == 10)` reports `check does not hold: f(10) == 10`, and not that `f(10)` was 11.
 - Next: keep both operands of a comparison in a check, each evaluated once, and print them within a limit. Start with
   numbers and strings, then the first element that differs in a sequence.
@@ -418,6 +447,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.063 — Run the tests in another order, and several times
 
+- Tags: #feature #test #flaky #tooling
 - Evidence: the tests run in the order of the sources. Nothing changes this order or repeats them, so a test that only
   passes after another one is not seen.
 - Next: add an option for a random order with its seed, and one for a number of runs. Print the seed.
@@ -426,6 +456,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.064 — Check the format without writing
 
+- Tags: #feature #build #tooling
 - Evidence: `swc format --dry-run` counts the files that it would rewrite, exits with 0 and names none.
 - Next: add a mode that names each file that differs, also when only its line endings do, and exits with an error.
 - Done when: the check changes no byte, fails when a file differs, and can show the difference.
@@ -433,6 +464,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.065 — Format what an editor holds
 
+- Tags: #feature #build #tooling
 - Evidence: `swc format` reads paths and writes the files back. An editor cannot format a text that is not saved, nor
   a selection, and a source that does not parse is left as it is.
 - Next: read a text from the standard input and write the result, with a file name that finds its `.swc-format`. Then
@@ -443,6 +475,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.066 — Leave directories out of a format run
 
+- Tags: #feature #build #tooling
 - Evidence: a run on a directory or a module skips only the hidden directories. A generated or foreign source that is
   visible is formatted with the others.
 - Next: choose where the excluded paths are written, `.swc-format` or a file of their own, and how nested rules combine.
@@ -451,6 +484,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.067 — Write the public API of a module as data
 
+- Tags: #feature #doc #api #tooling
 - Evidence: `makeModel` gives the public API of a module to a program that uses the library. The `doc` command only
   writes pages, so another tool has to read HTML. Nothing lists the public declarations without documentation, and
   nothing compares the API of two versions.
@@ -462,6 +496,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.068 — Search all the modules from any page
 
+- Tags: #feature #design #doc #ui #html #tooling
 - Evidence: a page holds the index of its own declarations, so a search in `std.core.html` never finds `Gui.Wnd`.
   [design-swag-identity](../.agents/skills/design-swag-identity/SKILL.md) wants each page to be one file that needs no
   other.
@@ -471,6 +506,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.069 — Give the documentation and the examples without a network
 
+- Tags: #feature #doc #build #tooling
 - Evidence: `swc help <command>` lists options, without an example or a default. `swc new` makes a script or a module
   and nothing else. The reference, the pages and `examples` are only found in a checkout or on the site, whose
   version can differ from the compiler.
@@ -482,6 +518,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.070 — Compile the examples of the documentation comments
 
+- Tags: #feature #test #doc #tooling
 - Evidence: `swc doc` colors a block of Swag code and compiles none. A comment with `let a = zork(1)` gives a page and no
   message.
 - Next: make a test of each block, with a mark for the ones that are not complete and one for an expected error. [Rust
@@ -491,6 +528,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.071 — Report a documentation reference that leads nowhere
 
+- Tags: #bug #feature #doc #tooling
 - Evidence: a comment with `[[nowhere]]` and `[text](#zork)` gives a page that shows the first one as plain text and
   links to an anchor that does not exist. `swc doc` says `doc ok`.
 - Next: report a reference that has no target, several, or one that is not public, at its place in the comment or the
@@ -500,6 +538,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.072 — Reuse the work of what did not change between two builds
 
+- Tags: #optim #build #compiler
 - Evidence: `swc build` keeps the files of a module when none of its inputs changed. It also keeps what it knows of
   the imports of one module, see `HeldImports`. Before that, with four threads, on 2026-12-24, in seconds:
 
@@ -563,6 +602,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.073 — Set a memory budget for the compiler
 
+- Tags: #optim #memory #build #compiler
 - Evidence: on Linux with four threads, the peak of a build of `swagscope` is 890 MB in release and 957 MB in devmode.
   It is at the analysis of the views, a little above the evaluations that end the bodies. The instructions then take
   200 MB, the trees 100, the tokens 59, the symbols 57, the texts 47 and the marks 35. The writer of the file stays
@@ -577,6 +617,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.074 — Read the buffer of a collection once before a loop
 
+- Tags: #optim #safety #simd #compiler
 - Evidence: a product of matrices in three local `Array!{f64}` loads the buffers of two of them again for each element,
   and stays scalar. A sieve on a local `Array!{bool}` also loads its buffer again at each turn. The address of the
   variable was given to `resize`, so any store could change it. A loop that sums a `*const Array` that is a parameter is vectorized.
@@ -589,6 +630,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.075 — Call the method of a known interface directly
 
+- Tags: #optim #compiler
 - Evidence: `var w: W1`, then `drive(w, n)` with `func drive(w: IW, n: u64)`. Once `drive` is copied in its caller, the loop
   still loads the address of the method from a constant table at each turn, and calls it there.
 - Next: read a function address in the constants of the module as the direct function, so that it can be copied too.
@@ -599,6 +641,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.076 — Make a copy of a function for the constants of a call
 
+- Tags: #optim #compiler
 - Evidence: a hash called as `mur(p + i, 13)` runs its general code, with both loops, when it is not copied in the caller.
   Only two cases are handled: a parameter that is the same constant in every call, and a call with constants only.
 - Next: when a constant decides a test, a number of turns or a table in the called function, optimize a private copy
@@ -609,6 +652,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.077 — Write once the cleanup that the failures of a function share
 
+- Tags: #optim #memory #compiler
 - Evidence: a function with six `let x = try make()` of a `String` holds 21 drops: each failure writes the ones of all
   the variables before it. The number grows as the square of the calls.
 - Next: let a failure drop its last variable, then go on with the code of the failure before it. A stop inside a drop must
@@ -619,6 +663,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.078 — Share the rare path of a function that is copied
 
+- Tags: #optim #memory #compiler
 - Evidence: a loop of `a.add(x)` on an `Array!{s32}` takes 186 instructions, as the whole path that allocates and moves the
   elements is copied with the short one, and it reads the fields of the array in memory. A larger function, such as
   `ConcatBuffer.addBytes`, is not copied at all, so its short path always costs a call.
@@ -630,6 +675,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.079 — Keep small structures out of memory
 
+- Tags: #optim #compiler
 - Evidence: `let p = up ? Pair{x, 1} : Pair{-x, 2}` builds each `Pair` on the stack, chooses between their addresses and
   reads the fields there. Two conditionals on the fields would stay in registers.
 - Evidence: `acc = addv(acc, v)`, on a struct of three `f64` and a function that is not copied, writes the result in the
@@ -644,6 +690,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.080 — Vectorize the sums of wider products
 
+- Tags: #optim #simd #compiler
 - Evidence: `s += d * d`, where `s` is a `u64` and `d` a `u32` extended to 64 bits, runs one element at a time. So does
   the sum in a `u64` of products of `u16`. The sums of `u32` and of `value % 1000` in a `u64`, and the least of a list of
   `s64`, use vectors of 32 bytes.
@@ -654,6 +701,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.081 — Divide the lanes of a vector together
 
+- Tags: #optim #simd #compiler
 - Evidence: `a / 7` on `#simd [4] u32` takes out each lane, multiplies it and puts it back. `a / d` makes four divisions
   and four tests of `d`. `a / 8` on `#simd [2] u64` shifts each lane alone. The vectorizer divides the lanes of a loop by a
   constant with vectors.
@@ -666,6 +714,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.082 — Use the optional instructions of the processor
 
+- Tags: #feature #optim #simd #compiler
 - Evidence: `Swag.vecDotAddPairs` always gives `vpmaddwd` and `vpaddd`, also where the processor has one instruction for
   both. A `#simd` value has 32 bytes at most. AVX-512 is only reached by the operations that a program asks for after it has
   tested the processor, and `--cpu` changes no generated code.
@@ -678,6 +727,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.083 — Tell the callers which registers a function leaves alone
 
+- Tags: #optim #compiler
 - Evidence: a loop that calls a small function without calls of its own still keeps its address, its counter and its
   total in the registers that every function must save, and saves four of them. The called function changes two.
 - Next: record the registers that a function without calls destroys, once its code is written, and use it in the
@@ -689,6 +739,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.084 — Guide the optimizer with a run of the program
 
+- Tags: #feature #optim #compiler
 - Evidence: nothing records how often a call or a branch runs. The inliner, the choice between a branch and a selection,
   and the order of the functions in a file only use the shape of the code. A selection wins when a branch goes either way at
   random, and loses when it always goes the same way, which the code does not tell.
@@ -700,6 +751,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.085 — Let a module keep its rounding of floats
 
+- Tags: #design #conformance #language #compiler
 - Evidence: `release` fuses a product and a sum, and the setup of the program that is built decides it for the code of all
   its modules. A library that needs exact results, such as `Prism.SoftGpu`, cannot ask for it in its own `module.swg`: it
   needs `Swag.StrictFloat` in each file, and only 8 of its files have it.
@@ -713,6 +765,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.086 — End a script with a window on SIGTERM
 
+- Tags: #bug #crash #investigate #linux #compiler
 - Evidence: on 2026-12-24, in WSL, `swc examples/scripts/flappy.swgs` stays open after SIGTERM, with `timeout 8`, and only
   SIGKILL ends it. `/proc/<pid>/status` shows that a handler catches the signal, although `backend/faults.linux.swg`
   installs none for it.
@@ -721,6 +774,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.089 — Replace release 0.1.1200, whose release code can be wrong
 
+- Tags: #bug #build #compiler
 - Evidence: in a loop of one block, `f(i + 1)` can receive `i` in release code. It comes from 3517b923, which is in the
   commit of the published release 0.1.1200, `216c14bda4`. The base compiler of `swc-base.json` is this release.
 - Next: once the correction of the x64 back end is on `master`, the session that publishes decides with the owner on a new
@@ -731,6 +785,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.091 — Bring the checks of the CPU shaders to the speed they had
 
+- Tags: #optim #safety #gpu #3d #compiler
 - Evidence: `cpu.gi.emissive` and `cpu.gi.sky` of prism took 105 s and 117 s of processor time with `swc` in release on
   Linux, against 87 s and 90 s with the earlier code generator. Without the checks of the shaders
   (`PRISM_CPU_UNCHECKED=1`) they took 30 to 32 s and 32 s, against 29 to 30 s and 28 s. The machine was loaded, so a
@@ -745,6 +800,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.096 — Build an application on the interfaces of the standard modules
 
+- Tags: #feature #optim #design #build #compiler
 - Put off by the owner: a program is compiled from the sources of its modules, and std.compiler.072 looks for the same
   speed. Do not start it before the owner asks for it.
 - Evidence: with `--import-api-dir` for every module but `gui`, the semantic pass of `swagcapture` took 1.2 s instead of
@@ -763,6 +819,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.098 — Run a checked compiler before each release
 
+- Tags: #crash #test #investigate #build #compiler #tooling
 - Evidence: a compiler built with `-bc devmode` checks each index, and stops where the release one reads other memory.
   It found two faults of the compiler, in `leaveFailed` and `withoutModule`.
 - Evidence: the crashes of 04:50 and 04:54 are unexplained: nothing shows that one of these two faults caused them.
@@ -778,6 +835,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.099 — Run on Windows the start of an object that a C program holds
 
+- Tags: #test #validate #language #windows #compiler
 - Evidence: an object or a static library made without an interface gives its `#init` and its `#drop` to the linker in
   `.CRT$XCU` and `.CRT$XTU`. On Linux the sections are read back, the linker of `swc` makes a program that lists each
   function once, and its start and stop code was run there with other functions in the lists. The program itself never
@@ -811,6 +869,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.102 — Accept the sort of values that hold an array of owners
 
+- Tags: #bug #safety #language #compiler
 - Evidence: `Array!{Item}.sort(...)` where `Item` has a field `[3] String` is refused with `sanity_err_borrow_escape` in
   `slice/sort.swg:53`, `buffer[j] = #relocate buffer[j - 1]`: the analysis says that `value`, a local just above, escapes. The
   same `Item` with one `String` instead of the array is accepted and sorts well. `StrictFinding` sorts numbers instead.
@@ -819,6 +878,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.105 — Name the fix for the habits of other languages
 
+- Tags: #feature #robustness #language #compiler #tooling
 - Evidence: `expected ';' to separate statements` is all that is said for `f (1)`, `S !{s32}`, `S<s32>`,
   `x := 3`, `a as s32`, `func f(x: s32): s32` and `func f() s32`. Others cascade or name an unrelated
   token: `i++`, `for i in 0..10`, `a[1:2]`, `orelse return`, `case 1 {`, `var a, b = 1, 2`, `elif`, `#if`,
@@ -830,6 +890,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.106 — `catch ... as` reads across a line break
 
+- Tags: #bug #language #compiler
 - Evidence: `catch g() as e` followed by a line `.n += 1` reports that `as` cannot name an existing place.
   `parseCatchBinding` looks for a `.` after the name without testing the line
   ([parser.swg](../std/modules/compiler/src/syntax/parser.swg)).
@@ -838,6 +899,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.108 — Format long lines in linear time
 
+- Tags: #optim #compiler #tooling
 - Evidence: `swc format` of n statements `a += 1;` on one line takes 0.7 s for 10,000 and 12.6 s for 40,000. A chain of 2,500
   calls `.f()` takes 0.6 s, and one of 1,250 takes 0.2 s.
 - Evidence: an enum takes a linear time, but not a `switch` with a case for each of its values: `swc sema` takes 0.14 s for
@@ -847,6 +909,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 
 ### std.compiler.109 — Bring the last quadratic shapes of the semantic pass to a linear time
 
+- Tags: #optim #compiler
 - Evidence: `overloadset.swg` finds the functions of a long list by the type of their first parameter. A name where it
   does not help still has each call look at each function. On 2026-12-24, `swc sema -j 1` on a loaded machine, for n
   functions and n calls:
@@ -865,3 +928,80 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: nothing until a real program has such a shape. Then choose the argument that tells most functions apart, and skip
   the receiver of a method.
 - Done when: each of these shapes takes about twice the time for twice as many items.
+
+### std.compiler.111 — Print floats identically at compile time and in executables
+
+- Tags: #bug #dedup #conformance #language #compiler
+- Next: make `semantic/printedtext.swg` follow `runtime/print.swg`, and add a parity test over
+  rounding and scientific thresholds.
+- Done when: `swc run`, `#run` and a built executable print the same text.
+- Evidence: the algorithms differ: 0.125000005 and 5e-9 should diverge (computed outside `swc`, to
+  reproduce first).
+
+### std.compiler.112 — Compile the runtime files instead of copying them
+
+- Tags: #refactor #dedup #compiler
+- Next: check whether the semantic layer can now accept the embedded `runtime/*.swg` for programs
+  without a host, replacing `runtime/runtimesource.swg`.
+- Done when: number text, argument splitting, test selection and Linux fault reporting each have one
+  source.
+- Evidence: the compiler embeds the real runtime files and still carries hand copies of parts of
+  them.
+- Related: std.compiler.111
+
+### std.compiler.113 — One test selection rule
+
+- Tags: #bug #refactor #dedup #test #compiler
+- Next: share the file and tag filter between the driver and the semantic layer, with one table test
+  also run against the runtime.
+- Done when: the default exclusion of `integration.*` is stated once per language side.
+- Evidence: four filters exist and only two apply that default.
+
+### std.compiler.114 — Use Core CRC-32 for type and PDB checksums
+
+- Tags: #refactor #dedup #compiler
+- Next: replace the bit loops of `semantic/typeinfo.swg` and `backend/native/pdb.swg` with
+  `Hash.Crc32`.
+- Done when: emitted values are unchanged, pinned by a test.
+- Evidence: both compute bit by bit what Core computes by slices.
+
+### std.compiler.115 — Do not resolve source paths through symbolic links lexically
+
+- Tags: #bug #dedup #investigate #linux #compiler
+- Next: reproduce a source path with `..` behind a linked directory against `driver/sourceset.swg`.
+- Done when: it resolves as the file system does, or the lexical rule is documented and tested.
+- Evidence: `absolutePath` collapses `..`, which `Path.absolute` avoids on Linux; not reproduced.
+
+### std.compiler.116 — One strongly connected component walk
+
+- Tags: #refactor #dedup #robustness #compiler
+- Next: write one helper over an edge iterator for the inliner, borrow summaries and strict value
+  cycles.
+- Done when: the three share it and keep their edge sets; recursion depth on long chains is bounded.
+- Evidence: Tarjan is written three times.
+
+### std.compiler.117 — Share the dependency scheduler
+
+- Tags: #refactor #dedup #design #concurrency #compiler
+- Next: evaluate `Core` `TaskGraph` for `functionqueue.swg` and `groupschedule.swg`, cycles
+  included.
+- Done when: one scheduler remains, or the difference that forbids it is documented.
+- Evidence: both carry their own queue, condition and longest-chain priority.
+
+### std.compiler.118 — Limit the parsers that restate the language and Markdown
+
+- Tags: #dedup #test #doc #conformance #markdown #compiler #tooling
+- Next: compare the documentation Markdown with the Gui one, and test the documentation and editor
+  highlighters against the lexer on numbers and nested comments.
+- Done when: a shared parser or a conformance test prevents drift.
+- Evidence: Markdown is parsed twice and Swag is scanned outside the lexer.
+
+### std.compiler.119 — Fold the small duplicates of swc
+
+- Tags: #bug #refactor #dedup #compiler
+- Next: use `NameSearch` for lexer suggestions, one integer literal reader for tags and
+  documentation, one cache checksum reader, and profile before replacing the private hashes of the
+  optimizer.
+- Done when: literals are accepted alike everywhere and no documentation constant wraps silently.
+- Evidence: tags accept a doubled or trailing underscore that the lexer rejects; `doc/constant.swg`
+  wraps.

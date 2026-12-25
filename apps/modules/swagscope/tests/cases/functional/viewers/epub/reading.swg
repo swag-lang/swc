@@ -51,7 +51,7 @@ func epubStagePoint(panel: *Epub.Panel, x: f32)->Math.Point
 
     host.activateOptionRowWhenShown(Gui.strings().appearance_Theme)
     host.thenActivateOptionRow(Gui.strings().appearance_Dark)
-    host.clickWnd(window.appearanceButton)
+    window.appearanceButton.showOptions(window.windowMenuCaptionButton.button)
     Swag.require(host.autoHandled and host.app.appearance == .Dark)
     frame = host.renderSettled(ref host.surfaceWnd)
     Swag.require(frame.pixelColor(60, 8) == dark)

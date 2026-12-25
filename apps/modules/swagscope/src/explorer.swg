@@ -202,7 +202,7 @@ struct Explorer
         pinFolder:      *IconButton
         paneForm:       *PaneSelector     // Tree, Folder or File.
         linkButton:     *IconButton       // The link of the pane, which starts its foot.
-        addButton:      *IconButton       // Opens a pane beside this one.
+        moreButton:     *IconButton       // The other actions of the pane, among them adding one.
         closeButton:    *IconButton       // Closes the pane.
         backButton:     *IconButton
         forwardButton:  *IconButton
@@ -821,14 +821,13 @@ impl Explorer
             .sigPressed += func|view = me|(_) { view.toggleFilter() }
         }
 
-        with .addButton = IconButton.createQuiet(.tools, menu: false, id: "scope.pane.addButton")
+        with .moreButton = IconButton.createQuiet(.tools, menu: false, id: "scope.pane.more")
         {
             .layoutSpec.alignY = .Center
-            .setIcon(theme.icon(.Plus, iconSize))
+            .setIcon(theme.icon(.More, iconSize))
             .resize(ControlSize, ControlSize)
             .updateFlags(add: .IconOnly)
-            .toolTip    = appStrings().scene_PaneAdd
-            .sigPressed += func|view = me|(_) { view.window.showAddPaneMenu(view.addButton) }
+            .sigPressed += func|view = me|(_) { view.window.showPaneMenu(view.moreButton) }
         }
 
         with .closeButton = IconButton.createQuiet(.tools, menu: false, id: "scope.pane.close")
@@ -1244,7 +1243,6 @@ impl Explorer
         let text = appStrings()
         .modeMenu.toolTip       = text.explore_View
         .searchButton.toolTip   = text.ui_FilterFiles
-        .addButton.toolTip = text.scene_PaneAdd
         .paneForm.refresh()
         .extractAll.setQuietText(text.cmd_ExtractAll)
         .window.refreshExplorerCaption()
@@ -4601,6 +4599,12 @@ impl Explorer
 
 impl IWnd for Explorer
 {
+    mtd impl onPaint(evt: *PaintEvent)
+    {
+        .wnd.IWnd.onPaint(evt)
+        .window.paintPaneFocusLine(evt.paintContext.painter, me)
+    }
+
     mtd impl onResizeEvent(_: *ResizeEvent)
     {
         .layoutTools()

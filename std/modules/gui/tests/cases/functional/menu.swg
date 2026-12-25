@@ -1094,3 +1094,70 @@ func menuCommandSelected(_: *MenuCtrl, id: WndId)
         Swag.require(field.hasFocus())
     }
 }
+
+// A column break opens a second column beside the first: Up and Down stay in a column, Left and
+// Right move across at the same height, and a click lands on the column under the pointer.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(640, 400)
+    defer host.shutdown()
+
+    let menu  = MenuCtrl.createPopup(ref host.root)
+    let left  = menu.addColumnHeader("Left", {44, 20}, func(_, _, _) {})
+    menu.addItem("Tree", "left.tree")
+    menu.addItem("Folder", "left.folder")
+    menu.addColumnBreak()
+    let right = menu.addColumnHeader("Right", {44, 20}, func(_, _, _) {})
+    menu.addItem("Tree", "right.tree")
+    menu.addItem("Folder", "right.folder")
+    menu.computeLayoutPopup()
+
+    let leftTree  = menu.itemRect(menu.itemAt(1))
+    let rightTree = menu.itemRect(menu.itemAt(5))
+    Swag.require(leftTree.y == rightTree.y and leftTree.right() < rightTree.x)
+    Swag.require(left.pos == right.pos)
+    Swag.require(menu.hitTestPopup(menu.localToSurface(Math.Point{rightTree.x + 4, rightTree.y + 4})) == 5)
+    Swag.require(menu.hitTestPopup(menu.localToSurface(Math.Point{leftTree.x + 4, leftTree.y + 4})) == 1)
+
+    var down = KeyEvent{kind: .Pressed, key: .Down}
+    menu.handleKeyboard(ref down)
+    Swag.require(menu.selectedIdx == 1)
+    menu.handleKeyboard(ref down)
+    menu.handleKeyboard(ref down)
+    Swag.require(menu.selectedIdx == 1)
+
+    var across = KeyEvent{kind: .Pressed, key: .Right}
+    menu.handleKeyboard(ref across)
+    Swag.require(across.accepted and menu.selectedIdx == 5)
+    menu.handleKeyboard(ref down)
+    Swag.require(menu.selectedIdx == 6)
+
+    var back = KeyEvent{kind: .Pressed, key: .Left}
+    menu.handleKeyboard(ref back)
+    Swag.require(back.accepted and menu.selectedIdx == 2)
+
+    var enter = KeyEvent{kind: .Pressed, key: .Return}
+    menu.handleKeyboard(ref enter)
+    Swag.require(menu.modalResult() == "left.folder")
+}
+
+// An entry with a detail line stands taller than one without, and the sheet is wide enough for
+// the longer of its two lines.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(640, 400)
+    defer host.shutdown()
+
+    let menu  = MenuCtrl.createPopup(ref host.root)
+    let plain = menu.addItem("Text", "view.text")
+    let rich  = menu.addItem("Image", "view.image")
+    menu.computeLayoutPopup()
+    let width = menu.position.width
+
+    rich.detail = "Recommended for this file, and a long enough explanation"
+    menu.computeLayoutPopup()
+    Swag.require(rich.size > plain.size)
+    Swag.require(menu.position.width > width)
+}

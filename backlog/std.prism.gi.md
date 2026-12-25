@@ -6,6 +6,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.001 — Light scenes with real-time global illumination
 
+- Tags: #feature #gpu #rendering #3d
 - Next: check the BVH and triangle tables against the same storage descriptor limit as the
   vertex table when importing larger scenes. The original Bistro exterior requires a
   140,154,192-byte vertex buffer, split into descriptor ranges where the Vulkan limit is
@@ -967,6 +968,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.002 — Light scenes with emissive surfaces at interactive rates
 
+- Tags: #feature #optim #validate #gpu #rendering #3d
 - Evidence: `RenderSettings.emissiveLights` lights opaque surfaces with world-space emissive
   triangles through spatiotemporal reservoir resampling (ReSTIR DI). The pass samples triangles
   by power through a Vose alias table, then uniformly in area. It reuses visible samples from the
@@ -987,6 +989,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.003 — Check Sponza's response to a moving sun
 
+- Tags: #test #rendering #3d
 - Evidence: the in-repository Sponza integration checks direct illumination and probe bounce
   for its authored lighting rig and both cameras. It cannot catch a stale indirect image
   after the sun direction changes.
@@ -998,6 +1001,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.004 — Gather indirect light per pixel through a radiance cache
 
+- Tags: #feature #gpu #rendering #3d
 - Evidence: the probe volume (std.prism.gi.001) gives diffuse light at its spacing, one meter in the
   finest cascade, so contact bounces, thin occluders and glossy indirect light come from the
   screen, which forgets what leaves it. A persistent hashed cache gathers probe-ray hits and
@@ -1071,6 +1075,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.005 — Light scenes with global illumination on devices without ray queries
 
+- Tags: #bug #feature #investigate #gpu #rendering #3d
 - Evidence: `RayScene` and the trace shader already provide software BVH traversal, and probes now
   use it when `rayQuery` is absent; a Vulkan integration test compares the Cornell probe result
   through software BVH traversal and ray queries on lavapipe. It verifies the software run has no
@@ -1105,6 +1110,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.006 — Denoise every traced and screen signal with one shared denoiser
 
+- Tags: #feature #dedup #gpu #rendering #3d
 - Evidence: screen-space reflections, diffuse light and occlusion share the temporal screen pass;
   traced reflections now use it too, followed by their own composition pass. The temporal pass
   tracks per-pixel history length and adapts its blend to the depth/normal support of the current
@@ -1208,6 +1214,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.007 — Reflect the scene through placed probes on devices without ray queries
 
+- Tags: #feature #gpu #rendering #3d
 - Evidence: glossy reflections come from the screen and from traced rays. Without ray queries
   (std.prism.gi.005), off-screen objects reflect only the environment, and interiors show the sky
   in their mirrors and floors.
@@ -1221,6 +1228,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.008 — Settle the temporal noise left by the high preset
 
+- Tags: #bug #rendering #3d
 - Reproduction: the [quality regression map](../bench/render-benchmark/reports/quality-replay.md)
   links the original boards, commits, fixed inputs, camera paths and remaining checks
   for 064–081. Compare the candidate with the previous Prism image and with Cycles.
@@ -1327,6 +1335,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.009 — Check small rough-metal reflection differences after the larger lighting gaps
 
+- Tags: #validate #rendering #3d
 - Next: when revisiting metal reflections, repeat the fixed-camera pairs in the companion
   benchmark's `render-benchmark/reports/silhouettes/report.html` with warm pipelines. Compare
   the painted metal and terrace crops against repeated captures of the same build before
@@ -1340,6 +1349,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.010 — Reduce residual light in the vestibule after returning from outside
 
+- Tags: #bug #investigate #rendering #3d
 - Control: the two continuous 401-frame paths in the [replay protocol](../bench/render-benchmark/reports/quality-replay.md)
   differ by 0.36 and 1.55 RGB units out of 255 between settled stops in Vestibule
   and Atrium. Examine the moving frames as well. A small end-to-end difference
@@ -1371,6 +1381,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.011 — Check the remaining sky tint on exposed silk folds
 
+- Tags: #validate #rendering #3d
 - Next: compare the top folds of Specular Silk Pouf under Cannon Exterior in the companion
   benchmark's `render-benchmark/reports/fabric/report.html`. Check the Charlie filter against
   the receiving hemisphere before changing its visibility for open surfaces.
@@ -1381,6 +1392,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.012 — Check grazing light at the junction of the roof and the side walls
 
+- Tags: #bug #investigate #rendering #3d
 - Next: compare the visibility moments of probes beside the upper ends of the columns
   with the ray distances to the roof. Check both wall normals at the same corner.
 - Courtyard side arcade: use `courtyard-porch.glb` with the eye at (-6.25, 1.5, 8.5), looking
@@ -1444,6 +1456,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.013 — Keep indirect light consistent on beams at different scene scales
 
+- Tags: #bug #investigate #rendering #3d
 - Next: isolate the extra blue light under the ceiling in the 1.2 m and 12 m depots.
   Inspect visibility across the thin beams and the bright patch near the right crate
   in the 120 m hall. Check the transition while the outer grid changes scale.
@@ -1459,6 +1472,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.014 — Spread light from concealed strips across the room
 
+- Tags: #bug #rendering #3d
 - Next: compare energy on the center table and back wall under the salon cove lights.
   Separate probe relocation beside the narrow recess from subsequent diffuse bounces.
 - Evidence: `render-benchmark/reports/salon/report.html` compares the same room and camera
@@ -1479,6 +1493,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.015 — Recover scene intersections with hardware reflections on Intel Arc
 
+- Tags: #bug #validate #investigate #gpu #rendering #3d
 - Next: compare the corrected hardware and software paths on the three Forge fixtures.
   Recheck on driver 101.8860 before removing its device exclusion.
 - Evidence: `render-benchmark/reports/forge/report.html` compares the same 48 frames
@@ -1506,6 +1521,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.016 — Recover the ceiling bounce above a suspended panel
 
+- Tags: #bug #rendering #3d
 - Next: compare irradiance in the narrow gap between the bulb and the ceiling against
   the room grid. Check the floor for uneven light and distant shadows for depth precision.
 - Evidence: in `render-benchmark/reports/workshop/report.html`, a 36 cd point source at
@@ -1522,6 +1538,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.017 — Remove the bright edge above the inclined reflector
 
+- Tags: #bug #rendering #3d
 - Evidence: `periscope-silver.glb`, camera 0, High, 960x540 at half scale, turning by +1 degree
   per frame. At frame 30 the volume reports sky visibility close to one at the left wall and
   floor junction (x 140..219, y 480..539), falling to zero after 16 still frames. The screen
@@ -1571,6 +1588,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.018 — Round out the contact shadow under the foliage pot
 
+- Tags: #bug #rendering #3d
 - Next: inspect the floor where the fine grid blends into the camera grid. The angular
   shadow remains with screen-space effects disabled and disappears without probes.
 - Evidence: `render-benchmark/reports/foliage/report.html` compares a backlit plant,
@@ -1588,6 +1606,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.019 — Show the lit diffuser on enclosed area lights
 
+- Tags: #bug #validate #rendering #3d
 - Control: compare ShadeWarm and ShadeBlack with the [fixed-frame replay](../bench/render-benchmark/reports/quality-replay.md).
   Check frames 49–53 in `convergence.csv` before attributing a small difference to a
   lighting change. The opaque control must stay dark as the warm diffuser converges.
@@ -1613,6 +1632,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.020 — Restore the CPU sky-illumination references
 
+- Tags: #bug #test #rendering #windows #3d
 - Evidence: `cpu.gi.sky.swg` fails on Windows Release at 8f3fc4a274. The
   `light-well-blackout` capture differs from its reference on 636 pixels,
   with a maximum channel difference of 169.
@@ -1624,6 +1644,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.021 — Carry emitter light through every indirect path
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: with ReSTIR on (`directMesh`), `probetrace.comp` removes the emission of probe hits
   from the atlas, because ReSTIR lights opaque receivers directly. Other readers of the atlas
   then miss the light that goes from an emitter to a surface and on to the eye:
@@ -1658,6 +1679,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.022 — Count the highlight of an emitter once
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: by reading, `restir.comp` integrates the diffuse and specular response to an emitter,
   and `forward.frag` adds all of it. A traced reflection that hits the same emitter returns its
   emission again, and a screen reflection reads it from the previous lit image. The error grows
@@ -1672,6 +1694,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.023 — Halve the cost and the noise of direct emissive lighting
 
+- Tags: #optim #memory #gpu #rendering #3d
 - Evidence: the `emissive lighting` pass is the most expensive GI pass on the Arc. At 960x720, packed
   surfaces and reservoirs (96 bytes per pixel with their history, instead of 192) took it from 6.2
   to 4.5 ms in Cove, 7.0 to 5.6 in Ribbons and 6.5 to 4.8 in HallSmall, with the same scores. With
@@ -1746,6 +1769,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.024 — Resolve one reflection signal instead of two
 
+- Tags: #optim #refactor #dedup #gpu #rendering #3d
 - Evidence: at High, screen-space and traced reflections each have a trace, a resolve and a history.
   The screen trace accepts roughness up to 0.6, but the composition ignores it above 0.4 as soon
   as a traced ray exists. `tracedreflections.trace.comp` shades a hit with shadow rays and probe
@@ -1768,6 +1792,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.025 — Let the hardware commit opaque triangles in streamed scenes
 
+- Tags: #optim #gpu #3d #streaming
 - Evidence: `traceHardware` adds `gl_RayFlagsNoOpaqueEXT` to a guarded ray when an instance of the
   scene stands for a finer mesh (`traceFrame.counts.w`). Every candidate triangle of the ray that
   leaves the pixel then returns to the shader, even where it meets no proxy. Scenes without proxies
@@ -1782,6 +1807,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.026 — Scale and vary the light of unlit and uncovered gather hits
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: by reading, `finalgather.comp` does not multiply the light of an unlit hit by
   `GlobalIlluminationSettings.intensity`, as its other branches do. The slots of a tile that repeat a
   receiver draw the same sky directions where probes do not cover their hits.
@@ -1795,6 +1821,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.027 — Shade the hits of probes, gather and reflections alike
 
+- Tags: #bug #dedup #gpu #rendering #3d
 - Evidence: by reading, three shaders light the same surface differently, and the composition mixes
   their results by confidence, so the difference shows as a change of brightness:
   - the gather is built without `TRACE_THIN_GLASS`: a window pane stops its primary, sky and
@@ -1829,6 +1856,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.028 — Keep the rest pose of animated meshes out of the light
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: by reading, deforming instances sit in the traced scene in their bind pose with mask 2.
   Probes trace with mask 1 and skip them. Every other traced pass uses mask 3: the gather, ReSTIR,
   the reflections, and also glass, traced shadows, traced occlusion and
@@ -1847,6 +1875,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.029 — Share a lasting cache of incident light between traced hits
 
+- Tags: #optim #gpu #rendering #3d
 - Evidence: the gather now keeps the light at its hits in world cells that last (`gathersurface.glsl`,
   `gatherIncident` in `finalgather.comp`). One table of 131,072 entries of 16 bytes. The key is a
   cell whose size doubles with the distance to the eye, the geometric normal quantized to a quarter
@@ -1949,6 +1978,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.030 — Limit a scene edit to the probes it touches
 
+- Tags: #bug #optim #gpu #rendering #3d
 - Evidence: by reading, `globalillumination.swg` hashes the bytes of all instances and materials,
   including texture indices and deforming instances that probes do not trace. One moving
   object then stamps the whole volume every frame:
@@ -1979,6 +2009,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.031 — Keep the probe grids still while the camera moves
 
+- Tags: #bug #rendering #3d
 - Evidence: by reading, cascade 0 follows the median of 25 focus rays without smoothing and with
   a dead band of a quarter cell. A change of level changes the key of its 2,048 probes. Without
   emissive meshes, the spacing of cascade 1 also depends on that level in two cases: between levels
@@ -2002,6 +2033,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.032 — Rotate each probe's rays by visit
 
+- Tags: #optim #gpu #rendering #3d
 - Evidence: `rayRotation` draws one white-noise rotation per frame for all probes, up to four sign
   patterns. At High a probe is visited every 6 frames, or 12 at rest, when all 6,144 probes are
   active. Inactive probes cost 32 rays instead of 128, so most scenes have shorter and uneven
@@ -2016,6 +2048,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.033 — Spend the probe budget where light is still changing
 
+- Tags: #bug #optim #gpu #rendering #3d
 - Evidence: by reading, the schedule serves fresh probes, then probes with a high excess, then the
   rest. A probe that has not seen a lighting edit has no excess yet and waits in the last group.
   It charges 128 rays per probe although 32 fixed rays are skipped when placement is current. With
@@ -2048,6 +2081,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.034 — Let the gather follow a slow change of light
 
+- Tags: #bug #rendering #3d
 - Evidence: in `temporal.comp`, the gather history settles at a weight of 0.0082 on quiet surfaces and
   0.0049 on noisy ones, or 121 and 203 frames. A change under about 5 % is not detected: a step of
   4 % still leaves at least a third of its error after 100 frames. The error after a camera stop
@@ -2119,6 +2153,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.035 — Give the gather a ray budget per frame
 
+- Tags: #optim #gpu #rendering #3d
 - Evidence: by reading, `finalgather.comp` dispatches 32 lanes for every 16x16 tile, sky and empty
   slots included. It goes from two to three packets in motion, so a tile can reach 96 rays when a
   small GPU has the least time. `gatherplace.comp` duplicates a receiver when its squared
@@ -2146,6 +2181,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.036 — Keep small shapes and contacts in the gathered light
 
+- Tags: #bug #optim #gpu #rendering #3d
 - Evidence: by reading, `gatherfilter.comp` reduces the eight sectors of a receiver to one color
   before pixels read it, so a normal map cannot turn toward the light.
 - Evidence: with the gather, the probe part is now `(1 - a) * multiBounceVisibility(ambientVisibility)`.
@@ -2160,6 +2196,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.037 — Filter textures and sky by the width of each ray
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: traced hits read textures at level 0, and `traceEnvironmentRadiance` reads level 0 of a
   cube of up to 1,024 texels, for 16 to 128 wide rays. A small sun in a panorama becomes a rare,
   very bright hit. Reflected hits outside the probes use one such texel times Pi as irradiance.
@@ -2176,6 +2213,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.038 — Bounce the right amount of light from area lights
 
+- Tags: #bug #conformance #rendering #3d
 - Evidence: by reading, `rayscene.swg` copies a rectangle or disk light without its area or its
   two-sided flag, and `tracePunctual` treats it as a point. The raster path multiplies by the area
   and the cosine at the light, so the indirect light is wrong by the area and appears behind a
@@ -2191,6 +2229,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.039 — Keep direct light in the screen bounce at Low and Medium
 
+- Tags: #bug #rendering #3d
 - Evidence: by reading, without the gather, `trace.comp` gives a diffuse screen hit only the probe
   irradiance of that point, which holds no direct sun or lamp. The result replaces the probe light
   of the receiver, so a wall beside a sunlit floor darkens. The opposite happens at an emitter:
@@ -2207,6 +2246,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.040 — Cut the fixed cost of the lighting passes around the rays
 
+- Tags: #optim #gpu #3d
 - Evidence: on the Arc at 960x720, forward shading takes 2.2 to 4.1 ms in the rooms, and calls
   `sampleProbeLobes` (eight corners per cascade) at each full-resolution pixel. The histories of
   occlusion and gather take about 0.45 and 0.55 ms and repeat the same reprojection and weights.
@@ -2247,6 +2287,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.041 — Trace one shadow ray per hit among many lights
 
+- Tags: #optim #gpu #rendering #3d
 - Evidence: at every hit, probes and reflections trace one shadow ray per contributing punctual
   light, and so does the gather unless its cache holds the hit. With 16 lights without a range, one probe update goes from 96 rays to
   1,632 at most, when every light faces every hit. The ray budget counts only the primary rays.
@@ -2261,6 +2302,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.042 — Measure the stability of indirect light in the benchmark
 
+- Tags: #optim #test #gpu #3d
 - Evidence: `run.py gi-run` scores settled images. Its `results.json` holds the median and p95 of
   each GPU pass, the gather included, and `run.py compare --passes` compares them. It gives no
   lowest time, noise between frames, convergence after 8 and 32 frames, or error after a camera
@@ -2407,6 +2449,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.043 — Bring the best of current real-time global illumination to Prism
 
+- Tags: #optim #design #gpu #rendering #3d
 - Evidence: a study of published systems (December 2026) gives these costs for diffuse indirect light.
   No source gives a time on an Intel Arc. The Xbox Series S is the nearest machine.
   - id Tech 8: 2.11 ms on Series S at 900p.
@@ -2445,6 +2488,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.044 — Fix the defects a reading audit found in the indirect light
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: five readers went through the shaders of the gather, its history, the probes and the
   emissive lighting, and a second reader checked each finding against the code. All 24 were
   confirmed by reading. Runtime results are recorded next to the corresponding findings.
@@ -2511,6 +2555,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.045 — Skip the emissive lighting where emitters do not matter
 
+- Tags: #optim #gpu #rendering #3d
 - Evidence: the emissive ReSTIR runs as soon as a surface emits (`renderer.lighting.swg`), at full
   render resolution, with a camera ray for metals and materials the G-buffer does not cover. On the
   Bistro at noon it costs 12.1 ms of samples and 2.5 ms of filtering, though the sun and the
@@ -2525,6 +2570,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.046 — Keep probe atlas dimensions within device limits
 
+- Tags: #bug #robustness #gpu #3d
 - Evidence: `ProbeVolume.atlasTiles` uses X times Y as the atlas column
   count. A legal 32 by 30 by 2 grid has 1,920 probes per cascade, fewer
   than the default 2,048, but its 18-texel visibility tiles require an
@@ -2542,6 +2588,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.047 — Preserve settled probe data when changing the ray budget
 
+- Tags: #bug #optim #gpu #3d
 - Evidence: `ProbeVolume.needsLayout` treats `rayBudget` as a layout field.
   Changing only the budget makes `GlobalIllumination.prepare` release
   the probe maps, relocation data, schedule, cache and pipelines. The
@@ -2555,6 +2602,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.050 — Ignore fully masked surfaces when focusing the probe grid
 
+- Tags: #bug #rendering #3d
 - Next: factor-only and vertex-alpha holes are rejected by the CPU
   rays. Compare a masked card whose texture alone cuts it out against
   a focus signal from the rendered depth, without a synchronous readback.
@@ -2564,6 +2612,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.099 — Keep radiance cache samples on compatible surfaces
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: the optional cache pools outgoing radiance from
   probe hits and traced reflection hits by half-meter position
   cell alone. Probe tracing then uses a cache hit as local
@@ -2582,6 +2631,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.100 — Keep reduced ReSTIR upsampling within material boundaries
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: the reduced emissive grid stores light after applying
   the coarse receiver's material response. Its forward upsample
   blends four taps after checking only distance. Coplanar red and
@@ -2597,6 +2647,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.101 — Preserve stationary ReSTIR reuse on a reduced grid
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: reduced ReSTIR reconstructs the receiver at the
   nearest full-resolution G-buffer sample. The history snap
   compares that sample's projection with the ideal reduced cell
@@ -2613,6 +2664,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.102 — Release sparse ReSTIR history when the light becomes black
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: the sparse color-change check skips signals at zero
   luminance. The luminance clamp still needs four taps, so a
   corner with one sample every other frame can keep a bright
@@ -2629,6 +2681,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.104 — Sample thin receivers across reduced ReSTIR grid phases
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: a grid at half width and height selects the same
   odd raster coordinates in every frame of a fixed view without
   jitter. A one-pixel bar on an even column can be absent from
@@ -2644,6 +2697,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.105 — Size ReSTIR for the memory of both history banks and scratch
 
+- Tags: #bug #robustness #memory #gpu #3d
 - Evidence: the reduced grid uses the available descriptor
   range of one plane. At a 128 MiB range it permits 8,388,608
   texels, which can require 928 MiB across two history banks
@@ -2660,6 +2714,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.107 — Validate transmitted targets in glossy-glass history
 
+- Tags: #bug #rendering #3d
 - Evidence: a reflected blend film supplies the history
   key and virtual hit position. The actual target is
   recorded only on paths without a film, even though its
@@ -2676,6 +2731,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.108 — Keep directional gather capacity for distinct faces in one cell
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: the world gather uses one spatial key per 24 cm
   cell and tries four entries. Incompatible fresh entries
   are preserved. A fifth surface with a different normal
@@ -2692,6 +2748,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.109 — Release SSR history when a changing off-center source turns dark
 
+- Tags: #bug #rendering #3d
 - Evidence: the lit history stores reactive luminance in its
   mip chain. A small display off the center of the reflection
   footprint can mark its white flash, then stop marking new
@@ -2709,6 +2766,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.111 — Carry colored sky transmission into smooth probe reflections
 
+- Tags: #bug #rendering #3d
 - Evidence: a probe ray that reaches the sky through a thin
   sheet stores the tinted RGB and marks the direction open.
   The material shader uses that RGB for rough reflections,
@@ -2727,6 +2785,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.112 — Preserve reflected energy when probes trade local light for sky
 
+- Tags: #bug #rendering #3d
 - Evidence: the directional gather interpolates the square
   roots of local and sky irradiance independently and squares
   each result before adding them. Two equally weighted probes
@@ -2742,6 +2801,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.113 — Accumulate local probe bounces without subtracting rounded sky
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: `probeupdate.comp` reconstructs previous indirect
   light by subtracting the half-precision direct history from
   the half-precision total. Direct sky at 32,783 plus two
@@ -2757,6 +2817,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.114 — Apply probe display gain across the specular roughness range
 
+- Tags: #bug #rendering #3d
 - Evidence: the gather scales local and sky RGB by GI intensity,
   while keeping sky openness independent. With full probe
   coverage and an open uniform sky, only the rough lobe reads
@@ -2772,6 +2833,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.115 — Separate local light from sky openness in cloth sheen
 
+- Tags: #bug #rendering #3d
 - Evidence: the Charlie sheen lobe still estimates sky openness
   from combined diffuse probe irradiance. With a blocked red
   sky and blue light carried by the probes, the blue contributes
@@ -2786,6 +2848,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.116 — Sample probe light symmetrically in isotropic fog
 
+- Tags: #bug #rendering #3d
 - Evidence: fog averages the upward and downward lobes, but
   both use an upward surface normal for the receiver bias
   and probe weights. At a cell midpoint, the receiver plane
@@ -2802,6 +2865,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.117 — Keep traced placement tables within Vulkan storage ranges
 
+- Tags: #bug #robustness #gpu #3d
 - Evidence: `RayScene` binds ordered instances and top-level
   nodes as full-buffer storage descriptors. The 112-byte
   instance table alone exceeds a 128 MiB range at 1,198,373
@@ -2817,6 +2881,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.121 — Distinguish parallel surfaces in the final gather cache
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: the surface cache groups hits by a world cell and
   quantized geometric and shading normals. Two nearby parallel
   sheets can have identical inputs to that lookup even when
@@ -2832,6 +2897,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.127 — Keep zero-coverage emissive triangles out of light proposals
 
+- Tags: #bug #optim #rendering #3d
 - Evidence: the proposal table scores emissive triangles
   by nominal power, area and sidedness. A quad with constant
   zero alpha can therefore receive 100 shares against one
@@ -2848,6 +2914,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.128 — Respect emissive texture addressing in light proposal weights
 
+- Tags: #bug #rendering #3d
 - Evidence: the CPU power estimate always wraps emissive
   UVs and reads a nearest texel. Rays sample the authored
   texture sampler. A clamp-to-edge panel mapped to U=2.1 can
@@ -2864,6 +2931,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.129 — Reproject glossy glass using its sampled reflection plane
 
+- Tags: #bug #rendering #3d
 - Evidence: a glossy glass ray reflects around its sampled
   microfacet normal, but temporal motion mirrors the recorded
   hit around the receiver's unsampled normal. At a 15-degree
@@ -2879,6 +2947,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.130 — Age screen reflection history when a hit gains a streamed texture
 
+- Tags: #bug #rendering #3d #streaming
 - Evidence: an image promotion replaces the bound textures
   in the raster and traced material tables. G-buffer
   reactivity only tracks view textures, and reflection edit
@@ -2898,6 +2967,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.131 — Measure probe focus from the geometry snapshot used for tracing
 
+- Tags: #bug #concurrency #rendering #3d #streaming
 - Evidence: an asynchronous proxy publication updates the
   CPU primitive and BLAS arrays before it can replace the
   matching GPU tables and CPU placements. A camera change can
@@ -2913,6 +2983,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.132 — Preserve transparent metal visibility when emissive geometry is present
 
+- Tags: #bug #rendering #3d
 - Evidence: any traced emitter switches metallic transparent
   receivers from multiplying the coverage of the first four
   partial blockers to a stochastic nearest-hit trace. A lone
@@ -2928,6 +2999,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.133 — Refresh reflection history when a streamed proxy changes the hit
 
+- Tags: #bug #rendering #3d #streaming
 - Evidence: proxy publication advances the traced scene's
   geometry revision. The reflection edit age sees lights and
   environment only, while temporal acceptance follows the
@@ -2944,6 +3016,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.135 — Evaluate clearcoat occlusion for the coat's own lobe
 
+- Tags: #bug #rendering #3d
 - Evidence: indirect clearcoat samples the sky or probes with its own
   normal and roughness but uses occlusion derived from the base lobe.
   Even with only a white environment, changing base roughness can darken
@@ -2957,6 +3030,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.136 — Keep unlit surfaces visible in polished probe reflections
 
+- Tags: #bug #rendering #3d
 - Evidence: the probe tracer skips its secondary metallic ray when
   the environment, emitter list and punctual light list are all empty.
   A secondary ray can return an Unlit surface's color independently
@@ -2970,6 +3044,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.137 — Accumulate transmission from multiple diffuse sheets in probe lighting
 
+- Tags: #bug #rendering #3d
 - Evidence: software and hardware shadow traversals let diffuse
   sheets pass and record only the nearest sheet. Probe visibility
   multiplies clear-pane tint by that one transmission value, so other
@@ -2984,6 +3059,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.138 — Preserve compatible transparent visibility history across grid resize
 
+- Tags: #bug #rendering #3d
 - Evidence: the transparent visibility pass recreates its signal
   and placement histories when the grid dimensions change. The
   filter also uses the current grid dimensions to locate previous
@@ -2999,6 +3075,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.139 — Use the reconstructed hit when composing traced and screen reflections
 
+- Tags: #bug #rendering #3d
 - Evidence: the full-resolution compose suppresses SSR using the
   transmission marker of a raw traced cell. A reduced cell holds
   one selected receiver. Its marker can come from an adjacent
@@ -3015,6 +3092,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.141 — Refresh glossy glass reflection history after a lighting edit
 
+- Tags: #bug #rendering #3d
 - Evidence: glossy glass history is gated by temporal continuity,
   camera cuts and geometry. It receives no light or environment edit
   age. After a sky intensity edit, old reflected radiance can remain
@@ -3028,6 +3106,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.143 — Reduce transparent metal reflection history when the view changes
 
+- Tags: #bug #rendering #3d
 - Evidence: the short-range reflection of a transparent conductor
   samples a view-dependent GGX lobe. Its history tests receiver
   identity, depth and signal type but omits the change in viewing
@@ -3043,6 +3122,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.146 — Cache probe hits before filtering the ray through glass
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: `probetrace.comp` applies thin-glass transmission
   to the returned RGB. `probecache.comp` then stores that same
   RGB in the cell at the surface hit. An unobstructed ray can
@@ -3059,6 +3139,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.148 — Use live view textures at traced material hits
 
+- Tags: #bug #gpu #rendering #3d
 - Evidence: named views bind earlier view outputs into the
   raster material table and restore those bindings when
   leaving the view. Reflection and probe hit shaders use a
@@ -3078,6 +3159,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.149 — Settle the probes within a few frames of a camera cut
 
+- Tags: #bug #rendering #3d
 - Evidence: in Bistro by day, a cut from the street of the `Parcours streaming` camera to the
   `Bistro - Scooter` view leaves the image too bright, then darkens it over more than 120 frames.
   The mean excess is 18 codes of 255 after 20 frames, 8.6 after 60, 3.2 after 120 and 0.4 after
@@ -3098,6 +3180,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.150 — Recover the light of a wall after a turn that the motion stabilization lost
 
+- Tags: #bug #investigate #rendering #3d
 - Evidence: the camera-motion regression (`finalgather.motion.swg`, ArcadeGlow, ten frames after a
   22-degree turn, RTX 4050) measured 1.01 % of the wall pixels more than eight levels too dark and
   5.1 % more than five too bright at `ff680fc4fd`, then 2.24 and 5.9 % at `34e28fe0a3`, the next
@@ -3116,6 +3199,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.151 — Bring the cost of indirect light at High to that of Lumen at High
 
+- Tags: #optim #gpu #rendering #3d
 - Evidence: Bistro, 1328x747, Arc of the Core Ultra 9 185H, seconds 9 to 15 of the `Parcours` camera,
   same sun and sky, bloom, automatic exposure, fog and contact shadows off in both engines, three
   alternated runs. Prism High presents a frame every 56 to 70 ms; Unreal 5.9 at `sg.* 2` every 29 to
@@ -3150,6 +3234,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.152 — Keep newly visible surfaces as bright as settled ones during a turn
 
+- Tags: #bug #rendering #3d
 - Evidence: Sponza upper gallery, eye (-12, 6.3, 5), yaw 345 turning by -1.5 degrees a frame (also
   285 by +1.5), pitch 0, field of view 55, 1344x1184, render scale 0.5, High, `solar-hour 12`, Arc iGPU.
   Before spatial reconstruction the moving frames averaged 0.78 and 0.17 codes of 255 darker
@@ -3229,6 +3314,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.153 — Decide what the adaptive final gather is worth against the probe volume
 
+- Tags: #optim #design #validate #rendering #3d
 - Evidence: at the view of std.prism.gi.152 the final gather costs about 3.3 ms of GPU
   and changes the settled image by 4 to 5 codes of 255 per pixel on average.
 - Next: render that view and two other Sponza views with Cycles, and compare the settled and moving
@@ -3239,6 +3325,7 @@ Indirect lighting, probes, radiance caches, reflected light, emissive sampling a
 
 ### std.prism.gi.154 — Close the indirect light missing from a lit white room
 
+- Tags: #bug #investigate #conformance #rendering #3d
 - Evidence: in the global illumination fixtures, the indirect light of the white box is 0.91 of
   Cycles after 15 frames and 0.92 after 120. The overcast sky fixture reaches 0.95 to 0.96, the
   sunlit one 0.94 to 0.95 and the colored box 0.98 to 1.

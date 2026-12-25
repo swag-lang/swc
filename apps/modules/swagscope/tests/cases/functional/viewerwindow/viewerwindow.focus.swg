@@ -11,8 +11,7 @@ using Swag, Gui, Viewers
 
     Swag.require(window.focusedWindow() == null)
     Swag.require(window.outlineCaptionButton.focusPolicy == .None)
-    Swag.require(window.informationCaptionButton.focusPolicy == .None)
-    Swag.require(window.fullScreenCaptionButton.focusPolicy == .None)
+    Swag.require(window.windowMenuCaptionButton.focusPolicy == .None)
     for child in window.infoSheet.children where child is IconButton
     {
         Swag.require(child.focusPolicy == .None)

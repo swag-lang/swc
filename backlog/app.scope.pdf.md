@@ -11,6 +11,7 @@ Reference product: [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/ind
 
 ### app.scope.pdf.003 — Restore historical selections and explain unresolved PDF links
 
+- Tags: #feature #ui #pdf
 - Evidence: successful search jumps across pages join the same history as bookmarks, resolved
   local links and typed page jumps. Back and Forward restore the page, point and zoom.
   The snapshots lack text selections, and same-page search reveals do not create history entries.
@@ -31,6 +32,7 @@ Reference product: [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/ind
 
 ### app.scope.pdf.004 — Inspect page geometry on the canvas
 
+- Tags: #feature #ui #pdf
 - Evidence: Information follows the current page and distinguishes its displayed size from the
   resolved `MediaBox` and authored or inherited `CropBox`. On the first page of Adobe's PDF
   Reference Manual, Scope and Poppler's `pdfinfo -box` report a 549 × 671 pt display,
@@ -57,6 +59,7 @@ Reference product: [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/ind
 
 ### app.scope.pdf.006 — PDF components are listed but cannot be navigated, toggled or checked
 
+- Tags: #feature #ui #pdf
 - Evidence: Information lists the restrictions of an encrypted file, annotation counts by
   subtype and the text of commented annotations with their page, attachments with media type,
   size and page, form fields with kind and saved value, layers with their default state,
@@ -83,6 +86,7 @@ Reference product: [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/ind
 
 ### app.scope.pdf.009 — Magnify PDF regions and export structured selections
 
+- Tags: #feature #ui #image #pdf
 - Evidence: Scope and Okular can copy a rectangle from a PDF as an image, as on the plot on
   page 3 of the MIT matrix-multiplication notes. Scope renders a rectangle within one page
   from the open PDF snapshot at display scale, bounded to 2048 pixels per dimension. A
@@ -97,6 +101,7 @@ Reference product: [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/ind
 
 ### app.scope.pdf.010 — Present directly from a tiled workspace
 
+- Tags: #feature #ui #pdf
 - Evidence: the PDF Presentation command displays and turns one fitted page at a time in
   full screen when a single pane is visible. Leaving restores the prior page, point, zoom,
   and layout. Scope and Okular presented physical pages 3 and 4 of Julia Evans's PyCon 2015
@@ -110,6 +115,7 @@ Reference product: [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/ind
 
 ### app.scope.pdf.012 — Compare conflicting PDF Info and XMP properties
 
+- Tags: #feature #conformance #ui #i18n #pdf
 - Evidence: Information presents PDF Info and selected UTF-8 XMP values in separate sections.
   On Adobe's PDF Reference 1.4, both Scope and Poppler report the XMP title, creator,
   description, and metadata date. Copying an XMP reading preserves its source value.
@@ -130,6 +136,7 @@ Reference product: [Okular](https://docs.kde.org/stable_kf6/en/okular/okular/ind
 
 ### app.scope.pdf.013 — Search and copy text on scanned pages
 
+- Tags: #feature #ui #pdf
 - Evidence: a scanned PDF page is a picture without a text layer, so search and copy find nothing
   on it. `PdfView.textCoverage` counts these pages, and the information sheet and an empty search
   report them.

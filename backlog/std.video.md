@@ -5,6 +5,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.001 — Reduce the remaining serial cost of H.264 decoding
 
+- Tags: #optim #video
 - Evidence: one worker against single-threaded FFmpeg, in milliseconds of processor time a picture of
   one camera clip encoded with x264, planar output included here only: 1080p Baseline 5.0/3.6, Main
   8.8/5.8, High 8.3/6.1 and 4:4:4 13.8/8.7, and 4K High CABAC 35.3/27.0. Only 4K High is within
@@ -24,6 +25,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.005 — Reduce the remaining serial cost of H.265 decoding
 
+- Tags: #optim #memory #concurrency #video
 - Evidence: one worker against single-threaded FFmpeg, in milliseconds of processor time a picture,
   output copy included here only: camera Main10 4K 45.8/51.6, camera Main 4K 43.8/38.6, synthetic
   3840 × 2076 in Main10 70.8/76.4 and in Main 71.6/65.1. The camera clip has 28 Mbit/s at 60 pictures
@@ -49,6 +51,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.009 — Decode the H.265 screen content extension and separate colour planes
 
+- Tags: #feature #conformance #video
 - Evidence: every JCT-VC stream of the common profiles and of the range extensions decodes, extended precision and
   sixteen-bit samples included. Prediction between pictures of thirteen bits or more has no known stream: its
   code was checked by forcing it on the eight to twelve-bit streams. Refused: the screen content extension
@@ -76,6 +79,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.013 — Reduce H.264 multi-slice scheduling waits
 
+- Tags: #optim #concurrency #video
 - Evidence: the six-slice 4K High CABAC camera fixture contains 48 pictures and two GOPs of 24.
   Score 42 pictures after six warm-up pictures with identical packed output and CPU affinity.
   Earlier banded parsing/reconstruction spent about half of both workers' samples waiting;
@@ -92,6 +96,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.015 — Reach 1080p60/4K60 capture throughput and narrow the H.264 rate gap to x264
 
+- Tags: #optim #validate #video
 - Evidence: at equal luma PSNR over six generated sources, x264 (Constrained Baseline, medium, one
   reference) still needs about 6 percent fewer bits than `H264.Encoder`, 17 percent fewer on
   scrolling screen content. One 1080p picture takes about 150 million instructions on scrolling
@@ -115,6 +120,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.016 — Add timed MP4 metadata, indexed opening, and portable AAC end edits
 
+- Tags: #feature #conformance #api #startup #audio #video
 - Evidence: `Video.Reader` scans fragment headers on opening, although the writer generates
   a final `mfra` index and `FragmentedIndex.open` reads it separately. The reader has no timed
   metadata track. For an
@@ -132,6 +138,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.017 — Make multi-range MP4 joins sample-exact for AAC
 
+- Tags: #bug #feature #conformance #audio #video
 - Evidence: multi-range joins still round to whole AAC packets, while the single-range native
   trim can use sample-exact presentation edits and preserve preroll across repeated cuts.
 - Next: apply exact audible edits to multi-range joins without exposing retained preroll or
@@ -142,6 +149,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.019 — Irregular H.264 directional intra prediction still needs a measured packed strategy
 
+- Tags: #optim #simd #video
 - Evidence: `intra.swg` already packs the 16x16 simple stores and plane predictor, selected
   8x8 directional rows, and several chroma stores. Irregular 4x4/8x8 predictors and chroma-plane
   arithmetic retain scalar paths; earlier gather/table and narrow-store prototypes were neutral
@@ -155,6 +163,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.020 — Keep remaining H.264 pixel kernels in profitable lane widths
 
+- Tags: #optim #simd #video
 - Evidence: the packed horizontal six-tap path is in place. The one-worker camera comparison
   still gave 35.55/21.36 ms per picture for Swag/FFmpeg 9.1. Use the same High, camera and fractal
   fixtures to tell end-to-end improvements from narrow kernel gains.
@@ -165,6 +174,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.039 — Narrow the MPEG-4 Part 2 gap to a bare libavcodec loop
 
+- Tags: #optim #video
 - Evidence: five noisy 1080p I/P/B streams of 45 pictures, one thread, user time in milliseconds per
   picture, the lowest of many interleaved passes on a busy host. The loop sends packets held in memory to
   the libavcodec 63.24 of PyAV and discards the pictures; the command is FFmpeg 6.1.1.
@@ -185,6 +195,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.040 — Reduce the remaining RealVideo filter cost
 
+- Tags: #optim #simd #video
 - Evidence: the long-stream reference comparison still has a substantial gap: one set measured
   0.135 ms per picture for Swag and 0.038 ms for FFmpeg 9.1 over 720 pictures. Remeasure after
   the latest entropy changes before attributing the remainder to filtering.
@@ -195,6 +206,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.041 — Reduce file-backed Y4M conversion cost and verify odd chroma siting
 
+- Tags: #optim #investigate #conformance #video #image
 - Evidence: with one worker, file-backed camera 4K takes 7.39 ms per picture in Swag and 5.40 ms
   in FFmpeg 9.1. Both reading memory with reusable RGB24 take 4.67 and 5.77 ms. On 9 × 7,
   FFmpeg moves Cb one pixel earlier for MPEG-2 and PAL-DV, and Cr one row earlier for PAL-DV.
@@ -205,6 +217,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.044 — Reduce the remaining cost of VP8 inter prediction and reconstruction
 
+- Tags: #optim #simd #video
 - Evidence: one-worker 720p rotation with packed output takes 1.577 ms CPU per version 0 picture
   in Swag and 0.995 ms in FFmpeg 9.1. Use the static and rotating controls plus the hidden
   alternate-reference WebM fixture. The latter builds its index from memory because it lacks Cues.
@@ -216,6 +229,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.045 — Write transform-coded AVIF
 
+- Tags: #feature #conformance #video #image
 - Evidence: the AVIF writer codes palettes only: on two matched-fidelity photos, its compact output was
   about 2.3–2.5 times the size of libaom output, and it writes no alpha.
   [libavif converter and codec support](https://github.com/AOMediaCodec/libavif/blob/main/README.md)
@@ -235,6 +249,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.049 — Run the rest of the MPEG-2 conformance streams
 
+- Tags: #test #validate #conformance #video
 - Evidence: MPEG-1 and MPEG-2 pictures decode from program and transport streams, elementary
   streams, AVI, Matroska and ISO-BMFF, checked against FFmpeg. The three streams of
   ISO/IEC 13818-4 that the FATE suite carries, `tcela-6.bits`, `hhi_burst_422_short.bits` and
@@ -245,6 +260,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.050 — Check ProRes decoding against Apple-encoded material
 
+- Tags: #test #validate #conformance #video
 - Evidence: the 422 and 4444 profiles decode from QuickTime and Matroska, checked bit for bit
   against FFmpeg on streams its own encoders and a random bitstream writer produced. The
   eight files of the FATE suite match FFmpeg as well; none is known to come from an Apple encoder. A field picture takes its macroblock rows from the rounded
@@ -256,6 +272,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.052 — Preserve timed-text source ranges, roles and authored presentation
 
+- Tags: #feature #conformance #api #video
 - Evidence: standalone WebVTT cues retain authored identifiers and literal timing-line settings,
   alongside cue-level voice annotations. Opt-in source inspection keeps each decoded WebVTT cue
   block with its original line number and internal separators. Voice-to-transcript ranges, parsed
@@ -271,6 +288,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.053 — Read the remaining embedded subtitles
 
+- Tags: #feature #conformance #video
 - Evidence: the images of TTML documents (`smpte:backgroundImage`, the image profile of IMSC) are left out, and no
   redistributable recording with them is known. The subpictures of a DVD program stream have the
   neutral palette of VobSub units, because their own lies in another file of the disc, the IFO of the title.
@@ -284,6 +302,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.054 — Open video from caller-owned byte streams
 
+- Tags: #feature #api #video
 - Evidence: `Reader` offers a path or a fully resident memory slice. File-backed sound reopens
   its own path and memory-backed readers expose no sound. FFmpeg custom AVIO accepts independent
   caller read and seek callbacks.
@@ -296,6 +315,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.056 — Write HEVC-coded HEIF still images
 
+- Tags: #feature #conformance #api #video #image
 - Evidence: the native writer offers JPEG or uncompressed items inside HEIF. libheif also
   configures HEVC encoding for HEIC.
   [libheif write examples](https://github.com/strukturag/libheif/blob/master/README.md)
@@ -311,6 +331,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.058 — Decode the SI slices of the H.264 Extended profile
 
+- Tags: #feature #conformance #video
 - Evidence: these slices are refused, and FFmpeg does not decode them. SP slices, primary and secondary, are decoded.
   The JVT archive is at `https://www.itu.int/wftp3/av-arch/jvt-site/draft_conformance/`. `AVCv1/SP1_BT_A.zip` and
   `AVCv1/sp2_bt_b.zip` hold P and SP slices with one I slice, and no SI slice. Neither has the first half of the
@@ -323,6 +344,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.059 — Play every decodable sound of MP4 and QuickTime files
 
+- Tags: #feature #design #conformance #audio #video
 - Evidence: `std/audio` reads the boxes and the sound tracks (`src/file/mp4/`), for its own `.m4a` files too. The
   `iTunSMPB` priming applies to sound files, not to films, and only without an edit list. Two kinds are
   left: the narrowband AMR (`samr`) of clips from old phones, FATE `mov/amr-multiframe.3gp`, which has no decoder, and
@@ -339,6 +361,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.075 — Play simple and main profile VC-1 clips of MXF without an index table
 
+- Tags: #test #validate #conformance #video
 - Evidence: these pictures have no start codes, and SMPTE ST 2037 names nothing but the index table to find them in a
   clip (`splitClip` of `mxf/index.swg`). A clip without one is refused with that reason. The setup comes from
   `VC1InitializationMetadata`, which FFmpeg 6.1.1 does not read, and no recording of these profiles in MXF was at
@@ -350,6 +373,7 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
 
 ### std.video.076 — Decode the H.264 conformance streams that no sweep had
 
+- Tags: #test #conformance #video
 - Evidence: `https://www.itu.int/wftp3/av-arch/jvt-site/draft_conformance/` serves streams that the FFmpeg test suite
   leaves out, some of them under another name only: about 9 in `AVCv1`, about 43 in `FRExt` (`alphaconformanceG`,
   `FREXT1_TANDBERG_A` to `FREXT3_TANDBERG_A`, `HCHP1_HHI_B` to `HCHP3_HHI_A`, `Hi422FR2` to `Hi422FR15`,
@@ -361,3 +385,29 @@ lifetimes. `Video.IDecoder` and `Video.IEncoder` define the module's stream inte
   leaves the trace. The server is slow: a download of the three folders takes hours.
 - Done when: every stream matches its pictures, or its difference is explained here.
 - Related: std.video.058
+
+### std.video.077 — Decode subtitle entities once and correctly
+
+- Tags: #bug #dedup #conformance #video
+- Next: replace the chained replacements of `subtitle/track.swg`, first fixing the path that decodes
+  `&amp;` before `&lt;` and `&gt;`.
+- Done when: `&amp;lt;` stays `&lt;` and numeric references decode, with a test.
+- Evidence: that text currently becomes `<`.
+- Related: std.core.084
+
+### std.video.078 — Share the MP4 writers and AAC configuration readers
+
+- Tags: #bug #refactor #dedup #robustness #audio #video #image
+- Next: use one box writer, the MP4 one that checks the 4 GB limit, and read `esds` and
+  AudioSpecificConfig through Audio.
+- Done when: HEIF output cannot truncate a box size, and Video keeps no private AAC rate table.
+- Evidence: `encode/heif/jpeg.swg` casts the box size to `u32`; `decode/mp4` and
+  `encode/mp4/fragmented.swg` parse the AAC configuration again.
+- Related: std.core.090
+
+### std.video.079 — One start code scanner
+
+- Tags: #refactor #dedup #simd #video
+- Next: use the SIMD scanner of the MPEG-4 decoder for MPEG-2 and Annex B.
+- Done when: one scanner remains.
+- Evidence: three exist with identical intent.

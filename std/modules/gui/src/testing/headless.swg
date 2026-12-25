@@ -1328,8 +1328,8 @@ impl HeadlessHost
                 return false
             }
 
-            let clientRect = menu.clientRect()
-            var pt         = Math.Point{clientRect.x + clientRect.width * 0.5, item.pos + item.size * 0.5}
+            let rect = menu.itemRect(item)
+            var pt   = Math.Point{rect.x + rect.width * 0.5, rect.y + rect.height * 0.5}
             pt = menu.localToSurface(pt)
             menu.surface!.surfaceToScreen(ref pt)
             .click(pt)
@@ -1361,8 +1361,8 @@ impl HeadlessHost
                 return false
             }
 
-            let clientRect = menu.clientRect()
-            var pt         = Math.Point{clientRect.x + clientRect.width * 0.5, item.pos + item.size * 0.5}
+            let rect = menu.itemRect(item)
+            var pt   = Math.Point{rect.x + rect.width * 0.5, rect.y + rect.height * 0.5}
             pt = menu.localToSurface(pt)
             menu.surface!.surfaceToScreen(ref pt)
             .moveMouse(pt)

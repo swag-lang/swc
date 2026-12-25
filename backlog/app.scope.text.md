@@ -12,6 +12,7 @@ Reference product (shared with Code): [VS Code editor](https://code.visualstudio
 
 ### app.scope.text.003 — Distinguish newline kinds, control characters and BOMs in text
 
+- Tags: #feature #ui
 - Evidence: Show Whitespace in Text and Code marks spaces, tabs and logical line endings.
   The glyph appears at the end of the last visual row of a source line, including terminated
   blank lines. The same glyph serves LF and CRLF, as seen on the VS Code notices and the
@@ -27,6 +28,7 @@ Reference product (shared with Code): [VS Code editor](https://code.visualstudio
 
 ### app.scope.text.004 — Character encoding choice is too narrow and cannot explain decoding damage
 
+- Tags: #feature #ui #i18n
 - Evidence: the selector offers UTF-8, UTF-16/32 LE/BE, and Windows-1252. It cannot choose an OEM
   code page, ISO-8859 family, Shift-JIS, GB18030, or EBCDIC; replacement characters do not reveal
   their source byte range or why probing chose an encoding.
@@ -38,6 +40,7 @@ Reference product (shared with Code): [VS Code editor](https://code.visualstudio
 
 ### app.scope.text.005 — Streamed text cannot select, copy, or export a range outside its resident window
 
+- Tags: #feature #ui
 - Evidence: select-all in a streamed document now names the loaded text and its source byte range.
   A reader still needs a way to name two whole-file positions and extract the text between them.
   [File Viewer Plus 7](https://fileviewerplus.com/support/file_inspection) documents searchable
@@ -49,6 +52,7 @@ Reference product (shared with Code): [VS Code editor](https://code.visualstudio
 
 ### app.scope.text.027 — Invalidate text bookmarks after replacements with identical metadata
 
+- Tags: #bug #robustness
 - Evidence: persisted bookmarks use byte offsets. Staleness uses path, size, creation time and
   last-write time, so replacements preserving those values can reuse an obsolete location.
 - Next: use the stable identity or replacement evidence from app.scope.viewers.005 when
@@ -59,6 +63,7 @@ Reference product (shared with Code): [VS Code editor](https://code.visualstudio
 
 ### app.scope.text.028 — Pathological long lines have no bounded rendering contract
 
+- Tags: #optim #design #memory #rendering
 - Evidence: the text reader bounds its resident byte window but still hands each decoded chunk to
   one rich-edit document. Minified JSON, generated source, stack traces, and machine logs can put
   hundreds of megabytes in one logical line, defeating ordinary wrap, shaping, gutter, selection,
@@ -71,6 +76,7 @@ Reference product (shared with Code): [VS Code editor](https://code.visualstudio
 
 ### app.scope.text.029 — Unicode controls and confusable text cannot be inspected safely
 
+- Tags: #feature #security #ui #i18n
 - Evidence: app.scope.text.003 proposes generic control-character visibility, but source and logs
   can also contain bidi overrides, isolates, zero-width characters, non-breaking spaces, mixed
   normalization forms, homoglyphs, and invalid scalar sequences whose visual order differs from
@@ -85,6 +91,7 @@ Reference product (shared with Code): [VS Code editor](https://code.visualstudio
 
 ### app.scope.text.030 — Add cancellable sampled text profiling
 
+- Tags: #feature #optim #ui
 - Evidence: the background count reports source bytes and the longest line's source location.
   It already checks cancellation between chunks but publishes no sample or progress while the
   full-file pass is running.
@@ -96,6 +103,7 @@ Reference product (shared with Code): [VS Code editor](https://code.visualstudio
 
 ### app.scope.text.042 — Add wrap columns, rulers and spacing controls to text and code
 
+- Tags: #feature #ui
 - Evidence: tab stops persist at widths 2, 4 and 8 but ignore file and `.editorconfig` settings.
   Wrap cannot target a chosen column. There is no ruler or line-spacing control.
 - Next: define wrap-column, guide, spacing and ruler settings shared with Code. Decide how file
@@ -107,6 +115,7 @@ Reference product (shared with Code): [VS Code editor](https://code.visualstudio
 
 ### app.scope.text.044 — One source view cannot pin two distant regions
 
+- Tags: #feature #ui
 - Evidence: understanding a declaration and its use, two related log events, or the beginning and
   end of a generated file requires repeatedly abandoning one location. A second synchronized view
   of the same immutable byte source would add comparison context without introducing document tabs
@@ -121,6 +130,7 @@ Reference product (shared with Code): [VS Code editor](https://code.visualstudio
 
 ### app.scope.text.046 — Resolve distant line addresses exactly and asynchronously
 
+- Tags: #feature #optim #ui
 - Evidence: `Viewer.LineCounter` remembers one exact anchor and limits each answer to a 64 MiB
   scan. Basic text can offer a labelled sampled estimate; a cold jump to a distant line or a
   second jump backward can still lack an exact result even when the file is unchanged.

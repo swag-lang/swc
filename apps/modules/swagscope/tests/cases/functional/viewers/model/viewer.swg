@@ -41,7 +41,7 @@ private func captureModelFailureDiagnostic(wnd: *Wnd, diagnostic: *const Viewer.
     Swag.require(view.modeButton.position.x - grid.position.right() == gap)
     Swag.require(view.optionsButton.position.x - view.modeButton.position.right() == gap)
     let middle  = window.readingLine.surfaceRect().vertCenter()
-    let caption = window.fullScreenCaptionButton
+    let caption = window.windowMenuCaptionButton
     for button in view.info.children
     {
         Swag.require(Math.abs(button.surfaceRect().vertCenter() - middle) <= 0.5)

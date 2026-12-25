@@ -121,6 +121,7 @@ numbered campaign prompts in `repo.prompts.md` in ascending order and append new
 ```markdown
 ### <scope>[.<subscope>...].NNN — Short unfinished outcome
 
+- Tags: #nature #concern #domain
 - Next: the smallest concrete action that moves the work forward
 - Done when: an observable condition for deleting this entry
 - Evidence: the current fact that makes the work necessary (when useful)
@@ -137,3 +138,82 @@ Search the whole backlog before adding an entry. Update an existing entry when t
 changes direction. Delete it when it is done, disproved, or dropped. The former repository
 backlog validator was retired with the Swag tool scripts; review numeric order, identifier
 uniqueness, links, related entries, and this index against the contract above.
+
+## Tags
+
+Every entry starts with a `Tags:` line, so one subject can be gathered across all the domain files.
+To list the headings of the entries that carry a tag:
+
+```bash
+grep -h -B2 '^- Tags:.*#dedup' backlog/*.md | grep '^###'
+```
+
+To require two tags:
+
+```bash
+awk '/^### /{h=$0} /^- Tags:/ && /#crash/ && /#windows/ {print h}' backlog/*.md
+```
+
+Use only the tags below, in the order of these tables. An entry may carry any number of them. Add a
+tag to a table before using it, and only when it gathers entries that no existing tag and no file
+name already gathers. Update the tags when the entry changes direction.
+
+Nature of the work, at least one:
+
+| Tag | Meaning |
+| --- | --- |
+| `#bug` | something behaves wrongly today (wrong result, wrong rendering, broken contract) |
+| `#crash` | crash, memory fault, hang, deadlock or endless loop, together with `#bug` |
+| `#feature` | a missing capability to add |
+| `#optim` | speed, latency, throughput, memory or size to improve or measure for that purpose |
+| `#refactor` | restructure without changing behavior (simplify, move ownership, clean up) |
+| `#dedup` | the same algorithm or mechanism exists more than once, or should be shared |
+| `#design` | a decision or a contract is still open (API shape, language rule, architecture choice) |
+| `#test` | tests, fixtures, coverage, benchmarks or validation tooling to add or repair |
+| `#flaky` | intermittent or load dependent failure |
+| `#validate` | must be checked on real hardware, another OS, a reference product or real data |
+| `#investigate` | an observation not explained yet; the first step is finding the cause |
+| `#doc` | documentation |
+
+Concerns, every one that applies:
+
+| Tag | Meaning |
+| --- | --- |
+| `#conformance` | fidelity to a file format, standard or reference implementation |
+| `#security` | untrusted input, resource limits, sandbox, credentials, trust decisions |
+| `#safety` | the language safety guarantee, its checkers, memory safety |
+| `#dataloss` | user data can be lost or corrupted |
+| `#robustness` | error handling, recovery, cancellation, device loss, diagnostics of failures |
+| `#memory` | memory footprint, allocations, budgets, leaks |
+| `#concurrency` | threads, jobs, scheduling, races, atomics |
+| `#gpu` | GPU work, shaders, Vulkan, OpenGL |
+| `#simd` | vectorization, CPU kernels |
+| `#ui` | what the user sees or does in an interface (interaction, layout, controls) |
+| `#rendering` | pixels produced by a renderer, rasterizer, layout engine or viewer |
+| `#i18n` | Unicode, text shaping, locale, languages, time zones |
+| `#a11y` | accessibility |
+| `#api` | public API of a module |
+| `#language` | the Swag language itself, its syntax or semantics |
+| `#startup` | startup or first-open latency |
+| `#linux` | specific to Linux |
+| `#windows` | specific to Windows |
+| `#build` | build, packaging, distribution, tooling |
+
+Subject domains, every one the entry is about:
+
+| Tag | Meaning |
+| --- | --- |
+| `#audio` | sound, music, MIDI, speech |
+| `#video` | video decoding, encoding, playback, recording |
+| `#image` | raster images, SVG, image codecs, color processing |
+| `#font` | fonts, glyphs, typography, text shaping |
+| `#pdf` | PDF reading, writing, printing to PDF |
+| `#html` | HTML, CSS, EPUB markup |
+| `#markdown` | Markdown |
+| `#office` | DOCX, XLSX, PPTX, OpenDocument, RTF |
+| `#archive` | archives, compression formats, packs as containers |
+| `#3d` | 3D scenes, models, materials, geometry, lighting |
+| `#net` | networking, HTTP, downloads |
+| `#compiler` | the swc compiler and its optimizer, backends, semantic layer |
+| `#tooling` | developer tools (swc commands, diagnostics, formatter, editor and agent support, test runners) |
+| `#streaming` | asset streaming, cooking, residency, caches |

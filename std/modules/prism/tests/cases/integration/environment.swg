@@ -510,7 +510,7 @@ func referenceSpecular(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
                     energy += expected.dot(expected)
 
                     let luminance = Vector3{0.2126, 0.7152, 0.0722}
-                    worst = Math.max(worst, Math.abs(delta.dot(luminance)) / expected.dot(luminance))
+                    worst = Math.max(worst, cast(f64, Math.abs(delta.dot(luminance)) / expected.dot(luminance)))
                 }
             }
         }
@@ -606,7 +606,7 @@ func referenceSheen(source: CubeTexels, n: Vector3, roughness: f32)->Vector3
                     energy += expected.dot(expected)
 
                     let luminance = Vector3{0.2126, 0.7152, 0.0722}
-                    worst = Math.max(worst, Math.abs(delta.dot(luminance)) / expected.dot(luminance))
+                    worst = Math.max(worst, cast(f64, Math.abs(delta.dot(luminance)) / expected.dot(luminance)))
                 }
             }
         }

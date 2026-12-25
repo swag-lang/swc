@@ -761,7 +761,7 @@ impl RollView
         }
 
         let firstTick = .visibleFirstTick(plotLeft)
-        let lastTick  = cast(u64, Math.min(Math.ceil((visibleRight - plotLeft) / .pixelsPerTick), cast(f64, .document.durationTicks)))
+        let lastTick  = cast(u64, Math.min(Math.ceil((visibleRight - plotLeft) / .pixelsPerTick), cast(f32, .document.durationTicks)))
         if lastTick <= firstTick
         {
             return

@@ -105,7 +105,7 @@ const ModeFloors: [19] f64 = [44, 53, 48, 42, 52, 45, 53, 40, 100, 41, 43, 51, 4
     var worst      = 100.0
     for row in 16
     {
-        worst = Math.min(worst, rowsPsnr(transcoded, decoded, cast(s32, row * 4)))
+        worst = Math.min(worst, cast(f32, rowsPsnr(transcoded, decoded, cast(s32, row * 4))))
     }
 
     Swag.require(worst >= 50 and not source.isSrgb and not source.hasAlpha)

@@ -548,7 +548,7 @@ impl ViewerSearchOverlay
     {
         let parent     = unwrap .parent
         let topLeft    = parent.surfaceToLocal(Math.Point{bounds.x, bounds.y})
-        let markHeight = Math.max(MarkMinHeight, bounds.height * MarkHeightPart)
+        let markHeight = Math.max(MarkMinHeight, cast(f32, bounds.height * MarkHeightPart))
         .setPosition(Math.Rectangle{topLeft.x - InsetX, topLeft.y + MarkTopInset, bounds.width + InsetX * 2, markHeight}, computeLayout: false)
         .show()
         .bringToFront()

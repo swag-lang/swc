@@ -132,8 +132,8 @@ using Core, Core.Math
             let color = image.pixelColor(x, 48)
             if color.r or color.g or color.b
             {
-                minimum = Math.min(minimum, x)
-                maximum = Math.max(maximum, x)
+                minimum = Math.min(minimum, cast(s32, x))
+                maximum = Math.max(maximum, cast(s32, x))
             }
         }
 

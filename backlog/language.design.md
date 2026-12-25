@@ -629,18 +629,6 @@ propose language declarations where they can express facts that the compiler can
 - Next: remove the check in the parser and let `swc format` write the usual form.
 - Done when: the two spellings give the same tree, with tests that include `f(c ? a : b, b: 2)`.
 
-### language.design.084 — The written order of the arguments chooses between two overloads
-
-- Evidence: with `f(a: s64, b: s32)` and `f(a: s32, b: s64)` and `v: s32`, `f(v, v)` calls the second one
-  whichever is declared first, without ambiguity. `f(b: v, a: v)` calls the first one: swapping two named
-  arguments selects another function. `compareArguments` in
-  [call.swg](../std/modules/compiler/src/semantic/call.swg) returns at the first argument that differs.
-- Proposed contract: a candidate wins only when it is at least as good for every parameter. Otherwise the
-  call is ambiguous.
-- Next: report the calls that the first differing argument decides, and count them in the workspaces.
-- Done when: the two calls above are ambiguous, with a test in `tests/errors/sema`.
-- Related: std.compiler.056.
-
 ### language.design.085 — Report a name that has two candidates instead of picking one
 
 - Evidence: after `using Color`, `Red` is `Color.Red` even with a constant `Red` around it, so a value added

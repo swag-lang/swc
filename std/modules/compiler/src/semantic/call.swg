@@ -858,6 +858,11 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite, isWhol
 
     if fitting.count == 1
     {
+        if isNear and not takesAsGiven(body, site, fitting[0])
+        {
+            return callFunctions(body, first, second, site, true)
+        }
+
         return takesArguments(body, site, fitting[0])
                ? callFunction(body, fitting[0], site)
                : rejectOverloads(body, site, program.names.get(program.symbols[first].name), site.calleeNode, candidates.toSlice())
@@ -922,10 +927,17 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite, isWhol
     for index, i in accepted
     {
         // What fits better than one function often does than the next ones.
-        var isBeaten = isRanked
-                       ? ranks[i] < highest
-                       : strongest != NoValue and compareFunctions(body, site, strongest, index) > 0
-        if not isRanked and not isBeaten
+        var isBeaten = not isRanked and strongest != NoValue and compareFunctions(body, site, strongest, index) > 0
+        if isRanked
+        {
+            // The highest rank is never beaten, but it does not beat all the lower ones.
+            for other in ranks where ranks[i] < highest and outranks(other, ranks[i])
+            {
+                isBeaten = true
+                break
+            }
+        }
+        else if not isBeaten
         {
             for other, j in accepted where i != j
             {
@@ -964,7 +976,7 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite, isWhol
         return rejectOverloads(body, site, program.names.get(program.symbols[first].name), site.calleeNode, candidates.toSlice())
     }
 
-    if isNear and (unbeaten != 1 or copiesUnique(body, site, best))
+    if isNear and (unbeaten != 1 or copiesUnique(body, site, best) or not takesAsGiven(body, site, best))
     {
         // Every function has a part in what is said then.
         return callFunctions(body, first, second, site, true)
@@ -988,6 +1000,39 @@ func callFunctions(body: *Body, first, second: SymbolId, site: *CallSite, isWhol
     }
 
     return callFunction(body, best, site)
+}
+
+// Returns whether no function can take an argument after the first one more directly than `function` does.
+// [[chooseNearest]] keeps of a large set the functions that suit the first argument, which leaves out none that
+// takes this one better.
+private func takesAsGiven(body: *Body, site: *CallSite, function: u32)->bool
+{
+    let start = site.hasReceiver ? 2_u64 : 1_u64
+    if site.arguments.count <= start
+    {
+        return true
+    }
+
+    if not evaluateArguments(body, site)
+    {
+        return true
+    }
+
+    var order = body.program.takeList()
+    defer body.program.giveList(#move order)
+    discard matchArguments(body, site, function, ref order)
+    for i in start until site.arguments.count
+    {
+        // Nothing is written with the type of a literal, so one that goes where it is taken fits at its best.
+        let given = body.kindOf(site.arguments[i].value.type)
+        let best  = site.arguments[i].isEvaluated and TypeTable.isLiteral(given) ? AskedFit : ExactFit
+        if fitOf(body, ref site.arguments[i], paramFor(body, function, ref order, i)) < best
+        {
+            return false
+        }
+    }
+
+    return true
 }
 
 // Returns the only one of the functions that is private to a source, or `NoValue`.
@@ -1731,8 +1776,10 @@ private func fitsChoice(body: *Body, node: NodeId, type: TypeId)->bool
 
 // Tells which of two functions fits a call better: above zero for `left`, below for `right`.
 //
-// The first argument that converts more directly decides, then the parameters that keep their
-// default value, then being generic, and the receiver last.
+// A function that takes each argument at least as directly as the other one, and one more directly, is
+// better. When each takes an argument more directly than the other, neither is. When nothing in the
+// arguments tells them apart, the parameters that keep their default value decide, then being generic, and
+// the receiver last.
 func compareFunctions(body: *Body, site: *const CallSite, left, right: u32)->s32
 {
     let program    = body.program
@@ -1746,8 +1793,9 @@ func compareFunctions(body: *Body, site: *const CallSite, left, right: u32)->s32
 
     discard matchArguments(body, site, left, ref leftOrder)
     discard matchArguments(body, site, right, ref rightOrder)
-    let isBetter = compareArguments(body, site, left, right, ref leftOrder, ref rightOrder)
-    if isBetter != 0
+    var isSplit  = false
+    let isBetter = compareArguments(body, site, left, right, ref leftOrder, ref rightOrder, ref isSplit)
+    if isBetter != 0 or isSplit
     {
         return isBetter
     }
@@ -1784,48 +1832,117 @@ func compareFunctions(body: *Body, site: *const CallSite, left, right: u32)->s32
     return first == second ? 0 : first > second ? 1 : -1
 }
 
+// Returns whether each of two functions takes an argument of the call more directly than the other one.
+func splitsArguments(body: *Body, site: *const CallSite, left, right: u32)->bool
+{
+    let program    = body.program
+    var leftOrder  = program.takeList()
+    var rightOrder = program.takeList()
+    defer
+    {
+        program.giveList(#move leftOrder)
+        program.giveList(#move rightOrder)
+    }
+
+    discard matchArguments(body, site, left, ref leftOrder)
+    discard matchArguments(body, site, right, ref rightOrder)
+    var isSplit = false
+    discard compareArguments(body, site, left, right, ref leftOrder, ref rightOrder, ref isSplit)
+    return isSplit
+}
+
 // Tells which of two functions takes the arguments of a call more directly, as [[compareFunctions]] does.
-private func compareArguments(body: *Body, site: *const CallSite, left, right: u32, leftOrder, rightOrder: *const Array!{u32})->s32
+// Sets `isSplit`, and returns zero, when each takes one of them more directly than the other.
+private func compareArguments(body: *Body, site: *const CallSite, left, right: u32, leftOrder, rightOrder: *const Array!{u32}, isSplit: maybe *bool = null)->s32
 {
     let program = body.program
     let start   = site.hasReceiver ? 1_u64 : 0_u64
+
+    // The two forms of a `#fwd` declaration are one function: a call that mixes values to copy and to move
+    // takes the form that the first parameter to differ asks for.
+    if areForwardForms(program, left, right)
+    {
+        for param, i in program.paramsOf(left) where leftOrder[i] != NoValue and leftOrder[i] >= start
+        {
+            let argument = ref site.arguments[leftOrder[i]]
+            let way      = compareArgument(body, argument, left, right, param, program.paramsOf(right)[i])
+            if way != 0
+            {
+                return way
+            }
+        }
+
+        return 0
+    }
+
+    var result = 0_s32
     for i in start until site.arguments.count
     {
-        let argument   = ref site.arguments[i]
-        let leftParam  = paramFor(body, left, leftOrder, i)
-        let rightParam = paramFor(body, right, rightOrder, i)
-        let first      = fitOf(body, argument, leftParam)
-        let second     = fitOf(body, argument, rightParam)
-        if first != second
+        let way = compareArgument(body, ref site.arguments[i], left, right, paramFor(body, left, leftOrder, i), paramFor(body, right, rightOrder, i))
+        if way == 0
         {
-            return first > second ? 1 : -1
+            continue
         }
 
-        // A function becomes a closure for both, and only one of them fails as it does.
-        let leftType  = deref body.typeOf(closureGoal(program, leftParam.type))
-        let rightType = deref body.typeOf(closureGoal(program, rightParam.type))
-        if leftType.kind == .Closure and
-           rightType.kind == .Closure and
-           (leftType.flags ^ rightType.flags) & .Fail != .Zero
+        if result != 0 and result != way
         {
-            let canFail = argument.isEvaluated ? cast(bool, body.typeOf(argument.value.type).flags & .Fail) : isFallibleLambda(body, argument.node)
-            return canFail == cast(bool, leftType.flags & .Fail) ? 1 : -1
-        }
-
-        // A generic function takes a literal with the type it has when nothing asks for another. The types
-        // of floating point numbers are not told apart. For a character, it wins over a plain `rune` too.
-        let given = body.kindOf(argument.value.type)
-        if TypeTable.isLiteral(given) and
-           given != .FloatLiteral and
-           (given == .CharacterLiteral or leftParam.type != rightParam.type)
-        {
-            let usual   = settle(body, argument.value, argument.node).type
-            let isLeft  = program.function(left).bindings != 0 and leftParam.type == usual
-            let isRight = program.function(right).bindings != 0 and rightParam.type == usual
-            if isLeft != isRight
+            if isSplit != null
             {
-                return isLeft ? 1 : -1
+                deref isSplit = true
             }
+
+            return 0
+        }
+
+        result = way
+    }
+
+    return result
+}
+
+// Returns whether two functions are the two forms of one declaration with a `#fwd` parameter.
+private func areForwardForms(program: *const Program, left, right: u32)->bool
+{
+    let first  = ref program.symbols[program.functions[left].symbol]
+    let second = ref program.symbols[program.functions[right].symbol]
+    return first.unit == second.unit and first.token == second.token and hasForward(program, left)
+}
+
+// Tells which of two parameters takes an argument more directly, as [[compareArguments]] does.
+private func compareArgument(body: *Body, argument: *const CallArgument, left, right: u32, leftParam, rightParam: Parameter)->s32
+{
+    let program = body.program
+    let first   = fitOf(body, argument, leftParam)
+    let second  = fitOf(body, argument, rightParam)
+    if first != second
+    {
+        return first > second ? 1 : -1
+    }
+
+    // A function becomes a closure for both, and only one of them fails as it does.
+    let leftType  = deref body.typeOf(closureGoal(program, leftParam.type))
+    let rightType = deref body.typeOf(closureGoal(program, rightParam.type))
+    if leftType.kind == .Closure and
+       rightType.kind == .Closure and
+       (leftType.flags ^ rightType.flags) & .Fail != .Zero
+    {
+        let canFail = argument.isEvaluated ? cast(bool, body.typeOf(argument.value.type).flags & .Fail) : isFallibleLambda(body, argument.node)
+        return canFail == cast(bool, leftType.flags & .Fail) ? 1 : -1
+    }
+
+    // A generic function takes a literal with the type it has when nothing asks for another. The types
+    // of floating point numbers are not told apart. For a character, it wins over a plain `rune` too.
+    let given = body.kindOf(argument.value.type)
+    if TypeTable.isLiteral(given) and
+       given != .FloatLiteral and
+       (given == .CharacterLiteral or leftParam.type != rightParam.type)
+    {
+        let usual   = settle(body, argument.value, argument.node).type
+        let isLeft  = program.function(left).bindings != 0 and leftParam.type == usual
+        let isRight = program.function(right).bindings != 0 and rightParam.type == usual
+        if isLeft != isRight
+        {
+            return isLeft ? 1 : -1
         }
     }
 
@@ -1853,15 +1970,54 @@ private func hasRanks(body: *Body, site: *const CallSite)->bool
     return true
 }
 
-// Stands for the rank of a function that takes a closure, which is compared by pairs too.
+// Stands for the rank of a function that takes a closure or a `#fwd` parameter, which is compared by pairs too.
 private const NoRank = Swag.U64.Max
 
-// Returns a number that is higher for a function that fits a call better, as [[compareFunctions]] says.
+// The bits of a rank below those of the arguments, which take three bits each.
+private const TieBits = 6
+
+// The lowest [[fitOf]] of an argument that has the type of its parameter.
+private const ExactFit = 6_u32
+
+// The lowest [[fitOf]] of an argument that is copied or moved as its parameter asks.
+private const AskedFit = 4_u32
+
+// Returns whether the function of the rank `first` is better than the one of `second`: no argument fits it
+// less, and one fits it more or what comes after the arguments is higher.
+private func outranks(first, second: u64)->bool
+{
+    var left  = first >> TieBits
+    var right = second >> TieBits
+    if left == right
+    {
+        return first > second
+    }
+
+    while right != 0
+    {
+        if left & 7 < right & 7
+        {
+            return false
+        }
+
+        left  >>= 3
+        right >>= 3
+    }
+
+    return true
+}
+
+// Returns what [[outranks]] compares of a function, as [[compareFunctions]] says.
 private func rankOf(body: *Body, site: *const CallSite, function: u32, order: *Array!{u32})->u64
 {
     let program = body.program
     let info    = program.function(function)
     var result  = 0_u64
+    if hasForward(program, function)
+    {
+        return NoRank
+    }
+
     discard matchArguments(body, site, function, order)
     for i in (site.hasReceiver ? 1_u64 : 0_u64) until site.arguments.count
     {

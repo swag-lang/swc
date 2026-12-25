@@ -1141,8 +1141,8 @@ impl MemoryTypes
         return false
     }
 
-    // Finds the addresses of a type, each one once. Returns where they start in `words`, and how many there are.
-    private mtd placeWords(type: TypeId)->u64
+    // Finds the addresses of a type, each one once. Returns where they start in `words`, in the high half, and how many there are.
+    mtd placeWords(type: TypeId)->u64
         where ends .words
     {
         let known = .listed.find(type)
@@ -1158,13 +1158,9 @@ impl MemoryTypes
         return result
     }
 
-    // Returns how many addresses a type has, without a copy of them as `addWords` makes.
-    mtd countWords(type: TypeId)->u64
-        where ends .words => .placeWords(type) & 0xFFFFFFFF
-
-    // Returns one of these addresses.
-    mtd wordOf(type: TypeId, index: u64)->AddressWord
-        where ends .words => .words[(.placeWords(type) >> 32) + index]
+    // Returns one of the addresses that `placeWords` found.
+    #[Swag.Inline]
+    mtd const wordOf(index: u64)->AddressWord => .words[index]
 
     // Adds the addresses that a value of `type` has at `offset`. Those of a long array are not told apart.
     mtd addWords(type: TypeId, offset: u64, words: *Array!{AddressWord})

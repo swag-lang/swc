@@ -191,9 +191,10 @@ impl MemoryChecker
     private mtd judgeUnnamed(event: *const MemoryEvent, root: *const MemoryRoot, place: *const MemoryPlace)
     {
         let isDone = event.object != NoValue and .graph.find(event.object) == .graph.find(place.region)
-        for i in .types.countWords(place.type)
+        let placed = .types.placeWords(place.type)
+        for i in placed >> 32 until (placed >> 32) + (placed & 0xFFFFFFFF)
         {
-            let word = .types.wordOf(place.type, i)
+            let word = .types.wordOf(i)
             if not canShowItself(word.use) or word.offset == AnyOffset
             {
                 continue

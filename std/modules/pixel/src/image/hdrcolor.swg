@@ -199,6 +199,7 @@ public impl HdrColor
     // bytes of its own row, for example with [[Swag.partsOf]]. The rows of an image are stored from the bottom to the top.
     //
     // Panics when the format is not .RGBF16 or .GrayF16, or when `output` is shorter than a row.
+    #[Swag.NoInline]
     mtd const writeRow(output: [..] u8, image: *const ImageLayout, red, green, blue: [*] const f32)
     {
         Swag.assert(image.pixelFormat == .RGBF16 or image.pixelFormat == .GrayF16, "HDR rows need a binary16 image without alpha")

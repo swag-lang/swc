@@ -23,28 +23,32 @@ func sceneTexels()->Array!{Shading.F32x4}
     return result
 }
 
-// Each step of the bloom chain, on sizes that are odd in one direction or not.
+// Each step of the bloom chain, on sizes that are odd in one direction, and down to those smaller than a workgroup.
 #test
 {
     const Source = 0xFFFF_FFFF_u32
-    let half = 45 * 30_u32
-    for isUp in [false, true]
+    let texels = sceneTexels()
+    var chain  = sceneTexels()
+    chain.add(texels.toSlice())
+    for sizes in [cast(Shading.S32x4, [90, 61, 45, 30]), [32, 32, 16, 16], [16, 16, 8, 8], [8, 8, 4, 4], [4, 4, 2, 2], [5, 3, 2, 1]]
     {
-        var twins: ShaderTwins
-        twins.tolerance = 1e-5
-        let texels = sceneTexels()
-        var chain  = sceneTexels()
-        chain.add(texels.toSlice())
-        twins.add(chain.toSlice())
-        twins.addTexture(Width, Height, .Rgba32Float, texels.toSlice())
-        let push = Shading.BloomPush{
-            tables: [0, 0, 0, isUp ? 1 : 0],
-            sizes: isUp ? [45, 30, 90, 61] : [90, 61, 45, 30],
-            offsets: isUp ? [0, half, Source, 0] : [Source, half, 0, 0]}
-        twins.compare!{Shading.BloomPush}(PostProcess.BloomShaders, push, func(push: *Shading.BloomPush, tables: [..] const u32)
+        for isUp in [false, true]
         {
-            push.tables = [tables[0], tables[1], tables[2], push.tables.w]
-        }, [12, 8, 1])
+            var twins: ShaderTwins
+            twins.tolerance = 1e-5
+            twins.add(chain.toSlice())
+            twins.addTexture(Width, Height, .Rgba32Float, texels.toSlice())
+            let half    = cast(u32, sizes.x * sizes.y)
+            let isFirst = sizes.x == cast(s32, Width)
+            let push    = Shading.BloomPush{
+                tables: [0, 0, 0, isUp ? 1 : 0],
+                sizes: isUp ? sizes.zwxy : sizes,
+                offsets: isUp ? [0, half, isFirst ? Source : half, 0] : [isFirst ? Source : 0, half, 0, 0]}
+            twins.compare!{Shading.BloomPush}(PostProcess.BloomShaders, push, func(push: *Shading.BloomPush, tables: [..] const u32)
+            {
+                push.tables = [tables[0], tables[1], tables[2], push.tables.w]
+            }, [cast(u32, push.sizes.z + 7) / 8, cast(u32, push.sizes.w + 7) / 8, 1])
+        }
     }
 }
 

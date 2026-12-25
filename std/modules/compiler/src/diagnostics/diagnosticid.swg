@@ -563,6 +563,7 @@ enum DiagnosticId: u16
     StrictErrMovedValue
     StrictErrEscapingView
     StrictErrMissingClause
+    StrictErrUnsaidEffect
     StrictErrWrongResult
     StrictErrSharedArgument
     StrictErrUnmarkedPointer
@@ -1278,6 +1279,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "the closure of '{param}' can run after the call, and the signature does not say it; [help] add 'where <place> keeps {param}' to the function, or give the closure only to a parameter that runs it during the call"},
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "another task can run on this thread during this, and the signature does not say it; [help] add 'where ends {type}' to the function"},
     {.StrictErrMissingClause,                      "strict_err_missing_clause",                         .Error,   "this waits, and the signature does not say it; [help] add 'where {tok}' to the function"},
+    {.StrictErrUnsaidEffect,                       "strict_err_unsaid_effect",                          .Error,   "'{value}' does not say {what}, which '{sym}' does; [help] add {values} to the method of the interface"},
+    {.StrictErrUnsaidEffect,                       "strict_err_unsaid_effect",                          .Error,   "the signature of '{sym}' does not say {what}, which its body does; [help] add {values} to it"},
     {.StrictErrWrongResult,                        "strict_err_wrong_result",                          .Error,   "the result cannot show '{value}', which the signature does not say; [help] add 'where result from {value}'"},
     {.StrictErrWrongResult,                        "strict_err_wrong_result",                          .Error,   "'{sym}' needs a clause that says which parameter its result shows; [help] add 'where result from <parameter>'"},
     {.StrictErrSharedArgument,                     "strict_err_shared_argument",                       .Error,   "this argument cannot show what '{value}' ends; [help] copy the argument before the call"},

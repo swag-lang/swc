@@ -19,6 +19,8 @@ internal struct MemoryFileData
 
 private const MemoryComponent = ".swag-memory"
 private var g_MemoryMutex: Swag.Mutex
+
+#[Swag.GuardedBy("g_MemoryMutex")]
 private var g_MemoryFiles: HashTable!{String, MemoryFileData}
 
 impl MemoryFile
@@ -42,13 +44,13 @@ impl MemoryFile
         let id      = Guid128.random()
         let version = Version{host: .Memory, id: id.words, sizeBytes: bytes.count, linkCount: 1}
         let data    = MemoryFileData{bytes: SharedBytes.create(#move bytes), version: version}
-        g_MemoryMutex.lock()
-        defer g_MemoryMutex.unlock()
+        Sync.scopedLock(ref g_MemoryMutex)
         if g_MemoryFiles.tryFind(path)
         {
             fail Errors.BadParameterError{"memory file name already exists"}
         }
 
+        Memory.useProcessAllocator()
         g_MemoryFiles.add(path, data)
         return MemoryFile{name: path}
     }
@@ -64,9 +66,12 @@ impl MemoryFile
             return
         }
 
-        g_MemoryMutex.lock()
-        g_MemoryFiles.remove(.name)
-        g_MemoryMutex.unlock()
+        scope
+        {
+            Sync.scopedLock(ref g_MemoryMutex)
+            g_MemoryFiles.remove(.name)
+        }
+
         .name.clear()
     }
 
@@ -90,8 +95,7 @@ internal func memoryFileData(name: string)->MemoryFileData
 
     var key = String.from(name)
     Path.normalize(ref key)
-    g_MemoryMutex.lock()
-    defer g_MemoryMutex.unlock()
+    Sync.scopedLock(ref g_MemoryMutex)
     if let current = g_MemoryFiles.tryFind(key)
     {
         return current.value

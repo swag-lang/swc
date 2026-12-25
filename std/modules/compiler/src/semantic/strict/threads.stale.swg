@@ -25,6 +25,13 @@ struct GuardedWait
     taken: u32     // Instruction that took the lock
 }
 
+// Holds an access to an atomic under a lock that nobody shares.
+struct LockedAtomic
+{
+    at:    u32
+    taken: u32     // Instruction that takes the lock, or `NoValue` when the caller has it
+}
+
 // Holds something that several tasks can write.
 private struct StaleStorage
 {
@@ -59,6 +66,7 @@ struct StaleChecker
         origins:   ThreadOrigins
         found:     Array!{ThreadOrigin}
         storages:  Array!{StaleStorage}
+        atomics:   Array!{LockedAtomic}
         events:    Array!{StaleAccess}     // Where a lock was given back or taken, for each storage
         reads:     Array!{StaleAccess}
         writes:    Array!{StaleAccess}
@@ -80,9 +88,11 @@ struct StaleChecker
 impl StaleChecker
 {
     // Adds to `findings` the mistakes of a function.
-    mtd check(function: *const StrictFunction, uses: *const Array!{GuardedUse}, waits: *const Array!{GuardedWait}, findings: *Array!{StrictFinding})
+    mtd check(function: *const StrictFunction, uses: *const Array!{GuardedUse}, waits: *const Array!{GuardedWait}, atomics: *const Array!{LockedAtomic}, findings: *Array!{StrictFinding})
     {
         .function = function
+        .atomics.clear()
+        .atomics.add(atomics.toSlice())
         if .hasBoth(uses)
         {
             .origins.read(function.code, function.info, function.effects.testCalls())
@@ -278,7 +288,7 @@ private impl StaleChecker
         {
             let storage = .storageOf(.origins.places.argumentOf(inst, i))
             .addRead(at, storage)
-            if writesArgument(program, callee, i) and not isElementOf(program, ref program.functions[callee])
+            if changesArgument(program, callee, i)
             {
                 .addWrite(at, storage)
             }
@@ -742,13 +752,46 @@ private impl StaleChecker
                 continue
             }
 
-            if .storages[write.storage].isAtomic or .isOld(read, write.at)
+            let isOld = .storages[write.storage].isAtomic ? not .isDoneOnce(read, write) : .isOld(read, write.at)
+            if isOld
             {
                 result |= bit
             }
         }
 
         return result
+    }
+
+    // Returns whether an atomic takes a constant under the lock where it was read, as a flag that tells that something is ready.
+    //
+    // Whoever tests it again under this lock sees what another task did first. The value itself is not made from the old one.
+    mtd const isDoneOnce(read, write: *const StaleAccess)->bool
+    {
+        let code  = .function!.code
+        let first = .lockAt(read.at)
+        let last  = .lockAt(write.at)
+        let inst  = ref code.code[write.at]
+        if first == null or
+           last == null or
+           first.taken != last.taken or
+           inst.op != .Call or
+           inst.imm != 2
+        {
+            return false
+        }
+
+        let given = .origins.definitionOf(.origins.places.argumentOf(inst, 1))
+        return given != NoValue and code.code[given].op == .Const
+    }
+
+    mtd const lockAt(at: u32)->maybe *const LockedAtomic
+    {
+        for ref item in .atomics where item.at == at
+        {
+            return item
+        }
+
+        return null
     }
 
     // Returns whether a path goes from a read to an instruction through the lock, without reading again.
@@ -847,7 +890,7 @@ private func isReturn(code: *const IrFunction, block: u32)->bool
 }
 
 // Returns the name of a method of `Swag.AtomicValue`, or an empty text for any other function.
-private func nameOfAtomicCall(program: *const Program, function: u32)->string
+func nameOfAtomicCall(program: *const Program, function: u32)->string
 {
     let info = ref program.functions[function]
     if info.symbol == 0 or

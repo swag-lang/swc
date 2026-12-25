@@ -33,7 +33,11 @@ struct TypeFaceCacheKey
 
 impl Hash.IHash32 for TypeFaceCacheKey
 {
-    mtd const impl compute()->u32 => Hash.hash32(.name) ^ Hash.hash32(.index) ^ Hash.hash32(.style)
+    mtd const impl compute()->u32
+        where never locks
+    {
+        return Hash.hash32(.name) ^ Hash.hash32(.index) ^ Hash.hash32(.style)
+    }
 }
 
 var g_HashTypeFace: HashTable!{TypeFaceCacheKey, *TypeFace}
@@ -64,7 +68,8 @@ impl TypeFace
             return here.value
         }
 
-        let allocator = unwrap (Swag.getContext().defaultAllocator orelse Swag.getContext().allocator)
+        Memory.useProcessAllocator()
+        let allocator = unwrap Swag.getContext().allocator
         let tf        = Memory.new!{TypeFace}(allocator)
         tf.allocationAllocator = allocator
         defer #fail Memory.delete(tf, allocator)
@@ -81,7 +86,8 @@ impl TypeFace
 
         tf.faceLoaded = true
 
-        g_HashTypeFace.add(key, tf)
+        // A copy of a string takes the allocator of the string: the key that stays is a new one.
+        g_HashTypeFace.add(TypeFaceCacheKey{String.from(fullName), faceIndex}, tf)
         return tf
     }
 
@@ -230,7 +236,8 @@ public impl TypeFace
             return here.value
         }
 
-        let allocator = unwrap (Swag.getContext().defaultAllocator orelse Swag.getContext().allocator)
+        Memory.useProcessAllocator()
+        let allocator = unwrap Swag.getContext().allocator
         let tf        = Memory.new!{TypeFace}(allocator)
         tf.allocationAllocator = allocator
         defer #fail Memory.delete(tf, allocator)
@@ -260,7 +267,8 @@ public impl TypeFace
             tf.forceItalic = (style == .Italic or style == .BoldItalic) and not tf.isItalic()
         }
 
-        g_HashTypeFace.add(key, tf)
+        // A copy of a string takes the allocator of the string: the key that stays is a new one.
+        g_HashTypeFace.add(TypeFaceCacheKey{String.from(fullName), key.index, key.style}, tf)
         return tf
     }
 

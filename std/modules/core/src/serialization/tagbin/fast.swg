@@ -78,12 +78,19 @@ public struct FastRecord
 
 private
 {
-    var g_FastBuilding: Array!{u64}
-    var g_FastPlans:    HashTable!{u64, *FastRecord}
-    var g_FastPool:     ArrayPtr!{FastRecord}
+    #[Swag.Level("FastPlan")]
+    var g_FastLock: Swag.RWLock
+
+    #[Swag.GuardedBy("g_FastLock")]
+    var g_FastPlans: HashTable!{u64, *FastRecord}
+
+    #[Swag.GuardedBy("g_FastLock")]
+    var g_FastPool: ArrayPtr!{FastRecord}
+
+    #[Swag.GuardedBy("g_FastLock")]
     var g_FastRejected: HashTable!{u64, bool}
-    var g_FastLock:     Swag.RWLock
-    var g_FastEnabled:  bool = true
+
+    var g_FastDisabled: Swag.AtomicValue!{u32}
 }
 
 // Turns the fast typed path on or off for the whole process. Differential tests disable it to
@@ -91,7 +98,16 @@ private
 #[Swag.NoDoc]
 public func setFastPathEnabled(enabled: bool)
 {
-    g_FastEnabled = enabled
+    g_FastDisabled.store(enabled ? 0 : 1)
+}
+
+// Builds one root record. No lock is held: the default value and the end of a field can run the code of a program, which can
+// use this module too.
+private struct FastBuilder
+{
+    types:      Array!{u64}     // Those being built, from the root
+    records:    ArrayPtr!{FastRecord}     // The root first
+    hintCursor: u64
 }
 
 // Number of hint slots a field owns.
@@ -195,7 +211,7 @@ internal func fastIsValidText(bytes: [..] const u8)->bool
 }
 
 // Classifies the element type of an array field, dynamic or static.
-private func fastArrayKind(element: typeinfo, field: *FastField, hintCursor: *u64)->bool fail
+private func fastArrayKind(element: typeinfo, field: *FastField, builder: *FastBuilder)->bool fail
 {
     field.element = element
     if Reflection.isEnum(element)
@@ -245,7 +261,7 @@ private func fastArrayKind(element: typeinfo, field: *FastField, hintCursor: *u6
     {
         field.kind     = .RecordArray
         field.zeroInit = fastHasZeroDefault(element)
-        field.record   = try fastPlanForNested(assume cast(*const Swag.TypeInfoStruct, element), hintCursor)
+        field.record   = try fastPlanForNested(assume cast(*const Swag.TypeInfoStruct, element), builder)
         return field.record != null
     }
 
@@ -282,7 +298,7 @@ private func fastHasZeroDefault(type: typeinfo)->bool
 }
 
 // Classifies the type of a record field, or returns false when it needs the general path.
-private func fastFieldKind(fieldType: typeinfo, field: *FastField, hintCursor: *u64)->bool fail
+private func fastFieldKind(fieldType: typeinfo, field: *FastField, builder: *FastBuilder)->bool fail
 {
     if Reflection.isEnum(fieldType)
     {
@@ -329,7 +345,7 @@ private func fastFieldKind(fieldType: typeinfo, field: *FastField, hintCursor: *
         }
 
         field.fixedCount = arrayType.count
-        return try fastArrayKind(Reflection.resolveAliases(arrayType.pointedType), field, hintCursor)
+        return try fastArrayKind(Reflection.resolveAliases(arrayType.pointedType), field, builder)
     }
 
     if not Reflection.isStruct(fieldType)
@@ -346,7 +362,7 @@ private func fastFieldKind(fieldType: typeinfo, field: *FastField, hintCursor: *
     let elementType = Reflection.dynamicArrayElementType(fieldType)
     if elementType
     {
-        return try fastArrayKind(Reflection.resolveAliases(elementType), field, hintCursor)
+        return try fastArrayKind(Reflection.resolveAliases(elementType), field, builder)
     }
 
     // A tuple keeps the generic `Value` rules for its own content; only that field takes the
@@ -370,24 +386,24 @@ private func fastFieldKind(fieldType: typeinfo, field: *FastField, hintCursor: *
     if fastIsPlainStruct(fieldType)
     {
         field.kind   = .Record
-        field.record = try fastPlanForNested(assume cast(*const Swag.TypeInfoStruct, fieldType), hintCursor)
+        field.record = try fastPlanForNested(assume cast(*const Swag.TypeInfoStruct, fieldType), builder)
         return field.record != null
     }
 
     return false
 }
 
-private func fastBuildRecord(type: *const Swag.TypeInfoStruct, record: *FastRecord, hintCursor: *u64)->bool fail
+private func fastBuildRecord(type: *const Swag.TypeInfoStruct, record: *FastRecord, builder: *FastBuilder)->bool fail
 {
     // A record that contains itself has no bounded depth; leave it to the general path.
     let key = cast(u64, type)
-    if g_FastBuilding.contains(key) or g_FastBuilding.count >= FastMaxDepth
+    if builder.types.contains(key) or builder.types.count >= FastMaxDepth
     {
         return false
     }
 
-    g_FastBuilding.add(key)
-    defer discard g_FastBuilding.popBack()
+    builder.types.add(key)
+    defer discard builder.types.popBack()
 
     let plan = try Serialization.tagBinPlanFor(type)
     if plan.hasISerialize or Reflection.hasAttribute(type, Serialization.Compress)
@@ -400,8 +416,8 @@ private func fastBuildRecord(type: *const Swag.TypeInfoStruct, record: *FastReco
     record.sidecarOffset = plan.unknownFieldsOffset
     record.typeId        = plan.typeId
     record.version       = plan.version
-    record.hintBase      = deref hintCursor
-    deref hintCursor     += plan.fields.count * FastHintStride
+    record.hintBase      = builder.hintCursor
+    builder.hintCursor   += plan.fields.count * FastHintStride
 
     for ref planned in plan.fields
     {
@@ -423,7 +439,7 @@ private func fastBuildRecord(type: *const Swag.TypeInfoStruct, record: *FastReco
         }
 
         let fieldType = Reflection.resolveAliases(planned.value.pointedType)
-        if not try fastFieldKind(fieldType, ref field, hintCursor)
+        if not try fastFieldKind(fieldType, ref field, builder)
         {
             return false
         }
@@ -445,10 +461,10 @@ private func fastBuildRecord(type: *const Swag.TypeInfoStruct, record: *FastReco
 }
 
 // Builds a nested plan without registering it, so nested plans stay owned by their root.
-private func fastPlanForNested(type: *const Swag.TypeInfoStruct, hintCursor: *u64)->maybe *const FastRecord fail
+private func fastPlanForNested(type: *const Swag.TypeInfoStruct, builder: *FastBuilder)->maybe *const FastRecord fail
 {
-    let nested = g_FastPool.addNew()
-    if not try fastBuildRecord(type, nested, hintCursor)
+    let nested = builder.records.addNew()
+    if not try fastBuildRecord(type, nested, builder)
     {
         return null
     }
@@ -461,7 +477,7 @@ private func fastPlanForNested(type: *const Swag.TypeInfoStruct, hintCursor: *u6
 #[Swag.NoDoc]
 public func fastPlanFor(type: *const Swag.TypeInfoStruct)->maybe *const FastRecord fail
 {
-    if not g_FastEnabled
+    if g_FastDisabled.load() != 0
     {
         return null
     }
@@ -482,6 +498,12 @@ public func fastPlanFor(type: *const Swag.TypeInfoStruct)->maybe *const FastReco
         }
     }
 
+    Memory.useProcessAllocator()
+    var builder: FastBuilder
+    let root    = builder.records.addNew()
+    let isBuilt = try fastBuildRecord(type, root, ref builder)
+
+    // Another thread can have built the plan meanwhile.
     Sync.scopedLock(ref g_FastLock)
     let existing = g_FastPlans.tryFind(key)
     if existing
@@ -489,21 +511,19 @@ public func fastPlanFor(type: *const Swag.TypeInfoStruct)->maybe *const FastReco
         return existing.value
     }
 
-    if g_FastRejected.tryFind(key)
+    if not isBuilt
     {
+        if not g_FastRejected.contains(key)
+        {
+            g_FastRejected.add(key, true)
+        }
+
         return null
     }
 
-    let root       = g_FastPool.addNew()
-    var hintCursor = 0_u64
-    let built      = try fastBuildRecord(type, root, ref hintCursor)
-    if not built
-    {
-        g_FastRejected.add(key, true)
-        return null
-    }
-
-    root.hintCount = hintCursor
+    root.hintCount = builder.hintCursor
+    g_FastPool.add(builder.records.toSlice())
+    builder.records.detachAll()
     g_FastPlans.add(key, root)
     return root
 }

@@ -122,14 +122,14 @@ func testSetupGlobalMain(main: *MainWnd)
     Swag.require(Gui.Testing.actionUpdate!{ActionToolMode}(f.main, ActionToolMode.Shape, ref tool))
     Swag.require(tool.disabled)
 
-    let loading = g_UpdatingLib
+    let loading = g_UpdatingLib.load()
     let spinner = f.main.libWnd.view.imgSpin
-    g_UpdatingLib = true
+    g_UpdatingLib.store(1)
     spinner.show()
     Swag.require(Gui.Testing.actionExecute!{ActionGlobal}(f.main, ActionGlobal.ShowLibrary))
     Swag.require(not f.main.libraryMode)
     Swag.require(not spinner.isLocallyVisible())
-    g_UpdatingLib = loading
+    g_UpdatingLib.store(loading)
     Swag.require(f.main.editArea.isLocallyVisible())
     tool = Gui.Testing.commandState(ActionToolMode.Shape)
     Swag.require(Gui.Testing.actionUpdate!{ActionToolMode}(f.main, ActionToolMode.Shape, ref tool))

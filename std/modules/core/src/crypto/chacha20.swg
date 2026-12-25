@@ -870,6 +870,7 @@ internal func validateChaCha20Xor(key, nonce: [..] const u8, sourceSize, destina
 // when destination overlaps the key or nonce, and with [[Core.Errors.OverflowError]] when the
 // input needs more blocks than the counter range starting at `initialCounter` provides.
 func chacha20Xor(key, nonce, source: [..] const u8, destination: [..] u8, initialCounter = 0_u32) fail
+    where lends destination
 {
     try validateChaCha20Xor(key, nonce, source.count, destination.count, initialCounter)
 

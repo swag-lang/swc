@@ -2,6 +2,8 @@
 //! Supported: Lossless vertical strips of 12- to 16-bit samples in the standard 6×6 filter arrangement.
 //! Role: Reconstructs the stored samples from adaptive codes of their spatial prediction differences.
 
+#global #[Swag.StrictSafety]
+
 #global namespace Raw
 
 using Swag, Core, Core.Errors

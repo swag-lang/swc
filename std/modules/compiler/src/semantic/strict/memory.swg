@@ -372,7 +372,7 @@ impl MemoryChecker
         if signature.isInferred
         {
             signature.found   = .facts
-            signature.isFound = true
+            signature.isFound = not .graph.isOver()
             signature.leaves  = .leaves
         }
     }

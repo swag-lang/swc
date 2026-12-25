@@ -1,0 +1,2 @@
+# Clauses that public functions do not say, although the check finds them in their bodies: see tools/clauses.py.
+# module | function | clause | reason

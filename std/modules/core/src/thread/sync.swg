@@ -1,4 +1,6 @@
 #global namespace Sync
+#global #[Swag.LevelOrder("Log", "Console", "FastPlan", "Plan")]
+#global #[Swag.StrictSafety]
 
 // Locks `syncObj` exclusively until the end of the calling scope.
 #[Swag.Mixin]

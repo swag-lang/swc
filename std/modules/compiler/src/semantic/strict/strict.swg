@@ -151,6 +151,19 @@ func checkStrict(program: *Program, workers = 0_u32)
     var signatures: StrictSignatures
     var effects:    ThreadEffects
     signatures.read(program)
+    if program.checksClauses
+    {
+        // What each function does beside its clauses goes to those that call it, whatever their source.
+        for index in list
+        {
+            signatures.change(index).isInferred = true
+        }
+
+        units.clear()
+        units.add(StrictUnit{})
+        units[0].functions = list
+    }
+
     effects.read(program, ref signatures, ref list)
     readLends(program, ref signatures, ref effects)
 
@@ -160,6 +173,13 @@ func checkStrict(program: *Program, workers = 0_u32)
     discard states.emplaceInitAddress(threads)
 
     checkUnits(program, ref states, ref units, ref signatures, ref effects)
+
+    if program.checksClauses
+    {
+        var check = ClauseCheck{program: program, signatures: ref signatures}
+        check.run(ref list)
+        return
+    }
 
     // A source that relied on a field that shows its own object is judged again, now that all of these are known.
     var stores: Array!{SelfStore}
@@ -247,6 +267,15 @@ private func checkUnits(program: *const Program, states: *Array!{StrictWorker}, 
                     code: ref program.module.functions[info.target],
                     marks: ref program.marks[info.target],
                     effects: effects}
+                if program.checksClauses
+                {
+                    // Nothing was known of those that call each other in a circle.
+                    signatures.change(index).isInferred = true
+                    state.memory.check(ref function, ref unit.findings)
+                    state.memory.tell(signatures.change(index))
+                    continue
+                }
+
                 state.memory.check(ref function, ref unit.findings)
                 state.threads.check(ref function, ref unit.findings)
                 state.values.check(ref function, ref unit.findings)
@@ -325,7 +354,7 @@ impl StrictWorker
             if callee != NoValue and
                signatures.of(callee).isInferred and
                program.functions[callee].bodyState == .Done and
-               program.functions[callee].unit == info.unit
+               (program.functions[callee].unit == info.unit or program.checksClauses)
             {
                 .visit(program, signatures, callee)
             }

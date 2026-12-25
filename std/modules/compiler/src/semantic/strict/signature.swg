@@ -33,6 +33,7 @@ struct StrictFact
     kind:   ClauseKind
     place:  StrictPlace
     source: StrictPlace     // What `Keeps` keeps
+    isView: bool            // The result only shows what the place does, and not the place
 }
 
 // Tells where a variable of the module is in its data.

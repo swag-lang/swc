@@ -55,3 +55,43 @@ private const Source =
     let actual = work.run("sema -f c.swg")
     Swag.require(Utf8.contains(actual, "c.swg:2:31-36: error[sema_err_shader_not_named]: 'Swag.shaderOf' needs the name of a function that has the attribute 'Swag.Shader'\n"), actual.toString())
 }
+
+// A generic function makes a shader for each list of constants that the program names, wherever it does.
+#test
+{
+    var work: DriverWorkspace
+    work.add("g.swg",
+             """
+            struct Push { target: u32 }
+            enum Pass { Lit, Shadow }
+
+            #[Swag.Shader(.Compute), Swag.Workgroup(8)]
+            func trace!{Count: u32, IsBig: bool, Kind: Pass = .Lit}(push: Push)
+            {
+                let target = Swag.Gpu.buffer!{u32}(0, 2, push.target)
+                #static if IsBig { target[1] = Count; }
+                target[0] = Kind == .Shadow ? 5_u32 : Count
+            }
+
+            func codeOf!{IsBig: bool}()->*const Swag.ShaderCode => Swag.shaderOf(trace!{4, IsBig})
+
+            #main
+            {
+                Swag.require(Swag.shaderOf(trace!{4, true}) == codeOf!{true}())
+                for code in [codeOf!{false}(), codeOf!{true}(), Swag.shaderOf(trace!{3, false, .Shadow})]
+                {
+                    Swag.require(code.words[0] == 0x0723_0203 and code.workgroup[0] == 8)
+                    Swag.print(code.name, "\\n")
+                }
+            }
+        """)
+    let actual = work.run("run -f g.swg -e jit")
+    Swag.require(Utf8.contains(actual, "trace!{4, false, 0}\n") and
+                 Utf8.contains(actual, "trace!{4, true, 0}\n") and
+                 Utf8.contains(actual, "trace!{3, false, 1}\n"),
+                 actual.toString())
+
+    work.add("t.swg", "struct P { a: u32 }\n#[Swag.Shader(.Compute)] func f!{T}(p: P) {}\n#main { discard Swag.shaderOf(f!{u32}) }\n")
+    let wrong = work.run("sema -f t.swg")
+    Swag.require(Utf8.contains(wrong, "a shader cannot have a generic argument that is not a number, a boolean or a value of an enumeration"), wrong.toString())
+}

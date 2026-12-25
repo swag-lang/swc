@@ -133,3 +133,71 @@ func failLate() fail
         Swag.init(ref work, 1)
     }
 }
+
+// The turns of a loop start alike too, those of the thread that waits included.
+#test
+{
+    var wrong: Swag.AtomicValue!{u32}
+    withScratch()
+    {
+        let installed = Swag.getContext().allocator
+        for count in [1_u64, 2, 500]
+        {
+            for 20
+            {
+                parallel for |ref wrong| _ in count
+                {
+                    if not hasDefault()
+                    {
+                        wrong.add(1)
+                    }
+                }
+            }
+
+            Swag.require(Swag.getContext().allocator == installed)
+        }
+
+        // A loop that fails gives it back too.
+        catch
+        {
+            try parallel for |ref wrong| index in 50_u64
+            {
+                if not hasDefault()
+                {
+                    wrong.add(1)
+                }
+
+                if index == 20
+                {
+                    fail LateError{}
+                }
+            }
+        }
+
+        Swag.require(Swag.getContext().allocator == installed)
+    }
+
+    Swag.require(wrong.load() == 0)
+}
+
+func countsWrongTurns()->u32
+{
+    var wrong: u32
+    withScratch()
+    {
+        parallel for |ref wrong| _ in 4_u64
+        {
+            if not hasDefault()
+            {
+                wrong += 1
+            }
+        }
+
+        wrong += hasDefault() ? 1 : 0
+    }
+
+    return wrong
+}
+
+// The compiler gives the same answer when it runs the loop.
+#assert(countsWrongTurns() == 0)

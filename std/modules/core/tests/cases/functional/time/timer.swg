@@ -103,3 +103,32 @@ func timerOwnedContextCallback(_: *Time.Timer)
     Swag.require(g_timerOwnedBad.load() == 0)
     Swag.require(Errors.message(creatorError) == "the creator retains its own copied error message")
 }
+
+var g_TimerHasDefault: Swag.AtomicFlag
+var g_TimerDone:       Swag.AtomicFlag
+
+func timerAllocatorCallback(_: *Time.Timer)
+{
+    let context = Swag.getContext()
+    if context.allocator == context.defaultAllocator
+    {
+        discard g_TimerHasDefault.raise()
+    }
+
+    discard g_TimerDone.raise()
+}
+
+// A timer can last longer than the block that creates it, so that its callbacks do not take the allocator of this block.
+#test
+{
+    g_TimerHasDefault.reset()
+    g_TimerDone.reset()
+    Memory.withTemporaryAllocator()
+    {
+        var timer = expect Time.Timer.create(1_ms, ref timerAllocatorCallback)
+        Threading.waitUntil("the timer fires", func||()->bool => g_TimerDone.isRaised())
+        timer.release()
+    }
+
+    Swag.require(g_TimerHasDefault.isRaised())
+}

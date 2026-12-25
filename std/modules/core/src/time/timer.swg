@@ -6,11 +6,12 @@ internal alias TimerHandle = maybe *const void
 
 // Owns a timer that invokes a callback on a dedicated worker thread.
 //
-// Each callback inherits the creating thread's allocator policy and user context values,
-// with independent temporary storage and error state. Each timer owns one worker: its callbacks
+// Each callback starts from the default allocator, whatever allocator is installed where the timer is
+// created. It inherits the user context values of the creating thread, with independent temporary
+// storage and error state. Each timer owns one worker: its callbacks
 // are serialized, use a monotonic deadline, and coalesce missed periods. Different timers can
 // invoke their callbacks concurrently.
-// The timer and the allocator or user state its callbacks borrow must stay alive until
+// The timer and the user state its callbacks borrow must stay alive until
 // [[Core.Time.Timer.release]] returns. The timer must not move while it is armed.
 #[Swag.NoCopy]
 struct Timer
@@ -29,7 +30,7 @@ internal func timerEntry(param: maybe *void)
     let timer = cast(*Timer, unwrap param)
 
     // Each callback gets fresh mutable runtime state; the stored timer context contains only
-    // inherited policy and user values.
+    // settings and user values.
     let previous = Swag.getContext()
     defer Swag.setContext(previous)
     var context = timer.context
@@ -75,7 +76,8 @@ impl Timer
         .callback = callback
         .context  = deref Swag.getContext()
 
-        // Keep the inherited policy, but give callbacks independent mutable storage.
+        // Keep the settings, but give callbacks independent mutable storage. The timer can last longer than the block that
+        // creates it, and than the allocator of this block.
         with .context
         {
             let tempCapacity  = .tempAllocator.capacity
@@ -83,7 +85,8 @@ impl Timer
 
             .resetThreadState()
 
-            let allocator = unwrap .allocator
+            let allocator = unwrap (.defaultAllocator orelse .allocator)
+            .allocator = allocator
             .tempAllocator.setCapacity(tempCapacity, allocator)
             .errorAllocator.setCapacity(errorCapacity, allocator)
         }

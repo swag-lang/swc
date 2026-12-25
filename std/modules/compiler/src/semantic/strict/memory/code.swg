@@ -27,6 +27,7 @@ impl MemoryChecker
 
             .events.clear()
             .stores.clear()
+            .innerStores.clear()
             .items.clear()
             .gives.clear()
             .moved.clear()

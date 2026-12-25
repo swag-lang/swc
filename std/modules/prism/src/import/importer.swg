@@ -187,7 +187,7 @@ private func stateless(type: *const Swag.TypeInfoStruct)->ISceneImporter
 
 impl Scene
 {
-    private var customImporters: Array!{RegisteredImporter}
+    private var customImporters: SharedList!{RegisteredImporter}
 
     // Returns the registered importer claiming the extension of `fileName`, or null.
     private func importerFor(fileName: string)->maybe *const RegisteredImporter
@@ -198,7 +198,7 @@ impl Scene
             return importer
         }
 
-        for ref importer in customImporters where importer.format.matchesExtension(extension)
+        for importer in customImporters where importer.format.matchesExtension(extension)
         {
             return importer
         }
@@ -223,7 +223,7 @@ impl Scene
             extensionSeen = extensionSeen or importer == extensionMatch
         }
 
-        for ref importer in customImporters where stateless(importer.type).matches(head)
+        for importer in customImporters where stateless(importer.type).matches(head)
         {
             selected      = importer
             matchCount    += 1
@@ -255,12 +255,7 @@ impl Scene
             return
         }
 
-        for ref importer in customImporters where importer.type == type
-        {
-            return
-        }
-
-        customImporters.add({stateless(type).format(), type})
+        customImporters.addOnce({stateless(type).format(), type}, func|type|(importer) => importer.type == type)
     }
 }
 
@@ -277,7 +272,7 @@ public impl Scene
     // Registers an importer described by reflection, unless that type is already registered.
     //
     // `type` must implement [[Prism.ISceneImporter]]. Registration updates the module's shared
-    // registry and is not synchronized with a concurrent load.
+    // registry, while other threads can load: a load already in progress keeps its importer.
     func registerImporter(type: *const Swag.TypeInfoStruct)
     {
         registerCustomImporter(type)
@@ -289,13 +284,13 @@ public impl Scene
     func importableFormats()->Array!{SceneFormat}
     {
         var result: #returntype
-        result.reserve(BuiltinImporters.count + customImporters.count)
+        result.reserve(BuiltinImporters.count + customImporters.count())
         for ref importer in BuiltinImporters
         {
             result.add(importer.format)
         }
 
-        for ref importer in customImporters
+        for importer in customImporters
         {
             result.add(importer.format)
         }

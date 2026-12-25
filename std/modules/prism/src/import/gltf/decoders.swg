@@ -172,15 +172,25 @@ internal struct DecoderRegistry {}
 
 internal impl DecoderRegistry
 {
+    // Nothing of a decoder is called under this lock.
+    var lock: Swag.Mutex
+
+    #[Swag.GuardedBy("lock")]
     var bufferViews: Array!{DecoderEntry}
-    var images:      Array!{DecoderEntry}
-    var primitives:  Array!{DecoderEntry}
+
+    #[Swag.GuardedBy("lock")]
+    var images: Array!{DecoderEntry}
+
+    #[Swag.GuardedBy("lock")]
+    var primitives: Array!{DecoderEntry}
 
     func register(type: *const Swag.TypeInfoStruct)
     {
         func store(entries: *Array!{DecoderEntry}, extension: string, names: [..] const string, type: *const Swag.TypeInfoStruct)
         {
             Swag.assert(Slice.contains(names, extension), "the decoder's extension is not one the importer reads")
+            Sync.scopedLock(ref lock)
+            Memory.useProcessAllocator()
             for ref entry in deref entries where entry.extension == extension
             {
                 entry.type = type
@@ -224,14 +234,16 @@ internal impl DecoderRegistry
             }
         }
 
+        Sync.scopedLock(ref lock)
         remove(ref bufferViews, type)
         remove(ref images, type)
         remove(ref primitives, type)
     }
 
-    func find(entries: Array!{DecoderEntry}, extension: string)->maybe *const Swag.TypeInfoStruct
+    func find(entries: *const Array!{DecoderEntry}, extension: string)->maybe *const Swag.TypeInfoStruct
     {
-        for entry in entries where entry.extension == extension
+        Sync.scopedLock(ref lock)
+        for entry in deref entries where entry.extension == extension
         {
             return entry.type
         }
@@ -252,7 +264,7 @@ internal impl DecoderRegistry
     // Returns the type that decodes the buffer views of `extension`, or null.
     func bufferViewDecoderType(extension: string)->maybe *const Swag.TypeInfoStruct
     {
-        if let type = find(bufferViews, extension)
+        if let type = find(ref bufferViews, extension)
         {
             return type
         }
@@ -267,7 +279,7 @@ internal impl DecoderRegistry
 
     func imageDecoder(extension: string)->maybe IImageDecoder
     {
-        if let type = find(images, extension)
+        if let type = find(ref images, extension)
         {
             return Swag.makeInterface(null, type, IImageDecoder)
         }
@@ -288,7 +300,7 @@ internal impl DecoderRegistry
     // Returns the type that decodes the primitives of `extension`, or null.
     func primitiveDecoderType(extension: string)->maybe *const Swag.TypeInfoStruct
     {
-        if let type = find(primitives, extension)
+        if let type = find(ref primitives, extension)
         {
             return type
         }
@@ -304,9 +316,9 @@ internal impl DecoderRegistry
     // Reports whether an extension of one of the families can be read.
     func canRead(extension: string)->bool
     {
-        return find(bufferViews, extension) != null or
-               find(images, extension) != null or
-               find(primitives, extension) != null or
+        return find(ref bufferViews, extension) != null or
+               find(ref images, extension) != null or
+               find(ref primitives, extension) != null or
                Slice.contains(BufferViewExtensionNames, extension) or
                Slice.contains(PrimitiveExtensionNames, extension) or
                Slice.contains(BuiltinImageExtensionNames, extension)

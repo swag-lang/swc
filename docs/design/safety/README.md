@@ -342,6 +342,11 @@ ends with the scope. A shared lock lets read: a write asks for the lock alone, a
 pointer it can write through, unless its function `never writes`. `lock` and `unlock` by hand stay for trusted code. The workspaces call `lock` 413 times, and 283
 of these calls have their `unlock` in a `defer` just after: they become a scope.
 
+A value that is made at its first use and never changes after is a `Swag.Once!{T}`. `get(make)` runs the closure under the lock of the
+`Once`, once, and returns a `*const T` that stays valid as long as the `Once`. A task can have it, since nothing writes it. The lock can
+have a level, as any other one: the closure takes only what is above, and cannot ask for the same `Once`. What it allocates
+comes from the default allocator, and not from the one of the first caller.
+
 ### Atomic operations
 
 They never race. The orders weaker than the default one stay available, since a wrong order gives an old value and
@@ -408,6 +413,8 @@ The proof needs that a task that has started owes each thing that is waited for:
   other.
 - `where locks Cache` gives the lowest level that a function can take, itself or through its calls. The function is
   refused if a call takes a lower one than it says. A caller that holds a level needs it to be lower than this one.
+- `#global #[Swag.NeverLocks]` gives `never locks` to each function of the file that says nothing about locks or waits, public or not.
+  It is checked as the clause is, so that a function that takes a lock says so.
 - Without `locks` nor `never locks`, a function can take any lock. It is called freely, but never by who holds one. So
   only what runs under a lock says what it locks: at most 13% of the functions, and not all the ones that lead to a
   lock. What is not said is refused, so that a forgotten clause cannot hide a circle.

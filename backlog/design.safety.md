@@ -357,18 +357,20 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a lock taken shared lets no one write, and a pointer that a call gives from the storage is followed (`threads.shared_lock.swg`).
 - Evidence: the result of a call through a function value can show what its closure captured and what the call received
   (`threads.closure_result.swg`).
-- Limit: the table that `Image.registerDecoder` fills has no lock, and `Image.getDecoder` returns a pointer into it. A program that
-  registers a decoder while another thread decodes has a race. The table needs elements that never move, and a lock.
+- Evidence: the registries of codecs and importers (`pixel`, `video`, `audio`, `prism`, and the property editors of `gui`) gave the address of an
+  entry of a table that could grow, and had no lock. They are a `Core.SharedList` now: entries never move, one thread adds at a time,
+  and the others read without a lock. The decoders of glTF, which can be replaced and removed, have a lock and give a copy.
 - Limit: an error that a source which is not strict gives to `fail` is not judged, even when its `opPostCopy` or its `opDrop` takes a lock.
-- Limit: a table built once and published by an atomic flag is refused, as in `curve.swg`, since no type says it. Proposal: a type
-  `Swag.Once!{T}` of the runtime, in step 3, whose `get(build)` gives a `const` view.
+- Evidence: `Swag.Once!{T}` is in the runtime, and `threads.once.swg` has its cases. The presets of the curves, and the font and the
+  shapes of the debug view of `prism`, use it. The tables of reflection, of typefaces and of plans grow with each key: `Once` does not fit them.
+- Limit: `Globalization.currentCulture` gives a pointer that any thread can write through, and fills it at the first call without a lock.
+  It is public behaviour, so step 3 decides: a culture of the thread, or one that is replaced whole.
 - Limit: `Condition.wait` without a limit in `thread.linux.swg`, `process.reaper` and `taskgraph.swg` is trusted code of step 3.
 - Next: `wait`, `waitFor`, `join` and `run` of `Core.TaskGraph` get `where waits` in step 3. The compiler that `swc-base.json` starts from
   refuses this clause alone, and `core` has to be read by it. Their bodies tell it to a strict caller meanwhile.
 - Limit: a call through a function of a C library can take any lock. The aliases of `std/modules/linux` need `never locks`, about 233 of them.
-- Question: in a strict source, each exported function that locks nothing has to say `where never locks` before a lock can be held around it.
-  This asks for 27 clauses in `reflection.swg` alone, on predicates of one line. Proposal: `#global #[Swag.NeverLocks]`, which gives the clause to each
-  function of the source that has no other one about locks. It is checked in the same way. Meanwhile each function writes it.
+- Decided: `#global #[Swag.NeverLocks]` gives `never locks` to each function of the source that has no clause about locks or waits
+  (`threads.never_locks.swg`). `core` can use it in step 3, once the compiler that builds `swc` first knows this attribute.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, design.safety.007, language.parallelism.002
 

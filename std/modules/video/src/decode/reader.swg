@@ -409,7 +409,7 @@ struct Reader
 
 impl Reader
 {
-    internal var decoders: Array!{DecoderDesc}
+    internal var decoders: SharedList!{DecoderDesc}
     private const SignatureBytes = 4096_u64
 
     // Registers a decoder type unless it is already present.
@@ -433,12 +433,7 @@ impl Reader
             return
         }
 
-        for decoder in decoders where decoder.type == type
-        {
-            return
-        }
-
-        decoders.add(DecoderDesc{itf.format(), type})
+        decoders.addOnce({itf.format(), type}, func|type|(decoder) => decoder.type == type)
     }
 
     // Returns the format read by each registered decoder, in registration order.
@@ -448,7 +443,7 @@ impl Reader
     func decodableFormats()->Array!{StreamFormat}
     {
         var result: #returntype
-        result.reserve(BuiltinDecoders.count + decoders.count)
+        result.reserve(BuiltinDecoders.count + decoders.count())
         for codec in BuiltinDecoders
         {
             result.add(codec.format)
@@ -501,19 +496,22 @@ impl Reader
     private func findMatch(bytes: [..] const u8, matches: func(*const DecoderDesc, [..] const u8)->bool)->maybe *const DecoderDesc
     {
         let head = bytes[until Math.min(bytes.count, SignatureBytes)]
-        var found:    maybe *const DecoderDesc
-        let catalogs: [2] [..] const DecoderDesc = [BuiltinDecoders, decoders.toSlice()]
-        for catalog in catalogs
+        var found:   maybe *const DecoderDesc
+        let count = BuiltinDecoders.count + decoders.count()
+        for index in count
         {
-            for ref codec in catalog where matches(codec, head)
+            let codec = index < BuiltinDecoders.count ? ref BuiltinDecoders[index] : decoders.at(index - BuiltinDecoders.count)
+            if not matches(codec, head)
             {
-                if found
-                {
-                    return null
-                }
-
-                found = codec
+                continue
             }
+
+            if found
+            {
+                return null
+            }
+
+            found = codec
         }
 
         return found
@@ -570,7 +568,7 @@ impl Reader
             return codec
         }
 
-        for ref decoder in decoders where decoder.format.matches(fileName)
+        for decoder in decoders where decoder.format.matches(fileName)
         {
             return decoder
         }

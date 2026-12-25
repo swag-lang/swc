@@ -51,7 +51,7 @@ impl Properties
 {
     // Process-wide registry of custom editors, consulted by every grid before the built-in
     // editors. Mirrors Image.decoders / Image.encoders.
-    internal var editors: Array!{PropertyEditorReg}
+    internal var editors: SharedList!{PropertyEditorReg}
 
     // Registers the editor type `T`, which must implement [[Gui.IPropertyEditor]], for every grid.
     //
@@ -82,11 +82,11 @@ impl Properties
     // The scan runs newest first, so a later registration overrides an earlier one for the same
     // type — this is what lets a user editor replace a built-in color or vector editor, which all
     // live in this one registry.
-    internal func findEditor(type: maybe typeinfo)->maybe *PropertyEditorReg
+    internal func findEditor(type: maybe typeinfo)->maybe *const PropertyEditorReg
     {
-        for i in reversed(Properties.editors.count) where Properties.editors[i].itf.canEdit(type)
+        for i in reversed(Properties.editors.count()) where Properties.editors.at(i).itf.canEdit(type)
         {
-            return ref Properties.editors[i]
+            return Properties.editors.at(i)
         }
 
         return null

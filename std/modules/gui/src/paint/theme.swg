@@ -190,6 +190,7 @@ private func embeddedFontTypeFace(name: string, compressed: [..] const u8, uncom
         return found.value
     }
 
+    Memory.useProcessAllocator()
     var zlib: Compress.ZLib
     let bytes = try zlib.decompress(compressed, uncompressedSize)
     let face  = try TypeFace.create(name, bytes.toSlice())

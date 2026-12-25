@@ -10,6 +10,7 @@ struct ThreadOrigin
     isExact:     bool            // It is this place itself, and not something that is reached from there
     isThread:    bool            // It belongs to the variables `tls`
     isHandle:    bool            // A table of handles gave it
+    isMade:      bool            // A `Swag.Once` made it: nothing changes it after
 }
 
 // Holds an instruction that writes in a variable of the stack.
@@ -290,7 +291,7 @@ private impl ThreadOrigins
 
             if holder.root != .Slot or not holder.isExact
             {
-                add(result, {place: holder.place, isThread: holder.isThread, isHandle: holder.isHandle})
+                add(result, {place: holder.place, isThread: holder.isThread, isHandle: holder.isHandle, isMade: holder.isMade})
                 continue
             }
 
@@ -422,6 +423,7 @@ private impl ThreadOrigins
         {
             result[i].isExact  = false
             result[i].isHandle = result[i].isHandle or holder == "HandleTable"
+            result[i].isMade   = result[i].isMade or holder == "Once"
         }
     }
 }
@@ -436,6 +438,7 @@ private func add(result: *Array!{ThreadOrigin}, origin: ThreadOrigin)
         // The rest of the storage covers the place.
         item.isExact  = item.isExact and origin.isExact
         item.isHandle = item.isHandle or origin.isHandle
+        item.isMade   = item.isMade and origin.isMade
         return
     }
 

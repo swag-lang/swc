@@ -1,3 +1,3 @@
-updated: 20261225T103311Z
-doing: generated code: fourth lot in validation (carried totals, signed divisions, early turns, copies), push follows
-files: std/modules/compiler/src/ir/optimizer, src/backend/x64, src/ir/contraction.swg, bench/codegen-benchmark
+updated: 20261225T113821Z
+doing: generated code: fourth lot pushed (ef3caa12d); measuring, nothing being changed
+files: none for now

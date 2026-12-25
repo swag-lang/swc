@@ -552,16 +552,6 @@ acting on an entry that proposes a boundary change.
 - Evidence: `jsonText` escapes only quote, backslash, line feed, carriage return and tab, so other
   control characters give invalid JSON. `compiler/src/doc/search.swg` does the same.
 
-### std.core.079 — Percent encoding and file URIs in Core
-
-- Tags: #refactor #dedup #conformance #security #api #net
-- Next: move the percent codec below Net and add conversions between a path and a `file://` URI;
-  migrate the glTF, Collada, HTML image, shortcut viewer, Linux drag and drop, clipboard and
-  environment copies.
-- Done when: one decoder and one set of rejection rules remain.
-- Evidence: five decoders and three identical URI encoders exist with different rules for NUL and
-  hosts; the HTML image one allocates per escape.
-
 ### std.core.080 — Encode and decode hexadecimal bytes in Core
 
 - Tags: #refactor #dedup #api

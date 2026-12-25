@@ -36,5 +36,5 @@ using Swag, Core
     main.swapLibraryMode()
     main.swapLibraryMode()
     host.finishAnimations()
-    Swag.require(view.allItems.count == count and not g_UpdatingLib)
+    Swag.require(view.allItems.count == count and g_UpdatingLib.load() == 0)
 }

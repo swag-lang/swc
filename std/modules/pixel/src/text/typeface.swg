@@ -33,7 +33,11 @@ struct TypeFaceCacheKey
 
 impl Hash.IHash32 for TypeFaceCacheKey
 {
-    mtd const impl compute()->u32 => Hash.hash32(.name) ^ Hash.hash32(.index) ^ Hash.hash32(.style)
+    mtd const impl compute()->u32
+        where never locks
+    {
+        return Hash.hash32(.name) ^ Hash.hash32(.index) ^ Hash.hash32(.style)
+    }
 }
 
 var g_HashTypeFace: HashTable!{TypeFaceCacheKey, *TypeFace}
@@ -64,7 +68,8 @@ impl TypeFace
             return here.value
         }
 
-        let allocator = unwrap (Swag.getContext().defaultAllocator orelse Swag.getContext().allocator)
+        Memory.useProcessAllocator()
+        let allocator = unwrap Swag.getContext().allocator
         let tf        = Memory.new!{TypeFace}(allocator)
         tf.allocationAllocator = allocator
         defer #fail Memory.delete(tf, allocator)
@@ -81,7 +86,8 @@ impl TypeFace
 
         tf.faceLoaded = true
 
-        g_HashTypeFace.add(key, tf)
+        // A copy of a string takes the allocator of the string: the key that stays is a new one.
+        g_HashTypeFace.add(TypeFaceCacheKey{String.from(fullName), faceIndex}, tf)
         return tf
     }
 
@@ -150,7 +156,7 @@ public impl TypeFace
     // fail without adding a cache entry. The returned pointer belongs to Pixel until shutdown.
     func createAt(fullName: string, bytes: [..] const u8, faceIndex: u32)->*TypeFace fail
         where result from nothing =>
-        try createCached(fullName, faceIndex, bytes)
+            try createCached(fullName, faceIndex, bytes)
 
     // Returns the cached typeface for a zero-based face of an immutable font source.
     //
@@ -160,7 +166,7 @@ public impl TypeFace
     // Invalid input fails without creating a cache entry.
     func createFromSource(fullName: string, source: *const FontSource, faceIndex: u32 = 0)->*TypeFace fail
         where result from nothing =>
-        try createCached(fullName, faceIndex, "", source)
+            try createCached(fullName, faceIndex, "", source)
 
     // Renders an image using one uncached face of an immutable font source.
     //
@@ -230,7 +236,8 @@ public impl TypeFace
             return here.value
         }
 
-        let allocator = unwrap (Swag.getContext().defaultAllocator orelse Swag.getContext().allocator)
+        Memory.useProcessAllocator()
+        let allocator = unwrap Swag.getContext().allocator
         let tf        = Memory.new!{TypeFace}(allocator)
         tf.allocationAllocator = allocator
         defer #fail Memory.delete(tf, allocator)
@@ -260,7 +267,8 @@ public impl TypeFace
             tf.forceItalic = (style == .Italic or style == .BoldItalic) and not tf.isItalic()
         }
 
-        g_HashTypeFace.add(key, tf)
+        // A copy of a string takes the allocator of the string: the key that stays is a new one.
+        g_HashTypeFace.add(TypeFaceCacheKey{String.from(fullName), key.index, key.style}, tf)
         return tf
     }
 
@@ -302,7 +310,7 @@ public impl TypeFace
     mtd renderGlyph(c: rune, size: u32, forceBold = false, forceItalic = false)->*const Bitmap fail
         where ends any Face.familyName
         where ends any Face.glyph.bitmap.pitch =>
-        try .renderGlyphByIndex(.face.glyphIndex(c), size, forceBold, forceItalic)
+            try .renderGlyphByIndex(.face.glyphIndex(c), size, forceBold, forceItalic)
 
     // Rasterizes one glyph index as a grayscale bitmap at `size` pixels, like [[Pixel.TypeFace.renderGlyph]].
     //
@@ -341,7 +349,7 @@ public impl TypeFace
     mtd renderGlyphMsdf(c: rune, size, spread: u32, forceBold = false, forceItalic = false)->*const Bitmap fail
         where ends any Face.familyName
         where ends any Face.glyph.bitmap.pitch =>
-        try .renderGlyphMsdfByIndex(.face.glyphIndex(c), size, spread, forceBold, forceItalic)
+            try .renderGlyphMsdfByIndex(.face.glyphIndex(c), size, spread, forceBold, forceItalic)
 
     // Renders one glyph index as a multi-channel signed distance field, like [[Pixel.TypeFace.renderGlyphMsdf]].
     #[Swag.Propagate]

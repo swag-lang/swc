@@ -306,7 +306,34 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the other. Capture them apart: the loop then knows that they are two.
 - Limit: `Swag.Barrier.arrive` is refused (`threads.barrier.swg`), since nothing counts the tasks that still have to arrive. The design has a
   barrier with parts that move and that arrive when they are dropped. No module uses a barrier.
-- Next: `threads.guarded_views.swg` and `threads.tls.swg` of `open`, which wait for the events of design.safety.004.
+- Evidence: the pilot made each source that uses tasks or locks strict alone, and counted the errors of `threads*.swg` only, on 2026-12-25.
+  `core` had 206 and has about 95. `pixel` has 365 in 61 sources, `video` 158, and `swagcapture` 89. No error of the shared parts and
+  of the globals was wrong about what the code can do: the counts below are code to write in the forms of the design.
+- Evidence: of the 612 errors of the three modules, 222 are clauses to write (`waits`, `lends`), and 126 are turns that reach their part
+  by the arithmetic of raw pointers, which `Swag.partsOf` replaces. 82 are locks by hand, nearly all with their `unlock` in a `defer`.
+  71 are calls under a lock to functions that do not say what they lock. 31 leave to a task what another argument shows, and 33
+  use what is lent. 40 are globals: 20 of them are the functions of one C library, written once under a lock.
+- Evidence: the pilot found real defects, corrected with their tests where a test can show them. The tables that the process shares (plans of
+  the serialization, presets of the curves, reflection, typefaces, installed fonts) took the allocator of their first caller, and
+  dangled when it ended. The plan of `TagBin` ran the `opDrop` of the program under its lock, which never came back when
+  this `opDrop` used `TagBin`. `g_SilentMode` of the console, the access to the fonts of the system, and the two flags of
+  the library of `swagcapture` were plain globals that several threads write.
+- Evidence: 6 sources of `core` and 3 of `pixel` are strict now. `reflection.swg` has its guards, clauses and levels, and is not strict: see the
+  question below.
+- Evidence: the result that a function makes is lent to its tasks as a local is, when it joins them (`threads.lent_result.swg`).
+- Evidence: a lock taken shared lets no one write, and a pointer that a call gives from the storage is followed (`threads.shared_lock.swg`).
+- Evidence: the result of a call through a function value can show what its closure captured and what the call received
+  (`threads.closure_result.swg`).
+- Limit: the table that `Image.registerDecoder` fills has no lock, and `Image.getDecoder` returns a pointer into it. A program that
+  registers a decoder while another thread decodes has a race. The table needs elements that never move, and a lock.
+- Limit: an error that a source which is not strict gives to `fail` is not judged, even when its `opPostCopy` or its `opDrop` takes a lock.
+- Limit: a table built once and published by an atomic flag is refused, as in `curve.swg`, since no type says it. Proposal: a type
+  `Swag.Once!{T}` of the runtime, in step 3, whose `get(build)` gives a `const` view.
+- Limit: `Condition.wait` without a limit in `thread.linux.swg`, `process.reaper` and `taskgraph.swg` is trusted code of step 3.
+- Limit: a call through a function of a C library can take any lock. The aliases of `std/modules/linux` need `never locks`, about 233 of them.
+- Question: in a strict source, each exported function that locks nothing has to say `where never locks` before a lock can be held around it.
+  This asks for 27 clauses in `reflection.swg` alone, on predicates of one line. Proposal: `#global #[Swag.NeverLocks]`, which gives the clause to each
+  function of the source that has no other one about locks. It is checked in the same way. Meanwhile each function writes it.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds.
 - Related: design.safety.003, design.safety.007, language.parallelism.002
 

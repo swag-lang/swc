@@ -67,3 +67,80 @@ func lookupProbePlan()->*const Serialization.Plan fail
     Swag.require(plan.fieldByKey("plain") != null and plan.fieldByKey("Presentation") == null)
     Swag.require(plan.fieldByKey("missing") == null)
 }
+
+struct ScratchPlanAllocator
+{
+    calls: u32
+}
+
+impl Swag.IAllocator for ScratchPlanAllocator
+{
+    mtd impl alloc(request: *Swag.AllocatorRequest)
+    {
+        .calls += 1
+        (unwrap Swag.getContext().defaultAllocator).alloc(request)
+    }
+
+    mtd impl realloc(request: *Swag.AllocatorRequest)
+    {
+        .calls += 1
+        (unwrap Swag.getContext().defaultAllocator).realloc(request)
+    }
+
+    mtd impl free(request: *Swag.AllocatorRequest) { (unwrap Swag.getContext().defaultAllocator).free(request); }
+}
+
+#[Serialization.TagBinTypeId("51010203-0405-0607-0809-0a0b0c0d0e0f")]
+struct FirstUsedInScratch
+{
+    #[Serialization.TagBinFieldId(1)]
+    value: s32
+
+    #[Serialization.TagBinFieldId(2)]
+    name: String
+}
+
+// The plans of a type live as long as the process, and not in the allocator that its first use happens to have.
+#test
+{
+    var scratch: ScratchPlanAllocator
+    let type = assume cast(*const Swag.TypeInfoStruct, FirstUsedInScratch)
+    Memory.withAllocator(ref scratch)
+    {
+        discard expect Serialization.planFor(type)
+        discard expect Serialization.tagBinPlanFor(type)
+        discard expect Serialization.TagBin.fastPlanFor(type)
+        discard Curve.shared(.EaseInBack)
+        discard Reflection.typeFromName("Core.String")
+    }
+
+    Swag.require(scratch.calls == 0)
+}
+
+#[Serialization.TagBinTypeId("52010203-0405-0607-0809-0a0b0c0d0e0f")]
+struct EndsWithAPlan
+{
+    #[Serialization.TagBinFieldId(1)]
+    value: s32 = 3
+}
+
+impl EndsWithAPlan
+{
+    mtd opDrop() { discard catch Serialization.TagBin.fastPlanFor(assume cast(*const Swag.TypeInfoStruct, FirstUsedInScratch)); }
+    mtd opPostCopy() {}
+}
+
+#[Serialization.TagBinTypeId("53010203-0405-0607-0809-0a0b0c0d0e0f")]
+struct HoldsSuchValues
+{
+    #[Serialization.TagBinFieldId(1)]
+    values: Array!{EndsWithAPlan}
+}
+
+// The plan of a type looks at a default value, whose end can ask for another plan.
+#test
+{
+    let type = assume cast(*const Swag.TypeInfoStruct, HoldsSuchValues)
+    let plan = expect Serialization.TagBin.fastPlanFor(type)
+    Swag.require(plan != null and plan.fields.count == 1)
+}

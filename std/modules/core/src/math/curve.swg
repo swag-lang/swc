@@ -355,6 +355,7 @@ impl Curve
     //
     // Use [[Core.Math.Curve.shared]] instead when the curve is only going to be read.
     func create(preset: CurvePreset)->Curve
+        where never locks
     {
         switch #complete preset
         {
@@ -376,7 +377,7 @@ impl Curve
     // that only reads a preset neither owns a curve nor rebuilds one, and takes no lock.
     func shared(preset: CurvePreset)->*const Curve
     {
-        if Atomic.get(ref g_CurvePresetsFilled) == 0
+        if g_CurvePresetsFilled.load() == 0
         {
             fillCurvePresets()
         }
@@ -785,7 +786,7 @@ impl Curve
 
 // Every classic curve, built once so that reading one costs nothing.
 private var g_CurvePresets:       [CurvePreset] Curve
-private var g_CurvePresetsFilled: u32
+private var g_CurvePresetsFilled: Swag.AtomicValue!{u32}
 private var g_CurvePresetsMutex:  Swag.Mutex
 
 // Fills the shared preset table, for the first thread that needs it. A program without curves does
@@ -793,16 +794,17 @@ private var g_CurvePresetsMutex:  Swag.Mutex
 private func fillCurvePresets()
 {
     Sync.scopedLock(ref g_CurvePresetsMutex)
-    if Atomic.get(ref g_CurvePresetsFilled) != 0
+    if g_CurvePresetsFilled.load() != 0
     {
         return
     }
 
+    Memory.useProcessAllocator()
     for preset in CurvePreset
     {
         g_CurvePresets[preset] = Curve.create(preset)
     }
 
     // Another thread that sees it reads complete curves.
-    Atomic.set(ref g_CurvePresetsFilled, 1)
+    g_CurvePresetsFilled.store(1)
 }

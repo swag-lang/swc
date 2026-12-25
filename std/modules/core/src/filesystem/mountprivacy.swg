@@ -1,5 +1,6 @@
 #global public
 #global namespace File
+#global #[Swag.StrictSafety]
 
 // A live mount's retention policy. An empty root has no published policy.
 //
@@ -195,8 +196,7 @@ impl MountPrivacyPublisher
     // Applies the owner's current mode to this live mount.
     mtd setPrivateMode(privateMode: bool)
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         if not .data
         {
             return
@@ -222,8 +222,7 @@ impl MountPrivacyPublisher
     // Withdraws the publication. Existing snapshots retain its final policy and activation.
     mtd close()
     {
-        .mutex.lock()
-        defer .mutex.unlock()
+        Sync.scopedLock(ref .mutex)
         if not .data
         {
             return

@@ -27,6 +27,27 @@ impl Ticket
     }
 }
 
+struct Stamp
+{
+    number: u32
+}
+
+impl Stamp
+{
+    mtd opPostCopy()
+        where locks Cache
+    {
+        Swag.scopedLock(ref g_Lock)
+        g_Count += .number
+    }
+}
+
+struct StampError
+{
+    using base: Swag.BaseError
+    stamp:      Stamp
+}
+
 struct TicketError
 {
     using base: Swag.BaseError
@@ -56,6 +77,12 @@ impl Message
 func givesATicket() fail
 {
     fail TicketError{{"lost"}, {1}}     // swc-expected-error {{strict_err_lock_order}}
+}
+
+func copiesTheStamp(text: string) fail
+{
+    let error = StampError{{text}, {1}}
+    fail error     // swc-expected-error {{strict_err_lock_order}}
 }
 
 func givesAnyValue(value: any) fail
@@ -117,4 +144,20 @@ func drops()
     Swag.scopedLock(ref g_Lock)
     catch { try givesAMessage(); }
     g_Count += 1
+}
+
+// Right: a function that fails is called under a lock.
+func failsUnderIt(text: string) fail
+{
+    Swag.scopedLock(ref g_Lock)
+    try givesText(text)
+    g_Count += 1
+}
+
+func givesText(text: string) fail
+{
+    if text.count > 3
+    {
+        fail Swag.BaseError{text}
+    }
 }

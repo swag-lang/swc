@@ -447,8 +447,13 @@ private impl TaskChecker
             let param = paramAt(program, function.info, loan.index)
             if param == NoValue
             {
-                loan.isRefused = true
-                .report(.StrictErrNotSendable, loan.at, {"sym", String.from(name)})
+                // Nobody else has the result before the function returns, and the task has ended then.
+                let isResult = loan.index == 0 and returnsInMemory(program, function.info.returnType)
+                if not isResult or not loan.isJoined and loan.group.root != .Slot
+                {
+                    loan.isRefused = true
+                    .report(.StrictErrNotSendable, loan.at, {"sym", String.from(name)})
+                }
             }
             else if function.effects.mustLend(program, function.index) and
                     (loan.isWrite or not loan.isJoined) and

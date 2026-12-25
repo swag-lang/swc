@@ -43,7 +43,10 @@ impl Emitter
             }
 
             let call = ref .body.insts[at - 1]
-            if call.op == .Call and (last.a == NoValue or last.a == call.dst) and .takesRegisters(call)
+            if call.op == .Call and
+               .body.writtenByCall(.module, call) == 0 and
+               (last.a == NoValue or last.a == call.dst) and
+               .takesRegisters(call)
             {
                 call.form = .Last
                 last.form = .Last
@@ -65,6 +68,7 @@ impl Emitter
     private mtd const takesRegisters(call: *const Inst)->bool
     {
         var cursor: ArgumentCursor
+        cursor.start(ref .module.functions[call.a])
         for i in cast(u32, call.imm)
         {
             if cursor.next(ref .abi, .typeOf(.body.arguments[call.b + i])) == NoReg

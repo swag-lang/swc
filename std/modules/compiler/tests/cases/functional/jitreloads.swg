@@ -167,7 +167,7 @@ impl ReloadWriter
         var allocator: X64.Allocator
         let abi = X64.abiOf(.SystemV)
         body.build(source, 1)
-        allocator.run(ref body, ref abi, ref abi)
+        allocator.run(source, 1, ref body, ref abi, ref abi)
         for place in allocator.places where place >= X64.LoadedBase and place < X64.IncomingBase
         {
             count += 1

@@ -65,9 +65,15 @@ impl SpirvStage
 
         let words    = unwrap .words
         let field    = .module!.device.fields[index]
-        let isOutput = parameter.memory == .Outputs
+        let isOutput = parameter.memory >= .Outputs
         let id       = words.newGlobal(isOutput ? .Output : .Input, type)
         .fields[index] = id
+        if parameter.memory == .Triangles
+        {
+            words.decorate(id, .BuiltIn, [cast(u32, SpvBuiltIn.TriangleIndices)])
+            return id
+        }
+
         if hasLocation(field.role)
         {
             words.decorate(id, .Location, [field.location])
@@ -85,6 +91,14 @@ impl SpirvStage
         case .Depth:
             words.decorate(id, .BuiltIn, [cast(u32, SpvBuiltIn.FragDepth)])
             .hasDepth = true
+
+        case .PerPrimitive:
+            words.use(.MeshShading)
+            words.decorate(id, .PerPrimitive)
+
+        case .PrimitiveIndex:
+            words.decorate(id, .BuiltIn, [cast(u32, SpvBuiltIn.PrimitiveId)])
+            words.decorate(id, .PerPrimitive)
 
         // Only the stage that reads a value has to know how it changes.
         case .Linear, .Sample, .Flat where not isOutput and .shader!.stage == .Fragment:
@@ -127,6 +141,9 @@ impl SpirvStage
         return words.uint(0)
     }
 
+    // Tells whether the shader starts the workgroups of a mesh.
+    mtd const isTask()->bool => .shader!.stage == .Task
+
     // Tells whether this stage has what a function of the device gives, or does what it does.
     mtd const has(call: IrDeviceCall)->bool
     {
@@ -135,11 +152,13 @@ impl SpirvStage
         {
         case .GlobalInvocationId, .LocalInvocationId, .LocalInvocationIndex,
              .WorkgroupId, .WorkgroupCount, .ControlBarrier:
-            return stage == .Compute
+            return hasWorkgroups(stage)
 
+        case .EmitTasks:     return stage == .Task
+        case .SetMeshCounts: return stage == .Mesh
         case .VertexIndex, .InstanceIndex: return stage == .Vertex
         case .FragmentPosition, .IsFrontFacing, .PrimitiveIndex, .Discard, .Demote: return stage == .Fragment
-        default: return not isShared(call) or stage == .Fragment
+        default:             return not isShared(call) or stage == .Fragment
         }
     }
 
@@ -149,10 +168,21 @@ impl SpirvStage
         let words  = unwrap .words
         let shader = unwrap .shader
         words.declareEntry(function, "main", modelOf(shader.stage))
+        if hasWorkgroups(shader.stage)
+        {
+            words.execute(function, .LocalSize, shader.workgroup)
+        }
+
         switch shader.stage
         {
-        case .Compute:
-            words.execute(function, .LocalSize, shader.workgroup)
+        case .Task:
+            words.use(.MeshShading)
+
+        case .Mesh:
+            words.use(.MeshShading)
+            words.execute(function, .OutputVertices, [.countOf(.Vertices)])
+            words.execute(function, .OutputPrimitives, [.countOf(.Triangles)])
+            words.execute(function, .OutputTriangles)
 
         case .Fragment:
             words.execute(function, .OriginUpperLeft)
@@ -172,12 +202,20 @@ impl SpirvStage
     }
 }
 
+private impl SpirvStage
+{
+    // Returns the number of elements of what a mesh gives.
+    mtd const countOf(memory: IrShaderMemory)->u32 => .module!.device.layouts[.shader!.layoutOf(memory)].count
+}
+
 private func modelOf(stage: IrStage)->SpvModel
 {
     switch stage
     {
     case .Vertex:   return .Vertex
     case .Fragment: return .Fragment
+    case .Task:     return .Task
+    case .Mesh:     return .Mesh
     default:        return .GLCompute
     }
 }

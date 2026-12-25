@@ -648,12 +648,23 @@ namespace Swag
         Compute      // Runs once for each invocation of a dispatch.
         Vertex       // Runs for each vertex of a draw, and gives its position.
         Fragment     // Runs for each pixel that a triangle covers, and gives its colors.
+        Task         // Runs by workgroups before a mesh stage, and tells how many workgroups of it to run.
+        Mesh         // Runs by workgroups, and gives vertices and triangles instead of a vertex stage.
     }
 
     // Marks a function that a device starts. The compiler makes a SPIR-V module of it.
     //
     // Its parameters are structures, each one there or not: what the previous stage gives, which [[Swag.StageInput]] or a
     // [[Swag.ShaderField]] tells, and its push constants. What it returns goes to the next stage.
+    //
+    // A task or a mesh stage returns nothing. It writes behind its parameters that are pointers instead:
+    //
+    // - `*T` is what a task stage gives to the mesh stage, which gets it as a `*const T`. Both can leave it out.
+    // - `*[N] T` is the vertices of a mesh stage when a field of `T` is a position, at most `N` of them.
+    // - `*[N] #simd [3] u32` is the triangles, each one the places of its three vertices.
+    // - `*[N] T` of another structure is what each triangle has of its own.
+    //
+    // [[Swag.Gpu.setMeshOutputs]] and [[Swag.Gpu.emitMeshTasks]] tell how many there are.
     //
     // It can use the functions of [[Swag.Gpu]], and any function of the program whose code has a meaning there: no
     // allocation, no error, no recursion. A processor cannot call it.
@@ -676,9 +687,11 @@ namespace Swag
         Linear             // Does it on the screen, without perspective.
         Sample             // As `Smooth`, at each sample of a pixel instead of once for all.
         Flat               // Is the one of the first vertex everywhere. Integers are always so.
+        PerPrimitive       // Is the one that a mesh stage gives to the whole triangle.
         Position           // Place of a vertex in clip space, which each vertex stage gives.
         StrictPosition     // The same, which two shaders that compute it alike give with the same bits.
         Depth              // Depth of a fragment, instead of the one of the triangle.
+        PrimitiveIndex     // Number of a triangle that a mesh stage gives, which [[Swag.Gpu.primitiveIndex]] reads.
     }
 
     // Tells what a field of a structure that goes from a stage to the next one is.

@@ -2,6 +2,44 @@
 
 using Core, Core.Math
 
+// A lamp can become an outlier without moving. Splitting the panel or
+// changing the units of radiance must not change the classification.
+#test
+{
+    for parts in [1, 16]
+    {
+        var scene: RayScene
+        scene.materials.add(TracedMaterial{emission: {1, 1, 1}})
+        scene.materials.add(TracedMaterial{emission: {1, 0, 0}})
+        let area = 16.0 / cast(f32, parts)
+        for parts
+        {
+            scene.lights.add(EmissiveTriangle{material: 0, area: area})
+            scene.lightShares.add(Vector3{area, area, area})
+        }
+
+        scene.lights.add(EmissiveTriangle{material: 1, area: 1})
+        scene.lightShares.add(Vector3{1, 1, 1})
+        scene.lightWeights.resize(scene.lights.count)
+        scene.relit = true
+        scene.relight()
+        Swag.require(not scene.mixedEmitters)
+        for scale in [1.0, 0.125]
+        {
+            scene.materials[0].emission = {scale, scale, scale}
+            scene.materials[1].emission = {8 * scale, 0, 0}
+            scene.relit = true
+            scene.relight()
+            Swag.require(scene.mixedEmitters)
+        }
+
+        scene.materials[1].emission = {}
+        scene.relit = true
+        scene.relight()
+        Swag.require(not scene.mixedEmitters)
+    }
+}
+
 // Every index is chosen with the probability of its weight, as the thresholds and aliases give
 // it and as the stored probability says.
 #test

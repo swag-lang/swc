@@ -801,12 +801,11 @@ impl SourceProgram
             if options.showsShaders
             {
                 let cost = shader.statistics
-                .writer.write(Format.toString("shader ok: %, %, %, %, %, %\n",
+                .writer.write(Format.toString("shader ok: %, %, %, %, %\n",
                                               shader.name,
                                               countText(cost.instructions, "instruction"),
                                               countText(cost.wordAccesses, "word view"),
                                               countText(cost.splitVectors, "split vector"),
-                                              countText(cost.earlyExits, "early exit"),
                                               countText(cost.exitFlags, "exit flag")))
             }
         }

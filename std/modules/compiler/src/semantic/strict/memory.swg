@@ -228,6 +228,7 @@ struct MemoryChecker
 
     // What the signature of the function lets it do.
     allowed:      Array!{MemoryPlace}
+    allowedPlace: Array!{StrictPlace}     // As the clause says each one
     classes:      Array!{StrictPlace}
     isJudging:    bool                     // A place that the clauses name is no way out
     facts:        Array!{StrictFact}       // What a function without clause does
@@ -457,6 +458,7 @@ impl MemoryChecker
         .isSettled = false
         .ended.clear()
         .allowed.clear()
+        .allowedPlace.clear()
         .classes.clear()
         .paramPlace.clear()
         .result = NoValue
@@ -589,6 +591,7 @@ impl MemoryChecker
                     if found.region != NoValue
                     {
                         .allowed.add(found)
+                        .allowedPlace.add(place)
                     }
                 }
             }

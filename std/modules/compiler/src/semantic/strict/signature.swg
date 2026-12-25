@@ -7,7 +7,7 @@ using Core
 // function that only its source can call.
 
 // Largest number of addresses that the fields of a place go through.
-const MaxSteps = 4_u32
+const MaxSteps = 6_u32
 
 // Holds a part of what an address shows.
 struct StrictStep

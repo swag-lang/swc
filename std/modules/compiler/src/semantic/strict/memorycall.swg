@@ -32,7 +32,8 @@ struct ShownStep
     depth:  u32
 }
 
-// Addresses behind addresses that a search follows, and those from which the regions of one type share their words.
+// Addresses behind addresses that a search follows by their type, and those from which the regions of one type share their words.
+// From the first number on, it only follows what the code wrote.
 private const MaxDepth = 4_u32
 private const MaxPaths = 2_u32
 
@@ -1051,7 +1052,7 @@ impl MemoryChecker
             return
         }
 
-        if from == Native.Invalid
+        if from == Native.Invalid or step.depth > MaxDepth
         {
             .readAnyStep(step, type, parts)
             return
@@ -1092,7 +1093,7 @@ impl MemoryChecker
         }
     }
 
-    // Does the same for a region whose type is not known: only the addresses that the code read are.
+    // Does the same for a region whose type is not known, or that is far: only the addresses that the code read are.
     private mtd readAnyStep(step: *const ShownStep, type: TypeId, parts: *Array!{ShownPart})
     {
         var words: Array!{AddressWord}
@@ -1121,6 +1122,20 @@ impl MemoryChecker
         }
     }
 
+    // Returns whether the code gave its content to a region that only the function has. The events look by type at the others.
+    private mtd const isWritten(region: u32)->bool
+    {
+        let start = .graph.find(region)
+        let item  = ref .graph.regions[start]
+        if item.flags != .Zero
+        {
+            return item.flags == .Local
+        }
+
+        let far = .far.find(item.type)
+        return item.outline == NoValue and .graph.hasWords(start) and (far == Swag.U64.Max or .graph.find(cast(u32, far)) != start)
+    }
+
     private mtd readWay(step: *const ShownStep, way: *const TypeWay, index: u32, parts: *Array!{ShownPart})
     {
         let target = way.word.target
@@ -1135,11 +1150,11 @@ impl MemoryChecker
             parts.add({next, 0, WholeSize, way.isExact})
         }
 
-        // Views behind views count too, as deep as this goes. The type of what an `any` shows is the one of the region.
+        // Views behind views count too. The type of what an `any` shows is the one of the region.
         let inner = target != Native.Invalid ? target : .graph.regions[.graph.find(next)].type
         .isListed = .isListed and target != Native.Invalid
         if way.isPassed and
-           step.depth < MaxDepth and
+           (step.depth < MaxDepth or .isWritten(next)) and
            .types.hasView(inner) and
            not .stepped.contains(.graph.find(next))
         {

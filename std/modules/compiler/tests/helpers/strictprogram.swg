@@ -747,7 +747,7 @@ impl StrictWriter
         }
         else if choice < 32
         {
-            if .isWide and .dice.chance(30)
+            if .dice.chance(30)
             {
                 .fork()
             }

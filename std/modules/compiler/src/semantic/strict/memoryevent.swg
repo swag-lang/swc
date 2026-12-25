@@ -1346,6 +1346,12 @@ impl MemoryChecker
             let param = event.given != NoValue ? event.given : event.param
             let inst  = ref code.code[event.at]
             let args  = rangeOf(ref code.arguments, inst.b, inst.imm)
+            .endedSeen.start(.graph.regions.count)
+            for region in .endedBy(ref event)
+            {
+                discard .endedSeen.add(region)
+            }
+
             if event.closure != NoValue and event.kind != .Class and .leadsToEnded(ref event, .graph.find(event.closure), event.closureAt, ClosureCaptureSize + 8)
             {
                 .report(.StrictErrSharedArgument, event.at, {"value", String.from(.eventName(ref event))})
@@ -1407,8 +1413,10 @@ impl MemoryChecker
     {
         // What ends every object of a type has no place.
         let goal  = event.place.region != NoValue ? .graph.find(event.place.region) : NoValue
-        let ended = .endedBy(event)
-        var seen: Array!{u32}     // Regions, twice their number, with one more when a closure leads there
+        let seen = ref .reached     // Regions, twice their number, with one more when a closure leads there
+        seen.clear()
+        .reachedSeen.start(2 * .graph.regions.count)
+        discard .reachedSeen.add(2 * start)
         seen.add(2 * start)
         var at = 0_u64
         while at < seen.count
@@ -1422,7 +1430,7 @@ impl MemoryChecker
             let isPlace  = not isOwn and
                            region == goal and
                            (at != 0 or meets(first, size, event.place.first, event.place.size))
-            if not isInside and (isPlace or Slice.contains(ended, region))
+            if not isInside and (isPlace or .endedSeen.contains(region))
             {
                 return true
             }
@@ -1443,13 +1451,13 @@ impl MemoryChecker
                 if item.use != .None and not isIts and (at != 0 or meets(item.offset, item.size, first, size))
                 {
                     let isCaptured = isInside or holder != NoValue
-                    if isCaptured and item.use != .Owned and Slice.contains(ended, next)
+                    if isCaptured and item.use != .Owned and .endedSeen.contains(next)
                     {
                         return true
                     }
 
                     let way = 2 * next + (isCaptured ? 1_u32 : 0)
-                    if not Slice.contains(seen.toSlice(), way)
+                    if .reachedSeen.add(way)
                     {
                         seen.add(way)
                     }

@@ -24,7 +24,7 @@ internal impl Properties
     }
 
     mtd refreshEnumFlags(item: *PropertiesItem)
-        where ends any Application
+        where ends any Application.animator.animations
     {
         if item.checkBox != null
         {

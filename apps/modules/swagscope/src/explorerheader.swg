@@ -52,7 +52,8 @@ impl ExplorerChip
     const MaxWidth      = 160.0
 
     func create(parent: *Wnd)->*ExplorerChip
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends parent
     {
         with let result = Wnd.create!{ExplorerChip}(parent, "scope.explorer.chip")

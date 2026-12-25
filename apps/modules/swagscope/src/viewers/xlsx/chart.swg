@@ -1764,7 +1764,8 @@ impl WorksheetChart
     }
 
     mtd const paint(painter: *Painter, outer: Math.Rectangle, labelFont, titleFont: *Font)
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends painter
     {
         .paintBody(painter, outer, labelFont, titleFont)

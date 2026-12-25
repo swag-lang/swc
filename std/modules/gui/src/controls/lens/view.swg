@@ -2258,7 +2258,8 @@ private impl View
     // Returns the lines of the note of `section`, wrapped between the insets of the lens, then the
     // reason the command line of a help page cannot run. The lines borrow the section.
     internal mtd noteLines(section: *Section)->Array!{NoteLine}
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         var result: #returntype
         let font  = .noteFont().font

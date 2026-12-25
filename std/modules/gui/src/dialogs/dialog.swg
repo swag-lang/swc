@@ -177,7 +177,8 @@ impl Dialog
     // margin its shadow falls in around it.
     mtd createSurface(from: *Surface, x, y: s32, width = 512, height = 300, flags = SurfaceFlags.None)->*Surface
         where .parentSurface keeps from
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         Swag.assert(from != null)
         .parentSurface = from

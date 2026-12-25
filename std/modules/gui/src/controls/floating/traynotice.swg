@@ -66,7 +66,8 @@ impl TrayNotice
     #[Swag.Discardable]
     func open(iconOwner: *Surface, title, message: string, dontShowAgainLabel: maybe string = null, lifetime: Time.Duration = 10_s, preview: Image = {})->maybe *TrayNotice
         where result from nothing
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
         where ends any Theme.res.icons.lists
     {
         Swag.assert(lifetime.seconds > 0, "a tray notice needs a positive lifetime")

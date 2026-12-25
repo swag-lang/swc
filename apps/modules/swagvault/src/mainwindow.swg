@@ -475,7 +475,8 @@ func isCanceledError(err: maybe any)->bool
 // A path, a capacity, a unit, and a drive letter are read by the system, not by a reader, so
 // they are set like the compiler sets a name it knows and never look like prose.
 func setMachineFont(wnd: *Wnd)
-    where ends any FontCache
+    where ends any FontCache.fonts
+    where ends any FontCache.glyphCaches
 {
     let theme = wnd.theme()
     wnd.style.setFont(theme.createDefaultFontFs(theme.metrics.defaultFixedFontSize), .Regular)
@@ -860,7 +861,8 @@ impl MainWindow
     // protection of its next mount.
     mtd forgetAccess()
         where ends .unlockKeyFiles
-        where ends any Application
+        where ends any Application.hookOnEvent
+        where ends any EditBox.wnd.children
     {
         .manualMountPath.clear()
         .mountPassword.clear()

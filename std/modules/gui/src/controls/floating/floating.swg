@@ -58,7 +58,8 @@ internal func paintFloatingGround(wnd: *Wnd, painter: *Painter, body: Math.Recta
 // A line wider than `maxWidth` ends with an ellipsis where it would leave its room, measured as
 // it is drawn at `deviceScale`.
 internal func paintTextLine(painter: *Painter, x, centerY: f32, text: string, font: *Font, color: Color, maxWidth = Swag.F32.Max, deviceScale = 1.0_f32)->f32
-    where ends any FontCache
+    where ends any FontCache.fonts
+    where ends any FontCache.glyphCaches
 {
     if text.count == 0
     {

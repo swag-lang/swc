@@ -403,7 +403,8 @@ impl GridView
     mtd contentWidth()->f32         => .contentWidthFor(.bytesPerRow)
 
     mtd setFontSize(size: u32)
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         let next = Math.clamp(size, MinFontSize, MaxFontSize)
         if .fontSize == next
@@ -418,14 +419,16 @@ impl GridView
     }
 
     mtd adjustFontSize(delta: s32)
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         let next = Math.clamp(cast(s32, .fontSize) + delta, cast(s32, MinFontSize), cast(s32, MaxFontSize))
         .setFontSize(cast(u32, next))
     }
 
     mtd resetFontSize()
-        where ends any FontCache
+        where ends any FontCache.fonts
+        where ends any FontCache.glyphCaches
     {
         .setFontSize(.themeMetrics().defaultFixedFontSize)
     }

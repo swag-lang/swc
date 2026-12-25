@@ -297,7 +297,10 @@ impl MemoryChecker
     // Lists the closures that a part of a region has, or leads to.
     private mtd findClosures(start: u32, first, size: u64, found: *Array!{MemoryClosure})
     {
-        var seen: Array!{u32}
+        let seen = ref .reached
+        seen.clear()
+        .reachedSeen.start(.graph.regions.count)
+        discard .reachedSeen.add(.graph.find(start))
         seen.add(.graph.find(start))
         var step = 0_u64
         while step < seen.count and not .graph.isOver()
@@ -321,7 +324,7 @@ impl MemoryChecker
                 {
                     found.add({region, item.offset})
                 }
-                else if item.use != .None and not Slice.contains(seen.toSlice(), target)
+                else if item.use != .None and .reachedSeen.add(target)
                 {
                     seen.add(target)
                 }

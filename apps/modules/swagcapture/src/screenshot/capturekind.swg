@@ -54,7 +54,8 @@ func createRecordOption(parent: *Wnd, icon: Icon, label: string, checked: bool, 
 
 // Returns the width of the video quality choice, wide enough for each of its names.
 func qualityOptionWidth(theme: *Theme)->f32
-    where ends any FontCache
+    where ends any FontCache.fonts
+    where ends any FontCache.glyphCaches
 {
     var widest = 0_f32
     for quality in [VideoQuality.Maximum, .Balanced, .Compact]
@@ -69,7 +70,8 @@ func qualityOptionWidth(theme: *Theme)->f32
 // quality, and the button always names the one the recording will use.
 func createQualityOption(parent, target: *Wnd, options: *CaptureOptions)->*IconButton
     where result from nothing
-    where ends any FontCache
+    where ends any FontCache.fonts
+    where ends any FontCache.glyphCaches
 {
     let label       = Format.toString(appStrings().ui_AimQuality, options.recordVideoQuality.label())
     with let result = createRecordOption(parent, parent.theme().icon(.Options), label, false, toggle: false)
@@ -91,7 +93,8 @@ const RecordDotSize = 8.0
 
 // Returns the width of the Record button: the dot of a recording, small beside the word.
 func recordButtonWidth(theme: *Theme)->f32
-    where ends any FontCache
+    where ends any FontCache.fonts
+    where ends any FontCache.glyphCaches
 {
     let metrics = ref theme.metrics
     let font    = theme.createDefaultFont(metrics.defaultFontSize)
@@ -115,7 +118,8 @@ func createRecordButton(parent: *Wnd)->*PushButton
 
 // Reserve the same content width before the preparation window creates its buttons.
 func recordOptionWidth(theme: *Theme, label: string)->f32
-    where ends any FontCache
+    where ends any FontCache.fonts
+    where ends any FontCache.glyphCaches
 {
     let metrics = ref theme.metrics
     let font    = theme.createDefaultFont(metrics.defaultFontSize)

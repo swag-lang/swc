@@ -1662,13 +1662,18 @@ private impl Emitter
             {
                 let target = .labels[.body.tableEntries[table.firstEntry + k]]
                 Swag.assert(target != NoLabel)
-                .asm.dword(target - #wrap start)
+                if .asm.isFixed
+                {
+                    .asm.fixups.add(Fixup{.asm.size(), 0, 0, .FixedCode})
+                }
+
+                .asm.dword(.asm.isFixed ? target : target - #wrap start)
             }
         }
 
         for use in .tableUses
         {
-            .patch(use.end, .tableAt[use.table])
+            .patch(use.end, .tableAt[use.table] + #wrap (.asm.isFixed ? use.end : 0))
         }
     }
 
@@ -4025,7 +4030,15 @@ private impl Emitter
         asm.aluImm(.Cmp, size == 3, regOperand(index), cast(s32, table.entryCount))
         .jumpIf(.AboveEqual, inst.a, at)
 
-        // The distance to the table is known at the end of the function.
+        // Where the table is will be known at the end of the function.
+        if asm.isFixed
+        {
+            asm.loadZero(2, R10, Mem{index: index, scale: 2, fix: .FixedCode})
+            .tableUses.add({asm.size(), inst.b})
+            asm.rr(0, 0xFF, 0, 4, R10)
+            return
+        }
+
         asm.lea(true, R11, Mem{fix: .Label})
         discard asm.fixups.popBack()
         .tableUses.add({asm.size(), inst.b})

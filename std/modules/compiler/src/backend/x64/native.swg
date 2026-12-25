@@ -403,6 +403,10 @@ private func resolveFixups(emitter: *Emitter, systemCalls: [..] const Native.Sys
             relocations.add(Native.Relocation{fixup.at, 0, cast #bit(s32, deref field), .FixedData})
             deref field = 0
 
+        case .FixedCode:
+            relocations.add(Native.Relocation{fixup.at, 0, cast(s64, deref field), .FixedCode})
+            deref field = 0
+
         case .Host:
             if places[fixup.target] != NoValue
             {

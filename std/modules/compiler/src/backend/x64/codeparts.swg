@@ -155,6 +155,13 @@ impl CodePart
             }
 
             asm.fixups.add(fixup)
+            if fixup.kind == .FixedCode
+            {
+                let field = cast(*u32, asm.start() + fixup.at)
+                deref field = deref field + #wrap shift
+                continue
+            }
+
             if fixup.kind != .Pool
             {
                 continue

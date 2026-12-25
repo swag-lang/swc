@@ -87,6 +87,7 @@ enum FixupKind: u8
     Context      // A field of the program context, by byte offset
     Data         // A byte of the module data
     FixedData    // Not a displacement: the address of a byte of the module data, in a program that cannot move
+    FixedCode    // The same for the byte of the code that the field holds
     Host         // The slot that holds the address of a host function, by index
     Site         // Not a displacement: the number of a trap site, which counts from the first one of the function
     CodeSize     // Not a displacement: the size of the code
@@ -380,10 +381,10 @@ impl Assembler
         if mem.fix != .None and mem.index != NoReg
         {
             // An index goes with an address, not with a distance from the instruction.
-            Swag.assert(.isFixed and mem.fix == .Data and mem.base == NoReg)
+            Swag.assert(.isFixed and (mem.fix == .Data or mem.fix == .FixedCode) and mem.base == NoReg)
             .byte(field | 4)
             .byte((mem.scale << 6) | ((mem.index & 7) << 3) | 5)
-            .fixups.add(Fixup{.size(), 0, 0, .FixedData})
+            .fixups.add(Fixup{.size(), 0, 0, mem.fix == .Data ? .FixedData : .FixedCode})
             .dword(cast #bit(u32, mem.disp))
             return
         }

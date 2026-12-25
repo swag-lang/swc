@@ -130,7 +130,7 @@ struct SlotUse
 private const FrameWords = 256_u32
 
 // Tells whether address `c` of an instruction is a place that it uses.
-private func usesAddress(inst: *const Inst)->bool
+func usesAddress(inst: *const Inst)->bool
 {
     return inst.flags & (.MemA | .MemB) != .Zero or
            inst.op == .Load or
@@ -218,6 +218,7 @@ struct Emitter
         flags:      FlagTest     // What the last comparison written left in the flags
         zeroReg:    Reg          // Register whose value the zero flag tells, up to offset `zeroEnd` of the code
         zeroEnd:    u32
+        equalValue: u32          // Result of the comparison of memory that the flags tell, or `NoValue`
         heldValue:  u32     // Value just written to the stack from `heldReg`, up to offset `heldEnd` of the code
         heldReg:    Reg
         heldEnd:    u32
@@ -847,6 +848,7 @@ private impl Emitter
 
         .labels[index] = .asm.size()
         .zeroEnd       = 0
+        .equalValue    = NoValue
         .carryEnd      = 0
         .heldEnd       = 0
         .lowDone       = NoValue
@@ -2432,7 +2434,7 @@ private impl Emitter
             .emitMemZero(inst)
 
         case .MemEqual:
-            .emitMemEqual(inst)
+            .emitMemEqual(inst, at)
 
         case .Vector:
             .emitPacked(inst)
@@ -2837,9 +2839,26 @@ private impl Emitter
             let imm    = cast(s32, cast #bit(s64, inst.imm))
             let target = .intTarget(inst.dst)
             let left   = .source(inst.a, R11)
-            if inst.form != .Checked and left.reg != NoReg and (imm == 3 or imm == 5 or imm == 9)
+            var shift: u32
+            let small = inst.form == .Checked or left.reg == NoReg ? 0_u64 : splitFactor(inst.imm, ref shift)
+            if small != 0
             {
-                .asm.lea(wide, target, Mem{base: left.reg, index: left.reg, scale: imm == 3 ? 1 : imm == 5 ? 2 : 3})
+                // Two instructions of one cycle, instead of one of three.
+                .asm.lea(wide, target, Mem{base: left.reg, index: left.reg, scale: small == 3 ? 1 : small == 5 ? 2 : 3})
+                if shift != 0
+                {
+                    .asm.shiftImm(Shift.Shl, wide, regOperand(target), cast(u8, shift))
+                }
+            }
+            else if inst.form != .Checked and left.reg != NoReg and isNearPower(inst.imm)
+            {
+                // The factor is a power of two, plus or minus one.
+                let isAbove = Math.isPowerOf2(inst.imm - 1)
+                let power   = isAbove ? inst.imm - 1 : inst.imm + 1
+                let whole   = target == left.reg ? R10 : left.reg
+                .asm.mov(wide, target == left.reg ? R10 : target, left.reg)
+                .asm.shiftImm(Shift.Shl, wide, regOperand(target), cast(u8, Math.trailingZeros(power)))
+                .asm.alu(isAbove ? Alu.Add : Alu.Sub, wide, target, regOperand(whole))
             }
             else
             {
@@ -3525,6 +3544,11 @@ private impl Emitter
         {
             test   = .emitCompare(ref .body.insts[inst.c])
             .flags = test
+        }
+        else if inst.c == .equalValue
+        {
+            test         = FlagTest{.Equal, .Ignored}
+            .equalValue = NoValue
         }
         else
         {
@@ -4786,7 +4810,7 @@ private impl Emitter
 
     // Compares two ranges with the widest pieces that fit, the last one over the end of the one before.
     // `Rsi` and `Rdi` hold the ranges, and `Rcx` their size when it is not known.
-    mtd emitMemEqual(inst: *const Inst)
+    mtd emitMemEqual(inst: *const Inst, at: u32)
     {
         const MaxUnrolled = 4 * VectorBytes
 
@@ -4852,6 +4876,28 @@ private impl Emitter
         if isKnown and inst.imm >= VectorBytes
         {
             asm.clearHighVectors()
+        }
+
+        // The branch that comes next reads the flags.
+        var next = at + 1
+        while .body.insts[next].op == .Nop and .body.insts[next].flags == .Zero
+        {
+            next += 1
+        }
+
+        let last = ref .body.insts[next]
+        let isNext = last.op == .Branch and
+                     not (last.flags & .Fused) and
+                     last.form == .None and
+                     last.a != last.b and
+                     last.c == inst.dst
+        if isNext and (.allocator.transfers.isEmpty() or .allocator.transferOf[.block] == NoValue)
+        {
+            .equalValue = inst.dst
+            if .body.values[inst.dst].uses == 1
+            {
+                return
+            }
         }
 
         let target = .intTarget(inst.dst)

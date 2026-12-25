@@ -56,6 +56,7 @@ struct MemoryEvent
     drops:       TypeId = Native.Invalid     // Only what the values of this type own ends, and not where they are
     hasItems:    bool                        // The objects of a list that owns them end too
     isDeleted:   bool                        // It is one object, that the call releases
+    released:    TypeId = Native.Invalid     // The interface of this object, when one of its methods releases it
     isList:      bool                        // The call says that it ends the objects of such a list
     isWholeList: bool                        // The value that ends is more than such a list
     effect:      u32    = NoValue            // Region of the value whose end does it, beside what this value owns
@@ -227,6 +228,7 @@ struct MemoryChecker
 
     // What the signature of the function lets it do.
     allowed:      Array!{MemoryPlace}
+    allowedPlace: Array!{StrictPlace}     // As the clause says each one
     classes:      Array!{StrictPlace}
     isJudging:    bool                     // A place that the clauses name is no way out
     facts:        Array!{StrictFact}       // What a function without clause does
@@ -456,6 +458,7 @@ impl MemoryChecker
         .isSettled = false
         .ended.clear()
         .allowed.clear()
+        .allowedPlace.clear()
         .classes.clear()
         .paramPlace.clear()
         .result = NoValue
@@ -588,6 +591,7 @@ impl MemoryChecker
                     if found.region != NoValue
                     {
                         .allowed.add(found)
+                        .allowedPlace.add(place)
                     }
                 }
             }

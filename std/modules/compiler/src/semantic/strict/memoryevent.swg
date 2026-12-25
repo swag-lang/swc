@@ -365,12 +365,119 @@ impl MemoryChecker
         .climbed.add(root)
     }
 
+    // Returns whether each object that the way of a clause goes through is the one that the clause names.
+    //
+    // A region can stand for the objects of two parameters, or of two fields, when a variable has the one or the other.
+    private mtd isOnlyWay(index: u32)->bool
+    {
+        let said = ref .allowedPlace[index]
+        if said.root != .Param and said.root != .Global
+        {
+            return true
+        }
+
+        let start   = said.root == .Global ? .globalRegion(said.index) : .paramPlace[said.index].region
+        var region  = .graph.find(start)
+        var first   = said.root == .Global ? 0_u64 : .paramPlace[said.index].first
+        var holder  = NoValue
+        var from    = 0_u64
+        for k in said.count - 1
+        {
+            if holder == NoValue ? not .areNamesSaid(region, said) : not .isOnlyIn(region, holder, from)
+            {
+                return false
+            }
+
+            first = shifted(first, said.steps[k].first)
+            let word = ref .graph.words[.graph.wordAt(region, first, ref .types)]
+            holder = region
+            from   = word.offset
+            region = .graph.find(word.target)
+            first  = word.shift
+        }
+
+        return true
+    }
+
+    // Returns whether the clauses say the same part of each parameter and global that a region stands for.
+    private mtd areNamesSaid(region: u32, said: *const StrictPlace)->bool
+    {
+        var other = .graph.regions[region].firstAlias
+        if other == NoValue
+        {
+            return true
+        }
+
+        if not .isNameSaid(.graph.regions[region].flags, .graph.regions[region].root, said)
+        {
+            return false
+        }
+
+        while other != NoValue
+        {
+            let named = .graph.aliases[other]
+            if not .isNameSaid(named.flags, named.root, said)
+            {
+                return false
+            }
+
+            other = named.next
+        }
+
+        return true
+    }
+
+    private mtd isNameSaid(flags: RegionFlags, root: u32, said: *const StrictPlace)->bool
+    {
+        if not (flags & .Param) and not (flags & .Global)
+        {
+            return true
+        }
+
+        let goal = flags & .Global ? PlaceRoot.Global : .Param
+        for ref place in .allowedPlace where place.root == goal and place.index == root and place.count == said.count
+        {
+            if startsPlace(place, said)
+            {
+                return true
+            }
+        }
+
+        return false
+    }
+
+    // Returns whether only one place has the objects of a region, whatever the variables of the function that show them.
+    private mtd const isOnlyIn(region, holder: u32, from: u64)->bool
+    {
+        let item = ref .graph.regions[region]
+        if item.firstAlias != NoValue or item.flags & .Param or item.flags & .Global
+        {
+            return false
+        }
+
+        var link = item.firstLink
+        while link != NoValue
+        {
+            let part  = ref .graph.links[link]
+            let other = .graph.find(part.region)
+            link = part.next
+            if .graph.regions[other].flags == .Local or other == holder and (part.first == from or from == AnyOffset)
+            {
+                continue
+            }
+
+            return false
+        }
+
+        return true
+    }
+
     // Returns whether a link is the one that leads to one of the `allowed` places.
     private mtd isStatedWay(step: *const MemoryRoot, link: *const RegionLink, allowed: [..] const MemoryPlace)->bool
     {
-        for ref place in allowed where place.holder != NoValue and (place.from == link.first or place.from == AnyOffset)
+        for ref place, i in allowed where place.holder != NoValue and (place.from == link.first or place.from == AnyOffset)
         {
-            if .graph.find(place.holder) == .graph.find(link.region) and .covers(place, step)
+            if .graph.find(place.holder) == .graph.find(link.region) and .covers(place, step) and .isOnlyWay(cast(u32, i))
             {
                 return true
             }
@@ -1529,11 +1636,13 @@ impl MemoryChecker
             text = String.from(clause.kind == .Ends ? "ends" : "keeps")
         }
 
+        // What a closure ends of what it captured says which objects end with it: `drops` alone is no other end.
         for ref fact in signature.found where fact.kind != .Result and
+                                              (fact.kind != .Drops or not info.isClosure) and
                                               (fact.kind != .Ends or fact.place.root != .Global or not .isShared(at, fact.place.index)) and
                                               (fact.place.root != .Param or fact.place.index < info.paramCount)
         {
-            text = String.from(fact.kind == .Ends ? "ends" : "keeps")
+            text = String.from(fact.kind == .Ends ? "ends" : fact.kind == .Drops ? "drops" : "keeps")
         }
 
         if not text.isEmpty()

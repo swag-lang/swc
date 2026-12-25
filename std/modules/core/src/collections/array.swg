@@ -126,6 +126,7 @@ impl Array
     // Returns the address of the element at `index`.
     #[Inline]
     mtd const opIndexPtr(index: u64)->*const T
+        where result from .buffer
         where never writes
     {
         Debug.safetyBoundCheck(cast(u64, index) < .count, "index out of range")
@@ -135,6 +136,7 @@ impl Array
     // Returns the mutable address of the element at `index`.
     #[Inline]
     mtd opIndexPtr(index: u64)->*T
+        where result from .buffer
         where never writes
     {
         Debug.safetyBoundCheck(index < .count, "index out of range")

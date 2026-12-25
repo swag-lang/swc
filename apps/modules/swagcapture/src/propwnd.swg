@@ -1055,7 +1055,7 @@ impl PropWnd
             // The panel is built again once the kind changed, which checks the new one.
             button.sigPressed += func|prop = me|(btn)
             {
-                let kind   = enumFromUserData!{FormImageKind}(btn.userData)
+                let kind = enumFromUserData!{FormImageKind}(btn.userData)
                 prop.main.sendCommand!{ImageKindOptions}(ActionProperties.ImageKind, {kind: kind})
             }
         }

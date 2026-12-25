@@ -128,6 +128,8 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   not come.
 - Evidence: a source that its `#global if` leaves out counts as passed, so the two systems cannot be compared by
   their totals.
+- Evidence: `safety/value_borrow_allocator.swg` fails on both systems: the expected `safety_err_runtime` does
+  not come.
 - Next: find why a program for Windows records an empty call stack, then correct `value_borrow_allocator.swg`. Then
   let the suite count apart a source that its `#global if` leaves out.
 - Done when: the same sources pass on both systems, and a debugger shows the callers of a function of the JIT.
@@ -1005,3 +1007,36 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Done when: literals are accepted alike everywhere and no documentation constant wraps silently.
 - Evidence: tags accept a doubled or trailing underscore that the lexer rejects; `doc/constant.swg`
   wraps.
+
+### std.compiler.110 — Stop a Windows test on a fault of the processor
+
+- Tags: #bug #crash #test #windows #compiler
+- Evidence: a test program that `swc` builds for Windows ends with `0xC0000005` on a read of address 16, inside
+  `Swag.catchPanic` or not: no handler runs. `native/runtime/allocator_stale_access.swg`, in `devmode`, ends the
+  whole `native` suite this way. On Linux `Fault.handle` of `runtimesource.swg` sends the thread to the routine that
+  stops the program, which `catchPanic` catches.
+- Evidence: the published release 0.1.1200 has the same limit. The three cases of that file that fault are skipped on
+  Windows since 2026-12-25, by the choice of the owner.
+- Next: register a vectored exception handler at the start of a test program, which does with the registers of the
+  Windows `CONTEXT` what `Fault.handle` does with those of the Linux signal.
+- Done when: a Windows test stops on such a fault, and those three cases run on Windows again.
+- Related: std.compiler.017, std.compiler.036
+
+### std.compiler.120 — See that a function of another module always fails
+
+- Tags: #feature #safety #language #compiler
+- Evidence: `python tools/tool.py unittests workspace` fails on
+  `verify_expectations/tests/cases/functional/lifecycle_summary.swg:125`: `unittest_err_not_raised`. The helper
+  `depUafAlwaysFailForReset` is in `api_static_provider`. The same functions in one module are reported; a callee that
+  fails on some paths only is not, which is what a caller of the other module seems to see.
+- Next: compare what the summary of the callee says about its success path inside its module and in an importer.
+- Done when: the workspace suite passes.
+
+### std.compiler.121 — Refuse every time a constant made from the digits of an address
+
+- Tags: #bug #safety #language #compiler
+- Evidence: the test of `semantic.partial.swg` near line 109 failed once under load and passed thirty times alone. The
+  refusal of `cast #wrap (u16, Alone >> 6)` was missing: the two evaluations can place the data at addresses that give
+  the same bits 6 to 21, and the constant is then accepted.
+- Next: place the data of the second evaluation at a chosen distance from that of the first in its low bits.
+- Done when: the two evaluations cannot give the same digits, and the test passes in a thousand runs.

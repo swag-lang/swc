@@ -65,8 +65,7 @@ private func messagesOf(source: string)->String
 // The address of a default value belongs to its module: no constant and no first value of a global of another one holds it.
 #test
 {
-    let found = messagesOf(
-        #raw """
+    let found  = messagesOf(#raw """
         const Whole: Lib.Place = {}
         const Several: [2] Lib.Place = [Lib.Place{}]
         const View: [..] const Lib.Place = [Lib.Place{}]
@@ -101,8 +100,7 @@ private func messagesOf(source: string)->String
 // A text, a null pointer, a generic type, a type that shows its fields and a value that is not the default one are free.
 #test
 {
-    let found = messagesOf(
-        #raw """
+    let found = messagesOf(#raw """
         const Whole: Lib.Plain = {}
         var g_Plain: [2] Lib.Plain
         var g_Generic: Lib.Generic!{s32}

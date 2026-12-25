@@ -89,7 +89,10 @@ using Audio, Core, Gui, Viewers
         case Film.Panel as film:
 
             // This three-frame fixture can finish before the native shortcut is delivered.
-            pinVideoFrame(film, 0)
+            // The timer of the view stays: it is what brings back the picture of the seek asked below.
+            settleVideo(film)
+            Swag.require(film.showFrame(0))
+            settleVideo(film)
             input.shortcut(.Right, .None)
             journey.waitFor("video seek", func|film|()->bool => not film.awaitingFrame and film.frameIndex > 0)
         }

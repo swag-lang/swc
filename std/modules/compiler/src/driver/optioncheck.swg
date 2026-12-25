@@ -62,10 +62,10 @@ func checkOptions(options: *const Options, writer: *RecordWriter)->bool
     {
         let others = [
             {name: "--export-api-dir", isGiven: options.exportDirectory.length != 0},
-            {name: "--module-file", isGiven: options.moduleFile.length != 0},
-            {name: "--module",      isGiven: options.module.length != 0},
-            {name: "--directory",   isGiven: not options.directories.isEmpty()},
-            {name: "--file",        isGiven: not options.files.isEmpty()}]
+            {name: "--module-file",    isGiven: options.moduleFile.length != 0},
+            {name: "--module",         isGiven: options.module.length != 0},
+            {name: "--directory",      isGiven: not options.directories.isEmpty()},
+            {name: "--file",           isGiven: not options.files.isEmpty()}]
         for other in others where other.isGiven
         {
             return reportConflict(writer, "--workspace", other.name)

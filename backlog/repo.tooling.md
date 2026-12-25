@@ -107,7 +107,26 @@ being compiled by it.
 - Tags: #test #validate #windows
 - Evidence: the `opDrop` of the global variables runs at the end of the program. On Linux this showed that `audio`
   left its engine running, which blocked the program. Nothing ran on Windows with this change.
+- Evidence: the `opDrop` of the global variables runs at the end of the program. On Windows, in release and devmode, a
+  DLL with such a variable loads and closes twice and drops it each time, and the test programs of `swagcapture`,
+  `swagvault` and `swagscope` end without an error.
 - Next: with the compiler of `master`, close `swagcapture`, `swagvault` and `swagscope`, and run their tests. Load and
   close a DLL that has a global variable with `opDrop`.
 - Done when: each of them ends by itself, without an error.
 - Related: std.compiler.099
+
+### repo.tooling.018 — Finish removing what makes a test depend on the load or the machine
+
+- Tags: #test #flaky #tooling
+- Evidence: `events.swg` of `gui` (near line 395) overlaps work for 20 ms, the tray tests pace at 500 ms and the idle
+  session test at 60 ms; the busy wait of the `memory_model` reference, the unseeded random of the example smokes, the
+  opt-in time budgets of `webcapture`, and the FAudio underrun timing remain.
+- Evidence: `filebrowserctrl.swg` and `library.swg` of Swag Capture read `DateTime.now()`; `encoder.slices.swg` needs more
+  than one processor; XAudio2 and installed-font tests are opt-in; `requireNoKeptBlock` of `prism` loops.
+- Evidence: tests use the real desktop (screen integration), a just closed port as a refused connection, IPv6 and
+  multicast, and on Linux `http_proxy`. Some bounded loops remain where each turn is synchronous.
+- Evidence: only part of the golden coverage gaps of the document viewers, `prism` and its importers is closed.
+- Evidence: the changes of Linux-only test files were not run, and a Linux semantic check reported `Sync.Event` not found
+  in `core/tests/cases/integration/thread/event.linux.swg`.
+- Next: take the cases that decide a result first (timed overlaps, clock reads), then the coverage gaps.
+- Done when: no test result depends on elapsed time, the date or what is installed, unless the test says that it skips.

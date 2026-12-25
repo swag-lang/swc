@@ -15,19 +15,10 @@ using Core, Pixel, Gui, Video, Audio, Viewers
     let view   = assume cast(*Film.Panel, window.currentView)
     view.veilsHeld = true
     pinVideoFrame(view, 35)
-    view.stopTimer(ref view.timer)
     view.timeline.setBuffered(6)
     host.moveMouse(view.timeline.surfaceRect().center() + {40, 0})
-    for 5_000
-    {
-        view.updatePreview()
-        if view.preview != null and view.preview.texture.isValid()
-        {
-            break
-        }
-
-        Threading.Thread.sleep(1_ms)
-    }
+    waitForPreview(view)
+    Swag.require(view.preview != null and view.preview.texture.isValid())
 
     host.finishAnimations()
     var hover = host.renderSettled(ref host.surfaceWnd)

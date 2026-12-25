@@ -6,19 +6,10 @@ using Core, Gui, Pixel, Viewers
 private func completeDeckSearch(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
     let view = assume cast(*Pptx.Panel, window.currentView)
-    for 64 where window.searchTimer
-    {
-        view.search.task.wait()
-        host.fireTimer(window.searchTimer)
-    }
-
-    Swag.require(window.searchTimer == null and window.searchComplete)
+    drainViewerSearch(host, window)
+    Swag.require(window.searchComplete)
     finishDecoding(host, view)
-    for 1_024 where view.view!.isLoading()
-    {
-        host.fireTimers()
-        host.pump()
-    }
+    completeLoading(host, "the opened slide to load", func|view|()->bool => view.view!.isLoading())
 }
 
 private func searchDeck(host: *Testing.HeadlessHost, window: *ViewerWindow, query: string)
@@ -158,12 +149,13 @@ private func markedMatch(window: *ViewerWindow)->Math.Rectangle
     window.searchBox.setText("Slide")
     window.openFile(scopeTestFixturePath("pptx/sample.pptx"))
     completeViewerWindowClassification(ref host, window)
-    for 64 where (assume cast(*Pptx.Panel, window.currentView)).presentation.slides.count == LongDeckSlides
+    Threading.waitUntil("the shorter deck to replace the long one", func|host = ref host, window|()->bool
     {
         Swag.drainWork()
         host.pump()
         host.fireTimers()
-    }
+        return (assume cast(*Pptx.Panel, window.currentView)).presentation.slides.count != LongDeckSlides
+    })
 
     let deck = assume cast(*Pptx.Panel, window.currentView)
     Swag.require(deck.presentation.slides.count < 5 and window.searchMatches.isEmpty())
@@ -181,12 +173,13 @@ private func markedMatch(window: *ViewerWindow)->Math.Rectangle
     discard expect File.writeAllBytes(file, (expect File.readAllBytes(scopeTestFixturePath("pptx/table.pptx"))).toSlice())
     window.searchBox.setText("Q")
     window.reloadCurrentFile()
-    for 64 where (assume cast(*Pptx.Panel, window.currentView)).presentation.slides.count == LongDeckSlides
+    Threading.waitUntil("the shorter deck to replace the long one", func|host = ref host, window|()->bool
     {
         Swag.drainWork()
         host.pump()
         host.fireTimers()
-    }
+        return (assume cast(*Pptx.Panel, window.currentView)).presentation.slides.count != LongDeckSlides
+    })
 
     let view = assume cast(*Pptx.Panel, window.currentView)
     completeDeckSearch(ref host, window)

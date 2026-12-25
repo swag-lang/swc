@@ -18,6 +18,10 @@ private const WindowGrowth     = 8_u64
 // Eight times 8 MiB again and again, up to the largest file a system stores.
 private const MaxWindows = 16_u64
 
+// Set by a test that asks what a stream still being indexed answers: the background pass of every long file waits
+// while it is not zero, so that the answer does not depend on how fast that pass runs.
+internal var g_HoldIndexing: u32
+
 // What the caller asked of the reader, for the indexes built later.
 struct IndexOptions
 {
@@ -208,6 +212,11 @@ impl ProgressiveIndex
     // Publishes longer and longer windows, and the complete index at the end.
     private mtd indexRest(first: u64)
     {
+        while Atomic.get(ref g_HoldIndexing) and not Atomic.get(ref .cancel)
+        {
+            Threading.Thread.sleep(1_ms)
+        }
+
         var limit = first * WindowGrowth
         while limit <= .size / 2 and not Atomic.get(ref .cancel)
         {
@@ -296,6 +305,12 @@ impl ProgressiveIndex
         }
 
         return true
+    }
+
+    // Returns once the background pass is over, at once when there is none.
+    mtd waitForIndex()
+    {
+        .task.wait()
     }
 
     mtd requestCancel() { Atomic.exchange(ref .cancel, 1); }

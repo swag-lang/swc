@@ -63,7 +63,6 @@ func dateOf(work: *const DriverWorkspace)->Time.DateTime
 // Changes the program, compiles it, and requires that its file is the one that a compiler without a cache writes.
 func requireSame(work: *DriverWorkspace, text: string, command = Command, loc = #callerlocation)->Time.DateTime
 {
-    Threading.Thread.sleep(5_ms)
     work.add("app/src/app.swg", text)
     let actual = work.run(command)
     Swag.require(actual.endsWith("exit 0\n"), actual.toString(), loc)
@@ -154,7 +153,6 @@ func requireSame(work: *DriverWorkspace, text: string, command = Command, loc = 
     work.add("modules/lib/src/more.swg", "#print(\"seen\\n\")\n")
     for i in 4
     {
-        Threading.Thread.sleep(5_ms)
         work.add("app/src/app.swg", i % 2 == 0 ? Program : "#main { Swag.print(Lib.sum(1)) }\n")
         let actual = work.run(Command)
         Swag.require(actual.startsWith("seen\n") and dateOf(ref work) == Time.DateTime{}, actual.toString())
@@ -188,7 +186,7 @@ const Ended = """
 // Returns what the program prints.
 func outputOf(work: *DriverWorkspace)->String
 {
-    let process = expect Env.runProcess(Path.combine(work.directory, "out/app"))
+    let process = expect Env.runProcess(Env.StartInfo{fileName: Path.combine(work.directory, "out/app"), standardOutput: .Pipe, standardError: .Pipe, consoleWindow: false})
     return String.from(process.standardOutput())
 }
 

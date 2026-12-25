@@ -12,6 +12,7 @@ using Core, Core.Math
     let gpu: IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features())
     {
+        reportSkippedCase()
         return
     }
 
@@ -142,6 +143,7 @@ func foggyGlow(gpu: IDevice, scene: *const Scene, localLights, slices: u32)->f32
     let gpu: IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features()) or not gpu.features().volumeTextures
     {
+        reportSkippedCase()
         return
     }
 
@@ -188,6 +190,7 @@ func foggyPane()->Scene
     let gpu: IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features()) or not gpu.features().volumeTextures
     {
+        reportSkippedCase()
         return
     }
 
@@ -267,6 +270,7 @@ func foggySky(gpu: IDevice, scene: *const Scene, horizon: f32)->u8 fail
     let gpu: IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features()) or not gpu.features().volumeTextures
     {
+        reportSkippedCase()
         return
     }
 
@@ -335,6 +339,7 @@ func foggySphere(gpu: IDevice, scene: *const Scene, volumes: u32)->f32 fail
     let gpu: IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features()) or not gpu.features().volumeTextures
     {
+        reportSkippedCase()
         return
     }
 
@@ -397,6 +402,7 @@ func layeredGround(gpu: IDevice, scene: *const Scene, dims: bool)->u8 fail
     let gpu: IDevice = device
     if not ScreenSpaceLighting.supports(gpu.features()) or not gpu.features().volumeTextures
     {
+        reportSkippedCase()
         return
     }
 
@@ -416,6 +422,7 @@ func layeredGround(gpu: IDevice, scene: *const Scene, dims: bool)->u8 fail
     let gpu: IDevice = device
     if not gpu.features().storageTextures
     {
+        reportSkippedCase()
         return
     }
 

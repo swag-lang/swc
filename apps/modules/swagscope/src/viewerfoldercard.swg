@@ -6,12 +6,12 @@ using Core, Gui
 // list it. No choice of the reader is silent.
 struct FolderCard
 {
-    using wnd:    Wnd
-    late window:  *ViewerWindow
-    late glyph:   *IconButton
-    late title:   *Label
-    late place:   *Label
-    late list:    *PushButton
+    using wnd:   Wnd
+    late window: *ViewerWindow
+    late glyph:  *IconButton
+    late title:  *Label
+    late place:  *Label
+    late list:   *PushButton
 }
 
 impl FolderCard

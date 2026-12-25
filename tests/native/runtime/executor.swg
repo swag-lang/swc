@@ -37,40 +37,17 @@ impl ExecutorSignal
         }
     }
 
-    mtd waitFor()->bool
-    {
-        .mutex.lock()
-        defer .mutex.unlock()
-        for 5000
-        {
-            if .raised
-            {
-                return true
-            }
-            discard .condition.waitFor(ref .mutex, 1)
-        }
-        return .raised
-    }
 }
 
-func awaitExecutorStopping(executor: *Swag.Executor)->bool
+// Returns once the executor is stopping. The launcher stops a test that hangs.
+func awaitExecutorStopping(executor: *Swag.Executor)
 {
-    for 1000
+    executor.mutex.lock()
+    defer executor.mutex.unlock()
+    while not executor.stopping
     {
-        executor.mutex.lock()
-        let stopping = executor.stopping
-        if not stopping
-        {
-            discard executor.ready.waitFor(ref executor.mutex, 1)
-        }
-        let stopped = executor.stopping
-        executor.mutex.unlock()
-        if stopped
-        {
-            return true
-        }
+        discard executor.ready.waitFor(ref executor.mutex, 1)
     }
-    return false
 }
 
 // Tasks run in the order they were submitted, and each hands its value over.
@@ -197,15 +174,15 @@ struct ExecutorCloseProbe
         started.raise()
         release.wait()
     }, executor: ref executor)
-    Swag.require(started.waitFor())
+    started.wait()
 
     closer.submit(func|ref executor, ref closeStarted|()
     {
         closeStarted.raise()
         executor.close()
     })
-    Swag.require(closeStarted.waitFor())
-    Swag.require(awaitExecutorStopping(ref executor))
+    closeStarted.wait()
+    awaitExecutorStopping(ref executor)
     Swag.require(blocker.isPending())
 
     let accepted = executor.post(ref g_ClosingExecutorNode)

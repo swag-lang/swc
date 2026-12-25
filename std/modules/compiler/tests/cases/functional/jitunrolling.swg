@@ -78,7 +78,7 @@ impl LoopWriter
 
     mtd statement(isNested = false)
     {
-        const Ops: [6] IrOp = [.Add, .Sub, .And, .Or, .Xor, .Mul]
+        const Ops:   [6] IrOp = [.Add, .Sub, .And, .Or, .Xor, .Mul]
         const Tests: [4] IrOp = [.Eq, .Ne, .LtS, .LtU]
         switch .next(8)
         {
@@ -204,11 +204,20 @@ impl LoopWriter
             let old = .b.binary(.Sub, .counter, .index, .b.constant(.counter, step))
             .b.branch(.b.compare(.LtU, .counter, old, .b.constant(.counter, Math.min(limit, Elements - 5))), loop, after)
 
-        case 0:  .b.branch(.b.compare(.LtU, .counter, bound, .index), after, loop)
-        case 1:  .b.branch(.b.compare(.LeS, .counter, bound, .index), after, loop)
-        case 2:  .b.branch(.b.compare(.LeU, .counter, .index, bound), loop, after)
-        case 3:  .b.branch(.b.compare(.LtU, .counter, .index, bound), loop, after)
-        default: .b.branch(.b.compare(.LtS, .counter, .index, bound), loop, after)
+        case 0:
+            .b.branch(.b.compare(.LtU, .counter, bound, .index), after, loop)
+
+        case 1:
+            .b.branch(.b.compare(.LeS, .counter, bound, .index), after, loop)
+
+        case 2:
+            .b.branch(.b.compare(.LeU, .counter, .index, bound), loop, after)
+
+        case 3:
+            .b.branch(.b.compare(.LtU, .counter, .index, bound), loop, after)
+
+        default:
+            .b.branch(.b.compare(.LtS, .counter, .index, bound), loop, after)
         }
 
         .b.enter(after)

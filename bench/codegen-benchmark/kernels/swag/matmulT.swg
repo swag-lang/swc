@@ -1,8 +1,8 @@
 const N = 1024
 
-var g_A: [N * N] f32
+var g_A:  [N * N] f32
 var g_Bt: [N * N] f32
-var g_C: [N * N] f32
+var g_C:  [N * N] f32
 
 #main
 {

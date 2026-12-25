@@ -21,7 +21,7 @@ using Core, Gui, Pixel
     surface.show()
 
     window.openFile(brokenFile, remember: false)
-    let errorReady = func|window, ref brokenFile|()->bool
+    var errorReady = func|window, ref brokenFile|()->bool
     {
         if window.currentFile != brokenFile or
            window.currentView == null or
@@ -34,25 +34,16 @@ using Core, Gui, Pixel
         return not window.instances[window.activeChoiceIndex].failureReason.isEmpty()
     }
 
-    var watch: Time.Stopwatch
-    watch.start()
-    var errorPresented = false
-    while watch.elapsedMilliseconds() < 10_000
+    Threading.waitUntil("the broken image to reach the native error surface", func|app = ref app, surface, ref errorReady|()->bool
     {
         app.runFrame()
-        if errorReady() and expect Testing.verifyNativePresentation(surface)
-        {
-            errorPresented = true
-            break
-        }
-    }
-
-    Swag.require(errorPresented, "the broken image never reached the native error surface")
+        return errorReady() and expect Testing.verifyNativePresentation(surface)
+    })
 
     var document = scopeTestFixturePath("md/markdown-images.md", #curlocation)
     Path.normalize(ref document)
     window.openFile(document, remember: false)
-    let documentReady = func|window, ref document|()->bool
+    var documentReady = func|window, ref document|()->bool
     {
         if window.currentFile != document or
            window.currentView == null or
@@ -69,31 +60,9 @@ using Core, Gui, Pixel
         return false
     }
 
-    watch.restart()
-    var documentPresented = false
-    while watch.elapsedMilliseconds() < 10_000
+    Threading.waitUntil("the valid document to be presented after the error", func|app = ref app, surface, ref documentReady|()->bool
     {
         app.runFrame()
-        if documentReady() and expect Testing.verifyNativePresentation(surface)
-        {
-            documentPresented = true
-            break
-        }
-    }
-
-    if not documentPresented
-    {
-        Console.println("current=", window.currentFile, " pending=", window.pendingFile, " choices=", window.activeChoiceIndex, "/", window.instances.count)
-        for ref instance, index in window.instances
-        {
-            Console.println("viewer=",
-                            window.choices[index].key,
-                            " failure=",
-                            instance.failureReason,
-                            " loading=",
-                            instance.isLoading != null and instance.isLoading())
-        }
-    }
-
-    Swag.require(documentPresented, "the valid document did not recover in the native window")
+        return documentReady() and expect Testing.verifyNativePresentation(surface)
+    })
 }

@@ -333,19 +333,11 @@ func waitForGate(gate: *const Swag.AtomicFlag)->u32
     return 2
 }
 
-// Raises `gate` after `milliseconds`, or as soon as it is asked to stop.
+// Raises `gate` after `milliseconds`, which gives a delivery the time to start waiting. Nothing
+// fails when it starts later: the task is then already done.
 func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
 {
-    for milliseconds
-    {
-        if Swag.isCancelled()
-        {
-            return
-        }
-
-        Threading.Thread.sleep(1_ms)
-    }
-
+    Threading.Thread.sleep(Time.Duration.fromMilliseconds(milliseconds))
     discard gate.raise()
 }
 
@@ -375,9 +367,9 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
 // therefore come before that moment; delivery waits it out, so the outcome is ready to take.
 #test
 {
-    // The submission has to run on a worker while the window handles the event, and a second
-    // worker has to end it.
-    if Swag.workerCount() < 2
+    // The submission has to run on another thread while the window handles the event, and a
+    // third has to end it. Compile-time execution has neither.
+    if Swag.jit()
     {
         return
     }
@@ -387,16 +379,19 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
 
     g_TaskEventsSeen = 0
     let watcher = Wnd.create!{TaskWatcher}(ref host.root)
-    var gate:    Swag.AtomicFlag
-    var release: Swag.Task
-    var task:    Swag.Task!{u32}
+    var gate:           Swag.AtomicFlag
+    var release:        Swag.Task
+    var task:           Swag.Task!{u32}
+    var runner, raiser: Swag.Executor
+    runner.start()
+    raiser.start()
     g_RecordDone = true
     defer g_RecordDone = false
 
-    task.submit(func|ref gate|()->u32 => waitForGate(ref gate))
+    task.submit(func|ref gate|()->u32 => waitForGate(ref gate), executor: ref runner)
     let notify = watcher.taskNotifier(ref task)
     notify()
-    release.submit(func|ref gate|() { raiseGateLater(ref gate, 20) })
+    release.submit(func|ref gate|() { raiseGateLater(ref gate, 20) }, executor: ref raiser)
 
     host.pumpPostedEvents()
     Swag.require(g_TaskEventsSeen == 1 and g_DoneWhenSeen)
@@ -408,7 +403,7 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
 // next submission.
 #test
 {
-    if Swag.workerCount() < 2
+    if Swag.jit()
     {
         return
     }
@@ -418,9 +413,10 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
 
     g_TaskEventsSeen = 0
     let watcher = Wnd.create!{TaskWatcher}(ref host.root)
-    var gate:    Swag.AtomicFlag
-    var release: Swag.Task
-    var task:    Swag.Task!{u32}
+    var gate:   Swag.AtomicFlag
+    var task:   Swag.Task!{u32}
+    var runner: Swag.Executor
+    runner.start()
     g_RecordDone = true
     defer g_RecordDone = false
 
@@ -430,15 +426,13 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
     notify()
     discard expect task.take()
 
-    // Should delivery wait for this submission, the gate still opens and the test fails instead
-    // of hanging.
-    task.submit(func|ref gate|()->u32 => waitForGate(ref gate))
-    release.submit(func|ref gate|() { raiseGateLater(ref gate, 2000) })
+    // Only the test opens the gate: a delivery that waited for this submission would never
+    // return, which the runner reports as a hang.
+    task.submit(func|ref gate|()->u32 => waitForGate(ref gate), executor: ref runner)
 
     host.pumpPostedEvents()
     Swag.require(g_TaskEventsSeen == 1 and not g_DoneWhenSeen)
     discard gate.raise()
-    release.cancel()
     let value = expect task.take()
     Swag.require(value == 2)
 }
@@ -475,11 +469,11 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
     g_TaskEventsSeen = 0
     let watcher = Wnd.create!{TaskWatcher}(ref host.root)
 
-    var started: Swag.AtomicFlag
+    var started: Swag.Semaphore
     var task:    Swag.Task
     task.submit(func|ref started|()
     {
-        discard started.raise()
+        started.release()
         while not Swag.isCancelled()
         {
             Threading.Thread.sleep(1_ms)
@@ -488,17 +482,7 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
                 watcher.taskNotifier(ref task))
     defer task.cancel()
 
-    for 1000
-    {
-        if started.isRaised()
-        {
-            break
-        }
-
-        Threading.Thread.sleep(1_ms)
-    }
-
-    Swag.require(started.isRaised())
+    started.acquire()
 
     task.cancel()
     task.wait()
@@ -521,14 +505,14 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
 
     g_TaskEventsSeen = 0
     let watcher = Wnd.create!{TaskWatcher}(ref host.root)
-    var entered: Swag.AtomicFlag
+    var entered: Swag.Semaphore
     var release: Swag.AtomicFlag
     defer discard release.raise()
 
     var task: Swag.Task
     task.submit(func|ref entered, ref release|()
     {
-        discard entered.raise()
+        entered.release()
         while not release.isRaised()
         {
             Threading.Thread.sleep(1_ms)
@@ -536,17 +520,7 @@ func raiseGateLater(gate: *Swag.AtomicFlag, milliseconds: u32)
     },
                 watcher.taskNotifier(ref task))
 
-    for 1000
-    {
-        if entered.isRaised()
-        {
-            break
-        }
-
-        Threading.Thread.sleep(1_ms)
-    }
-
-    Swag.require(entered.isRaised())
+    entered.acquire()
     Swag.require(host.app.pendingTaskNotifications.load() == 1)
     discard release.raise()
     task.wait()

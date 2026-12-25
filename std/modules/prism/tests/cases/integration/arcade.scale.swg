@@ -41,6 +41,7 @@ func accumulatedEmissivePixels(gpu: IDevice, history: *const EmissiveHistory)->u
     let gpu: IDevice = device
     if not Upscaler.supports(gpu.features()) or not gpu.features().fragmentInt64Atomics
     {
+        reportSkippedCase()
         return
     }
 

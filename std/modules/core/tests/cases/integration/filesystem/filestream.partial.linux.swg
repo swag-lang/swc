@@ -12,24 +12,22 @@ struct PartialPipeWriter
 func writeAfterShortRead(thread: *const Threading.Thread)
 {
     let state = cast(*PartialPipeWriter, unwrap thread.userParam)
-    var clock: Time.Stopwatch
-    clock.start()
-    while clock.elapsedMilliseconds() < 2000
+    Threading.waitUntil("the reader drains the pipe", func|state|()->bool
     {
         var pending: s32
         if Linux.ioctl(state.readDescriptor, Linux.FIONREAD, ref pending) != 0
         {
-            break
+            return true
         }
 
-        if pending == 0
+        if pending != 0
         {
-            state.sentSecond = Linux.write(state.writeDescriptor, state.tail.buffer, state.tail.count) == cast(s64, state.tail.count)
-            break
+            return false
         }
 
-        Threading.Thread.sleep(1_ms)
-    }
+        state.sentSecond = Linux.write(state.writeDescriptor, state.tail.buffer, state.tail.count) == cast(s64, state.tail.count)
+        return true
+    })
 
     discard Linux.close(state.writeDescriptor)
 }
@@ -157,20 +155,16 @@ func interruptPipeIo(_: s32)
 
 func waitForBlockedPipeThread(id: u64, operation: string)->bool
 {
-    let path     = Format.toString("/proc/self/task/%/wchan", id)
-    let deadline = Time.monotonicMilliseconds() + 3000
-    while Time.monotonicMilliseconds() < deadline
+    var path      = Format.toString("/proc/self/task/%/wchan", id)
+    var isBlocked = false
+    Threading.waitUntil("the thread blocks in the pipe", func|ref path, operation, ref isBlocked|()->bool
     {
-        let channel = catch File.readAllText(path.toString()) { return false; }
-        if channel.contains(operation)
-        {
-            return true
-        }
+        let channel = catch File.readAllText(path.toString()) { return true; }
+        isBlocked = channel.contains(operation)
+        return isBlocked
+    })
 
-        Threading.Thread.sleep(1_ms)
-    }
-
-    return false
+    return isBlocked
 }
 
 func writeLargePipe(thread: *const Threading.Thread)
@@ -208,13 +202,12 @@ func writeLargePipe(thread: *const Threading.Thread)
     var writer: Threading.Thread
     expect writer.init(ref writeLargePipe, ref state)
     expect writer.start()
-    let deadline = Time.monotonicMilliseconds() + 3000
     var pending: s32
-    while pending == 0 and Time.monotonicMilliseconds() < deadline
+    Threading.waitUntil("the writer fills the pipe", func|ref descriptors, ref pending|()->bool
     {
         Swag.require(Linux.ioctl(descriptors[0], Linux.FIONREAD, ref pending) == 0)
-        Threading.Thread.sleep(1_ms)
-    }
+        return pending != 0
+    })
 
     Swag.require(pending > 0 and pending < 131072)
     Swag.require(waitForBlockedPipeThread(writer.id, "pipe_write"))
@@ -316,11 +309,7 @@ func writeBucketsToPipe(thread: *const Threading.Thread)
     Swag.require(Linux.tgkill(Linux.getpid(), cast(s32, writer.id), Linux.SIGUSR1) == 0)
 
     // Keep the pipe full until the writer has returned from the interrupted call.
-    let deadline = Time.monotonicMilliseconds() + 3000
-    while g_pipeSignals.load() == 0 and Time.monotonicMilliseconds() < deadline
-    {
-        Threading.Thread.sleep(1_ms)
-    }
+    Threading.waitUntil("the writer handles the signal", func||()->bool => g_pipeSignals.load() != 0)
 
     Swag.require(g_pipeSignals.load() == 1)
     var received = 0_u64
@@ -382,13 +371,7 @@ func readInterruptedPipe(thread: *const Threading.Thread)
     var reader: Threading.Thread
     expect reader.init(ref readInterruptedPipe, ref state)
     expect reader.start()
-    let deadline = Time.monotonicMilliseconds() + 3000
-    while not state.started.isRaised() and Time.monotonicMilliseconds() < deadline
-    {
-        Threading.Thread.sleep(1_ms)
-    }
-
-    Swag.require(state.started.isRaised())
+    Threading.waitUntil("the reader starts", func|ref state|()->bool => state.started.isRaised())
     Swag.require(waitForBlockedPipeThread(reader.id, "pipe_read"))
     Swag.require(Linux.tgkill(Linux.getpid(), cast(s32, reader.id), Linux.SIGUSR1) == 0)
     Swag.require(Linux.write(descriptors[1], "abcd".buffer, 4) == 4)

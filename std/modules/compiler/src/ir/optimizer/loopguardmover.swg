@@ -40,7 +40,9 @@ impl LoopGuardMover
     // The copies write the same values as the loops did. [[Compiler.WebRenamer]] separates them.
     mtd run(function: *IrFunction, graph: *FlowGraph)->bool
     {
-        if graph.loops.count == 0 or not GuardProver.hasStop(function) or graph.predecessorsOf(0).count != 0
+        if graph.loops.count == 0 or
+           not GuardProver.hasStop(function) or
+           graph.predecessorsOf(0).count != 0
         {
             return false
         }

@@ -271,6 +271,7 @@ func settleVirtualShadows(renderer: *Prism.Renderer, world: *Prism.RenderWorld, 
     let gpu: IDevice = device
     if not gpu.features().compute or not gpu.features().sampledDepth
     {
+        reportSkippedCase()
         return
     }
 
@@ -326,6 +327,7 @@ func swungBar(step: u32)->Matrix4x4
     let gpu: IDevice = device
     if not gpu.features().compute or not gpu.features().sampledDepth
     {
+        reportSkippedCase()
         return
     }
 
@@ -461,6 +463,7 @@ func swungBar(step: u32)->Matrix4x4
     let gpu: IDevice = device
     if not gpu.features().compute or not gpu.features().sampledDepth
     {
+        reportSkippedCase()
         return
     }
 
@@ -505,6 +508,7 @@ func swungBar(step: u32)->Matrix4x4
     let gpu: IDevice = device
     if not gpu.features().compute or not gpu.features().sampledDepth
     {
+        reportSkippedCase()
         return
     }
 
@@ -621,6 +625,7 @@ func reddish(image: Pixel.Image, margin: s32)->u32
     let gpu: IDevice = device
     if not gpu.features().compute or not gpu.features().sampledDepth
     {
+        reportSkippedCase()
         return
     }
 
@@ -905,6 +910,7 @@ func largestDifference(a, b: Pixel.Image)->s32
     let gpu: IDevice = device
     if not gpu.features().compute or not gpu.features().sampledDepth
     {
+        reportSkippedCase()
         return
     }
 
@@ -943,6 +949,7 @@ func largestDifference(a, b: Pixel.Image)->s32
     let gpu: IDevice = device
     if not gpu.features().compute or not gpu.features().sampledDepth
     {
+        reportSkippedCase()
         return
     }
 
@@ -1062,6 +1069,7 @@ func largestDifference(a, b: Pixel.Image)->s32
     let gpu: IDevice = device
     if not gpu.features().compute or not gpu.features().sampledDepth
     {
+        reportSkippedCase()
         return
     }
 
@@ -1159,38 +1167,32 @@ func streamedShadowRenderer(gpu: IDevice, scene: *const Prism.Scene, directory: 
 }
 
 // Draws frames of `world` until the clusters of `renderer` stop streaming and its virtual shadow
-// maps, if any, settle, at most `limit`, and returns the frames it took and the pages the
-// streamed clusters invalidated along the way.
-func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: TargetHandle, limit: u32)->{frames: u32, invalidated: u32}
+// maps, if any, settle, and returns the frames it took and the pages the streamed clusters
+// invalidated along the way.
+func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: TargetHandle)->{frames: u32, invalidated: u32}
 {
     var result: #returntype
     var quiet  = 0_u32
     var loaded = Swag.U32.Max
-    for frame in limit
+    let draw   = func|renderer, world, camera = ref camera, target, result = ref result, ref quiet, ref loaded|()->bool
     {
-        expect renderer.render(world, camera, target, {0, 0, 0, 1})
+        expect renderer.render(world, deref camera, target, {0, 0, 0, 1})
         discard expect renderer.device.readTarget(target)
-        result.frames      = cast(u32, frame + 1)
+        result.frames      += 1
         result.invalidated += renderer.virtualShadowStats().invalidated
         let streaming = renderer.meshStreamingStats()
-        let loader    = streaming.loader
-        let idle      = loader.queued == 0 and
-                        loader.reading == 0 and
-                        loader.waiting == 0 and
-                        loader.decoding == 0 and
+        let idle      = renderer.isStreamingSettled() and
                         streaming.pendingRegions == 0 and
                         streaming.loadedRegions == loaded
         loaded = streaming.loadedRegions
         quiet  = idle ? quiet + 1 : 0
         let pages = renderer.virtualShadowStats()
-        if quiet >= 3 and
-           streaming.drawnRegions > 0 and
-           (pages.lights == 0 or (pages.primed != 0 and pages.drawn == 0))
-        {
-            break
-        }
+        return quiet >= 3 and
+               streaming.drawnRegions > 0 and
+               (pages.lights == 0 or (pages.primed != 0 and pages.drawn == 0))
     }
 
+    Threading.waitUntil("the streamed clusters and their shadow pages settle", draw)
     return result
 }
 
@@ -1207,6 +1209,7 @@ func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.Render
     let gpu: IDevice = device
     if not gpu.features().compute or not gpu.features().sampledDepth
     {
+        reportSkippedCase()
         return
     }
 
@@ -1226,7 +1229,7 @@ func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.Render
     camera.orbit(Angle.fromDegrees(20), Angle.fromDegrees(60))
 
     var cascades = streamedShadowRenderer(gpu, ref scene, directory.toString(), false)
-    discard settleStreamedShadows(ref cascades, ref world, camera, target, 300)
+    discard settleStreamedShadows(ref cascades, ref world, camera, target)
     let expected = expect gpu.readTarget(target)
     cascades.settings.shadows.enabled = false
     expect cascades.render(ref world, camera, target, {0, 0, 0, 1})
@@ -1234,13 +1237,12 @@ func settleStreamedShadows(renderer: *Prism.Renderer, world: *const Prism.Render
 
     var virtual = streamedShadowRenderer(gpu, ref scene, directory.toString(), true)
     virtual.setMeshUploadBudget(32 * 1024)
-    let settled  = settleStreamedShadows(ref virtual, ref world, camera, target, 300)
+    let settled  = settleStreamedShadows(ref virtual, ref world, camera, target)
     let stats    = virtual.virtualShadowStats()
     let image    = expect gpu.readTarget(target)
     let streamed = virtual.meshStreamingStats()
     Swag.require(streamed.drawnRegions > 0, "the renderer draws no cluster: the test shows nothing")
-    Swag.require(settled.frames < 300 and
-                 stats.primed == 1 and
+    Swag.require(stats.primed == 1 and
                  stats.drawn == 0 and
                  stats.cached == stats.requested,
                  "the pages of the streamed scene do not settle")

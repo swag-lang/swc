@@ -5,7 +5,7 @@ using Core, Gui, Pixel, Audio
 // Waits for the requested viewer and its optional artwork without depending on scheduler order.
 internal func completeInformation(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
-    for 4_096
+    Threading.waitUntil("the information sheet to settle", func|host, window|()->bool
     {
         window.information.request()
         Swag.drainWork()
@@ -17,14 +17,12 @@ internal func completeInformation(host: *Testing.HeadlessHost, window: *ViewerWi
            (not viewer or not viewer.isLoading())
         {
             window.refreshInformation()
-            return
+            return true
         }
 
         host.fireTimers()
-        Threading.Thread.sleep(1_ms)
-    }
-
-    Swag.require(false, "information did not settle")
+        return false
+    })
 }
 
 private func informationPages(window: *ViewerWindow)->Array!{String}
@@ -170,12 +168,12 @@ func assertInformationParity(name: string)
         completeQueuedViewerFile(ref host, window)
 
         // The first picture is decoded away from the shared workers, and the film opens with it.
-        for 4_096 where window.currentFile.isEmpty()
+        Threading.waitUntil("the film to open with its first picture", func|host = ref host, window|()->bool
         {
-            Threading.Thread.sleep(1_ms)
             host.pump()
             host.fireTimers()
-        }
+            return not window.currentFile.isEmpty()
+        })
 
         Swag.require(not window.currentFile.isEmpty())
         window.concealViewerBar()
@@ -307,17 +305,12 @@ func assertInformationParity(name: string)
     Swag.require(Utf8.contains(sheet, "[45, 86)"))
     Swag.require(Utf8.contains(sheet, "3578 AED7"))
     explorer.activate(0)
-    for 256
+    Threading.waitUntil("the chosen member to open", func|host = ref host, window|()->bool
     {
         Swag.drainWork()
         host.pump()
-        if not window.currentFile.isEmpty() or not window.pendingFile.isEmpty()
-        {
-            break
-        }
-
-        Threading.Thread.sleep(1_ms)
-    }
+        return not window.currentFile.isEmpty() or not window.pendingFile.isEmpty()
+    })
 
     Swag.require(not window.currentFile.isEmpty() or not window.pendingFile.isEmpty())
     completeQueuedViewerFile(ref host, window)

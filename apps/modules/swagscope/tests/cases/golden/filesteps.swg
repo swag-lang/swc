@@ -131,7 +131,7 @@ using Core, Gui, Pixel
     let scene    = unwrap workspace.scene()
     let explorer = unwrap scene.views[0].document!.explorer
     let reader   = unwrap scene.views[1].document
-    completeExplorer(ref host, explorer)
+    completeExplorerCapture(ref host, explorer)
     explorer.setMode(.Names)
     explorer.listing.path = "/Survey"
     explorer.updateBreadcrumb()

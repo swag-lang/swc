@@ -63,7 +63,6 @@ func countCookFiles(directory: string, extension: string)->u64
 struct CookWriteGate
 {
     released: AtomicFlag
-    timeout:  AtomicFlag
 }
 
 impl CookWriteGate
@@ -75,18 +74,8 @@ impl CookWriteGate
             return
         }
 
-        var clock: Time.Stopwatch
-        clock.start()
-        while not .released.isRaised()
-        {
-            if clock.elapsedMilliseconds() >= 5000
-            {
-                discard .timeout.raise()
-                return
-            }
-
-            Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
-        }
+        let released = ref .released
+        Threading.waitUntil("the test releases the pack writes", func|released|()->bool => released.isRaised())
     }
 
     mtd release() { discard .released.raise() }
@@ -104,7 +93,7 @@ struct CookWriteBurst
 
 impl CookWriteBurst
 {
-    mtd saturate(cache: *Cook.Cache, gate: *CookWriteGate)
+    mtd saturate(cache: *Cook.Cache)
     {
         for number in 32
         {
@@ -147,7 +136,7 @@ impl CookWriteBurst
                 return
             }
 
-            Swag.require(.work.isPending() and not gate.timeout.isRaised())
+            Swag.require(.work.isPending())
             Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
         }
     }

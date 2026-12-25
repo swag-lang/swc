@@ -134,12 +134,7 @@ struct ExpectedPlace
 
 func waitForSound(reader: *Reader)
 {
-    let decoder = cast(*Matroska.Decoder, (unwrap reader.decoder).buffer)
-    for 20_000 where not Atomic.get(ref decoder.fileIndex!.soundStage)
-    {
-        Threading.Thread.sleep(1_ms)
-    }
-
+    reader.waitForIndex()
     Swag.require(reader.audioTrackCount() == 2)
 }
 

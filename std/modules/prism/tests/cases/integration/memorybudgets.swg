@@ -136,16 +136,13 @@ func budgetedCube()->Prism.Scene
     {
         device.memory.renderReserve = Budget
         defer device.memory.renderReserve = 0
-        for 8
+        let denied = func|renderer = ref renderer, world = ref world, camera = ref camera, target, device, oldDenials|()->bool
         {
-            expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
-            if device.stats().budgetDenials > oldDenials
-            {
-                break
-            }
+            expect renderer.render(world, deref camera, target, {0, 0, 0, 1})
+            return device.stats().budgetDenials > oldDenials
         }
 
-        Swag.require(device.stats().budgetDenials > oldDenials)
+        Threading.waitUntil("the reserve denies the finer level its memory", denied)
         let retained = expect gpu.readTarget(target)
         Swag.require(retained.pixels.toSlice() == before.pixels.toSlice(),
                      "a denied replacement made the old visible surface disappear")

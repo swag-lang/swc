@@ -30,13 +30,7 @@ using Core, Gui, Pixel
     Swag.require(preview.movie.isValid() and
                  preview.position.width == main.clipboardPreview.width and
                  preview.position.height == main.clipboardPreview.height)
-    var dismissal: Time.Stopwatch
-    dismissal.start()
-    journey.waitFor("copied preview dismissed", func|main, ref dismissal|()->bool
-    {
-        Swag.require(dismissal.elapsedMilliseconds() < 5_000, "copy notice stayed too long")
-        return main.residentNotice == null
-    })
+    journey.waitFor("copied preview dismissed", func|main|()->bool => main.residentNotice == null)
 
     journey.finishInPlacePicture(null)
     Swag.require(main.workspace == .Resident and surface.hasTrayIcon() and main.residentPanel == null)

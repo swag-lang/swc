@@ -11,6 +11,7 @@ using Core, Core.Math
     let gpu: IDevice = device
     if not GlobalIllumination.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 
@@ -126,6 +127,7 @@ using Core, Core.Math
     let gpu: IDevice = device
     if not GlobalIllumination.isSupported(gpu)
     {
+        reportSkippedCase()
         return
     }
 

@@ -38,8 +38,18 @@ func work1(p: *s32, v: s32)->*s32 => v > 1 ? work0(p, v - 2) : p
 func same%(p: *s32)->*s32 => same%(p)
 const Steps%: [1] func(*s32)->*s32 = [ref same%]
 func later%(v: s32)->*s32 { var own = v; let steps: [..] const func(*s32)->*s32 = Steps%; return steps[0](ref own) }
-""", i, i / 2, i - 1, Math.min(i + 7, count - 1), i - 2, i, i / 2,
-            i, i, i, i))
+""",
+                                    i,
+                                    i / 2,
+                                    i - 1,
+                                    Math.min(i + 7, count - 1),
+                                    i - 2,
+                                    i,
+                                    i / 2,
+                                    i,
+                                    i,
+                                    i,
+                                    i))
         if i % 40 == 0
         {
             text.append(Format.toString("func wrong%(v: s32)->*s32 { var own = v; return same%(ref own) }\n", i, i / 2))

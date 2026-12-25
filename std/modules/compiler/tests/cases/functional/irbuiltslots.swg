@@ -35,8 +35,8 @@ func addBuilder(module: *IrModule, dice: *IrDice, copies: u32, isFixed = true, i
     }
 
     copyBytes(ref b, value, source)
-    let types: [6] IrType = [.I64, .I32, .I8, .I32, .I64, .I16]
-    let places: [6] u32   = [0, 8, 13, 20, 24, 38]
+    let types:  [6] IrType = [.I64, .I32, .I8, .I32, .I64, .I16]
+    let places: [6] u32    = [0, 8, 13, 20, 24, 38]
     let first = dice.below(6)
     for i in 2 + dice.below(4)
     {

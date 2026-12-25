@@ -18,7 +18,7 @@ using Core, Gui, Pixel
     defer app.sigFrame.clear()
     app.sigFrame += func|journey = ref journey, ref annotated|(application)
     {
-        Swag.require(journey.watch.elapsedMilliseconds() < 15_000, "annotated copy did not finish")
+        journey.requireProgress("the annotated copy")
         for surface in application.surfaces
         {
             if surface.view() is CaptureRectWnd as overlay

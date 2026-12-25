@@ -39,18 +39,8 @@ func timerTestCallback(_: *Time.Timer)
 
     var timer = expect Time.Timer.create(1_ms, ref timerTestCallback)
 
-    // The worker thread is scheduled by the operating system: wait for it, but never forever.
-    for 200
-    {
-        if Atomic.get(ref g_timerFired) != 0
-        {
-            break
-        }
-
-        Threading.Thread.sleep(10_ms)
-    }
-
-    Swag.require(Atomic.get(ref g_timerFired) != 0)
+    // The worker thread is scheduled by the operating system.
+    Threading.waitUntil("the timer fires", func||()->bool => Atomic.get(ref g_timerFired) != 0)
     Swag.require(g_timerMarker == TimerTestMarker)
 
     timer.release()
@@ -106,16 +96,7 @@ func timerOwnedContextCallback(_: *Time.Timer)
     catch failTimerMessage("the creator retains its own copied error message") into creatorErrorOutcome
     let creatorError = creatorErrorOutcome.value()
     var timer        = expect Time.Timer.create(1_ms, ref timerOwnedContextCallback, periodic: true)
-    for 200
-    {
-        if g_timerOwnedFired.load() >= 4
-        {
-            break
-        }
-
-        Threading.Thread.sleep(10_ms)
-    }
-
+    Threading.waitUntil("the periodic timer fires four times", func||()->bool => g_timerOwnedFired.load() >= 4)
     timer.release()
 
     Swag.require(g_timerOwnedFired.load() >= 4)

@@ -1139,7 +1139,7 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
 #test
 {
     var bytes: [32] u8 = [0x6B, 0x5A, 0xD0]     // Four groups of three zeros on three levels.
-    var reader = Dolby.BitReader.create(ref bytes[0], bytes.count)
+    var reader         = Dolby.BitReader.create(ref bytes[0], bytes.count)
     var block: Dolby.Ac3Block
     var gains: Dolby.PreparedMantissaGains
     block.coupling            = true
@@ -1169,7 +1169,7 @@ private func requireDolbyPcmRms(samples: [..] const s16, fixture: string, tolera
 // between -0.707 and 0.707 has an energy of 1/6, and each block gets the energy of six of them.
 #test
 {
-    var bytes: [16] u8
+    var bytes:      [16] u8
     var reader = Dolby.BitReader.create(ref bytes[0], bytes.count)
     var allocation: [Dolby.SamplesPerBlock] s32
     var gains:      [Dolby.SamplesPerBlock] f64

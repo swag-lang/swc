@@ -96,11 +96,6 @@ func narratedBook(path: string, audio: [..] const u8)
 // Replacing a book during extraction cancels its actual package reader and retires the wait.
 #test
 {
-    if Swag.workerCount() < 2
-    {
-        return
-    }
-
     var host: Testing.HeadlessHost
     let window = framedViewerWindow(ref host, scopeTestFixturePath("epub/sample.epub"), true)
     Swag.require(window.currentView is Epub.Panel)
@@ -121,7 +116,7 @@ func narratedBook(path: string, audio: [..] const u8)
                progress.percent < 100
             {
                 entered.signal()
-                discard catch release.waitFor(5_s)
+                release.wait()
             }
         })
 
@@ -134,7 +129,7 @@ func narratedBook(path: string, audio: [..] const u8)
     },
                     view)
     defer release.signal()
-    Swag.require(expect entered.waitFor(5_s))
+    entered.wait()
 
     window.updateLoadingIndicator()
     expireViewerLoadingDelay(window)

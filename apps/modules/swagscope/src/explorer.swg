@@ -228,6 +228,9 @@ struct Explorer
         grid:           *ExplorerGrid
     }
 
+    lockMark:              maybe *IconButton    // Says the folder is read in private.
+    storeMark:             maybe *IconButton    // Says the folder is a File Store.
+    readButton:            maybe *IconButton    // Goes back to reading the document listed here.
     detailNameWidth:       f32
     density:               ExplorerDensity       = .Full     // What the width of the cell last had room for.
     columnsRoom:           f32     // The width of the page the Details columns were fitted to.
@@ -784,25 +787,6 @@ impl Explorer
             .layoutSpec.alignY = .Center
             .resize(0, ControlSize)
             .hide()
-        }
-
-        // Views without column headers open their sort options from the toolbar.
-        with .sortButton = IconButton.createQuiet(.tools, menu: false)
-        {
-            .layoutSpec.alignY = .Center
-            .resize(0, ControlSize)
-            .setTextPosition(.Left)
-            .sigPressed += func|view = me|(_) { view.showSortMenu() }
-            .hide()
-        }
-
-        // One quiet glyph opens the options of the page.
-        with .modeMenu = IconButton.createQuiet(.tools)
-        {
-            .layoutSpec.alignY = .Center
-            .resize(0, ControlSize)
-            .toolTip    = appStrings().explore_View
-            .sigPressed += func|view = me|(_) { view.showModeMenu() }
         }
 
         // The command names the pin for menus and the lens: the bar shows its glyph alone.

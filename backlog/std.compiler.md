@@ -962,7 +962,7 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 ### std.compiler.114 — Use Core CRC-32 for type and PDB checksums
 
 - Tags: #refactor #dedup #compiler
-- Next: replace the bit loops of `semantic/typeinfo.swg` and `backend/native/pdb.swg` with
+- Next: replace the bit loops of `semantic/types/info.swg` and `backend/native/pdb.swg` with
   `Hash.Crc32`.
 - Done when: emitted values are unchanged, pinned by a test.
 - Evidence: both compute bit by bit what Core computes by slices.
@@ -1040,3 +1040,23 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   the same bits 6 to 21, and the constant is then accepted.
 - Next: place the data of the second evaluation at a chosen distance from that of the first in its low bits.
 - Done when: the two evaluations cannot give the same digits, and the test passes in a thousand runs.
+
+### std.compiler.122 — Run a strict script by a part of it before all of it is compiled
+
+- Tags: #bug #crash #safety #compiler #startup
+- Evidence: from `6568192d87`, which made sources of `core` and `pixel` strict, to the release fix of 2026-12-25, every
+  example script with a window stopped at once when run as `swc script.swgs`, with "value is null" from several threads
+  or `0xC0000005`. `swc run -f`, `swc smoke -f` and the built executable worked, so no pass saw it. One strict source
+  was enough. `driver/earlystart.swg` now starts no strict program early, so every script that imports `core` waits for
+  all of its functions.
+- Evidence: the cause is found, and corrected in `Lowering.split`. The strict checkers read the clauses of methods that
+  nothing calls (`ThreadEffects.read`, through `interfaceMethod`). The types that these name got functions without
+  code, which the first part of the program kept and the optimizer could not read.
+- Evidence: with the early start on, there is another defect, which strict safety does not cause. With the cache of a script that ended at
+  once, as `clock.swgs` without a display, the first run of `blob.swgs` or `2048.swgs` stopped with a memory access violation
+  2 times out of 6 on Linux, `checkStrict` left out or not.
+- Next: find the second defect, whose first place is `Array.add`: the data that the second part changes while the first one runs
+  (`EarlyStart.extend`) is the first suspect. Then remove the test of `isStrict` in `EarlyStart.lower`, and add a pass
+  that runs a windowed script as a script.
+- Done when: a strict program starts early again, the example scripts run that way, and a test covers both.
+- Related: std.compiler.098

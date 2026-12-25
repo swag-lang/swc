@@ -234,6 +234,10 @@ struct ViewerReadingLine
     probe:          maybe *Label
     late fileSteps: *ViewerFileSteps
     link:           maybe *IconButton     // The link of the pane, which starts the line.
+    lock:           maybe *IconButton     // Says the file is read in private; beside the link.
+    store:          maybe *IconButton     // Says the file is read from a File Store; beside the link.
+    contents:       maybe *IconButton     // Goes into what the document holds, and back.
+    outline:        maybe *IconButton     // Opens the outline of the document.
 }
 
 impl IWnd for ViewerReadingLine
@@ -309,6 +313,10 @@ impl ViewerReadingLine
                                      child != cast(maybe *Wnd, .probe) and
                                      child != cast(*Wnd, .fileSteps) and
                                      child != cast(maybe *Wnd, .link) and
+                                     child != cast(maybe *Wnd, .lock) and
+                                     child != cast(maybe *Wnd, .store) and
+                                     child != cast(maybe *Wnd, .contents) and
+                                     child != cast(maybe *Wnd, .outline) and
                                      child.isLocallyVisible()
         {
             result.add(child)
@@ -318,7 +326,15 @@ impl ViewerReadingLine
     }
 
     // Reports whether the line has anything to show.
-    mtd hasContent()->bool => not .details.name.isEmpty() or not .contributions().isEmpty()
+    mtd hasContent()->bool => not .details.name.isEmpty() or not .contributions().isEmpty() or .hasDocumentTools()
+
+    // Reports whether the line offers one of the tools of the document itself.
+    mtd hasDocumentTools()->bool => (.contents != null and .contents.isLocallyVisible()) or
+                                    (.outline != null and .outline.isLocallyVisible())
+
+    // Reports whether the line marks the file as private, or as read from a File Store.
+    mtd hasProvenanceMark()->bool => (.lock != null and .lock.isLocallyVisible()) or
+                                     (.store != null and .store.isLocallyVisible())
 
     // Packs the viewer contributions against the right edge and gives the details the rest.
     //
@@ -401,6 +417,16 @@ impl ViewerReadingLine
             one.applyLayout()
         }
 
+        // The tools of the document stand before those of its viewer, one cell after another.
+        for button in [.outline, .contents] where button and button.isLocallyVisible()
+        {
+            let cell = button.position.width
+            right -= neighbor ? (joinsIconRow(button, neighbor) ? actionGap : spacing) : 0.0
+            right -= cell
+            button.setPosition(Math.Rectangle{right, client.y + Math.round((client.height - cell) * 0.5), cell, cell}, computeLayout: false)
+            neighbor = button
+        }
+
         if neighbor
         {
             right = Math.max(client.x, right - (neighbor == cast(*Wnd, .fileSteps.previous) ? actionGap : spacing))
@@ -414,6 +440,13 @@ impl ViewerReadingLine
             let cell = link.position.width
             link.setPosition(Math.Rectangle{left - LinkOverhang, client.y + Math.round((client.height - cell) * 0.5), cell, cell}, computeLayout: false)
             left += cell - LinkOverhang + .themeMetrics().action_Gap
+        }
+
+        for mark in [.lock, .store] where mark and mark.isLocallyVisible()
+        {
+            let cell = mark.position.width
+            mark.setPosition(Math.Rectangle{left, client.y + Math.round((client.height - cell) * 0.5), cell, cell}, computeLayout: false)
+            left += cell + .themeMetrics().action_Gap
         }
 
         if stepping

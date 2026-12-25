@@ -539,6 +539,27 @@ scene_AddRight  À droite
 scene_ViewRecommended  Recommandé pour ce fichier
 scene_ViewBytes  Octets et structure
 scene_ViewRaw  Contenu brut
+scene_ViewArchive  Fichiers contenus
+scene_ViewComic  Planches dans l'ordre
+scene_ViewDocument  Document mis en page
+scene_ViewPdf  Pages telles que composées
+scene_ViewBook  Livre, chapitre par chapitre
+scene_ViewFont  Spécimen des glyphes
+scene_ViewPage  Page rendue
+scene_ViewMarkdown  Texte mis en forme
+scene_ViewNotebook  Cellules et résultats
+scene_ViewPicture  L'image elle-même
+scene_ViewFilm  Film et ses pistes
+scene_ViewSound  Forme d'onde et lecture
+scene_ViewMidi  Notes et instruments
+scene_ViewModel  Scène en trois dimensions
+scene_ViewSheets  Feuilles et cellules
+scene_ViewTable  Lignes et colonnes
+scene_ViewSlides  Diapositive par diapositive
+scene_ViewDrawing  Pages de dessin
+scene_ViewShortcut  Cible du raccourci
+scene_ViewCaptions  Répliques minutées
+scene_ViewTrace  Chronologie des événements
 scene_PaneAdd  Ajouter un volet
 scene_WindowMenu  Menu de la fenêtre
 scene_PaneFollow  Suivre un volet

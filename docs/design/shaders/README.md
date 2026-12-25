@@ -378,6 +378,83 @@ barriers of a workgroup have to advance together, so this is a project of its ow
 - `--debug` writes the names and the lines in the module.
 - An unchanged shader is not compiled again: its key is the IR that its entry point reaches.
 
+## Importing GLSL
+
+A converter reads GLSL and writes Swag source. It ports the shaders of Prism first, then brings in shaders found
+elsewhere. It follows the importers of Prism (`ISceneImporter`), with one difference: a mesh is ready once it is read,
+while this result is source that `swc` has to compile. So a shader is imported while the program is developed, not
+when it runs.
+
+### Where it runs
+
+The converter is a module `glsl` that depends on `core` only, and a small program under `tools/` that calls it. `swc`
+does not contain it: the compiler has one language to read.
+
+```text
+shader.comp --> preprocessor --> tree --> types --> Swag tree --> formatter --> shader.swg, report
+```
+
+- **Once** is the normal way. The Swag source is committed, read and changed like any other, and the GLSL is only kept
+  as the reference of the [rule](#the-rule).
+- **At each build**, for a shader that others maintain. The build runs the program before `swc`, and nobody edits the
+  result.
+- **At run time**, an application has to contain the module `glsl` and the module `compiler`. This is possible for an
+  editor of shaders. Prism never does it by itself.
+
+The input is a list of pieces of text, as Prism assembles its shaders from a prelude and several files, and the macros
+that are known. A shared file such as `raytrace.glsl` becomes one shared Swag file, and not a copy in each shader.
+
+### What it reuses
+
+The lexer, the preprocessor and the reader of literals of the GLSL compiler of Prism move to the module `glsl`. Its
+parser does not: it writes instructions while it reads, and has no tree. The converter needs a tree with a type on
+each expression, because the overloads and the implicit conversions of GLSL have to be written out in Swag. The lexer
+also has to keep the comments, which are 4,116 lines of the shaders of Prism.
+
+### What becomes what
+
+| GLSL | Swag |
+| --- | --- |
+| `layout(local_size_x)`, `main` | `#[Swag.Shader(.Compute), Swag.Workgroup(...)]` on a function with the name of the file |
+| Block of push constants, block of storage | Structure, `Gpu.Buffer!{T}` |
+| `in` and `out` of a stage | Structure with `ShaderField` |
+| `gl_...` | Functions and fields of the module `gpu` |
+| Members of a block in `std430` or `std140` | The same offsets: padding fields where Swag would put none, and an `#assert` on `#offsetof` for each member |
+| `out` and `inout` (150 parameters in Prism) | Results where there is one `out`, pointers otherwise |
+| Global variables that a shader writes (about 67) | One structure of state, passed to the functions that use it |
+| `m * v`, `m[i]` | The transform of `Core.Math` for the same bytes, and the row that holds the column `i` |
+| Integer `+`, `-`, `*` that may wrap, as in a hash | `#wrap` |
+| `precise` | `#[Swag.StrictFloat]` |
+| A name that is a keyword of Swag | The same name with a suffix, listed in the report |
+
+### Macros and conditions
+
+This is the hard part: Prism has 205 macros and 458 conditions. A plain preprocessor loses them, and the result would
+be one Swag file for each permutation. The converter reads a file with its conditions still in the tree instead.
+
+- A macro whose value is given to the converter is resolved, and its conditions go away.
+- Any other condition becomes `#static if` on a field of the [specialization](#permutations), when it surrounds whole
+  declarations, statements or members. Each branch is read and typed with the names that exist in it.
+- A macro that is a value becomes a constant. A macro with parameters becomes a function, generic when its uses have
+  several types.
+- A condition that cuts an expression or a statement in two, or a macro that is a piece of syntax, has no equal in
+  Swag. The converter does not guess: it resolves it when its value is given, and reports the place otherwise.
+
+### What it promises
+
+The result is readable Swag that `swc` accepts, or a list of the places that a person has to finish, with the file and
+the line in the GLSL. It never drops something without a line in the report. A behavior that GLSL leaves undefined,
+such as a variable read before it is written, is reported as well.
+
+The original is the best test of the conversion. The same test compares both on SoftGpu, and the [rule](#the-rule)
+compares their speed. The converter writes what a person would write, not what is fast: when a converted shader is
+slower, `swc` or a body of `Core.Math` is fixed, not the converter.
+
+It reads the GLSL of Vulkan, version 4.50 and later, with the extensions that Prism uses. The GLSL of OpenGL, with its
+separate uniforms, comes with Pixel. HLSL and WGSL would be other readers in front of the same Swag writer, and are
+not planned. An imported shader keeps the license of its author, and the first comment of the file says where it comes
+from.
+
 ## Phases
 
 Each phase leaves `master` working. `ShaderSources` accepts GLSL and `ShaderCode` until phase 5.
@@ -385,11 +462,11 @@ Each phase leaves `master` working. `ShaderSources` accepts GLSL and `ShaderCode
 | Phase | Content | Done when |
 | --- | --- | --- |
 | 0. Proof | Vectors, lane joiner, typed buffers and SPIR-V, on a branch of the compiler, with the tool that applies the rule. `cull.comp`, `taa.comp`, then `clustercut.comp`, the longest one. No API to keep | The three pass [the rule](#the-rule) |
-| 1. Compute | Attributes, `shaderOf`, module `gpu`, buffers, push constants, workgroup memory, atomics, images | The post-processing shaders are ported and pass [the rule](#the-rule) |
-| 2. Graphics | Vertex and fragment stages, varyings, derivatives, `discard` | The debug drawing of Prism (15 files) is ported |
-| 3. Materials | Ray queries, task and mesh stages, specializer | `material.glsl` and the forward passes are ported, with every `ShaderKey` of `glsl.renderer.swg` |
+| 1. Compute | Attributes, `shaderOf`, module `gpu`, buffers, push constants, workgroup memory, atomics, images. The [converter](#importing-glsl), for compute shaders | The post-processing shaders are converted, finished by hand where the report says so, and pass [the rule](#the-rule) |
+| 2. Graphics | Vertex and fragment stages, varyings, derivatives, `discard`, in `swc` and in the converter | The debug drawing of Prism (15 files) is ported |
+| 3. Materials | Ray queries, task and mesh stages, specializer, in `swc` and in the converter | `material.glsl` and the forward passes are ported, with every `ShaderKey` of `glsl.renderer.swg` |
 | 4. Port | Lights, probes, traced passes, clusters, by folder | No GLSL is left in `prism/src` |
-| 5. Removal | The GLSL compiler, its tests, the `glsl...` fields and the preludes. The references of the rule become the kept statistics | `Prism.Vulkan.Shader.Glsl` is gone |
+| 5. Removal | The GLSL compiler except what moved to the module `glsl`, its tests, the `glsl...` fields and the preludes. The references of the rule become the kept statistics | `Prism.Vulkan.Shader.Glsl` is gone |
 | 6. Pixel | A GLSL 3.30 writer after the control flow step, or a Vulkan renderer for Pixel | No GLSL source is left in the repository |
 
 Every phase that ports shaders ends with the rule, not only the first one. If phase 0 cannot meet it, the design stops
@@ -412,6 +489,7 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | A pass of the optimizer moves a derivative or a barrier, and the picture is wrong only on some drivers | The trait `Convergent`, a verifier rule, and tests that look for each forbidden move |
 | RADV hides a loss that another driver has | The time on an Arc and an RTX is part of the rule, and the SPIR-V keeps the shape that a GLSL compiler gives |
 | A pass takes a vector apart, or an access loses its type | `--shader-stats` counts them, and the kept statistics fail |
+| The conditions of a shader do not fit the converter, and porting stays manual | Phase 1 counts the places in the report for the post-processing shaders, before more is built on it |
 | A helper of `Core.Math` made for the CPU ends up in a shader | The bodies for the GPU, and a test that counts the instructions of each method |
 | The material shader with every feature is slow to specialize or too large | The pass and the ray traversal are generic constants, so that no module holds all of them |
 | The port meets the work in progress on the same shaders | One folder at a time, announced on the `sessions` channel |
@@ -419,8 +497,8 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 ## Decisions to take
 
 1. **GLSL given by a user of Prism.** `ShaderSources` is public and accepts text at run time. This design drops it: a
-   program gives a Swag function, or SPIR-V made elsewhere. A program that has to compile shaders at run time can use
-   the module `compiler`.
+   program gives a Swag function, [imported from GLSL](#importing-glsl) if needed, or SPIR-V made elsewhere. A program
+   that has to compile shaders at run time can use the modules `glsl` and `compiler`.
 2. **Where `Gpu` lives.** A module `gpu` lets Pixel use it later. Keeping it in Prism is simpler until phase 6.
 3. **Pixel.** A GLSL 3.30 writer keeps OpenGL and old machines. A Vulkan renderer has one path, and is a larger
    project.

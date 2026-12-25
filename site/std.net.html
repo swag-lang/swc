@@ -46,14 +46,24 @@
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Types</span><span class="toc-count">27</span></summary>
+<summary><span class="toc-label">Types</span><span class="toc-count">47</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-types">All Types</a></li>
 <li><a href="#Net_Http_BodyHandler">Http.BodyHandler</a></li>
 <li><a href="#Net_Http_BodyReader">Http.BodyReader</a></li>
+<li><a href="#Net_Http_Cancellation">Http.Cancellation</a></li>
+<li><a href="#Net_Http_CancelledError">Http.CancelledError</a></li>
+<li><a href="#Net_Http_Client">Http.Client</a></li>
+<li><a href="#Net_Http_ClientResponse">Http.ClientResponse</a></li>
+<li><a href="#Net_Http_ContentType">Http.ContentType</a></li>
+<li><a href="#Net_Http_CookieJar">Http.CookieJar</a></li>
+<li><a href="#Net_Http_FetchOptions">Http.FetchOptions</a></li>
+<li><a href="#Net_Http_FetchQueue">Http.FetchQueue</a></li>
+<li><a href="#Net_Http_FetchResult">Http.FetchResult</a></li>
 <li><a href="#Net_Http_GetOptions">Http.GetOptions</a></li>
 <li><a href="#Net_Http_Header">Http.Header</a></li>
 <li><a href="#Net_Http_PostOptions">Http.PostOptions</a></li>
+<li><a href="#Net_Http_PublicSuffixQuery">Http.PublicSuffixQuery</a></li>
 <li><a href="#Net_Http_RequestOptions">Http.RequestOptions</a></li>
 <li><a href="#Net_Http_Response">Http.Response</a></li>
 <li><a href="#Net_Http_ResponseHeader">Http.ResponseHeader</a></li>
@@ -64,33 +74,51 @@
 <li><a href="#Net_Http_ServerRequest">Http.ServerRequest</a></li>
 <li><a href="#Net_Datagram">Net.Datagram</a></li>
 <li><a href="#Net_DatagramSocket">Net.DatagramSocket</a></li>
+<li><a href="#Net_DownloadOptions">Net.DownloadOptions</a></li>
+<li><a href="#Net_DownloadProgress">Net.DownloadProgress</a></li>
 <li><a href="#Net_Endpoint">Net.Endpoint</a></li>
+<li><a href="#Net_GitHubReleases">Net.GitHubReleases</a></li>
 <li><a href="#Net_IpAddress">Net.IpAddress</a></li>
 <li><a href="#Net_MulticastOptions">Net.MulticastOptions</a></li>
 <li><a href="#Net_NetworkError">Net.NetworkError</a></li>
+<li><a href="#Net_Release">Net.Release</a></li>
+<li><a href="#Net_ReleaseAsset">Net.ReleaseAsset</a></li>
+<li><a href="#Net_ReleaseSource">Net.ReleaseSource</a></li>
 <li><a href="#Net_ResolveOptions">Net.ResolveOptions</a></li>
+<li><a href="#Net_SelfUpdateOptions">Net.SelfUpdateOptions</a></li>
 <li><a href="#Net_SocketEndpoint">Net.SocketEndpoint</a></li>
 <li><a href="#Net_TcpListener">Net.TcpListener</a></li>
 <li><a href="#Net_TcpStream">Net.TcpStream</a></li>
+<li><a href="#Net_UpdateStatus">Net.UpdateStatus</a></li>
+<li><a href="#Net_VersionCompare">Net.VersionCompare</a></li>
 <li><a href="#Net_WebSocket">Net.WebSocket</a></li>
 <li><a href="#Net_WebSocketFrame">Net.WebSocketFrame</a></li>
 <li><a href="#Net_WebSocketOptions">Net.WebSocketOptions</a></li>
 <li><a href="#Net_Url_HttpTarget">Url.HttpTarget</a></li>
+<li><a href="#Net_Url_Reference">Url.Reference</a></li>
 </ul>
 </details>
 <details class="toc-group" open>
-<summary><span class="toc-label">Enumerations</span><span class="toc-count">3</span></summary>
+<summary><span class="toc-label">Enumerations</span><span class="toc-count">4</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-enumerations">All Enumerations</a></li>
+<li><a href="#Net_Http_Method">Http.Method</a></li>
 <li><a href="#Net_AddressFamily">Net.AddressFamily</a></li>
 <li><a href="#Net_AddressFamilyFilter">Net.AddressFamilyFilter</a></li>
 <li><a href="#Net_WebSocketOpcode">Net.WebSocketOpcode</a></li>
 </ul>
 </details>
 <details class="toc-group">
-<summary><span class="toc-label">Functions</span><span class="toc-count">63</span></summary>
+<summary><span class="toc-label">Functions</span><span class="toc-count">92</span></summary>
 <ul class="toc-symbols">
 <li><a href="#summary-functions">All Functions</a></li>
+<li><a href="#Net_Http_Cancellation_cancel">Cancellation.cancel</a></li>
+<li><a href="#Net_Http_Cancellation_isCancelled">Cancellation.isCancelled</a></li>
+<li><a href="#Net_Http_Client_request">Client.request</a></li>
+<li><a href="#Net_Http_CookieJar_clear">CookieJar.clear</a></li>
+<li><a href="#Net_Http_CookieJar_count">CookieJar.count</a></li>
+<li><a href="#Net_Http_CookieJar_header">CookieJar.header</a></li>
+<li><a href="#Net_Http_CookieJar_store">CookieJar.store</a></li>
 <li><a href="#Net_DatagramSocket_bind">DatagramSocket.bind</a></li>
 <li><a href="#Net_DatagramSocket_close">DatagramSocket.close</a></li>
 <li><a href="#Net_DatagramSocket_isOpen">DatagramSocket.isOpen</a></li>
@@ -104,12 +132,31 @@
 <li><a href="#Net_DatagramSocket_setReadTimeout">DatagramSocket.setReadTimeout</a></li>
 <li><a href="#Net_Dns_resolve">Dns.resolve</a></li>
 <li><a href="#Net_Endpoint_toSocketEndpoint">Endpoint.toSocketEndpoint</a></li>
+<li><a href="#Net_Http_FetchQueue_add">FetchQueue.add</a></li>
+<li><a href="#Net_Http_FetchQueue_cancelAll">FetchQueue.cancelAll</a></li>
+<li><a href="#Net_Http_FetchQueue_close">FetchQueue.close</a></li>
+<li><a href="#Net_Http_FetchQueue_opDrop">FetchQueue.opDrop</a></li>
+<li><a href="#Net_Http_FetchQueue_open">FetchQueue.open</a></li>
+<li><a href="#Net_Http_FetchQueue_pendingCount">FetchQueue.pendingCount</a></li>
+<li><a href="#Net_Http_FetchQueue_take">FetchQueue.take</a></li>
+<li><a href="#Net_Http_decodeBody">Http.decodeBody</a></li>
 <li><a href="#Net_Http_get">Http.get</a></li>
+<li><a href="#Net_Http_parseContentType">Http.parseContentType</a></li>
 <li><a href="#Net_Http_post">Http.post</a></li>
 <li><a href="#Net_IpAddress_ipv4">IpAddress.ipv4</a></li>
 <li><a href="#Net_IpAddress_ipv6">IpAddress.ipv6</a></li>
 <li><a href="#Net_IpAddress_isIPv4">IpAddress.isIPv4</a></li>
 <li><a href="#Net_IpAddress_isIPv6">IpAddress.isIPv6</a></li>
+<li><a href="#Net_checkForUpdate">Net.checkForUpdate</a></li>
+<li><a href="#Net_compareVersions">Net.compareVersions</a></li>
+<li><a href="#Net_downloadAsset">Net.downloadAsset</a></li>
+<li><a href="#Net_findAsset">Net.findAsset</a></li>
+<li><a href="#Net_latestGitHubRelease">Net.latestGitHubRelease</a></li>
+<li><a href="#Net_parseGitHubRelease">Net.parseGitHubRelease</a></li>
+<li><a href="#Net_selfUpdate">Net.selfUpdate</a></li>
+<li><a href="#Net_Url_Reference_resolve">Reference.resolve</a></li>
+<li><a href="#Net_Url_Reference_toString">Reference.toString</a></li>
+<li><a href="#Net_Http_Response_header">Response.header</a></li>
 <li><a href="#Net_Http_Server_accept">Server.accept</a></li>
 <li><a href="#Net_Http_Server_close">Server.close</a></li>
 <li><a href="#Net_Http_Server_listen">Server.listen</a></li>
@@ -143,7 +190,10 @@
 <li><a href="#Net_TcpStream_writeAll">TcpStream.writeAll</a></li>
 <li><a href="#Net_Url_decodeComponent">Url.decodeComponent</a></li>
 <li><a href="#Net_Url_encodeComponent">Url.encodeComponent</a></li>
+<li><a href="#Net_Url_escape">Url.escape</a></li>
 <li><a href="#Net_Url_parseHttp">Url.parseHttp</a></li>
+<li><a href="#Net_Url_parseReference">Url.parseReference</a></li>
+<li><a href="#Net_Url_resolve">Url.resolve</a></li>
 <li><a href="#Net_WebSocket_close">WebSocket.close</a></li>
 <li><a href="#Net_WebSocket_closeGracefully">WebSocket.closeGracefully</a></li>
 <li><a href="#Net_WebSocket_connect">WebSocket.connect</a></li>
@@ -159,7 +209,7 @@
 </nav></aside>
 <section class="right"><article class="right-page" id="content">
 <section class="module-overview"><h1 id="overview">Module net</h1>
-<p>Net provides blocking TCP and UDP, DNS resolution, bounded HTTP requests and servers, and URL helpers.</p>
+<p>Net provides blocking TCP and UDP, DNS resolution, bounded HTTP requests, client sessions and servers, cookies, and URL helpers.</p>
 <h2 id="overview_Connect_over_TCP">Connect over TCP</h2>
 <div class="code-block"><span class="SCde"><span class="SCmp">#import</span>(<span class="SStr">"net"</span>)
 <span class="SKwd">using</span> <span class="SCst"><a href="#namespace_Net">Net</a></span>
@@ -195,6 +245,44 @@
     }
 }</span></div>
 <p>HTTPS verifies certificates and host names against the platform trust roots. Linux loads <span class="code-inline">libcurl.so.4</span> on the first HTTP request and needs thread-safe initialization and asynchronous DNS support; TCP-only programs do not load it. Standard proxy settings remain effective, including <span class="code-inline">NO_PROXY</span>. <span class="code-inline">SSL_CERT_FILE</span> and <span class="code-inline">SSL_CERT_DIR</span> override Linux CA roots for the server and HTTPS proxy. Responses expose the final status, body, and ordered headers (including duplicate names). Requests have bounded response bodies and return redirects without following them, so the caller can decide which destinations are acceptable by default. GET can optionally follow at most ten redirects; HTTPS requests cannot downgrade to HTTP, and redirect following rejects origin-sensitive request headers. POST never follows redirects. <a href="#Net_Http_get">Net.Http.get</a> documents timeout and header limits.</p>
+<h2 id="overview_Browse_from_one_page_to_its_resources">Browse from one page to its resources</h2>
+<p><a href="#Net_Http_Client">Net.Http.Client</a> takes absolute URLs, reuses its connections, follows redirects and keeps cookies in a <a href="#Net_Http_CookieJar">Net.Http.CookieJar</a>. <a href="#Net_Url_resolve">Net.Url.resolve</a> turns a reference found in a page into the URL to ask for.</p>
+<div class="code-block"><span class="SCde"><span class="SCmp">#import</span>(<span class="SStr">"net"</span>)
+<span class="SKwd">using</span> <span class="SCst">Core</span>, <span class="SCst"><a href="#namespace_Net">Net</a></span>
+
+<span class="SFct">#main</span>
+{
+    <span class="SKwd">var</span> jar: <span class="SCst"><a href="#namespace_Net_Http">Http</a></span>.<span class="SCst"><a href="#Net_Http_CookieJar">CookieJar</a></span>
+    <span class="SKwd">var</span> client = <span class="SCst"><a href="#namespace_Net_Http">Http</a></span>.<span class="SCst"><a href="#Net_Http_Client">Client</a></span>{cookies: <span class="SKwd">ref</span> jar}
+    <span class="SKwd">let</span> options = <span class="SCst"><a href="#namespace_Net_Http">Http</a></span>.<span class="SCst"><a href="#Net_Http_RequestOptions">RequestOptions</a></span>{maxRedirects: <span class="SNum">10</span>, decompress: <span class="SKwd">true</span>}
+    <span class="SKwd">let</span> page = <span class="SKwd">try</span> client.<span class="SFct">request</span>(<span class="SStr">"https://example.com/"</span>, options: options)
+
+    <span class="SKwd">let</span> style = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Net_Url">Url</a></span>.<span class="SFct">resolve</span>(page.url.<span class="SFct">toString</span>(), <span class="SStr">"style.css"</span>)
+    <span class="SKwd">let</span> sheet = <span class="SKwd">try</span> client.<span class="SFct">request</span>(style.<span class="SFct">toString</span>(), options: options)
+    <span class="SCst"><a href="std.core.html#namespace_Core_Console">Console</a></span>.<span class="SFct">println</span>(sheet.response.body.count)
+}</span></div>
+<p>Raise a <a href="#Net_Http_Cancellation">Net.Http.Cancellation</a> from another thread to stop the requests that share it.</p>
+<p><a href="#Net_Http_FetchQueue">Net.Http.FetchQueue</a> runs several <span class="code-inline">GET</span> requests at once on threads of its own and hands the results back as they come, which suits a program that must not block while a page loads.</p>
+<h2 id="overview_Find_a_newer_release">Find a newer release</h2>
+<p><a href="#Net_checkForUpdate">Net.checkForUpdate</a> compares the installed version of a program with the latest release that a <a href="#Net_ReleaseSource">Net.ReleaseSource</a> returns. The source is any function; <a href="#Net_latestGitHubRelease">Net.latestGitHubRelease</a> reads the releases of a GitHub repository. Nothing is contacted until the program asks.</p>
+<div class="code-block"><span class="SCde"><span class="SCmp">#import</span>(<span class="SStr">"net"</span>)
+<span class="SKwd">using</span> <span class="SCst">Core</span>, <span class="SCst"><a href="#namespace_Net">Net</a></span>
+
+<span class="SFct">#main</span>
+{
+    <span class="SKwd">let</span> source = <span class="SKwd">func</span>||()-&gt;<span class="SCst"><a href="#Net_Release">Release</a></span> <span class="SKwd">fail</span>
+    {
+        <span class="SLgc">return</span> <span class="SKwd">try</span> <span class="SFct">latestGitHubRelease</span>({owner: <span class="SStr">"someone"</span>, repository: <span class="SStr">"tool"</span>, tagPrefix: <span class="SStr">"v"</span>})
+    }
+
+    <span class="SKwd">let</span> status = <span class="SKwd">try</span> <span class="SFct">checkForUpdate</span>(source, <span class="SStr">"1.4.2"</span>)
+    <span class="SLgc">if</span> status.isNewer do
+        <span class="SCst"><a href="std.core.html#namespace_Core_Console">Console</a></span>.<span class="SFct">println</span>(status.release.pageUrl)
+}</span></div>
+<p><a href="#Net_downloadAsset">Net.downloadAsset</a> then downloads one of the files of the release, and keeps it only when it has the announced size and SHA-256 digest.</p>
+<p><a href="#Net_selfUpdate">Net.selfUpdate</a> chains all of it and replaces the running installation. A program using <span class="code-inline">gui</span> only has to hand its steps to [[Gui.AppearanceButton.enableUpdates]]:</p>
+<div class="code-block"><span class="SCde">appearance.<span class="SFct">enableUpdates</span>(<span class="SCst"><a href="#namespace_Net">Net</a></span>.<span class="SFct">selfUpdate</span>({source: source, application: <span class="SStr">"tool"</span>, installed: <span class="SStr">"1.4.2"</span>}))</span></div>
+<p>An installation is a folder holding <span class="code-inline">files.txt</span>, the list of its files. Without it, as beside a program just built, nothing is offered, downloaded or replaced.</p>
 <h2 id="overview_Exchange_WebSocket_frames">Exchange WebSocket frames</h2>
 <div class="code-block"><span class="SCde"><span class="SCmp">#import</span>(<span class="SStr">"net"</span>)
 <span class="SKwd">using</span> <span class="SCst">Core</span>, <span class="SCst"><a href="#namespace_Net">Net</a></span>
@@ -232,11 +320,31 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Net_Http_BodyReader">Http.BodyReader</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Fills part or all of a request-body chunk and returns its byte count; zero signals end of input.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Net_Http_Cancellation">Http.Cancellation</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A request to stop transfers, which another thread can raise while they run.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_CancelledError">Http.CancelledError</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Reports a request stopped by its <a href="#Net_Http_Cancellation">Net.Http.Cancellation</a>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_Client">Http.Client</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A session of HTTP requests to absolute URLs, which reuses connections and follows redirects.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_ClientResponse">Http.ClientResponse</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>What <a href="#Net_Http_Client_request">Net.Http.Client.request</a> received, and from where.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_ContentType">Http.ContentType</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The media type and character set that a <span class="code-inline">Content-Type</span> value declares.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_CookieJar">Http.CookieJar</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The cookies a client has received, and the rules of RFC 6265 that choose which to send back.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_FetchOptions">Http.FetchOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>How a <a href="#Net_Http_FetchQueue">Net.Http.FetchQueue</a> fetches.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_FetchQueue">Http.FetchQueue</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Fetches addresses with <span class="code-inline">GET</span> on threads of its own, a few at a time.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_FetchResult">Http.FetchResult</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>What one address added to a <a href="#Net_Http_FetchQueue">Net.Http.FetchQueue</a> gave.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Net_Http_GetOptions">Http.GetOptions</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Options accepted by <a href="#Net_Http_get">Net.Http.get</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_Http_Header">Http.Header</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>One HTTP request header; both strings are borrowed for the duration of the request.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_Http_PostOptions">Http.PostOptions</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Options accepted by <a href="#Net_Http_post">Net.Http.post</a>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_PublicSuffixQuery">Http.PublicSuffixQuery</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Tells whether <span class="code-inline">domain</span> is a public suffix, under which unrelated owners register names.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_Http_RequestOptions">Http.RequestOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Limits, headers, and optional body streaming callbacks for a synchronous HTTP request.</p>
 </td></tr>
@@ -258,7 +366,13 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Net_DatagramSocket">Net.DatagramSocket</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Owns a blocking UDP socket; it cannot be copied.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Net_DownloadOptions">Net.DownloadOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The limits of <a href="#Net_downloadAsset">Net.downloadAsset</a>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_DownloadProgress">Net.DownloadProgress</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Receives the bytes written so far and the expected total, zero when it is unknown.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Net_Endpoint">Net.Endpoint</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>An IPv4 address and port in host byte order for TCP or UDP.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_GitHubReleases">Net.GitHubReleases</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Where the releases of a program are published on GitHub.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_IpAddress">Net.IpAddress</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Represents an IPv4 or IPv6 address as network-order octets.</p>
 </td></tr>
@@ -266,13 +380,25 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Net_NetworkError">Net.NetworkError</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Reports a network operation failure with the host's diagnostic code.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Net_Release">Net.Release</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>One published release.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_ReleaseAsset">Net.ReleaseAsset</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>One file published with a release.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_ReleaseSource">Net.ReleaseSource</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Returns the latest release, from wherever the program publishes its own.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Net_ResolveOptions">Net.ResolveOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Controls which address families a DNS lookup returns.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_SelfUpdateOptions">Net.SelfUpdateOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>What <a href="#Net_selfUpdate">Net.selfUpdate</a> needs to know.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_SocketEndpoint">Net.SocketEndpoint</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>An IP address and TCP or UDP port in host byte order.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_TcpListener">Net.TcpListener</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Owns a blocking TCP listener; it cannot be copied.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_TcpStream">Net.TcpStream</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Owns a blocking TCP connection; it cannot be copied.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_UpdateStatus">Net.UpdateStatus</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>What <a href="#Net_checkForUpdate">Net.checkForUpdate</a> found.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_VersionCompare">Net.VersionCompare</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Orders two versions: negative when <span class="code-inline">left</span> is older, zero when equal, positive when newer.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_WebSocket">Net.WebSocket</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Owns a blocking WebSocket connection established with an HTTP/1.1 upgrade.</p>
 </td></tr>
@@ -282,12 +408,16 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Net_Url_HttpTarget">Url.HttpTarget</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The owned parts needed for an HTTP request to a DNS name or IP address.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Net_Url_Reference">Url.Reference</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A URI reference cut into its RFC 3986 components, each kept exactly as it was encoded.</p>
+</td></tr>
 </tbody>
 </table>
 <h3 id="summary-enumerations">Enumerations</h3>
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
+<tr><td class="code-type"><a href="#Net_Http_Method">Http.Method</a></td><td><p>The method of a request sent through an <a href="#Net_Http_Client">Net.Http.Client</a>.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Net_AddressFamily">Net.AddressFamily</a></td><td><p>Identifies which Internet Protocol address family an address uses.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_AddressFamilyFilter">Net.AddressFamilyFilter</a></td><td><p>Selects the Internet Protocol address families returned by a DNS lookup.</p>
@@ -300,6 +430,20 @@
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
+<tr><td class="code-type"><a href="#Net_Http_Cancellation_cancel">Cancellation.cancel</a></td><td><p>Stops the requests that use this value, now and later. Safe from any thread.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_Cancellation_isCancelled">Cancellation.isCancelled</a></td><td><p>Returns whether <a href="#Net_Http_Cancellation_cancel">Net.Http.Cancellation.cancel</a> was called.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_Client_request">Client.request</a></td><td><p>Sends a request to an absolute HTTP or HTTPS URL, and returns the final response.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_CookieJar_clear">CookieJar.clear</a></td><td><p>Removes every cookie.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_CookieJar_count">CookieJar.count</a></td><td><p>Returns the number of cookies held, including expired ones not yet removed.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_CookieJar_header">CookieJar.header</a></td><td><p>Returns the <span class="code-inline">Cookie</span> value to send with a request to <span class="code-inline">target</span>, or an empty string.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_CookieJar_store">CookieJar.store</a></td><td><p>Applies one <span class="code-inline">Set-Cookie</span> value received from <span class="code-inline">origin</span>, and returns whether it was accepted.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Net_DatagramSocket_bind">DatagramSocket.bind</a></td><td><p>Binds an IPv4 or IPv6 endpoint and returns an owned socket.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_DatagramSocket_close">DatagramSocket.close</a></td><td><p>Closes the socket; repeated calls do nothing.</p>
@@ -326,7 +470,24 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Net_Endpoint_toSocketEndpoint">Endpoint.toSocketEndpoint</a></td><td><p>Converts this IPv4 endpoint to the address family independent form.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Net_Http_FetchQueue_add">FetchQueue.add</a></td><td><p>Queues an absolute HTTP or HTTPS URL, and returns the identifier of its result.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_FetchQueue_cancelAll">FetchQueue.cancelAll</a></td><td><p>Forgets every address added so far, as when a page is left. None of their results is given.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_FetchQueue_close">FetchQueue.close</a></td><td><p>Cancels everything and waits for the workers to end. A request in progress notices it as</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_FetchQueue_opDrop">FetchQueue.opDrop</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Net_Http_FetchQueue_open">FetchQueue.open</a></td><td><p>Starts the workers. Fails for an open queue, bad options, or a thread the system refuses.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_FetchQueue_pendingCount">FetchQueue.pendingCount</a></td><td><p>Returns the number of addresses added whose result has not been taken or cancelled.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_FetchQueue_take">FetchQueue.take</a></td><td><p>Takes the oldest result, waiting up to <span class="code-inline">milliseconds</span> for one, and returns whether there was</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_decodeBody">Http.decodeBody</a></td><td><p>Replaces a compressed body with its content, as the <span class="code-inline">Content-Encoding</span> headers describe it.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Net_Http_get">Http.get</a></td><td><p>Issues a bounded HTTP or HTTPS GET to <span class="code-inline">host</span>, <span class="code-inline">port</span> and an absolute request <span class="code-inline">path</span>. For IPv6,</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_parseContentType">Http.parseContentType</a></td><td><p>Reads the media type and the <span class="code-inline">charset</span> parameter of a <span class="code-inline">Content-Type</span> value.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_Http_post">Http.post</a></td><td><p>Issues a bounded POST with a request body produced incrementally by <span class="code-inline">bodyReader</span>.</p>
 </td></tr>
@@ -337,6 +498,26 @@
 <tr><td class="code-type"><a href="#Net_IpAddress_isIPv4">IpAddress.isIPv4</a></td><td><p>Returns whether this address is IPv4.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_IpAddress_isIPv6">IpAddress.isIPv6</a></td><td><p>Returns whether this address is IPv6.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_checkForUpdate">Net.checkForUpdate</a></td><td><p>Asks <span class="code-inline">source</span> for the latest release and compares it with the <span class="code-inline">installed</span> version.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_compareVersions">Net.compareVersions</a></td><td><p>Compares two versions written as decimal numbers separated by dots. A missing number is zero,</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_downloadAsset">Net.downloadAsset</a></td><td><p>Downloads <span class="code-inline">asset</span> to the file <span class="code-inline">destination</span>, and checks it against its size and digest.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_findAsset">Net.findAsset</a></td><td><p>Returns the first file of <span class="code-inline">release</span> whose name <span class="code-inline">accepts</span>, or null.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_latestGitHubRelease">Net.latestGitHubRelease</a></td><td><p>Returns the latest release of a repository, drafts and prereleases excluded.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_parseGitHubRelease">Net.parseGitHubRelease</a></td><td><p>Reads the release that the GitHub REST API describes in <span class="code-inline">json</span>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_selfUpdate">Net.selfUpdate</a></td><td><p>Returns the steps that replace the running installation with a newer release.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Url_Reference_resolve">Reference.resolve</a></td><td><p>Returns the target that <span class="code-inline">reference</span> names when it is met in the document at this URI.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Url_Reference_toString">Reference.toString</a></td><td><p>Writes the components back with their delimiters.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_Response_header">Response.header</a></td><td><p>Returns the value of the first header named <span class="code-inline">name</span>, without regard to case, or an empty string.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_Http_Server_accept">Server.accept</a></td><td><p>Blocks until a peer connects and returns an independently owned connection.</p>
 </td></tr>
@@ -404,7 +585,13 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Net_Url_encodeComponent">Url.encodeComponent</a></td><td><p>Percent-encodes bytes for one URL component using the RFC 3986 unreserved alphabet.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Net_Url_escape">Url.escape</a></td><td><p>Percent-encodes the bytes that a URI reference cannot hold, and keeps everything else.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Net_Url_parseHttp">Url.parseHttp</a></td><td><p>Parses an absolute HTTP or HTTPS URL into owned request parts.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Url_parseReference">Url.parseReference</a></td><td><p>Cuts a URI or a relative reference into its components.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Url_resolve">Url.resolve</a></td><td><p>Resolves <span class="code-inline">reference</span> against the absolute URI <span class="code-inline">base</span> and returns the target as text.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_WebSocket_close">WebSocket.close</a></td><td><p>Closes the connection; repeated calls do nothing.</p>
 </td></tr>
@@ -451,7 +638,13 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Net_DatagramSocket">Net.DatagramSocket</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Owns a blocking UDP socket; it cannot be copied.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Net_DownloadOptions">Net.DownloadOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The limits of <a href="#Net_downloadAsset">Net.downloadAsset</a>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_DownloadProgress">Net.DownloadProgress</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Receives the bytes written so far and the expected total, zero when it is unknown.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Net_Endpoint">Net.Endpoint</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>An IPv4 address and port in host byte order for TCP or UDP.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_GitHubReleases">Net.GitHubReleases</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Where the releases of a program are published on GitHub.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_IpAddress">Net.IpAddress</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Represents an IPv4 or IPv6 address as network-order octets.</p>
 </td></tr>
@@ -459,13 +652,25 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Net_NetworkError">Net.NetworkError</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Reports a network operation failure with the host's diagnostic code.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Net_Release">Net.Release</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>One published release.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_ReleaseAsset">Net.ReleaseAsset</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>One file published with a release.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_ReleaseSource">Net.ReleaseSource</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Returns the latest release, from wherever the program publishes its own.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Net_ResolveOptions">Net.ResolveOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Controls which address families a DNS lookup returns.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_SelfUpdateOptions">Net.SelfUpdateOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>What <a href="#Net_selfUpdate">Net.selfUpdate</a> needs to know.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_SocketEndpoint">Net.SocketEndpoint</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>An IP address and TCP or UDP port in host byte order.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_TcpListener">Net.TcpListener</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Owns a blocking TCP listener; it cannot be copied.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_TcpStream">Net.TcpStream</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Owns a blocking TCP connection; it cannot be copied.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_UpdateStatus">Net.UpdateStatus</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>What <a href="#Net_checkForUpdate">Net.checkForUpdate</a> found.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_VersionCompare">Net.VersionCompare</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Orders two versions: negative when <span class="code-inline">left</span> is older, zero when equal, positive when newer.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_WebSocket">Net.WebSocket</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Owns a blocking WebSocket connection established with an HTTP/1.1 upgrade.</p>
 </td></tr>
@@ -484,6 +689,26 @@
 <tr><td class="code-type"><a href="#Net_AddressFamilyFilter">Net.AddressFamilyFilter</a></td><td><p>Selects the Internet Protocol address families returned by a DNS lookup.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_WebSocketOpcode">Net.WebSocketOpcode</a></td><td><p>The RFC 6455 frame kinds supported by <a href="#Net_WebSocket">Net.WebSocket</a>.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="namespace_Net_functions">Functions</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Net_checkForUpdate">Net.checkForUpdate</a></td><td><p>Asks <span class="code-inline">source</span> for the latest release and compares it with the <span class="code-inline">installed</span> version.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_compareVersions">Net.compareVersions</a></td><td><p>Compares two versions written as decimal numbers separated by dots. A missing number is zero,</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_downloadAsset">Net.downloadAsset</a></td><td><p>Downloads <span class="code-inline">asset</span> to the file <span class="code-inline">destination</span>, and checks it against its size and digest.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_findAsset">Net.findAsset</a></td><td><p>Returns the first file of <span class="code-inline">release</span> whose name <span class="code-inline">accepts</span>, or null.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_latestGitHubRelease">Net.latestGitHubRelease</a></td><td><p>Returns the latest release of a repository, drafts and prereleases excluded.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_parseGitHubRelease">Net.parseGitHubRelease</a></td><td><p>Reads the release that the GitHub REST API describes in <span class="code-inline">json</span>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_selfUpdate">Net.selfUpdate</a></td><td><p>Returns the steps that replace the running installation with a newer release.</p>
 </td></tr>
 </tbody>
 </table>
@@ -511,11 +736,31 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Net_Http_BodyReader">Http.BodyReader</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Fills part or all of a request-body chunk and returns its byte count; zero signals end of input.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Net_Http_Cancellation">Http.Cancellation</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A request to stop transfers, which another thread can raise while they run.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_CancelledError">Http.CancelledError</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Reports a request stopped by its <a href="#Net_Http_Cancellation">Net.Http.Cancellation</a>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_Client">Http.Client</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A session of HTTP requests to absolute URLs, which reuses connections and follows redirects.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_ClientResponse">Http.ClientResponse</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>What <a href="#Net_Http_Client_request">Net.Http.Client.request</a> received, and from where.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_ContentType">Http.ContentType</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The media type and character set that a <span class="code-inline">Content-Type</span> value declares.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_CookieJar">Http.CookieJar</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The cookies a client has received, and the rules of RFC 6265 that choose which to send back.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_FetchOptions">Http.FetchOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>How a <a href="#Net_Http_FetchQueue">Net.Http.FetchQueue</a> fetches.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_FetchQueue">Http.FetchQueue</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Fetches addresses with <span class="code-inline">GET</span> on threads of its own, a few at a time.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_FetchResult">Http.FetchResult</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>What one address added to a <a href="#Net_Http_FetchQueue">Net.Http.FetchQueue</a> gave.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Net_Http_GetOptions">Http.GetOptions</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Options accepted by <a href="#Net_Http_get">Net.Http.get</a>.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_Http_Header">Http.Header</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>One HTTP request header; both strings are borrowed for the duration of the request.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_Http_PostOptions">Http.PostOptions</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Options accepted by <a href="#Net_Http_post">Net.Http.post</a>.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_PublicSuffixQuery">Http.PublicSuffixQuery</a></td><td><span class="kind-chip kind-alias">type alias</span></td><td><p>Tells whether <span class="code-inline">domain</span> is a public suffix, under which unrelated owners register names.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_Http_RequestOptions">Http.RequestOptions</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>Limits, headers, and optional body streaming callbacks for a synchronous HTTP request.</p>
 </td></tr>
@@ -535,11 +780,23 @@
 </td></tr>
 </tbody>
 </table>
+<h3 id="namespace_Net_Http_enumerations">Enumerations</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Net_Http_Method">Http.Method</a></td><td><p>The method of a request sent through an <a href="#Net_Http_Client">Net.Http.Client</a>.</p>
+</td></tr>
+</tbody>
+</table>
 <h3 id="namespace_Net_Http_functions">Functions</h3>
 <table class="api-summary">
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
+<tr><td class="code-type"><a href="#Net_Http_decodeBody">Http.decodeBody</a></td><td><p>Replaces a compressed body with its content, as the <span class="code-inline">Content-Encoding</span> headers describe it.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Net_Http_get">Http.get</a></td><td><p>Issues a bounded HTTP or HTTPS GET to <span class="code-inline">host</span>, <span class="code-inline">port</span> and an absolute request <span class="code-inline">path</span>. For IPv6,</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_parseContentType">Http.parseContentType</a></td><td><p>Reads the media type and the <span class="code-inline">charset</span> parameter of a <span class="code-inline">Content-Type</span> value.</p>
 </td></tr>
 <tr><td class="code-type"><a href="#Net_Http_post">Http.post</a></td><td><p>Issues a bounded POST with a request body produced incrementally by <span class="code-inline">bodyReader</span>.</p>
 </td></tr>
@@ -555,6 +812,8 @@
 <tbody>
 <tr><td class="code-type"><a href="#Net_Url_HttpTarget">Url.HttpTarget</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>The owned parts needed for an HTTP request to a DNS name or IP address.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Net_Url_Reference">Url.Reference</a></td><td><span class="kind-chip kind-struct">struct</span></td><td><p>A URI reference cut into its RFC 3986 components, each kept exactly as it was encoded.</p>
+</td></tr>
 </tbody>
 </table>
 <h3 id="namespace_Net_Url_functions">Functions</h3>
@@ -565,7 +824,13 @@
 </td></tr>
 <tr><td class="code-type"><a href="#Net_Url_encodeComponent">Url.encodeComponent</a></td><td><p>Percent-encodes bytes for one URL component using the RFC 3986 unreserved alphabet.</p>
 </td></tr>
+<tr><td class="code-type"><a href="#Net_Url_escape">Url.escape</a></td><td><p>Percent-encodes the bytes that a URI reference cannot hold, and keeps everything else.</p>
+</td></tr>
 <tr><td class="code-type"><a href="#Net_Url_parseHttp">Url.parseHttp</a></td><td><p>Parses an absolute HTTP or HTTPS URL into owned request parts.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Url_parseReference">Url.parseReference</a></td><td><p>Cuts a URI or a relative reference into its components.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Url_resolve">Url.resolve</a></td><td><p>Resolves <span class="code-inline">reference</span> against the absolute URI <span class="code-inline">base</span> and returns the target as text.</p>
 </td></tr>
 </tbody>
 </table>
@@ -582,7 +847,218 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">BodyReader</span> = <span class="SKwd">func</span>(context: <span class="SKwd">maybe</span> *<span class="STpe">void</span>, buffer: [..] <span class="STpe">u8</span>)-&gt;<span class="STpe">u64</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-alias"><span id="Net_Http_GetOptions" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Http.GetOptions</span> <a class="api-item-permalink" href="#Net_Http_GetOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/request.swg#L41">src</a></div>
+<div class="api-item api-item-struct"><span id="Net_Http_Cancellation" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Http.Cancellation</span> <a class="api-item-permalink" href="#Net_Http_Cancellation" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/request.swg#L46">src</a></div>
+<p>A request to stop transfers, which another thread can raise while they run.</p>
+<p>One value can be shared by several requests, such as all those of a page. It cannot be lowered once raised. Linux notices it during a transfer, within about a second when nothing moves. Windows checks it between native calls, so a call that waits ends at its timeout first.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
+<span class="SKwd">struct</span> <span class="SCst">Cancellation</span></span></div>
+</section>
+<h3 id="Net_Http_Cancellation_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Net_Http_Cancellation_cancel">cancel</a></td><td><p>Stops the requests that use this value, now and later. Safe from any thread.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_Cancellation_isCancelled">isCancelled</a></td><td><p>Returns whether <a href="#Net_Http_Cancellation_cancel">Net.Http.Cancellation.cancel</a> was called.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Net_Http_CancelledError" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Http.CancelledError</span> <a class="api-item-permalink" href="#Net_Http_CancelledError" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/request.swg#L35">src</a></div>
+<p>Reports a request stopped by its <a href="#Net_Http_Cancellation">Net.Http.Cancellation</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">CancelledError</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Net_Http_CancelledError_base" class="code-type">base</td><td class="code-type"><a href="swag.runtime.html#Swag_BaseError">Swag.BaseError</a></td><td><p>Embedded base state.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Net_Http_Client" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Http.Client</span> <a class="api-item-permalink" href="#Net_Http_Client" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/session.swg#L36">src</a></div>
+<p>A session of HTTP requests to absolute URLs, which reuses connections and follows redirects.</p>
+<p>Use one client for the requests that belong together, such as a page and its resources. Requests can run on several threads at once. The client must outlive them.</p>
+<div class="code-block"><span class="SCde"><span class="SCmp">#import</span>(<span class="SStr">"net"</span>)
+<span class="SKwd">using</span> <span class="SCst">Core</span>, <span class="SCst"><a href="#namespace_Net">Net</a></span>
+
+<span class="SFct">#main</span>
+{
+    <span class="SKwd">var</span> jar: <span class="SCst"><a href="#namespace_Net_Http">Http</a></span>.<span class="SCst"><a href="#Net_Http_CookieJar">CookieJar</a></span>
+    <span class="SKwd">var</span> client = <span class="SCst"><a href="#namespace_Net_Http">Http</a></span>.<span class="SCst"><a href="#Net_Http_Client">Client</a></span>{cookies: <span class="SKwd">ref</span> jar}
+    <span class="SKwd">let</span> page = <span class="SKwd">try</span> client.<span class="SFct">request</span>(<span class="SStr">"https://example.com/"</span>, options: {maxRedirects: <span class="SNum">10</span>, decompress: <span class="SKwd">true</span>})
+    <span class="SCst"><a href="std.core.html#namespace_Core_Console">Console</a></span>.<span class="SFct">println</span>(page.url)
+    <span class="SCst"><a href="std.core.html#namespace_Core_Console">Console</a></span>.<span class="SFct">println</span>(<span class="SCst"><a href="#namespace_Net_Http">Http</a></span>.<span class="SFct">parseContentType</span>(page.response.<span class="SFct">header</span>(<span class="SStr">"content-type"</span>)).charset)
+}</span></div>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
+<span class="SKwd">struct</span> <span class="SCst">Client</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Net_Http_Client_cookies" class="code-type">cookies</td><td class="code-type">maybe *<a href="#Net_Http_CookieJar">Net.Http.CookieJar</a></td><td><p>Borrowed cookie state; without it, no cookie is kept or sent.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="Net_Http_Client_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Net_Http_Client_request">request</a></td><td><p>Sends a request to an absolute HTTP or HTTPS URL, and returns the final response.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Net_Http_ClientResponse" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Http.ClientResponse</span> <a class="api-item-permalink" href="#Net_Http_ClientResponse" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/session.swg#L7">src</a></div>
+<p>What <a href="#Net_Http_Client_request">Net.Http.Client.request</a> received, and from where.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">ClientResponse</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Net_Http_ClientResponse_redirects" class="code-type">redirects</td><td class="code-type">u8</td><td><p>The number of redirects followed to reach it.</p>
+</td></tr>
+<tr><td id="Net_Http_ClientResponse_response" class="code-type">response</td><td class="code-type"><a href="#Net_Http_Response">Net.Http.Response</a></td><td><p>The final response.</p>
+</td></tr>
+<tr><td id="Net_Http_ClientResponse_url" class="code-type">url</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>The URL that gave it, against which its relative references resolve.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Net_Http_ContentType" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Http.ContentType</span> <a class="api-item-permalink" href="#Net_Http_ContentType" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/content.swg#L7">src</a></div>
+<p>The media type and character set that a <span class="code-inline">Content-Type</span> value declares.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">ContentType</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Net_Http_ContentType_charset" class="code-type">charset</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Lowercase <span class="code-inline">charset</span> parameter; empty when the value has none.</p>
+</td></tr>
+<tr><td id="Net_Http_ContentType_mediaType" class="code-type">mediaType</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Lowercase <span class="code-inline">type/subtype</span>; empty when the value names none.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Net_Http_CookieJar" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Http.CookieJar</span> <a class="api-item-permalink" href="#Net_Http_CookieJar" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/cookiejar.swg#L45">src</a></div>
+<p>The cookies a client has received, and the rules of RFC 6265 that choose which to send back.</p>
+<p>A jar lives in memory: nothing is read from or written to disk. The caller gives the current UTC time to each operation. The operations can be used from several threads.</p>
+<p>Without <span class="code-inline">isPublicSuffix</span>, a <span class="code-inline">Domain</span> attribute is refused when it is a single label such as <span class="code-inline">com</span>, but two-label registries such as <span class="code-inline">co.uk</span> are not recognized. <span class="code-inline">SameSite</span> and <span class="code-inline">HttpOnly</span> are not applied: a jar has no notion of the page that causes a request, or of scripts.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
+<span class="SKwd">struct</span> <span class="SCst">CookieJar</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Net_Http_CookieJar_isPublicSuffix" class="code-type">isPublicSuffix</td><td class="code-type">maybe func(domain: string)-&gt;bool</td><td><p>Refuses cookies for the registries it names.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="Net_Http_CookieJar_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Net_Http_CookieJar_clear">clear</a></td><td><p>Removes every cookie.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_CookieJar_count">count</a></td><td><p>Returns the number of cookies held, including expired ones not yet removed.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_CookieJar_header">header</a></td><td><p>Returns the <span class="code-inline">Cookie</span> value to send with a request to <span class="code-inline">target</span>, or an empty string.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_CookieJar_store">store</a></td><td><p>Applies one <span class="code-inline">Set-Cookie</span> value received from <span class="code-inline">origin</span>, and returns whether it was accepted.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Net_Http_FetchOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Http.FetchOptions</span> <a class="api-item-permalink" href="#Net_Http_FetchOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/fetchqueue.swg#L19">src</a></div>
+<p>How a <a href="#Net_Http_FetchQueue">Net.Http.FetchQueue</a> fetches.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">FetchOptions</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Net_Http_FetchOptions_concurrency" class="code-type">concurrency</td><td class="code-type">u32</td><td><p>Requests running at once, from 1 to 16.</p>
+</td></tr>
+<tr><td id="Net_Http_FetchOptions_maxBodyBytes" class="code-type">maxBodyBytes</td><td class="code-type">u64</td><td><p>Largest body, both as received and decompressed.</p>
+</td></tr>
+<tr><td id="Net_Http_FetchOptions_maxRedirects" class="code-type">maxRedirects</td><td class="code-type">u8</td><td><p>Redirects followed, as by <a href="#Net_Http_Client_request">Net.Http.Client.request</a>.</p>
+</td></tr>
+<tr><td id="Net_Http_FetchOptions_timeoutMs" class="code-type">timeoutMs</td><td class="code-type">u32</td><td><p>Timeout of a request, as for <a href="#Net_Http_get">Net.Http.get</a>.</p>
+</td></tr>
+<tr><td id="Net_Http_FetchOptions_userAgent" class="code-type">userAgent</td><td class="code-type">string</td><td><p>Borrowed until the queue is closed.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Net_Http_FetchQueue" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Http.FetchQueue</span> <a class="api-item-permalink" href="#Net_Http_FetchQueue" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/fetchqueue.swg#L71">src</a></div>
+<p>Fetches addresses with <span class="code-inline">GET</span> on threads of its own, a few at a time.</p>
+<p>This is what a page needs for its resources: add each address, then take the results as they come, from a loop or a timer. Bodies are decompressed. The queue borrows its client, so cookies and connections are shared with the other requests of that client.</p>
+<p>Open it once, keep it where it is, and close it before the client goes away. Its operations belong to one thread; the workers are internal. Results wait in memory until they are taken.</p>
+<div class="code-block"><span class="SCde"><span class="SCmp">#import</span>(<span class="SStr">"net"</span>)
+<span class="SKwd">using</span> <span class="SCst">Core</span>, <span class="SCst"><a href="#namespace_Net">Net</a></span>
+
+<span class="SFct">#main</span>
+{
+    <span class="SKwd">var</span> client: <span class="SCst"><a href="#namespace_Net_Http">Http</a></span>.<span class="SCst"><a href="#Net_Http_Client">Client</a></span>
+    <span class="SKwd">var</span> queue:  <span class="SCst"><a href="#namespace_Net_Http">Http</a></span>.<span class="SCst"><a href="#Net_Http_FetchQueue">FetchQueue</a></span>
+    <span class="SKwd">try</span> queue.<span class="SFct">open</span>(<span class="SKwd">ref</span> client)
+    <span class="SKwd">discard</span> queue.<span class="SFct">add</span>(<span class="SStr">"https://example.com/"</span>)
+    <span class="SKwd">var</span> result: <span class="SCst"><a href="#namespace_Net_Http">Http</a></span>.<span class="SCst"><a href="#Net_Http_FetchResult">FetchResult</a></span>
+    <span class="SLgc">while</span> queue.<span class="SFct">pendingCount</span>() != <span class="SNum">0</span>
+    {
+        <span class="SLgc">if</span> queue.<span class="SFct">take</span>(<span class="SKwd">ref</span> result, <span class="SNum">100</span>)
+        {
+            <span class="SCst"><a href="std.core.html#namespace_Core_Console">Console</a></span>.<span class="SFct">println</span>(result.url, <span class="SStr">" "</span>, result.received.response.status)
+        }
+    }
+}</span></div>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
+<span class="SKwd">struct</span> <span class="SCst">FetchQueue</span></span></div>
+</section>
+<h3 id="Net_Http_FetchQueue_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Net_Http_FetchQueue_add">add</a></td><td><p>Queues an absolute HTTP or HTTPS URL, and returns the identifier of its result.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_FetchQueue_cancelAll">cancelAll</a></td><td><p>Forgets every address added so far, as when a page is left. None of their results is given.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_FetchQueue_close">close</a></td><td><p>Cancels everything and waits for the workers to end. A request in progress notices it as</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_FetchQueue_opDrop">opDrop</a></td><td></td></tr>
+<tr><td class="code-type"><a href="#Net_Http_FetchQueue_open">open</a></td><td><p>Starts the workers. Fails for an open queue, bad options, or a thread the system refuses.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_FetchQueue_pendingCount">pendingCount</a></td><td><p>Returns the number of addresses added whose result has not been taken or cancelled.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Http_FetchQueue_take">take</a></td><td><p>Takes the oldest result, waiting up to <span class="code-inline">milliseconds</span> for one, and returns whether there was</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Net_Http_FetchResult" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Http.FetchResult</span> <a class="api-item-permalink" href="#Net_Http_FetchResult" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/fetchqueue.swg#L7">src</a></div>
+<p>What one address added to a <a href="#Net_Http_FetchQueue">Net.Http.FetchQueue</a> gave.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">FetchResult</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Net_Http_FetchResult_error" class="code-type">error</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Why there is no response; empty when <span class="code-inline">received</span> holds one.</p>
+</td></tr>
+<tr><td id="Net_Http_FetchResult_id" class="code-type">id</td><td class="code-type">u64</td><td><p>What <a href="#Net_Http_FetchQueue_add">Net.Http.FetchQueue.add</a> returned.</p>
+</td></tr>
+<tr><td id="Net_Http_FetchResult_received" class="code-type">received</td><td class="code-type"><a href="#Net_Http_ClientResponse">Net.Http.ClientResponse</a></td><td><p>The final response and its URL, whatever its status.</p>
+</td></tr>
+<tr><td id="Net_Http_FetchResult_url" class="code-type">url</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>The address as it was added.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-alias"><span id="Net_Http_GetOptions" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Http.GetOptions</span> <a class="api-item-permalink" href="#Net_Http_GetOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/request.swg#L84">src</a></div>
 <p>Options accepted by <a href="#Net_Http_get">Net.Http.get</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">GetOptions</span> = <span class="SCst"><a href="#Net_Http_RequestOptions">RequestOptions</a></span></span></div>
 </section>
@@ -602,12 +1078,17 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-alias"><span id="Net_Http_PostOptions" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Http.PostOptions</span> <a class="api-item-permalink" href="#Net_Http_PostOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/request.swg#L44">src</a></div>
+<div class="api-item api-item-alias"><span id="Net_Http_PostOptions" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Http.PostOptions</span> <a class="api-item-permalink" href="#Net_Http_PostOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/request.swg#L87">src</a></div>
 <p>Options accepted by <a href="#Net_Http_post">Net.Http.post</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">PostOptions</span> = <span class="SCst"><a href="#Net_Http_RequestOptions">RequestOptions</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Net_Http_RequestOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Http.RequestOptions</span> <a class="api-item-permalink" href="#Net_Http_RequestOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/request.swg#L23">src</a></div>
+<div class="api-item api-item-alias"><span id="Net_Http_PublicSuffixQuery" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Http.PublicSuffixQuery</span> <a class="api-item-permalink" href="#Net_Http_PublicSuffixQuery" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/cookiejar.swg#L22">src</a></div>
+<p>Tells whether <span class="code-inline">domain</span> is a public suffix, under which unrelated owners register names.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">PublicSuffixQuery</span> = <span class="SKwd">func</span>(domain: <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Net_Http_RequestOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Http.RequestOptions</span> <a class="api-item-permalink" href="#Net_Http_RequestOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/request.swg#L64">src</a></div>
 <p>Limits, headers, and optional body streaming callbacks for a synchronous HTTP request.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">RequestOptions</span></span></div>
 </section>
@@ -620,6 +1101,10 @@
 <tr><td id="Net_Http_RequestOptions_bodyHandler" class="code-type">bodyHandler</td><td class="code-type">maybe func(context: maybe *void, bytes: [..] const u8)-&gt;bool</td><td><p>Receives chunks instead of storing the body when supplied.</p>
 </td></tr>
 <tr><td id="Net_Http_RequestOptions_bodyReader" class="code-type">bodyReader</td><td class="code-type">maybe func(context: maybe *void, buffer: [..] u8)-&gt;u64</td><td><p>Supplies request chunks when sending a streamed body.</p>
+</td></tr>
+<tr><td id="Net_Http_RequestOptions_cancellation" class="code-type">cancellation</td><td class="code-type">maybe *<a href="#Net_Http_Cancellation">Net.Http.Cancellation</a></td><td><p>Borrowed request to stop, checked during this call.</p>
+</td></tr>
+<tr><td id="Net_Http_RequestOptions_decompress" class="code-type">decompress</td><td class="code-type">bool</td><td><p>Asks for a compressed body and delivers its content; excludes <span class="code-inline">bodyHandler</span>.</p>
 </td></tr>
 <tr><td id="Net_Http_RequestOptions_headers" class="code-type">headers</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{<a href="#Net_Http_Header">Net.Http.Header</a>}</td><td><p>Request headers, whose strings are borrowed for the call.</p>
 </td></tr>
@@ -638,7 +1123,7 @@
 </tbody>
 </table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Net_Http_Response" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Http.Response</span> <a class="api-item-permalink" href="#Net_Http_Response" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/request.swg#L57">src</a></div>
+<div class="api-item api-item-struct"><span id="Net_Http_Response" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Http.Response</span> <a class="api-item-permalink" href="#Net_Http_Response" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/request.swg#L100">src</a></div>
 <p>An HTTP response whose body and header values are owned by the value.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Response</span></span></div>
 </section>
@@ -656,8 +1141,16 @@
 </td></tr>
 </tbody>
 </table>
+<h3 id="Net_Http_Response_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Net_Http_Response_header">header</a></td><td><p>Returns the value of the first header named <span class="code-inline">name</span>, without regard to case, or an empty string.</p>
+</td></tr>
+</tbody>
+</table>
 <section class="api-symbol">
-<div class="api-item api-item-struct"><span id="Net_Http_ResponseHeader" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Http.ResponseHeader</span> <a class="api-item-permalink" href="#Net_Http_ResponseHeader" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/request.swg#L47">src</a></div>
+<div class="api-item api-item-struct"><span id="Net_Http_ResponseHeader" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Http.ResponseHeader</span> <a class="api-item-permalink" href="#Net_Http_ResponseHeader" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/request.swg#L90">src</a></div>
 <p>One response header; duplicate names and their received order are preserved.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">ResponseHeader</span></span></div>
 </section>
@@ -826,6 +1319,32 @@
 </tbody>
 </table>
 <section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Net_DownloadOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Net.DownloadOptions</span> <a class="api-item-permalink" href="#Net_DownloadOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/release.download.swg#L9">src</a></div>
+<p>The limits of <a href="#Net_downloadAsset">Net.downloadAsset</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">DownloadOptions</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Net_DownloadOptions_allowUnverified" class="code-type">allowUnverified</td><td class="code-type">bool</td><td><p>Accepts a file for which the release gives no digest.</p>
+</td></tr>
+<tr><td id="Net_DownloadOptions_cancellation" class="code-type">cancellation</td><td class="code-type">maybe *<a href="#Net_Http_Cancellation">Net.Http.Cancellation</a></td><td><p>Borrowed request to stop.</p>
+</td></tr>
+<tr><td id="Net_DownloadOptions_maxBytes" class="code-type">maxBytes</td><td class="code-type">u64</td><td><p>Largest file accepted.</p>
+</td></tr>
+<tr><td id="Net_DownloadOptions_progress" class="code-type">progress</td><td class="code-type">maybe func||(received: u64, total: u64)</td><td><p>Called on the calling thread as bytes arrive.</p>
+</td></tr>
+<tr><td id="Net_DownloadOptions_timeoutMs" class="code-type">timeoutMs</td><td class="code-type">u32</td><td><p>Timeout, see <a href="#Net_Http_get">Net.Http.get</a>: the whole transfer on Linux.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-alias"><span id="Net_DownloadProgress" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Net.DownloadProgress</span> <a class="api-item-permalink" href="#Net_DownloadProgress" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/release.download.swg#L6">src</a></div>
+<p>Receives the bytes written so far and the expected total, zero when it is unknown.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">DownloadProgress</span> = <span class="SKwd">func</span>||(received: <span class="STpe">u64</span>, total: <span class="STpe">u64</span>)</span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Net_Endpoint" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Net.Endpoint</span> <a class="api-item-permalink" href="#Net_Endpoint" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/endpoint.swg#L56">src</a></div>
 <p>An IPv4 address and port in host byte order for TCP or UDP.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Endpoint</span></span></div>
@@ -845,6 +1364,27 @@
 <thead><tr><th>Name</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td class="code-type"><a href="#Net_Endpoint_toSocketEndpoint">toSocketEndpoint</a></td><td><p>Converts this IPv4 endpoint to the address family independent form.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Net_GitHubReleases" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Net.GitHubReleases</span> <a class="api-item-permalink" href="#Net_GitHubReleases" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/release.github.swg#L6">src</a></div>
+<p>Where the releases of a program are published on GitHub.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">GitHubReleases</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Net_GitHubReleases_apiUrl" class="code-type">apiUrl</td><td class="code-type">string</td><td><p>Base of the REST API, for GitHub Enterprise or a mirror.</p>
+</td></tr>
+<tr><td id="Net_GitHubReleases_owner" class="code-type">owner</td><td class="code-type">string</td><td><p>Account or organization.</p>
+</td></tr>
+<tr><td id="Net_GitHubReleases_repository" class="code-type">repository</td><td class="code-type">string</td><td><p>Repository name.</p>
+</td></tr>
+<tr><td id="Net_GitHubReleases_tagPrefix" class="code-type">tagPrefix</td><td class="code-type">string</td><td><p>Text before the version in a tag, such as <span class="code-inline">v</span>.</p>
+</td></tr>
+<tr><td id="Net_GitHubReleases_timeoutMs" class="code-type">timeoutMs</td><td class="code-type">u32</td><td><p>Timeout of the request, see <a href="#Net_Http_get">Net.Http.get</a>.</p>
 </td></tr>
 </tbody>
 </table>
@@ -910,6 +1450,49 @@
 </tbody>
 </table>
 <section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Net_Release" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Net.Release</span> <a class="api-item-permalink" href="#Net_Release" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/release.swg#L24">src</a></div>
+<p>One published release.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Release</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Net_Release_assets" class="code-type">assets</td><td class="code-type"><a href="std.core.html#Core_Array">Core.Array</a>!{<a href="#Net_ReleaseAsset">Net.ReleaseAsset</a>}</td><td><p>Published files.</p>
+</td></tr>
+<tr><td id="Net_Release_notes" class="code-type">notes</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Text of the release, or empty.</p>
+</td></tr>
+<tr><td id="Net_Release_pageUrl" class="code-type">pageUrl</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Page that presents the release, or empty.</p>
+</td></tr>
+<tr><td id="Net_Release_version" class="code-type">version</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Version alone, such as <span class="code-inline">1.4.2</span>.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Net_ReleaseAsset" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Net.ReleaseAsset</span> <a class="api-item-permalink" href="#Net_ReleaseAsset" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/release.swg#L12">src</a></div>
+<p>One file published with a release.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">ReleaseAsset</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Net_ReleaseAsset_name" class="code-type">name</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>File name.</p>
+</td></tr>
+<tr><td id="Net_ReleaseAsset_sha256" class="code-type">sha256</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Lowercase hexadecimal digest, or empty when the source gives none.</p>
+</td></tr>
+<tr><td id="Net_ReleaseAsset_size" class="code-type">size</td><td class="code-type">u64</td><td><p>Bytes, or zero when the source does not say.</p>
+</td></tr>
+<tr><td id="Net_ReleaseAsset_url" class="code-type">url</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Where to download it.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-alias"><span id="Net_ReleaseSource" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Net.ReleaseSource</span> <a class="api-item-permalink" href="#Net_ReleaseSource" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/release.swg#L36">src</a></div>
+<p>Returns the latest release, from wherever the program publishes its own.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">ReleaseSource</span> = <span class="SKwd">func</span>||()-&gt;<span class="SCst"><a href="#Net_Release">Release</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Net_ResolveOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Net.ResolveOptions</span> <a class="api-item-permalink" href="#Net_ResolveOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/dns.swg#L14">src</a></div>
 <p>Controls which address families a DNS lookup returns.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">ResolveOptions</span></span></div>
@@ -919,6 +1502,25 @@
 <thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
 <tbody>
 <tr><td id="Net_ResolveOptions_family" class="code-type">family</td><td class="code-type"><a href="#Net_AddressFamilyFilter">Net.AddressFamilyFilter</a></td><td><p>Address families included in the result.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Net_SelfUpdateOptions" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Net.SelfUpdateOptions</span> <a class="api-item-permalink" href="#Net_SelfUpdateOptions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/release.selfupdate.swg#L10">src</a></div>
+<p>What <a href="#Net_selfUpdate">Net.selfUpdate</a> needs to know.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">SelfUpdateOptions</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Net_SelfUpdateOptions_application" class="code-type">application</td><td class="code-type">string</td><td><p>The name that starts its archives, such as <span class="code-inline">myapp</span>.</p>
+</td></tr>
+<tr><td id="Net_SelfUpdateOptions_directory" class="code-type">directory</td><td class="code-type">string</td><td><p>The installation, or empty for the folder of the program.</p>
+</td></tr>
+<tr><td id="Net_SelfUpdateOptions_installed" class="code-type">installed</td><td class="code-type">string</td><td><p>The running version, as the release spells it.</p>
+</td></tr>
+<tr><td id="Net_SelfUpdateOptions_source" class="code-type">source</td><td class="code-type">maybe func||()-&gt;<a href="#Net_Release">Net.Release</a> fail</td><td><p>Where the latest release is described.</p>
 </td></tr>
 </tbody>
 </table>
@@ -1000,6 +1602,26 @@
 </tbody>
 </table>
 <section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Net_UpdateStatus" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Net.UpdateStatus</span> <a class="api-item-permalink" href="#Net_UpdateStatus" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/release.swg#L42">src</a></div>
+<p>What <a href="#Net_checkForUpdate">Net.checkForUpdate</a> found.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">UpdateStatus</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Net_UpdateStatus_isNewer" class="code-type">isNewer</td><td class="code-type">bool</td><td><p>The release is newer than the installed version.</p>
+</td></tr>
+<tr><td id="Net_UpdateStatus_release" class="code-type">release</td><td class="code-type"><a href="#Net_Release">Net.Release</a></td><td><p>The latest release, newer or not.</p>
+</td></tr>
+</tbody>
+</table>
+<section class="api-symbol">
+<div class="api-item api-item-alias"><span id="Net_VersionCompare" class="api-item-title"><span class="api-item-title-kind">type alias</span> <span class="api-item-title-strong">Net.VersionCompare</span> <a class="api-item-permalink" href="#Net_VersionCompare" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/release.swg#L39">src</a></div>
+<p>Orders two versions: negative when <span class="code-inline">left</span> is older, zero when equal, positive when newer.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">alias</span> <span class="SCst">VersionCompare</span> = <span class="SKwd">func</span>||(left: <span class="STpe">string</span>, right: <span class="STpe">string</span>)-&gt;<span class="STpe">s32</span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-struct"><span id="Net_WebSocket" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Net.WebSocket</span> <a class="api-item-permalink" href="#Net_WebSocket" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/websocket.swg#L54">src</a></div>
 <p>Owns a blocking WebSocket connection established with an HTTP/1.1 upgrade.</p>
 <div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_NoCopy">NoCopy</a>]</span>
@@ -1078,7 +1700,70 @@
 </td></tr>
 </tbody>
 </table>
+<section class="api-symbol">
+<div class="api-item api-item-struct"><span id="Net_Url_Reference" class="api-item-title"><span class="api-item-title-kind">struct</span> <span class="api-item-title-strong">Url.Reference</span> <a class="api-item-permalink" href="#Net_Url_Reference" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/uri.swg#L10">src</a></div>
+<p>A URI reference cut into its RFC 3986 components, each kept exactly as it was encoded.</p>
+<p>A reference without a scheme is relative and gets its meaning from <a href="#Net_Url_Reference_resolve">Net.Url.Reference.resolve</a>. The <span class="code-inline">has</span> fields separate an empty component from an absent one.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">struct</span> <span class="SCst">Reference</span></span></div>
+</section>
+<h3>Fields</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Type</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Net_Url_Reference_authority" class="code-type">authority</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>User information, host and port, without the leading <span class="code-inline">//</span>.</p>
+</td></tr>
+<tr><td id="Net_Url_Reference_fragment" class="code-type">fragment</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Fragment, without <span class="code-inline">#</span>.</p>
+</td></tr>
+<tr><td id="Net_Url_Reference_hasAuthority" class="code-type">hasAuthority</td><td class="code-type">bool</td><td><p>True when the reference has a <span class="code-inline">//</span> authority, even an empty one.</p>
+</td></tr>
+<tr><td id="Net_Url_Reference_hasFragment" class="code-type">hasFragment</td><td class="code-type">bool</td><td><p>True when the reference has a <span class="code-inline">#</span>, even with nothing after it.</p>
+</td></tr>
+<tr><td id="Net_Url_Reference_hasQuery" class="code-type">hasQuery</td><td class="code-type">bool</td><td><p>True when the reference has a <span class="code-inline">?</span>, even with nothing after it.</p>
+</td></tr>
+<tr><td id="Net_Url_Reference_path" class="code-type">path</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Path, which may be empty or relative.</p>
+</td></tr>
+<tr><td id="Net_Url_Reference_query" class="code-type">query</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Query, without <span class="code-inline">?</span>.</p>
+</td></tr>
+<tr><td id="Net_Url_Reference_scheme" class="code-type">scheme</td><td class="code-type"><a href="std.core.html#Core_String">Core.String</a></td><td><p>Scheme as written, without <span class="code-inline">:</span>; empty for a relative reference.</p>
+</td></tr>
+</tbody>
+</table>
+<h3 id="Net_Url_Reference_methods">Methods</h3>
+<table class="api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td class="code-type"><a href="#Net_Url_Reference_resolve">resolve</a></td><td><p>Returns the target that <span class="code-inline">reference</span> names when it is met in the document at this URI.</p>
+</td></tr>
+<tr><td class="code-type"><a href="#Net_Url_Reference_toString">toString</a></td><td><p>Writes the components back with their delimiters.</p>
+</td></tr>
+</tbody>
+</table>
 <h3 id="enumerations">Enumerations</h3>
+<section class="api-symbol">
+<div class="api-item api-item-enum"><span id="Net_Http_Method" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Http.Method</span> <a class="api-item-permalink" href="#Net_Http_Method" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/request.swg#L23">src</a></div>
+<p>The method of a request sent through an <a href="#Net_Http_Client">Net.Http.Client</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">enum</span> <span class="SCst">Method</span></span></div>
+</section>
+<h3>Cases</h3>
+<table class="table-enumeration api-summary">
+<thead><tr><th>Name</th><th>Description</th></tr></thead>
+<tbody>
+<tr><td id="Net_Http_Method_Delete" class="code-type">Delete</td><td><p>Removes a resource.</p>
+</td></tr>
+<tr><td id="Net_Http_Method_Get" class="code-type">Get</td><td><p>Reads a resource.</p>
+</td></tr>
+<tr><td id="Net_Http_Method_Head" class="code-type">Head</td><td><p>Reads the headers of a resource, without its body.</p>
+</td></tr>
+<tr><td id="Net_Http_Method_Options" class="code-type">Options</td><td><p>Asks what the target supports.</p>
+</td></tr>
+<tr><td id="Net_Http_Method_Patch" class="code-type">Patch</td><td><p>Changes part of a resource.</p>
+</td></tr>
+<tr><td id="Net_Http_Method_Post" class="code-type">Post</td><td><p>Sends data to be processed.</p>
+</td></tr>
+<tr><td id="Net_Http_Method_Put" class="code-type">Put</td><td><p>Stores data at the target.</p>
+</td></tr>
+</tbody>
+</table>
 <section class="api-symbol">
 <div class="api-item api-item-enum"><span id="Net_AddressFamily" class="api-item-title"><span class="api-item-title-kind">enum</span> <span class="api-item-title-strong">Net.AddressFamily</span> <a class="api-item-permalink" href="#Net_AddressFamily" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/endpoint.swg#L4">src</a></div>
 <p>Identifies which Internet Protocol address family an address uses.</p>
@@ -1135,6 +1820,47 @@
 </tbody>
 </table>
 <h3 id="functions">Functions</h3>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Http_Cancellation_cancel" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cancellation.cancel</span> <a class="api-item-permalink" href="#Net_Http_Cancellation_cancel" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/request.swg#L54">src</a></div>
+<p>Stops the requests that use this value, now and later. Safe from any thread.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">cancel</span>()</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Http_Cancellation_isCancelled" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Cancellation.isCancelled</span> <a class="api-item-permalink" href="#Net_Http_Cancellation_isCancelled" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/request.swg#L60">src</a></div>
+<p>Returns whether <a href="#Net_Http_Cancellation_cancel">Net.Http.Cancellation.cancel</a> was called.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isCancelled</span>()-&gt;<span class="STpe">bool</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Http_Client_request" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Client.request</span> <a class="api-item-permalink" href="#Net_Http_Client_request" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/session.swg#L63">src</a></div>
+<p>Sends a request to an absolute HTTP or HTTPS URL, and returns the final response.</p>
+<p><span class="code-inline">url</span> must be a valid URI: see <a href="#Net_Url_escape">Net.Url.escape</a>. Its fragment is not sent, but is carried to the result unless a redirect brings another one. <span class="code-inline">options</span> mean what they do for <a href="#Net_Http_get">Net.Http.get</a>, with these differences.</p>
+<p>At most <span class="code-inline">options.maxRedirects</span> redirects are followed, and one more fails; with zero, the redirect response is returned. A 303 turns any method but <span class="code-inline">HEAD</span> into <span class="code-inline">GET</span>, as do a 301 or 302 that answer a <span class="code-inline">POST</span>; the request body and its headers are then dropped. Otherwise the method is kept, and a redirect that would need a streamed body again is returned instead. HTTPS is never redirected to HTTP. Once a redirect leaves the origin of <span class="code-inline">url</span>, the <span class="code-inline">Authorization</span> and <span class="code-inline">Cookie</span> headers of the caller are no longer sent.</p>
+<p>The jar gives the <span class="code-inline">Cookie</span> header of each request, unless the caller wrote one, and keeps what every response sets. <span class="code-inline">GET</span> and <span class="code-inline">HEAD</span> take no body.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">request</span>(url: <span class="STpe">string</span>, method = <span class="SCst"><a href="#Net_Http_Method">Method</a></span>.<span class="SCst"><a href="#Net_Http_Method_Get">Get</a></span>, options: <span class="SCst"><a href="#Net_Http_RequestOptions">RequestOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Net_Http_ClientResponse">ClientResponse</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Http_CookieJar_clear" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CookieJar.clear</span> <a class="api-item-permalink" href="#Net_Http_CookieJar_clear" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/cookiejar.swg#L168">src</a></div>
+<p>Removes every cookie.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">clear</span>()</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Http_CookieJar_count" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CookieJar.count</span> <a class="api-item-permalink" href="#Net_Http_CookieJar_count" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/cookiejar.swg#L160">src</a></div>
+<p>Returns the number of cookies held, including expired ones not yet removed.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">count</span>()-&gt;<span class="STpe">u64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Http_CookieJar_header" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CookieJar.header</span> <a class="api-item-permalink" href="#Net_Http_CookieJar_header" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/cookiejar.swg#L115">src</a></div>
+<p>Returns the <span class="code-inline">Cookie</span> value to send with a request to <span class="code-inline">target</span>, or an empty string.</p>
+<p>Longer paths come first, then older cookies. Expired cookies are removed.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">header</span>(target: <span class="SCst"><a href="#namespace_Net_Url">Url</a></span>.<span class="SCst"><a href="#Net_Url_HttpTarget">HttpTarget</a></span>, now: <span class="SCst"><a href="std.core.html#namespace_Core_Time">Time</a></span>.<span class="SCst"><a href="std.core.html#Core_Time_Timestamp">Timestamp</a></span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Http_CookieJar_store" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">CookieJar.store</span> <a class="api-item-permalink" href="#Net_Http_CookieJar_store" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/cookiejar.swg#L67">src</a></div>
+<p>Applies one <span class="code-inline">Set-Cookie</span> value received from <span class="code-inline">origin</span>, and returns whether it was accepted.</p>
+<p>A refused value is one that is malformed, too long, set for a foreign domain or a public suffix, marked <span class="code-inline">Secure</span> by an insecure origin, or breaks the <span class="code-inline">__Secure-</span> or <span class="code-inline">__Host-</span> prefix rules. An accepted value whose date is past removes the cookie it names.</p>
+<div class="code-block"><span class="SCde"><span class="SAtr">#[</span><span class="SNsp">Swag</span>.<span class="SAtr"><a href="swag.runtime.html#Swag_Discardable">Discardable</a>]</span>
+<span class="SKwd">mtd</span> <span class="SFct">store</span>(origin: <span class="SCst"><a href="#namespace_Net_Url">Url</a></span>.<span class="SCst"><a href="#Net_Url_HttpTarget">HttpTarget</a></span>, setCookie: <span class="STpe">string</span>, now: <span class="SCst"><a href="std.core.html#namespace_Core_Time">Time</a></span>.<span class="SCst"><a href="std.core.html#Core_Time_Timestamp">Timestamp</a></span>)-&gt;<span class="STpe">bool</span></span></div>
+</section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Net_DatagramSocket_bind" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">DatagramSocket.bind</span> <a class="api-item-permalink" href="#Net_DatagramSocket_bind" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/datagramsocket.swg#L39">src</a></div>
 <p>Binds an IPv4 or IPv6 endpoint and returns an owned socket.</p>
@@ -1215,9 +1941,63 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toSocketEndpoint</span>()-&gt;<span class="SCst"><a href="#Net_SocketEndpoint">SocketEndpoint</a></span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_Http_get" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Http.get</span> <a class="api-item-permalink" href="#Net_Http_get" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/client.swg#L40">src</a></div>
+<div class="api-item api-item-func"><span id="Net_Http_FetchQueue_add" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FetchQueue.add</span> <a class="api-item-permalink" href="#Net_Http_FetchQueue_add" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/fetchqueue.swg#L163">src</a></div>
+<p>Queues an absolute HTTP or HTTPS URL, and returns the identifier of its result.</p>
+<p>Returns zero, queueing nothing, when the queue is not open. A URL that cannot be requested gives a result with an error.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">add</span>(url: <span class="STpe">string</span>)-&gt;<span class="STpe">u64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Http_FetchQueue_cancelAll" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FetchQueue.cancelAll</span> <a class="api-item-permalink" href="#Net_Http_FetchQueue_cancelAll" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/fetchqueue.swg#L229">src</a></div>
+<p>Forgets every address added so far, as when a page is left. None of their results is given.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">cancelAll</span>()</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Http_FetchQueue_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FetchQueue.close</span> <a class="api-item-permalink" href="#Net_Http_FetchQueue_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/fetchqueue.swg#L139">src</a></div>
+<p>Cancels everything and waits for the workers to end. A request in progress notices it as <a href="#Net_Http_Cancellation">Net.Http.Cancellation</a> says. Closing a closed queue does nothing.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">close</span>()
+    <span class="SLgc">where</span> ends .workers
+    <span class="SLgc">where</span> drops <span class="SCst"><a href="std.core.html#namespace_Core_Threading">Threading</a></span>.<span class="SCst"><a href="std.core.html#Core_Threading_Thread">Thread</a></span>
+    <span class="SLgc">where</span> ends <span class="STpe">any</span> <span class="SCst"><a href="std.core.html#namespace_Core_Threading">Threading</a></span>.<span class="SCst"><a href="std.core.html#Core_Threading_Thread">Thread</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Http_FetchQueue_opDrop" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FetchQueue.opDrop</span> <a class="api-item-permalink" href="#Net_Http_FetchQueue_opDrop" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/fetchqueue.swg#L88">src</a></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">opDrop</span>()</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Http_FetchQueue_open" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FetchQueue.open</span> <a class="api-item-permalink" href="#Net_Http_FetchQueue_open" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/fetchqueue.swg#L94">src</a></div>
+<p>Starts the workers. Fails for an open queue, bad options, or a thread the system refuses.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">open</span>(client: *<span class="SCst"><a href="#Net_Http_Client">Client</a></span>, options: <span class="SCst"><a href="#Net_Http_FetchOptions">FetchOptions</a></span> = {}) <span class="SKwd">fail</span>
+    <span class="SLgc">where</span> .client keeps client
+    <span class="SLgc">where</span> .options keeps options.userAgent
+    <span class="SLgc">where</span> ends .workers
+    <span class="SLgc">where</span> ends <span class="STpe">any</span> <span class="SCst"><a href="std.core.html#namespace_Core_Threading">Threading</a></span>.<span class="SCst"><a href="std.core.html#Core_Threading_Thread">Thread</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Http_FetchQueue_pendingCount" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FetchQueue.pendingCount</span> <a class="api-item-permalink" href="#Net_Http_FetchQueue_pendingCount" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/fetchqueue.swg#L215">src</a></div>
+<p>Returns the number of addresses added whose result has not been taken or cancelled.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">pendingCount</span>()-&gt;<span class="STpe">u64</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Http_FetchQueue_take" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">FetchQueue.take</span> <a class="api-item-permalink" href="#Net_Http_FetchQueue_take" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/fetchqueue.swg#L184">src</a></div>
+<p>Takes the oldest result, waiting up to <span class="code-inline">milliseconds</span> for one, and returns whether there was one. It does not wait when nothing is pending.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SFct">take</span>(result: *<span class="SCst"><a href="#Net_Http_FetchResult">FetchResult</a></span>, milliseconds: <span class="STpe">u32</span> = <span class="SNum">0</span>)-&gt;<span class="STpe">bool</span>
+    <span class="SLgc">where</span> ends result.url
+    <span class="SLgc">where</span> ends result.received
+    <span class="SLgc">where</span> ends result.error</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Http_decodeBody" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Http.decodeBody</span> <a class="api-item-permalink" href="#Net_Http_decodeBody" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/content.swg#L91">src</a></div>
+<p>Replaces a compressed body with its content, as the <span class="code-inline">Content-Encoding</span> headers describe it.</p>
+<p>The gzip, deflate (with or without its zlib wrapper), Brotli and Zstandard codings are read, in the reverse of the order they were applied. <span class="code-inline">maxBytes</span> bounds the result of each of them. On success the <span class="code-inline">Content-Encoding</span> and <span class="code-inline">Content-Length</span> headers are removed, since they no longer describe the body. An empty body is left untouched, as for a <span class="code-inline">HEAD</span> response.</p>
+<p>An unknown coding fails with <a href="std.core.html#Core_Errors_UnsupportedFormatError">Core.Errors.UnsupportedFormatError</a>, damaged data with <a href="std.core.html#Core_Errors_InvalidFormatError">Core.Errors.InvalidFormatError</a>; output beyond the limit fails with one of the two. The response is unchanged after a failure.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">decodeBody</span>(response: *<span class="SCst"><a href="#Net_Http_Response">Response</a></span>, maxBytes: <span class="STpe">u64</span>) <span class="SKwd">fail</span>
+    <span class="SLgc">where</span> ends response.headers
+    <span class="SLgc">where</span> ends response.body</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Http_get" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Http.get</span> <a class="api-item-permalink" href="#Net_Http_get" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/client.swg#L43">src</a></div>
 <p>Issues a bounded HTTP or HTTPS GET to <span class="code-inline">host</span>, <span class="code-inline">port</span> and an absolute request <span class="code-inline">path</span>. For IPv6, pass the unbracketed address, such as <span class="code-inline">::1</span>; <a href="#Net_Url_parseHttp">Net.Url.parseHttp</a> returns it in this form.</p>
-<p><span class="code-inline">path</span> must be absolute, fragment-free and already percent-encoded. HTTPS verifies the peer's certificate and host name using the platform trust store. On Linux, libcurl supplies system trust roots; <span class="code-inline">SSL_CERT_FILE</span> and <span class="code-inline">SSL_CERT_DIR</span> can override the CA file/directory. Linux needs <span class="code-inline">libcurl.so.4</span> with thread-safe initialization and asynchronous DNS support. Its proxy environment variables, including <span class="code-inline">NO_PROXY</span>, retain libcurl's native behavior. Redirects are returned without being followed unless <span class="code-inline">maxRedirects</span> is nonzero. Redirect following is GET-only, limited to HTTP and HTTPS, and HTTPS requests cannot downgrade to HTTP. Do not combine redirect following with Host, Authorization, Cookie, or Proxy-Authorization headers because those values could be sent to another origin. WinHTTP applies <span class="code-inline">timeoutMs</span> per phase, with coarse enforcement; Linux applies it to the whole transfer, including connection setup. The synchronous operation cannot be cancelled while a native call is blocked. The result owns its body and includes non-success status codes. When <span class="code-inline">bodyHandler</span> is supplied, it receives body chunks during the transfer and <span class="code-inline">Response.body</span> remains empty. All final response headers are returned in received order, preserving duplicate names; <span class="code-inline">Response.location</span> contains the first Location value. Returning false stops the transfer and reports a network error. Invalid input, transport errors, a reached redirect limit, and responses exceeding limits fail without returning a partial result. Linux limits total response headers to 64 KiB and Location to 4096 bytes; Windows limits Location to 8192 bytes of UTF-16 storage. Linux transport failures use libcurl codes in <a href="#Net_NetworkError">Net.NetworkError</a>.</p>
+<p><span class="code-inline">path</span> must be absolute, fragment-free and already percent-encoded. HTTPS verifies the peer's certificate and host name using the platform trust store. On Linux, libcurl supplies system trust roots; <span class="code-inline">SSL_CERT_FILE</span> and <span class="code-inline">SSL_CERT_DIR</span> can override the CA file/directory. Linux needs <span class="code-inline">libcurl.so.4</span> with thread-safe initialization and asynchronous DNS support. Its proxy environment variables, including <span class="code-inline">NO_PROXY</span>, retain libcurl's native behavior. Redirects are returned without being followed unless <span class="code-inline">maxRedirects</span> is nonzero. Redirect following is GET-only, limited to HTTP and HTTPS, and HTTPS requests cannot downgrade to HTTP. Do not combine redirect following with Host, Authorization, Cookie, or Proxy-Authorization headers because those values could be sent to another origin. WinHTTP applies <span class="code-inline">timeoutMs</span> per phase, with coarse enforcement; Linux applies it to the whole transfer, including connection setup. Another thread can stop the synchronous operation through <span class="code-inline">cancellation</span>, which fails with <a href="#Net_Http_CancelledError">Net.Http.CancelledError</a>; see <a href="#Net_Http_Cancellation">Net.Http.Cancellation</a> for when it is noticed. With <span class="code-inline">decompress</span>, the request announces the codings of <a href="#Net_Http_decodeBody">Net.Http.decodeBody</a> unless the caller set <span class="code-inline">Accept-Encoding</span>, and <span class="code-inline">maxBodyBytes</span> bounds both the received and the decoded body. The result owns its body and includes non-success status codes. When <span class="code-inline">bodyHandler</span> is supplied, it receives body chunks during the transfer and <span class="code-inline">Response.body</span> remains empty. All final response headers are returned in received order, preserving duplicate names; <span class="code-inline">Response.location</span> contains the first Location value. Returning false stops the transfer and reports a network error. Invalid input, transport errors, a reached redirect limit, and responses exceeding limits fail without returning a partial result. Linux limits total response headers to 64 KiB and Location to 4096 bytes; Windows limits Location to 8192 bytes of UTF-16 storage. Linux transport failures use libcurl codes in <a href="#Net_NetworkError">Net.NetworkError</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SCmp">#import</span>(<span class="SStr">"net"</span>)
 <span class="SKwd">using</span> <span class="SCst">Core</span>, <span class="SCst"><a href="#namespace_Net">Net</a></span>
 
@@ -1230,7 +2010,13 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">get</span>(host: <span class="STpe">string</span>, port: <span class="STpe">u16</span>, path: <span class="STpe">string</span>, secure = <span class="SKwd">true</span>, options: <span class="SCst"><a href="#Net_Http_GetOptions">GetOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Net_Http_Response">Response</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
-<div class="api-item api-item-func"><span id="Net_Http_post" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Http.post</span> <a class="api-item-permalink" href="#Net_Http_post" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/client.swg#L53">src</a></div>
+<div class="api-item api-item-func"><span id="Net_Http_parseContentType" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Http.parseContentType</span> <a class="api-item-permalink" href="#Net_Http_parseContentType" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/content.swg#L20">src</a></div>
+<p>Reads the media type and the <span class="code-inline">charset</span> parameter of a <span class="code-inline">Content-Type</span> value.</p>
+<p>Malformed parts are left out rather than reported, because a peer's header is only a hint. Other parameters are ignored.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">parseContentType</span>(value: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Net_Http_ContentType">ContentType</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Http_post" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Http.post</span> <a class="api-item-permalink" href="#Net_Http_post" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/client.swg#L56">src</a></div>
 <p>Issues a bounded POST with a request body produced incrementally by <span class="code-inline">bodyReader</span>.</p>
 <p><span class="code-inline">requestBodyLength</span> is exact; the reader must provide that many bytes. The callback receives writable chunks and its state is borrowed for the duration of the call. A missing reader is valid only for an empty body. POST requests do not follow redirects; <span class="code-inline">maxRedirects</span> must be zero. Response handling, certificate validation, timeouts, and cancellation follow <a href="#Net_Http_get">Net.Http.get</a>.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">post</span>(host: <span class="STpe">string</span>, port: <span class="STpe">u16</span>, path: <span class="STpe">string</span>, secure = <span class="SKwd">true</span>, options: <span class="SCst"><a href="#Net_Http_PostOptions">PostOptions</a></span> = {})-&gt;<span class="SCst"><a href="#Net_Http_Response">Response</a></span> <span class="SKwd">fail</span></span></div>
@@ -1254,6 +2040,79 @@
 <div class="api-item api-item-func"><span id="Net_IpAddress_isIPv6" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">IpAddress.isIPv6</span> <a class="api-item-permalink" href="#Net_IpAddress_isIPv6" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/endpoint.swg#L42">src</a></div>
 <p>Returns whether this address is IPv6.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">isIPv6</span>()-&gt;<span class="STpe">bool</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_checkForUpdate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Net.checkForUpdate</span> <a class="api-item-permalink" href="#Net_checkForUpdate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/release.swg#L66">src</a></div>
+<p>Asks <span class="code-inline">source</span> for the latest release and compares it with the <span class="code-inline">installed</span> version.</p>
+<p><span class="code-inline">compare</span> replaces <a href="#Net_compareVersions">Net.compareVersions</a> for another version scheme. Network and format failures are those of <span class="code-inline">source</span>. The call blocks: run it away from a user interface thread.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">let</span> source = <span class="SKwd">func</span>||()-&gt;<span class="SCst"><a href="#namespace_Net">Net</a></span>.<span class="SCst"><a href="#Net_Release">Release</a></span> <span class="SKwd">fail</span>
+{
+    <span class="SLgc">return</span> <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Net">Net</a></span>.<span class="SFct">latestGitHubRelease</span>({owner: <span class="SStr">"someone"</span>, repository: <span class="SStr">"tool"</span>, tagPrefix: <span class="SStr">"v"</span>})
+}
+
+<span class="SKwd">let</span> status = <span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Net">Net</a></span>.<span class="SFct">checkForUpdate</span>(source, <span class="SStr">"1.4.2"</span>)
+<span class="SLgc">if</span> status.isNewer do
+    <span class="SCst"><a href="std.core.html#namespace_Core_Console">Console</a></span>.<span class="SFct">println</span>(status.release.pageUrl)</span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">checkForUpdate</span>(source: <span class="SCst"><a href="#Net_ReleaseSource">ReleaseSource</a></span>, installed: <span class="STpe">string</span>, compare: <span class="SKwd">maybe</span> <span class="SCst"><a href="#Net_VersionCompare">VersionCompare</a></span> = <span class="SKwd">null</span>)-&gt;<span class="SCst"><a href="#Net_UpdateStatus">UpdateStatus</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_compareVersions" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Net.compareVersions</span> <a class="api-item-permalink" href="#Net_compareVersions" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/release.swg#L84">src</a></div>
+<p>Compares two versions written as decimal numbers separated by dots. A missing number is zero, so <span class="code-inline">1.4</span> equals <span class="code-inline">1.4.0</span>. Anything else fails with <a href="std.core.html#Core_Errors_InvalidFormatError">Core.Errors.InvalidFormatError</a>.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">compareVersions</span>(left: <span class="STpe">string</span>, right: <span class="STpe">string</span>)-&gt;<span class="STpe">s32</span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_downloadAsset" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Net.downloadAsset</span> <a class="api-item-permalink" href="#Net_downloadAsset" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/release.download.swg#L47">src</a></div>
+<p>Downloads <span class="code-inline">asset</span> to the file <span class="code-inline">destination</span>, and checks it against its size and digest.</p>
+<p>The bytes go to a temporary file next to <span class="code-inline">destination</span>, which replaces it only once every check passed: a failure leaves no new file. A file without a digest is refused unless <span class="code-inline">options.allowUnverified</span> is set. A wrong size or digest fails with <a href="std.core.html#Core_Errors_InvalidFormatError">Core.Errors.InvalidFormatError</a>, and a refusal of the server with <a href="#Net_NetworkError">Net.NetworkError</a>, its code being the HTTP status.</p>
+<p>The digest comes from the release source: it detects a damaged download, not a source that publishes a wrong file. The call blocks: run it away from a user interface thread.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">let</span> asset = <span class="SKwd">unwrap</span> <span class="SCst"><a href="#namespace_Net">Net</a></span>.<span class="SFct">findAsset</span>(status.release, <span class="SKwd">func</span>(name) =&gt; <span class="SCst"><a href="std.core.html#namespace_Core_Utf8">Utf8</a></span>.<span class="SFct">endsWith</span>(name, <span class="SStr">".zip"</span>))
+<span class="SKwd">try</span> <span class="SCst"><a href="#namespace_Net">Net</a></span>.<span class="SFct">downloadAsset</span>(asset, <span class="SStr">"update.zip"</span>)</span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">downloadAsset</span>(asset: *<span class="SKwd">const</span> <span class="SCst"><a href="#Net_ReleaseAsset">ReleaseAsset</a></span>, destination: <span class="STpe">string</span>, options: <span class="SCst"><a href="#Net_DownloadOptions">DownloadOptions</a></span> = {}) <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_findAsset" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Net.findAsset</span> <a class="api-item-permalink" href="#Net_findAsset" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/release.swg#L103">src</a></div>
+<p>Returns the first file of <span class="code-inline">release</span> whose name <span class="code-inline">accepts</span>, or null.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">findAsset</span>(release: *<span class="SKwd">const</span> <span class="SCst"><a href="#Net_Release">Release</a></span>, accepts: <span class="SKwd">func</span>||(name: <span class="STpe">string</span>)-&gt;<span class="STpe">bool</span>)-&gt;<span class="SKwd">maybe</span> *<span class="SKwd">const</span> <span class="SCst"><a href="#Net_ReleaseAsset">ReleaseAsset</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_latestGitHubRelease" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Net.latestGitHubRelease</span> <a class="api-item-permalink" href="#Net_latestGitHubRelease" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/release.github.swg#L39">src</a></div>
+<p>Returns the latest release of a repository, drafts and prereleases excluded.</p>
+<p>Fails with <a href="#Net_NetworkError">Net.NetworkError</a> when GitHub cannot be reached or does not answer 200, its code being the HTTP status. GitHub limits anonymous requests per address: check seldom.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">latestGitHubRelease</span>(releases: <span class="SCst"><a href="#Net_GitHubReleases">GitHubReleases</a></span>)-&gt;<span class="SCst"><a href="#Net_Release">Release</a></span> <span class="SKwd">fail</span>
+    <span class="SLgc">where</span> ends <span class="STpe">any</span> <span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="std.core.html#namespace_Core_Serialization">Serialization</a></span>.<span class="SCst"><a href="std.core.html#Core_Serialization_UnknownField">UnknownField</a></span>}</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_parseGitHubRelease" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Net.parseGitHubRelease</span> <a class="api-item-permalink" href="#Net_parseGitHubRelease" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/release.github.swg#L67">src</a></div>
+<p>Reads the release that the GitHub REST API describes in <span class="code-inline">json</span>.</p>
+<p>The tag must start with <span class="code-inline">tagPrefix</span>, which is removed to give the version.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">parseGitHubRelease</span>(json: <span class="STpe">string</span>, tagPrefix: <span class="STpe">string</span> = <span class="SStr">""</span>)-&gt;<span class="SCst"><a href="#Net_Release">Release</a></span> <span class="SKwd">fail</span>
+    <span class="SLgc">where</span> ends <span class="STpe">any</span> <span class="SCst"><a href="std.core.html#Core_Array">Array</a></span>!{<span class="SCst"><a href="std.core.html#namespace_Core_Serialization">Serialization</a></span>.<span class="SCst"><a href="std.core.html#Core_Serialization_UnknownField">UnknownField</a></span>}</span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_selfUpdate" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Net.selfUpdate</span> <a class="api-item-permalink" href="#Net_selfUpdate" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/release.selfupdate.swg#L48">src</a></div>
+<p>Returns the steps that replace the running installation with a newer release.</p>
+<p>An installation is a folder that holds <span class="code-inline">files.txt</span>, the list of its files that a release archive carries. Without it, as beside a program just built, the steps are not available and nothing is ever downloaded or replaced. A replacement that a previous run left unfinished is ended here.</p>
+<p>The archive is the asset named <span class="code-inline">&lt;application&gt;-&lt;version&gt;-&lt;system&gt;-x86_64.zip</span> on Windows or <span class="code-inline">.tar.gz</span> on Linux, with <span class="code-inline">-devmode</span> before the extension in a <span class="code-inline">devmode</span> build. It holds its files directly or under one folder.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">let</span> steps = <span class="SCst"><a href="#namespace_Net">Net</a></span>.<span class="SFct">selfUpdate</span>({source: source, application: <span class="SStr">"myapp"</span>, installed: <span class="SStr">"1.2.0"</span>})</span></div>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">selfUpdate</span>(options: <span class="SCst"><a href="#Net_SelfUpdateOptions">SelfUpdateOptions</a></span>)-&gt;<span class="SCst"><a href="std.core.html#namespace_Core_Env">Env</a></span>.<span class="SCst"><a href="std.core.html#Core_Env_UpdateSteps">UpdateSteps</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Url_Reference_resolve" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reference.resolve</span> <a class="api-item-permalink" href="#Net_Url_Reference_resolve" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/uri.swg#L63">src</a></div>
+<p>Returns the target that <span class="code-inline">reference</span> names when it is met in the document at this URI.</p>
+<p>This applies the strict RFC 3986 algorithm, including the removal of <span class="code-inline">.</span> and <span class="code-inline">..</span> segments. This value is the base: it should have a scheme, or the result stays relative.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">resolve</span>(reference: <span class="SCst"><a href="#Net_Url_Reference">Reference</a></span>)-&gt;<span class="SCst"><a href="#Net_Url_Reference">Reference</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Url_Reference_toString" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Reference.toString</span> <a class="api-item-permalink" href="#Net_Url_Reference_toString" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/uri.swg#L28">src</a></div>
+<p>Writes the components back with their delimiters.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">toString</span>()-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Http_Response_header" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Response.header</span> <a class="api-item-permalink" href="#Net_Http_Response_header" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/content.swg#L66">src</a></div>
+<p>Returns the value of the first header named <span class="code-inline">name</span>, without regard to case, or an empty string.</p>
+<p>The result borrows this response.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">mtd</span> <span class="SKwd">const</span> <span class="SFct">header</span>(name: <span class="STpe">string</span>)-&gt;<span class="STpe">string</span>
+    <span class="SLgc">where</span> result from <span class="STpe">me</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Net_Http_Server_accept" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Server.accept</span> <a class="api-item-permalink" href="#Net_Http_Server_accept" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/http/server.swg#L182">src</a></div>
@@ -1449,10 +2308,28 @@
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">encodeComponent</span>(bytes: [..] <span class="SKwd">const</span> <span class="STpe">u8</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
 </section>
 <section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Url_escape" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Url.escape</span> <a class="api-item-permalink" href="#Net_Url_escape" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/uri.swg#L203">src</a></div>
+<p>Percent-encodes the bytes that a URI reference cannot hold, and keeps everything else.</p>
+<p>Spaces, control characters, non-ASCII UTF-8 bytes, a <span class="code-inline">%</span> that starts no escape, brackets outside the authority and every <span class="code-inline">#</span> after the first one are encoded. Existing escapes and delimiters are preserved, so escaping twice changes nothing. A non-ASCII host name stays unusable for a request: internationalized domain names are not converted.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">escape</span>(text: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span></span></div>
+</section>
+<section class="api-symbol">
 <div class="api-item api-item-func"><span id="Net_Url_parseHttp" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Url.parseHttp</span> <a class="api-item-permalink" href="#Net_Url_parseHttp" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/url.swg#L27">src</a></div>
 <p>Parses an absolute HTTP or HTTPS URL into owned request parts.</p>
 <p>This accepts ASCII host names, IPv4 literals, and bracketed IPv6 literals, including IPv4-mapped addresses. IPv6 scope IDs, user information, relative references and non-ASCII URL text are rejected. The path and query stay percent-encoded, an absent path becomes <span class="code-inline">/</span>, and a fragment is omitted. Invalid escapes, malformed ports, overlong DNS names, spaces and control characters fail. DNS names have labels of at most 63 characters and a total of at most 253 characters, excluding an optional final dot.</p>
 <div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">parseHttp</span>(text: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Net_Url_HttpTarget">HttpTarget</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Url_parseReference" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Url.parseReference</span> <a class="api-item-permalink" href="#Net_Url_parseReference" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/uri.swg#L125">src</a></div>
+<p>Cuts a URI or a relative reference into its components.</p>
+<p>The text must already be a valid URI reference: ASCII, with complete percent escapes and no space. Brackets are accepted in the authority only, and <span class="code-inline">#</span> only once. Fails with <a href="std.core.html#Core_Errors_InvalidFormatError">Core.Errors.InvalidFormatError</a> otherwise. Pass text typed by a person or found in a document through <a href="#Net_Url_escape">Net.Url.escape</a> first.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">parseReference</span>(text: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="#Net_Url_Reference">Reference</a></span> <span class="SKwd">fail</span></span></div>
+</section>
+<section class="api-symbol">
+<div class="api-item api-item-func"><span id="Net_Url_resolve" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">Url.resolve</span> <a class="api-item-permalink" href="#Net_Url_resolve" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/uri.swg#L184">src</a></div>
+<p>Resolves <span class="code-inline">reference</span> against the absolute URI <span class="code-inline">base</span> and returns the target as text.</p>
+<p>Both must satisfy <a href="#Net_Url_parseReference">Net.Url.parseReference</a>, and <span class="code-inline">base</span> must have a scheme.</p>
+<div class="code-block"><span class="SCde"><span class="SKwd">func</span> <span class="SFct">resolve</span>(base, reference: <span class="STpe">string</span>)-&gt;<span class="SCst"><a href="std.core.html#Core_String">String</a></span> <span class="SKwd">fail</span></span></div>
 </section>
 <section class="api-symbol">
 <div class="api-item api-item-func"><span id="Net_WebSocket_close" class="api-item-title"><span class="api-item-title-kind">func</span> <span class="api-item-title-strong">WebSocket.close</span> <a class="api-item-permalink" href="#Net_WebSocket_close" aria-label="Permalink">#</a></span><a class="api-item-title-src-ref" href="https://github.com/swag-lang/swc/blob/master/std/modules/net/src/websocket.swg#L260">src</a></div>
@@ -1771,9 +2648,21 @@
 "v|Net.Datagram.endpoint|Net_Datagram_endpoint|Sender address and port.",
 "v|Net.Datagram.truncated|Net_Datagram_truncated|The datagram contained more bytes than the receive buffer.",
 "s|Net.DatagramSocket|Net_DatagramSocket|Owns a blocking UDP socket; it cannot be copied.",
+"s|Net.DownloadOptions|Net_DownloadOptions|The limits of Net.downloadAsset.",
+"v|Net.DownloadOptions.allowUnverified|Net_DownloadOptions_allowUnverified|Accepts a file for which the release gives no digest.",
+"v|Net.DownloadOptions.cancellation|Net_DownloadOptions_cancellation|Borrowed request to stop.",
+"v|Net.DownloadOptions.maxBytes|Net_DownloadOptions_maxBytes|Largest file accepted.",
+"v|Net.DownloadOptions.progress|Net_DownloadOptions_progress|Called on the calling thread as bytes arrive.",
+"v|Net.DownloadOptions.timeoutMs|Net_DownloadOptions_timeoutMs|Timeout, see Net.Http.get: the whole transfer on Linux.",
 "s|Net.Endpoint|Net_Endpoint|An IPv4 address and port in host byte order for TCP or UDP.",
 "v|Net.Endpoint.address|Net_Endpoint_address|IPv4 octets in their usual display order.",
 "v|Net.Endpoint.port|Net_Endpoint_port|Port; zero asks the host to choose one when binding.",
+"s|Net.GitHubReleases|Net_GitHubReleases|Where the releases of a program are published on GitHub.",
+"v|Net.GitHubReleases.apiUrl|Net_GitHubReleases_apiUrl|Base of the REST API, for GitHub Enterprise or a mirror.",
+"v|Net.GitHubReleases.owner|Net_GitHubReleases_owner|Account or organization.",
+"v|Net.GitHubReleases.repository|Net_GitHubReleases_repository|Repository name.",
+"v|Net.GitHubReleases.tagPrefix|Net_GitHubReleases_tagPrefix|Text before the version in a tag, such as v.",
+"v|Net.GitHubReleases.timeoutMs|Net_GitHubReleases_timeoutMs|Timeout of the request, see Net.Http.get.",
 "s|Net.IpAddress|Net_IpAddress|Represents an IPv4 or IPv6 address as network-order octets.",
 "v|Net.IpAddress.bytes|Net_IpAddress_bytes|Address bytes in network order; unused IPv4 bytes are zero.",
 "v|Net.IpAddress.family|Net_IpAddress_family|Address format used by the first 4 or 16 octets.",
@@ -1784,19 +2673,46 @@
 "s|Net.NetworkError|Net_NetworkError|Reports a network operation failure with the host's diagnostic code.",
 "v|Net.NetworkError.base|Net_NetworkError_base|Error state.",
 "v|Net.NetworkError.code|Net_NetworkError_code|Host error code.",
+"s|Net.Release|Net_Release|One published release.",
+"v|Net.Release.assets|Net_Release_assets|Published files.",
+"v|Net.Release.notes|Net_Release_notes|Text of the release, or empty.",
+"v|Net.Release.pageUrl|Net_Release_pageUrl|Page that presents the release, or empty.",
+"v|Net.Release.version|Net_Release_version|Version alone, such as 1.4.2.",
+"s|Net.ReleaseAsset|Net_ReleaseAsset|One file published with a release.",
+"v|Net.ReleaseAsset.name|Net_ReleaseAsset_name|File name.",
+"v|Net.ReleaseAsset.sha256|Net_ReleaseAsset_sha256|Lowercase hexadecimal digest, or empty when the source gives none.",
+"v|Net.ReleaseAsset.size|Net_ReleaseAsset_size|Bytes, or zero when the source does not say.",
+"v|Net.ReleaseAsset.url|Net_ReleaseAsset_url|Where to download it.",
 "s|Net.ResolveOptions|Net_ResolveOptions|Controls which address families a DNS lookup returns.",
 "v|Net.ResolveOptions.family|Net_ResolveOptions_family|Address families included in the result.",
+"s|Net.SelfUpdateOptions|Net_SelfUpdateOptions|What Net.selfUpdate needs to know.",
+"v|Net.SelfUpdateOptions.application|Net_SelfUpdateOptions_application|The name that starts its archives, such as myapp.",
+"v|Net.SelfUpdateOptions.directory|Net_SelfUpdateOptions_directory|The installation, or empty for the folder of the program.",
+"v|Net.SelfUpdateOptions.installed|Net_SelfUpdateOptions_installed|The running version, as the release spells it.",
+"v|Net.SelfUpdateOptions.source|Net_SelfUpdateOptions_source|Where the latest release is described.",
 "s|Net.SocketEndpoint|Net_SocketEndpoint|An IP address and TCP or UDP port in host byte order.",
 "v|Net.SocketEndpoint.address|Net_SocketEndpoint_address|IPv4 or IPv6 address.",
 "v|Net.SocketEndpoint.port|Net_SocketEndpoint_port|Port in host byte order; zero asks the host to choose one when binding.",
 "s|Net.TcpListener|Net_TcpListener|Owns a blocking TCP listener; it cannot be copied.",
 "s|Net.TcpStream|Net_TcpStream|Owns a blocking TCP connection; it cannot be copied.",
+"s|Net.UpdateStatus|Net_UpdateStatus|What Net.checkForUpdate found.",
+"v|Net.UpdateStatus.isNewer|Net_UpdateStatus_isNewer|The release is newer than the installed version.",
+"v|Net.UpdateStatus.release|Net_UpdateStatus_release|The latest release, newer or not.",
 "s|Net.Url.HttpTarget|Net_Url_HttpTarget|The owned parts needed for an HTTP request to a DNS name or IP address.",
 "v|Net.Url.HttpTarget.hasPort|Net_Url_HttpTarget_hasPort|True if the URL contained an explicit port.",
 "v|Net.Url.HttpTarget.host|Net_Url_HttpTarget_host|Lowercase DNS name or IP literal, without a port or IPv6 brackets or scope ID.",
 "v|Net.Url.HttpTarget.path|Net_Url_HttpTarget_path|Absolute request path and optional query, without a fragment.",
 "v|Net.Url.HttpTarget.port|Net_Url_HttpTarget_port|Explicit port, or the scheme's default.",
 "v|Net.Url.HttpTarget.secure|Net_Url_HttpTarget_secure|True for HTTPS.",
+"s|Net.Url.Reference|Net_Url_Reference|A URI reference cut into its RFC 3986 components, each kept exactly as it was encoded.",
+"v|Net.Url.Reference.authority|Net_Url_Reference_authority|User information, host and port, without the leading //.",
+"v|Net.Url.Reference.fragment|Net_Url_Reference_fragment|Fragment, without #.",
+"v|Net.Url.Reference.hasAuthority|Net_Url_Reference_hasAuthority|True when the reference has a // authority, even an empty one.",
+"v|Net.Url.Reference.hasFragment|Net_Url_Reference_hasFragment|True when the reference has a #, even with nothing after it.",
+"v|Net.Url.Reference.hasQuery|Net_Url_Reference_hasQuery|True when the reference has a ?, even with nothing after it.",
+"v|Net.Url.Reference.path|Net_Url_Reference_path|Path, which may be empty or relative.",
+"v|Net.Url.Reference.query|Net_Url_Reference_query|Query, without ?.",
+"v|Net.Url.Reference.scheme|Net_Url_Reference_scheme|Scheme as written, without :; empty for a relative reference.",
 "s|Net.WebSocket|Net_WebSocket|Owns a blocking WebSocket connection established with an HTTP/1.1 upgrade.",
 "s|Net.WebSocketFrame|Net_WebSocketFrame|A received WebSocket frame; fragments and control frames remain visible to the caller.",
 "v|Net.WebSocketFrame.final|Net_WebSocketFrame_final|Whether this is the last frame in the message.",
@@ -1805,6 +2721,32 @@
 "s|Net.WebSocketOptions|Net_WebSocketOptions|Limits the frame and reassembled message sizes accepted by a WebSocket peer.",
 "v|Net.WebSocketOptions.maxFrameBytes|Net_WebSocketOptions_maxFrameBytes|Maximum payload in one frame.",
 "v|Net.WebSocketOptions.maxMessageBytes|Net_WebSocketOptions_maxMessageBytes|Maximum payload across fragments in one message.",
+"s|Net.Http.Cancellation|Net_Http_Cancellation|A request to stop transfers, which another thread can raise while they run.",
+"s|Net.Http.CancelledError|Net_Http_CancelledError|Reports a request stopped by its Net.Http.Cancellation.",
+"v|Net.Http.CancelledError.base|Net_Http_CancelledError_base|Embedded base state.",
+"s|Net.Http.Client|Net_Http_Client|A session of HTTP requests to absolute URLs, which reuses connections and follows redirects.",
+"v|Net.Http.Client.cookies|Net_Http_Client_cookies|Borrowed cookie state; without it, no cookie is kept or sent.",
+"s|Net.Http.ClientResponse|Net_Http_ClientResponse|What Net.Http.Client.request received, and from where.",
+"v|Net.Http.ClientResponse.redirects|Net_Http_ClientResponse_redirects|The number of redirects followed to reach it.",
+"v|Net.Http.ClientResponse.response|Net_Http_ClientResponse_response|The final response.",
+"v|Net.Http.ClientResponse.url|Net_Http_ClientResponse_url|The URL that gave it, against which its relative references resolve.",
+"s|Net.Http.ContentType|Net_Http_ContentType|The media type and character set that a Content-Type value declares.",
+"v|Net.Http.ContentType.charset|Net_Http_ContentType_charset|Lowercase charset parameter; empty when the value has none.",
+"v|Net.Http.ContentType.mediaType|Net_Http_ContentType_mediaType|Lowercase type/subtype; empty when the value names none.",
+"s|Net.Http.CookieJar|Net_Http_CookieJar|The cookies a client has received, and the rules of RFC 6265 that choose which to send back.",
+"v|Net.Http.CookieJar.isPublicSuffix|Net_Http_CookieJar_isPublicSuffix|Refuses cookies for the registries it names.",
+"s|Net.Http.FetchOptions|Net_Http_FetchOptions|How a Net.Http.FetchQueue fetches.",
+"v|Net.Http.FetchOptions.concurrency|Net_Http_FetchOptions_concurrency|Requests running at once, from 1 to 16.",
+"v|Net.Http.FetchOptions.maxBodyBytes|Net_Http_FetchOptions_maxBodyBytes|Largest body, both as received and decompressed.",
+"v|Net.Http.FetchOptions.maxRedirects|Net_Http_FetchOptions_maxRedirects|Redirects followed, as by Net.Http.Client.request.",
+"v|Net.Http.FetchOptions.timeoutMs|Net_Http_FetchOptions_timeoutMs|Timeout of a request, as for Net.Http.get.",
+"v|Net.Http.FetchOptions.userAgent|Net_Http_FetchOptions_userAgent|Borrowed until the queue is closed.",
+"s|Net.Http.FetchQueue|Net_Http_FetchQueue|Fetches addresses with GET on threads of its own, a few at a time.",
+"s|Net.Http.FetchResult|Net_Http_FetchResult|What one address added to a Net.Http.FetchQueue gave.",
+"v|Net.Http.FetchResult.error|Net_Http_FetchResult_error|Why there is no response; empty when received holds one.",
+"v|Net.Http.FetchResult.id|Net_Http_FetchResult_id|What Net.Http.FetchQueue.add returned.",
+"v|Net.Http.FetchResult.received|Net_Http_FetchResult_received|The final response and its URL, whatever its status.",
+"v|Net.Http.FetchResult.url|Net_Http_FetchResult_url|The address as it was added.",
 "s|Net.Http.Header|Net_Http_Header|One HTTP request header; both strings are borrowed for the duration of the request.",
 "v|Net.Http.Header.name|Net_Http_Header_name|HTTP token field name using ASCII letters, digits, and permitted punctuation.",
 "v|Net.Http.Header.value|Net_Http_Header_value|Field value without control characters.",
@@ -1812,6 +2754,8 @@
 "v|Net.Http.RequestOptions.bodyContext|Net_Http_RequestOptions_bodyContext|Borrowed state passed to bodyHandler for this call.",
 "v|Net.Http.RequestOptions.bodyHandler|Net_Http_RequestOptions_bodyHandler|Receives chunks instead of storing the body when supplied.",
 "v|Net.Http.RequestOptions.bodyReader|Net_Http_RequestOptions_bodyReader|Supplies request chunks when sending a streamed body.",
+"v|Net.Http.RequestOptions.cancellation|Net_Http_RequestOptions_cancellation|Borrowed request to stop, checked during this call.",
+"v|Net.Http.RequestOptions.decompress|Net_Http_RequestOptions_decompress|Asks for a compressed body and delivers its content; excludes bodyHandler.",
 "v|Net.Http.RequestOptions.headers|Net_Http_RequestOptions_headers|Request headers, whose strings are borrowed for the call.",
 "v|Net.Http.RequestOptions.maxBodyBytes|Net_Http_RequestOptions_maxBodyBytes|Maximum response body size in bytes.",
 "v|Net.Http.RequestOptions.maxRedirects|Net_Http_RequestOptions_maxRedirects|Maximum GET redirects to follow; zero returns the redirect response.",
@@ -1857,10 +2801,24 @@
 "k|Net.WebSocketOpcode.Ping|Net_WebSocketOpcode_Ping|Requests a Pong control frame.",
 "k|Net.WebSocketOpcode.Pong|Net_WebSocketOpcode_Pong|Replies to a Ping control frame.",
 "k|Net.WebSocketOpcode.Text|Net_WebSocketOpcode_Text|Carries a UTF-8 text message or fragment.",
+"e|Net.Http.Method|Net_Http_Method|The method of a request sent through an Net.Http.Client.",
+"k|Net.Http.Method.Delete|Net_Http_Method_Delete|Removes a resource.",
+"k|Net.Http.Method.Get|Net_Http_Method_Get|Reads a resource.",
+"k|Net.Http.Method.Head|Net_Http_Method_Head|Reads the headers of a resource, without its body.",
+"k|Net.Http.Method.Options|Net_Http_Method_Options|Asks what the target supports.",
+"k|Net.Http.Method.Patch|Net_Http_Method_Patch|Changes part of a resource.",
+"k|Net.Http.Method.Post|Net_Http_Method_Post|Sends data to be processed.",
+"k|Net.Http.Method.Put|Net_Http_Method_Put|Stores data at the target.",
+"a|Net.DownloadProgress|Net_DownloadProgress|Receives the bytes written so far and the expected total, zero when it is unknown.",
+"a|Net.ReleaseSource|Net_ReleaseSource|Returns the latest release, from wherever the program publishes its own.",
+"a|Net.VersionCompare|Net_VersionCompare|Orders two versions: negative when left is older, zero when equal, positive when newer.",
 "a|Net.Http.BodyHandler|Net_Http_BodyHandler|Receives one response-body chunk and returns whether the transfer should continue.",
 "a|Net.Http.BodyReader|Net_Http_BodyReader|Fills part or all of a request-body chunk and returns its byte count; zero signals end of input.",
 "a|Net.Http.GetOptions|Net_Http_GetOptions|Options accepted by Net.Http.get.",
 "a|Net.Http.PostOptions|Net_Http_PostOptions|Options accepted by Net.Http.post.",
+"a|Net.Http.PublicSuffixQuery|Net_Http_PublicSuffixQuery|Tells whether domain is a public suffix, under which unrelated owners register names.",
+"f|Net.checkForUpdate|Net_checkForUpdate|Asks source for the latest release and compares it with the installed version.",
+"f|Net.compareVersions|Net_compareVersions|Compares two versions written as decimal numbers separated by dots. A missing number is zero,",
 "f|Net.DatagramSocket.bind|Net_DatagramSocket_bind|Binds an IPv4 or IPv6 endpoint and returns an owned socket.",
 "f|Net.DatagramSocket.close|Net_DatagramSocket_close|Closes the socket; repeated calls do nothing.",
 "f|Net.DatagramSocket.isOpen|Net_DatagramSocket_isOpen|Returns whether this socket still owns a native handle.",
@@ -1873,11 +2831,16 @@
 "f|Net.DatagramSocket.setBroadcast|Net_DatagramSocket_setBroadcast|Enables or disables sending IPv4 broadcast datagrams on this socket.",
 "f|Net.DatagramSocket.setReadTimeout|Net_DatagramSocket_setReadTimeout|Sets the maximum blocking receive time in milliseconds; zero disables the timeout.",
 "f|Net.Dns.resolve|Net_Dns_resolve|Resolves a host synchronously, preserving the operating-system address order.",
+"f|Net.downloadAsset|Net_downloadAsset|Downloads asset to the file destination, and checks it against its size and digest.",
 "f|Net.Endpoint.toSocketEndpoint|Net_Endpoint_toSocketEndpoint|Converts this IPv4 endpoint to the address family independent form.",
+"f|Net.findAsset|Net_findAsset|Returns the first file of release whose name accepts, or null.",
 "f|Net.IpAddress.ipv4|Net_IpAddress_ipv4|Creates an IPv4 address from its four display-order octets.",
 "f|Net.IpAddress.ipv6|Net_IpAddress_ipv6|Creates an IPv6 address from its sixteen network-order octets.",
 "f|Net.IpAddress.isIPv4|Net_IpAddress_isIPv4|Returns whether this address is IPv4.",
 "f|Net.IpAddress.isIPv6|Net_IpAddress_isIPv6|Returns whether this address is IPv6.",
+"f|Net.latestGitHubRelease|Net_latestGitHubRelease|Returns the latest release of a repository, drafts and prereleases excluded.",
+"f|Net.parseGitHubRelease|Net_parseGitHubRelease|Reads the release that the GitHub REST API describes in json.",
+"f|Net.selfUpdate|Net_selfUpdate|Returns the steps that replace the running installation with a newer release.",
 "f|Net.TcpListener.accept|Net_TcpListener_accept|Blocks until a peer connects and returns an independently owned stream.",
 "f|Net.TcpListener.close|Net_TcpListener_close|Closes the listener; repeated calls do nothing. A blocked accept is not guaranteed to wake.",
 "f|Net.TcpListener.listen|Net_TcpListener_listen|Binds an IPv4 or IPv6 endpoint and starts listening for connections.",
@@ -1899,7 +2862,12 @@
 "f|Net.TcpStream.writeAll|Net_TcpStream_writeAll|Writes all bytes, retrying partial writes.",
 "f|Net.Url.decodeComponent|Net_Url_decodeComponent|Decodes percent escapes in one URL component into its original bytes.",
 "f|Net.Url.encodeComponent|Net_Url_encodeComponent|Percent-encodes bytes for one URL component using the RFC 3986 unreserved alphabet.",
+"f|Net.Url.escape|Net_Url_escape|Percent-encodes the bytes that a URI reference cannot hold, and keeps everything else.",
 "f|Net.Url.parseHttp|Net_Url_parseHttp|Parses an absolute HTTP or HTTPS URL into owned request parts.",
+"f|Net.Url.parseReference|Net_Url_parseReference|Cuts a URI or a relative reference into its components.",
+"f|Net.Url.Reference.resolve|Net_Url_Reference_resolve|Returns the target that reference names when it is met in the document at this URI.",
+"f|Net.Url.Reference.toString|Net_Url_Reference_toString|Writes the components back with their delimiters.",
+"f|Net.Url.resolve|Net_Url_resolve|Resolves reference against the absolute URI base and returns the target as text.",
 "f|Net.WebSocket.close|Net_WebSocket_close|Closes the connection; repeated calls do nothing.",
 "f|Net.WebSocket.closeGracefully|Net_WebSocket_closeGracefully|Sends a close frame, answers intervening pings, and waits for the peer's close frame.",
 "f|Net.WebSocket.connect|Net_WebSocket_connect|Starts a client WebSocket handshake and verifies the server's HTTP upgrade response.",
@@ -1910,8 +2878,25 @@
 "f|Net.WebSocketMessage.accepts|Net_WebSocketMessage_accepts|Returns whether a frame of this kind may come next: control frames may interleave with fragments.",
 "f|Net.WebSocketMessage.add|Net_WebSocketMessage_add|Adds an accepted frame and returns false, changing nothing, when it ends an invalid UTF-8 text.",
 "f|Net.WebSocketMessage.overflows|Net_WebSocketMessage_overflows|Returns whether count more payload bytes would take the message over maxBytes.",
+"f|Net.Http.Cancellation.cancel|Net_Http_Cancellation_cancel|Stops the requests that use this value, now and later. Safe from any thread.",
+"f|Net.Http.Cancellation.isCancelled|Net_Http_Cancellation_isCancelled|Returns whether Net.Http.Cancellation.cancel was called.",
+"f|Net.Http.Client.request|Net_Http_Client_request|Sends a request to an absolute HTTP or HTTPS URL, and returns the final response.",
+"f|Net.Http.CookieJar.clear|Net_Http_CookieJar_clear|Removes every cookie.",
+"f|Net.Http.CookieJar.count|Net_Http_CookieJar_count|Returns the number of cookies held, including expired ones not yet removed.",
+"f|Net.Http.CookieJar.header|Net_Http_CookieJar_header|Returns the Cookie value to send with a request to target, or an empty string.",
+"f|Net.Http.CookieJar.store|Net_Http_CookieJar_store|Applies one Set-Cookie value received from origin, and returns whether it was accepted.",
+"f|Net.Http.decodeBody|Net_Http_decodeBody|Replaces a compressed body with its content, as the Content-Encoding headers describe it.",
+"f|Net.Http.FetchQueue.add|Net_Http_FetchQueue_add|Queues an absolute HTTP or HTTPS URL, and returns the identifier of its result.",
+"f|Net.Http.FetchQueue.cancelAll|Net_Http_FetchQueue_cancelAll|Forgets every address added so far, as when a page is left. None of their results is given.",
+"f|Net.Http.FetchQueue.close|Net_Http_FetchQueue_close|Cancels everything and waits for the workers to end. A request in progress notices it as",
+"f|Net.Http.FetchQueue.opDrop|Net_Http_FetchQueue_opDrop|",
+"f|Net.Http.FetchQueue.open|Net_Http_FetchQueue_open|Starts the workers. Fails for an open queue, bad options, or a thread the system refuses.",
+"f|Net.Http.FetchQueue.pendingCount|Net_Http_FetchQueue_pendingCount|Returns the number of addresses added whose result has not been taken or cancelled.",
+"f|Net.Http.FetchQueue.take|Net_Http_FetchQueue_take|Takes the oldest result, waiting up to milliseconds for one, and returns whether there was",
 "f|Net.Http.get|Net_Http_get|Issues a bounded HTTP or HTTPS GET to host, port and an absolute request path. For IPv6,",
+"f|Net.Http.parseContentType|Net_Http_parseContentType|Reads the media type and the charset parameter of a Content-Type value.",
 "f|Net.Http.post|Net_Http_post|Issues a bounded POST with a request body produced incrementally by bodyReader.",
+"f|Net.Http.Response.header|Net_Http_Response_header|Returns the value of the first header named name, without regard to case, or an empty string.",
 "f|Net.Http.Server.accept|Net_Http_Server_accept|Blocks until a peer connects and returns an independently owned connection.",
 "f|Net.Http.Server.close|Net_Http_Server_close|Closes the listener; connections already accepted remain owned by callers.",
 "f|Net.Http.Server.listen|Net_Http_Server_listen|Binds a blocking HTTP listener for IPv4 or IPv6 requests.",

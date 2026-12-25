@@ -24,8 +24,8 @@ struct StrictPlace
     type:   TypeId     // Type of the objects of a class, else type of the place
     count:  u32        // Number of steps, or none for the whole
     steps:  [4] StrictStep
-    isDeep: bool     // All that the place leads to, when no type tells which part
-    bytes:  TypeId   // Type of what the function gives as bytes, or `Invalid`: the caller looks for it in the place
+    isDeep: bool       // All that the place leads to, when no type tells which part
+    bytes:  TypeId     // Type of what the function gives as bytes, or `Invalid`: the caller looks for it in the place
 }
 
 // Holds something that a function does to its callers.
@@ -35,6 +35,7 @@ struct StrictFact
     place:  StrictPlace
     source: StrictPlace     // What `Keeps` keeps
     isView: bool            // The result only shows what the place does, and not the place
+    isMade: bool            // It is behind an object that the function made
 }
 
 // Tells where a variable of the module is in its data.

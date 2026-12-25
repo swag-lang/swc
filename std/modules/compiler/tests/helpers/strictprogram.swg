@@ -226,6 +226,22 @@ const StrictHeader = """
     node: *Node
     }
 
+    struct Note
+    {
+    #[Swag.View]
+    text: string = ""
+    #[Swag.View]
+    next: maybe *Note
+    }
+
+    struct Desk
+    {
+    #[Swag.View]
+    notes: Array!{*Note}
+    #[Swag.View]
+    last: maybe *Note
+    }
+
     func clearNode(node: *Node)
     where ends any Node
     where drops Node
@@ -304,10 +320,10 @@ const StrictHeader = """
 
     """
 
-private const Owners: [9] StrictKind = [.Name, .Numbers, .Names, .Box, .Item, .Registry, .Shared, .Shared, .Tree]
+private const Owners:   [9] StrictKind    = [.Name, .Numbers, .Names, .Box, .Item, .Registry, .Shared, .Shared, .Tree]
 private const LinkWays: [..] const string = ["%.box", "boxIn(ref %)"]
 private const ForkWays: [..] const string = ["%.left.box", "%.right.box", "linkOf(ref %).box", "boxOf(ref %)"]
-private const Views:  [7] StrictKind = [.Text, .One, .Row, .Some, .Shown, .Seen, .Node]
+private const Views:    [7] StrictKind    = [.Text, .One, .Row, .Some, .Shown, .Seen, .Node]
 
 impl StrictWriter
 {
@@ -321,6 +337,12 @@ impl StrictWriter
         .indent  = 0
         .budget  = 6 + .dice.below(14)
         .isPlain = .dice.chance(50)
+        if .dice.chance(12)
+        {
+            .made(number)
+            return
+        }
+
         .hasPart = .dice.chance(20)
         .isNamed = .hasPart and .dice.chance(90)
         if .hasPart
@@ -441,6 +463,131 @@ impl StrictWriter
         .names = 0
     }
 
+    // Writes a function that makes objects, gives a view to one of them and leaves one to its caller, and this caller. The clause is the right
+    // one, or another one, or there is none.
+    private mtd made(number: u32)
+    {
+        const Clauses: [..] const string = ["desk.last keeps name", "desk.notes keeps name", "desk keeps name", "desk.last.next keeps name"]
+        let isResult  = .dice.chance(25)
+        let isList    = not isResult and .dice.chance(40)
+        let hasSecond = .dice.chance(40)
+        let isInner   = hasSecond and .dice.chance(60)
+        let isLate    = .dice.chance(30)
+        let holder    = isInner ? "second" : "first"
+        let leaves    = isList ? "desk.notes.add(first)" : isResult ? "" : "desk.last = first"
+        .indent = 0
+        .line(Format.toString("func post%(desk: *Desk, name: *const String)%", number, isResult ? "->*Note" : ""))
+        if isResult
+        {
+            if .dice.chance(80)
+            {
+                .line(.dice.chance(80) ? "    where result from name" : "    where result from desk")
+            }
+        }
+        else if .dice.chance(80)
+        {
+            .line(Format.toString("    where %", .dice.chance(75) ? Clauses[isList ? 1 : 0] : .dice.pick(Clauses)))
+        }
+
+        .line("    where ends desk.notes")
+        .open()
+        .line("let first = Memory.new!{Note}()")
+        if hasSecond
+        {
+            .line("let second = Memory.new!{Note}()")
+            if .dice.chance(80)
+            {
+                .line("first.next = second")
+            }
+            else if not isInner
+            {
+                .line("discard second")
+            }
+        }
+
+        if isLate
+        {
+            .line(leaves)
+        }
+
+        .line(Format.toString(.dice.chance(70) ? "%.text = name.toString()" : "%.text = textOf(name)", holder))
+        if not isLate
+        {
+            .line(leaves)
+        }
+
+        .line("use(cast(u32, desk.notes.count))")
+        if isResult
+        {
+            .line("return first")
+        }
+
+        .close()
+        .line(Format.toString("func work%(seed: u32) fail", number))
+        .open()
+        .line("g_Dice.store(seed)")
+        .line("var desk: Desk")
+        if isResult
+        {
+            .line("var note = Memory.new!{Note}()")
+        }
+
+        // The text is too long to be in the string itself.
+        let isBlock = .dice.chance(30)
+        if isBlock
+        {
+            .line("scope")
+            .open()
+        }
+
+        .line("var name = String.from(\"a text that is long enough to have its own storage\")")
+        .line(Format.toString(isResult ? "note = post%(ref desk, ref name)" : "post%(ref desk, ref name)", number))
+        if isBlock
+        {
+            .close()
+        }
+        else if .dice.chance(60)
+        {
+            .line(.dice.chance(50) ? "wipe(ref name)" : "name = String.from(\"another text that is as long as the first one was\")")
+        }
+
+        if isList
+        {
+            .line("let note = desk.notes.count ? desk.notes[0] : null")
+        }
+        else if not isResult
+        {
+            .line("let note = desk.last")
+        }
+
+        if not isResult
+        {
+            .line("if note")
+            .open()
+        }
+
+        if isInner
+        {
+            .line("let next = note.next")
+            .line("if next")
+            .open()
+            .line("use(next.text.count ? next.text[0] : 0)")
+            .close()
+        }
+        else
+        {
+            .line("use(note.text.count ? note.text[0] : 0)")
+        }
+
+        if not isResult
+        {
+            .close()
+        }
+
+        .close()
+        .text.append("\n")
+    }
+
     private mtd line(text: string)
     {
         for .indent
@@ -513,7 +660,12 @@ impl StrictWriter
     {
         .places.add(StrictPlace{text: text, kind: kind, base: text})
         let lock = kind == .Shared ? text : ""
-        if kind == .Box or kind == .Shared or kind == .Item or kind == .Found or kind == .Tree or kind == .Node
+        if kind == .Box or
+           kind == .Shared or
+           kind == .Item or
+           kind == .Found or
+           kind == .Tree or
+           kind == .Node
         {
             .places.add(StrictPlace{text: Format.toString("%.name", text), kind: .Name, base: text, lock: lock})
         }
@@ -764,9 +916,9 @@ impl StrictWriter
         case .Tree, .Node:
             switch choice
             {
-            case 0: .line(Format.toString("%.clear()", place))
-            case 1: .line(Format.toString(kind == .Node and .hasPart and not .isNamed ? "clearNode(%)" : "%.clear()", place))
-            case 2: .line(Format.toString("%.name.clear()", place))
+            case 0:  .line(Format.toString("%.clear()", place))
+            case 1:  .line(Format.toString(kind == .Node and .hasPart and not .isNamed ? "clearNode(%)" : "%.clear()", place))
+            case 2:  .line(Format.toString("%.name.clear()", place))
             default: .line(Format.toString("discard %.create()", place))
             }
 

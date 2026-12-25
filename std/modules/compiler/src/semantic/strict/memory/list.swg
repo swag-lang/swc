@@ -33,7 +33,9 @@ impl MemoryChecker
         {
             let type   = types.plainOf(.program.clausePlaces[clause.firstPlace].type)
             let layout = types.kindOf(type) == .Interface ? types.interfaceOf(type) : null
-            if layout != null and method >= layout.firstMethod and method < layout.firstMethod + layout.methodCount
+            if layout != null and
+               method >= layout.firstMethod and
+               method < layout.firstMethod + layout.methodCount
             {
                 return type
             }
@@ -118,7 +120,9 @@ impl MemoryChecker
     private mtd copiesOwnedList(info: *const FunctionInfo, params: [..] const MemoryPlace)->bool
     {
         let program = unwrap .program
-        if params.count == 0 or info.symbol == 0 or program.names.get(program.symbols[info.symbol].name) != "opPostCopy"
+        if params.count == 0 or
+           info.symbol == 0 or
+           program.names.get(program.symbols[info.symbol].name) != "opPostCopy"
         {
             return false
         }
@@ -146,7 +150,10 @@ impl MemoryChecker
             return
         }
 
-        if inst.dst == NoValue or inst.type != .I64 or not TypeTable.isAddress(types.kindOf(type)) or types.get(type).flags & .Const
+        if inst.dst == NoValue or
+           inst.type != .I64 or
+           not TypeTable.isAddress(types.kindOf(type)) or
+           types.get(type).flags & .Const
         {
             return
         }
@@ -157,7 +164,10 @@ impl MemoryChecker
             return
         }
 
-        .bind(inst.dst, .graph.add(.Zero, 0, goal), 0)
+        let region = .graph.add(.Zero, 0, goal)
+        .graph.regions[region].isMade = true
+        .hasMade = true
+        .bind(inst.dst, region, 0)
     }
 
     // Returns whether an event ends the objects of the lists that it ends.
@@ -434,7 +444,8 @@ impl MemoryChecker
             if args.count == 0 or
                not .isAddress(args[0]) or
                .graph.find(.regionOf[args[0]]) != region or
-               callee != NoValue and not returnsInMemory(program, program.functions[callee].returnType)
+               callee != NoValue and
+               not returnsInMemory(program, program.functions[callee].returnType)
             {
                 continue
             }
@@ -557,7 +568,9 @@ impl MemoryChecker
         {
             // The method of an object that releases it says 'drops' of the interface.
             let said      = .program.clausePlaces[clause.firstPlace].type
-            let isRelease = types.kindOf(types.plainOf(said)) == .Interface and .info!.paramCount != 0 and types.plainOf(.info!.receiver) == types.plainOf(type)
+            let isRelease = types.kindOf(types.plainOf(said)) == .Interface and
+                            .info!.paramCount != 0 and
+                            types.plainOf(.info!.receiver) == types.plainOf(type)
             if isRelease or .types.endsWith(said, type)
             {
                 return true
@@ -645,7 +658,9 @@ impl MemoryChecker
             let isOurs  = .findOrigins(event.place.base, 0)
             let isTaken = .hasTaken()
             let isAsked = event.place.base < .code!.paramCount and not isKept
-            if not .isTrusted[event.at] and not isAsked and (not isOurs or not .areFree(event.at) or .isGiven(event.at))
+            if not .isTrusted[event.at] and
+               not isAsked and
+               (not isOurs or not .areFree(event.at) or .isGiven(event.at))
             {
                 .report(.StrictErrEscapingView, event.at)
                 return false

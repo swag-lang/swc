@@ -33,7 +33,7 @@ impl MemoryChecker
 
         let count = .graph.regions.count
         reset(ref .rootsOf, 2 * count, 0_u64)
-        for ref region, i in .graph.regions where region.up == i
+        for ref region, i in .graph.regions where .graph.ups[i] == i
         {
             .rootsOf[2 * i] = rootBitOf(region.flags, region.root)
             var other = region.firstAlias

@@ -238,7 +238,7 @@ impl MountPrivacyPublisher
     mtd opDrop() { .close() }
 }
 
-internal func readMountPrivacyData(data: *MountPrivacyData, result: *MountPrivacy)->bool
+internal func readMountPrivacyData(data: *const MountPrivacyData, result: *MountPrivacy)->bool
 {
     for 8
     {

@@ -148,6 +148,7 @@ struct MemoryRoot
     region: u32     // The region of the root
     shown:  u32 = NoValue     // Region that something else shows on the way, the last one before the place
     hops:   u32     // Regions between this one and the root
+    far:    u32     // Links from the place that is asked
     from:   u64     // Which part of it
     length: u64
 }
@@ -251,17 +252,25 @@ struct MemoryChecker
     isCodeShown:  bool                      // They were searched
     keptOnce:     MarkTable                 // What `kept` has
     steps:        Array!{ShownStep}
-    stepped:      RegionVisits
+    stepped:      RegionGoals
+    found:        Array!{GoalPart}          // By the last search
+    goals:        MemoryGoals
+    shownCall:    u32                       // Its number
     shownLists:   MarkTable     // By what a search asked: its place in `lists`
     lists:        Array!{ShownList}
     listed:       Array!{ShownPart}
-    isListed:     bool             // The search only read types, so that its answer stays the same
+    seen:         Array!{SeenRegion}     // What the searches of `lists` read without a type
+    seenNow:      Array!{SeenRegion}     // The same, for the last one
+    unlisted:     u64              // Types for which the search read more than types, so that its answer can change
     shared:       RegionVisits     // Outlines that another region took during the same search
     far:          MarkTable        // By type: region of the objects that no name leads to
+    deep:         MarkTable        // By type: region of the objects of one value that are behind many addresses
     visits:       RegionVisits
     climbs:       RegionVisits
     followed:     RegionVisits     // By region, twice, with one more behind a view: those whose links the search followed
     climbGoal:    ClimbGoal
+    nearest:      Array!{MemoryRoot}
+    nearestSeen:  MarkTable
     climbLists:   MarkTable     // By what a search asked: the first of what it found in `climbKept`, and how many follow
     climbKept:    Array!{MemoryRoot}
     isSettled:    bool                   // The regions no longer change
@@ -301,6 +310,8 @@ struct MemoryChecker
     firstOf: Array!{u32}     // First variable of each scope, `nextOf` having the next ones
     nextOf:  Array!{u32}     // By region: where its next link goes
     ways:    WayTable
+    cover:        WayCover
+    written:      WayWritten
 
     partSteps:   Array!{MemoryRoot}     // Places above the content that ends
     partSeen:    RegionVisits           // Regions of these
@@ -432,6 +443,7 @@ impl MemoryChecker
         .shownLists.clear()
         .lists.clear()
         .listed.clear()
+        .seen.clear()
         .events.clear()
         .stores.clear()
         .items.clear()

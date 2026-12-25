@@ -106,8 +106,8 @@ impl MemoryChecker
         return true
     }
 
-    // Lists what a closure at a place captured, for a value that can show something of a type.
-    private mtd addCaptured(region: u32, first: u64, type: TypeId, parts: *Array!{ShownPart}, depth: u32)
+    // Lists what a closure at a place captured, for a value that can show something of the types `goals` of a group.
+    private mtd addCaptured(region: u32, first: u64, group: u32, goals: u64, depth: u32)
     {
         var targets: Array!{u32}
         var word = .graph.regions[.graph.find(region)].firstWord
@@ -128,17 +128,15 @@ impl MemoryChecker
         for target in targets
         {
             let held = .graph.regions[target].type
-            if type == Native.Invalid or
-               held == Native.Invalid or
-               .types.holds(held, type) or
-               .types.ownsInside(held, type)
+            let shown = .marksOf(held, group).shown & goals
+            if shown != 0
             {
-                parts.add({target, 0, WholeSize, false})
+                .found.add({target, 0, WholeSize, shown, 0})
             }
 
             if held != Native.Invalid and .types.hasView(held)
             {
-                .steps.add(ShownStep{target, 0, WholeSize, held, depth + 1})
+                .steps.add(ShownStep{target, 0, WholeSize, held, depth + 1, goals})
             }
         }
     }

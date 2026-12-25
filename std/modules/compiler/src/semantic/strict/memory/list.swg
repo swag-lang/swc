@@ -277,7 +277,7 @@ impl MemoryChecker
         }
 
         .graph.steps += .graph.regions.count / 4
-        for i in .graph.regions.count where .graph.regions[i].up == i and i != region and not .graph.regions[i].isShowing
+        for i in .graph.regions.count where .graph.ups[i] == i and i != region and not .graph.regions[i].isShowing
         {
             if .outside[i] + .outside[list] > 2 and .endsRegion(type, cast(u32, i), true)
             {

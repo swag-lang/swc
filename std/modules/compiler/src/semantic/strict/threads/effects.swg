@@ -194,7 +194,7 @@ impl ThreadEffects
                 continue
             }
 
-            let method = interfaceMethod(program, i)
+            let method = knownInterfaceMethod(program, i)
             if method != NoValue and program.units[info.unit].isStrict
             {
                 .ofMethod.add(i, method)
@@ -1615,6 +1615,9 @@ func isLock(program: *const Program, type: TypeId)->bool
     let name   = program.names.get(symbol.name)
     return (name == "Mutex" or name == "RWLock") and program.names.get(program.symbols[symbol.parent].name) == "Swag"
 }
+
+// Returns whether a name is the one of a type of the runtime that every task can use at the same time.
+func isSharedName(name: string)->bool => Slice.contains(SharedTypes, name)
 
 // Returns whether a type is a `Swag.Once`, which starts with its lock.
 private func isOnce(program: *const Program, type: TypeId)->bool

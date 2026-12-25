@@ -202,8 +202,10 @@ struct Application
 
     frameTrace: FrameTrace     // Per-frame cost recorder, armed from the command line.
 
-    statePath:          String     // File used by [[Gui.Application.saveState]] and [[Gui.Application.loadState]].
-    stateWriteBlocked:  bool       // Protects an existing file while reading it or after an incomplete read.
+    restartPath:        String                  // The program that run starts again as it returns.
+    checkForUpdates:    bool = true             // Whether an updater looks for a release at startup.
+    statePath:          String                  // File used by [[Gui.Application.saveState]] and [[Gui.Application.loadState]].
+    stateWriteBlocked:  bool                    // Protects an existing file while reading it or after an incomplete read.
     hotKeys:            Array!{KeyShortcut}     // Registered system-wide keyboard shortcuts.
     defaultUserHotKeys: Array!{KeyShortcut}
     shortcutOverrides:  Array!{ShortcutOverride}
@@ -2163,6 +2165,8 @@ impl Application
             .restoreShortcuts(#move bindings)
         }
 
+        try ser.serialize("checkForUpdates", ref .checkForUpdates)
+
         for s in .surfaces
         {
             try s.serializeState(ser)
@@ -2692,6 +2696,11 @@ impl Application
         }
 
         .frameTrace.report()
+        if not .restartPath.isEmpty()
+        {
+            discard catch Env.startProcess(.restartPath.toString())
+        }
+
         return .quitCode
     }
 

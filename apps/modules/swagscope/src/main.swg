@@ -147,6 +147,11 @@ func createScopeWorkspace(index: #move ViewerPluginRegistry, bounds: Math.Rectan
     }
 
     let workspace = try createScopeWorkspace(#move index, {})
+    let version   = Format.toString("%.%.%", #swcversion, #swcrevision, #swcbuildnum)
+    workspace.primary.appearanceButton.enableUpdates(Net.selfUpdate({
+        source: func||()->Net.Release fail => try Net.latestGitHubRelease({owner: "swag-lang", repository: "swc", tagPrefix: "swc-"}),
+        application: "swagscope",
+        installed: version.toString()}))
 
     // The file is queued before the window shows, so the first frame is the surface that
     // file is about to fill rather than the hint to drop one.

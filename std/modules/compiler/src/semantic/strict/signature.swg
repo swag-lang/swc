@@ -7,7 +7,7 @@ using Core
 // function that only its source can call.
 
 // Largest number of addresses that the fields of a place go through.
-const MaxSteps = 4_u32
+const MaxSteps = 6_u32
 
 // Holds a part of what an address shows.
 struct StrictStep
@@ -454,6 +454,19 @@ func placeOf(program: *const Program, info: *const FunctionInfo, place: *const C
 
             result.count += isStarted ? 1 : 0
             isStarted    = false
+
+            // The object of an element of a list of pointers.
+            if TypeTable.isAddress(types.kindOf(item))
+            {
+                if result.count == MaxSteps
+                {
+                    return result
+                }
+
+                result.steps[result.count] = {AnyOffset, 8}
+                result.count += 1
+                item         = types.plainOf(types.get(item).element)
+            }
         }
 
         if types.kindOf(item) != .Struct and types.kindOf(item) != .Record

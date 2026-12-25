@@ -26,6 +26,11 @@ impl MemoryChecker
     private mtd readRoots()
     {
         .hasRoots = true
+        if not .hasLeading
+        {
+            .readLeading()
+        }
+
         let count = .graph.regions.count
         reset(ref .rootsOf, 2 * count, 0_u64)
         for ref region, i in .graph.regions where region.up == i

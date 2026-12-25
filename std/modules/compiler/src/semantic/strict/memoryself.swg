@@ -8,7 +8,7 @@ using Core
 // This is a fact of the type. Only the source that declares a type gives such a view to a field of it, and the checker refuses it
 // elsewhere. A field that never receives one shows something else than its object, so that what ends in the object leaves it alone.
 //
-// Each function is first judged as if no field had such a view. What the functions store is then known, and the sources that relied on a
+// Each function is first judged as if no field had such a view. What the functions store is then known, and the functions that relied on a
 // field that has one are judged again.
 
 // Tells what an address in a type can show.
@@ -70,6 +70,17 @@ impl SelfViews
                 }
             }
         }
+    }
+
+    // Returns whether one of these addresses can show the object that has it.
+    mtd const hasAny(types: *const TypeTable, places: [..] const SelfPlace)->bool
+    {
+        for ref place in places where .has(types, place)
+        {
+            return true
+        }
+
+        return false
     }
 
     // Returns whether an address can show the object that has it, or one of the fields around it.
@@ -154,12 +165,42 @@ impl MemoryChecker
         .selfStores.clear()
         .relied.clear()
         .reliedKnown.clear()
+        .selfTypes.clear()
+        .selfFacts.clear()
+        .tied.graphs.clear()
+    }
+
+    // Forgets what the last function relied on: each one says all that it needs.
+    mtd startFunction()
+    {
+        .reliedKnown.clear()
+        .selfTypes.clear()
+        .selfFacts.clear()
     }
 
     // Tells whether an address of a type can show a part of an object of this type. The function relies on what is not known yet.
     //
     // What a closure or an interface captured is not known at all, nor what a source that is not strict does.
     private mtd factOf(type: TypeId, offset: u64)->SelfFact
+    {
+        if offset > Swag.U32.Max
+        {
+            return .Unknown
+        }
+
+        let key   = cast(u64, type) << 32 | offset
+        let known = .selfFacts.find(key)
+        if known != Swag.U64.Max
+        {
+            return known == 0 ? SelfFact.Unknown : known == 1 ? .Elsewhere : .Itself
+        }
+
+        let result = .readFact(type, offset)
+        .selfFacts.set(key, cast(u64, cast(u8, result)))
+        return result
+    }
+
+    private mtd readFact(type: TypeId, offset: u64)->SelfFact
     {
         let types = ref .program!.types
         let start = types.plainOf(type)
@@ -220,17 +261,26 @@ impl MemoryChecker
             return false
         }
 
+        let known = .selfTypes.find(type)
+        if known != Swag.U64.Max
+        {
+            return known == 1
+        }
+
         var words: Array!{AddressWord}
         .listWords(type, 0, ref words)
+        var result: bool
         for ref word in words where word.use == .View and .canOwn(type, word.target)
         {
             if .factOf(type, word.offset) == .Itself
             {
-                return true
+                result = true
+                break
             }
         }
 
-        return false
+        .selfTypes.set(type, result ? 1_u64 : 0)
+        return result
     }
 
     // Lists in `heldTypes` the types of the objects that a region stands for. Returns false when one of them is not known.
@@ -499,12 +549,13 @@ impl MemoryChecker
         let size  = types.sizeOf(type)
         let first = store.target.first == AnyOffset or size == 0 ? AnyOffset : store.target.first % size
         let entry = .entryOf(holder, source)
+        .listSources(source)
         var words: Array!{AddressWord}
         .listWords(type, 0, ref words)
         for ref word in words where word.use == .View and
                                     word.offset != AnyOffset and
                                     meets(word.offset, word.size, first, store.target.size) and
-                                    .receives(holder, word.offset, source)
+                                    .receives(holder, word.offset)
         {
             if entry != NoEntry
             {
@@ -597,34 +648,22 @@ impl MemoryChecker
         return false
     }
 
-    // Returns whether an address of a region is one that shows another region.
-    private mtd receives(holder: u32, offset: u64, source: u32)->bool
+    // Returns whether an address of a region is one that shows one of `sources`.
+    private mtd receives(holder: u32, offset: u64)->bool
     {
         let word = .graph.wordOf(holder, offset)
-        if word == NoValue
+        return word == NoValue or .sources.contains(.graph.find(.graph.words[word].target))
+    }
+
+    // Lists in `sources` a region, and those that can be a part of it.
+    private mtd listSources(source: u32)
+    {
+        .sources.start(.graph.regions.count)
+        discard .sources.add(source)
+        for ref link in rangeOf(ref .backLinks, .backStart[source], .backStart[source + 1] - .backStart[source]) where link.kind == .Inside
         {
-            return true
+            discard .sources.add(link.region)
         }
-
-        let target = .graph.find(.graph.words[word].target)
-        if target == source
-        {
-            return true
-        }
-
-        var at = .graph.regions[target].firstLink
-        while at != NoValue
-        {
-            let link = ref .graph.links[at]
-            if link.kind == .Inside and .graph.find(link.region) == source
-            {
-                return true
-            }
-
-            at = link.next
-        }
-
-        return false
     }
 
     // Returns where a region is in one that has it, or `NoEntry` when it is not a part of it.

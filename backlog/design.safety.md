@@ -194,6 +194,12 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   gives the addresses of a type that lead to another one, listed once, and `addPartsBehind` keeps what a search found for the next call.
   A region with an outline has the words of this one after its own, from a head without a use (`HeadOffset`), so a walk of the
   words has to test their use. `climb` follows the links of a region once. The tables use `MarkTable`, which forgets its keys at once.
+- Speed: what is left is the limit of the design, 530, 1,795 and 2,638 M instructions of `checkStrict` for `core`, `compiler` and
+  `swagvault`, and 4,074 for `gui` ([measures](../docs/design/safety/measures.md#5-the-time-of-each-change-of-a-checker)). `tieWays` follows
+  again only the ways whose regions changed, and is still 60% of `swagvault`; `readAll`, `followViews` and `findSelfStores` are half of
+  `compiler`. No approximation: one that left objects apart lost 34 errors in `gui` and `swagvault`. Ideas not tried: open the fields of
+  an object only when the code names one of them, and do not compare a pair of regions twice before it waits. Tried without a gain: a
+  shorter search of a region or of a key, and one answer for the stores that say the same of a field.
 - For the Memory agent: no function of `swagvault` is too large now. Once the first walk is done, `RegionGraph.trim` leaves one link of
   those that say the same, `climb` keeps its answers (`climbLists`), and stops at the first place that its caller looks for
   (`climbGoal`). `joinLoose` walks the links once. Three functions of `gui` that were too large are judged too.
@@ -232,7 +238,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Refused on purpose: `swap` and the sorts of `core`, for a type that owns an object. The two addresses can be the same one, and the elements of a
   block are not told apart, so that nothing proves that the value read was not moved. They need trusted blocks in `core`.
 - Decided: `Swag.Owns` is accepted on a list of pointers, which then owns their objects (`memorylist.swg`, `memory.owned_list.swg`).
-  `ends .items` says nothing of the objects: with `drops Item` they end too, and `ends any Item.text` says what ends inside them. A pointer
+  `ends .items` says nothing of the objects: with `drops Item` they end too. `ends .items.text` says what ends inside the objects of this
+  list, and `ends any Item.text` inside any object of this type. A pointer
   goes in the list once, from a call that makes the object or takes it out of such a list, and only such a pointer can be deleted.
   A loop that deletes the elements in place is refused: `while not .items.isEmpty()` with `popBack` is the way, or `ArrayPtr`.
 - Decided: `ends item` with `drops T`, for a parameter `*T`, says that the call releases the object itself, as `Memory.delete`
@@ -250,17 +257,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   - a view of the list that leaves by a result, or in a field of a public type, makes the clause needed again, with a message where the
     clause is missing;
   - inside the module, a callback, a method of an interface and a stored closure are calls that can write.
+- Evidence: four functions of `pixel`, `Svg.parseImageSize` and the three `Drawing.parse`, say `ends any LinePath.elements` for the paths of
+  a local list that is then moved into the drawing. No caller has a view of them. 266 functions of `gui` would have to say it too. Such a
+  list is only told apart from the drawing once it is moved: `isStillNew` does it for an object, and not for the objects of a list.
+- `Voice.codec` of `audio` can take `Swag.Owns` once `ICodec` has a method that says `drops ICodec`. Each codec has to write it.
 - Refused on purpose: `Memory.delete(.item)` then `.item = Memory.new!{Item}()`, for a field with `Swag.Owns`. The program can have a handle or
   a closure that leads to the struct, so that the second call could read the field. Make the new object first, or write null before.
 - Question for the owner, from `gui`: the functions that run the loop of the events, as `Application.runFrame` and a modal box, can end each
   thing that the application releases between two events: windows, themes, timers, images, items. About 87 functions of `gui`, and each
   strict function that calls one, need more than ten clauses for it. Proposal: one name for "what the application releases between two
   events", which `gui` declares once and a clause can name, as `ends released` with a list of types on the declaration.
-- Question for the owner, from `pixel`: a clause cannot name what the items of an owned list own, as `ends .paths.polygon.points`, so that a
-  function that fills one new path must say `ends any LinePath.elements`. Four functions are trusted for it today. Proposal: accept a field
-  of the element type after an owned list, about each element. The caller then loses only its views of this list.
-- Question for the owner, from `audio`: `Swag.Owns` needs a pointer, and `Voice.codec` is a `maybe ICodec` that the voice releases. Proposal:
-  accept it on an interface, whose object ends with the `drops` of the interface.
 - Evidence: the address in a `Swag.RWLock` and in a `Swag.Condition` shows nothing, as the one in a `Swag.Mutex`.
 - Evidence: the writes of a variable that keeps an address are told apart (`memory.turns.swg`). A variable whose address is taken, or
   that is a field, still joins its views.
@@ -278,6 +284,8 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: the copies of the variables that a debugger reads (`--debug`) say nothing to the memory checker. `strict` with `--debug` passes, but for
   `values.writes_new.swg:49` and `values.wrong_callee.swg:10`, where the checker of the values gives another answer.
 - Evidence: right code is refused: `node.name = value` on the result of `Memory.new!{Node}()` asks for `ends any Node.name`.
+- Evidence: right code is refused: a variable that can have one of two closures joins what they captured, so that a call of one of them ends
+  what the other captured too (`tests/strict/open/memory.two_closures.swg`).
 - Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
 - Related: design.safety.003, design.safety.007

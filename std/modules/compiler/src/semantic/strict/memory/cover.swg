@@ -192,7 +192,7 @@ impl MemoryChecker
         cover.shown.clear()
         cover.kinds.clear()
         cover.kindOf.clear()
-        for ref region, i in .graph.regions where region.up == i and region.isLoose and .leadsToRead(cast(u32, i))
+        for ref region, i in .graph.regions where .graph.ups[i] == i and region.isLoose and .leadsToRead(cast(u32, i))
         {
             cover.regions.add(cast(u32, i))
         }

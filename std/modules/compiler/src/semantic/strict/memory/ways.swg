@@ -79,7 +79,7 @@ impl MemoryChecker
 
         // Most functions have no such region.
         var hasWays = false
-        for ref region, i in .graph.regions where region.up == i and region.isLoose and .graph.hasWords(cast(u32, i))
+        for ref region, i in .graph.regions where .graph.ups[i] == i and region.isLoose and .graph.hasWords(cast(u32, i))
         {
             hasWays = true
             break
@@ -213,7 +213,7 @@ impl MemoryChecker
         reset(ref ways.isNear, count, false)
         reset(ref ways.ownerOf, count, NoValue)
         ways.owners.clear()
-        for ref region, i in .graph.regions where region.up == i
+        for ref region, i in .graph.regions where .graph.ups[i] == i
         {
             var at = region.firstWord
             while at != NoValue
@@ -230,7 +230,7 @@ impl MemoryChecker
             }
         }
 
-        for i in count where .graph.regions[i].up == i and .outside[i] == OnlyLocal and .graph.hasWords(cast(u32, i))
+        for i in count where .graph.ups[i] == i and .outside[i] == OnlyLocal and .graph.hasWords(cast(u32, i))
         {
             .addNear(cast(u32, i))
         }

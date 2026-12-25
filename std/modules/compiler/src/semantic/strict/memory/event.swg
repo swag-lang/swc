@@ -112,7 +112,7 @@ impl MemoryChecker
     {
         let count = .graph.regions.count
         reset(ref .backStart, count + 1, 0_u32)
-        for ref region, i in .graph.regions where region.up == i
+        for ref region, i in .graph.regions where .graph.ups[i] == i
         {
             var at = region.firstLink
             while at != NoValue
@@ -135,7 +135,7 @@ impl MemoryChecker
         let next = ref .nextOf
         next.opSet(.backStart.toSlice())
         .backLinks.resize(.backStart[count])
-        for ref region, i in .graph.regions where region.up == i
+        for ref region, i in .graph.regions where .graph.ups[i] == i
         {
             var at = region.firstLink
             while at != NoValue
@@ -159,7 +159,7 @@ impl MemoryChecker
     private mtd findNamed()
     {
         .named.clear()
-        for ref region, i in .graph.regions where region.up == i and region.isOutline
+        for ref region, i in .graph.regions where .graph.ups[i] == i and region.isOutline
         {
             var at = region.firstLink
             while at != NoValue
@@ -180,7 +180,7 @@ impl MemoryChecker
     private mtd joinLoose()
     {
         .looseTypes.clear()
-        for ref region, i in .graph.regions where region.up == i and region.isLoose and .graph.hasWords(cast(u32, i))
+        for ref region, i in .graph.regions where .graph.ups[i] == i and region.isLoose and .graph.hasWords(cast(u32, i))
         {
             .looseTypes.set(region.type, 1)
         }
@@ -199,7 +199,7 @@ impl MemoryChecker
 
         .shownFirst.clear()
         .joined.clear()
-        for ref region, i in .graph.regions where region.up == i
+        for ref region, i in .graph.regions where .graph.ups[i] == i
         {
             var at = region.firstLink
             while at != NoValue
@@ -659,7 +659,7 @@ impl MemoryChecker
         {
             let held = event.isStorage ? place.type : .typeAt(place.type, place.first, place.size)
             .graph.steps += .graph.regions.count / 4
-            for i in .graph.regions.count where .graph.regions[i].up == i and not .graph.isFixed(cast(u32, i))
+            for i in .graph.regions.count where .graph.ups[i] == i and not .graph.isFixed(cast(u32, i))
             {
                 let type = .graph.regions[i].type
                 if .graph.regions[i].isLoose and .graph.regions[i].flags != .Zero
@@ -1030,7 +1030,7 @@ impl MemoryChecker
 
         .listHolders(region)
         .graph.steps += .graph.regions.count / 4
-        for i in .graph.regions.count where .graph.regions[i].up == i and not .graph.regions[i].isShowing
+        for i in .graph.regions.count where .graph.ups[i] == i and not .graph.regions[i].isShowing
         {
             if .outside[i] + kind > 2 and
                .endsRegion(type, cast(u32, i), false) and

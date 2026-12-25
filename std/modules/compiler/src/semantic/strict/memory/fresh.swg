@@ -350,7 +350,7 @@ impl MemoryChecker
         reset(ref fresh.partOf, .graph.regions.count, 0_u64)
         fresh.found.clear()
         fresh.shown = 0
-        for i in .graph.regions.count where .graph.regions[i].up == i and .graph.regions[i].isLoose
+        for i in .graph.regions.count where .graph.ups[i] == i and .graph.regions[i].isLoose
         {
             fresh.found.add(cast(u32, i))
         }

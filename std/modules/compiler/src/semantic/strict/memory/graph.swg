@@ -56,7 +56,6 @@ struct RegionWord
 
 struct Region
 {
-    up:         u32        // The region that it became, or itself
     type:       TypeId     // Type of what is at its start, or `Invalid`
     flags:      RegionFlags
     root:       u32     // Slot, parameter or symbol of the global
@@ -110,6 +109,7 @@ private struct RegionPair
 struct RegionGraph
 {
     regions:     Array!{Region}
+    ups:         Array!{u32}     // By region: the one that it became, or itself. Apart from them, since everything asks for it
     words:       Array!{RegionWord}
     links:       Array!{RegionLink}
     aliases:     Array!{RegionAlias}
@@ -256,6 +256,7 @@ impl RegionGraph
     mtd clear()
     {
         .regions.clear()
+        .ups.clear()
         .words.clear()
         .links.clear()
         .aliases.clear()
@@ -277,18 +278,30 @@ impl RegionGraph
     {
         let index = cast(u32, .regions.count)
         .steps += 1
-        .regions.add(Region{index, type, flags, root, NoValue, 0, NoValue, NoValue, false, false, false, false, false, false, false, NoValue, false, NoValue, NoValue, 0, 0})
+        .ups.add(index)
+        .regions.add(Region{type, flags, root, NoValue, 0, NoValue, NoValue, false, false, false, false, false, false, false, NoValue, false, NoValue, NoValue, 0, 0})
         return index
     }
 
     #[Swag.Inline]
     mtd find(region: u32)->u32
     {
-        var at = region
-        while .regions[at].up != at
+        let up = .ups[region]
+        return up == region ? region : .findUp(region)
+    }
+
+    // Does the same for a region that became another one, and makes the way there shorter.
+    private mtd findUp(region: u32)->u32
+    {
+        let ups = .ups.toSlice()
+        var at  = region
+        var up  = ups[at]
+        while up != at
         {
-            .regions[at].up = .regions[.regions[at].up].up
-            at = .regions[at].up
+            let next = ups[up]
+            ups[at] = next
+            at      = next
+            up      = ups[at]
         }
 
         return at
@@ -447,7 +460,7 @@ impl RegionGraph
     {
         .known.clear()
         .steps += .links.count
-        for ref region, i in .regions where region.up == i
+        for ref region, i in .regions where .ups[i] == i
         {
             var last = NoValue
             var at   = region.firstLink
@@ -1036,7 +1049,7 @@ impl RegionGraph
             }
 
             let item = .regions[from]
-            .regions[from].up = into
+            .ups[from] = into
             .unions += 1
             .touch(into)
             .regions[into].linked = .clock

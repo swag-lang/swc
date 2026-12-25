@@ -58,7 +58,7 @@ impl MemoryChecker
 
             if isClass
             {
-                for region in .graph.regions.count where .graph.regions[region].up == region and
+                for region in .graph.regions.count where .graph.ups[region] == region and
                                                          .graph.regions[region].type != Native.Invalid and
                                                          .types.hasUnion(.graph.regions[region].type) and
                                                          .types.holds(.graph.regions[region].type, event.place.type)
@@ -269,7 +269,7 @@ impl MemoryChecker
         if .flow.wordOwner.count != .graph.words.count
         {
             reset(ref .flow.wordOwner, .graph.words.count, NoValue)
-            for ref region, i in .graph.regions where region.up == i
+            for ref region, i in .graph.regions where .graph.ups[i] == i
             {
                 var at = region.firstWord
                 while at != NoValue

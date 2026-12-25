@@ -1049,3 +1049,12 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
   that runs a windowed script as a script.
 - Done when: a strict program starts early again, the example scripts run that way, and a test covers both.
 - Related: std.compiler.098
+
+### std.compiler.123 — Stop a script with a window on Ctrl+C on Linux
+
+- Tags: #bug #ui #linux #compiler
+- Evidence: on Linux, a script with a window run as `swc script.swgs` (flappy) keeps running after `SIGTERM` and after
+  `SIGINT`: the process catches both and only `SIGKILL` ends it. Releases 0.1.1200 and 0.1.1201 behave the same.
+- Next: find which handler takes the signals (`/proc/<pid>/status` shows them caught) and what it does with them
+  while the program of the script runs.
+- Done when: Ctrl+C and `SIGTERM` end a running script with a window.

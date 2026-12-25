@@ -5,7 +5,7 @@
 //
 // It never decides whether something was fast enough: it is far longer than any honest wait on a
 // loaded machine, and only ends a program that would otherwise never end.
-const WaitHangMinutes = 10_u64
+const WaitHangSeconds = 60_u64
 
 // Returns once `ready` answers true, which another thread, a process or the system brings about.
 //
@@ -15,16 +15,16 @@ const WaitHangMinutes = 10_u64
 // pumping events. It is never called again once it has answered true.
 //
 // There is no time limit that a slow machine could miss. A condition that stays false for
-// [[WaitHangMinutes]] minutes panics at the caller with `what`, which names the awaited fact.
+// [[WaitHangSeconds]] seconds panics at the caller with `what`, which names the awaited fact.
 func waitUntil(what: string, ready: func||()->bool, location = #callerlocation)
 {
     var watch: Time.Stopwatch
     watch.start()
     while not ready()
     {
-        if watch.elapsedMilliseconds() >= WaitHangMinutes * 60_000
+        if watch.elapsedMilliseconds() >= WaitHangSeconds * 1_000
         {
-            Swag.panic(Format.toString("hang: '%' did not happen within % minutes", what, WaitHangMinutes).toString(), location)
+            Swag.panic(Format.toString("hang: '%' did not happen within % seconds", what, WaitHangSeconds).toString(), location)
         }
 
         Thread.sleep(1_ms)

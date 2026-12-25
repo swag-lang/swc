@@ -45,7 +45,7 @@ Reference product: [Firefox Reader View](https://support.mozilla.org/en-US/kb/fi
 
 - Evidence: local pages may reference stylesheets, images, fonts, frames, media, data URLs, and
   remote URLs, but the viewer has no resource list, status, size, origin, cache, or reason a resource
-  was not rendered.
+  was not rendered. A web page adds resources that `HtmlView` refuses silently past its budgets.
 - Next: route all resource resolution through an observable offline-first request ledger with
   explicit budgets and policy decisions.
 - Done when: every requested resource shows resolved path/origin, type, bytes, result, and
@@ -86,3 +86,55 @@ Reference product: [Firefox Reader View](https://support.mozilla.org/en-US/kb/fi
   zoom scales authored lengths, and the viewer reports the active viewport and preserves a
   logical reading anchor with resources still offline.
 - Related: app.scope.html.002, app.scope.html.006
+
+### app.scope.html.008 — Open a web address typed in the Explorer breadcrumb
+
+- Evidence: the breadcrumb is edited by hand and takes paths only. `HtmlView.setRemotePage`,
+  `Http.FetchQueue` and the example `web1` already load a page and its resources.
+- Next: give the page loader of `web1` a place that Scope and the example share, then accept an
+  `http` or `https` address through one named `Core.Commands` operation that the breadcrumb, Lens
+  and MCP invoke.
+- Done when: a pasted address shows its page in the HTML viewer, the breadcrumb and that command
+  reach the same operation, and a test drives it against a local server.
+- Related: std.gui.html.044, app.scope.html.004
+
+### app.scope.html.009 — Move between web pages as a reader expects
+
+- Evidence: `web1` follows a link and keeps no history. It shows nothing while a page is on its
+  way, and its address field keeps the address that was typed.
+- Next: add back, forward, reload and stop as named commands, with a history that keeps the reading
+  position of each page.
+- Done when: links, redirects and history moves show the address of the page on screen and its
+  title, a running load can be seen and stopped, and a failure says what failed: name resolution,
+  connection, certificate, status or size.
+- Related: app.scope.html.008
+
+### app.scope.html.010 — State what a web page is allowed to do
+
+- Evidence: a remote page reads no local file and runs no script. Nothing yet says how long its
+  cookies live, whether it can name hosts of the local network, or how a page read over `http` is
+  told apart. Proposed and not yet decided: cookies stay in memory until Scope closes.
+- Next: decide cookie lifetime, local-network requests from a public page, `http` pictures in an
+  `https` page and the referrer sent, then write the policy beside the loader.
+- Done when: each decision has a test, the reader can see whether a page came over HTTPS, and can
+  clear what browsing kept.
+- Related: app.scope.html.004, std.net.017
+
+### app.scope.html.011 — Open and save what a link leads to that is not a page
+
+- Evidence: `web1` answers any other media type with a message. Scope has viewers for images, PDF
+  files and many other formats, which read files.
+- Next: stream such a response to a bounded temporary file and open it in its viewer, with an
+  explicit command to save it. Never run it.
+- Done when: a linked picture or PDF opens in Scope from a web page, a large download shows its
+  progress and can be cancelled, and nothing is written outside the temporary folder unasked.
+- Related: std.net.020, app.scope.html.008
+
+### app.scope.html.012 — Keep the HTML tools working on a web page
+
+- Evidence: find, outline, information sheet, source view, printing and encoding facts of the HTML
+  viewer were written for a file on disk; none was exercised on a page set by
+  `HtmlView.setRemotePage`.
+- Next: run each of them on a page from a local server and record what fails.
+- Done when: each works on a web page or is visibly unavailable for it, with a test.
+- Related: std.gui.html.048, app.scope.html.001

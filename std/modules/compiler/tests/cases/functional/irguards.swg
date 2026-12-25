@@ -513,3 +513,23 @@ private func dividedAs(b: *IrWriter, op: IrOp, value, width: u32)->u32
         Swag.require(checkModule(ref module, ref source) and signed == (isPositive ? 0_u32 : 2), Format.toString("% signed divisions", signed).toString())
     }
 }
+
+// What a mask takes away is what the opposite mask keeps, for any mask.
+#test
+{
+    for mask in [-8_s64, 7, 1, 0x5555]
+    {
+        for isSwapped in [false, true]
+        {
+            var module: IrModule
+            var b      = start(ref module)
+            let kept   = b.op(.And, .I64, 0, b.integer(.I64, mask))
+            let result = isSwapped ? b.op(.Sub, .I64, kept, 0) : b.op(.Sub, .I64, 0, kept)
+            b.ret(result)
+            var source = module
+            optimizeModule(ref module, .Full)
+            Swag.require(checkModule(ref module, ref source))
+            Swag.require(countOf(ref module, 0, .Sub) == (isSwapped ? 1_u32 : 0))
+        }
+    }
+}

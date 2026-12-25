@@ -336,7 +336,8 @@ it, so discuss the contract before the code.
   with `backend.math.fma`, which `release` and `release-safe` set. An expression whose operands are all constants is
   computed by the semantic pass, one operation after the other: its value is the same in every configuration.
 - What it leaves alone is stated by the sources: a product read twice, a total that a loop adds to unless it is a vector,
-  whose turns would wait longer, and a function under `Swag.StrictFloat`. Of `a * b - c * d`, the second product is the
+  whose turns would wait longer, and a function under `Swag.StrictFloat`. A loop of at most eight turns that starts a new
+  total is short enough to be merged: other work waits for its end, not for each turn. Of `a * b - c * d`, the second product is the
   one merged, but the first one in a loop, which then waits less for what it computes from itself. A golden image can
   change by one level when these rules do, and by more where a rounding decides the side of an edge.
 - `hasNewResult` states that no parameter is an address in the result of a function. Whoever makes a call
@@ -365,6 +366,9 @@ it, so discuss the contract before the code.
   work spent for each test. It reads its own function only. A test that it cannot prove stays, with its place.
   A constant added to an unsigned number is read as a signed one, so `count - 1` takes one away. `irproofs.swg` compares
   random functions before and after, with their numbers near the ends of the types.
+  The same proofs make unsigned the division of what is never negative by a constant. `DivU` and `RemU` then keep the number
+  of low bits that the dividend can have, which is only true where the program reads the result: merging two divisions
+  keeps the bits when both agree and forgets them otherwise.
 - `productnarrower.swg` then computes with 32 bits the products that used 64 bits for the test that is gone.
 - `loopguardmover.swg` tests once, before a small loop without a call, what the tests in it need for all its turns: that
   `n` is at most `cells.count` for a loop over `n` that reads `cells[i]`. When it holds, a copy of the loop without any test

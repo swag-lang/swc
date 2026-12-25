@@ -177,9 +177,10 @@ struct ProbeResources
 }
 
 // What the shaders that read the probes share in Swag, then their passes alone.
-const SwagProbes = #run swagFile("probes.swg", #include("shaders/probes.swg"))
-private const SwagProbeCommon   = #run swagFile("probecommon.swg", #include("shaders/probecommon.swg"))
-private const SwagRadianceCache = #run swagFile("radiancecache.swg", #include("shaders/radiancecache.swg"))
+const SwagProbes              = #run swagFile("probes.swg", #include("shaders/probes.swg"))
+private const SwagProbeCommon = #run swagFile("probecommon.swg", #include("shaders/probecommon.swg"))
+const SwagRadianceCache       = #run swagFile("radiancecache.swg", #include("shaders/radiancecache.swg"))
+const SwagReflectance         = #run swagFile("reflectance.swg", #include("shaders/reflectance.swg"))
 
 #assert(#sizeof(GpuProbeVolume) == #sizeof(Shading.ProbeConstants))
 

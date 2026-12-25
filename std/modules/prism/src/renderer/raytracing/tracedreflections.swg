@@ -84,6 +84,9 @@ impl TracedReflections
     const ResolveShaders = ShaderSources{glslCompute: #run shaderText(#include("shaders/tracedreflections.resolve.comp")), swagCompute: #run reflectionShader("resolveTracedReflections", "resolve.swg", #include("shaders/tracedreflections.resolve.swg")), name: "tracedreflections.resolve.comp"}
     const ComposeShaders = ShaderSources{glslCompute: #run shaderText(#include("shaders/tracedreflections.compose.comp")), swagCompute: #run reflectionShader("composeReflections", "compose.swg", #include("shaders/tracedreflections.compose.swg")), name: "tracedreflections.compose.comp"}
 
+    // The trace in Swag, through the software hierarchy, then through the acceleration structure.
+    private const TraceSwag: [2] string = [#run traceShader(.None), #run traceShader(.TopOnly)]
+
     private const CommonSource   = #run shaderText(#include("shaders/tracedreflections.glsl"))
     private const TraceSource    = #run shaderText(#include("shaders/tracedreflections.trace.comp"))
     private const GlassSource    = #run shaderText(#include("shaders/tracedreflections.glass.comp"))
@@ -140,7 +143,7 @@ impl TracedReflections
     }
 
     // Returns the compute stage of the reflection trace, which reads the probe volume.
-    private func traceSource(hardware: bool)->String
+    func traceSource(hardware: bool)->String
     {
         var result = rayShaderSource(thinGlass: true, hardware: hardware)
         result += CacheSource
@@ -158,8 +161,21 @@ impl TracedReflections
 
     private func traceDesc(source: string, hardware: bool)->ComputePipelineDesc
     {
-        return {shaders: {glslCompute: source, name: hardware ? "tracedreflections.hardware.comp" : "tracedreflections.trace.comp"},
-                pushConstantBytes: cast(u32, #sizeof(TracedReflectionTraceConstants))}
+        return {shaders: traceShaders(source, hardware), pushConstantBytes: cast(u32, #sizeof(TracedReflectionTraceConstants))}
+    }
+
+    // Returns the trace of which `source` is the whole GLSL, in the two languages.
+    func traceShaders(source: string, hardware: bool)->ShaderSources
+    {
+        return {glslCompute: source, swagCompute: TraceSwag[hardware ? 1 : 0], name: hardware ? "tracedreflections.hardware.comp" : "tracedreflections.trace.comp"}
+    }
+
+    // Returns the text of the trace written in Swag.
+    private func traceShader(mode: Shading.TraceMode)->string
+    {
+        let files = [SwagCommon, SwagScreenSpace, SwagProbes, SwagRadianceCache, SwagReflections, RayScene.SwagRays, RayScene.SwagSurface, RayScene.SwagLights,
+                     swagFile("tracedlighting.swg", #include("shaders/tracedlighting.swg")), swagFile("trace.swg", #include("shaders/tracedreflections.trace.swg"))]
+        return kept(swagStage("traceReflections", files, [cast(u64, mode | .Panes)]))
     }
 
     // Returns the pipeline of a pass, of which `source` is the whole GLSL.

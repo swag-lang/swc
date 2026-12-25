@@ -50,6 +50,7 @@ impl TracedTwins
         settings.screenSpace.diffuse.enabled     = false
         settings.tracedReflections.enabled       = true
         settings.shadows.traced.enabled          = true
+        settings.emissiveLights                  = true
 
         var scene = tracedScene(isBlended)
         expect result.renderer.upload(ref scene)

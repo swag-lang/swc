@@ -42,6 +42,97 @@ private const SceneHeight = ScreenScene.Height
     }
 }
 
+// The rays of the reflections that go to the scene, with the lights, the emitters and the probes at their hits.
+#test
+{
+    for kind in 6_u32
+    {
+        let hasProbes = kind >= 2
+        let hasCache  = kind >= 4
+        let device    = TracedTwins.open(kind & 1 != 0)
+        defer CpuDevice.close(device)
+        let traced = TracedTwins.create(device, false)
+        Swag.require(traced.renderer.rayScene.frame.counts[0] != 0 and traced.renderer.rayScene.frame.counts[3] & TraceFrameData.EmittersLitFlag != 0)
+        let scene  = ScreenScene.create(kind == 2)
+        var probes = ProbeScene.create(false, isCentered: true)
+        let views:      [1] Shading.ScreenView = [scene.view]
+        let parameters: [1] Shading.ReflectionParameters = [{raySize: [SceneWidth, SceneHeight], scale: 1, samples: 8, maxRoughness: 1, screenRoughness: -1, distance: 30}]
+        var random:     Random.Generator
+        var rays:       Array!{Shading.ReflectionMiss}
+
+        // Rays around the normals, after the header that counts them.
+        rays.add({})
+        for depth, i in scene.depth where depth < 1
+        {
+            let n = scene.normals[i]
+            let d = Shading.normalize(Shading.probeDecode([n.x * 2 - 1, n.y * 2 - 1]) + cast(Shading.F32x3, [random.nextF32(-0.7, 0.7), random.nextF32(-0.7, 0.7), random.nextF32(-0.7, 0.7)]))
+            rays.add({cast([3] f32, d), cast(u32, i)})
+        }
+
+        let count = cast(u32, rays.count - 1)
+        rays[0].cell = count
+        probes.constant.params[2] = hasCache ? 1.0_f32 : 1.5_f32
+        let constants: [1] GpuProbeVolume = [probes.constant]
+        var twins:     ShaderTwins
+        twins.device    = device
+        twins.tolerance = 2e-3
+        twins.strays    = 24
+        twins.add(views)
+        twins.add(parameters)
+        twins.add(rays.toSlice())
+        twins.add(constants)
+        twins.add(probes.data.toSlice())
+        twins.addEmpty(4096 * 32)
+        twins.addTexture(SceneWidth, SceneHeight, .R32Float, scene.depth.toSlice())
+        twins.addTexture(SceneWidth, SceneHeight, .Rgba32Float, scene.normals.toSlice())
+        probes.addAtlases(ref twins, ref random)
+        twins.addImage(SceneWidth, SceneHeight, .Rgba32Float)
+        twins.addImage(SceneWidth, SceneHeight, .Rgba16Float)
+        for table, i in [8_u32, 9, 12, 4]
+        {
+            twins.links.add({3, cast(u32, ProbeScene.Atlases + i), table})
+        }
+
+        // Several groups can write the same cell of the cache, in any order.
+        twins.skipped = 6
+        let glsl = TracedReflections.traceSource(kind & 1 != 0)
+        let push = Shading.ReflectionTracePush{scene: traced.trace, probeVolume: hasProbes ? 1 : 0, cache: hasCache ? 0 : 0xFFFFFFFF}
+        twins.compare!{Shading.ReflectionTracePush}(TracedReflections.traceShaders(glsl, kind & 1 != 0), push, func(push: *Shading.ReflectionTracePush, tables: [..] const u32)
+        {
+            push.view        = tables[0]
+            push.parameters  = tables[1]
+            push.misses      = tables[2]
+            push.probeVolume = push.probeVolume != 0 ? tables[3] : 0
+            push.cache       = push.cache == 0 ? tables[5] : push.cache
+            push.depth       = tables[6]
+            push.normals     = tables[7]
+            push.rays        = tables[10]
+            push.radiance    = tables[11]
+        }, [(count + 63) / 64, 1, 1])
+
+        var hits, misses, skips, lit, learned: u32
+        for ray in Swag.makeSlice(cast([*] const Shading.F32x4, twins.swag[6].toSlice().buffer), SceneWidth * SceneHeight)
+        {
+            hits   += ray.w == 1 ? 1 : 0
+            misses += ray.w == 0 and Swag.vecAny(ray.xyz != 0) ? 1 : 0
+            skips  += ray.w == -2 ? 1 : 0
+        }
+
+        for light in Swag.makeSlice(cast([*] const Shading.F32x4, twins.swag[7].toSlice().buffer), SceneWidth * SceneHeight)
+        {
+            lit += light.x > 0.01 ? 1 : 0
+        }
+
+        for entry, i in Swag.makeSlice(cast([*] const Shading.U32x4, twins.swag[5].toSlice().buffer), 8192) where i % 2 == 0
+        {
+            learned += entry.w != 0 ? 1 : 0
+        }
+
+        Swag.require(hits > 60 and misses > 20 and lit > 50 and (learned > 10) == hasCache,
+                     Format.toString("% hits, % misses, % without a ray, % with light, % cells of the cache", hits, misses, skips, lit, learned))
+    }
+}
+
 // Requires texels that see everything, others that see nothing, and some between, in the last channel.
 private func requireBoth(texels: [..] const f32)
 {

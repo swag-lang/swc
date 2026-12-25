@@ -748,6 +748,9 @@ impl RayScene
     internal const SwagRays    = #run kept(String.join(swagFile("tracescene.swg", #include("shaders/tracescene.swg")), swagFile("tracerays.swg", #include("shaders/tracerays.swg"))))
     internal const SwagSurface = #run swagFile("tracesurface.swg", #include("shaders/tracesurface.swg"))
 
+    // Its lights and the reflectance of its surfaces, after [[SwagSurface]].
+    internal const SwagLights = #run kept(String.join(SwagReflectance, swagFile("tracelights.swg", #include("shaders/tracelights.swg"))))
+
     // Flags of `TracedMaterial.flags`.
     const UnlitFlag                = 1_u32
     const DoubleSidedFlag          = 2_u32

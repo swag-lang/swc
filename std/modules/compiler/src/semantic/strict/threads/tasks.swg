@@ -37,6 +37,7 @@ struct Loan
     isPlain:      bool     // The task can write it in another way than its atomics do
     isShared:     bool
     isRefused:    bool        // The task cannot have it
+    isRenewed:    bool        // `Swag.Lanes.take` gives another lane each time the code comes here
     hasOwner:     bool        // The object leads to the one that owns it
     name:         NameId      // Name in the source
     value:        IrValue     // What the task receives, or `NoValue`
@@ -328,7 +329,13 @@ private impl TaskChecker
                 }
             }
 
+            let first = .loans.count
             .addLoans(at, i, group, isLoop, ref sent)
+            for ref loan in .loans.toSlice()[first until .loans.count] where loan.lane != 0
+            {
+                loan.isRenewed = .isRenewed(at, write, offset, loan.lane - 1)
+            }
+
             if capture.isAddress and isView and not sent.isShared
             {
                 // What the variable shows goes with it, and can be written when the variable is only read.
@@ -361,6 +368,38 @@ private impl TaskChecker
                 .addLoans(at, i, group, isLoop, ref sent)
             }
         }
+    }
+
+    // Returns whether a start of a task never sends twice what a call of `take` gave, when it is captured by the instruction `write`.
+    mtd const isRenewed(at, write: u32, offset: u64, take: u32)->bool
+    {
+        // The variable that the call gives is read here, in the block that starts the task.
+        let code = .function!.code
+        let from = code.code.opIndexPtr(write)
+        var read = from.op == .Store ? .origins.definitionOf(from.b) : write
+
+        // Each step comes before the next one in this block.
+        while read != NoValue and code.code[read].op == .Copy
+        {
+            let before = .origins.definitionOf(code.code[read].a)
+            read = before != NoValue and before < read ? before : NoValue
+        }
+
+        if read == NoValue or code.code[read].op != .Load and code.code[read].op != .MemCopy
+        {
+            return false
+        }
+
+        let inst  = code.code.opIndexPtr(read)
+        let place = inst.op == .Load
+                    ? .origins.places.placeOf(inst.a).at(inst.imm)
+                    : .origins.places.placeOf(inst.b).at(offset - .origins.places.placeOf(inst.a).offset)
+        return .origins.places.placeOf(.origins.places.argumentOf(code.code.opIndexPtr(take), 0)).isSame(place) and
+               .origins.blockAt(read) == .origins.blockAt(at) and
+               read <= write and
+               write < at and
+               (take < read or take > at) and
+               not .origins.reaches(at, read, take)
     }
 
     // Finds the size of what a captured slice shows, when the code tells it.
@@ -724,6 +763,23 @@ private impl TaskChecker
         .requireFree(at, known, 0, Swag.U64.Max, isWrite)
     }
 
+    // Checks that no task has the splitter that gives lanes, but for its lanes.
+    mtd accessLanes(at: u32, address: IrValue)
+    {
+        let function = unwrap .function
+        let place    = .origins.places.placeOf(address)
+        .others.clear()
+        .origins.find(function.program, function.signatures, address, ref .others)
+        .origins.findShown(function.program, function.signatures, ref .others)
+        for ref origin in .others where place.root == .Slot
+        {
+            origin.lanes = place.index
+            origin.lane  = NoValue
+        }
+
+        .requireFree(at, 0, 0, Swag.U64.Max, true)
+    }
+
     // Checks that no task has the storages in `others`, from one of them.
     mtd requireFree(at: u32, first, offset, size: u64, isWrite: bool)
     {
@@ -813,7 +869,13 @@ private impl TaskChecker
         {
             for ref other, j in .loans where not (loan.isShared and other.isShared) and (loan.isWrite or other.isWrite) and .live[j]
             {
-                if not .isConstant(other) and
+                // The task that started here before has another lane.
+                let isBefore = loan.isRenewed and
+                               other.at == at and
+                               other.item == loan.item and
+                               other.lane == loan.lane
+                if not isBefore and
+                   not .isConstant(other) and
                    not .isConstant(loan) and
                    meets(other, loan, 0, loan.isExact ? loan.size : Swag.U64.Max)
                 {
@@ -867,6 +929,13 @@ private impl TaskChecker
             for ref lend in lends where lend.param == i
             {
                 isLent = true
+            }
+
+            // The lanes that tasks have are apart from what the next call gives.
+            if i == 0 and isMethodOf(program, info, "Lanes")
+            {
+                .accessLanes(at, .origins.places.argumentOf(inst, first))
+                continue
             }
 
             let type = program.params[info.firstParam + i].type
@@ -939,6 +1008,15 @@ private func nameOfOrigin(function: *const StrictFunction, origin: *const Thread
 private func meets(loan: *const Loan, origin: *const ThreadOrigin, offset, size: u64)->bool
 {
     if loan.root == .Unknown or loan.root != origin.root or loan.index != origin.index
+    {
+        return false
+    }
+
+    // Each call of `Swag.Lanes.take` gives another lane.
+    if loan.lane != 0 and
+       origin.lane != 0 and
+       loan.lanes == origin.lanes and
+       loan.lane != origin.lane
     {
         return false
     }

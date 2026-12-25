@@ -119,3 +119,80 @@
 
     Swag.require(values == [2_u32, 2, 2, 1, 1, 1, 0])
 }
+
+// Lanes of whole rows, whose numbers of rows differ by one at most. The last row has 2 elements.
+#test
+{
+    var values: [23] u32
+    let lanes = Swag.lanesOf(values, 3, 3)
+    Swag.require(lanes.count() == 3)
+    Swag.require(lanes[0].count == 9 and lanes[1].count == 9 and lanes[2].count == 5)
+    Swag.require(lanes.firstRow(0) == 0 and
+                 lanes.firstRow(1) == 3 and
+                 lanes.firstRow(2) == 6 and
+                 lanes.firstRow(3) == 8)
+    parallel for |lanes| index in lanes.count()
+    {
+        for ref value in lanes[index]
+        {
+            deref value += cast(u32, index + 1)
+        }
+    }
+
+    for value, i in values
+    {
+        Swag.require(value == cast(u32, i / 9 + 1))
+    }
+
+    // There are never more lanes than rows.
+    let few = Swag.lanesOf(values, 10, 8)
+    Swag.require(few.count() == 3 and few[2].count == 3)
+    let none: [..] u32 = []
+    Swag.require(Swag.lanesOf(none, 4, 2).count() == 0 and Swag.lanesOf(none, 4, 2).firstRow(0) == 0)
+}
+
+// The tasks of a group take the lanes one by one.
+#test
+{
+    var values: [100] u32
+    scope
+    {
+        var lanes = Swag.lanesOf(values, 1, 7)
+        var group: Swag.TaskGroup
+        for index in lanes.count()
+        {
+            let lane = lanes.take()
+            Swag.require(lane.buffer == lanes[index].buffer and lane.count == lanes[index].count)
+            group.spawn(func|lane|()
+            {
+                for ref value in lane
+                {
+                    deref value += 1
+                }
+            })
+        }
+    }
+
+    for value in values
+    {
+        Swag.require(value == 1)
+    }
+}
+
+#test
+{
+    let isEmpty = Swag.catchPanic(func() { var values: [2] u32; discard Swag.lanesOf(values, 0, 1); })
+    Swag.require(isEmpty.raised)
+    let hasNone = Swag.catchPanic(func() { var values: [2] u32; discard Swag.lanesOf(values, 1, 0); })
+    Swag.require(hasNone.raised)
+    let isOutside = Swag.catchPanic(func() { var values: [2] u32; let lanes = Swag.lanesOf(values, 1, 2); discard lanes[2]; })
+    Swag.require(isOutside.raised)
+    let isTaken = Swag.catchPanic(func()
+    {
+        var values: [2] u32
+        var lanes = Swag.lanesOf(values, 2, 1)
+        discard lanes.take()
+        discard lanes.take()
+    })
+    Swag.require(isTaken.message() == "every lane was taken")
+}

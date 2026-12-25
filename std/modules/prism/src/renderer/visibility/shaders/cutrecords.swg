@@ -33,6 +33,7 @@ struct CutFrame
     buckets:       u32     // and the buckets.
     gatedSeeds:    u32     // Seeds that the gated views can take,
     gatedPool:     u32     // and words of the values of the camera.
+    cosine:        f32     // Of the widest angle between the direction of view and what the camera sees.
 }
 
 // A seeded shadow view.
@@ -89,11 +90,13 @@ struct CutLevel
 // What a frame reports about a gated primitive.
 struct CutFeedback
 {
-    classic:  u32     // Instances that drew a classic level,
-    overflow: u32     // those that found no room for their clusters,
-    run:      u32     // the most clusters that its buckets were asked for,
-    texels:   u32     // the largest texels that its classic casters measured, as the bits of a float,
-    level:    u32     // and its levels less the finest one that they drew, zero for none.
+    classic:       u32     // Instances that drew a classic level,
+    overflow:      u32     // those that found no room for their clusters,
+    run:           u32     // the most clusters that its buckets were asked for,
+    texels:        u32     // the largest texels that its classic casters measured, as the bits of a float,
+    level:         u32     // and its levels less the finest one that they drew, zero for none.
+    lacksClusters: u32     // Levels of the virtual shadow maps that miss clusters,
+    lacksLevels:   u32     // and those that miss a classic level.
 }
 
 // The indirect draws of a bucket, as words of the cut buffer.

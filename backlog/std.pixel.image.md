@@ -369,3 +369,26 @@ ships; history lives in Git, not here.
   mask does and fade the composed picture; keep the present path for a single ink.
 - Done when: a stroked shape and a group of overlapping shapes match Chromium at partial opacity, and
   drawings whose groups do not overlap keep their paint time.
+
+### std.pixel.image.101 — One CSS value and color parser for SVG and HTML
+
+- Next: move color, number, length and escape reading into Pixel and use it from both engines; then
+  compare their selector matchers.
+- Done when: the same CSS color gives the same pixels in SVG and HTML, with one named color table.
+- Evidence: two parsers and two 148-name tables exist; SVG lacks `hwb`, `lab`, `oklab` and
+  `color-mix`.
+- Related: std.pixel.054
+
+### std.pixel.image.102 — Share the block texture decoders with SoftGpu
+
+- Next: expose per-block BCn, BC6H, BC7, ETC2 and ASTC decoding, or add a cross test comparing it
+  with the Prism SoftGpu decoders.
+- Done when: one implementation remains, or a test pins the two bit for bit where their rules agree.
+- Evidence: about 2000 lines are written twice; bit exactness has not been compared.
+
+### std.pixel.image.103 — Let PDF use the TIFF LZW and run-length decoders
+
+- Next: support unknown output size and `EarlyChange` in the TIFF decoder, then review PackBits and
+  the 16-bit horizontal predictor.
+- Done when: PDF streams decode through Pixel.
+- Evidence: `gui/src/controls/pdf/filters.swg` has a simpler and slower LZW.

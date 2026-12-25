@@ -865,3 +865,71 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 - Next: nothing until a real program has such a shape. Then choose the argument that tells most functions apart, and skip
   the receiver of a method.
 - Done when: each of these shapes takes about twice the time for twice as many items.
+
+### std.compiler.111 — Print floats identically at compile time and in executables
+
+- Next: make `semantic/printedtext.swg` follow `runtime/print.swg`, and add a parity test over
+  rounding and scientific thresholds.
+- Done when: `swc run`, `#run` and a built executable print the same text.
+- Evidence: the algorithms differ: 0.125000005 and 5e-9 should diverge (computed outside `swc`, to
+  reproduce first).
+
+### std.compiler.112 — Compile the runtime files instead of copying them
+
+- Next: check whether the semantic layer can now accept the embedded `runtime/*.swg` for programs
+  without a host, replacing `runtime/runtimesource.swg`.
+- Done when: number text, argument splitting, test selection and Linux fault reporting each have one
+  source.
+- Evidence: the compiler embeds the real runtime files and still carries hand copies of parts of
+  them.
+- Related: std.compiler.111
+
+### std.compiler.113 — One test selection rule
+
+- Next: share the file and tag filter between the driver and the semantic layer, with one table test
+  also run against the runtime.
+- Done when: the default exclusion of `integration.*` is stated once per language side.
+- Evidence: four filters exist and only two apply that default.
+
+### std.compiler.114 — Use Core CRC-32 for type and PDB checksums
+
+- Next: replace the bit loops of `semantic/typeinfo.swg` and `backend/native/pdb.swg` with
+  `Hash.Crc32`.
+- Done when: emitted values are unchanged, pinned by a test.
+- Evidence: both compute bit by bit what Core computes by slices.
+
+### std.compiler.115 — Do not resolve source paths through symbolic links lexically
+
+- Next: reproduce a source path with `..` behind a linked directory against `driver/sourceset.swg`.
+- Done when: it resolves as the file system does, or the lexical rule is documented and tested.
+- Evidence: `absolutePath` collapses `..`, which `Path.absolute` avoids on Linux; not reproduced.
+
+### std.compiler.116 — One strongly connected component walk
+
+- Next: write one helper over an edge iterator for the inliner, borrow summaries and strict value
+  cycles.
+- Done when: the three share it and keep their edge sets; recursion depth on long chains is bounded.
+- Evidence: Tarjan is written three times.
+
+### std.compiler.117 — Share the dependency scheduler
+
+- Next: evaluate `Core` `TaskGraph` for `functionqueue.swg` and `groupschedule.swg`, cycles
+  included.
+- Done when: one scheduler remains, or the difference that forbids it is documented.
+- Evidence: both carry their own queue, condition and longest-chain priority.
+
+### std.compiler.118 — Limit the parsers that restate the language and Markdown
+
+- Next: compare the documentation Markdown with the Gui one, and test the documentation and editor
+  highlighters against the lexer on numbers and nested comments.
+- Done when: a shared parser or a conformance test prevents drift.
+- Evidence: Markdown is parsed twice and Swag is scanned outside the lexer.
+
+### std.compiler.119 — Fold the small duplicates of swc
+
+- Next: use `NameSearch` for lexer suggestions, one integer literal reader for tags and
+  documentation, one cache checksum reader, and profile before replacing the private hashes of the
+  optimizer.
+- Done when: literals are accepted alike everywhere and no documentation constant wraps silently.
+- Evidence: tags accept a doubled or trailing underscore that the lexer rejects; `doc/constant.swg`
+  wraps.

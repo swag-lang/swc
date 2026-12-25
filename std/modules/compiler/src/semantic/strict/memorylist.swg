@@ -32,7 +32,10 @@ impl MemoryChecker
         let types     = ref program.types
         let info      = ref program.functions[callee]
         let signature = .signatures!.of(callee)
-        if not signature.hasResult or .hasResultPlace(callee) or info.paramCount == 0 or types.kindOf(info.receiver) != .Struct
+        if not signature.hasResult or
+           .hasResultPlace(callee) or
+           info.paramCount == 0 or
+           types.kindOf(info.receiver) != .Struct
         {
             return false
         }
@@ -99,7 +102,10 @@ impl MemoryChecker
         let types = ref .program!.types
         let type  = types.plainOf(info.returnType)
         let goal  = types.kindOf(type) == .Pointer ? .types.targetOf(type) : Native.Invalid
-        if inst.dst == NoValue or inst.type != .I64 or types.kindOf(goal) != .Struct or types.get(type).flags & .Const
+        if inst.dst == NoValue or
+           inst.type != .I64 or
+           types.kindOf(goal) != .Struct or
+           types.get(type).flags & .Const
         {
             return
         }
@@ -181,7 +187,9 @@ impl MemoryChecker
     // Returns whether a region is an object of a list that the function does not say it ends. `ends .items` says nothing of it.
     private mtd isKeptItem(list, region: u32)->bool
     {
-        return (.graph.regions[list].isOwner or .signatures!.structs.hasLists) and .isItemOf(list, region) and not .saysDrops(.graph.regions[region].type)
+        return (.graph.regions[list].isOwner or .signatures!.structs.hasLists) and
+               .isItemOf(list, region) and
+               not .saysDrops(.graph.regions[region].type)
     }
 
     // Ends an object of a list, with what others can show of it.
@@ -223,7 +231,9 @@ impl MemoryChecker
         for source in sources where source.region != NoValue
         {
             let isPointer = source.type == target and source.base != NoValue
-            if not isPointer and not .types.isOpaque(source.type) and not .types.leadsTo(source.type, target)
+            if not isPointer and
+               not .types.isOpaque(source.type) and
+               not .types.leadsTo(source.type, target)
             {
                 continue
             }
@@ -319,7 +329,10 @@ impl MemoryChecker
     // Does the same for what a variable of the function has.
     private mtd findStored(region: u32, offset: u64, depth: u32)->bool
     {
-        if .graph.regions[region].flags != .Local or not .graph.isOne(region) or offset == AnyOffset or .outside[region] != OnlyLocal
+        if .graph.regions[region].flags != .Local or
+           not .graph.isOne(region) or
+           offset == AnyOffset or
+           .outside[region] != OnlyLocal
         {
             return false
         }
@@ -466,7 +479,10 @@ impl MemoryChecker
             for i in .events.count
             {
                 let other = .events[i]
-                if other.isDeleted and other.at == event.at and other.param == event.param and other.callee == event.callee
+                if other.isDeleted and
+                   other.at == event.at and
+                   other.param == event.param and
+                   other.callee == event.callee
                 {
                     .origins.clear()
                     return not .findOrigins(event.place.base, 0) or .isItem(.graph.find(other.place.region)) and .isGiven(event.at) or .hasTaken()
@@ -479,7 +495,7 @@ impl MemoryChecker
             let region = .graph.find(event.place.region)
             let isKept = .isItem(region)
             .origins.clear()
-            let isOurs = .findOrigins(event.place.base, 0)
+            let isOurs  = .findOrigins(event.place.base, 0)
             let isTaken = .hasTaken()
             if isKept and not .isTrusted[event.at] and (not isOurs or .isGiven(event.at))
             {

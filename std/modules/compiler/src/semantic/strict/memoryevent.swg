@@ -455,7 +455,10 @@ impl MemoryChecker
         .queue.clear()
         .releasedItems.clear()
         let place = event.place
-        event.isWholeList = event.kind != .Ends and event.kind != .Class and .signatures!.structs.hasLists and not .isListAlone(ref place)
+        event.isWholeList = event.kind != .Ends and
+                            event.kind != .Class and
+                            .signatures!.structs.hasLists and
+                            not .isListAlone(ref place)
         .firstFound     = cast(u32, .foundParts.count)
         event.firstPart = .firstFound
         defer event.partCount = cast(u32, .foundParts.count) - event.firstPart
@@ -665,7 +668,9 @@ impl MemoryChecker
             {
                 .pushItem(event, region, .graph.find(word.target))
             }
-            else if not word.isItem and (word.use == .Owned or word.use == .Unknown) and meets(word.offset, 8, first, size)
+            else if not word.isItem and
+                    (word.use == .Owned or word.use == .Unknown) and
+                    meets(word.offset, 8, first, size)
             {
                 .push(word.target)
             }
@@ -864,7 +869,9 @@ impl MemoryChecker
                 continue
             }
 
-            if event.kind == .Drops and event.place.base != NoValue and .slotOf[event.place.base] != NoValue
+            if event.kind == .Drops and
+               event.place.base != NoValue and
+               .slotOf[event.place.base] != NoValue
             {
                 // A variable of the function ends with what it owns, whatever can show it.
                 continue

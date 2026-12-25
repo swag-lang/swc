@@ -251,7 +251,7 @@ private func isPointerList(program: *const Program, type: TypeId)->bool
     let layout = types.structOf(item)
     for i in layout.fieldCount
     {
-        let field = types.plainOf(types.fields[layout.firstField + i].type)
+        let field   = types.plainOf(types.fields[layout.firstField + i].type)
         let isBlock = types.kindOf(field) == .BlockPointer and types.kindOf(types.plainOf(types.get(field).element)) == .Pointer
         if isBlock or i == 0 and isPointerList(program, field)
         {

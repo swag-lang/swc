@@ -52,10 +52,10 @@ struct MemoryEvent
     isCase:      bool              // An assignment gives a union another case
     isUnknown:   bool              // The code that runs is not known, only what it captured
     drops:       TypeId = Native.Invalid     // Only what the values of this type own ends, and not where they are
-    hasItems:    bool              // The objects of a list that owns them end too
-    isDeleted:   bool              // It is one object, that the call releases
-    isList:      bool              // The call says that it ends the objects of such a list
-    isWholeList: bool              // The value that ends is more than such a list
+    hasItems:    bool                        // The objects of a list that owns them end too
+    isDeleted:   bool                        // It is one object, that the call releases
+    isList:      bool                        // The call says that it ends the objects of such a list
+    isWholeList: bool                        // The value that ends is more than such a list
     effect:      u32 = NoValue     // Region of the value whose end does it, beside what this value owns
     effectType:  TypeId = Native.Invalid     // Type of this value
     object:      u32 = NoValue     // Region of the object that the place is a part of, when the function called renews its views of itself
@@ -194,10 +194,10 @@ struct MemoryChecker
     many:       MarkTable     // By what a list of places is: the region that is any of them
     events:     Array!{MemoryEvent}
     stores:     Array!{MemoryStore}
-    items:      Array!{MemoryItem}
-    gives:         Array!{u32}     // Calls that give an object to their caller
-    origins:       Array!{u32}     // Those that a pointer comes from
-    releasedItems: Array!{u32}     // Regions of the objects of a list that the event under study ends
+    items:         Array!{MemoryItem}
+    gives:         Array!{u32}             // Calls that give an object to their caller
+    origins:       Array!{u32}             // Those that a pointer comes from
+    releasedItems: Array!{u32}             // Regions of the objects of a list that the event under study ends
     judged:     MarkTable     // Stores already judged, by what they do
     moved:      Array!{MemoryPlace}      // Places whose value went elsewhere
     moveAts:    Array!{u32}              // Instruction that moves each one

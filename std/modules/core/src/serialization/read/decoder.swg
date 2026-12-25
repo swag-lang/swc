@@ -77,7 +77,7 @@ struct DocumentSource
 {
     internal
     {
-        stream: ByteStream              // Input cursor.
+        stream: ByteStream     // Input cursor.
         input:  maybe [..] const u8     // The bytes of the stream, for a decoder that reads them directly.
     }
 }

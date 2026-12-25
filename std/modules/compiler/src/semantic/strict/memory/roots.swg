@@ -183,7 +183,9 @@ impl MemoryChecker
             // The callers know that the value goes in the result and in the parameters that can have it, and nothing of a global or of what
             // is behind an object.
             let params = ref .program!.params
+            let whole  = StrictPlace{root: .Param, index: index}
             if store.behind == .Nothing and
+               .isWhatItNames(store, ref whole, isShown) and
                (goal.flags == .Result or goal.flags & .Param and .types.leadsTo(params[info.firstParam + goal.index].type, params[info.firstParam + index].type))
             {
                 return .Right
@@ -212,12 +214,12 @@ impl MemoryChecker
             for ref written in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount) where written.root == .Param and written.index == index
             {
                 let known = placeOf(.program, info, written)
-                if .isKnownAt(store, goal, ref place, [.typedPlace(ref known)])
+                if .isKnownAt(store, goal, ref place, [.typedPlace(ref known)]) and .isWhatItNames(store, ref known, isShown)
                 {
                     return .Right
                 }
 
-                isHidden = true
+                isHidden = isHidden or store.behind != .Nothing
             }
         }
 
@@ -487,6 +489,244 @@ impl MemoryChecker
     }
 }
 
+impl MemoryChecker
+{
+    // Returns whether a store keeps what a clause names. The callers look there first, and only see what is behind when the object that
+    // the clause names has nothing of the type that is kept.
+    private mtd isWhatItNames(store: *const MemoryStore, place: *const StrictPlace, isShown: bool)->bool
+    {
+        let info  = unwrap .info
+        let types = ref .program!.types
+        let param = types.plainOf(.program.params[info.firstParam + place.index].type)
+        let value = store.base != NoValue ? cast(u64, store.base) : store.named
+        let from  = value <= Swag.U32.Max ? .sourceOf(cast(u32, value)) : value
+        if place.count == 0 and (not isShown or from != Swag.U64.Max and .paramOf(from, 0) == place.index)
+        {
+            return true
+        }
+
+        let found = .resolveKnown(place)
+        if found.region == NoValue
+        {
+            return false
+        }
+
+        // The objects that the clause names, and the places that have their addresses.
+        var starts:  Array!{u32}
+        var holders: Array!{u32}
+        let known = place.count == 0 ? param : place.type
+        let kind  = types.storageKind(known)
+        if isGenericValue(.program, info, place)
+        {
+            let held = .types.targetOf(known)
+            var hasOne: bool
+            if not .listHeld(.graph.find(found.region), held, store.type, ref starts, ref holders, ref hasOne, 0)
+            {
+                return true
+            }
+
+            if .hasPart(held, store.type)
+            {
+                starts.add(.graph.find(found.region))
+            }
+            else if not hasOne
+            {
+                return true
+            }
+        }
+        else if place.count == 0 and TypeTable.isAggregate(kind)
+        {
+            var hasOne: bool
+            if known == Native.Invalid or not .listHeld(.graph.find(found.region), known, store.type, ref starts, ref holders, ref hasOne, 0) or not hasOne
+            {
+                return true
+            }
+        }
+        else if place.count != 0 and (TypeTable.isAddress(kind) or TypeTable.isPair(kind))
+        {
+            if not .hasPart(.types.targetOf(known), store.type)
+            {
+                return .isBehindNamed(store, place, ref found, 8)
+            }
+
+            let word = .graph.wordOf(.graph.find(found.region), found.first)
+            if word == NoValue
+            {
+                return false
+            }
+
+            starts.add(.graph.find(.graph.words[word].target))
+            holders.add(.graph.find(found.region))
+        }
+        else
+        {
+            if not .hasPart(place.count == 0 ? .types.targetOf(known) : known, store.type)
+            {
+                return place.count == 0 or .isBehindNamed(store, place, ref found, types.sizeOf(known))
+            }
+
+            starts.add(.graph.find(found.region))
+        }
+
+        return .isOneOf(ref starts, ref holders, .graph.find(store.source), place.index)
+    }
+
+    // Returns whether what a store keeps is behind the addresses of a place that a clause names, and not behind something else that the
+    // parameter leads to.
+    private mtd isBehindNamed(store: *const MemoryStore, place: *const StrictPlace, found: *const MemoryPlace, size: u64)->bool
+    {
+        let source = .graph.find(store.source)
+        var behind: Array!{u32}
+        var at = .graph.regions[.graph.find(found.region)].firstWord
+        while at != NoValue
+        {
+            let word = .graph.words[at]
+            if word.use != .None and meets(word.offset, 8, found.first, size)
+            {
+                behind.add(.graph.find(word.target))
+            }
+
+            at = word.next
+        }
+
+        if behind.contains(source)
+        {
+            return true
+        }
+
+        var k = 0_u64
+        while k < behind.count
+        {
+            at  = .graph.regions[behind[k]].firstWord
+            k  += 1
+            while at != NoValue
+            {
+                let word = .graph.words[at]
+                let next = .graph.find(word.target)
+                at = word.next
+                .graph.steps += 1
+                if word.use != .None and not behind.contains(next)
+                {
+                    behind.add(next)
+                }
+            }
+        }
+
+        return .isOneOf(ref behind, ref behind, source, place.index)
+    }
+
+    // Lists what the addresses of a value show, and those of what it owns. Returns false when it owns objects too deep.
+    private mtd listHeld(region: u32, type, goal: TypeId, starts, holders: *Array!{u32}, hasOne: *bool, depth: u32)->bool
+    {
+        if depth == 4
+        {
+            return false
+        }
+
+        var words: Array!{AddressWord}
+        .listWords(type, 0, ref words)
+        holders.add(region)
+        for word in words
+        {
+            let isGoal = word.use != .Owned and .hasPart(word.target, goal)
+            deref hasOne = deref hasOne or isGoal
+            let index = .graph.wordOf(region, word.offset)
+            if index == NoValue
+            {
+                continue
+            }
+
+            let next = .graph.find(.graph.words[index].target)
+            if isGoal
+            {
+                starts.add(next)
+            }
+            else if word.use == .Owned and
+                    word.target != Native.Invalid and
+                    .types.hasView(word.target) and
+                    not .listHeld(next, word.target, goal, starts, holders, hasOne, depth + 1)
+            {
+                return false
+            }
+        }
+
+        return true
+    }
+
+    // Returns whether a parameter cannot lead to the objects of a region, by their types: a call can say that they are behind it all the same.
+    private mtd isOutOf(region, index: u32)->bool
+    {
+        let item  = .graph.regions[region]
+        let whole = StrictPlace{root: .Param, index: index, type: .paramPlace[index].type}
+        return item.type != Native.Invalid and
+               not item.isVaried and
+               not (item.flags & .Param) and
+               not .canShowOne([item.type], [.typedPlace(ref whole)])
+    }
+
+    // Returns whether a region has numbers only: a call of trusted code can say that something is behind them, and no address is there.
+    private mtd showsNothing(region: u32)->bool
+    {
+        let item = ref .graph.regions[region]
+        return not item.isVaried and .areNumbers(item.type)
+    }
+
+    // Returns whether a region is one of the places that a clause names, or something that it owns, and cannot be something else that the
+    // parameter `index` leads to. `holders` are the places whose addresses the clause names.
+    private mtd isOneOf(starts, holders: *const Array!{u32}, region, index: u32)->bool
+    {
+        if not .hasRoots
+        {
+            .readRoots()
+        }
+
+        let bit = 1_u64 << Math.min(index, LastParam)
+        var isFound: bool
+        var seen: Array!{u32}
+        seen.add(region)
+        var k = 0_u64
+        while k < seen.count
+        {
+            // What is inside the place is what the clause names, whatever holds the place. The place can still be something behind it too,
+            // when a variable had the one or the other.
+            let isStart = starts.contains(seen[k])
+            isFound = isFound or isStart
+            if not isStart and .graph.regions[seen[k]].flags & .Param and .graph.regions[seen[k]].root == index
+            {
+                return false
+            }
+
+            var at = .graph.regions[seen[k]].firstLink
+            while at != NoValue
+            {
+                let link = .graph.links[at]
+                let next = .graph.find(link.region)
+                at = link.next
+                .graph.steps += 1
+                if link.kind != .Inside
+                {
+                    if not (isStart and holders.contains(next)) and
+                       (.rootsOf[2 * next] | .rootsOf[2 * next + 1]) & bit != 0 and
+                       not .showsNothing(next) and
+                       not .isOutOf(next, index)
+                    {
+                        // An address that the parameter leads to shows it too.
+                        return false
+                    }
+                }
+                else if not isStart and not seen.contains(next)
+                {
+                    seen.add(next)
+                }
+            }
+
+            k += 1
+        }
+
+        return isFound
+    }
+}
+
 // Names a mistake of a store: the other ones of the same instruction that make it need no search.
 func keyOfAnswer(store: *const MemoryStore, goal: *const MemoryRoot, index: u32, answer: KeepAnswer)->u64
 {
@@ -507,4 +747,18 @@ func rootBitOf(flags: RegionFlags, root: u32)->u64
     }
 
     return result
+}
+
+// Returns whether a clause names an object whose type is an argument of the function: its signature cannot name the fields, so that the clause
+// is about the value, and what its addresses show goes with it.
+func isGenericValue(program: *const Program, info: *const FunctionInfo, place: *const StrictPlace)->bool
+{
+    if place.root != .Param or place.count != 0 or place.index >= info.paramCount
+    {
+        return false
+    }
+
+    let types = ref program.types
+    let type  = types.plainOf(program.params[info.firstParam + place.index].type)
+    return types.storageKind(type) == .Pointer and isArgument(program, info, types.plainOf(types.get(type).element))
 }

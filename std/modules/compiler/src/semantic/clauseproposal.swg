@@ -149,7 +149,7 @@ private impl ClauseWriter
             }
             else
             {
-                .readKept(function, draft, ref summary, entry, sources)
+                .readKept(function, draft, ref summary, entry, sources, summary.places[entry.firstPlace until entry.firstPlace + entry.placeCount])
             }
         }
 
@@ -215,8 +215,8 @@ private impl ClauseWriter
         draft.hasResult = draft.hasResult or (receiver != 0 ? found & ~receiver != 0 : count > 1)
     }
 
-    // Notes that a place given by the caller shows `sources` after the call.
-    mtd readKept(function: u32, draft: *ClauseDraft, summary: *const CallSummary, entry: *const SummaryEntry, sources: u64)
+    // Notes that a place given by the caller shows `sources` after the call, at the addresses `shown`.
+    mtd readKept(function: u32, draft: *ClauseDraft, summary: *const CallSummary, entry: *const SummaryEntry, sources: u64, shown: [..] const BorrowPlace)
     {
         let program = .program
         let info    = deref program.function(function)
@@ -245,9 +245,46 @@ private impl ClauseWriter
             }
 
             let keeper = .placeText(draft.function, ref place)
-            let source = .paramText(draft.function, i)
-            addText(ref draft.keeps, Format.toString("% keeps %", keeper, source))
+            for ref item in shown where paramOf(program, ref info, rootOf(summary, item.region)) == i
+            {
+                let source = .keptPlace(function, summary, item.region, i)
+                addText(ref draft.keeps, Format.toString("% keeps %", keeper, .placeText(draft.function, ref source)))
+            }
         }
+    }
+
+    // Returns the place that a clause names for the callers to know that a region is kept.
+    //
+    // The parameter is enough for its object and for what this owns. The callers also look at what the object shows when it has nothing of
+    // the type that is kept. The field that shows it is the name in the other cases.
+    mtd keptPlace(function: u32, summary: *const CallSummary, region, param: u32)->NamedPlace
+    {
+        let program = .program
+        let info    = deref program.function(function)
+        let whole   = NamedPlace{param: param}
+        let type    = program.types.plainOf(program.params[info.firstParam + param].type)
+        if TypeTable.isAggregate(program.types.storageKind(type))
+        {
+            return whole
+        }
+
+        var path: Array!{u32}
+        var isShown: bool
+        var at = region
+        while summary.regions[at].parent != NoValue
+        {
+            isShown = isShown or not summary.regions[at].isOwned
+            path.add(at)
+            at = summary.regions[at].parent
+        }
+
+        var place = NamedPlace{param: param, target: shownType(program, type)}
+        for i in reversed(path.count)
+        {
+            addName(program, ref info, place.target, summary.regions[path[i]].offset, ref place)
+        }
+
+        return isShown and hasValue(program, shownType(program, type), place.target) ? place : whole
     }
 
     mtd readEnded(function: u32, draft: *ClauseDraft, summary: *const CallSummary, region: u32)
@@ -601,6 +638,7 @@ private func shownType(program: *const Program, type: TypeId)->TypeId
     switch record.kind
     {
     case .Pointer, .BlockPointer, .Slice: return program.types.plainOf(record.element)
+    case .String, .CString: return Native.U8
     default: return Native.Invalid
     }
 }
@@ -723,7 +761,7 @@ private func isInside(program: *const Program, info: *const FunctionInfo, owner:
 }
 
 // Returns whether a type is a generic argument of a function, or of the type that it belongs to.
-private func isArgument(program: *const Program, info: *const FunctionInfo, type: TypeId)->bool
+func isArgument(program: *const Program, info: *const FunctionInfo, type: TypeId)->bool
 {
     let isStruct = info.receiver != Native.Invalid and program.types.kindOf(info.receiver) == .Struct
     let owner    = isStruct ? program.symbols[program.types.structOf(info.receiver).symbol].index : 0_u32
@@ -819,6 +857,46 @@ private func showsOthers(program: *Program, type: TypeId, depth = 0_u32)->bool
     default:
         return false
     }
+}
+
+// Returns whether a value of a type has one of type `goal`, by itself or in what it owns.
+private func hasValue(program: *Program, type, goal: TypeId, depth = 0_u32)->bool
+{
+    const MaxDepth = 6
+    if type == Native.Invalid or goal == Native.Invalid or depth >= MaxDepth
+    {
+        return false
+    }
+
+    let plain  = program.types.plainOf(type)
+    let record = deref program.types.get(plain)
+    if plain == goal
+    {
+        return true
+    }
+
+    if record.kind == .Array
+    {
+        return hasValue(program, record.element, goal, depth + 1)
+    }
+
+    if record.kind != .Struct and record.kind != .Record
+    {
+        return false
+    }
+
+    let layout = deref program.types.structOf(plain)
+    let owns   = record.kind == .Struct and hookOf(program, plain, .Drop) != 0
+    for i in layout.fieldCount
+    {
+        let field = program.types.fields[layout.firstField + i].type
+        if hasValue(program, field, goal, depth + 1) or owns and hasValue(program, shownType(program, field), goal, depth + 1)
+        {
+            return true
+        }
+    }
+
+    return false
 }
 
 private func appendNames(program: *const Program, text: *String, place: *const NamedPlace)

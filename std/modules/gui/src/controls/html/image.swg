@@ -452,7 +452,7 @@ impl HtmlImageCache
     }
 
     mtd paintEntry(painter: *Painter, entry: *HtmlImageEntry, frame: Math.Rectangle, density: f32, tint: Color)->bool
-        where .renderer keeps painter
+        where .renderer keeps painter.rendererItf
         where ends .parsing
         where ends painter
     {

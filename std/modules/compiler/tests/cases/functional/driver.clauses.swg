@@ -201,6 +201,53 @@ const Expected = [
     Swag.require(Utf8.contains(cast([..] const u8, again), "Clauses: 0 in 0 files"), again.toString())
 }
 
+// A clause `keeps` names the parameter for its object and what this owns, and else the field that shows what is kept.
+#test
+{
+    const Desk = """
+        using Core
+
+        struct Node { name: String; next: maybe *Node; text: string }
+        struct Ref  { node: maybe *Node }
+        struct Bag  { items: Array!{Node}; shown: maybe *Node; label: string }
+
+        impl Bag
+        {
+            mtd keep(node: *Node) { .shown = node }
+            mtd keepNext(node: *Node) { .shown = node.next }
+            mtd keepName(node: *Node) { .label = node.name.toString() }
+            mtd keepText(node: *Node) { .label = node.text }
+            mtd keepRef(other: *Ref) { .shown = other.node }
+            mtd keepValue(other: Ref) { .shown = other.node }
+            mtd keepItem(other: *Bag) { .shown = ref other.items[0] }
+            mtd keepShown(other: *Bag) { .shown = other.shown }
+        }
+
+        #main {}
+        """
+
+    var work = DriverWorkspace{root: rootOfSources()}
+    work.add("m/module.swg", "#import(\"core\", location: \"swag@std\")\n")
+    work.add("m/src/a.swg", Desk)
+    let done  = work.run("fix --clauses --module m")
+    let after = work.text("m/src/a.swg")
+    Swag.require(Utf8.contains(cast([..] const u8, done), "Clauses: 8 in 1 file"), done.toString())
+    for lines in ["where .shown keeps node { .shown = node }",
+                  "where .shown keeps node.next { .shown = node.next }",
+                  "where .label keeps node { .label = node.name.toString() }",
+                  "where .label keeps node.text { .label = node.text }",
+                  "where .shown keeps other { .shown = other.node }\n    mtd keepValue(",
+                  "where .shown keeps other { .shown = other.node }\n    mtd keepItem(",
+                  "where .shown keeps other { .shown = ref other.items[0] }",
+                  "where .shown keeps other.shown { .shown = other.shown }"]
+    {
+        Swag.require(Utf8.contains(cast([..] const u8, after), lines), after.toString())
+    }
+
+    let again = work.run("fix --clauses --module m")
+    Swag.require(Utf8.contains(cast([..] const u8, again), "Clauses: 0 in 0 files"), again.toString())
+}
+
 // A module with an error stays as it is, and the clauses need a module.
 #test
 {

@@ -2436,6 +2436,11 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
         }
     }
 
+    if isPointer
+    {
+        markRaw(body, .Slice, node)
+    }
+
     if low.kind == .Constant and high.kind == .Constant
     {
         if low.bits > high.bits

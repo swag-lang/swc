@@ -223,7 +223,7 @@ struct CulledDraws
 }
 
 #assert(#sizeof(Shading.InstanceCullPush) == 128)
-#assert(#sizeof(Shading.CutFrame) == 44 * 4 and
+#assert(#sizeof(Shading.CutFrame) == 45 * 4 and
         #sizeof(Shading.CutShadow) == 28 * 4 and
         #sizeof(Shading.CutPrimitive) == 12 * 4)
 #assert(#sizeof(Shading.CutGate) == 12 * 4 and #sizeof(Shading.CutWork) == 32 * 4)

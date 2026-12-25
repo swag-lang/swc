@@ -267,7 +267,7 @@ impl ShaderTwins
         }
     }
 
-    private mtd const compareBuffer(index: u64)
+    mtd const compareBuffer(index: u64)
     {
         let left  = .glsl[index].toSlice()
         let right = .swag[index].toSlice()

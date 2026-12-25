@@ -122,11 +122,23 @@ arena.release()
 - `Memory.withArena` is the only way for strict code to install one. An allocator that a function received can be installed again with
   `withAllocator`, since who made it answers for it. A `Swag.IAllocator` made from any other object needs a trusted block.
 - In the block, a call that can allocate gives the arena to: its result, when it owns something; each owner that it can write, which is one
-  that a parameter leads to without `const`; and the variables of the program that it can reach, which is an error since they outlive it. An
-  owner that the block itself fills is the same. One that had storage before shows the arena too, whatever its first allocator.
+  that a parameter leads to without `const`. An owner that the block itself fills is the same. One that had storage before shows the arena
+  too, whatever its first allocator.
+- A variable of the program outlives every arena, and the call does not say that it fills one. So the function that fills it answers for it: strict
+  code that lets an owner of the program grow does it under `Memory.useProcessAllocator()`, as the shared plans of `core` do already, or
+  with an allocator that the owner received before. The callers then need nothing. Strict code that lets such an owner grow without one of
+  these two proofs is refused, whether an arena is installed or not: the function cannot know who calls it.
 - `never allocates` on the call frees it from this rule, as `never writes` does for the owners that it only reads.
 - What shows the arena follows the rules of any view: it does not leave the function by its result, is not read after `release()`, and does
   not go to another task. The end of such an owner after the arena is a use of it, so that it is declared after the arena or in the block.
+- In a block inside another one, a call gives the inner arena only. An owner that already shows the outer one then shows both. A test of the
+  runtime allocates in both blocks and looks at which arena grew, also after the inner block and after an error that leaves it.
+- A task or a thread that starts in the block must not get the arena: `Arena` is for one task. The runtime does not do this yet. The thread that
+  waits for a task can run it itself, with the allocator that it has at this moment, and `Thread.init` copies the allocator of the
+  one who makes the thread. So `runWork` installs the default allocator around each task, and a new thread starts from it, before
+  `withArena` exists. A test starts tasks and a thread in the block, waits for them there, and compares their allocator with the default one.
+- `Memory.withTemporaryAllocator` is the same thing with an arena that the context has, and that `Memory.releaseTemporaryAllocations` ends for everybody.
+  Nothing names this place, so strict code uses `withArena`.
 
 A field can show a part of its own object, as the cursor of a buffer shows its bytes. Only the source file that declares the
 struct can give a field such a view, and strict code refuses it elsewhere, whatever the way: a call, a pointer to the field,

@@ -476,8 +476,6 @@ func isCanceledError(err: maybe any)->bool
 // A path, a capacity, a unit, and a drive letter are read by the system, not by a reader, so
 // they are set like the compiler sets a name it knows and never look like prose.
 func setMachineFont(wnd: *Wnd)
-    where ends any FontCache.fonts
-    where ends any FontCache.glyphCaches
 {
     let theme = wnd.theme()
     wnd.style.setFont(theme.createDefaultFontFs(theme.metrics.defaultFixedFontSize), .Regular)

@@ -356,6 +356,10 @@ and fill when selected.
   `sigAboutRequested` has a callback.
 - Register the application string tables and every supported `Gui.Language` before the choices
   are first offered.
+- Hand the button the steps of the application's updates once the window exists, with
+  `enableUpdates(Net.selfUpdate(...))`. It adds the commands, the startup setting, the mark and the
+  restart; a build that is not an installed release gets none of them. Connect `sigInstalled` only
+  to quit through the application's own command, and `canInstall` to refuse while work is open.
 - Connect `sigAboutRequested` to one `Gui.AboutDlg.createApplication` box. Supply the product
   name, the compiler-derived version, the build date, the repository source URL and the
   copyright holder. The shared dialog supplies everything else (see

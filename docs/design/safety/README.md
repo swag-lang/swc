@@ -608,6 +608,30 @@ this work out of the size of the types:
 - From the second address on, the regions of one type share the list of their fields until the code names one of them. An
   address without a type of its own, as the state of a closure, stays apart in each region.
 
+**What the result of a call can be.** A call gives an address whose object can be a part of several places. What the fields of this
+object show is then what the same fields of these places show, and the checker has to tie them. The regions that can be in a place
+follow from three rules: the ones that a call put there, those of each place that is itself inside it, and those whose type is that of
+something it owns. The same goes for what the code writes in such an object: it is written at the same address of each place that the
+object can be a part of, also when nothing reads the objects in between. Both are found as sets, one bit for each region or for each thing written, that go from place to place until
+none grows. Then each address is tied once to all that its set names. Following the regions one at a time gave the same errors, and was
+77 to 99% of the work in the functions that make windows.
+
+This loses no error:
+
+- An error can only be lost when a tie is missing. A turn finds all the sets again from the ties that exist, and the turns go on as long
+  as one of them adds a tie, joins two regions, or finds something more that the code reads. So at the end the three rules hold for all
+  the regions as they are, and not only for those that some order visited.
+- What is written goes from place to place by kind of address: those that show one type, or the one at the same offset when the region and
+  the place are the same object. An address whose kind is not known counts as all of them.
+- The sets only grow while a turn finds them, and nothing is tied before they are known. The order does not change them.
+- A place is skipped when neither its addresses, nor its sets, nor any region of these sets became something else since it was tied.
+  The rules would then give the ties that it has.
+- Two things can narrow a rule from one turn to the next: a region of an unknown type receives one, and an address that could own what
+  it shows turns out to own it. The ties made before stay. So the checker can tie too much,
+  and refuse a right function, but it does not forget a tie.
+- What bounds the work never drops a tie: the addresses of a region that has too many become one that shows all that they showed, and a
+  function past the limit of the work is refused.
+
 A generic function is checked for each of its instances, as today. The calls of a function with an erased parameter
 (`T is Bound`) share one body, which reads the parameter as its bound: this body is checked once, with the clauses and the
 fields of the bound, and each call is judged with its own arguments. A `#run` block whose value is known leaves no code in

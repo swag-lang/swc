@@ -38,6 +38,16 @@ impl RegionSets
         }
     }
 
+    mtd const isEmpty(set: u64)->bool
+    {
+        for i in .width where .bits[set + i] != 0
+        {
+            return false
+        }
+
+        return true
+    }
+
     mtd put(set: u64, bit: u32)
     {
         .bits[set + (bit >> 6)] |= 1_u64 << (bit & 63)

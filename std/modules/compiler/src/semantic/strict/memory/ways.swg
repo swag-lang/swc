@@ -25,24 +25,6 @@ struct WayOwner
     next:   u32     // Next one that owns the same
 }
 
-// Holds the addresses of a place in the order that a search wants, as long as the place has no other one.
-struct WaySorted
-{
-    first:      u32     // Of all of them in `entries`
-    after:      u32
-    firstOwn:   u32     // Those that own what they show, and those that can, in `owned`
-    afterOwn:   u32
-    time:       u32      // When they were read
-    hasLoose:   bool     // One of them can be at any offset, or show any type
-}
-
-struct WayEntry
-{
-    word:    u32
-    next:    u32      // Next one with the same offset, or the same type
-    isLoose: bool     // It can be at any offset, or show any type
-}
-
 // Holds what a place owns of one type.
 struct WayGroup
 {
@@ -60,21 +42,16 @@ struct WayItem
 // Holds what [[Compiler.Semantic.MemoryChecker.tieWays]] has to look at.
 struct WayTable
 {
-    known:   MarkTable         // Ways that were already followed, and when for those of a store
+    known:   MarkTable         // By the two regions of a tie: when it was made
     changed: Array!{u32}       // By region: when it, or what its addresses show, last became something else, as this time began
     own:     Array!{u32}       // Addresses of the region being looked at
     reads:   u64               // Regions that the code reads
     others:  Array!{u32}       // Those of the place that it can be
-    sorted:  Array!{WaySorted}
-    entries: Array!{WayEntry}
-    owned:   Array!{u32}
     met:     MarkTable         // Regions of the list being made
-    fitsOf:  MarkTable
+    ownedOf: MarkTable         // By a part of a place: the first type of what it owns, in `groups`
     groups:  Array!{WayGroup}
     groupOf: MarkTable         // By type, for the place being read
     items:   Array!{WayItem}
-    sortOf:  MarkTable         // By place, and by what its addresses are: its number in `sorted`
-    firstOf: MarkTable         // By this number, and by offset or type: the first of them in `entries`
     isRead:  Array!{bool}      // By region: the code has its address, or the one of something that it leads to
     isNear:  Array!{bool}      // By region: it can be a part of a place that only the function reaches
     ownerOf: Array!{u32}       // By region: the first that owns it, in `owners`
@@ -90,7 +67,7 @@ struct WayTable
 
 impl MemoryChecker
 {
-    // Follows each region that a call found, and then what its addresses show.
+    // Finds what each region that a call found can be, and ties what its addresses show.
     private mtd tieWays()
     {
         let ways = ref .ways
@@ -160,51 +137,38 @@ impl MemoryChecker
         .graph.steps += .graph.regions.count
     }
 
-
-
-
     // Forgets the lists that the ways made.
     private mtd forgetLists()
     {
         let ways = ref .ways
-        ways.sorted.clear()
-        ways.entries.clear()
-        ways.owned.clear()
-        ways.sortOf.clear()
-        ways.fitsOf.clear()
+        ways.ownedOf.clear()
         ways.groups.clear()
         ways.items.clear()
-        ways.firstOf.clear()
     }
 
-    // Tells the words that a region has from those that it had. The lists of what they show stay when only one of these joins another
-    // region: the last time that the ways are followed makes them again.
+    // Tells the words that a region has from those that it had.
     private mtd const keyOfWords(region: u32)->u64
     {
         let item = ref .graph.regions[region]
         return mixed(cast(u64, region) << 32 | item.firstWord, cast(u64, item.wordCount) << 32 | item.type)
     }
 
-
-    // Returns how many addresses of a region show something that the code has an address of.
-    private mtd const countRead(region: u32)->u32
+    // Tells whether an address of a region shows something that the code has an address of.
+    private mtd const leadsToRead(region: u32)->bool
     {
-        var result: u32
         var at = .graph.regions[region].firstWord
         while at != NoValue
         {
             if .graph.words[at].use != .None and .ways.isRead[.graph.find(.graph.words[at].target)]
             {
-                result += 1
+                return true
             }
 
             at = .graph.words[at].next
         }
 
-        return result
+        return false
     }
-
-
 
     // Returns whether a place has an address of something that it does not own, which a store can change.
     private mtd const hasOther(region: u32)->bool
@@ -243,7 +207,8 @@ impl MemoryChecker
             let link = .graph.links[at]
             at = link.next
             .graph.steps += 1
-            if link.kind == .Inside and ways.isNear[.graph.find(link.region)] and .hasOther(.graph.find(link.region))
+            let place = .graph.find(link.region)
+            if link.kind == .Inside and ways.isNear[place] and (.graph.regions[place].isLoose or .hasOther(place))
             {
                 ways.nearLinks.add(link)
             }
@@ -379,8 +344,6 @@ impl MemoryChecker
         }
     }
 
-
-
     // Returns whether a region is the whole place, and not perhaps a part of it.
     private mtd const isWhole(pair: *const WayPair)->bool
     {
@@ -419,33 +382,27 @@ impl MemoryChecker
         return target != Native.Invalid or shown != type
     }
 
-
-
-
-
-
-
     // Lists what a part of a place owns by type, each region once. Returns the first type in `groups`, or `NoValue`.
-    private mtd groupOwned(pair: *const WayPair, number: u32)->u32
+    private mtd groupOwned(place: u32, first, size: u64)->u32
     {
         let ways  = ref .ways
-        let key   = mixed(mixed(cast(u64, number), pair.first), ~pair.size)
-        let known = ways.fitsOf.find(key)
+        let key   = mixed(mixed(place, first), size)
+        let known = ways.ownedOf.find(key)
         if known != Swag.U64.Max
         {
             return cast(u32, known)
         }
 
-        let sorted = ways.sorted[number]
-        .graph.steps += sorted.afterOwn - sorted.firstOwn
+        .listWords(place, ref ways.others)
+        .graph.steps += ways.others.count
         ways.met.clear()
         ways.groupOf.clear()
         var result = NoValue
-        for i in sorted.firstOwn until sorted.afterOwn
+        for index in ways.others where .graph.words[index].use == .Owned or .graph.words[index].use == .Unknown
         {
-            let word   = .graph.words[ways.owned[i]]
+            let word   = .graph.words[index]
             let target = .graph.find(word.target)
-            if ways.met.contains(target) or not meets(word.offset, 8, pair.first, pair.size)
+            if ways.met.contains(target) or not meets(word.offset, 8, first, size)
             {
                 continue
             }
@@ -465,57 +422,8 @@ impl MemoryChecker
             ways.groups[group].first = cast(u32, ways.items.count) - 1
         }
 
-        ways.fitsOf.set(key, result)
+        ways.ownedOf.set(key, result)
         return result
-    }
-
-
-
-    // Gets ready to find the addresses of a place by their offset, or by their type when nothing tells the offset. Returns their number in
-    // `sorted`. A region that has the same ones is read once.
-    private mtd sortWords(place: u32, isExact: bool)->u32
-    {
-        let ways   = ref .ways
-        let region = ref .graph.regions[place]
-        let held   = region.type
-        let key    = mixed(.keyOfWords(place), isExact ? 1_u64 : 0)
-        let known  = ways.sortOf.find(key)
-        if known != Swag.U64.Max
-        {
-            return cast(u32, known)
-        }
-
-        let number = cast(u32, ways.sorted.count)
-        var sorted = WaySorted{first: cast(u32, ways.entries.count), firstOwn: cast(u32, ways.owned.count), time: .graph.clock}
-        .listWords(place, ref ways.others)
-        .graph.steps += ways.others.count
-        for other in ways.others
-        {
-            let word = ref .graph.words[other]
-            var next = NoValue
-            if word.use == .Owned or word.use == .Unknown
-            {
-                ways.owned.add(other)
-            }
-
-            let isLoose = word.offset == AnyOffset or not isExact and held == Native.Invalid
-            sorted.hasLoose = sorted.hasLoose or isLoose
-            if not isLoose
-            {
-                let same  = mixed(isExact ? word.offset : cast(u64, .types.wordAt(held, word.offset).target), number)
-                let first = ways.firstOf.find(same)
-                next = first == Swag.U64.Max ? NoValue : cast(u32, first)
-                ways.firstOf.set(same, ways.entries.count)
-            }
-
-            ways.entries.add({other, next, isLoose})
-        }
-
-        sorted.after      = cast(u32, ways.entries.count)
-        sorted.afterOwn   = cast(u32, ways.owned.count)
-        ways.sortOf.set(key, number)
-        ways.sorted.add(sorted)
-        return number
     }
 
     private mtd typeShown(word: u32)->TypeId => .graph.regions[.graph.find(.graph.words[word].target)].type
@@ -565,7 +473,7 @@ impl MemoryChecker
             return
         }
 
-        let key   = keyOfWay(~one, ~other, 0, 0)
+        let key   = mixed(one, other)
         let known = .ways.known.find(key)
         if known != Swag.U64.Max and Math.max(.graph.regions[one].changed, .graph.regions[other].changed) <= known
         {
@@ -574,7 +482,7 @@ impl MemoryChecker
 
         .ways.known.set(key, .graph.clock)
 
-        if .ways.known.contains(keyOfWay(~other, ~one, 0, 0)) and .graph.regions[one].type == .graph.regions[other].type
+        if .ways.known.contains(mixed(other, one)) and .graph.regions[one].type == .graph.regions[other].type
         {
             // Each one can be the other: what ends one ends the other, and nothing tells them apart any more.
             .joinRegions(one, other)
@@ -590,12 +498,4 @@ impl MemoryChecker
             .spreadNear()
         }
     }
-}
-
-private func keyOfWay(region, place: u32, first, size: u64)->u64 => mixed(mixed(cast(u64, region) << 32 | place, first), size)
-
-// Returns whether a way was not followed yet, and remembers it.
-private func isFirstWay(known: *MarkTable, region, place: u32, first, size: u64)->bool
-{
-    return known.add(keyOfWay(region, place, first, size), 1)
 }

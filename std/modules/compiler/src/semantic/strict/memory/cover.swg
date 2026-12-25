@@ -25,7 +25,6 @@ private struct CoverPart
 private struct CoverPlace
 {
     region:    u32
-    bit:       u32     // Its own number, or `NoValue`
     firstPart: u32
     set:       u64     // The regions of all its parts
     fresh:     u64     // Those that did not go further yet
@@ -61,7 +60,6 @@ struct WayCover
     {
         sets:    RegionSets
         regions: Array!{u32}        // By bit
-        bitOf:   Array!{u32}        // By region
         placeOf: Array!{u32}        // By region: its number in `places`
         places:  Array!{CoverPlace}
         parts:   Array!{CoverPart}
@@ -79,25 +77,21 @@ struct WayCover
     tied: MarkTable     // By place and by what can be there: when they were tied
 }
 
-private const KindFree  = 0_u64     // An address that can be any other
-private const KindBlank = 1_u64     // One of a type that is not known
-private const KindPlain = 2_u64     // Any other
-private const KindTyped = 3_u64     // One of a given type
-private const KindAt    = 4_u64     // One at a given offset of a given type
-private const KindIn    = 5_u64     // Any one of a given type
+private const KindAny   = 0_u64     // Any address
+private const KindFree  = 1_u64     // One that can be any address of the place
+private const KindTyped = 2_u64     // One of a given type, or of a type that is not known
+private const KindAt    = 3_u64     // One at a given offset of a given type
 
 private func kindKey(kind, type: u64, offset: u64 = 0)->u64 => mixed(mixed(kind, type), offset)
 
 impl WayCover
 {
-
-
     private mtd addPlace(region: u32, hasSame: bool)
     {
         .placeOf[region] = cast(u32, .places.count)
         let set   = .sets.add()
         let fresh = .sets.add()
-        .places.add({region, .bitOf[region], NoValue, set, fresh, false, hasSame})
+        .places.add({region, NoValue, set, fresh, false, hasSame})
     }
 
     private mtd partFor(region: u32, first, size: u64)->u32
@@ -124,7 +118,6 @@ impl WayCover
     {
         let item  = .parts[part]
         let place = .places[item.place]
-        let bit   = place.bit
         var isNew = false
         var isFar = false
         for i in .sets.width
@@ -133,12 +126,6 @@ impl WayCover
             if mask != Swag.U64.Max
             {
                 added &= .sets.bits[mask + i]
-            }
-
-            // Nothing is inside itself.
-            if bit != NoValue and bit >> 6 == i
-            {
-                added &= ~(1_u64 << (bit & 63))
             }
 
             if added != 0
@@ -165,7 +152,6 @@ impl WayCover
             .queue.add(item.place * 2)
         }
     }
-
 
     private mtd addShown(key: u64, bit, target: u32)
     {
@@ -208,7 +194,7 @@ impl MemoryChecker
         cover.shown.clear()
         cover.kinds.clear()
         cover.kindOf.clear()
-        for ref region, i in .graph.regions where region.up == i and region.isLoose and .countRead(cast(u32, i)) != 0
+        for ref region, i in .graph.regions where region.up == i and region.isLoose and .leadsToRead(cast(u32, i))
         {
             cover.regions.add(cast(u32, i))
         }
@@ -220,13 +206,7 @@ impl MemoryChecker
         }
 
         cover.sets.start(cover.regions.count)
-        reset(ref cover.bitOf, .graph.regions.count, NoValue)
         reset(ref cover.placeOf, .graph.regions.count, NoValue)
-        for region, bit in cover.regions
-        {
-            cover.bitOf[region] = cast(u32, bit)
-        }
-
         for region, bit in cover.regions
         {
             .readShownBy(region, cast(u32, bit))
@@ -266,22 +246,15 @@ impl MemoryChecker
                 continue
             }
 
+            cover.addShown(KindAny, bit, target)
             if type == Native.Invalid or word.offset == AnyOffset
             {
                 cover.addShown(KindFree, bit, target)
-            }
-            else
-            {
-                let shown = .types.wordAt(type, word.offset).target
-                cover.addShown(shown == Native.Invalid ? KindBlank : KindPlain, bit, target)
-                cover.addShown(shown == Native.Invalid ? KindBlank : kindKey(KindTyped, shown), bit, target)
+                continue
             }
 
-            if type != Native.Invalid
-            {
-                cover.addShown(kindKey(KindAt, type, word.offset), bit, target)
-                cover.addShown(kindKey(KindIn, type), bit, target)
-            }
+            cover.addShown(kindKey(KindTyped, .types.wordAt(type, word.offset).target), bit, target)
+            cover.addShown(kindKey(KindAt, type, word.offset), bit, target)
         }
     }
 
@@ -293,7 +266,6 @@ impl MemoryChecker
         for region, bit in cover.regions
         {
             cover.sets.empty(one)
-
             cover.sets.put(one, cast(u32, bit))
             var at = .graph.regions[region].firstLink
             while at != NoValue
@@ -369,8 +341,7 @@ impl MemoryChecker
         }
 
         // The region can also be something that the place owns.
-        let pair  = WayPair{place.region, place.region, part.first, part.size}
-        var group = .groupOwned(ref pair, .sortWords(place.region, false))
+        var group = .groupOwned(place.region, part.first, part.size)
         while group != NoValue
         {
             let kind = .ways.groups[group]
@@ -480,25 +451,20 @@ impl MemoryChecker
         for index in cover.inner where not .graph.isOver()
         {
             let word = .graph.words[index]
+            let isAny = word.offset == AnyOffset
             if same != Swag.U64.Max
             {
-                .tieKind(kindKey(word.offset == AnyOffset ? KindIn : KindAt, held, word.offset == AnyOffset ? 0_u64 : word.offset), exact, index)
-                if word.offset != AnyOffset
-                {
-                    .tieKind(kindKey(KindAt, held, AnyOffset), exact, index)
-                }
+                .tieKind(isAny ? KindAny : kindKey(KindAt, held, word.offset), exact, index)
+                .tieKind(KindFree, exact, index)
             }
 
-            let isLoose = held == Native.Invalid or word.offset == AnyOffset
-            let shown   = isLoose ? Native.Invalid : .types.wordAt(held, word.offset).target
-            let typed   = shown == Native.Invalid ? KindBlank : kindKey(KindTyped, shown)
-            if not .hasKind(KindFree, place.set) and not .hasKind(typed, place.set) and not (isLoose and .hasKind(KindPlain, place.set))
+            let kind = held == Native.Invalid or isAny ? KindAny : kindKey(KindTyped, .types.wordAt(held, word.offset).target)
+            if not .hasKind(KindFree, place.set) and not .hasKind(kind, place.set)
             {
                 continue
             }
 
             cover.sets.empty(other)
-
             var part = place.firstPart
             while part != NoValue
             {
@@ -516,22 +482,7 @@ impl MemoryChecker
             }
 
             .tieKind(KindFree, other, index)
-            if not isLoose
-            {
-                .tieKind(typed, other, index)
-                continue
-            }
-
-            .tieKind(KindPlain, other, index)
-
-            // Nothing tells the type of the place. When its address leads to such regions, the region is there, and not in the place itself.
-            let type = cover.typeOf.find(.typeShown(index))
-            for i in cover.sets.width where type != Swag.U64.Max
-            {
-                cover.sets.bits[other + i] &= ~cover.sets.bits[cover.types[type].set + i]
-            }
-
-            .tieKind(KindBlank, other, index)
+            .tieKind(kind, other, index)
         }
     }
 

@@ -22,6 +22,7 @@ struct MemoryFlow
     eventOrder:  Array!{u32}
     isPlace:     Array!{bool}     // By value: the address of a variable of the function, which is not a view
     isOuter:     Array!{bool}     // By value that moves: its place belongs to the caller
+    isLeft:      Array!{bool}     // The same: nothing is lost with it, and its place is perhaps another element of the same block
     moveAt:      Array!{u32}
     entries:     Array!{u64}     // By block, what is ended at its start
     ends:        Array!{u64}     // By block, what it ends
@@ -36,6 +37,7 @@ struct MemoryFlow
     flags:       MemoryFlags
     fresh:       MemoryFresh
     isWaiting:   Array!{bool}
+    indexed:     RegionVisits     // The regions of blocks whose elements are not told apart
     next:        Array!{u32}
     inner:       Array!{u32}     // Bits of the addresses of the values of a case that each event ends
     wordOwner:   Array!{u32}     // By word: the region that has it, once something asks
@@ -338,8 +340,15 @@ impl MemoryChecker
             flow.next[event.at] += 1
         }
 
+        flow.indexed.start(.graph.regions.count)
+        for value in .indexed
+        {
+            discard flow.indexed.add(.graph.find(.regionOf[value]))
+        }
+
         .findCases()
         flow.isOuter.clear()
+        flow.isLeft.clear()
         for i in .moved.count
         {
             let place = .moved[i]
@@ -350,8 +359,16 @@ impl MemoryChecker
                 isOuter = true
             }
 
-            flow.isOuter.add(isOuter)
+            flow.isOuter.add(isOuter and not .movedPlain[i])
+            flow.isLeft.add(.movedPlain[i] and not .isExact(ref place))
         }
+    }
+
+    // Returns whether a place is one part of one variable, and not one element among those of a block.
+    private mtd isExact(place: *const MemoryPlace)->bool
+    {
+        let region = .graph.find(place.region)
+        return place.first != AnyOffset and .graph.isOne(region) and not .flow.indexed.contains(region)
     }
 
     // Returns whether a region is one place only, so that writing it replaces what was there.
@@ -442,7 +459,7 @@ impl MemoryChecker
             break
         }
 
-        for ref place, i in .moved where .moveAts[i] == at
+        for ref place, i in .moved where .moveAts[i] == at and not .flow.isLeft[i]
         {
             discard place
             .flow.set(.flow.firstMove + i)

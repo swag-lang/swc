@@ -100,7 +100,7 @@ impl MemoryChecker
     private mtd addMovedParts(event: *const MemoryEvent)
     {
         let place = event.place
-        if place.type == Native.Invalid or .types.hasObject(place.type) or not .types.isLost(place.type)
+        if place.type == Native.Invalid or not .isExact(ref place) or .types.hasObject(place.type) or not .types.isLost(place.type)
         {
             return
         }

@@ -170,6 +170,8 @@ struct MemoryChecker
     judged:     MarkTable     // Stores already judged, by what they do
     moved:      Array!{MemoryPlace}      // Places whose value went elsewhere
     moveAts:    Array!{u32}              // Instruction that moves each one
+    movedPlain:   Array!{bool}            // Beside each one: nothing that it owned is lost with it
+    indexed:      Array!{IrValue}         // Addresses that a number moved, which no longer tell which element they show
     ended:      Array!{u32}
     foundParts: Array!{FoundPart}
     firstFound: u32     // First of `foundParts` for the event that is read
@@ -343,6 +345,8 @@ impl MemoryChecker
         .events.clear()
         .stores.clear()
         .moved.clear()
+        .movedPlain.clear()
+        .indexed.clear()
         .moveAts.clear()
         .facts.clear()
         .uses.clear()

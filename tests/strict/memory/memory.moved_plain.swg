@@ -100,3 +100,31 @@ func emptyAfter()
         use(1)
     }
 }
+
+struct Slot
+{
+    value: u32
+    count: u32
+}
+
+// Right: two elements change places, and the one that moved out is not read.
+func exchanges(values: [..] Slot, one, two: u64)
+    where one < values.count
+    where two < values.count
+{
+    let first  = ref values[one]
+    let second = ref values[two]
+    let other  = #relocate deref first
+    deref first  = #relocate deref second
+    deref second = #relocate other
+}
+
+// Right: another element is read after one moved.
+func shifts(values: [..] Slot)
+    where values.count > 2
+{
+    let last = #relocate values[2]
+    use(values[1].value)
+    values[2] = #relocate values[1]
+    values[1] = #relocate last
+}

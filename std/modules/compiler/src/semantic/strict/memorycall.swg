@@ -705,9 +705,20 @@ impl MemoryChecker
             words.add({AnyOffset, 8, Native.Invalid, Native.Invalid, .Unknown})
         }
 
-        discard kind
         .shownTypes.clear()
         .keepWords(at, target, target.region, target.first, words.toSlice(), sources, callee, 0)
+        if TypeTable.isAddress(kind) and target.size != WholeSize
+        {
+            // The field that the clause names shows an object, which can be what keeps the views.
+            let shown = .graph.words[.graph.wordAt(target.region, target.first, ref .types)]
+            let held  = .types.targetOf(target.type)
+            if held != Native.Invalid and held != Native.Void and .types.hasView(held) and shown.use != .Owned and shown.use != .None
+            {
+                words.clear()
+                .listWords(held, 0, ref words)
+                .keepWords(at, {region: shown.target, first: shown.shift, type: held}, shown.target, shown.shift, words.toSlice(), sources, callee, 1)
+            }
+        }
     }
 
     private mtd keepWords(at: u32, place: MemoryPlace, region: u32, first: u64, words: [..] const AddressWord, sources: [..] const MemoryPlace, callee, depth: u32)

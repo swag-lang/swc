@@ -1375,6 +1375,7 @@ impl MemoryChecker
                 let place   = placeOf(unwrap .program, info, subject)
                 let isGoal  = place.root == .Param and goal.flags & .Param and place.index == goal.index or place.root == .Global and goal.flags == .Global and place.index == goal.index
                 if not isGoal or
+                   place.count == 0 and goal.shown != NoValue and place.root == .Param or
                    place.count != 0 and
                    (goal.first == AnyOffset or
                     goal.first < place.steps[0].first or

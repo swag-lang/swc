@@ -111,8 +111,10 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   (`memory.returned_count.swg`).
 - Evidence: a branch on a variable that only receives constants goes one way when a single value can come there, which `return result`
   needs beside a `defer` that closes `result` unless a flag is set (`memoryflags.swg`, `memory.kept_flag.swg`).
-- Hole: a function `where way keeps name` can leave the view behind a view of `way`, as `way.plain.text = name.toString()`. Neither the body nor
-  the call says it (`memory.keeps_behind.swg` in `open`).
+- Decided: `way keeps name` does not cover a view left behind a view of `way`, as `way.plain.text = name.toString()`. The clause names the field
+  that leads there, `way.plain keeps name`, and the caller then follows the object that this field shows (`memory.keeps_behind.swg`).
+- Decided: a plain value that leaves an element of a block, as in a `swap` or a sort, says nothing of the other elements, and may stay out of its
+  place at the end of the function. The elements of a block are not told apart, so a read of the element itself is accepted.
 - Evidence: an event can end some addresses of a region and not the others (`memorycase.swg`): those of the case of a union, and those
   that a call found inside an object that the same variable can show (`memory.found_part.swg`). The end of a value with an `opDrop` reads
   what this value shows (`memorydrop.swg`). The result is read again at the end of the function (`memory.deferred_end.swg`).

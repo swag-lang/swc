@@ -58,6 +58,11 @@ private func buildTraits()->[#typeof(IrOp).values.count] IrTraits
         case .AtomicCompare:                                                   traits = Binary | IrTraits.ReadsImm | IrTraits.LoadsMemory | IrTraits.Effect
         case .Packed:                                                          traits = Binary | IrTraits.ReadsImm
         case .Vector:                                                          traits = IrTraits.ReadsA | IrTraits.ReadsB | IrTraits.ReadsImm | IrTraits.Effect
+        case .Each:                                                            traits = Binary | IrTraits.ReadsImm
+        case .Extract, .Spread, .ResourceAddress:                              traits = Unary
+        case .Insert, .Shuffle:                                                traits = Binary
+        case .Compute:                                                         traits = IrTraits.Writes | IrTraits.ReadsList
+        case .Device:                                                          traits = IrTraits.Writes | IrTraits.ReadsList | IrTraits.LoadsMemory | IrTraits.Effect
         case .Call, .CallHost:                                                 traits = IrTraits.Writes | IrTraits.ReadsList | IrTraits.Effect
         case .CallIndirect:                                                    traits = Unary | IrTraits.ReadsList | IrTraits.Effect
         case .Jump, .Trap:                                                     traits = IrTraits.Ends | IrTraits.Effect
@@ -77,16 +82,22 @@ func isRounded(inst: *const IrInst)->bool => inst.op >= .AddF and inst.op <= .Di
 
 private const Traits: [#typeof(IrOp).values.count] IrTraits = #run buildTraits()
 
-private const TypeSizes: [9] u8  = [0, 1, 2, 4, 8, 4, 8, 16, 32]
-private const TypeMasks: [9] u64 = [0,
-                                    0xFF,
-                                    0xFFFF,
-                                    0xFFFF_FFFF,
-                                    0xFFFF_FFFF_FFFF_FFFF,
-                                    0xFFFF_FFFF,
-                                    0xFFFF_FFFF_FFFF_FFFF,
-                                    0xFFFF_FFFF_FFFF_FFFF,
-                                    0xFFFF_FFFF_FFFF_FFFF]
+private const TypeSizes: [15] u8  = [0, 1, 2, 4, 8, 4, 8, 16, 32, 8, 12, 16, 8, 12, 16]
+private const TypeMasks: [15] u64 = [0,
+                                     0xFF,
+                                     0xFFFF,
+                                     0xFFFF_FFFF,
+                                     0xFFFF_FFFF_FFFF_FFFF,
+                                     0xFFFF_FFFF,
+                                     0xFFFF_FFFF_FFFF_FFFF,
+                                     0xFFFF_FFFF_FFFF_FFFF,
+                                     0xFFFF_FFFF_FFFF_FFFF,
+                                     0xFFFF_FFFF,
+                                     0xFFFF_FFFF,
+                                     0xFFFF_FFFF,
+                                     0xFFFF_FFFF,
+                                     0xFFFF_FFFF,
+                                     0xFFFF_FFFF]
 
 #[Swag.Inline]
 {
@@ -115,9 +126,9 @@ private const TypeMasks: [9] u64 = [0,
 
     func isInteger(type: IrType)->bool
         where never writes => type >= .I8 and type <= .I64
-    func isFloat(type: IrType)->bool   => type == .F32 or type == .F64
+    func isFloat(type: IrType)->bool => type == .F32 or type == .F64
     func isVector(type: IrType)->bool
-        where never writes  => type >= .V128
+        where never writes => type >= .V128
 }
 
 // Reads `bits`, the value of an integer of type `type`, as a signed number.

@@ -1997,11 +1997,22 @@ private func convertFields(body: *Body, value: Operand, target: TypeId, node: No
 // Copies an array with every element in a wider type.
 private func convertElements(body: *Body, value: Operand, target: TypeId, node: NodeId, wraps: bool)->Operand
 {
-    let source         = deref body.typeOf(value.type)
-    let result         = deref body.typeOf(target)
-    let size           = body.sizeOf(source.element)
-    let newSize        = body.sizeOf(result.element)
-    let isKnown        = value.kind == .Data
+    let source  = deref body.typeOf(value.type)
+    let result  = deref body.typeOf(target)
+    let size    = body.sizeOf(source.element)
+    let newSize = body.sizeOf(result.element)
+    let isKnown = value.kind == .Data
+    if body.program.machine.hasLanes and
+       isVector(body.program, value.type) and
+       isVector(body.program, target)
+    {
+        let lanes = convertDeviceLanes(body, value, target)
+        if lanes.isValue()
+        {
+            return lanes
+        }
+    }
+
     let offset         = isKnown ? body.program.addData(result.size, result.align) : 0_u64
     var place: Operand = isKnown ? Operand.data(target, offset) : body.addStorage(target)
     for i in source.count
@@ -2099,16 +2110,7 @@ func resize(body: *Body, value: IrValue, kind: TypeKind, type: IrType)->IrValue
 // Returns the width in bits of a machine type.
 func irWidth(type: IrType)->u32
 {
-    switch type
-    {
-    case .Void:      return 0
-    case .I8:        return 8
-    case .I16:       return 16
-    case .I32, .F32: return 32
-    case .I64, .F64: return 64
-    case .V128:      return 128
-    case .V256:      return 256
-    }
+    return sizeOf(type) * 8
 }
 
 private func convertInteger(body: *Body, value: Operand, target: TypeId, context: CastContext)->IrValue

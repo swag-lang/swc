@@ -141,6 +141,29 @@ private func appendInstruction(buffer: *ConcatBuffer, module: *const IrModule, f
         let op = #typeof(IrVector).values[cast(u8, vectorOpOf(inst.detail))]
         Format.append(buffer, " % % % v%, v%, v%", op.name, nameOf(packedLane(inst.detail)), selectorOf(inst.detail), inst.a, inst.b, inst.imm)
 
+    case .Each:
+        Format.append(buffer, " % v%, v%, v%", nameOf(eachOpOf(inst.detail)), inst.a, inst.b, inst.imm)
+
+    case .Extract:
+        Format.append(buffer, " v% lane %", inst.a, inst.detail)
+
+    case .Insert:
+        Format.append(buffer, " v%, v% as lane %", inst.a, inst.b, inst.detail)
+
+    case .Shuffle:
+        Format.append(buffer, " v%, v%, lanes", inst.a, inst.b)
+        for i in laneCount(inst.type)
+        {
+            Format.append(buffer, " %", shuffledLane(inst.detail, i))
+        }
+
+    case .Compute, .Device:
+        Format.append(buffer, " %", #typeof(IrDeviceCall).values[inst.detail & 0xFF].name)
+        appendArguments(buffer, function, inst)
+
+    case .ResourceAddress:
+        Format.append(buffer, " table %, v%", inst.detail, inst.a)
+
     case .AtomicCompare:
         Format.append(buffer, " [v%], v% ? v%", inst.a, inst.imm, inst.b)
 
@@ -220,8 +243,9 @@ private func appendConstant(buffer: *ConcatBuffer, inst: *const IrInst)
     {
     case .F32:         Format.append(buffer, " %", cast #bit (f32, cast(u32, inst.imm & 0xFFFF_FFFF)))
     case .F64:         Format.append(buffer, " %", cast #bit (f64, inst.imm))
+    case .F32x2, .F32x3, .F32x4: Format.append(buffer, " %", cast #bit (f32, cast(u32, inst.imm & 0xFFFF_FFFF)))
     case .V128, .V256: Format.append(buffer, " %{x16}", inst.imm)
-    default:           Format.append(buffer, " %", isInteger(inst.type) ? signedOf(inst.imm, inst.type) : 0)
+    default:           Format.append(buffer, " %", isInteger(inst.type) ? signedOf(inst.imm, inst.type) : signedOf(inst.imm, .I32))
     }
 }
 

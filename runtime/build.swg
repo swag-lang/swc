@@ -12,7 +12,11 @@ namespace Swag
     }
 
     // Target processor
-    enum TargetArch { X86_64 }
+    enum TargetArch
+    {
+        X86_64     // Processors of 64 bits.
+        SpirV      // Devices of Vulkan: the value of `#arch` in what a [[Swag.Shader]] reaches.
+    }
 
     // The operating system identified by the compiler or selected for generated code.
     enum TargetOs

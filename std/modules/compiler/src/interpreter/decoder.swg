@@ -787,6 +787,11 @@ private impl Decoder
         case .Call, .CallHost, .CallIndirect:
             .decodeCall(inst)
 
+        case .Each, .Extract, .Insert, .Spread, .Shuffle, .Compute, .Device, .ResourceAddress:
+
+            // A processor has none of them.
+            unreachable
+
         case .Jump, .Branch, .Return, .Trap:
             unreachable
         }

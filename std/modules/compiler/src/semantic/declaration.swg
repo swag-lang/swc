@@ -47,11 +47,11 @@ func collectUnit(program: *Program, unit: u32, place = RootSymbol)
         else if mode == cast(u32, cast(u8, GlobalMode.Attributes))
         {
             let list = tree.child(child, Slot.CompilerGlobal.What)
-            traits.attributes = readAttributes(program, unit, list, .File, traits.attributes, parent)
-            program.units[unit].isStrict = cast(bool, traits.attributes.flags & .StrictSafety)
-            program.units[unit].isCalm   = program.units[unit].isStrict and deniesPanics(program, unit)
+            traits.attributes              = readAttributes(program, unit, list, .File, traits.attributes, parent)
+            program.units[unit].isStrict   = cast(bool, traits.attributes.flags & .StrictSafety)
+            program.units[unit].isCalm     = program.units[unit].isStrict and deniesPanics(program, unit)
             program.units[unit].neverLocks = cast(bool, traits.attributes.flags & .NeverLocks)
-            program.isStrict  = program.isStrict or program.units[unit].isStrict
+            program.isStrict               = program.isStrict or program.units[unit].isStrict
         }
         else if mode == cast(u32, cast(u8, GlobalMode.If))
         {
@@ -821,6 +821,7 @@ func addFunction(program: *Program, info: FunctionInfo)->u32
         program.module.hosts.add(IrHostFunction{})
     }
     else if info.kind == .Foreign or
+            info.kind == .Device or
             info.kind == .Prototype or
             info.kind == .Attribute or
             info.kind == .Group or
@@ -936,6 +937,10 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
             return
         }
     }
+    else if not hasBody and item.unit != 0 and item.unit == program.library.deviceUnit
+    {
+        info.kind = .Device
+    }
     else if not hasBody and not isShape and not isGroup and not program.units[item.unit].isHost
     {
         // It only announces a function that another declaration gives, or an operation of the compiler.
@@ -974,9 +979,15 @@ private func collectFunction(program: *Program, item: Symbol, before: NodeId, tr
         return
     }
 
+    let isShader = item.attributes.uses != 0 and hasAttribute(program, ref item.attributes, "Shader")
+    info.isLazy = info.isLazy or isShader
     added.index = addFunction(program, info)
     let id = declareUnique(program, added)
     program.function(added.index).symbol = id
+    if isShader
+    {
+        program.shaders.add(added.index)
+    }
 }
 
 // Gives a name to the functions that no declaration gives the code of, once every other name is known.
@@ -1033,6 +1044,12 @@ private func collectEntry(program: *Program, item: Symbol, before: NodeId)
 {
     let isLazy = program.units[item.unit].isLazy
     var kind: FunctionKind
+    if program.machine.isDevice
+    {
+        // Nothing starts there but the functions with `Swag.Shader`.
+        return
+    }
+
     switch program.tokenKind(item.unit, program.treeOf(item.unit).node(item.node).token)
     {
     case .CompilerFuncTest where not program.hasTests:
@@ -1344,7 +1361,7 @@ func checkDefinedSubject(body: *Body, node: NodeId)->bool
     let program = body.program
     let tree    = body.tree()
     var names: Array!{NameId}
-    var item = node
+    var item    = node
     while tree.kindOf(item) == .MemberAccessExpr
     {
         names.add(body.nameOf(tree.child(item, Slot.MemberAccessExpr.Name)))
@@ -1426,8 +1443,8 @@ private func findDeclared(program: *Program, unit: u32, node: NodeId, name: Name
         return NoToken
     }
 
-    let tree   = program.treeOf(unit)
-    let kind   = tree.kindOf(node)
+    let tree    = program.treeOf(unit)
+    let kind    = tree.kindOf(node)
     var tokens: Array!{TokenId}
     var parts:  Array!{u32}
     var isUnder = isConditional

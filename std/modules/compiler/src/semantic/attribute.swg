@@ -216,6 +216,8 @@ const KnownAttributes: [?] KnownAttribute =
         {"StrictSafety", .File, .Flag, .StrictSafety},
         {"NeverLocks", .File, .Flag, .NeverLocks},
         {"EndsGroup", .Function, .None},
+        {"Shader", .Function, .None},
+        {"Workgroup", .Function, .None},
         {"Trusted", .Function | .Block, .Text},
         {"PrintMicro", .Function | .Struct | .File, .Text},
         {"PrintAst", .Function | .Struct | .File, .Text},
@@ -801,7 +803,7 @@ func readChecks(program: *Program, unit: u32, node: NodeId, result: *SafetyCheck
     }
 }
 
-private func readNumber(program: *Program, unit: u32, node: NodeId)->u32
+func readNumber(program: *Program, unit: u32, node: NodeId)->u32
 {
     var body  = Body.forConstants(program, unit, program.units[unit].place)
     let value = convert(ref body, evaluateValue(ref body, node, Native.U32), Native.U32, node)

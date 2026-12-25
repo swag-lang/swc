@@ -4330,7 +4330,7 @@ private func evaluateCompilerLiteral(body: *Body, node: NodeId)->Operand
         return namedConstant(body, node, "CompilerCommand", program.hasTests ? "Test" : "Build")
 
     case .CompilerArch:
-        return namedConstant(body, node, "TargetArch", "X86_64")
+        return namedConstant(body, node, "TargetArch", program.machine.name)
 
     case .CompilerSwcVersion:
         return Operand.constant(Native.IntegerLiteral, CompilerVersion)

@@ -215,9 +215,16 @@ impl CpuDevice
         return result
     }
 
-    // Writes the bytes of one image of one level of a texture.
+    // Writes the bytes of one image of one level of a texture, a slice of a 3D one.
     mtd writeImage(texture: *SoftGpu.Image.Texture, level, image: u32, bytes: [..] const u8) fail
     {
+        if texture.dimension == .Texture3D
+        {
+            let (width, height) = levelSize(texture.width, texture.height, level)
+            try texture.uploadRegion(level, 0, 0, 0, image, width, height, 1, bytes)
+            return
+        }
+
         try texture.upload(level, image, bytes)
     }
 
@@ -225,7 +232,14 @@ impl CpuDevice
     mtd readImage(texture: *SoftGpu.Image.Texture, level, image: u32)->[..] const u8
         where result from texture
     {
-        return texture.readBytes(level, image)
+        if texture.dimension != .Texture3D
+        {
+            return texture.readBytes(level, image)
+        }
+
+        let bytes = texture.readBytes(level, 0)
+        let size  = bytes.count / Math.max(texture.depth >> level, 1)
+        return bytes[image * size until (image + 1) * size]
     }
 
     // Fills the texture of a new `createTexture` with its pixels, then builds its mip levels.

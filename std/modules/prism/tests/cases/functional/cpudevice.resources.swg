@@ -301,3 +301,40 @@ using Core, Core.Math
     discard catch gpu.createAccelerationStructure({}) into error
     Swag.require(failed(error))
 }
+
+// The slices of a volume are written and read one by one, and its levels are the means of the one above.
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    let gpu:    IDevice = device
+    var texels: [16] f32
+    for i in texels.count
+    {
+        texels[i] = cast(f32, i)
+    }
+
+    func bytesOf(values: [..] const f32)->[..] const u8
+        where result from values => Swag.makeSlice(cast([*] const u8, values.buffer), values.count * 4)
+
+    let volume         = expect gpu.createTexture({width: 2, height: 2, depth: 4, dimension: .Texture3D, format: .R32Float}, bytesOf(texels))
+    let copy           = expect gpu.createTexture({width: 2, height: 2, depth: 4, dimension: .Texture3D, format: .R32Float}, [])
+    let slice: [4] f32 = [40, 41, 42, 43]
+    expect gpu.writeTexture({texture: volume, layer: 2}, bytesOf(slice))
+    expect gpu.copyTextureLevels(volume, 0, copy, 0, 3)
+    for texture in [volume, copy]
+    {
+        var bytes: Array!{u8}
+        expect gpu.readTextureBytes({texture: texture, layer: 1}, ref bytes)
+        expect gpu.readTextureBytes({texture: texture, layer: 2}, ref bytes)
+        expect gpu.readTextureBytes({texture: texture, level: 1, layer: 0}, ref bytes)
+        let values = cast([*] const f32, bytes.toSlice().buffer)
+        Swag.require(bytes.count == 9 * 4 and
+                     values[0] == 4 and
+                     values[3] == 7 and
+                     values[4] == 40 and
+                     values[7] == 43 and
+                     values[8] == 3.5)
+        gpu.destroyTexture(texture)
+    }
+}

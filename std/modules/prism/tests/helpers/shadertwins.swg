@@ -64,6 +64,20 @@ impl ShaderTwins
         .pixels.add(copyOf(values))
     }
 
+    // Adds a texture of `depth` slices.
+    mtd addVolume!{T}(width, height, depth: u32, format: TextureFormat, values: [..] const T)
+    {
+        .textures.add({width: width, height: height, depth: depth, dimension: .Texture3D, format: format, mipmaps: false})
+        .pixels.add(copyOf(values))
+    }
+
+    // Adds an image of `depth` slices that the shader writes.
+    mtd addVolumeImage(width, height, depth: u32, format: TextureFormat)
+    {
+        .starts.add(copyOf!{u8}([]))
+        .images.add({width: width, height: height, depth: depth, dimension: .Texture3D, format: format, mipmaps: false, storage: true})
+    }
+
     // Adds an image that the shader writes.
     mtd addImage(width, height: u32, format: TextureFormat, bytes: [..] const u8 = [])
     {
@@ -99,7 +113,7 @@ impl ShaderTwins
 
         for desc, i in .textures
         {
-            if desc.levels <= 1
+            if desc.levels <= 1 and desc.dimension != .Texture3D
             {
                 result.tables.add((expect gpu.createTextureDescriptor(expect gpu.createTexture(desc, .pixels[i].toSlice()))).index)
                 continue
@@ -107,11 +121,14 @@ impl ShaderTwins
 
             let texture = expect gpu.createTexture(desc, [])
             var first   = 0_u64
-            for level in desc.levels
+            for level in Swag.max(desc.levels, 1)
             {
                 let size = desc.format.bytesPerTexel() * cast(u64, Swag.max(desc.width >> level, 1)) * Swag.max(desc.height >> level, 1)
-                expect gpu.writeTexture({texture: texture, level: level}, .pixels[i].toSlice()[first until first + size])
-                first += size
+                for slice in desc.depth
+                {
+                    expect gpu.writeTexture({texture: texture, level: level, layer: slice}, .pixels[i].toSlice()[first until first + size])
+                    first += size
+                }
             }
 
             result.tables.add((expect gpu.createTextureDescriptor(texture)).index)
@@ -186,7 +203,11 @@ impl ShaderTwins
             for image, i in work.images
             {
                 var bytes: Array!{u8}
-                expect gpu.readTextureBytes({texture: image}, ref bytes)
+                for slice in .images[i].dimension == .Texture3D ? .images[i].depth : 1
+                {
+                    expect gpu.readTextureBytes({texture: image, layer: slice}, ref bytes)
+                }
+
                 .keepTexels(#move bytes, .images[i].format, isSwag)
             }
         }

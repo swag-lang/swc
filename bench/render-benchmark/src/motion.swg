@@ -13,7 +13,7 @@ struct MotionTimings
     gpu:    Array!{f64}     // GPU extent of each frame, in milliseconds.
     cpu:    Array!{f64}     // CPU time of the working jobs of each frame, in milliseconds.
     passes: Array!{Track}
-    last:   u64             // One more than the index of the last frame added.
+    last:   u64     // One more than the index of the last frame added.
 }
 
 impl MotionTimings
@@ -43,7 +43,7 @@ impl MotionTimings
                 continue
             }
 
-            let time = stats.passMs(pass.name)
+            let time  = stats.passMs(pass.name)
             var known = false
             for ref track in .passes where track.name == pass.name
             {
@@ -69,7 +69,10 @@ impl MotionTimings
             samples.sort()
             let count = samples.count
             return count == 0 ? String.from("null") : Format.toString("{\"min\":%{f4},\"median\":%{f4},\"p95\":%{f4},\"samples\":%}",
-                                                          samples[0], samples[count / 2], samples[(count - 1) * 95 / 100], count)
+                                                                      samples[0],
+                                                                      samples[count / 2],
+                                                                      samples[(count - 1) * 95 / 100],
+                                                                      count)
         }
 
         var result = Format.toString("{\"gpu\":%,\"cpu\":%,\"passes\":{", summary(ref .gpu), summary(ref .cpu))
@@ -159,8 +162,8 @@ func measureMotion(path, output: string, width, height, frames: u32, options: Op
     }
 
     let stem = String.from(output[0 until output.count - (Path.extension(output) orelse "").count])
-    var timings:   MotionTimings
-    var stats:     Prism.FrameStats
+    var timings: MotionTimings
+    var stats:   Prism.FrameStats
     let save = func|stem = ref stem|(image: *const Pixel.Image, name: string, index: u32) fail
     {
         try image.save(Format.toString("%.%.%.png", deref stem, name, index))
@@ -179,7 +182,10 @@ func measureMotion(path, output: string, width, height, frames: u32, options: Op
         let cooks  = view.cookStats()
         let memory = view.memoryReport()
         let busy   = cooks.textures.cooking + cooks.textures.queued + cooks.meshes.cooking + cooks.meshes.queued + cooks.pipelines.cooking + cooks.pipelines.queued
-        let ready  = busy == 0 and memory.imageMissing == 0 and memory.meshMissing == 0 and memory.imageSettled >= memory.imageVisible
+        let ready  = busy == 0 and
+                     memory.imageMissing == 0 and
+                     memory.meshMissing == 0 and
+                     memory.imageSettled >= memory.imageVisible
         quiet = ready ? quiet + 1 : 0
     }
 
@@ -203,7 +209,7 @@ func measureMotion(path, output: string, width, height, frames: u32, options: Op
 
     // The first frames of the path start from settled histories: the saved ones come after them.
     deref stage = "motion"
-    timings = {last: timings.last}
+    timings     = {last: timings.last}
     var saved: Array!{u32}
     for index in options.motionFrames
     {

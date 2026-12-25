@@ -178,12 +178,10 @@ func bakerKey(seed: u64)->Cook.Key
     let tiers: [2] Cook.Tier = [{path: localPath}, {path: nasPath, shared: true}]
     var cache: Cook.Cache
     cache.open({tiers: tiers, sharedTimeout: PatientTimeout, localBudget: size * 7 / 2})
-    func pause() => Threading.Thread.sleep(Time.Duration.fromMilliseconds(20))
-
     for i in 3
     {
         cache.publish(Baker, keys[i], packs[i].toSlice())
-        pause()
+        waitForFileClock()
     }
 
     // The first is used again without writing its recent timestamp. The second is now the least recently used.
@@ -192,7 +190,7 @@ func bakerKey(seed: u64)->Cook.Key
     Swag.require(cache.lookup(Baker, keys[0], null, coalesceTouch: true).tier == 0)
     let after = expect File.info(firstPath)
     Swag.require(before.lastWriteTime == after.lastWriteTime)
-    pause()
+    waitForFileClock()
     cache.publish(Baker, keys[3], packs[3].toSlice())
     let entries = expect cache.entries(0)
     Swag.require(entries.count == 3)

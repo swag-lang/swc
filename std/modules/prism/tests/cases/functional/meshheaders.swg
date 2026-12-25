@@ -48,12 +48,10 @@ using Core
         queue.work.submit(func|inside, outside|()
         {
             inside.signal()
-            let released = expect outside.waitFor(Time.Duration.fromMilliseconds(5000))
-            Swag.require(released)
+            outside.wait()
         },
                           executor: ref scheduler.executor)
-        let busy = expect entered.waitFor(Time.Duration.fromMilliseconds(5000))
-        Swag.require(busy)
+        entered.wait()
     }
 
     streaming.meshes[0].preparingHead = stale

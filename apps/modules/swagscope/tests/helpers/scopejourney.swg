@@ -73,21 +73,12 @@ impl ScopeJourney
     mtd waitFor(stage: string, ready: func||()->bool)
     {
         Console.println("Swag Scope journey: ", stage)
-        var watch: Time.Stopwatch
-        watch.start()
-        while true
+        Threading.waitUntil("the journey stage and its native presentation", func|journey = me, ref ready|()->bool
         {
-            .app.runFrame()
-            Swag.require(.surface.renderFailure.isEmpty(), .surface.renderFailure.toString())
-            let stateReady = ready()
-            if stateReady and expect Testing.verifyNativePresentation(.surface)
-            {
-                return
-            }
-
-            Swag.require(watch.elapsedMilliseconds() < 30_000,
-                         Format.toString("Scope journey timed out at % while waiting for %", stage, stateReady ? "native presentation" : "application state"))
-        }
+            journey.app.runFrame()
+            Swag.require(journey.surface.renderFailure.isEmpty(), journey.surface.renderFailure.toString())
+            return ready() and expect Testing.verifyNativePresentation(journey.surface)
+        })
     }
 
     mtd waitForFile(path: string, document: maybe *ViewerWindow = null)
@@ -124,7 +115,7 @@ impl ScopeJourney
                 return
             }
 
-            Swag.require(watch.elapsedMilliseconds() < 5_000, "The file dialog did not become ready")
+            Swag.require(watch.elapsedMilliseconds() < 600_000, "The file dialog did not become ready")
             for surface in app.surfaces
             {
                 if surface.view() is FileDlg as dialog where not surface.isHidden

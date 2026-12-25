@@ -20,6 +20,8 @@ INTERFACE = re.compile(r"^'(?P<name>.+?)' does not say '(?P<clauses>.+)', which 
 TOO_LARGE = re.compile(r"^'(?P<name>.+?)' handles more places than the memory checker can follow$")
 # The modules whose public functions say all that they do. Add one here once it has no finding left.
 MODULES = ('core', 'net', 'truetype', 'audio', 'video', 'screen', 'pixel')
+# Calls the generic functions of a module, which have no body to check where nothing calls them.
+CALLS = 'tests/cases/functional/clauses.swg'
 # A function can have another body, or exist, on one system only.
 SYSTEMS = ('linux', 'windows')
 
@@ -62,6 +64,8 @@ def check(compiler, root, module):
     for system in SYSTEMS:
         command = [str(compiler), 'sema', '--module', str(root / 'std/modules' / module), '--os', system,
                    '-bc', 'release', '--check-clauses']
+        if (root / 'std/modules' / module / CALLS).is_file():
+            command += ['--file', CALLS]
         result = subprocess.run(command, capture_output=True, text=True, encoding='utf-8', check=False)
         found, others = read_findings(module, result.stdout + result.stderr)
         if others or result.returncode and not found:

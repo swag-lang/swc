@@ -183,6 +183,7 @@ public impl ByteStream
 
     // Writes a value of type `T` in big-endian byte order.
     mtd writeBigEndian!{T}(value: T)
+        where ends .writeBuffer.buffer
     {
         .writeNative!{T}(Math.nativeToBigEndian(value))
     }

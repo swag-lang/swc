@@ -461,8 +461,10 @@ private impl JumpThreader
             return {}
         }
 
-        var block = before
-        var next  = .join
+        let source   = .sourceOf(function, graph, before, inst.a)
+        var isCopied = false     // The code being read comes before the copy
+        var block    = before
+        var next     = .join
         for MaxSteps
         {
             let last    = function.terminatorOf(block)
@@ -478,10 +480,15 @@ private impl JumpThreader
                     continue
                 }
 
-                // What the test compared must still be there.
+                // What the test compared must still be there. The variable can be a copy of what an earlier one compared.
                 if test.dst == inst.a
                 {
-                    return {}
+                    if source == NoValue
+                    {
+                        return {}
+                    }
+
+                    isCopied = true
                 }
 
                 if isFound or test.dst != last.dst
@@ -492,7 +499,7 @@ private impl JumpThreader
                 isFound = true
                 if (test.op == .Eq or test.op == .Ne) and
                    test.type == inst.type and
-                   test.a == inst.a and
+                   (test.a == source or test.a == inst.a and not isCopied) and
                    .isEqual(function, test.b, inst.b)
                 {
                     return {true, (last.a == next) == (test.op == inst.op) ? 1_u64 : 0}
@@ -510,6 +517,37 @@ private impl JumpThreader
         }
 
         return {}
+    }
+
+    // Returns the value, written once, that the variable `value` was last a copy of at the end of `before`, or `NoValue`.
+    mtd sourceOf(function: *IrFunction, graph: *const FlowGraph, before, value: u32)->u32
+    {
+        const MaxSteps = 4
+        var block = before
+        for MaxSteps
+        {
+            let it = function.blocks[block]
+            var at = it.first + it.count
+            while at != it.first
+            {
+                at -= 1
+                let inst = ref function.code[at]
+                if writesValue(inst) and inst.dst == value
+                {
+                    return inst.op == .Copy and not .definitions!.isVariable[inst.a] ? inst.a : NoValue
+                }
+            }
+
+            let predecessors = graph.predecessorsOf(block)
+            if predecessors.count != 1
+            {
+                break
+            }
+
+            block = predecessors[0]
+        }
+
+        return NoValue
     }
 
     mtd const isWritten(value: u32)->bool

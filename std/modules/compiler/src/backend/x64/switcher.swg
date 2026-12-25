@@ -24,14 +24,14 @@ struct Switcher
     private
     {
         target:       maybe *Body
-        value:        u32               // The integer that the tests read
+        value:        u32     // The integer that the tests read
         type:         IrType
         predecessors: Array!{u32}
-        chainOf:      Array!{u32}       // First block of the tests that each block belongs to, or `NoValue`
-        chain:        Array!{u32}       // Blocks of the current tests, the first one first
-        limits:       Array!{u64}       // Values whose tests can differ from the ones of the value before
-        planned:      Array!{u32}       // Blocks of all the tests to replace
-        moved:        Array!{u32}       // New position of each instruction
+        chainOf:      Array!{u32}     // First block of the tests that each block belongs to, or `NoValue`
+        chain:        Array!{u32}     // Blocks of the current tests, the first one first
+        limits:       Array!{u64}     // Values whose tests can differ from the ones of the value before
+        planned:      Array!{u32}     // Blocks of all the tests to replace
+        moved:        Array!{u32}     // New position of each instruction
         newIndex:     Array!{u32}
         insts:        Array!{Inst}
         blocks:       Array!{Block}
@@ -41,7 +41,7 @@ struct Switcher
 private const MinTests       = 4_u64
 private const MinTargets     = 3_u32
 private const MaxTests       = 64_u64
-private const MaxTestSize    = 12_u32      // Instructions of a block that holds one, removed ones included
+private const MaxTestSize    = 12_u32     // Instructions of a block that holds one, removed ones included
 private const MaxEntries     = 1024_u64
 private const EntriesPerTest = 8_u64
 private const EntriesPerRun  = 12_u64     // Entries for each run of values that leaves the main path
@@ -194,7 +194,10 @@ private impl Switcher
             compare = second and isIntegerCompare(second.op) ? second : .body().onlyDef(compare.a)
         }
 
-        if not compare or not isIntegerCompare(compare.op) or not .isPlain(compare) or not (compare.flags & .ImmB)
+        if not compare or
+           not isIntegerCompare(compare.op) or
+           not .isPlain(compare) or
+           not (compare.flags & .ImmB)
         {
             return false
         }
@@ -202,14 +205,17 @@ private impl Switcher
         .value = compare.a
         .type  = .body().values[.value].type
         let sum = .body().onlyDef(.value)
-        if sum and sum.op == .Add and (sum.flags & .ImmB) and .isPlain(sum) and .body().values[sum.a].defs == 1
+        if sum and
+           sum.op == .Add and
+           (sum.flags & .ImmB) and
+           .isPlain(sum) and
+           .body().values[sum.a].defs == 1
         {
             .value = sum.a
         }
 
         return .type != .F32 and .type != .F64
     }
-
 
     // Tells whether `inst` only does what its operation says, on values and constants.
     mtd const isPlain(inst: *const Inst)->bool => inst.form == .None and not (inst.flags & (.MemA | .MemB))
@@ -575,7 +581,9 @@ private impl Switcher
             return
         }
 
-        if not isIntegerCompare(inst.op) or not (inst.flags & .ImmB) or not .offsetOf(inst.a, ref offset)
+        if not isIntegerCompare(inst.op) or
+           not (inst.flags & .ImmB) or
+           not .offsetOf(inst.a, ref offset)
         {
             return
         }
@@ -584,14 +592,9 @@ private impl Switcher
         .addLimit(inst.imm + #wrap 1 - #wrap offset)
         switch inst.op
         {
-        case .LtU, .LeU:
-            .addLimit(0 - #wrap offset)
-
-        case .LtS, .LeS:
-            .addLimit((1_u64 << ((8_u32 << sizeLog2(inst.type)) - 1)) - #wrap offset)
-
-        default:
-            break
+        case .LtU, .LeU: .addLimit(0 - #wrap offset)
+        case .LtS, .LeS: .addLimit((1_u64 << ((8_u32 << sizeLog2(inst.type)) - 1)) - #wrap offset)
+        default:         break
         }
     }
 

@@ -544,13 +544,16 @@ func requireCancelled(document: *const Document, isRunning: bool)
 {
     if not Swag.workerCount()
     {
+        reportSkippedCase()
         return
     }
 
     var text = document.text()
-    var task: Swag.Task!{bool}
-    task.submit(func|ref text, isRunning|()->bool
+    var started: Swag.AtomicFlag
+    var task:    Swag.Task!{bool}
+    task.submit(func|ref text, ref started, isRunning|()->bool
     {
+        discard started.raise()
         while not isRunning and not Swag.isCancelled()
         {
             Threading.Thread.sleep(1_ms)
@@ -563,11 +566,8 @@ func requireCancelled(document: *const Document, isRunning: bool)
         return error.value() is ImportCancelledError or (isRunning and error.value() == null)
     })
 
-    if isRunning
-    {
-        Threading.Thread.sleep(3_ms)
-    }
-
+    // The cancellation may reach the import at any of its steps, or after it: each is accepted.
+    Threading.waitUntil("the import task starts", func|ref started|()->bool => started.isRaised())
     task.cancel()
     Swag.require(expect task.take())
 }

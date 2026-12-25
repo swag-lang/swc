@@ -4,14 +4,15 @@ using Core, Gui, Gui.Testing, Viewers
 
 internal func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults)
 {
-    for 4_096 where pane.timer
+    Threading.waitUntil("the reads of the search results to end", func|host, pane|()->bool
     {
-        host.fireTimer(pane.timer)
         if pane.timer
         {
-            Threading.Thread.sleep(1_ms)
+            host.fireTimer(pane.timer)
         }
-    }
+
+        return pane.timer == null
+    })
 
     Swag.require(pane.timer == null,
                  Format.toString("Search result reads still scheduled (pending %, done %, cached %, rows %).",
@@ -637,25 +638,19 @@ internal func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults
 
     window.sendCommandEvent(ViewerCommands.SearchResults)
     let pane = window.searchResults
-    for 4_096 where pane.snippets.isEmpty()
+    Threading.waitUntil("the snippet of the result", func|host = ref host, pane|()->bool
     {
         host.fireTimer(pane.timer)
-        if pane.snippets.isEmpty()
-        {
-            Threading.Thread.sleep(1_ms)
-        }
-    }
+        return not pane.snippets.isEmpty()
+    })
 
     Swag.require(pane.snippets.count == 1 and pane.snippets[0] == "needle")
     Swag.require(pane.lineNumbers.isEmpty() and pane.loadLineEnd == 1)
-    for 4_096 where pane.lineCursor.offset == 0
+    Threading.waitUntil("the line numbering to start", func|host = ref host, pane|()->bool
     {
         host.fireTimer(pane.timer)
-        if pane.lineCursor.offset == 0
-        {
-            Threading.Thread.sleep(1_ms)
-        }
-    }
+        return pane.lineCursor.offset != 0
+    })
 
     Swag.require(pane.lineCursor.offset == ViewerSearchResults.LineReadBudget and pane.lineNumbers.isEmpty())
     Swag.require(pane.load.isPending() or pane.load.isDone())
@@ -666,14 +661,11 @@ internal func completeResultRows(host: *HeadlessHost, pane: *ViewerSearchResults
     Swag.require(not pane.load.isPending() and not pane.load.isDone())
 
     window.sendCommandEvent(ViewerCommands.SearchResults)
-    for 4_096 where pane.snippets.isEmpty()
+    Threading.waitUntil("the snippet of the result", func|host = ref host, pane|()->bool
     {
         host.fireTimer(pane.timer)
-        if pane.snippets.isEmpty()
-        {
-            Threading.Thread.sleep(1_ms)
-        }
-    }
+        return not pane.snippets.isEmpty()
+    })
 
     Swag.require(pane.snippets.count == 1 and pane.lineNumbers.isEmpty())
     expect File.move(path, replacement)

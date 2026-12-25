@@ -309,9 +309,9 @@ struct Option
 {
     public
     {
-        name: String     // Option name without its dashes, with a '.' at each nested struct.
+        name: String            // Option name without its dashes, with a '.' at each nested struct.
         type: typeinfo = #typeof(bool)     // Type of the value the option sets.
-        help: string = ""     // What the option takes and does, as [[Core.CommandLine.ArgParams]] declares it, or empty.
+        help: string   = ""     // What the option takes and does, as [[Core.CommandLine.ArgParams]] declares it, or empty.
     }
 }
 
@@ -615,6 +615,7 @@ private func storeArray(destination: *void, type: typeinfo, values: [..] const S
 // An explicit empty attached value such as `-name=` stays separate from the next argument.
 // String fields receive the empty value; other field types validate it normally.
 func parse!{T}(st: *T, args: [..] const string, options = ParseOptions{})->Result fail
+    where ends st
 {
     var result: #returntype
     result.destination = st

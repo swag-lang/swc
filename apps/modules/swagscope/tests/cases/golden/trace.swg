@@ -63,10 +63,7 @@ using Core, Gui, Gui.Testing, Viewers.Trace
     host.drag(left, right)
     expect view.runCommand(TraceCommands.ToggleOccurrences, [])
     window.searchBox.setText("commands")
-    for 8 where window.searchTimer
-    {
-        host.fireTimer(unwrap window.searchTimer)
-    }
+    drainViewerSearch(ref host, window)
 
     let pane = unwrap view.occurrences
     pane.selectedTracks.toggle()

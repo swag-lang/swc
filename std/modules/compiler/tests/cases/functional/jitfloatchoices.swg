@@ -14,11 +14,11 @@ private enum Choice
 // How the program chooses.
 private enum Way
 {
-    Select        // A selection
-    Inverted      // The same, on the opposite of the test
-    Branch        // A branch, that changes a variable
-    Shared        // A selection, and one of integers on the same test
-    Crowded       // The same, with more floats in use than there are registers
+    Select       // A selection
+    Inverted     // The same, on the opposite of the test
+    Branch       // A branch, that changes a variable
+    Shared       // A selection, and one of integers on the same test
+    Crowded      // The same, with more floats in use than there are registers
 }
 
 // Writes a function that compares every pair of `values`, and mixes the bits of what it chooses.
@@ -30,8 +30,8 @@ private func buildChoice(module: *IrModule, type: IrType, compare: IrOp, choice:
     let isWide = type == .F64
     let bits   = isWide ? IrType.I64 : .I32
     let values: [Count] u64 = isWide ?
-        [0x7FF8_0000_0000_0000, 0, 0x8000_0000_0000_0000, 0x7FF0_0000_0000_0000, 0xFFF0_0000_0000_0000, 0x3FF0_0000_0000_0000, 0xC000_0000_0000_0000] :
-        [0x7FC0_0000, 0, 0x8000_0000, 0x7F80_0000, 0xFF80_0000, 0x3F80_0000, 0xC000_0000]
+                              [0x7FF8_0000_0000_0000, 0, 0x8000_0000_0000_0000, 0x7FF0_0000_0000_0000, 0xFFF0_0000_0000_0000, 0x3FF0_0000_0000_0000, 0xC000_0000_0000_0000] :
+                              [0x7FC0_0000, 0, 0x8000_0000, 0x7F80_0000, 0xFF80_0000, 0x3F80_0000, 0xC000_0000]
     var b     = IrWriter.start(module, "main", .I64, [.I64, .I64, .I64, .I64])
     let sum   = b.value(.I64)
     let index = b.value(.I64)

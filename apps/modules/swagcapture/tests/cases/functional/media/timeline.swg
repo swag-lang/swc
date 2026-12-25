@@ -425,8 +425,17 @@ func testProfileVersion(file: string)->u32
         expect File.writeAllBytes(path.toString(), "data")
     }
 
+    // Only once the filesystem clock has passed it can a rewritten time be told from a kept one.
     let before = expect File.info(picture)
-    Thread.sleep(20_ms)
+    let stamp  = before.lastWriteTime
+    let probe  = Path.combine(source, "probe")
+    expect File.writeAllBytes(probe.toString(), "data")
+    Threading.waitUntil("the filesystem clock to advance", func|probe = probe.toString(), stamp|()->bool
+    {
+        expect File.touch(probe)
+        return ((expect File.info(probe)).lastWriteTime <=> stamp) > 0
+    })
+
     let moved = Library.moveFile(folder, picture)
     let after = expect File.info(moved)
     Swag.require(not File.exists(picture) and (after.lastWriteTime <=> before.lastWriteTime) == 0)

@@ -74,7 +74,7 @@ swc run --workspace hello --workspace-module hello</span></div>
         `-- src/
             `-- main.swg</span></div>
 <p><span class="code-inline">module.swg</span> runs at compile time and configures the module: its name, its backend, its dependencies. It is written in Swag like everything else. The starter selects an executable backend, and <span class="code-inline">src/main.swg</span> contains the same <span class="code-inline">#main</span> hook as the script.</p>
-<p>A build writes its files in the <span class="code-inline">.output</span> directory of the workspace, grouped by module and configuration. The code that is kept for scripts is in a cache of your user, which <span class="code-inline">swc info</span> shows.</p>
+<p>A build writes its files in the <span class="code-inline">.output</span> directory of the workspace, grouped by module and configuration. When nothing that a program comes from changed, the next build keeps its file and says that it is up to date. <span class="code-inline">--rebuild</span> compiles it again. The code that is kept for scripts is in a cache of your user, which <span class="code-inline">swc info</span> shows.</p>
 <p>Add another module to the same workspace with <span class="code-inline">swc new module tools --workspace hello</span>.</p>
 <h2 id="Choose_a_configuration">Choose a configuration</h2>
 <div class="code-block"><span class="SCde">swc build -w hello -m hello

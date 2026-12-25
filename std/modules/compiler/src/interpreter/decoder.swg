@@ -22,11 +22,11 @@ private struct ValueInfo
 // Translates the functions of a verified module to the form the interpreter runs.
 struct Decoder
 {
-    module:       maybe *const IrModule                    // Module that has the host functions
-    sources:      Array!{*const IrFunction}               // Its functions, or others to run instead
-    places:       maybe *const HashTable!{u32, u32}        // Index of each function that the code names, which is the name itself without it
-    dataAddress:  u64     // Address of the module data in the interpreter
-    tokenAddress: u64     // Address that stands for function zero
+    module:       maybe *const IrModule                 // Module that has the host functions
+    sources:      Array!{*const IrFunction}             // Its functions, or others to run instead
+    places:       maybe *const HashTable!{u32, u32}     // Index of each function that the code names, which is the name itself without it
+    dataAddress:  u64                                   // Address of the module data in the interpreter
+    tokenAddress: u64                                   // Address that stands for function zero
     code:         Array!{ByteInst}
     positions:    Array!{u32}     // Source position of each instruction
     lists:        Array!{u32}     // Registers of the call arguments
@@ -58,8 +58,8 @@ impl Decoder
     mtd clear()
         where ends .signatures
     {
-        .module  = null
-        .places  = null
+        .module = null
+        .places = null
         .sources.clear()
         .code.clear()
         .positions.clear()

@@ -130,13 +130,7 @@ func waitForPriorityChanges(thread: *const Threading.Thread)
         thread.wait()
     }
 
-    let deadline = Time.monotonicMilliseconds() + 5000
-    while not probe.ready.isRaised() and Time.monotonicMilliseconds() < deadline
-    {
-        Threading.Thread.sleep(1_ms)
-    }
-
-    Swag.require(probe.ready.isRaised())
+    Threading.waitUntil("the thread is ready", func|ref probe|()->bool => probe.ready.isRaised())
     expect thread.setPriority(.BelowNormal)
     Swag.require(threadNice(thread.id) == Math.min(normal + 1, 19))
     expect thread.setPriority(.Lowest)
@@ -153,13 +147,8 @@ func waitForPriorityChanges(thread: *const Threading.Thread)
     Swag.require(threadNice(thread.id) == (denied ? lowered : normal))
     Swag.require(thread.priority == (denied ? .Lowest : .Normal))
     thread.safeForceEnd()
-    let taskPath = Format.toString("/proc/self/task/%", thread.id)
-    while Directory.exists(taskPath) and Time.monotonicMilliseconds() < deadline
-    {
-        Threading.Thread.sleep(1_ms)
-    }
-
-    Swag.require(not Directory.exists(taskPath))
+    var taskPath = Format.toString("/proc/self/task/%", thread.id)
+    Threading.waitUntil("the ended thread leaves the process", func|ref taskPath|()->bool => not Directory.exists(taskPath))
     var finished = false
     catch thread.setPriority(.Normal) as e
     {

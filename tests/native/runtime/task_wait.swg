@@ -288,22 +288,16 @@ func withBlockedWorkers(body: func||())->bool
         })
     }
 
-    for 5000
+    // Every worker has to come to the gate. The launcher stops a test that hangs.
+    mutex.lock()
+    while started.load() != workers
     {
-        mutex.lock()
-        let ready = started.load() == workers
-        if not ready
-        {
-            discard gate.waitFor(ref mutex, 1)
-        }
-        mutex.unlock()
-        if ready
-        {
-            body()
-            return true
-        }
+        discard gate.waitFor(ref mutex, 1)
     }
-    return false
+
+    mutex.unlock()
+    body()
+    return true
 }
 
 // Waiting under a lock must not run an unrelated task that needs that lock. tryLock records

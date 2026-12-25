@@ -27,6 +27,7 @@ private func isNeverNullAs(body: *Body, node: NodeId)->bool
         return body.operatorOf(node) == .KwdRef
 
     case .Identifier:
+
         // The value of this variable is a constant, whatever its type is.
         let local = body.findLocal(body.nameOf(node))
         if local != 0 and body.locals[local - 1].isConstant
@@ -38,8 +39,8 @@ private func isNeverNullAs(body: *Body, node: NodeId)->bool
         let facts  = saveFacts(body)
         let value  = evaluateItemQuietly(body, node)
         restoreFacts(body, ref facts)
-        let type   = body.program.types.plainOf(value.type)
-        let kind   = body.kindOf(type)
+        let type = body.program.types.plainOf(value.type)
+        let kind = body.kindOf(type)
         return value.isValue() and
                not value.isKnown() and
                body.program.errors == errors and
@@ -56,7 +57,11 @@ private func isNeverNullAs(body: *Body, node: NodeId)->bool
 // Follows a variable that has just been declared with its type and an initial value.
 func followContract(body: *Body, token: TokenId, type: TypeId, init: NodeId)
 {
-    if body.expansion == 0 and not body.isLooking and not body.isDeferring and body.isFunction and body.program.types.allowsNull(type)
+    if body.expansion == 0 and
+       not body.isLooking and
+       not body.isDeferring and
+       body.isFunction and
+       body.program.types.allowsNull(type)
     {
         body.contracts.add({body.program.nameOf(body.unit, token), token, not isNeverNullAs(body, init)})
     }

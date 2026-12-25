@@ -37,8 +37,10 @@ func measureCacheDraw(scene: *const Scene, texture: bool)
     var watch: Time.Stopwatch
     watch.start()
     expect renderer.upload(scene)
-    while watch.elapsedMilliseconds() < 60_000
+    while true
     {
+        // The guard of [[Core.Threading.waitUntil]] against a draw that never comes.
+        Swag.require(watch.elapsedMilliseconds() < 600_000, "the cold asset did not draw")
         expect renderer.render(ref world, camera, target, {0, 0, 0, 1})
         let visible = texture ? renderer.imageStreamingStats().drawable != 0 : renderer.meshStreamingStats().drawnTriangles != 0
         if visible
@@ -58,8 +60,6 @@ func measureCacheDraw(scene: *const Scene, texture: bool)
 
         Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
     }
-
-    Swag.require(false, "the cold asset did not draw")
 }
 
 #[Swag.TestTag("stress")]

@@ -7,10 +7,11 @@ using Core, Core.Math
 // Waits for an asset stream loader to become idle, failing if it does not settle.
 func waitForStreamLoader(loader: *Prism.Streaming.Loader)
 {
-    var timer: Time.Stopwatch
-    timer.start()
-    Swag.helpUntil(func|loader, ref timer|()->bool => loader.isIdle() or timer.elapsedMilliseconds() >= 60_000)
-    Swag.require(loader.isIdle(), "streaming loader did not become idle")
+    Threading.waitUntil("the streaming loader is idle", func|loader|()->bool
+    {
+        discard Swag.drainWork()
+        return loader.isIdle()
+    })
 }
 
 // Distance between the centers of two squares of `texturedSquares`: far enough that a camera
@@ -235,41 +236,48 @@ func streamed(renderer: *Prism.Renderer, image: u32)->*StreamedImage
     return ref streaming.images[image]
 }
 
+// What a wait of [[drawViewUntil]] holds between its frames.
+struct DrawnView
+{
+    renderer:          *Prism.Renderer
+    world:             *const Prism.RenderWorld
+    camera:            Prism.OrbitCamera
+    target:            Prism.TargetHandle
+    budget:            u64
+    done:              func(*Prism.Renderer)->bool
+    expectedMeshBytes: maybe *const u64
+    waitForLoader:     bool
+    idle:              u32
+}
+
+impl DrawnView
+{
+    // Draws one frame and returns whether the wait is over.
+    mtd step()->bool
+    {
+        expect .renderer.render(.world, .camera, .target, {0, 0, 0, 1})
+        Swag.require(.renderer.imageStreamingStats().resident <= .budget, "the streamed images exceed their memory budget")
+        var reached = .done(.renderer)
+        if let expectedBytes = .expectedMeshBytes
+        {
+            reached = reached and .renderer.meshStreamingStats().residentBytes == deref expectedBytes
+        }
+
+        if not .waitForLoader
+        {
+            return reached
+        }
+
+        .idle = reached and .renderer.isStreamingSettled() ? .idle + 1 : 0
+        return .idle >= .renderer.frames.count() + 2
+    }
+}
+
 // Draws frames of `world` seen by `camera` into `target` until `done` and the optional mesh byte
 // count hold, requiring after each frame that the streamed images hold at most `budget` bytes.
-// The image loader also settles by default; `waitForLoader` may be false when only residency matters.
+// The streaming also settles by default; `waitForLoader` may be false when only residency matters.
 func drawViewUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, budget: u64, done: func(*Prism.Renderer)->bool, expectedMeshBytes: maybe *const u64 = null, waitForLoader: bool = true)
 {
-    var timer: Time.Stopwatch
-    timer.start()
-    while timer.elapsedMilliseconds() < 60_000
-    {
-        expect renderer.render(world, camera, target, {0, 0, 0, 1})
-        let stats = renderer.imageStreamingStats()
-        Swag.require(stats.resident <= budget, "the streamed images exceed their memory budget")
-        var meshReady = true
-        if let expectedBytes = expectedMeshBytes
-        {
-            meshReady = renderer.meshStreamingStats().residentBytes == deref expectedBytes
-        }
-
-        if done(renderer) and
-           meshReady and
-           (not waitForLoader or (stats.loader.reading == 0 and stats.loader.decoding == 0))
-        {
-            return
-        }
-
-        Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
-    }
-
-    let meshes = renderer.meshStreamingStats()
-    let images = renderer.imageStreamingStats()
-    Console.printf("streaming did not settle: mesh % bytes, % resident, image % bytes, % reads, % decodes\n",
-                   meshes.residentBytes,
-                   meshes.resident,
-                   images.resident,
-                   images.loader.reading,
-                   images.loader.decoding)
-    Swag.require(false, "the requested streaming state did not settle")
+    var view = DrawnView{renderer: renderer, world: world, camera: camera, target: target, budget: budget, done: done, expectedMeshBytes: expectedMeshBytes, waitForLoader: waitForLoader}
+    Threading.waitUntil("the requested streaming state settles", func|view = ref view|()->bool => view.step())
 }

@@ -150,14 +150,13 @@ using Core, Pixel, Pdf
 
 func finishRaster(app: *Application, view: *PdfView)
 {
-    var wait: Time.Stopwatch
-    wait.start()
-    while view.raster.page and wait.elapsedMilliseconds() < 5_000
+    Threading.waitUntil("the rasterization of the page", func|app, view|()->bool
     {
         app.runFrame()
-    }
+        return not view.raster.page
+    })
 
-    Swag.require(not view.raster.page and view.surface!.renderFailure.isEmpty())
+    Swag.require(view.surface!.renderFailure.isEmpty())
 }
 
 #[Swag.TestTag("integration.host.windows")]

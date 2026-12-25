@@ -4,19 +4,7 @@ using Core, Gui, Gui.Testing, Viewers
 
 func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
 {
-    var steps = 0_u32
-    while window.searchTimer and steps < 4_096
-    {
-        host.fireTimer(window.searchTimer)
-        if window.searchTimer and not window.searchStream.isOpen()
-        {
-            Threading.Thread.sleep(1_ms)
-        }
-
-        steps += 1
-    }
-
-    Swag.require(window.searchTimer == null)
+    drainViewerSearch(host, window)
 }
 
 // Live typing over a scrolled source counts the matches without returning to the top.
@@ -66,12 +54,18 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
         for query in ["m", "maybe"]
         {
             window.searchBox.setText(query)
-            for 32 where window.searchTimer
+            Threading.waitUntil("the live search to end", func|host = ref host, window, editor, origin|()->bool
             {
-                host.fireTimer(unwrap window.searchTimer)
+                if not window.searchTimer
+                {
+                    return true
+                }
+
+                host.fireTimer(window.searchTimer)
                 discard host.render(window)
                 Swag.require(editor.scrollPosition() == origin)
-            }
+                return not window.searchTimer
+            })
 
             Swag.require(window.searchComplete and window.searchMatches.count != 0)
             if query == "m"
@@ -290,16 +284,14 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
         window.setSearchOption(ViewerCommands.RegularExpression)
         window.searchBox.setText("alpha[0-9]+")
         completeFind(ref host, window)
-        let deadline = Time.monotonicMilliseconds() + 10_000
-        while (window.searchMatches.count != 2 or
-               window.searchCountLabel.text() != "1/2" or
-               not window.searchOverlay.isLocallyVisible()) and
-              Time.monotonicMilliseconds() < deadline
+        Threading.waitUntil("both matches to be marked", func|host = ref host, window|()->bool
         {
             host.fireTimers()
             discard host.render(window)
-            Threading.Thread.sleep(1_ms)
-        }
+            return window.searchMatches.count == 2 and
+                   window.searchCountLabel.text() == "1/2" and
+                   window.searchOverlay.isLocallyVisible()
+        })
 
         Swag.require(window.searchMatches.count == 2 and window.searchCountLabel.text() == "1/2",
                      Format.toString("% search: % matches, readout '%', complete %, error '%'",
@@ -376,12 +368,12 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     view.load.start(func|view, ref fileName, ref entered, ref release|()->Epub.Book fail
     {
         entered.signal()
-        discard try release.waitFor(5_s)
+        release.wait()
         return try Epub.Book.load(fileName, func|view|(progress) { view.publishLoadingProgress(progress) })
     },
                     view)
     defer release.signal()
-    Swag.require(expect entered.waitFor(5_s))
+    entered.wait()
     Swag.require(view.load.isPending())
     window.showSearch()
     window.searchBox.setText("Paragraph 0.")
@@ -769,13 +761,11 @@ func completeFind(host: *Testing.HeadlessHost, window: *ViewerWindow)
     let view = assume cast(*PdfDocument.Panel, window.instances[window.activeChoiceIndex].view)
     view.pdfView.extractText()
     expect File.delete(fileName)
-    var attempts = 0
-    while not view.pdfView.textCoverage().complete and attempts < 5_000
+    Threading.waitUntil("the text of the document to be extracted", func|host = ref host, view|()->bool
     {
-        Threading.Thread.sleep(1_ms)
         host.pump()
-        attempts += 1
-    }
+        return view.pdfView.textCoverage().complete
+    })
 
     host.pump()
     let coverage = view.pdfView.textCoverage()

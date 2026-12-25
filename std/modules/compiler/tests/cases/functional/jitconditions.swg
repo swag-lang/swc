@@ -32,7 +32,7 @@ impl ConditionWriter
 
     mtd compare()
     {
-        const Ops: [6] IrOp = [.Eq, .Ne, .LtS, .LeS, .LtU, .LeU]
+        const Ops:    [6] IrOp = [.Eq, .Ne, .LtS, .LeS, .LtU, .LeU]
         const Floats: [4] IrOp = [.EqF, .NeF, .LtF, .LeF]
         if .next(4) == 0
         {
@@ -61,9 +61,15 @@ impl ConditionWriter
         let truth = .truths[.next(cast(u32, .truths.count))]
         switch .next(12)
         {
-        case 0:  .compare()
-        case 1:  .b.copy(.variable(), .b.binary(.Add, .type, .variable(), .variable()))
-        case 2:  .b.store(.type, .memory, .variable(), cast(u64, .next(3)) * 8)
+        case 0:
+            .compare()
+
+        case 1:
+            .b.copy(.variable(), .b.binary(.Add, .type, .variable(), .variable()))
+
+        case 2:
+            .b.store(.type, .memory, .variable(), cast(u64, .next(3)) * 8)
+
         case 3:
             if .next(2)
             {

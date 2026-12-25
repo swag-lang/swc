@@ -104,6 +104,7 @@ impl CacheFixture
     let gpu: IDevice = device
     if not gpu.features().storageBuffers
     {
+        reportSkippedCase()
         return
     }
 
@@ -130,6 +131,7 @@ impl CacheFixture
     let gpu: IDevice = device
     if not gpu.features().storageBuffers
     {
+        reportSkippedCase()
         return
     }
 

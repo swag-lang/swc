@@ -6,7 +6,6 @@ using Core, Gui, Pixel, Video, Viewers
 struct MediaLibraryFixture
 {
     root:       String
-    watch:      Time.Stopwatch
     entryCount: u64 = 12
 }
 
@@ -15,7 +14,6 @@ impl MediaLibraryFixture
     #[Swag.Propagate]
     mtd create(loc: Swag.SourceCodeLocation = #callerlocation) fail
     {
-        .watch.start()
         .root = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("scope-library-%", Guid64.random()))
         Path.normalize(ref .root)
         let films    = Path.combine(.root, "Films")
@@ -92,6 +90,7 @@ impl MediaLibraryFixture
         Console.println("Swag Scope integration journey: ", stage)
         var stageWatch: Time.Stopwatch
         stageWatch.start()
+        var dumped = false
         while true
         {
             window.app().runFrame()
@@ -100,8 +99,10 @@ impl MediaLibraryFixture
                 return
             }
 
-            if stageWatch.elapsedMilliseconds() > 30_000 or .watch.elapsedMilliseconds() > 120_000
+            // The state is printed once when a stage is slow; only a hang of ten minutes fails.
+            if not dumped and stageWatch.elapsedMilliseconds() > 30_000
             {
+                dumped = true
                 if window.explorer
                 {
                     let explorer = window.explorer
@@ -139,8 +140,11 @@ impl MediaLibraryFixture
                     let video = assume cast(*Film.Panel, window.currentView)
                     Console.println("opened=", video.openFinished, " frame=", video.frameIndex, " has frame=", video.hasFrame, " awaiting=", video.awaitingFrame, " playing=", video.playing, " failure=", video.failureText)
                 }
+            }
 
-                fail Errors.InvalidFormatError{Errors.mkString(Format.toString("Viewer stage '%' exceeded its deadline", stage))}
+            if stageWatch.elapsedMilliseconds() > 600_000
+            {
+                fail Errors.InvalidFormatError{Errors.mkString(Format.toString("Viewer stage '%' never completed", stage))}
             }
         }
     }

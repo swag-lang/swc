@@ -306,41 +306,67 @@ func cookDirectory()->String
     return result
 }
 
-// Draws frames of `world` seen by `camera` into `target` until `done` holds, the loader of the
-// primitives reads, decodes and holds nothing, and no draw is in a crossfade between levels, for
-// enough frames in a row that no demand is still on its way to the loader.
-func drawMeshesUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, done: func(*Prism.Renderer)->bool)
+// What a wait for a streamed view holds between its frames.
+struct StreamedView
 {
-    // An empty loader alone does not mean that nothing is missing: the next frame requests the
-    // levels this one measures, above all those of a primitive that has just read its cluster
-    // hierarchy, and the clusters a cut on the GPU asks for come back with its frame slot.
-    let settled = renderer.frames.count() + 2
-    var idle    = 0_u32
-    var timer: Time.Stopwatch
-    timer.start()
-    while timer.elapsedMilliseconds() < 180_000
-    {
-        expect renderer.render(world, camera, target, {0, 0, 0, 1})
-        let meshStats = renderer.meshStreamingStats()
-        let stats     = meshStats.loader
-        let quiet     = stats.queued == 0 and
-                        stats.reading == 0 and
-                        stats.waiting == 0 and
-                        stats.decoding == 0 and
-                        stats.ready == 0 and
-                        meshStats.pendingPacks == 0 and
-                        meshStats.fading == 0 and
-                        done(renderer)
-        idle = quiet ? idle + 1 : 0
-        if idle == settled
-        {
-            return
-        }
+    renderer: *Prism.Renderer
+    world:    *const Prism.RenderWorld
+    camera:   Prism.OrbitCamera
+    target:   Prism.TargetHandle
+    done:     func(*Prism.Renderer)->bool
+    idle:     u32     // Consecutive frames that found the streaming settled and `done`.
+}
 
-        Threading.Thread.sleep(Time.Duration.fromMilliseconds(1))
+impl StreamedView
+{
+    // Draws one frame, and reports whether `done` held and the streaming stayed settled over
+    // enough frames for what a frame measured to come back and ask for more: an empty loader alone
+    // does not mean that nothing is missing, above all for a primitive that has just read its
+    // cluster hierarchy, and for the clusters a cut on the GPU asks for with its frame slot.
+    mtd step()->bool
+    {
+        expect .renderer.render(.world, .camera, .target, {0, 0, 0, 1})
+        .idle = .done(.renderer) and .renderer.isStreamingSettled() ? .idle + 1 : 0
+        return .idle >= .renderer.frames.count() + 2
     }
 
-    Swag.require(false, "the streamed primitives did not settle")
+    // Draws until [[StreamedView.step]] holds.
+    mtd settle()
+    {
+        .idle = 0
+        let view = me
+        Threading.waitUntil("the streamed view settles", func|view|()->bool => view.step())
+    }
+
+    // Draws until two settled runs of frames in a row load and release no cluster: the demand of a
+    // cut on the GPU comes back a few frames late, and may ask for more after a settled run.
+    mtd settleClusters()
+    {
+        let view = me
+        Threading.waitUntil("a settled run of frames loads and releases no cluster", func|view|()->bool
+        {
+            view.settle()
+            let before = view.renderer.meshStreamingStats()
+            view.settle()
+            let after = view.renderer.meshStreamingStats()
+            return after.loadedRegions == before.loadedRegions and after.releasedRegions == before.releasedRegions
+        })
+    }
+}
+
+// Draws frames of `world` seen by `camera` into `target` until `done` holds and the streaming
+// stays settled.
+func drawMeshesUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, done: func(*Prism.Renderer)->bool)
+{
+    var view = StreamedView{renderer: renderer, world: world, camera: camera, target: target, done: done}
+    view.settle()
+}
+
+// Draws as [[drawMeshesUntil]], until settled runs of frames load and release no cluster either.
+func drawClustersUntil(renderer: *Prism.Renderer, world: *const Prism.RenderWorld, camera: Prism.OrbitCamera, target: Prism.TargetHandle, done: func(*Prism.Renderer)->bool)
+{
+    var view = StreamedView{renderer: renderer, world: world, camera: camera, target: target, done: done}
+    view.settleClusters()
 }
 
 // One flat face of `writeFacesDocument`: a rectangle centered on `center`, spanning `u` and `v`

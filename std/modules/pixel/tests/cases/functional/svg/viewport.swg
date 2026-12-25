@@ -50,7 +50,7 @@ using Swag, Core
 // A cancelled regional render returns no pixels and the drawing remains reusable.
 #test
 {
-    if not Swag.workerCount()
+    if Swag.jit()
     {
         return
     }
@@ -61,11 +61,17 @@ using Swag, Core
         </svg>
         """
     var drawing = expect Svg.Drawing.parse(Source, {preferScanFills: true})
-    var started: Swag.AtomicFlag
-    var task:    Swag.Task!{bool}
+    var started: Sync.Event
+    started.init()
+
+    // A thread of its own, so that no worker count can make the submission run here and wait for itself. The task
+    // comes first, to outlive the thread that runs it.
+    var task:   Swag.Task!{bool}
+    var worker: Swag.Executor
+    worker.start()
     task.submit(func|ref drawing, ref started|()->bool
     {
-        discard started.raise()
+        started.signal()
         while not Swag.isCancelled()
         {
             Threading.Thread.sleep(1_ms)
@@ -74,13 +80,10 @@ using Swag, Core
         let scaled = drawing.rasterizeRegion(0, 0, 32, 32, 1)
         let fitted = drawing.rasterizeRegion(0, 0, 32, 32, Math.Vector2{32, 32})
         return not scaled.isValid() and not fitted.isValid()
-    })
+    },
+                executor: ref worker)
 
-    while not started.isRaised()
-    {
-        Threading.Thread.sleep(1_ms)
-    }
-
+    started.wait()
     task.cancel()
     Swag.require(expect task.take())
     let restored = drawing.rasterizeRegion(0, 0, 32, 32, 1)

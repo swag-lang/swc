@@ -36,7 +36,7 @@ private const Setup = "#import(\"core\", location: \"swag@std\")\n#run\n{\n    l
 """))
 
     // This process can be isolated too, in a directory with the same number.
-    let kept = Path.combine(Env.getSpecialDirectory(.Temp), "swc-kept.txt")
+    let kept = Path.combine(Env.getSpecialDirectory(.Temp), Format.toString("swc-kept-%.txt", Guid64.random()))
     expect File.writeAllText(kept, "kept")
     defer expect File.delete(kept)
 

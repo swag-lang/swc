@@ -251,6 +251,18 @@ private struct Campaign
     holes:    [FaultCount] String     // The first accepted function that has this fault
 }
 
+// Returns all that the compiler says of a source.
+private func textOf(list: *const DiagnosticList)->String
+{
+    var result: String
+    for ref item in list.items
+    {
+        result.append(Format.toString("% % % %\n", item.start, item.length, item.id.name(), item.message))
+    }
+
+    return result
+}
+
 // Writes some functions, asks the checkers about them, and runs them all.
 private func attack(campaign: *Campaign, seed, count: u32, isWide: bool)
 {
@@ -265,7 +277,12 @@ private func attack(campaign: *Campaign, seed, count: u32, isWide: bool)
     }
 
     let judged = ParsedSources.from([writer.text.toString(), Swag.makeString(ref Support[0], Support.count)])
-    discard lowerSources(judged.sources.toSlice())
+    discard lowerSources(judged.sources.toSlice(), {workers: 1})
+
+    // Neither the number of threads nor another run changes a word.
+    let again = ParsedSources.from([writer.text.toString(), Swag.makeString(ref Support[0], Support.count)])
+    discard lowerSources(again.sources.toSlice(), {workers: 4})
+    Swag.require(textOf(ref judged.units[0].diagnostics) == textOf(ref again.units[0].diagnostics))
     var isRefused: Array!{bool}
     isRefused.resize(count)
     for ref item in judged.units[0].diagnostics.items where Utf8.startsWith(item.id.name(), "strict_err_")

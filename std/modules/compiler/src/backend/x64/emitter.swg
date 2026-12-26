@@ -2814,7 +2814,7 @@ private impl Emitter
 
         let target = dst != NoReg and (same or not reads(right, dst)) ? dst : R10
         let held   = inst.flags & .MemB ? right : .kept(right, inst.b)
-        let isHeld = held.reg != right.reg and (same or left != NoReg)
+        let isHeld = held.reg == R10 and right.reg == NoReg and (same or left != NoReg)
         if isHeld and target == R10 and left != NoReg and what != .Sub
         {
             // The second operand is already there.
@@ -2952,7 +2952,7 @@ private impl Emitter
         let same   = dst != NoReg and left == dst
         let target = dst != NoReg and (same or not reads(right, dst)) ? dst : R10
         let held   = inst.flags & .MemB ? right : .kept(right, inst.b)
-        let isHeld = held.reg != right.reg and left != NoReg
+        let isHeld = held.reg == R10 and right.reg == NoReg and left != NoReg
         if isHeld and target == R10
         {
             .asm.imul(wide, R10, regOperand(left))

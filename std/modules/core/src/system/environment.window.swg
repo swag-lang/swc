@@ -1,5 +1,6 @@
 #global public
 #global namespace Env
+#global #[Swag.StrictSafety]
 
 // Handles a window paint request.
 alias WindowPaintCallback = func||(*Window)

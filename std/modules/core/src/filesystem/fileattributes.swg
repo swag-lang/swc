@@ -1,5 +1,6 @@
 #global public
 #global namespace File
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Describes the characteristics of a file or directory.
 #[Swag.EnumFlags]

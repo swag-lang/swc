@@ -1,4 +1,5 @@
 #global namespace Input
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Swag
 

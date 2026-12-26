@@ -1,5 +1,6 @@
 #global public
 #global namespace Directory
+#global #[Swag.StrictSafety]
 
 // Selects and filters the entries returned by [[Core.Directory.enumerate]].
 struct EnumerationOptions

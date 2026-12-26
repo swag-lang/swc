@@ -1,4 +1,5 @@
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 #foreignlib("advapi32")
 using Swag

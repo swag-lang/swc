@@ -1,5 +1,6 @@
 #global public
 #global namespace Input
+#global #[Swag.StrictSafety]
 
 // Captures the pressed keys at one update.
 struct KeyboardState

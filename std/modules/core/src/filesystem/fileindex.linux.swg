@@ -1,6 +1,7 @@
 #global if #os == Swag.TargetOs.Linux
 #global internal
 #global namespace FileIndex
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Linux has no persistent filesystem-wide change journal.
 func journalNative(_: string)->JournalStamp => {}

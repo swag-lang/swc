@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 const AT_FDCWD            = -100_s32
 const AT_SYMLINK_NOFOLLOW = 0x100_s32

@@ -1,6 +1,7 @@
 #global namespace Math
 #global namespace Geometry
 #global public
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Returns whether `point` lies inside or on the axis-aligned ellipse centered at `center` with the radii `radiusX` and `radiusY`.
 //

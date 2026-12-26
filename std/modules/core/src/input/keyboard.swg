@@ -1,5 +1,6 @@
 #global public
 #global namespace Input
+#global #[Swag.StrictSafety]
 
 // Tracks keyboard state, transitions, and configurable key repetition.
 struct Keyboard

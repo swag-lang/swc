@@ -1,5 +1,6 @@
 #global public
 #global namespace Crypto
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Stores an HMAC-SHA-224 result as 28 bytes in network order.
 alias HmacSha224Digest = [28] u8

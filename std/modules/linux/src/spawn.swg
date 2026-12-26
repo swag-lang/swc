@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 const POSIX_SPAWN_RESETIDS   = 0x01_s16
 const POSIX_SPAWN_SETPGROUP  = 0x02_s16

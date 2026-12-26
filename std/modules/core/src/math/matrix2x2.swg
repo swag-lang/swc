@@ -1,5 +1,6 @@
 #global namespace Math
 #global public
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Stores a 2 by 2 floating-point matrix in row-major order and transforms row vectors.
 struct Matrix2x2

@@ -1,4 +1,5 @@
 #global export
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Identifies which Internet Protocol address family an address uses.
 enum AddressFamily

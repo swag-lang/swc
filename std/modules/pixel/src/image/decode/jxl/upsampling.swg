@@ -1,6 +1,7 @@
 //! Format: JPEG XL upsampling.
 //! Role: Enlarges planes with the predefined or transmitted interpolation kernels.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 #global #[Swag.Safety(.NaN, false)]
@@ -46,19 +47,24 @@ const KernelEight: [210] f32 = [
 
 struct UpsampleWork
 {
-    source:  *const FloatPlane
-    target:  *FloatPlane
+    #[Swag.View]
+    source: *const FloatPlane
+
+    // 25 weights for each output position within a source sample.
+    #[Swag.View]
+    weights: [..] const f32
     factor:  u32
-    weights: Array!{f32}     // 25 weights for each output position within a source sample.
+
+    // Size and row of the enlarged plane.
+    width, height, stride: u32
 }
 
 func expandKernel(kernels: *const Upsampling, factor: u32)->Array!{f32}
 {
-    let custom = factor == 2 ? kernels.two.toSlice() : (factor == 4 ? kernels.four.toSlice() : kernels.eight.toSlice())
-    var table: [*] const f32 = custom.buffer
-    if not custom.count
+    var table = factor == 2 ? kernels.two.toSlice() : (factor == 4 ? kernels.four.toSlice() : kernels.eight.toSlice())
+    if not table.count
     {
-        table = factor == 2 ? KernelTwo.buffer : (factor == 4 ? KernelFour.buffer : KernelEight.buffer)
+        table = factor == 2 ? KernelTwo[0 to] : (factor == 4 ? KernelFour[0 to] : KernelEight[0 to])
     }
 
     let half = factor / 2
@@ -86,36 +92,34 @@ func expandKernel(kernels: *const Upsampling, factor: u32)->Array!{f32}
     return #move result
 }
 
-func upsampleStrip(work: *UpsampleWork, lane, lanes: u32) fail
+// Enlarges the source rows from `start` until `end`. `target` starts with the first row that they give.
+func upsampleRows(work: *const UpsampleWork, target: [..] f32, start, end: u32)
 {
-    let source  = work.source
-    let factor  = work.factor
-    let height  = cast(u64, source.height)
-    let start   = cast(u32, height * lane / lanes)
-    let end     = cast(u32, height * (lane + 1) / lanes)
-    let weights = work.weights.storage()
-    var ring: RowRing
-    ring.open(source, start, end, 2)
+    let source = work.source
+    let factor = work.factor
+    let stride = cast(u64, source.stride)
+    let lines  = source.samples.toSlice()
+    var ring   = openRing(lines, source.stride, source.width, source.height, start, end, 2)
     var scratch: Array!{f32}
-    scratch.reserve(cast(u64, source.stride) * factor)
-    let line = scratch.storage()
+    scratch.resizeUninitialized(stride * factor)
+    let line = scratch.toSlice()
     for y in start until end
     {
-        ring.advance(source, y)
+        ring.advance(lines[start * stride to], y)
         let rows = ring.window(y)
-        for oy in Math.min(factor, work.target.height - y * factor)
+        for oy in Math.min(factor, work.height - y * factor)
         {
             var x: u32
             while x < source.width
             {
                 var samples: [25] F32x4
-                var low  = Simd.load(rows[2] + x)
+                var low  = Slice.loadAt!{F32x4}(rows[2], x + RingPadding)
                 var high = low
                 for iy in 5_u32
                 {
                     for ix in 5_u32
                     {
-                        let sample = Simd.load(rows[iy] + x + cast(s32, ix) - 2)
+                        let sample = Slice.loadAt!{F32x4}(rows[iy], x + ix + RingPadding - 2)
                         samples[iy * 5 + ix] = sample
                         low  = Math.min(low, sample)
                         high = Math.max(high, sample)
@@ -124,7 +128,8 @@ func upsampleStrip(work: *UpsampleWork, lane, lanes: u32) fail
 
                 for ox in factor
                 {
-                    let kernel = weights + (oy * factor + ox) * 25
+                    let first  = (oy * factor + ox) * 25
+                    let kernel = work.weights[first until first + 25]
                     var sum: F32x4
                     for i in 25_u32
                     {
@@ -141,16 +146,25 @@ func upsampleStrip(work: *UpsampleWork, lane, lanes: u32) fail
                 x += 4
             }
 
-            Memory.copy(work.target.row(y * factor + oy), line, cast(u64, work.target.width) * #sizeof(f32))
+            let first = cast(u64, (y - start) * factor + oy) * work.stride
+            Slice.copy(target[first until first + work.width], line[until work.width])
         }
     }
 }
 
 // Enlarges a plane to the given size, which can crop the last samples.
-internal func upsample(source: *const FloatPlane, kernels: *const Upsampling, factor, width, height: u32)->FloatPlane fail
+internal func upsample(source: *const FloatPlane, kernels: *const Upsampling, factor, width, height: u32)->FloatPlane
 {
-    var result = makePlane(width, height)
-    var work   = UpsampleWork{source: source, target: ref result, factor: factor, weights: expandKernel(kernels, factor)}
-    try runLanes(ref work, groupLanes(cast(u64, width) * height, Math.max(source.height / 8, 1)), ref upsampleStrip)
+    let weights = expandKernel(kernels, factor)
+    var result  = makePlane(width, height)
+    let work    = UpsampleWork{source: source, weights: weights.toSlice(), factor: factor, width: width, height: height, stride: result.stride}
+    let rows    = rowsByLane(source.height, groupLanes(cast(u64, width) * height, Math.max(source.height / 8, 1)))
+    let parts   = Swag.partsOf(result.visible(), cast(u64, rows) * factor * result.stride)
+    parallel for |const parts, const work, rows| lane in parts.count()
+    {
+        let start = cast(u32, lane) * rows
+        upsampleRows(ref work, parts[lane], start, Math.min(start + rows, work.source.height))
+    }
+
     return #move result
 }

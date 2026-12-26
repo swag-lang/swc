@@ -112,10 +112,19 @@ impl KnownReleases
             .uses.watchers[function] = true
         }
 
-        for ref symbol in program.symbols where symbol.kind == .Global and symbol.state == .Done and symbol.value.type != Native.Invalid
+        // A variable `tls` has its place in other data.
+        var variables: Array!{VariableRange}
+        for ref symbol in program.symbols where symbol.kind == .Global and
+                                                symbol.state == .Done and
+                                                symbol.value.type != Native.Invalid and
+                                                symbol.value.count == 0 and
+                                                program.types.sizeOf(symbol.type) != 0
         {
-            .uses.variables.add({symbol.value.bits, symbol.value.bits + program.types.sizeOf(symbol.type)})
+            variables.add({symbol.value.bits, symbol.value.bits + program.types.sizeOf(symbol.type)})
         }
+
+        .uses.start(#move variables)
+        .uses.namers = groups.namers
     }
 }
 
@@ -343,9 +352,9 @@ impl ReleaseFollower
         let module  = ref program.module
         .marks = program.marksOf(function)
         let isKnown = .analyzer.analyze(module, ref module.functions[function], ref .marks, ref known.summaries, ref known.lost, ref known.uses)
-        if .notes != null and .analyzer.asksUses
+        if .notes != null
         {
-            .notes.others.add(function)
+            .notes.addWrites(function, ref .analyzer)
         }
 
         return isKnown

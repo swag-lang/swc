@@ -1,6 +1,7 @@
 //! Format: JPEG XL modular weighted prediction and error context.
 //! Role: Reconstructs predictor state using the two most recent rows of errors.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 
@@ -75,13 +76,13 @@ impl WeightedRows
     internal mtd predict(config: *const Weights, samples: *const Neighbors!{s32}, x, width: u32, property: *s32)->s32 fail
     {
         const Limit = 0x0800_0000_s64
-        let earlier   = .combined.storage() + .previous + x
-        let before    = x ? 1_u32 : 0_u32
-        let after     = x + 1 < width ? 1_u32 : 0_u32
-        let west      = cast(s64, x ? .combined.storage()[.current + x - 1] : 0_s32)
-        let north     = cast(s64, earlier[0])
-        let northWest = cast(s64, (earlier - before)[0])
-        let northEast = cast(s64, earlier[after])
+        let middle    = .previous + x
+        let before    = middle - (x ? 1_u32 : 0_u32)
+        let after     = middle + (x + 1 < width ? 1_u32 : 0_u32)
+        let west      = cast(s64, x ? .combined[.current + x - 1] : 0_s32)
+        let north     = cast(s64, .combined[middle])
+        let northWest = cast(s64, .combined[before])
+        let northEast = cast(s64, .combined[after])
         var extreme   = west
         extreme        = Math.abs(north) > Math.abs(extreme) ? north : extreme
         extreme        = Math.abs(northWest) > Math.abs(extreme) ? northWest : extreme
@@ -94,13 +95,12 @@ impl WeightedRows
         let diagonal   = cast(s64, samples.diagonal) * 8
         let above      = cast(s64, samples.above) * 8
         let totalError = north + west
-        let c          = ref config.coefficients
         let first      = left + ahead - top
-        let second     = top - (((totalError + northEast) * (deref c)[0]) >> 5)
-        let third      = left - (((totalError + northWest) * (deref c)[1]) >> 5)
-        let fourth     = top - ((northWest * (deref c)[2] + north * (deref c)[3] +
-                                 northEast * (deref c)[4] + (above - top) * (deref c)[5] +
-                                 (diagonal - left) * (deref c)[6]) >> 5)
+        let second     = top - (((totalError + northEast) * config.coefficients[0]) >> 5)
+        let third      = left - (((totalError + northWest) * config.coefficients[1]) >> 5)
+        let fourth     = top - ((northWest * config.coefficients[2] + north * config.coefficients[3] +
+                                 northEast * config.coefficients[4] + (above - top) * config.coefficients[5] +
+                                 (diagonal - left) * config.coefficients[6]) >> 5)
         if Math.max(Math.max(first, second), Math.max(third, fourth)) > Limit or
            Math.min(Math.min(first, second), Math.min(third, fourth)) < -Limit
         {
@@ -112,9 +112,7 @@ impl WeightedRows
         .candidates[2] = cast(s32, third)
         .candidates[3] = cast(s32, fourth)
 
-        var errors: [4] u32
-        let recent = .individual.storage() + .previous + x
-        Simd.store(errors.buffer, recent[0] + (recent - before)[0] + recent[after])
+        let errors      = .individual[middle] + .individual[before] + .individual[after]
         let scale0      = weightOf(errors[0], config.balance[0])
         let scale1      = weightOf(errors[1], config.balance[1])
         let scale2      = weightOf(errors[2], config.balance[2])
@@ -142,11 +140,10 @@ impl WeightedRows
     internal mtd accept(x: u32, reconstructed: s32)
     {
         let sample = reconstructed * 8
-        let errors = (Math.abs(Simd.load(.candidates.buffer) - Simd.splat(sample)) + Simd.splat(3_s32)) >> 3
-        let target = .individual.storage() + x
-        .combined.storage()[.current + x] = .guess - sample
-        target[.current]      = cast #bit(U32x4, errors)
-        target[.previous + 1] += cast #bit(U32x4, errors)
+        let errors = (Math.abs(Slice.loadAt!{S32x4}(.candidates, 0) - Simd.splat(sample)) + Simd.splat(3_s32)) >> 3
+        .combined[.current + x]        = .guess - sample
+        .individual[.current + x]      = cast #bit(U32x4, errors)
+        .individual[.previous + x + 1] += cast #bit(U32x4, errors)
     }
 }
 
@@ -190,13 +187,13 @@ impl WideWeightedRows
 
     internal mtd predict(config: *const Weights, samples: *const Neighbors!{s64}, x, width: u32, property: *s32)->s64 fail
     {
-        let earlier   = .combined.storage() + .previous + x
-        let before    = x ? 1_u32 : 0_u32
-        let after     = x + 1 < width ? 1_u32 : 0_u32
-        let west      = cast(s64, x ? .combined.storage()[.current + x - 1] : 0_s32)
-        let north     = cast(s64, earlier[0])
-        let northWest = cast(s64, (earlier - before)[0])
-        let northEast = cast(s64, earlier[after])
+        let middle    = .previous + x
+        let before    = middle - (x ? 1_u32 : 0_u32)
+        let after     = middle + (x + 1 < width ? 1_u32 : 0_u32)
+        let west      = cast(s64, x ? .combined[.current + x - 1] : 0_s32)
+        let north     = cast(s64, .combined[middle])
+        let northWest = cast(s64, .combined[before])
+        let northEast = cast(s64, .combined[after])
         var extreme   = west
         for error in [north, northWest, northEast]
         {
@@ -209,20 +206,18 @@ impl WideWeightedRows
         let top        = samples.top * 8
         let ahead      = samples.ahead * 8
         let totalError = north + west
-        let c          = ref config.coefficients
         .candidates[0] = left + ahead - top
-        .candidates[1] = top - (((totalError + northEast) * (deref c)[0]) >> 5)
-        .candidates[2] = left - (((totalError + northWest) * (deref c)[1]) >> 5)
-        .candidates[3] = top - ((northWest * (deref c)[2] + north * (deref c)[3] +
-                                 northEast * (deref c)[4] + (samples.above * 8 - top) * (deref c)[5] +
-                                 (samples.diagonal * 8 - left) * (deref c)[6]) >> 5)
+        .candidates[1] = top - (((totalError + northEast) * config.coefficients[0]) >> 5)
+        .candidates[2] = left - (((totalError + northWest) * config.coefficients[1]) >> 5)
+        .candidates[3] = top - ((northWest * config.coefficients[2] + north * config.coefficients[3] +
+                                 northEast * config.coefficients[4] + (samples.above * 8 - top) * config.coefficients[5] +
+                                 (samples.diagonal * 8 - left) * config.coefficients[6]) >> 5)
 
-        let recent = .individual.storage() + .previous + x
         var scales: [4] u32
         var total:  u32
         for ref scale, i in scales
         {
-            let error = recent[0][i] + #wrap (recent - before)[0][i] + #wrap recent[after][i]
+            let error = .individual[middle][i] + #wrap .individual[before][i] + #wrap .individual[after][i]
             deref scale = weightOf(Math.min(error, Swag.U32.Max - 1), config.balance[i])
             total       += deref scale
         }
@@ -249,13 +244,12 @@ impl WideWeightedRows
     internal mtd accept(x: u32, reconstructed: s32)
     {
         let sample = cast(s64, reconstructed) * 8
-        let target = .individual.storage() + x
-        .combined.storage()[.current + x] = cast #wrap(s32, .guess - sample)
+        .combined[.current + x] = cast #wrap(s32, .guess - sample)
         for candidate, i in .candidates
         {
             let error = cast #wrap(u32, (Math.abs(candidate - sample) + 3) >> 3)
-            target[.current][i]      = error
-            target[.previous + 1][i] = target[.previous + 1][i] + #wrap error
+            .individual[.current + x][i]      = error
+            .individual[.previous + x + 1][i] = .individual[.previous + x + 1][i] + #wrap error
         }
     }
 }

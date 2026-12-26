@@ -1,5 +1,6 @@
 #global public
 #global namespace Vp8
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
@@ -12,7 +13,7 @@ struct Decoder
 {
     internal
     {
-        state:      Webp.Vp8Decoder
+        state:      Webp.Vp8State
         prediction: Prediction
     }
 }
@@ -34,7 +35,30 @@ impl Decoder
     // with [[Core.Errors.InvalidFormatError]]. A decode error requires a fresh key picture.
     mtd decodeFrame(source: [..] const u8, width, height: s32)->YuvPlanarView fail
         where ends me
-            => try .decodePacket(source, width, height, true)
+    {
+        let current = try .decodePacket(source, width, height, true)
+        let planes  = ref .prediction.pictures[current]
+
+        // Take the rows of the visible picture, so that each plane has the size that the view says.
+        let lumaStride   = cast(u64, .state.yStride)
+        let chromaStride = cast(u64, .state.cStride)
+        let chromaRows   = chromaStride * ((cast(u64, height) + 1) / 2)
+        let luma         = planes.y.toSlice()[0 until lumaStride * cast(u64, height)]
+        let chromaB      = planes.cb.toSlice()[0 until chromaRows]
+        let chromaR      = planes.cr.toSlice()[0 until chromaRows]
+        Swag.require(lumaStride >= cast(u64, width) and chromaStride >= (cast(u64, width) + 1) / 2)
+        #[Swag.Trusted("The slices hold every row of the height, and each stride has room for the width")]
+        {
+            return {
+                luma: luma.buffer,
+                chromaB: chromaB.buffer,
+                chromaR: chromaR.buffer,
+                lumaStride,
+                chromaStride,
+                width,
+                height}
+        }
+    }
 
     // Decodes one VP8 packet in order and updates the decoder's references.
     //
@@ -46,9 +70,8 @@ impl Decoder
         discard try .decodePacket(source, width, height, false)
     }
 
-    #[Swag.Trusted("The state drops its view of the packet before this call returns")]
-    private mtd decodePacket(source: [..] const u8, width, height: s32, displayedOnly: bool)->YuvPlanarView fail
-        where result from me
+    // Returns the index of the picture that it decoded.
+    private mtd decodePacket(source: [..] const u8, width, height: s32, displayedOnly: bool)->u8 fail
         where ends me
     {
         defer #fail .prediction.haveKey = false
@@ -77,16 +100,11 @@ impl Decoder
             fail UnsupportedFormatError{"VP8 video needs a displayed picture"}
         }
 
-        let state = ref .state
-        defer
-        {
-            state.source         = []
-            state.firstPart.data = null
-            for index in state.otherPartCount
-            {
-                state.otherParts[index].data = null
-            }
-        }
+        // The views of the packet end with this decoder. Only the state goes to the next picture.
+        var decoder: Webp.Vp8Decoder
+        let state = ref decoder
+        swap(ref state.state, ref .state)
+        defer swap(ref state.state, ref .state)
 
         if isKey
         {
@@ -127,17 +145,10 @@ impl Decoder
         try options.checkImage(width, height, .Yuv420)
         let current = isKey ? 0_u8 : .prediction.freePicture()
         let planes  = ref .prediction.pictures[current]
-        state.y  = #move planes.y
-        state.cb = #move planes.cb
-        state.cr = #move planes.cr
-        defer
-        {
-            planes.y  = #move state.y
-            planes.cb = #move state.cb
-            planes.cr = #move state.cr
-        }
+        planes.exchange(ref state.planes)
+        defer planes.exchange(ref state.planes)
 
-        Webp.vp8AllocatePlanes(state, state.mbHeight)
+        state.planes.allocate(state.mbWidth, state.mbHeight)
         if isKey
         {
             try .decodeKeyPicture(state, current)
@@ -147,14 +158,7 @@ impl Decoder
             try .prediction.decodePicture(state, current)
         }
 
-        return {
-            luma: state.y.storage(),
-            chromaB: state.cb.storage(),
-            chromaR: state.cr.storage(),
-            lumaStride: cast(u64, state.yStride),
-            chromaStride: cast(u64, state.cStride),
-            width,
-            height}
+        return current
     }
 
     private mtd decodeKeyPicture(state: *Webp.Vp8Decoder, current: u8) fail
@@ -162,11 +166,12 @@ impl Decoder
         let width  = cast(u64, state.mbWidth)
         let height = cast(u64, state.mbHeight)
         .prediction.segments.resize(width * height)
+        .prediction.above.resize(width)
         state.upMb.fill({})
         for row in state.mbHeight
         {
             let at = cast(u64, row) * width
-            Webp.vp8DecodeMacroblockRow!{true}(state, row, row, .prediction.segments.storage() + at)
+            Webp.vp8DecodeMacroblockRow!{true}(state, row, row, .prediction.segments.toSlice()[at until at + width])
             try Webp.vp8CheckPartitions(state)
             if row
             {

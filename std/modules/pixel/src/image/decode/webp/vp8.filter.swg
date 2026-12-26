@@ -4,6 +4,7 @@
 //! Role: This file owns VP8 in-loop filtering.
 //
 #global namespace Webp
+#global #[Swag.StrictSafety]
 
 using Core, Math.Simd
 
@@ -31,17 +32,19 @@ func vp8RoundByteDelta(delta: S8x16, bias: s8)->S8x16
     return packSigned(widenLow(biased) >> 3, widenHigh(biased) >> 3)
 }
 
+// Filters across the edge between the fourth and the fifth vector of `lanes`, and tells whether it wrote any.
 #[Swag.Inline]
-func vp8FilterByteSamples!{INNER: bool, SKIP_UNCHANGED: bool = false}(samples: [*] U8x16, edgeLimit, inLimit, hevLimit: U8x16)->bool
+func vp8FilterByteSamples!{INNER: bool, SKIP_UNCHANGED: bool = false}(lanes: [..] U8x16, edgeLimit, inLimit, hevLimit: U8x16)->bool
 {
-    let p3 = samples[0]
-    let p2 = samples[1]
-    let p1 = samples[2]
-    let p0 = samples[3]
-    let q0 = samples[4]
-    let q1 = samples[5]
-    let q2 = samples[6]
-    let q3 = samples[7]
+    let samples = lanes[0 until 8]
+    let p3      = samples[0]
+    let p2      = samples[1]
+    let p1      = samples[2]
+    let p0      = samples[3]
+    let q0      = samples[4]
+    let q1      = samples[5]
+    let q2      = samples[6]
+    let q3      = samples[7]
 
     let across  = vp8ByteAcross(p1, p0, q0, q1)
     let gap     = Math.max(vp8ByteDifference(p1, p0), vp8ByteDifference(q1, q0))
@@ -122,56 +125,49 @@ func vp8FilterByteSamples!{INNER: bool, SKIP_UNCHANGED: bool = false}(samples: [
     return true
 }
 
-func vp8FilterHorizontalLuma!{INNER: bool}(edge: [*] u8, stride, level, iLevel, hLevel: s32)
+// The edge lies above the row that starts at the offset `edge` of `plane`.
+func vp8FilterHorizontalLuma!{INNER: bool}(plane: [..] u8, edge, stride: u64, level, iLevel, hLevel: u8)
 {
-    let first = edge - 4 * stride
+    let rows = plane[edge - 4 * stride until edge + 3 * stride + 16]
     var samples: [8] U8x16
-    for row in 8
+    for row in 8_u64
     {
-        samples[row] = load(first + row * stride)
+        samples[row] = Slice.loadAt!{U8x16}(rows, row * stride)
     }
 
-    if not vp8FilterByteSamples!
-        {
-        INNER
-        }(ref samples[0], splat(cast(u8, level)), splat(cast(u8, iLevel)), splat(cast(u8, hLevel)))
+    if not vp8FilterByteSamples!{INNER}(samples, splat(level), splat(iLevel), splat(hLevel))
     {
         return
     }
 
-    const Start = INNER ? 2 : 1
+    const Start = INNER ? 2_u64 : 1_u64
     for row in Start until 8 - Start
     {
-        store(first + row * stride, samples[row])
+        Slice.storeAt(rows, row * stride, samples[row])
     }
 }
 
-func vp8FilterHorizontalChroma!{INNER: bool}(cb, cr: [*] u8, stride, level, iLevel, hLevel: s32)
+func vp8FilterHorizontalChroma!{INNER: bool}(cb, cr: [..] u8, edge, stride: u64, level, iLevel, hLevel: u8)
 {
-    let cbFirst = cb - 4 * stride
-    let crFirst = cr - 4 * stride
+    let cbRows = cb[edge - 4 * stride until edge + 3 * stride + 8]
+    let crRows = cr[edge - 4 * stride until edge + 3 * stride + 8]
     var samples: [8] U8x16
-    for row in 8
+    for row in 8_u64
     {
-        let cbRow = cast([*] const u64, cbFirst + row * stride)[0]
-        let crRow = cast([*] const u64, crFirst + row * stride)[0]
-        samples[row] = cast #bit(U8x16, interleaveLow(splat(cbRow), splat(crRow)))
+        samples[row] = cast #bit(U8x16, interleaveLow(splat(Slice.loadAt!{u64}(cbRows, row * stride)), splat(Slice.loadAt!{u64}(crRows, row * stride))))
     }
 
-    if not vp8FilterByteSamples!
-        {
-        INNER
-        }(ref samples[0], splat(cast(u8, level)), splat(cast(u8, iLevel)), splat(cast(u8, hLevel)))
+    if not vp8FilterByteSamples!{INNER}(samples, splat(level), splat(iLevel), splat(hLevel))
     {
         return
     }
 
-    const Start = INNER ? 2 : 1
+    const Start = INNER ? 2_u64 : 1_u64
     for row in Start until 8 - Start
     {
         let lanes = cast #bit(U64x2, samples[row])
-        cast([*] u64, cbFirst + row * stride)[0] = lanes[0]
-        cast([*] u64, crFirst + row * stride)[0] = lanes[1]
+        Slice.storeAt(cbRows, row * stride, lanes[0])
+        Slice.storeAt(crRows, row * stride, lanes[1])
     }
 }
 
@@ -195,104 +191,108 @@ private func vp8TransposeByteTile(tile: *[4] U8x16)
 }
 
 #[Swag.Inline]
-private func vp8LoadByteRows(base: [*] const u8, stride: s32)->U8x16
+private func vp8LoadByteRows(tile: [..] const u8, offset, stride: u64)->U8x16
 {
-    let first  = cast([*] const u64, base)[0]
-    let second = cast([*] const u64, base + stride)[0]
+    let first  = Slice.loadAt!{u64}(tile, offset)
+    let second = Slice.loadAt!{u64}(tile, offset + stride)
     return cast #bit(U8x16, interleaveLow(splat(first), splat(second)))
 }
 
 #[Swag.Inline]
-private func vp8StoreByteRows(base: [*] u8, stride: s32, pair: U8x16)
+private func vp8StoreByteRows(tile: [..] u8, offset, stride: u64, pair: U8x16)
 {
-    storeLow8(base, pair)
-    storeLow8(base + stride, align(pair, pair, 8))
+    let rows = cast #bit(U64x2, pair)
+    Slice.storeAt(tile, offset, rows[0])
+    Slice.storeAt(tile, offset + stride, rows[1])
 }
+
+// Returns the rows of a tile whose first byte is at the offset `first` of `plane`.
+#[Swag.Inline]
+private func vp8ByteTile(plane: [..] u8, first, stride: u64)->[..] u8
+    where result from plane
+        => plane[first until first + 7 * stride + 8]
 
 // Pack corresponding columns from the two eight-row tiles into one vector.
 #[Swag.Inline]
-private func vp8LoadVerticalBytes(top, bottom: [*] const u8, stride: s32, samples: [*] U8x16)
+private func vp8LoadVerticalBytes(top, bottom: [..] const u8, stride: u64, samples: [..] U8x16)
 {
+    let columns = samples[0 until 8]
     var upper, lower: [4] U8x16
-    for pair in 4
+    for pair in 4_u64
     {
         let offset = pair * 2 * stride
-        upper[pair] = vp8LoadByteRows(top + offset, stride)
-        lower[pair] = vp8LoadByteRows(bottom + offset, stride)
+        upper[pair] = vp8LoadByteRows(top, offset, stride)
+        lower[pair] = vp8LoadByteRows(bottom, offset, stride)
     }
 
     vp8TransposeByteTile(ref upper)
     vp8TransposeByteTile(ref lower)
-    for pair in 4
+    for pair in 4_u64
     {
         let a = cast #bit(U64x2, upper[pair])
         let b = cast #bit(U64x2, lower[pair])
-        samples[2 * pair]     = cast #bit(U8x16, interleaveLow(a, b))
-        samples[2 * pair + 1] = cast #bit(U8x16, interleaveHigh(a, b))
+        columns[2 * pair]     = cast #bit(U8x16, interleaveLow(a, b))
+        columns[2 * pair + 1] = cast #bit(U8x16, interleaveHigh(a, b))
     }
 }
 
 #[Swag.Inline]
-private func vp8StoreVerticalBytes(top, bottom: [*] u8, stride: s32, samples: [*] U8x16)
+private func vp8StoreVerticalBytes(top, bottom: [..] u8, stride: u64, samples: [..] const U8x16)
 {
+    let columns = samples[0 until 8]
     var upper, lower: [4] U8x16
-    for pair in 4
+    for pair in 4_u64
     {
-        let a = cast #bit(U64x2, samples[2 * pair])
-        let b = cast #bit(U64x2, samples[2 * pair + 1])
+        let a = cast #bit(U64x2, columns[2 * pair])
+        let b = cast #bit(U64x2, columns[2 * pair + 1])
         upper[pair] = cast #bit(U8x16, interleaveLow(a, b))
         lower[pair] = cast #bit(U8x16, interleaveHigh(a, b))
     }
 
     vp8TransposeByteTile(ref upper)
     vp8TransposeByteTile(ref lower)
-    for pair in 4
+    for pair in 4_u64
     {
         let offset = pair * 2 * stride
-        vp8StoreByteRows(top + offset, stride, upper[pair])
-        vp8StoreByteRows(bottom + offset, stride, lower[pair])
+        vp8StoreByteRows(top, offset, stride, upper[pair])
+        vp8StoreByteRows(bottom, offset, stride, lower[pair])
     }
 }
 
 // Luma supplies two consecutive eight-row tiles and chroma supplies one per plane.
-private func vp8FilterVerticalPair!{INNER: bool}(top, bottom: [*] u8, stride, level, iLevel, hLevel: s32)
+private func vp8FilterVerticalPair!{INNER: bool}(top, bottom: [..] u8, stride: u64, level, iLevel, hLevel: u8)
 {
-    let first  = top - 4
-    let second = bottom - 4
     var samples: [8] U8x16
-    vp8LoadVerticalBytes(first, second, stride, ref samples[0])
-    if vp8FilterByteSamples!
-        {
-        INNER, true
-        }(ref samples[0], splat(cast(u8, level)), splat(cast(u8, iLevel)), splat(cast(u8, hLevel)))
+    vp8LoadVerticalBytes(top, bottom, stride, samples)
+    if vp8FilterByteSamples!{INNER, true}(samples, splat(level), splat(iLevel), splat(hLevel))
     {
-        vp8StoreVerticalBytes(first, second, stride, ref samples[0])
+        vp8StoreVerticalBytes(top, bottom, stride, samples)
     }
 }
 
-// All three inside edges share the sixteen columns of one macroblock. The
-// byte filter saturates each update before the next edge reads the same column.
-func vp8FilterVerticalLumaInner(pixels: [*] u8, level, iLevel, hLevel, stride: s32)
+// All three inside edges share the sixteen columns of one macroblock, whose first byte is at the offset
+// `first`. The byte filter saturates each update before the next edge reads the same column.
+func vp8FilterVerticalLumaInner(plane: [..] u8, first, stride: u64, level, iLevel, hLevel: u8)
 {
-    let edgeLimit = splat(cast(u8, level))
-    let inLimit   = splat(cast(u8, iLevel))
-    let hevLimit  = splat(cast(u8, hLevel))
-    let lower     = pixels + stride * 8
+    let edgeLimit = splat(level)
+    let inLimit   = splat(iLevel)
+    let hevLimit  = splat(hLevel)
+    let lower     = first + stride * 8
     var samples: [16] U8x16
-    vp8LoadVerticalBytes(pixels, lower, stride, ref samples[0])
-    vp8LoadVerticalBytes(pixels + 8, lower + 8, stride, ref samples[8])
+    vp8LoadVerticalBytes(vp8ByteTile(plane, first, stride), vp8ByteTile(plane, lower, stride), stride, samples[0 until 8])
+    vp8LoadVerticalBytes(vp8ByteTile(plane, first + 8, stride), vp8ByteTile(plane, lower + 8, stride), stride, samples[8 until 16])
 
-    let changed4  = vp8FilterByteSamples!{true}(ref samples[0], edgeLimit, inLimit, hevLimit)
-    let changed8  = vp8FilterByteSamples!{true}(ref samples[4], edgeLimit, inLimit, hevLimit)
-    let changed12 = vp8FilterByteSamples!{true}(ref samples[8], edgeLimit, inLimit, hevLimit)
+    let changed4  = vp8FilterByteSamples!{true}(samples[0 until 8], edgeLimit, inLimit, hevLimit)
+    let changed8  = vp8FilterByteSamples!{true}(samples[4 until 12], edgeLimit, inLimit, hevLimit)
+    let changed12 = vp8FilterByteSamples!{true}(samples[8 until 16], edgeLimit, inLimit, hevLimit)
     if changed4 or changed8
     {
-        vp8StoreVerticalBytes(pixels, lower, stride, ref samples[0])
+        vp8StoreVerticalBytes(vp8ByteTile(plane, first, stride), vp8ByteTile(plane, lower, stride), stride, samples[0 until 8])
     }
 
     if changed8 or changed12
     {
-        vp8StoreVerticalBytes(pixels + 8, lower + 8, stride, ref samples[8])
+        vp8StoreVerticalBytes(vp8ByteTile(plane, first + 8, stride), vp8ByteTile(plane, lower + 8, stride), stride, samples[8 until 16])
     }
 }
 
@@ -347,13 +347,14 @@ func vp8ComputeFilterParams(decoder: *Vp8Decoder)
 }
 
 #[Swag.Inline]
-private func vp8SimpleByteSamples(samples: [*] U8x16, limit: U8x16)->bool
+private func vp8SimpleByteSamples(lanes: [..] U8x16, limit: U8x16)->bool
 {
-    let p1     = samples[0]
-    let p0     = samples[1]
-    let q0     = samples[2]
-    let q1     = samples[3]
-    let active = vp8ByteAcross(p1, p0, q0, q1) <= limit
+    let samples = lanes[0 until 4]
+    let p1      = samples[0]
+    let p0      = samples[1]
+    let q0      = samples[2]
+    let q1      = samples[3]
+    let active  = vp8ByteAcross(p1, p0, q0, q1) <= limit
     if not anyTrue(active)
     {
         return false
@@ -374,56 +375,59 @@ private func vp8SimpleByteSamples(samples: [*] U8x16, limit: U8x16)->bool
     return true
 }
 
-private func vp8SimpleHorizontal(edge: [*] u8, stride, level: s32)
+private func vp8SimpleHorizontal(plane: [..] u8, edge, stride: u64, level: u8)
 {
+    let rows = plane[edge - 2 * stride until edge + stride + 16]
     var samples: [4] U8x16
-    samples[0] = load(edge - 2 * stride)
-    samples[1] = load(edge - stride)
-    samples[2] = load(edge)
-    samples[3] = load(edge + stride)
-    if vp8SimpleByteSamples(ref samples[0], splat(cast(u8, level)))
+    for row in 4_u64
     {
-        store(edge - stride, samples[1])
-        store(edge, samples[2])
+        samples[row] = Slice.loadAt!{U8x16}(rows, row * stride)
+    }
+
+    if vp8SimpleByteSamples(samples, splat(level))
+    {
+        Slice.storeAt(rows, stride, samples[1])
+        Slice.storeAt(rows, 2 * stride, samples[2])
     }
 }
 
-private func vp8SimpleVerticalBoundary(edge: [*] u8, stride, level: s32)
+private func vp8SimpleVerticalBoundary(plane: [..] u8, edge, stride: u64, level: u8)
 {
-    let first  = edge - 4
-    let second = first + stride * 8
+    let upper = vp8ByteTile(plane, edge - 4, stride)
+    let lower = vp8ByteTile(plane, edge - 4 + stride * 8, stride)
     var samples: [8] U8x16
-    vp8LoadVerticalBytes(first, second, stride, ref samples[0])
-    if vp8SimpleByteSamples(ref samples[2], splat(cast(u8, level)))
+    vp8LoadVerticalBytes(upper, lower, stride, samples)
+    if vp8SimpleByteSamples(samples[2 until 6], splat(level))
     {
-        vp8StoreVerticalBytes(first, second, stride, ref samples[0])
+        vp8StoreVerticalBytes(upper, lower, stride, samples)
     }
 }
 
-private func vp8SimpleVerticalInner(edge: [*] u8, stride, level: s32)
+private func vp8SimpleVerticalInner(plane: [..] u8, first, stride: u64, level: u8)
 {
-    let bottom = edge + stride * 8
-    let limit  = splat(cast(u8, level))
+    let lower = first + stride * 8
+    let limit = splat(level)
     var samples: [16] U8x16
-    vp8LoadVerticalBytes(edge, bottom, stride, ref samples[0])
-    vp8LoadVerticalBytes(edge + 8, bottom + 8, stride, ref samples[8])
-    let changed4  = vp8SimpleByteSamples(ref samples[2], limit)
-    let changed8  = vp8SimpleByteSamples(ref samples[6], limit)
-    let changed12 = vp8SimpleByteSamples(ref samples[10], limit)
+    vp8LoadVerticalBytes(vp8ByteTile(plane, first, stride), vp8ByteTile(plane, lower, stride), stride, samples[0 until 8])
+    vp8LoadVerticalBytes(vp8ByteTile(plane, first + 8, stride), vp8ByteTile(plane, lower + 8, stride), stride, samples[8 until 16])
+    let changed4  = vp8SimpleByteSamples(samples[2 until 6], limit)
+    let changed8  = vp8SimpleByteSamples(samples[6 until 10], limit)
+    let changed12 = vp8SimpleByteSamples(samples[10 until 14], limit)
     if changed4 or changed8
     {
-        vp8StoreVerticalBytes(edge, bottom, stride, ref samples[0])
+        vp8StoreVerticalBytes(vp8ByteTile(plane, first, stride), vp8ByteTile(plane, lower, stride), stride, samples[0 until 8])
     }
 
     if changed8 or changed12
     {
-        vp8StoreVerticalBytes(edge + 8, bottom + 8, stride, ref samples[8])
+        vp8StoreVerticalBytes(vp8ByteTile(plane, first + 8, stride), vp8ByteTile(plane, lower + 8, stride), stride, samples[8 until 16])
     }
 }
 
 func vp8SimpleFilter(decoder: *Vp8Decoder, mbY: s32)
 {
-    let yData = cast([*] u8, decoder.y.storage())
+    let plane  = decoder.y.toSlice()
+    let stride = cast(u64, decoder.yStride)
     for mbX in decoder.mbWidth
     {
         let parameter = decoder.perMbFilterParams[decoder.mbWidth * mbY + mbX]
@@ -432,38 +436,39 @@ func vp8SimpleFilter(decoder: *Vp8Decoder, mbY: s32)
             continue
         }
 
-        let level  = cast(s32, parameter.level)
-        let stride = decoder.yStride
-        let edge   = yData + (mbY * stride + mbX) * 16
+        let level = parameter.level
+        let edge  = (cast(u64, mbY) * stride + cast(u64, mbX)) * 16
         if mbX
         {
-            vp8SimpleVerticalBoundary(edge, stride, level + 4)
+            vp8SimpleVerticalBoundary(plane, edge, stride, level + 4)
         }
 
         if parameter.inner
         {
-            vp8SimpleVerticalInner(edge, stride, level)
+            vp8SimpleVerticalInner(plane, edge, stride, level)
         }
 
         if mbY
         {
-            vp8SimpleHorizontal(edge, stride, level + 4)
+            vp8SimpleHorizontal(plane, edge, stride, level + 4)
         }
 
         if parameter.inner
         {
-            vp8SimpleHorizontal(edge + 4 * stride, stride, level)
-            vp8SimpleHorizontal(edge + 8 * stride, stride, level)
-            vp8SimpleHorizontal(edge + 12 * stride, stride, level)
+            vp8SimpleHorizontal(plane, edge + 4 * stride, stride, level)
+            vp8SimpleHorizontal(plane, edge + 8 * stride, stride, level)
+            vp8SimpleHorizontal(plane, edge + 12 * stride, stride, level)
         }
     }
 }
 
 func vp8NormalFilter(decoder: *Vp8Decoder, mbY: s32)
 {
-    let yData  = cast([*] u8, decoder.y.storage())
-    let cbData = cast([*] u8, decoder.cb.storage())
-    let crData = cast([*] u8, decoder.cr.storage())
+    let luma    = decoder.y.toSlice()
+    let cb      = decoder.cb.toSlice()
+    let cr      = decoder.cr.toSlice()
+    let yStride = cast(u64, decoder.yStride)
+    let cStride = cast(u64, decoder.cStride)
     for mbX in decoder.mbWidth
     {
         let parameter = decoder.perMbFilterParams[decoder.mbWidth * mbY + mbX]
@@ -472,36 +477,35 @@ func vp8NormalFilter(decoder: *Vp8Decoder, mbY: s32)
             continue
         }
 
-        let level   = cast(s32, parameter.level)
-        let iLevel  = cast(s32, parameter.iLevel)
-        let hLevel  = cast(s32, parameter.hLevel)
-        let yOffset = (mbY * decoder.yStride + mbX) * 16
-        let cOffset = (mbY * decoder.cStride + mbX) * 8
+        let level  = parameter.level
+        let iLevel = parameter.iLevel
+        let hLevel = parameter.hLevel
+        let yEdge  = (cast(u64, mbY) * yStride + cast(u64, mbX)) * 16
+        let cEdge  = (cast(u64, mbY) * cStride + cast(u64, mbX)) * 8
         if mbX
         {
-            let edge = yData + yOffset
-            vp8FilterVerticalPair!{false}(edge, edge + 8 * decoder.yStride, decoder.yStride, level + 4, iLevel, hLevel)
-            vp8FilterVerticalPair!{false}(cbData + cOffset, crData + cOffset, decoder.cStride, level + 4, iLevel, hLevel)
+            vp8FilterVerticalPair!{false}(vp8ByteTile(luma, yEdge - 4, yStride), vp8ByteTile(luma, yEdge - 4 + 8 * yStride, yStride), yStride, level + 4, iLevel, hLevel)
+            vp8FilterVerticalPair!{false}(vp8ByteTile(cb, cEdge - 4, cStride), vp8ByteTile(cr, cEdge - 4, cStride), cStride, level + 4, iLevel, hLevel)
         }
 
         if parameter.inner
         {
-            vp8FilterVerticalLumaInner(yData + yOffset, level, iLevel, hLevel, decoder.yStride)
-            vp8FilterVerticalPair!{true}(cbData + cOffset + 4, crData + cOffset + 4, decoder.cStride, level, iLevel, hLevel)
+            vp8FilterVerticalLumaInner(luma, yEdge, yStride, level, iLevel, hLevel)
+            vp8FilterVerticalPair!{true}(vp8ByteTile(cb, cEdge, cStride), vp8ByteTile(cr, cEdge, cStride), cStride, level, iLevel, hLevel)
         }
 
         if mbY
         {
-            vp8FilterHorizontalLuma!{false}(yData + yOffset, decoder.yStride, level + 4, iLevel, hLevel)
-            vp8FilterHorizontalChroma!{false}(cbData + cOffset, crData + cOffset, decoder.cStride, level + 4, iLevel, hLevel)
+            vp8FilterHorizontalLuma!{false}(luma, yEdge, yStride, level + 4, iLevel, hLevel)
+            vp8FilterHorizontalChroma!{false}(cb, cr, cEdge, cStride, level + 4, iLevel, hLevel)
         }
 
         if parameter.inner
         {
-            vp8FilterHorizontalLuma!{true}(yData + yOffset + 4 * decoder.yStride, decoder.yStride, level, iLevel, hLevel)
-            vp8FilterHorizontalLuma!{true}(yData + yOffset + 8 * decoder.yStride, decoder.yStride, level, iLevel, hLevel)
-            vp8FilterHorizontalLuma!{true}(yData + yOffset + 12 * decoder.yStride, decoder.yStride, level, iLevel, hLevel)
-            vp8FilterHorizontalChroma!{true}(cbData + cOffset + 4 * decoder.cStride, crData + cOffset + 4 * decoder.cStride, decoder.cStride, level, iLevel, hLevel)
+            vp8FilterHorizontalLuma!{true}(luma, yEdge + 4 * yStride, yStride, level, iLevel, hLevel)
+            vp8FilterHorizontalLuma!{true}(luma, yEdge + 8 * yStride, yStride, level, iLevel, hLevel)
+            vp8FilterHorizontalLuma!{true}(luma, yEdge + 12 * yStride, yStride, level, iLevel, hLevel)
+            vp8FilterHorizontalChroma!{true}(cb, cr, cEdge + 4 * cStride, cStride, level, iLevel, hLevel)
         }
     }
 }

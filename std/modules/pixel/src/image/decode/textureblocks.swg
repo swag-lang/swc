@@ -256,7 +256,7 @@ private func decodeRgbaBlockRange!{FMT: Format}(image: *Image, source: [*] const
                 }
                 else if FMT == .UASTC
                 {
-                    Uastc.decodeBlock(block, ref rgba)
+                    Uastc.decodeBlock(Swag.makeSlice(block, Uastc.BlockBytes), ref rgba)
                 }
                 else if FMT == .ETC2RGB or FMT == .ETC2PunchThrough
                 {
@@ -528,7 +528,7 @@ private func decodeBlockRange!{FMT: Format}(image: *Image, source: [*] const u8,
     }
     else if FMT == .ASTC or FMT == .AstcHdr
     {
-        decodeAstcRange!{FMT == .AstcHdr}(image, source, columns, first, end, sourceTopDown, footprint)
+        decodeAstcRange!{FMT == .AstcHdr}(image, Swag.makeSlice(source, end * columns * 16), columns, first, end, sourceTopDown, footprint)
     }
     else if isSampleFormat(FMT)
     {
@@ -594,7 +594,7 @@ internal func decode(image: *Image, source: [..] const u8, format: Format, sourc
     // A UASTC block with an undefined mode or pattern has no texels; reject it before decoding in parallel.
     if format == .UASTC
     {
-        for block in columns * rows where not Uastc.isValidBlock(source.buffer + block * Uastc.BlockBytes)
+        for block in columns * rows where not Uastc.isValidBlock(source[block * Uastc.BlockBytes until (block + 1) * Uastc.BlockBytes])
         {
             fail InvalidFormatError{"UASTC block has an undefined mode or partition pattern"}
         }

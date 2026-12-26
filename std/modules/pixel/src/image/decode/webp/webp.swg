@@ -5,6 +5,7 @@
 //! Role: This file owns RIFF chunk parsing, alpha integration, and top-level decoding.
 //
 #global namespace Webp
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Core.Math.Simd
 
@@ -33,9 +34,8 @@ func vp8YuvToB(y, u: s32)->u8 => vp8Clip8((vp8MultiplyHigh(y, 19077) + vp8Multip
 
 struct Chunk
 {
-    kind: u32
-    data: maybe [*] const u8
-    size: u32
+    kind: u32     // Zero without a chunk.
+    data: [..] const u8 = []
 }
 
 struct Container
@@ -66,8 +66,12 @@ internal struct Decoder
     container: Container
 }
 
-func readU24(data: [*] const u8)->u32
-    where never writes => data[0] | (cast(u32, data[1]) << 8) | (cast(u32, data[2]) << 16)
+func readU24(data: [..] const u8, offset: u64 = 0)->u32
+    where never writes
+{
+    let bytes = data[offset until offset + 3]
+    return bytes[0] | (cast(u32, bytes[1]) << 8) | (cast(u32, bytes[2]) << 16)
+}
 
 func parseContainer(buffer: [..] const u8, options: DecodeOptions = {})->Container fail
 {
@@ -76,14 +80,13 @@ func parseContainer(buffer: [..] const u8, options: DecodeOptions = {})->Contain
         fail InvalidFormatError{"WebP data ends before the RIFF header"}
     }
 
-    let source = buffer.buffer
-    if Math.readLittleEndian!{u32}(source) != WEBP_FOURCC_RIFF or
-       Math.readLittleEndian!{u32}(source + 8) != WEBP_FOURCC_WEBP
+    if Math.readLittleEndian!{u32}(buffer, 0) != WEBP_FOURCC_RIFF or
+       Math.readLittleEndian!{u32}(buffer, 8) != WEBP_FOURCC_WEBP
     {
         fail InvalidFormatError{"WebP data does not contain a RIFF WEBP header"}
     }
 
-    let riffSize = cast(u64, Math.readLittleEndian!{u32}(source + 4))
+    let riffSize = cast(u64, Math.readLittleEndian!{u32}(buffer, 4))
     if riffSize < 4
     {
         fail InvalidFormatError{"WebP RIFF size does not include the WEBP form type"}
@@ -96,24 +99,24 @@ func parseContainer(buffer: [..] const u8, options: DecodeOptions = {})->Contain
 
     var result: #returntype
     var seenAnimation = false
-    let riffEnd       = source + riffSize + 8
-    var cursor        = source + 12
-    while cursor < riffEnd
+    let riff          = buffer[0 until riffSize + 8]
+    var cursor        = 12_u64
+    while cursor < riff.count
     {
-        if cursor + 8 > riffEnd
+        if cursor + 8 > riff.count
         {
             fail InvalidFormatError{"WebP data ends inside a chunk header"}
         }
 
-        let kind       = Math.readLittleEndian!{u32}(cursor)
-        let chunkSize  = Math.readLittleEndian!{u32}(cursor + 4)
-        let chunkData  = cursor + 8
-        let paddedSize = cast(u64, chunkSize) + (chunkSize & 1)
-        if chunkData + paddedSize > riffEnd
+        let kind       = Math.readLittleEndian!{u32}(riff, cursor)
+        let chunkSize  = cast(u64, Math.readLittleEndian!{u32}(riff, cursor + 4))
+        let paddedSize = chunkSize + (chunkSize & 1)
+        if paddedSize > riff.count - cursor - 8
         {
             fail InvalidFormatError{"WebP data ends before the declared chunk size"}
         }
 
+        let chunkData = riff[cursor + 8 until cursor + 8 + chunkSize]
         switch kind
         {
         case 0x46495845, 0x20504D58, 0x50434349:
@@ -122,7 +125,7 @@ func parseContainer(buffer: [..] const u8, options: DecodeOptions = {})->Contain
                 var metadata: ImageMetadata
                 metadata.tag       = kind == 0x46495845 ? "Exif" : (kind == 0x20504D58 ? "XMP" : "ICC")
                 metadata.signature = kind == 0x46495845 ? 1 : 0
-                metadata.value     = cast(string, Swag.makeSlice(chunkData, chunkSize))
+                metadata.value     = cast(string, chunkData)
                 result.metadata.add(#move metadata)
             }
 
@@ -132,7 +135,7 @@ func parseContainer(buffer: [..] const u8, options: DecodeOptions = {})->Contain
                 fail InvalidFormatError{"WebP data contains more than one VP8X chunk"}
             }
 
-            if cursor != source + 12
+            if cursor != 12
             {
                 fail InvalidFormatError{"WebP VP8X chunk is not the first chunk"}
             }
@@ -151,8 +154,8 @@ func parseContainer(buffer: [..] const u8, options: DecodeOptions = {})->Contain
 
             result.hasExtendedHeader = true
             result.expectsAlpha      = (chunkData[0] & WEBP_FEATURE_ALPHA) != 0
-            result.canvasWidth       = cast(s32, readU24(chunkData + 4)) + 1
-            result.canvasHeight      = cast(s32, readU24(chunkData + 7)) + 1
+            result.canvasWidth       = cast(s32, readU24(chunkData, 4)) + 1
+            result.canvasHeight      = cast(s32, readU24(chunkData, 7)) + 1
             if cast(u64, result.canvasWidth) * cast(u64, result.canvasHeight) > 0x1FFFFFFF
             {
                 fail UnsupportedFormatError{"WebP canvas needs more than 2 GiB of decoded pixel memory"}
@@ -166,30 +169,30 @@ func parseContainer(buffer: [..] const u8, options: DecodeOptions = {})->Contain
                 fail InvalidFormatError{"WebP ALPH chunk is not declared by VP8X"}
             }
 
-            if result.alpha.data
+            if result.alpha.kind
             {
                 fail InvalidFormatError{"WebP data contains more than one ALPH chunk"}
             }
 
-            if result.image.data
+            if result.image.kind
             {
                 fail InvalidFormatError{"WebP ALPH chunk appears after the image data"}
             }
 
-            result.alpha = {kind: kind, data: chunkData, size: chunkSize}
+            result.alpha = {kind: kind, data: chunkData}
 
         case WEBP_FOURCC_VP8, WEBP_FOURCC_VP8L:
-            if result.image.data
+            if result.image.kind
             {
                 fail InvalidFormatError{"WebP data contains more than one image chunk"}
             }
 
-            if kind == WEBP_FOURCC_VP8L and result.alpha.data
+            if kind == WEBP_FOURCC_VP8L and result.alpha.kind
             {
                 fail InvalidFormatError{"WebP lossless image also contains a separate ALPH chunk"}
             }
 
-            result.image = {kind: kind, data: chunkData, size: chunkSize}
+            result.image = {kind: kind, data: chunkData}
 
         case WEBP_FOURCC_ANIM:
             if not result.animated or seenAnimation or chunkSize != 6 or result.frames.count
@@ -214,53 +217,52 @@ func parseContainer(buffer: [..] const u8, options: DecodeOptions = {})->Contain
 
             try options.checkFrameCount(result.frames.count + 1)
             var frame: Frame
-            frame.info = {kind: .Animation, x: cast(s32, readU24(chunkData)) * 2, y: cast(s32, readU24(chunkData + 3)) * 2, width: cast(s32, readU24(chunkData + 6)) + 1, height: cast(s32, readU24(chunkData + 9)) + 1, durationSeconds: cast(f64, readU24(chunkData + 12)) / 1000, disposal: (chunkData[15] & 1) ? .Background : .Keep, blend: (chunkData[15] & 2) ? .Replace : .Over}
+            frame.info = {kind: .Animation, x: cast(s32, readU24(chunkData)) * 2, y: cast(s32, readU24(chunkData, 3)) * 2, width: cast(s32, readU24(chunkData, 6)) + 1, height: cast(s32, readU24(chunkData, 9)) + 1, durationSeconds: cast(f64, readU24(chunkData, 12)) / 1000, disposal: (chunkData[15] & 1) ? .Background : .Keep, blend: (chunkData[15] & 2) ? .Replace : .Over}
             if frame.info.x > result.canvasWidth - frame.info.width or frame.info.y > result.canvasHeight - frame.info.height
             {
                 fail InvalidFormatError{"WebP animation frame lies outside its canvas"}
             }
 
-            var nested   = chunkData + 16
-            let frameEnd = chunkData + chunkSize
-            while nested < frameEnd
+            var nested = chunkData[16 to]
+            while nested.count
             {
-                if frameEnd - nested < 8
+                if nested.count < 8
                 {
                     fail InvalidFormatError{"WebP animation ends inside a frame chunk header"}
                 }
 
-                let frameKind = Math.readLittleEndian!{u32}(nested)
-                let frameSize = Math.readLittleEndian!{u32}(nested + 4)
-                let payload   = nested + 8
-                let padded    = cast(u64, frameSize) + (frameSize & 1)
-                if padded > cast(u64, (frameEnd - payload))
+                let frameKind = Math.readLittleEndian!{u32}(nested, 0)
+                let frameSize = cast(u64, Math.readLittleEndian!{u32}(nested, 4))
+                let padded    = frameSize + (frameSize & 1)
+                if padded > nested.count - 8
                 {
                     fail InvalidFormatError{"WebP animation frame chunk is truncated"}
                 }
 
+                let payload = nested[8 until 8 + frameSize]
                 switch frameKind
                 {
                 case WEBP_FOURCC_ALPH:
-                    if frame.alpha.data or frame.image.data
+                    if frame.alpha.kind or frame.image.kind
                     {
                         fail InvalidFormatError{"WebP animation alpha chunk is duplicated or misplaced"}
                     }
 
-                    frame.alpha = Chunk{frameKind, payload, frameSize}
+                    frame.alpha = Chunk{frameKind, payload}
 
                 case WEBP_FOURCC_VP8, WEBP_FOURCC_VP8L:
-                    if frame.image.data or (frameKind == WEBP_FOURCC_VP8L and frame.alpha.data)
+                    if frame.image.kind or (frameKind == WEBP_FOURCC_VP8L and frame.alpha.kind)
                     {
                         fail InvalidFormatError{"WebP animation frame has conflicting image chunks"}
                     }
 
-                    frame.image = Chunk{frameKind, payload, frameSize}
+                    frame.image = Chunk{frameKind, payload}
                 }
 
-                nested = payload + padded
+                nested = nested[8 + padded to]
             }
 
-            if not frame.image.data
+            if not frame.image.kind
             {
                 fail InvalidFormatError{"WebP animation frame has no image chunk"}
             }
@@ -268,17 +270,17 @@ func parseContainer(buffer: [..] const u8, options: DecodeOptions = {})->Contain
             result.frames.add(#move frame)
         }
 
-        cursor = chunkData + paddedSize
+        cursor += 8 + paddedSize
     }
 
-    if cursor != riffEnd
+    if cursor != riff.count
     {
         fail InvalidFormatError{"WebP chunks do not end at the declared RIFF size"}
     }
 
     if result.animated
     {
-        if not seenAnimation or not result.frames.count or result.image.data or result.alpha.data
+        if not seenAnimation or not result.frames.count or result.image.kind or result.alpha.kind
         {
             fail InvalidFormatError{"WebP animation has missing or conflicting chunks"}
         }
@@ -286,12 +288,12 @@ func parseContainer(buffer: [..] const u8, options: DecodeOptions = {})->Contain
         return result
     }
 
-    if not result.image.data
+    if not result.image.kind
     {
         fail InvalidFormatError{"WebP data does not contain a VP8 or VP8L image chunk"}
     }
 
-    if result.expectsAlpha and result.image.kind == WEBP_FOURCC_VP8 and not result.alpha.data
+    if result.expectsAlpha and result.image.kind == WEBP_FOURCC_VP8 and not result.alpha.kind
     {
         fail InvalidFormatError{"WebP VP8X chunk declares alpha but no ALPH chunk is present"}
     }
@@ -300,11 +302,11 @@ func parseContainer(buffer: [..] const u8, options: DecodeOptions = {})->Contain
 }
 
 func decodeLossless(container: Container, options: DecodeOptions)->Image fail
+    where waits
 {
-    let imageData = Swag.makeSlice(cast([*] const u8, unwrap container.image.data), container.image.size)
     var reader:        LosslessBitReader
     var width, height: s32
-    try losslessDecodeHeader(ref reader, imageData, ref width, ref height)
+    try losslessDecodeHeader(ref reader, container.image.data, ref width, ref height)
 
     if container.hasExtendedHeader and (width != container.canvasWidth or height != container.canvasHeight)
     {
@@ -325,23 +327,105 @@ func decodeLossless(container: Container, options: DecodeOptions)->Image fail
     return #move result
 }
 
-// Returns a view into the input chunk or into the caller-owned alpha storage.
-func vp8DecodeAlpha(container: Container, width, height: s32, alpha: *Array!{u8})->maybe [*] const u8 fail
-    where result from container or alpha
+// Within a row, each residual is added to the previously restored alpha sample.
+private func vp8UndoHorizontalAlpha(row: [..] u8)
 {
     using Math.Simd
 
-    if not container.alpha.data
+    let zero = splat(0_u8)
+    var x    = 1_u64
+    while row.count - x >= 16
     {
-        return null
+        let block  = row[x - 1 until x + 16]
+        let values = Slice.loadAt!{U8x16}(block, 1)
+        let pairs  = values + align(zero, values, 15)
+        let quads  = pairs + align(zero, pairs, 14)
+        let octets = quads + align(zero, quads, 12)
+        Slice.storeAt(block, 1, octets + align(zero, octets, 8) + splat(block[0]))
+        x += 16
     }
 
-    if container.alpha.size == 0
+    for i in x until row.count
+    {
+        row[i] += #wrap row[i - 1]
+    }
+}
+
+// Restores the alpha samples of rows that `filter` coded as differences.
+private func vp8UndoAlphaFilter(data: [..] u8, width: u64, filter: u8)
+{
+    using Math.Simd
+
+    vp8UndoHorizontalAlpha(data[0 until width])
+    if filter == 1
+    {
+        var start = width
+        while start < data.count
+        {
+            let row = data[start until start + width]
+            row[0] += #wrap data[start - width]
+            vp8UndoHorizontalAlpha(row)
+            start += width
+        }
+    }
+    else if filter == 2
+    {
+        var i = width
+
+        // All sixteen source samples precede the destination when the stride is at least sixteen.
+        if width >= 16
+        {
+            while data.count - i >= 16
+            {
+                let block = data[i - width until i + 16]
+                Slice.storeAt(block, width, Slice.loadAt!{U8x16}(block, width) + Slice.loadAt!{U8x16}(block, 0))
+                i += 16
+            }
+        }
+
+        for j in i until data.count
+        {
+            data[j] += #wrap data[j - width]
+        }
+    }
+    else
+    {
+        var start = width
+        while start < data.count
+        {
+            let above = data[start - width until start]
+            let row   = data[start until start + width]
+            row[0] += #wrap above[0]
+            var left    = cast(s32, row[0])
+            var topLeft = cast(s32, above[0])
+            for x in 1 until width
+            {
+                let top        = cast(s32, above[x])
+                let prediction = vp8Clip(left + top - topLeft, 0, 255)
+                let sample     = losslessWrap8(row[x] + prediction)
+                row[x]  = sample
+                left    = sample
+                topLeft = top
+            }
+
+            start += width
+        }
+    }
+}
+
+// Decodes the alpha chunk `source`. Returns a view into it or into the caller-owned storage `alpha`.
+func vp8DecodeAlpha(source: [..] const u8, width, height: s32, alpha: *Array!{u8})->[..] const u8 fail
+    where ends alpha
+    where result from source or alpha
+    where waits
+{
+    using Math.Simd
+
+    if not source.count
     {
         fail InvalidFormatError{"WebP ALPH chunk does not contain a control byte"}
     }
 
-    let source  = cast([*] const u8, container.alpha.data)
     let control = source[0]
     if control & 0xC0
     {
@@ -358,18 +442,18 @@ func vp8DecodeAlpha(container: Container, width, height: s32, alpha: *Array!{u8}
     switch control & 3
     {
     case 0:
-        if container.alpha.size - 1 != pixelCount
+        if source.count - 1 != pixelCount
         {
             fail InvalidFormatError{"WebP uncompressed ALPH byte count differs from the canvas dimensions"}
         }
 
         if filter == 0
         {
-            return source + 1
+            return source[1 to]
         }
 
-        alpha.resizeUninitialized(pixelCount)
-        Memory.copy(cast([*] u8, alpha.storage()), source + 1, pixelCount)
+        alpha.clear()
+        alpha.add(source[1 to])
 
     case 1:
         let widthMinusOne  = cast(u32, width) - 1
@@ -380,19 +464,19 @@ func vp8DecodeAlpha(container: Container, width, height: s32, alpha: *Array!{u8}
         }
 
         // The ALPH payload is a VP8L stream without the five-byte still-image header.
-        var reader = LosslessBitReader{ptr: source + 1, last: source + container.alpha.size}
+        var reader = LosslessBitReader{source: source[1 to]}
         var rgba: Array!{u8}
         try losslessDecodeStream(ref reader, ref rgba, width, height)
         alpha.resizeUninitialized(pixelCount)
 
         const GreenBytes = cast(U8x16, [1_u8, 5, 9, 13, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80, 0x80])
-        let alphaData = alpha.storage()
-        let rgbaData  = rgba.storage()
+        let alphaData = alpha.toSlice()
+        let rgbaData  = rgba.toSlice()
         var i: u64
         while pixelCount - i >= 4
         {
-            let green = shuffle(load(rgbaData + i * 4), GreenBytes)
-            cast([*] u32, alphaData + i)[0] = cast #bit(U32x4, green)[0]
+            let green = shuffle(Slice.loadAt!{U8x16}(rgbaData, i * 4), GreenBytes)
+            Slice.storeAt(alphaData, i, cast #bit(U32x4, green)[0])
             i += 4
         }
 
@@ -405,100 +489,57 @@ func vp8DecodeAlpha(container: Container, width, height: s32, alpha: *Array!{u8}
         fail UnsupportedFormatError{"WebP ALPH chunk uses an unsupported compression method"}
     }
 
-    let data = cast([*] u8, alpha.storage())
-    if filter == 0
+    if filter
     {
-        return data
+        vp8UndoAlphaFilter(alpha.toSlice(), cast(u64, width), filter)
     }
 
-    // Within a row, each residual is added to the previously restored alpha sample.
-    func undoHorizontal(row: [*] u8, width: s32)
-    {
-        let zero = splat(0_u8)
-        var x    = 1
-        while width - x >= 16
-        {
-            let values = load(row + x)
-            let pairs  = values + align(zero, values, 15)
-            let quads  = pairs + align(zero, pairs, 14)
-            let octets = quads + align(zero, quads, 12)
-            store(row + x, octets + align(zero, octets, 8) + splat(row[x - 1]))
-            x += 16
-        }
-
-        for i in x until width
-        {
-            row[i] += #wrap row[i - 1]
-        }
-    }
-
-    undoHorizontal(data, width)
-
-    let stride = cast(u64, width)
-    if filter == 1
-    {
-        for y in height - 1
-        {
-            let row = cast(u64, y + 1) * stride
-            data[row] = losslessWrap8(cast(s32, data[row]) + cast(s32, data[row - stride]))
-            undoHorizontal(data + row, width)
-        }
-    }
-    else if filter == 2
-    {
-        var i = stride
-
-        // All sixteen source samples precede the destination when the stride is at least sixteen.
-        if width >= 16
-        {
-            while pixelCount - i >= 16
-            {
-                store(data + i, load(data + i) + load(data + i - stride))
-                i += 16
-            }
-        }
-
-        for j in i until pixelCount
-        {
-            data[j] += #wrap data[j - stride]
-        }
-    }
-    else
-    {
-        for y in height - 1
-        {
-            let row   = data + cast(u64, y + 1) * stride
-            let above = row - stride
-            row[0] += #wrap above[0]
-            var left    = cast(s32, row[0])
-            var topLeft = cast(s32, above[0])
-            for x in 1 until width
-            {
-                let top        = cast(s32, above[x])
-                let prediction = vp8Clip(left + top - topLeft, 0, 255)
-                let sample     = losslessWrap8(row[x] + prediction)
-                row[x]  = sample
-                left    = sample
-                topLeft = top
-            }
-        }
-    }
-
-    return data
+    return alpha.toSlice()
 }
 
-func vp8WriteRgbaRow(decoder: *Vp8Decoder, alpha: maybe [*] const u8, result: *Image, mbY, storageY: s32)
+#[Swag.Inline]
+private func vp8WritePixel(target: [..] u8, y, cb, cr, alpha: u8)
+{
+    target[0] = vp8YuvToR(y, cr)
+    target[1] = vp8YuvToG(y, cb, cr)
+    target[2] = vp8YuvToB(y, cb)
+    target[3] = alpha
+}
+
+private impl Vp8Decoder
+{
+    // Returns a luma row of the stored macroblock row `storageY`.
+    #[Swag.Inline]
+    mtd const lumaRow(storageY: s32, row: u64)->[..] const u8
+    {
+        let stride = cast(u64, .yStride)
+        let start  = (cast(u64, storageY) * 16 + row) * stride
+        return .y.toSlice()[start until start + stride]
+    }
+
+    // Returns the row of `plane` that the luma row `row` shares with its neighbor.
+    #[Swag.Inline]
+    mtd const chromaRow(plane: *const Array!{u8}, storageY: s32, row: u64)->[..] const u8
+        where result from plane
+    {
+        let stride = cast(u64, .cStride)
+        let start  = (cast(u64, storageY) * 8 + (row >> 1)) * stride
+        return plane.toSlice()[start until start + stride]
+    }
+}
+
+// Converts a macroblock row. The pixels are opaque without `alpha`.
+func vp8WriteRgbaRow(decoder: *Vp8Decoder, alpha: [..] const u8, result: *Image, mbY, storageY: s32)
 {
     using Math.Simd
 
     // Convert sixteen luma samples that share eight pairs of chroma samples.
     #[Swag.Inline]
-    func convertBlock(destination: [*] u8, y, cb, cr: [*] const u8, alpha: U8x16)
+    func convertBlock(destination: [..] u8, luma: U8x16, cb, cr: u64, alpha: U8x16)
     {
         let zero = splat(0_u8)
-        let luma = load(y)
-        let cb8  = cast #bit(U8x16, splat(cast([*] const u64, cb)[0]))
-        let cr8  = cast #bit(U8x16, splat(cast([*] const u64, cr)[0]))
+        let cb8  = cast #bit(U8x16, splat(cb))
+        let cr8  = cast #bit(U8x16, splat(cr))
 
         // Shifting the samples left by eight lets the high product round exactly as (sample * coefficient) >> 8.
         let yLo   = cast #bit(S16x8, mulHigh(cast #bit(U16x8, interleaveLow(zero, luma)), splat(19077_u16)))
@@ -525,93 +566,66 @@ func vp8WriteRgbaRow(decoder: *Vp8Decoder, alpha: maybe [*] const u8, result: *I
         let rgHi = cast #bit(U16x8, interleaveHigh(red, green))
         let baLo = cast #bit(U16x8, interleaveLow(blue, alpha))
         let baHi = cast #bit(U16x8, interleaveHigh(blue, alpha))
-        store(destination, cast #bit(U8x16, interleaveLow(rgLo, baLo)))
-        store(destination + 16, cast #bit(U8x16, interleaveHigh(rgLo, baLo)))
-        store(destination + 32, cast #bit(U8x16, interleaveLow(rgHi, baHi)))
-        store(destination + 48, cast #bit(U8x16, interleaveHigh(rgHi, baHi)))
+        Slice.storeAt(destination, 0, cast #bit(U8x16, interleaveLow(rgLo, baLo)))
+        Slice.storeAt(destination, 16, cast #bit(U8x16, interleaveHigh(rgLo, baLo)))
+        Slice.storeAt(destination, 32, cast #bit(U8x16, interleaveLow(rgHi, baHi)))
+        Slice.storeAt(destination, 48, cast #bit(U8x16, interleaveHigh(rgHi, baHi)))
     }
 
-    let yData   = cast([*] u8, decoder.y.storage())
-    let cbData  = cast([*] u8, decoder.cb.storage())
-    let crData  = cast([*] u8, decoder.cr.storage())
-    let outData = cast([*] u8, result.pixels.storage())
-    let aData   = alpha
-    let width   = decoder.header.width
-    let height  = decoder.header.height
-
-    let firstY = mbY * 16
+    let width  = cast(u64, decoder.header.width)
+    let height = cast(u64, decoder.header.height)
+    let firstY = cast(u64, mbY) * 16
     for y in firstY until Math.min(firstY + 16, height)
     {
-        let storedY = storageY * 16 + y - firstY
-        let luma    = yData + storedY * decoder.yStride
-        let cb      = cbData + (storedY >> 1) * decoder.cStride
-        let cr      = crData + (storedY >> 1) * decoder.cStride
-        let aOffset = cast(u64, y) * cast(u64, width)
+        let luma = decoder.lumaRow(storageY, y - firstY)
+        let cb   = decoder.chromaRow(ref decoder.cb, storageY, y - firstY)
+        let cr   = decoder.chromaRow(ref decoder.cr, storageY, y - firstY)
 
         // VP8 planes are top-down while Image stores row zero at the bottom.
-        var destination = outData + cast(u64, (height - y - 1)) * cast(u64, width) * 4
-        var x = 0
+        let start  = (height - y - 1) * width * 4
+        let output = result.pixels.toSlice()[start until start + width * 4]
+        let shown  = alpha.count ? alpha[y * width until (y + 1) * width] : alpha
+        var x: u64
         while x + 16 <= width
         {
-            let opacity = aData ? load(aData + aOffset + x) : splat(0xFF_u8)
-            convertBlock(destination, luma + x, cb + (x >> 1), cr + (x >> 1), opacity)
-            destination += 64
+            let opacity = shown.count ? Slice.loadAt!{U8x16}(shown, x) : splat(0xFF_u8)
+            convertBlock(output[x * 4 until x * 4 + 64], Slice.loadAt!{U8x16}(luma, x), Slice.loadAt!{u64}(cb, x >> 1), Slice.loadAt!{u64}(cr, x >> 1), opacity)
             x += 16
         }
 
-        while x < width
+        for column in x until width
         {
-            let yValue  = cast(s32, luma[x])
-            let cbValue = cast(s32, cb[x >> 1])
-            let crValue = cast(s32, cr[x >> 1])
-            destination[0] = vp8YuvToR(yValue, crValue)
-            destination[1] = vp8YuvToG(yValue, cbValue, crValue)
-            destination[2] = vp8YuvToB(yValue, cbValue)
-            destination[3] = aData ? aData[aOffset + cast(u64, x)] : 0xFF
-            destination    += 4
-            x += 1
+            vp8WritePixel(output[column * 4 until column * 4 + 4], luma[column], cb[column >> 1], cr[column >> 1], shown.count ? shown[column] : 0xFF)
         }
     }
 }
 
-func vp8WriteReducedRgbaRow(decoder: *Vp8Decoder, alpha: maybe [*] const u8, result: *Image, mbY, storageY, factor: s32)
+func vp8WriteReducedRgbaRow(decoder: *Vp8Decoder, alpha: [..] const u8, result: *Image, mbY, storageY, factor: s32)
 {
-    let yData        = cast([*] const u8, decoder.y.storage())
-    let cbData       = cast([*] const u8, decoder.cb.storage())
-    let crData       = cast([*] const u8, decoder.cr.storage())
-    let outData      = cast([*] u8, result.pixels.storage())
-    let width        = decoder.header.width
-    let height       = decoder.header.height
-    let outputWidth  = (width - 1) / factor + 1
-    let outputHeight = (height - 1) / factor + 1
-    let firstY       = mbY * 16
+    let scale        = cast(u64, factor)
+    let width        = cast(u64, decoder.header.width)
+    let height       = cast(u64, decoder.header.height)
+    let outputWidth  = (width - 1) / scale + 1
+    let outputHeight = (height - 1) / scale + 1
+    let firstY       = cast(u64, mbY) * 16
 
     for y in firstY until Math.min(firstY + 16, height)
     {
-        let outputY = y / factor
-        if y != Math.min(outputY * factor + factor / 2, height - 1)
+        let outputY = y / scale
+        if y != Math.min(outputY * scale + scale / 2, height - 1)
         {
             continue
         }
 
-        let storedY = storageY * 16 + y - firstY
-        let luma    = yData + storedY * decoder.yStride
-        let cb      = cbData + (storedY >> 1) * decoder.cStride
-        let cr      = crData + (storedY >> 1) * decoder.cStride
-        let aOffset = cast(u64, y) * cast(u64, width)
-        let row     = outData + cast(u64, outputHeight - outputY - 1) * cast(u64, outputWidth) * 4
-
+        let luma  = decoder.lumaRow(storageY, y - firstY)
+        let cb    = decoder.chromaRow(ref decoder.cb, storageY, y - firstY)
+        let cr    = decoder.chromaRow(ref decoder.cr, storageY, y - firstY)
+        let start = (outputHeight - outputY - 1) * outputWidth * 4
+        let row   = result.pixels.toSlice()[start until start + outputWidth * 4]
         for outputX in outputWidth
         {
-            let sourceX = Math.min(outputX * factor + factor / 2, width - 1)
-            let yValue  = cast(s32, luma[sourceX])
-            let cbValue = cast(s32, cb[sourceX >> 1])
-            let crValue = cast(s32, cr[sourceX >> 1])
-            let target  = row + outputX * 4
-            target[0] = vp8YuvToR(yValue, crValue)
-            target[1] = vp8YuvToG(yValue, cbValue, crValue)
-            target[2] = vp8YuvToB(yValue, cbValue)
-            target[3] = alpha ? alpha[aOffset + cast(u64, sourceX)] : 0xFF
+            let sourceX = Math.min(outputX * scale + scale / 2, width - 1)
+            vp8WritePixel(row[outputX * 4 until outputX * 4 + 4], luma[sourceX], cb[sourceX >> 1], cr[sourceX >> 1], alpha.count ? alpha[y * width + sourceX] : 0xFF)
         }
     }
 }
@@ -631,19 +645,22 @@ func vp8WriteReducedRgbaRow(decoder: *Vp8Decoder, alpha: maybe [*] const u8, res
 
         // Only advise complete pages owned by this output. The kernel can
         // still supply ordinary pages when it cannot honor the preference.
-        let mask    = cast(u64, Linux.getpagesize() - 1)
-        let address = cast(u64, image.pixels.storage())
-        let first   = (address + mask) & ~mask
-        let end     = (address + image.byteCount) & ~mask
-        discard Linux.madvise(cast(*void, first), end - first, PreferHugePages)
+        #[Swag.Trusted("The pages lie whole inside the storage of the image, and the advice changes no byte of them")]
+        {
+            let mask    = cast(u64, Linux.getpagesize() - 1)
+            let address = cast(u64, image.pixels.storage())
+            let first   = (address + mask) & ~mask
+            let end     = (address + image.byteCount) & ~mask
+            discard Linux.madvise(cast(*void, first), end - first, PreferHugePages)
+        }
     }
 }
 
 func decodeLossy(container: Container, options: DecodeOptions, previewFactor: u32 = 1)->Image fail
+    where waits
 {
-    let imageData = Swag.makeSlice(cast([*] const u8, unwrap container.image.data), container.image.size)
-    var decoder: Vp8Decoder = Vp8Decoder{source: imageData}
-    try vp8DecodeFrameHeader(ref decoder, imageData)
+    var decoder: Vp8Decoder
+    try vp8DecodeFrameHeader(ref decoder, container.image.data)
 
     if container.hasExtendedHeader and
        (decoder.header.width != container.canvasWidth or decoder.header.height != container.canvasHeight)
@@ -664,7 +681,12 @@ func decodeLossy(container: Container, options: DecodeOptions, previewFactor: u3
 
     try vp8ParseHeaders(ref decoder)
     var alphaPixels: Array!{u8}
-    let alpha = try vp8DecodeAlpha(container, decoder.header.width, decoder.header.height, ref alphaPixels)
+    var alpha:       [..] const u8 = []
+    if container.alpha.kind
+    {
+        alpha = try vp8DecodeAlpha(container.alpha.data, decoder.header.width, decoder.header.height, ref alphaPixels)
+    }
+
     result.allocPixels()
 
     #static if #os == Swag.TargetOs.Linux
@@ -677,6 +699,7 @@ func decodeLossy(container: Container, options: DecodeOptions, previewFactor: u3
 }
 
 private func decodeFrameImage(container: Container, options: DecodeOptions)->Image fail
+    where waits
 {
     var result: #returntype
     if container.image.kind == WEBP_FOURCC_VP8L
@@ -714,6 +737,8 @@ internal impl IImageDecoder for Decoder
 internal impl IImagePreviewDecoder for Decoder
 {
     mtd impl decodePreview(target: *Image, _: [..] const u8, index: u32, sourceWidth, sourceHeight, maximumSide: s32, options: DecodeOptions)->bool fail
+        where ends target
+        where waits
     {
         if index or .container.animated or .container.image.kind != WEBP_FOURCC_VP8
         {
@@ -739,16 +764,19 @@ internal impl IImagePreviewDecoder for Decoder
 impl IImageSetDecoder for Decoder
 {
     mtd impl open(buffer: [..] const u8, options: DecodeOptions)->ImageSetInfo fail
+        where me keeps buffer
+        where ends me
+        where waits
     {
-        .container = try parseContainer(buffer, options)
+        var container = #move try parseContainer(buffer, options)
         var result: #returntype
-        if .container.animated
+        if container.animated
         {
-            result.canvasWidth  = .container.canvasWidth
-            result.canvasHeight = .container.canvasHeight
-            result.loopCount    = .container.loopCount
-            result.background   = .container.background
-            for frame in .container.frames
+            result.canvasWidth  = container.canvasWidth
+            result.canvasHeight = container.canvasHeight
+            result.loopCount    = container.loopCount
+            result.background   = container.background
+            for ref frame in container.frames
             {
                 result.frames.add(frame.info)
             }
@@ -757,14 +785,16 @@ impl IImageSetDecoder for Decoder
         {
             var probeOptions = options
             probeOptions.decodePixels = false
-            let probe = #move try decodeFrameImage(.container, probeOptions)
+            let probe = #move try decodeFrameImage(container, probeOptions)
             result.frames.add({width: probe.width, height: probe.height, pixelFormat: probe.pixelFormat})
         }
 
+        .container = #move container
         return result
     }
 
     mtd impl readFrame(index: u32, options: DecodeOptions)->Image fail
+        where waits
     {
         if not .container.animated
         {
@@ -788,7 +818,7 @@ impl IImageSetDecoder for Decoder
         }
 
         let frame  = ref .container.frames[index]
-        let container: Container = Container{image: frame.image, alpha: frame.alpha, canvasWidth: frame.info.width, canvasHeight: frame.info.height, hasExtendedHeader: true, expectsAlpha: frame.alpha.data != null}
+        let container: Container = Container{image: frame.image, alpha: frame.alpha, canvasWidth: frame.info.width, canvasHeight: frame.info.height, hasExtendedHeader: true, expectsAlpha: frame.alpha.kind != 0}
         var result = #move try decodeFrameImage(container, options)
         if options.decodeMetadata
         {

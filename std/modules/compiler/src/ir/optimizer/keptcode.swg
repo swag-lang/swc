@@ -49,6 +49,7 @@ struct KeptCode
         head:    Array!{u8}
         bodies:  Array!{Array!{u8}}
         writing: Swag.TaskGroup
+        redone:  Swag.AtomicValue!{u64}     // Instructions of the functions that were optimized
     }
 
     reused: Swag.AtomicValue!{u64}     // Functions that got their code from the file
@@ -282,6 +283,7 @@ impl KeptCode
     mtd finish(index: u32, reads: *const Array!{u32})
     {
         .reads[index].add(reads.toSlice())
+        discard .redone.add(.module!.functions[index].code.count)
         let it = ref .functions[index]
         it.outline = .outlineOf(index)
         if not .isRead or .before[index] == NoValue
@@ -308,9 +310,18 @@ impl KeptCode
     mtd save()
         where ends .bodies
     {
+        // Every build optimizes the same functions again until then. Writing the file takes about as long as two of them take for
+        // this share of the code.
+        const Share = 64_u64
+        const Least = 4096_u64     // Instructions that take no time, in a small module
         let count = .functions.count
-        let left  = count - .reused.load()
-        if .isRead and left < 64 + count / 32
+        var size  = 0_u64
+        for ref function in .module!.functions
+        {
+            size += function.code.count
+        }
+
+        if .isRead and .redone.load() < Math.max(size / Share, Least)
         {
             return
         }

@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 //! Format: JPEG XL modular implicit and predicted palettes.
 //! Role: Reconstructs entries outside the stored table and applies sample deltas.
 
@@ -66,7 +67,7 @@ internal func paletteValue(colors: [..] const s32, index: s32, size, component, 
     return cast(s32, (shade * range) >> 2)
 }
 
-internal func restorePalettePlane!{Rows, T}(output: [..] s32, indices: [*] const s32, colors: [..] const s32, palette: *const ModularStep, width, height, component, storedDepth: u32, weights: *const Weights) fail
+internal func restorePalettePlane!{Rows, T}(output: [..] s32, indices: [..] const s32, colors: [..] const s32, palette: *const ModularStep, width, height, component, storedDepth: u32, weights: *const Weights) fail
 {
     let depth    = Math.min(storedDepth, MaximumColorDepth)
     let mode     = palette.predictor
@@ -77,11 +78,10 @@ internal func restorePalettePlane!{Rows, T}(output: [..] s32, indices: [*] const
         state.reset(width)
     }
 
-    let pixels = output.buffer
     for y in height
     {
-        let row      = pixels + y * width
-        let previous = y ? row - width : row
+        let row      = output[y * width until (y + 1) * width]
+        let previous = y ? output[(y - 1) * width until y * width] : row
         for x in width
         {
             let at     = y * width + x
@@ -95,7 +95,7 @@ internal func restorePalettePlane!{Rows, T}(output: [..] s32, indices: [*] const
                 let ahead     = x + 1 < width and y ? cast(T, previous[x + 1]) : top
                 let behind    = x > 1 ? cast(T, row[x - 2]) : left
                 let nextAhead = x + 2 < width and y ? cast(T, previous[x + 2]) : ahead
-                let above     = y > 1 ? cast(T, (previous - width)[x]) : top
+                let above     = y > 1 ? cast(T, output[(y - 2) * width + x]) : top
                 let nearby    = Neighbors!{T}{left, top, diagonal, ahead, behind, nextAhead, above}
                 var unusedProperty: s32
                 sample += weighted ? (try state.predict(weights, ref nearby, x, width, ref unusedProperty)) : predict!{T}(ref nearby, mode)

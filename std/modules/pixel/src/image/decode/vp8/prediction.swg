@@ -1,5 +1,6 @@
 #global internal
 #global namespace Vp8
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
@@ -12,6 +13,18 @@ struct ReferencePlanes
     y:  Array!{u8}
     cb: Array!{u8}
     cr: Array!{u8}
+}
+
+impl ReferencePlanes
+{
+    mtd exchange(planes: *Webp.Vp8Planes)
+        where ends me
+        where ends planes
+    {
+        swap(ref .y, ref planes.y)
+        swap(ref .cb, ref planes.cb)
+        swap(ref .cr, ref planes.cr)
+    }
 }
 
 struct PredictionProbabilities
@@ -84,9 +97,10 @@ impl Prediction
     }
 
     mtd decodePicture(state: *Webp.Vp8Decoder, current: u8) fail
-        where ends .above
         where state.firstPart.data keeps state.source
+        where state.otherParts keeps state.source
     {
+        .above.fill({})
         let savedTokens        = state.tokenProb
         let savedProbabilities = .probabilities
         let header             = try .readHeaders(state)
@@ -95,8 +109,6 @@ impl Prediction
             fail InvalidFormatError{"VP8 data ends inside the control partition"}
         }
 
-        .above.resize(cast(u64, state.mbWidth))
-        .above.fill({})
         state.upMb.fill({})
         for row in state.mbHeight
         {
@@ -180,6 +192,8 @@ impl Prediction
     }
 
     private mtd readHeaders(state: *Webp.Vp8Decoder)->InterHeader fail
+        where state.firstPart.data keeps state.source
+        where state.otherParts keeps state.source
     {
         func referenceSource(partition: *Webp.Vp8Partition, refresh: bool, slot: u8)->u8 fail
         {
@@ -269,7 +283,7 @@ impl Prediction
                 {
                     for column in 4
                     {
-                        state.predY4[row][column] = Webp.vp8ReadPredY4(partition, ref Intra4x4Probabilities[0])
+                        state.predY4[row][column] = Webp.vp8ReadPredY4(partition, Intra4x4Probabilities)
                     }
                 }
             }

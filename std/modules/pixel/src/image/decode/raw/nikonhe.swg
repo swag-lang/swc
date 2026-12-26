@@ -3,6 +3,7 @@
 //! Role: Validates the Nikon JPEG XS profile and reconstructs its output mosaic.
 //! Format evidence: ISO/IEC 21122-1 and https://github.com/lukaj99/ticoraw/blob/v0.2.0/docs/FORMAT.md.
 
+#global #[Swag.StrictSafety]
 #global namespace Raw
 
 using Swag, Core, Core.Errors
@@ -42,7 +43,7 @@ private func heBe16(data: [..] const u8, offset: u64)->u32 fail
         fail InvalidFormatError{"Nikon HE codestream ends in a marker field"}
     }
 
-    return Tiff.rd16(data.buffer + offset, false)
+    return Math.readBigEndian!{u16}(data, offset)
 }
 
 private func makeNikonHeBands(layout: *NikonHeLayout, weights: [..] const u8)
@@ -168,10 +169,10 @@ private func readNikonHeLayout(bytes: [..] const u8, width, height: u32, firstSl
         fail InvalidFormatError{"Nikon HE codestream is missing required profile data"}
     }
 
-    let declared = Tiff.rd32(picture.buffer, false)
-    let wf       = Tiff.rd16(picture.buffer + 8, false)
-    let hf       = Tiff.rd16(picture.buffer + 10, false)
-    let slices   = Tiff.rd16(picture.buffer + 14, false)
+    let declared = Math.readBigEndian!{u32}(picture, 0)
+    let wf       = Math.readBigEndian!{u16}(picture, 8)
+    let hf       = Math.readBigEndian!{u16}(picture, 10)
+    let slices   = Math.readBigEndian!{u16}(picture, 14)
     if wf != width or hf != height or declared != bytes.count or cast(u64, wf) * hf > bytes.count * 16
     {
         fail InvalidFormatError{"Nikon HE geometry or length differs from its stored strip"}
@@ -187,7 +188,7 @@ private func readNikonHeLayout(bytes: [..] const u8, width, height: u32, firstSl
        hf < 4 or
        hf % 4 or
        not slices or
-       Tiff.rd16(picture.buffer + 12, false) or
+       Math.readBigEndian!{u16}(picture, 12) or
        picture[16] != 4 or
        picture[17] != 4 or
        picture[18] != 8 or
@@ -217,7 +218,7 @@ private func readNikonHeLayout(bytes: [..] const u8, width, height: u32, firstSl
                                maxGroup: maxGroup, uniform: quantizer == 1, runMode: runMode == 1}
     result.black = (cast(s64, picture[27] & 15) << 8) | picture[28]
     result.gain  = (cast(s64, picture[31] & 3) << 16) | (cast(s64, picture[32]) << 8) | picture[33]
-    result.knee  = Tiff.rd16(picture.buffer + 34, false)
+    result.knee  = Math.readBigEndian!{u16}(picture, 34)
     makeNikonHeBands(ref result, weights)
     deref firstSlice = offset
     return result
@@ -272,36 +273,57 @@ private func frameNikonHeSlices(bytes: [..] const u8, start: u64, layout: *const
     return #move ranges
 }
 
-private func unpackNikonHeSliceRange(bytes: [..] const u8, ranges: [..] const ByteRange, layout: *const NikonHeLayout, planes: [*] s32, first, last: u32) fail
+private func unpackNikonHeSliceRange(bytes: [..] const u8, ranges: [..] const ByteRange, layout: *const NikonHeLayout, planes: Swag.Tile!{s32}, first, last: u32) fail
 {
     for index in first until last
     {
         let range = ranges[index]
         let rows  = bytes[range.offset until range.offset + range.length]
-        try unpackNikonHeSlice(rows, layout, index * layout.sliceRows, planes)
+        try unpackNikonHeSlice(rows, layout, index * layout.sliceRows, first * layout.sliceRows, planes)
     }
 }
 
-private func unpackNikonHeSlices(bytes: [..] const u8, ranges: [..] const ByteRange, layout: *const NikonHeLayout, planes: [*] s32, samples: u64) fail
+private struct NikonHeSlices
+{
+    #[Swag.View]
+    bytes: [..] const u8 = []
+
+    #[Swag.View]
+    ranges: [..] const ByteRange = []
+
+    #[Swag.View]
+    layout: *const NikonHeLayout
+}
+
+private func unpackNikonHeSlices(bytes: [..] const u8, ranges: [..] const ByteRange, layout: *const NikonHeLayout, planes: [..] s32) fail
+    where lends planes
 {
     let count = cast(u32, ranges.count)
-    let lanes = samples >= 1_000_000 ? Math.min(count, Math.min(4_u32, Swag.workerCount())) : 1_u32
+    let lanes = planes.count >= 1_000_000 ? Math.min(count, Math.min(4_u32, Swag.workerCount())) : 1_u32
+
+    // Slice prediction resets, and each run of slices has its own rows of each plane. A plane is a row here, so that a run is a tile.
+    let chunk   = (count + lanes - 1) / lanes
+    let stride  = planes.count / 4
+    let samples = Math.min(cast(u64, chunk) * layout.sliceRows * 2 * layout.width, stride)
+    let parts   = Swag.tilesOf(planes, stride, cast(u32, samples), 4)
     if lanes < 2
     {
-        try unpackNikonHeSliceRange(bytes, ranges, layout, planes, 0, count)
+        try unpackNikonHeSliceRange(bytes, ranges, layout, parts[0], 0, count)
         return
     }
 
-    // Slice prediction resets, and the jobs write disjoint rows of each plane.
-    let chunk = (count + lanes - 1) / lanes
+    let slices = NikonHeSlices{bytes, ranges, layout}
+    let work   = ref slices
+    var runs   = parts.runs(lanes)
     var group: Swag.TaskGroup
-    for lane in (count + chunk - 1) / chunk
+    for lane in cast(u32, parts.count())
     {
+        let run   = runs.take()
         let first = lane * chunk
         let last  = Math.min(count, first + chunk)
-        group.spawn(func|bytes, ranges, layout, planes, first, last|() fail
+        group.spawn(func|work, run, first, last|() fail
         {
-            try unpackNikonHeSliceRange(bytes, ranges, layout, planes, first, last)
+            try unpackNikonHeSliceRange(work.bytes, work.ranges, work.layout, run[0], first, last)
         })
     }
 
@@ -320,9 +342,8 @@ internal func decodeNikonHe(samples: [..] u16, bytes: [..] const u8, width, heig
     }
 
     var coeff: Array!{s32}
-    coeff.reserve(count)
     coeff.resizeUninitialized(count)
-    let planes = coeff.storage()
-    try unpackNikonHeSlices(bytes, slices.toSlice(), ref layout, planes, count)
-    try reconstructNikonHe(samples.buffer, planes, ref layout)
+    let planes = coeff.toSlice()
+    try unpackNikonHeSlices(bytes, slices.toSlice(), ref layout, planes)
+    try reconstructNikonHe(samples, planes, ref layout)
 }

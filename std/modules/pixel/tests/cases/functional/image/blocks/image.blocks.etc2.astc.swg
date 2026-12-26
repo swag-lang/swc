@@ -81,7 +81,7 @@ impl AstcBlock
     mtd const decode()->[16] u32
     {
         var result: #returntype
-        TextureBlocks.decodeAstcBlock!{false}(cast([*] const u8, ref .bytes), cast([*] u8, ref result), {})
+        TextureBlocks.decodeAstcBlock!{false}(.bytes, Slice.asMutableBytes(result[0 to]), {})
         return result
     }
 }
@@ -499,7 +499,7 @@ func astcVoidExtent(red, green, blue, alpha: u32)->AstcBlock
         }
 
         var texels: [16] u32
-        TextureBlocks.decodeAstcBlock!{false}(cast([*] const u8, ref block), cast([*] u8, ref texels), {})
+        TextureBlocks.decodeAstcBlock!{false}(Slice.asBytes(block[0 to]), Slice.asMutableBytes(texels[0 to]), {})
 
         var etc: [16] u32
         TextureBlocks.decodeEtc2Block(cast([*] const u8, ref block), ref etc)

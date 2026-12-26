@@ -24,7 +24,7 @@ struct Brush
     hidden:  bool
     color:   u32
     hatch:   s32 = -1
-    tile:    s32 = -1     // The index of a bitmap among those of the device.
+    tile:    s32 = -1     // The index of a bitmap among the tiles of the canvas.
     stencil: bool         // The bitmap holds no colors of its own.
 }
 
@@ -113,6 +113,7 @@ struct Device
     placement:      Matrix     // From the unit square that the picture fills to the canvas.
     whole:          Clip       // What the picture may paint.
     depth:          u32        // How many metafiles hold this one.
+    tiles:          u32        // How many of the tiles of the canvas are those of this metafile.
     toCanvas:       Matrix     // From device units to the canvas.
     unitsPerMeterX: f64 = 3780
     unitsPerMeterY: f64 = 3780
@@ -120,7 +121,6 @@ struct Device
     transform:      Matrix     // From logical units to the canvas.
     saved:          Array!{DeviceState}
     objects:        Array!{MetaObject}
-    tiles:          Array!{*Dib}
     palette:        Array!{u32}
     path:           Outline
     inPath:         bool
@@ -188,6 +188,7 @@ impl Device
     // Goes back to a saved state: a positive number counts from the first, a negative one from the last.
     mtd restore(which: s32)
         where ends .saved
+        where ends .state
     {
         let count = cast(s32, .saved.count)
         if which == 0 or which > count or which < -count
@@ -235,6 +236,7 @@ impl Device
     }
 
     mtd deleteObject(index: u32)
+        where ends .objects
     {
         if index < .objects.count
         {
@@ -243,6 +245,9 @@ impl Device
     }
 
     mtd select(index: u32)
+        where ends .palette
+        where ends .state.font
+        where ends .state.pen
     {
         if index >= .objects.count
         {
@@ -262,27 +267,20 @@ impl Device
 
     // Keeps a bitmap that a brush repeats, and returns the brush. The two colors of a `stencil` are those of the text and
     // the paper when it draws.
-    mtd tileBrush(tile: #move Dib, stencil = false)->Brush
-        where ends .tiles
+    mtd tileBrush(tile: *const Dib, stencil = false)->Brush
+        where ends .canvas
     {
-        if not tile.isValid() or .tiles.count >= TileLimit
+        if not tile.isValid() or .tiles >= TileLimit
         {
             .leaveOut(.Brush)
             return Brush{color: 0x808080}
         }
 
-        let bits = tile.bitsPerPixel
-        .tiles.add(Memory.new!{Dib}())
-        deref .tiles.back() = #move tile
-        return Brush{tile: cast(s32, .tiles.count - 1), stencil: stencil and bits == 1}
-    }
-
-    mtd opDrop()
-    {
-        for tile in .tiles
-        {
-            Memory.delete(tile)
-        }
+        var kept = Tile{shape: tile.shape}
+        kept.pixels.add(tile.pixels)
+        .canvas.tiles.add(#move kept)
+        .tiles += 1
+        return Brush{tile: cast(s32, .canvas.tiles.count - 1), stencil: stencil and tile.bitsPerPixel == 1}
     }
 
     // The color of a `COLORREF`, which is a red, green and blue value or the index of a palette entry.
@@ -304,7 +302,7 @@ private func nonZero(value: f64)->f64 => value == 0 ? 1.0 : value
 impl Device
 {
     mtd brushPaint(code: u32)->Paint
-        where ends .tiles
+        where ends .canvas
     {
         let brush = ref .state.brush
         var paint = Paint{code: code, color: brush.color, hatch: brush.hatch}
@@ -315,45 +313,59 @@ impl Device
             return paint
         }
 
-        paint.tile = .tiles[cast(u64, brush.tile)]
+        paint.tile = brush.tile
         if brush.stencil
         {
             let ink    = .state.textColor
             let paper  = .state.paperColor
-            let source = .tiles[cast(u64, brush.tile)]
+            let source = ref .canvas.tiles[cast(u64, brush.tile)]
             if source.palette[0] != ink or source.palette[1] != paper
             {
                 // A pattern already written keeps its colors, so another pair needs its own bitmap.
-                var colored = deref source
-                colored.palette[0] = ink
-                colored.palette[1] = paper
-                let changed = .tileBrush(#move colored)
-                if changed.tile >= 0
+                if .tiles >= TileLimit
                 {
-                    brush.tile = changed.tile
-                    paint.tile = .tiles[cast(u64, changed.tile)]
+                    .leaveOut(.Brush)
+                }
+                else
+                {
+                    var colored = .canvas.tiles[cast(u64, brush.tile)]
+                    colored.palette[0] = ink
+                    colored.palette[1] = paper
+                    .canvas.tiles.add(#move colored)
+                    .tiles     += 1
+                    brush.tile = cast(s32, .canvas.tiles.count - 1)
+                    paint.tile = brush.tile
                 }
             }
         }
 
         // A tile of one color is a plain brush.
-        let tile = paint.tile
+        let tile = ref .canvas.tiles[cast(u64, paint.tile)]
         if tile.width * tile.height <= 4096 and tile.colorCount(1) == 1
         {
             paint.color = tile.color(0, 0) & 0xFFFFFF
-            paint.tile  = null
+            paint.tile  = -1
         }
 
         return paint
     }
 
     // Fills an outline of the canvas with the brush.
-    mtd fillOutline(outline: *const Outline, evenOdd: bool) => .drawOutline(outline, evenOdd, true, false)
+    mtd fillOutline(outline: *const Outline, evenOdd: bool)
+        where ends .canvas
+    {
+        .drawOutline(outline, evenOdd, true, false)
+    }
 
     // Draws the contours of an outline of the canvas with the pen.
-    mtd strokeOutline(outline: *const Outline) => .drawOutline(outline, false, false, true)
+    mtd strokeOutline(outline: *const Outline)
+        where ends .canvas
+    {
+        .drawOutline(outline, false, false, true)
+    }
 
     mtd drawOutline(outline: *const Outline, evenOdd, filled, stroked: bool)
+        where ends .canvas
     {
         let code                     = Rop.fromBinary(.state.operation)
         let style                    = .strokeStyle()
@@ -398,6 +410,7 @@ impl Device
     mtd draw(shape: *const Outline, filled = true)
         where ends .path.points
         where ends .path.verbs
+        where ends .canvas
     {
         if .inPath
         {
@@ -414,6 +427,7 @@ impl Device
     mtd drawPolygon(points: [..] const Spot)
         where ends .path.points
         where ends .path.verbs
+        where ends .canvas
     {
         if points.count > 1
         {
@@ -426,6 +440,7 @@ impl Device
     mtd drawLine(points: [..] const Spot)
         where ends .path.points
         where ends .path.verbs
+        where ends .canvas
     {
         if points.count > 1
         {
@@ -445,6 +460,7 @@ impl Device
     mtd continueLine(line: *const Outline)
         where ends .path.points
         where ends .path.verbs
+        where ends .canvas
     {
         if line.points.count < 2
         {
@@ -473,6 +489,7 @@ impl Device
     mtd lineTo(points: [..] const Spot)
         where ends .path.points
         where ends .path.verbs
+        where ends .canvas
     {
         var shape: Outline
         shape.move(.state.position)
@@ -488,6 +505,7 @@ impl Device
     mtd curveTo(points: [..] const Spot)
         where ends .path.points
         where ends .path.verbs
+        where ends .canvas
     {
         var shape: Outline
         shape.move(.state.position)
@@ -514,11 +532,16 @@ impl Device
 {
     mtd drawBox(box: Box)
         where ends .path.points
-        where ends .path.verbs => .drawPolygon(box.corners())
+        where ends .path.verbs
+        where ends .canvas
+    {
+        .drawPolygon(box.corners())
+    }
 
     mtd drawRoundBox(box: Box, width, height: f64)
         where ends .path.points
         where ends .path.verbs
+        where ends .canvas
     {
         let across = Math.min(Math.abs(width), Math.abs(box.width())) / 2
         let down   = Math.min(Math.abs(height), Math.abs(box.height())) / 2
@@ -575,6 +598,7 @@ impl Device
     mtd drawArc(box: Box, from, last: Spot, kind: ArcKind)
         where ends .path.points
         where ends .path.verbs
+        where ends .canvas
     {
         var shape: Outline
         if kind == .ArcTo
@@ -606,6 +630,7 @@ impl Device
     mtd drawAngleArc(center: Spot, radius, start, sweep: f64)
         where ends .path.points
         where ends .path.verbs
+        where ends .canvas
     {
         const Degree = 0.017453292519943295_f64
         if not Math.isFinite(start) or not Math.isFinite(sweep)
@@ -622,9 +647,7 @@ impl Device
 
     // Fills a box with one color, without an outline.
     mtd fillBox(box: Box, color: u32)
-        where ends .canvas.boxes
-        where ends .canvas.layers
-        where ends .canvas.patterns
+        where ends .canvas
     {
         let outline = .boxOutline(box)
         .canvas.fill(ref outline, false, Paint{color: color}, ref .state.clip)
@@ -632,9 +655,7 @@ impl Device
 
     // A pixel takes the size that a thin line has.
     mtd drawPixel(at: Spot, color: u32)
-        where ends .canvas.boxes
-        where ends .canvas.layers
-        where ends .canvas.patterns
+        where ends .canvas
     {
         let center = .transform.apply(at)
         let half   = .canvas.unit / 2
@@ -657,17 +678,17 @@ impl Device
 impl Device
 {
     mtd clipBox(box: Box, mode: ClipMode)
-        where ends .canvas.layers
+        where ends .canvas
     {
         let outline = .boxOutline(box)
         .clipOutline(ref outline, false, mode)
     }
 
     mtd clipOutline(outline: *const Outline, evenOdd: bool, mode: ClipMode)
-        where ends .canvas.layers => .clipRegion(.canvas.regionOf(outline, evenOdd), mode)
+        where ends .canvas => .clipRegion(.canvas.regionOf(outline, evenOdd), mode)
 
     mtd clipRegion(region: Clip, mode: ClipMode)
-        where ends .canvas.layers
+        where ends .canvas
     {
         .state.clip = .canvas.combine(.state.clip, region, mode)
     }
@@ -675,7 +696,7 @@ impl Device
     mtd resetClip() { .state.clip = .whole }
 
     mtd offsetClip(move: Spot)
-        where ends .canvas.layers
+        where ends .canvas
     {
         let origin = .transform.apply({})
         let end    = .transform.apply(move)
@@ -706,16 +727,14 @@ impl Device
     }
 
     mtd selectRegion(index: u32)
-        where ends .canvas.layers
+        where ends .canvas
     {
         let region = .regionOutline(index)
         .clipOutline(ref region, false, .Copy)
     }
 
     mtd invertRegion(region: *const Outline)
-        where ends .canvas.boxes
-        where ends .canvas.layers
-        where ends .canvas.patterns
+        where ends .canvas
     {
         const Invert = 0x55
         .canvas.fill(region, false, Paint{code: Invert}, ref .state.clip)
@@ -723,7 +742,7 @@ impl Device
 
     // Fills the part of a region that lies near its border, as wide as `size` in logical units.
     mtd frameRegion(region: *const Outline, size: Spot)
-        where ends .canvas.layers
+        where ends .canvas
     {
         let origin = .transform.apply({})
         let end    = .transform.apply({Math.max(Math.abs(size.x), 1), Math.max(Math.abs(size.y), 1)})
@@ -753,6 +772,7 @@ impl Device
 {
     // Paints a box with the brush alone.
     mtd transferPattern(box: Box, code: u32)
+        where ends .canvas
     {
         let outline = .boxOutline(box)
         if not .state.brush.hidden or not Rop.readsPattern(code)
@@ -763,9 +783,8 @@ impl Device
 
     // Copies the part of a bitmap that starts at (`x`, `y`) from its top left corner into a parallelogram, given by its
     // corners that match the top left, the top right and the bottom left of the part.
-    mtd transfer(bitmap: *const Dib, x, y, width, height: f64, corners: [3] Spot, paint: *const Transfer)
-        where ends .canvas.boxes
-        where ends .canvas.transfer.changes
+    mtd transfer(bitmap, mask: *const Dib, x, y, width, height: f64, corners: [3] Spot, paint: *const Transfer)
+        where ends .canvas
     {
         if not bitmap.isValid() or not width or not height
         {
@@ -803,7 +822,7 @@ impl Device
         }
         else if bitmap.encoded.count and
                 paint.code == Rop.SourceCopy and
-                not paint.mask and
+                not paint.masked and
                 left == 0 and
                 top == 0 and
                 area[2] == bitmap.width and
@@ -818,15 +837,14 @@ impl Device
                 .leaveOut(.Operation)
             }
 
-            .canvas.transferBitmap(bitmap, area, paint, .state.brush.color, placed, clip)
+            .canvas.transferBitmap(bitmap, mask, area, paint, .state.brush.color, placed, clip)
         }
     }
 
     // Copies a part of a bitmap into a box.
-    mtd transferBox(bitmap: *const Dib, x, y, width, height: f64, box: Box, paint: *const Transfer)
-        where ends .canvas.boxes
-        where ends .canvas.transfer.changes
+    mtd transferBox(bitmap, mask: *const Dib, x, y, width, height: f64, box: Box, paint: *const Transfer)
+        where ends .canvas
     {
-        .transfer(bitmap, x, y, width, height, [{box.left, box.top}, {box.right, box.top}, {box.left, box.bottom}], paint)
+        .transfer(bitmap, mask, x, y, width, height, [{box.left, box.top}, {box.right, box.top}, {box.left, box.bottom}], paint)
     }
 }

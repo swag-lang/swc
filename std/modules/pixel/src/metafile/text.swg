@@ -245,6 +245,7 @@ impl Device
     mtd faceFor(code: u32, face: *TypeFace)->maybe *TypeFace
         where result from me or face
         where ends .fonts
+        where ends .fallbacks
     {
         let character = cast(rune, code)
         if .measures(face).glyphIndex(character)
@@ -283,13 +284,16 @@ impl Device
 
 struct FallbackFace
 {
+    #[Swag.View]
     face: maybe *TypeFace
 }
 
 // One character ready to paint.
 private struct PlacedGlyph
 {
-    face:    maybe *TypeFace
+    #[Swag.View]
+    face: maybe *TypeFace
+    #[Swag.View]
     font:    maybe *Font     // The same face, for its measures.
     glyph:   u32
     offset:  f64
@@ -301,6 +305,11 @@ impl Device
     // Draws text at a reference point, with the alignment, the font and the colors of the state. `box` and `options`
     // are those of an extended text record.
     mtd drawText(run: *const TextRun, reference: Spot, box: Box, options: u32)
+        where ends .canvas
+        where ends .fonts
+        where ends .path.points
+        where ends .fallbacks
+        where ends .path.verbs
     {
         let state = ref .state
         let clip  = state.clip

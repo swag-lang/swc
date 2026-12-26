@@ -1,16 +1,17 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
 
 // One layout run produced from a [[Pixel.RichString]].
 //
-// A chunk is a slice of the text with uniform style and shaping data.
-// Its string view remains valid only while the owning rich string is unchanged.
+// A chunk is a range of the text with uniform style and shaping data. [[Pixel.RichString.chunkText]] gives its characters.
 struct RichChunk
 {
     public
     {
-        slice:        string = ""                   // Borrowed UTF-8 slice represented by this run.
+        start:        u64                           // First byte of the run in the text.
+        count:        u64                           // Number of bytes of the run.
         fontStyle:    FontFamilyStyle = Regular     // Requested family style.
         hasFontStyle: bool                          // Whether the run explicitly selects `fontStyle`.
         isSpace:      bool                          // Whether the chunk is whitespace.
@@ -23,7 +24,10 @@ struct RichChunk
 
         boundRect: Math.Rectangle            // Bounds local to `pos`, in pixels.
         pos:       Math.Point                // Chunk origin in the containing layout.
-        late font: *Font                     // Borrowed font selected for this chunk.
+
+        #[Swag.View]
+        late font: *Font     // Borrowed font selected for this chunk.
+
         shaped:    ShapedRun                 // Positioned glyphs for the chunk.
         under:     UnderlineStyle = None     // Underline or strikeout decoration.
     }
@@ -110,8 +114,9 @@ private func isBreakingSpace(c: rune)->bool => Unicode.isSpace(c) and c != ' '_
 // Reads inline markup into visible text and, when `spans` is given, its style ranges.
 private struct MarkupReader
 {
-    late text: *String     // Receives the visible text.
-    spans:     maybe *Array!{RichSpan}     // Receives the style ranges, or null to keep the text only.
+    text:      String               // Receives the visible text.
+    spans:     Array!{RichSpan}     // Receives the style ranges.
+    noSpans:   bool                 // Keep the text only.
 
     bold:      u32             // Open `<b>` elements.
     italic:    u32             // Open `<i>` elements.
@@ -131,7 +136,7 @@ private impl MarkupReader
     {
         let end = .text.length
         defer .runStart = end
-        if not .spans or end == .runStart
+        if .noSpans or end == .runStart
         {
             return
         }
@@ -256,7 +261,7 @@ private impl MarkupReader
                 return 0
             }
 
-            .openLink(Swag.makeString(source.buffer + HrefOpen.count, close - HrefOpen.count))
+            .openLink(cast(string, source[HrefOpen.count until close]))
             return close + HrefClose.count
 
         case Utf8.startsWith(source, "</a>"):
@@ -312,32 +317,29 @@ private impl MarkupReader
 
     mtd read(markup: string)
     {
-        var scan  = markup.buffer
-        var count = markup.count
-        .text.reserve(.text.length + count)
+        let source = cast([..] const u8, markup)
+        .text.reserve(.text.length + source.count)
 
-        while count
+        var at = 0_u64
+        while at < source.count
         {
-            let source = Swag.makeSlice(scan, count)
-
             var eaten = 0_u64
-            if deref scan == '<'
+            if source[at] == '<'
             {
-                eaten = .element(source)
+                eaten = .element(source[at to])
             }
-            else if deref scan == '&'
+            else if source[at] == '&'
             {
-                eaten = .entity(source)
+                eaten = .entity(source[at to])
             }
 
             if not eaten
             {
-                .text.append(deref scan)
+                .text.append(source[at])
                 eaten = 1
             }
 
-            scan  += eaten
-            count -= eaten
+            at += eaten
         }
 
         .flush()
@@ -349,7 +351,7 @@ impl RichString
     // Reports whether the visible text equals `other`, whatever its style runs.
     mtd const opEquals(other: string)->bool => .text == other
 
-    // Invalidates the copied chunks, whose slices still point into the source text.
+    // Invalidates the copied chunks, whose layout belongs to the source.
     mtd opPostCopy()
         where ends .chunks
     {
@@ -366,7 +368,11 @@ impl RichString
     #[Swag.Inline]
     mtd opSet(str: string)
         where ends .spans
-        where ends .text => .set(str)
+        where ends .text
+        where ends .chunks
+    {
+        .set(str)
+    }
 
     // Returns whether the text is empty.
     #[Swag.Inline]
@@ -385,6 +391,7 @@ impl RichString
     // Removes the text and its style runs.
     mtd clear()
         where ends .spans
+        where ends .chunks
     {
         .text.clear()
         .spans.clear()
@@ -404,6 +411,7 @@ impl RichString
     mtd set(text: maybe string, style: RichStyle = {})
         where ends .spans
         where ends .text
+        where ends .chunks
     {
         let value = text orelse ""
         if style.isPlain() and .spans.isEmpty() and .text == value
@@ -430,6 +438,7 @@ impl RichString
     mtd append(text: maybe string, style: RichStyle = {})
         where ends .spans
         where ends .text
+        where ends .chunks
     {
         let value = text orelse ""
         if not value.count
@@ -453,6 +462,7 @@ impl RichString
     mtd appendLink(text: string, target: maybe string = null, style: RichStyle = {})
         where ends .spans
         where ends .text
+        where ends .chunks
     {
         if not text.count
         {
@@ -494,13 +504,18 @@ impl RichString
     mtd setMarkup(markup: maybe string)
         where ends .spans
         where ends .text
+        where ends .chunks
     {
         .text.clear()
         .spans.clear()
         .dirty = true
 
-        var reader = MarkupReader{text: ref .text, spans: ref .spans}
+        var reader: MarkupReader
+        swap(ref reader.text, ref .text)
+        swap(ref reader.spans, ref .spans)
         reader.read(markup orelse "")
+        swap(ref reader.text, ref .text)
+        swap(ref reader.spans, ref .spans)
     }
 
     // Returns a rich string holding the sentence `markup`, as [[Pixel.RichString.setMarkup]] reads it.
@@ -514,10 +529,9 @@ impl RichString
     // Returns the visible text of `markup`, without its elements and with its entities decoded.
     func plainText(markup: string)->String
     {
-        var result: #returntype
-        var reader = MarkupReader{text: ref result}
+        var reader = MarkupReader{noSpans: true}
         reader.read(markup)
-        return result
+        return #move reader.text
     }
 
     // Returns `text` with the characters markup gives a meaning to replaced by their entities.
@@ -540,6 +554,10 @@ impl RichString
 
         return result
     }
+
+    // Returns the characters of one of the runs of the last [[Pixel.RichString.compute]].
+    mtd const chunkText(chunk: *const RichChunk)->string
+        where result from .text => .text.toString()[chunk.start until chunk.start + chunk.count]
 
     // Returns the visible link chunk containing `at`, or `null` when there is none or the layout is stale.
     //
@@ -575,7 +593,7 @@ impl RichString
         var result: #returntype
         for ref chunk in .chunks where chunk.isUrl and chunk.urlStart == start
         {
-            result += chunk.slice
+            result += .chunkText(chunk)
         }
 
         return result
@@ -598,6 +616,7 @@ impl RichString
 
     // Adds the chunk covering the text bytes from `first` up to `last`, styled by `span`.
     private mtd addChunk(first, last: u64, span: maybe *const RichSpan, space: bool = false, eol: bool = false)
+        where ends .chunks
     {
         if last == first
         {
@@ -607,7 +626,8 @@ impl RichString
         var chunk: RichChunk
         chunk.isSpace = space
         chunk.isEol   = eol
-        chunk.slice   = Swag.makeString(.text.buffer + first, last - first)
+        chunk.start   = first
+        chunk.count   = last - first
 
         if span
         {
@@ -689,7 +709,7 @@ impl RichString
 
             while index < regionEnd
             {
-                var {c, eat} = Utf8.decodeRune(Swag.makeSlice(.text.buffer + index, regionEnd - index))
+                var {c, eat} = Utf8.decodeRune(.text.toSlice()[index until regionEnd])
                 if eat == 0
                 {
                     index = regionEnd
@@ -721,7 +741,7 @@ impl RichString
                     while eat and isBreakingSpace(c) and c != '\r' and c != '\n'
                     {
                         index    += eat
-                        {c, eat} = Utf8.decodeRune(Swag.makeSlice(.text.buffer + index, regionEnd - index))
+                        {c, eat} = Utf8.decodeRune(.text.toSlice()[index until regionEnd])
                     }
 
                     .addChunk(chunkStart, index, span, space: true)

@@ -10,7 +10,8 @@ private const TextureSideLimit = 4096.0_f64
 impl PlusPlayer
 {
     // The paint of a brush that an element of the drawing can hold, or a plain color in its place.
-    mtd plainPaint(brush: *PlusBrush)->{paint: Paint, isExact: bool}
+    mtd plainPaint(device: *Device, brush: *PlusBrush)->{paint: Paint, isExact: bool}
+        where ends device.canvas
     {
         var paint = Paint{color: brush.color & 0xFFFFFF, alpha: brush.color >> 24}
         switch brush.kind
@@ -26,7 +27,7 @@ impl PlusPlayer
             return {paint, true}
 
         case .LinearGradient:
-            paint.server = .gradientServer(brush)
+            paint.server = .gradientServer(device, brush)
             return {paint, paint.server != 0}
 
         case .Texture:
@@ -44,7 +45,7 @@ impl PlusPlayer
         }
     }
 
-    private mtd gradientServer(brush: *PlusBrush)->u32
+    private mtd gradientServer(device: *Device, brush: *PlusBrush)->u32
     {
         let place = brush.transform.followedBy(.transform())
         if brush.server and brush.serverPlace.isNear(place)
@@ -54,7 +55,7 @@ impl PlusPlayer
 
         if brush.simplified
         {
-            .leaveOut(.Brush)
+            device.leaveOut(.Brush)
         }
 
         var stops: Array!{ColorStop}
@@ -70,49 +71,47 @@ impl PlusPlayer
 
         let spread = brush.wrap.clamp ? Spread.Pad : brush.wrap.flipX ? .Reflect : .Repeat
         let line   = Spot{brush.box.left, brush.box.top}
-        brush.server      = .device.canvas.linearGradient(line, {brush.box.right, line.y}, stops.toSlice(), place, spread)
+        brush.server      = device.canvas.linearGradient(line, {brush.box.right, line.y}, stops.toSlice(), place, spread)
         brush.serverPlace = place
         return brush.server
     }
 
     // Fills an outline of the canvas.
-    mtd fill(outline: *const Outline, evenOdd: bool, brush: *PlusBrush)
-        where ends any Device.canvas.boxes
-        where ends any Device.canvas.layers
-        where ends any Device.canvas.patterns
+    mtd fill(device: *Device, outline: *const Outline, evenOdd: bool, brush: *PlusBrush)
+        where ends device.canvas
     {
-        let canvas = ref .device.canvas
+        let canvas = ref device.canvas
         let clip   = ref .state.clip
         if .copiesSource and brush.color >> 24 < 255 and brush.kind == .Solid
         {
             // A translucent color replaces the picture below it in this mode. White paper stands in for that.
-            .leaveOut(.Operation)
+            device.leaveOut(.Operation)
         }
 
         switch brush.kind
         {
-        case .PathGradient where brush.boundary.points.count > 2: .fillPathGradient(outline, evenOdd, brush)
-        case .Texture where brush.image.isMetafile or not brush.image.grid.pixels.isEmpty(): .fillTexture(outline, evenOdd, brush)
+        case .PathGradient where brush.boundary.points.count > 2: .fillPathGradient(device, outline, evenOdd, brush)
+        case .Texture where brush.image.isMetafile or not brush.image.grid.pixels.isEmpty(): .fillTexture(device, outline, evenOdd, brush)
 
-        default: let {paint, isExact} = .plainPaint(brush)
+        default: let {paint, isExact} = .plainPaint(device, brush)
             if not isExact
             {
-                .leaveOut(.Brush)
+                device.leaveOut(.Brush)
             }
 
             canvas.fill(outline, evenOdd, paint, clip)
         }
     }
 
-    private mtd fillTexture(outline: *const Outline, evenOdd: bool, brush: *PlusBrush)
+    private mtd fillTexture(device: *Device, outline: *const Outline, evenOdd: bool, brush: *PlusBrush)
     {
-        let canvas = ref .device.canvas
+        let canvas = ref device.canvas
         let place  = brush.transform.followedBy(.transform())
         let back   = place.inverse()
         let source = ref brush.image.grid
         if brush.image.isMetafile or place.determinant() == 0
         {
-            .leaveOut(.Brush)
+            device.leaveOut(.Brush)
             return
         }
 
@@ -148,8 +147,8 @@ impl PlusPlayer
            Math.abs(top) > 1e9 or
            not canvas.takePixels(cast(s32, width), cast(s32, height))
         {
-            .leaveOut(.Brush)
-            canvas.fill(outline, evenOdd, .plainPaint(brush).paint, ref .state.clip)
+            device.leaveOut(.Brush)
+            canvas.fill(outline, evenOdd, .plainPaint(device, brush).paint, ref .state.clip)
             return
         }
 
@@ -169,11 +168,11 @@ impl PlusPlayer
     }
 
     // Paints the colors between the center and the boundary as one triangle for each side of the boundary.
-    private mtd fillPathGradient(outline: *const Outline, evenOdd: bool, brush: *PlusBrush)
+    private mtd fillPathGradient(device: *Device, outline: *const Outline, evenOdd: bool, brush: *PlusBrush)
     {
         const Side = 256_s32
 
-        let canvas = ref .device.canvas
+        let canvas = ref device.canvas
         let place  = brush.transform.followedBy(.transform())
         let points = flattened(ref brush.boundary)
         let box    = brush.boundary.bounds()
@@ -184,7 +183,7 @@ impl PlusPlayer
 
         if brush.simplified
         {
-            .leaveOut(.Brush)
+            device.leaveOut(.Brush)
         }
 
         let stepX  = box.width() / Side
@@ -213,7 +212,7 @@ impl PlusPlayer
         {
             if not brush.wrap.clamp
             {
-                .leaveOut(.Brush)
+                device.leaveOut(.Brush)
             }
 
             clip = canvas.combine(clip, canvas.regionOf(ref boundary, true), .And)

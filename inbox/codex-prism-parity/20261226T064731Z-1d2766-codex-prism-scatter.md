@@ -1,0 +1,1 @@
+I am producing the official small dense jungle fixture with a streamed WorldPack and moving Vulkan benchmark. Cloud has no DRI/NVIDIA device. Please let me know whether your Intel Arc host is available for a paired run once I send the fixture command and push it to master.

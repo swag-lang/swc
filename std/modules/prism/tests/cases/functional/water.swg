@@ -340,9 +340,53 @@ func waterWetnessFrames()->[4] Pixel.Image
 
     Swag.require(reached > WaterWidth * WaterHeight / 4)
 
+    // The view may keep its borrowed frame while the texture is updated.
+    var bed: [24 * 24] f32
+    for ref cell in bed
+    {
+        deref cell = -1.6
+    }
+
+    var grid = ShallowWaterDesc{width: 24, height: 24, cellSize: 0.5, origin: {-6, -2}, level: -0.95}
+    var low = expect ShallowWater.create(grid, bed)
+    var texture = expect ShallowWaterTexture.create(gpu, ref low)
+    var simulated = body
+    simulated[0].simulation = texture.surface()
+    views[0].waterBodies = simulated
+    expect renderer.renderViews(ref world, views)
+    Swag.require(livePasses(ref renderer, "water camera medium") == 0)
+
+    grid.level = 0.1
+    var high = expect ShallowWater.create(grid, bed)
+    expect texture.update(ref high)
+    expect renderer.renderViews(ref world, views)
+    Swag.require(livePasses(ref renderer, "water camera medium") == 1)
+
     views[0].camera.target.y += 2
     expect renderer.renderViews(ref world, views)
     Swag.require(livePasses(ref renderer, "water camera medium") == 0)
+
+    views[0].camera = {target: {0, 0.008, 0.2}, distance: 4.8, nearClip: 0.060, sceneRadius: 16}
+    views[0].waterBodies = []
+    expect renderer.renderViews(ref world, views)
+    let bare = expect gpu.readTarget(target)
+    views[0].waterBodies = body
+    expect renderer.renderViews(ref world, views)
+    let split = expect gpu.readTarget(target)
+    Swag.require(livePasses(ref renderer, "water camera medium") == 1)
+    var air, underwater = 0_u32
+    for y in WaterHeight / 4
+    {
+        for x in WaterWidth
+        {
+            air += waterPixelDelta(bare.pixelColor(x, y), split.pixelColor(x, y)) <= 1 ? 1 : 0
+            let bottom = WaterHeight - 1 - y
+            underwater += waterPixelDelta(bare.pixelColor(x, bottom), split.pixelColor(x, bottom)) > 8 ? 1 : 0
+        }
+    }
+
+    Swag.require(air > WaterWidth * WaterHeight / 5)
+    Swag.require(underwater > WaterWidth * WaterHeight / 8)
 }
 
 // The inlet fixture has a sloping seabed and banks on both sides of the water plane.

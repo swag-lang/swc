@@ -29,7 +29,7 @@ const Shots: [8] Shot = [
     {"breakers-later", {-5.6, -0.10, 0.8},  13.4, -26, 13,  4.25, 15.0},
     {"river-later",    {3.75, -0.25, -8.7}, 11.4, 163, 31,  1.61, 13.5}]
 
-const CaptureShots: [12] Shot = [
+const CaptureShots: [13] Shot = [
     {"surf", {-15.4, 0.02, 4.5}, 14.0, 75, 4.8, 0, 15.0},
     {"beach", {10.9, -0.1, 0.98}, 14.3, 108, 16, 0, 15.0},
     {"caustics", {13.2, -0.5, 6.9}, 6.8, 107, 47, 0.18, 15.0},
@@ -41,7 +41,8 @@ const CaptureShots: [12] Shot = [
     {"spray-detail", {15.8, 0.34, 4.1}, 4.4, -148, 14, -0.43, 15.0, true},
     {"backwash", {15.2, 0.10, 1.8}, 6.5, 108, 16, 0.15, 15.0, true},
     {"grazing", {14.3, 0.12, 3.8}, 7.4, 101, 2.4, 0.15, 15.0},
-    {"waterline", {14.3, 0.12, 3.8}, 6.3, 94, 2.4, 0.15, 15.0}]
+    {"waterline", {14.3, 0.12, 3.8}, 6.3, 94, 2.4, 0.15, 15.0},
+    {"waterline-split", {14.3, 0.12, 3.8}, 6.3, 94, 0, 0.15, 15.0}]
 
 const CaptureRate = 24.0_f64
 
@@ -238,6 +239,22 @@ func readWaterFixture(fixture: string)->*WaterFixture fail
     return try decoder.readAll!{WaterFixture}(bytes.toSlice())
 }
 
+func localWaterElevation(water: *const ShallowWater, grid: ShallowWaterDesc, world: Vector2)->f32 fail
+{
+    let uv = (world - grid.origin) / grid.cellSize - Vector2{0.5, 0.5}
+    let x0 = cast(u32, Math.clamp(Math.floor(uv.x), 0, cast(f32, grid.width - 1)))
+    let z0 = cast(u32, Math.clamp(Math.floor(uv.y), 0, cast(f32, grid.height - 1)))
+    let x1 = Math.min(x0 + 1, grid.width - 1)
+    let z1 = Math.min(z0 + 1, grid.height - 1)
+    let a  = try water.sample(x0, z0)
+    let b  = try water.sample(x1, z0)
+    let c  = try water.sample(x0, z1)
+    let d  = try water.sample(x1, z1)
+    let x  = Math.clamp(uv.x - cast(f32, x0), 0, 1)
+    let z  = Math.clamp(uv.y - cast(f32, z0), 0, 1)
+    return Math.lerp(Math.lerp(a.elevation, b.elevation, x), Math.lerp(c.elevation, d.elevation, x), z)
+}
+
 func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, frames: u32, sprayEnabled: bool) fail
 {
     let setup = try readWaterFixture(fixture)
@@ -314,7 +331,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
             case "surf":  toward = {-0.91, 0.20, 0.32}
             case "beach": toward = {-0.46, 0.74, 0.41}
             case "caustics": toward = {-0.41, 0.88, 0.24}
-            case "grazing", "waterline": toward = {-0.67, 0.41, -0.61}
+            case "grazing", "waterline", "waterline-split": toward = {-0.67, 0.41, -0.61}
             case "breaker", "backwash": toward = {-0.78, 0.36, 0.51}
             case "spray-detail": toward = {-0.62, 0.42, -0.65}
             case "river", "river-contact": toward = {-0.49, 0.58, -0.65}
@@ -407,6 +424,18 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                     camera.nearClip = 0.036
                     camera.target   = eye - (camera.position() - camera.target)
                 }
+                else if shot.name == "waterline-split"
+                {
+                    let seconds = cast(f32, frame) / cast(f32, CaptureRate)
+                    let drift   = Math.smoothstep(0.0, 3.0, seconds)
+                    let point   = Vector2{19.30 - 0.78 * drift, 5.85 + 0.62 * drift}
+                    let level   = try localWaterElevation(ref simulation, basin.grid, point)
+                    let height  = level + (0.008 + 0.014 * Math.cos(2.2 * seconds))
+                    let eye     = Vector3{point.x, height, point.y}
+                    camera.yaw      = Angle.fromDegrees(94 + 10 * drift)
+                    camera.nearClip = 0.06
+                    camera.target   = eye - (camera.position() - camera.target)
+                }
 
                 request[0].camera    = camera
                 request[0].waterTime = simulation.time()
@@ -433,7 +462,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
                     }
                 }
 
-                if repeats and shot.name == "waterline"
+                if repeats and (shot.name == "waterline" or shot.name == "waterline-split")
                 {
                     if let stats = renderer.frameStats(view) where stats.gpuTimed
                     {
@@ -596,7 +625,7 @@ func renderCoast(gpu: IDevice, fixture, output, chosen: string, width, repeats, 
 
         if not valid
         {
-            Console.println("water-preview capture needs a surf, beach, caustics, estuary, river, river-contact, lake, breaker, spray-detail, backwash, grazing or waterline shot")
+            Console.println("water-preview capture needs a surf, beach, caustics, estuary, river, river-contact, lake, breaker, spray-detail, backwash, grazing, waterline or waterline-split shot")
             Env.exit(2)
         }
     }

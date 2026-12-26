@@ -334,8 +334,16 @@ impl WaterPass
             let halo   = Vector2{domain.z, domain.w} * margin
             if uv.x >= -halo.x and uv.y >= -halo.y and uv.x <= 1 + halo.x and uv.y <= 1 + halo.y
             {
-                // The texture can be updated while the view keeps the same borrowed
-                // frame. Check the actual height in the medium vertex stage.
+                let meshCell = surface.geometry == .Ocean ? Math.clamp(surface.simulation.cells.x / domain.z, 0.14, 0.5)
+                               : Math.max(surface.halfSize.x, surface.halfSize.y) * (2.0_f32 / WaterPipelines.ShallowCells)
+                let fold    = surface.breaker.height
+                let radius  = margin + meshCell + (fold > 0.016 ? 0.7 + 3 * fold : 0.0_f32)
+                let ceiling = surface.simulation.elevationCeiling(p, radius)
+                if ceiling.known
+                {
+                    return eye.y <= ceiling.height + margin + 1.5 * fold
+                }
+
                 return true
             }
         }

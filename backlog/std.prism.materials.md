@@ -1255,6 +1255,7 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   fades to the environment at disocclusions near the screen edge. Refraction blends
   validated radiance samples. An underwater camera attenuates opaque receivers even
   where they hide the surface. The surface shades the camera-to-interface segment.
+  The split replay and pixel test exercise sky and submerged terrain in one frame.
 - Next: match the reflection sources when nearby objects leave the viewport. Evaluate
   temporal reuse with water velocities, exercise water seen through glass, and compare
   the local surface approximation against a reference in steep waves.

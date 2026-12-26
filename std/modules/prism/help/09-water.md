@@ -80,8 +80,9 @@ swc run -f tools/std/prism/water-preview.swgs -bc release \
 ```
 
 Use the `waterline` capture to replay the same path alongside the rocks, through
-the surface and back into air. The timed capture logs the scene copy, water surface,
-camera medium and full GPU frame, in milliseconds.
+the surface and back into air. Choose `waterline-split` to hold the camera at the
+moving waterline. The timed captures log the scene copy, water surface, camera
+medium and full GPU frame, in milliseconds.
 
 ```sh
 swc run -f tools/std/prism/water-preview.swgs -bc release \

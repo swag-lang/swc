@@ -1,6 +1,6 @@
 #global public
 #global namespace Crypto
-#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global #[Swag.Safety(.Overflow, false)]
 
 // Ed25519 private seeds and public keys are 32 bytes; signatures are 64 bytes.

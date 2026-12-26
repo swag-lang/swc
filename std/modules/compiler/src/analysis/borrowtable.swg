@@ -211,7 +211,11 @@ struct BorrowTable
 {
     regions:   Array!{BorrowRegion}
     constants: maybe *const BorrowSummaries     // What the data of the module holds
-    hasMerged: bool     // A root has just got too many contents, and the function is to be looked at again
+    hasMerged: bool                  // A root has just got too many contents, and the function is to be looked at again
+    keepsRead: bool                  // Fill the lists after this
+    read:      Array!{u64}           // Places of the data of the module whose content the analysis used
+    queries:   Array!{ViewQuery}     // What it asked the functions that look for a value of a type
+    found:     Array!{u32}           // Functions that it found somewhere else than in the calls of the code
 
     private
     {
@@ -498,7 +502,7 @@ impl BorrowTable
         where ends .work
     {
         let known = unwrap .constants
-        if place.region != GlobalRegion or place.stride != 0 or known.isVariable(place.offset)
+        if place.region != GlobalRegion or place.stride != 0 or .isVariable(place.offset)
         {
             let target = .content(place, isOwned)
             let start  = .regions[target.region].start
@@ -512,6 +516,7 @@ impl BorrowTable
             return result
         }
 
+        .noteRead(place.offset)
         let function = known.functionAt(place.offset)
         if function != NoValue
         {
@@ -520,6 +525,30 @@ impl BorrowTable
 
         let target = known.targetAt(place.offset)
         return target == Swag.U64.Max ? NullPlace : .only({GlobalRegion, 0, target})
+    }
+
+    // Returns whether the program can change what is at a place of the data.
+    mtd isVariable(offset: u64)->bool
+    {
+        let known  = unwrap .constants
+        let result = known.isVariable(offset)
+        if not result and known.isAtEnd(offset)
+        {
+            // Another variable can come right after.
+            .noteRead(offset)
+        }
+
+        return result
+    }
+
+    // Notes that the analysis depends on what is at a place of the data.
+    #[Swag.Inline]
+    mtd noteRead(offset: u64)
+    {
+        if .keepsRead
+        {
+            .read.add(offset)
+        }
     }
 
     // Returns the address that the function finds at `place`, when it starts.

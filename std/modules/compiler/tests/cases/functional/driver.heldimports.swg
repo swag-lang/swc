@@ -297,3 +297,105 @@ func outputOf(work: *DriverWorkspace)->String
         Swag.require(not work.has("cache/imports/1.held.42") and work.has("cache/imports/2.held.42"))
     }
 }
+
+// Functions that lead to what they receive: by a field, by the type of a value, or after they released it.
+const Leading = """
+
+    #global public
+    struct Box { value: s32; other: maybe *s32; }
+    struct Pair { public first, second: Box; }
+    struct Owner { public block: maybe *s32; }
+    impl Owner
+    {
+    mtd opDrop() { .clear() }
+    mtd clear()
+    {
+    if .block { release(.block) }
+    .block = null
+    }
+    }
+    func release(block: *s32)
+    {
+    var request = Swag.AllocatorRequest{address: block, size: 4}
+    Swag.getContext().allocator!.free(ref request)
+    }
+    func open(box: *Box)->*s32 => ref box.value
+    func second(pair: *Pair)->*s32 => open(ref pair.second)
+    func keep(box: *Box, value: *s32) { box.other = value }
+    func inside(value: any)->maybe *s32 => catch cast(maybe *s32, value) orelse null
+    func deeper(value: any)->maybe *s32 => inside(value)
+    func copy(box: *Box)->s32 => box.value
+
+    """
+
+// Requires that the program has a mistake, told in the same words as a compiler without a cache does.
+func requireMistake(work: *DriverWorkspace, text: string, id: string, loc = #callerlocation)
+{
+    work.add("app/src/app.swg", text)
+    let actual = work.run(Command)
+    let cache  = work.options.cacheDirectory
+    work.options.cacheDirectory = ""
+    let plain = work.run(Command)
+    work.options.cacheDirectory = cache
+    Swag.require(actual == plain, Format.toString("%\n%", actual, plain), loc)
+    Swag.require(Utf8.contains(cast([..] const u8, actual), id), actual.toString(), loc)
+}
+
+// What is known of the views and of the releases of the imports is kept with them, and the program that uses it can bring its
+// own types.
+#test
+{
+    const All    = "#main { var pair: Lib.Pair; var it: Lib.Owner; Lib.keep(ref pair.first, Lib.second(ref pair)); it.block = null; Swag.print(Lib.copy(ref pair.first), Lib.deeper(3) == null) }\n"
+    const Escape = "sanity_err_borrow_escape"
+    var work = workspaceOf()
+    work.add("modules/lib/src/lib.swg", Leading)
+    discard requireSame(ref work, All)
+    let first = requireSame(ref work, String.join(All, "\n"))
+    Swag.require(first != Time.DateTime{})
+    for 2
+    {
+        requireMistake(ref work, "func f()->*s32 { var it: Lib.Box; return Lib.open(ref it) }\n#main { discard f() }\n", Escape)
+        requireMistake(ref work, "func f()->*s32 { var it: Lib.Pair; return Lib.second(ref it) }\n#main { discard f() }\n", Escape)
+        requireMistake(ref work, "func f(box: *Lib.Box) { var it = 1; Lib.keep(box, ref it) }\n#main { var it: Lib.Box; f(ref it) }\n", Escape)
+        requireMistake(ref work, "func f()->maybe *s32 { var it = 1; return Lib.deeper(it) }\n#main { discard f() }\n", Escape)
+        requireMistake(ref work, "struct Mine { a: Lib.Pair; b: s32; }\nfunc f()->maybe *s32 { var it: Mine; return Lib.deeper(it) }\n#main { discard f() }\n", Escape)
+        requireMistake(ref work, "func f(it: *Lib.Owner)->s32 { let block = it.block; it.clear(); return block ? deref block : 0 }\n#main { var it: Lib.Owner; Swag.print(f(ref it)) }\n", "sanity_err_borrow_invalidated")
+        requireMistake(ref work, "func f(block: *s32)->s32 { Lib.release(block); return deref block }\n#main { var it = 1; Swag.print(f(ref it)) }\n", "sanity_err_use_after_free")
+        Swag.require(requireSame(ref work, "struct Mine { a: Lib.Pair; b: s32; }\n#main { var it: Mine; Swag.print(Lib.deeper(it) == null, Lib.copy(ref it.a.second)) }\n") == first)
+    }
+}
+
+// A module that gives a value to its variables when it starts, with the one of another function for one of them.
+const Started = """
+
+    #global public
+    var g_Table: [4] s32
+    var g_Last:  s32
+    var g_Other: s32
+    #init { for i in 4_u32 { g_Table[i] = cast(s32, i) * 3 }; }
+    #init { g_Last = g_Table[3] + 1; }
+    #run { g_Other = 5; }
+    func at(i: u32)->s32 => g_Table[i]
+    func last()->s32 => g_Last
+    func other()->s32 => g_Other
+
+    """
+
+// What an expression needs a module to start with is known from one build to the next.
+#test
+{
+    const At    = "const X = #run Lib.at(2)\n#main { Swag.print(X, \" \") }\n"
+    const Last  = "const X = #run Lib.last()\n#main { Swag.print(X, \" \") }\n"
+    const Other = "const X = #run Lib.other() + Lib.at(1)\n#main { Swag.print(X, Lib.last(), \" \") }\n"
+    var work = workspaceOf()
+    work.add("modules/lib/src/lib.swg", Started)
+    for command in [Command, "build --module app -od out -bc release"]
+    {
+        for it in [[At, "6 "], [Last, "10 "], [At, "6 "], [Other, "810 "], [Last, "10 "], [Other, "810 "]]
+        {
+            discard requireSame(ref work, it[0], command)
+            let output = outputOf(ref work)
+            Swag.require(output == it[1], output.toString())
+        }
+    }
+}

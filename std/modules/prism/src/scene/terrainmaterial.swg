@@ -6,7 +6,7 @@ using Core
 //
 // A layer uses its base color, metallic-roughness and normal textures and factors. The linear
 // red channel of the metallic-roughness texture contains height when height blending is used.
-// Supply UV0 and a tangent frame for the maps. Unpainted points use the first layer.
+// Supply UV0 and a tangent frame for the maps. Zero paint weights select the first layer.
 struct TerrainMaterial
 {
     public

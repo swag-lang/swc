@@ -81,12 +81,16 @@ private impl TerrainCook
            not Math.isFinite(point.height - .options.skirtDepth) or
            not Math.isFinite(point.tint.x) or
            not Math.isFinite(point.tint.y) or
-           not Math.isFinite(point.tint.z) or
-           (.layered and (not Math.isFinite(point.weights.x) or not Math.isFinite(point.weights.y) or
-                          not Math.isFinite(point.weights.z) or not Math.isFinite(point.weights.w) or
-                          point.weights.x < 0 or point.weights.y < 0 or point.weights.z < 0 or point.weights.w < 0))
+           not Math.isFinite(point.tint.z)
         {
             fail Errors.BadParameterError{"terrain samples must be finite"}
+        }
+
+        if .layered and (not Math.isFinite(point.weights.x) or not Math.isFinite(point.weights.y) or
+                         not Math.isFinite(point.weights.z) or not Math.isFinite(point.weights.w) or
+                         point.weights.x < 0 or point.weights.y < 0 or point.weights.z < 0 or point.weights.w < 0)
+        {
+            fail Errors.BadParameterError{"terrain layer weights must be finite and nonnegative"}
         }
 
         return point

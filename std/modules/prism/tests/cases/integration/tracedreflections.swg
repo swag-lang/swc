@@ -32,7 +32,10 @@ using Core, Core.Math
         }
 
         """, files: [SwagScreenSpace, RayScene.SwagRays])
-    let pipeline = expect gpu.createComputePipeline({shaders: {compute: Stage, name: "test.tracedreflections"},
+    // The ranges below are short, whatever the device can name.
+    const RangeBytes = 256_u64
+    let stage        = RayVertexStorage.stageOf(Stage, RangeBytes)
+    let pipeline     = expect gpu.createComputePipeline({shaders: {compute: stage, name: "test.tracedreflections"},
                                                      pushConstantBytes: cast(u32, #sizeof(TraceConstants))})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, storage: true}, [])
@@ -70,7 +73,6 @@ using Core, Core.Math
         deref value = {number, -number, 0.25, 1}
     }
 
-    const RangeBytes = 256_u64
     var vertices: RayVertexStorage
     defer vertices.release(gpu)
     expect vertices.write(gpu, values[0 until 15], RangeBytes)

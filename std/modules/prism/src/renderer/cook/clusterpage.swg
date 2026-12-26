@@ -691,9 +691,17 @@ namespace ClusterPage
         let layout = view.head().layout
         var stream = view.extraOf(local)
         var values: [ExtraFields] f32
-        for field in ExtraFields
+        for set in 3_u32
         {
-            values[field] = stream.read(field)
+            let pair = stream.readSet(set)
+            values[set * 2]     = pair.x
+            values[set * 2 + 1] = pair.y
+        }
+
+        let color = stream.readColor()
+        for channel in 4_u32
+        {
+            values[ColorField + channel] = color[channel]
         }
 
         for index in extraFloats(layout)

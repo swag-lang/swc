@@ -136,6 +136,7 @@ impl ClusterPagePool
     // Words of one chunk, and bits of the corner of a page in a corner address: the address of
     // the last corner of the last word fits the 31 bits of a vertex offset.
     const ChunkWords = 1_u32 << 21
+    const SpareWords = 4_u32     // After the pages: the last fields of the last one are read with the words that follow.
     const CornerBits = Shading.ClusterPageCornerBits
 
     #assert(ClusterPage.MaxVertices <= (1_u64 << CornerBits))
@@ -225,7 +226,7 @@ impl ClusterPagePool
         // The shaders read the pages from storage; a device without storage buffers draws no cluster.
         var chunk: ClusterPageChunk
         defer #fail chunk.release(device)
-        chunk.words   = try device.createBuffer(BufferDesc{size: cast(u64, ChunkWords) * 4, usage: .Storage | .Index}, [])
+        chunk.words   = try device.createBuffer(BufferDesc{size: cast(u64, ChunkWords + SpareWords) * 4, usage: .Storage | .Index}, [])
         chunk.storage = try device.createBufferDescriptor(chunk.words, 0, 0)
         chunk.runs    = RunAllocator.create(ChunkWords)
         if number == .chunks.count

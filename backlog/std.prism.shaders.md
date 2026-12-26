@@ -264,5 +264,26 @@ Correctness and performance work on the shaders, including material sampling, vi
 - Analysis: the wait is in the driver, not in the compiler of Prism. Two scenes ran at a time for the
   first two numbers. The share due to the SPIR-V of Prism is unknown: with a full driver cache, the
   version that used shaderc took as long, and an unused constant in the code does not defeat that cache.
+- Evidence: on 2026-12-26 the shaders that trace the scene lost the code that looked for the range of a vertex buffer at
+  each read, which only a device with short descriptors needs. For the driver of a `navi31`, `traceProbes`, `traceGather`
+  and `traceGlassReflections` went from 35,774, 36,022 and 44,963 instructions to 23,871, 25,073 and 28,230.
 - Next: compare both versions with an empty driver cache, then find the pipelines that cost most.
 - Done when: a first open on a machine that never ran Prism shows the model within a few seconds.
+
+### std.prism.shaders.085 — Look for a descriptor once for all the reads of a mesh
+
+- Tags: #optim #investigate #gpu #3d
+- Evidence: where the invocations of a subgroup can name different buffers, the driver of AMD writes a loop around each
+  read, which runs once for each buffer that they name. `resolveSurface` still has such loops for the three corners of its
+  triangle, after its reads were grouped: without any of them, RADV estimates 0.43 to 0.65 of its cost for `navi31`.
+- Evidence: a prototype gave the language `Swag.Gpu.subgroupFirst`, the `OpGroupNonUniformBroadcastFirst` of SPIR-V, and
+  read the three corners in one loop over the meshes of the subgroup. The variants went from 133 to 55 scalar reads and
+  from 352 to 194 branches at best. RADV counts eight turns for any loop, so its latency says nothing here.
+- Analysis: the loop costs less when all the pixels of a subgroup see one mesh, but it decodes the corners again for each
+  mesh that they see, where the loops of the driver only read again. Small objects can then cost more. A device of NVIDIA
+  has no such loop to save.
+- Next: time the resolve on a dense scene and on a scene of small objects, on Intel Arc and on an AMD device. Read the words
+  in the loop and decode them after it.
+- Done when: the resolve costs less on both scenes on these devices and no more on an NVIDIA one, or this entry gives the
+  measures that rule it out.
+- Related: std.prism.shaders.001, std.prism.shaders.048

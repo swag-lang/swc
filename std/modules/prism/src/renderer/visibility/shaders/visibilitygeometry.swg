@@ -57,10 +57,10 @@ impl VisibilityDraw
         return {words[slot], .firstIndex, .triangles}
     }
 
-    // Returns the first float of a corner in the first vertex stream, for a draw that is not a cluster.
-    private mtd const vertexAt(firstIndex, corner: u32)->[*] const f32
+    // Returns a corner in the first vertex stream, for a draw that is not a cluster.
+    private mtd const vertexAt(firstIndex, corner: u32)->*const StreamVertex
     {
-        return ref bufferAt!{f32}(.vertices)[bufferAt!{u32}(.indices)[firstIndex + corner] * VertexFloats]
+        return ref bufferAt!{StreamVertex}(.vertices)[bufferAt!{u32}(.indices)[firstIndex + corner]]
     }
 
     // Returns the local positions of the three corners of a triangle of an entry.
@@ -80,8 +80,7 @@ impl VisibilityDraw
 
         for i in 3_u32
         {
-            let floats = .vertexAt(firstIndex, first + i)
-            result[i] = [floats[0], floats[1], floats[2]]
+            result[i] = .vertexAt(firstIndex, first + i).position()
         }
 
         return result
@@ -97,8 +96,8 @@ impl VisibilityDraw
             return {vertex.position, vertex.texCoord}
         }
 
-        let floats = .vertexAt(firstIndex, corner)
-        return {[floats[0], floats[1], floats[2]], [floats[6], floats[7]]}
+        let vertex = .vertexAt(firstIndex, corner)
+        return {vertex.position(), vertex.texCoord()}
     }
 
     // Returns the first texture coordinates of the three corners of a triangle of an entry.
@@ -119,8 +118,7 @@ impl VisibilityDraw
 
         for i in 3_u32
         {
-            let floats = .vertexAt(firstIndex, first + i)
-            result[i] = [floats[6], floats[7]]
+            result[i] = .vertexAt(firstIndex, first + i).texCoord()
         }
 
         return result

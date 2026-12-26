@@ -401,7 +401,7 @@ impl VulkanDevice
             return null
         }
 
-        var compute = String.from(desc.shaders.compute)
+        var compute = RayVertexStorage.stageOf(desc.shaders.compute, .caps.maxStorageBufferBytes)
         let key     = preparedKey(compute, "", desc.shaders.name)
         if let job = .findPrepared(true, key, null)
         {

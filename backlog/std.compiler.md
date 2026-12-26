@@ -1027,11 +1027,14 @@ This file owns `swc`, the Swag compiler: the module `std/modules/compiler` and t
 ### std.compiler.121 — Refuse every time a constant made from the digits of an address
 
 - Tags: #bug #safety #language #compiler
-- Evidence: the test of `semantic.partial.swg` near line 109 failed once under load and passed thirty times alone. The
-  refusal of `cast #wrap (u16, Alone >> 6)` was missing: the two evaluations can place the data at addresses that give
-  the same bits 6 to 21, and the constant is then accepted.
-- Next: place the data of the second evaluation at a chosen distance from that of the first in its low bits.
-- Done when: the two evaluations cannot give the same digits, and the test passes in a thousand runs.
+- Done: the data of the second evaluation is at a chosen distance from that of the first (`Interpreter.standApart`). A
+  constant made from the address of a text or of a variable is refused every time.
+- Evidence: an evaluation that asks the system something is not made twice, since the clock or a file can change. This
+  counts the allocator, which asks for pages: `#run { return cast #wrap (u8, cast(u64, Memory.alloc(64)) >> 4) }` is
+  accepted, and its value changes with each build.
+- Next: tell the calls that only ask for memory from the others, and give the blocks of the second evaluation other
+  low bits too.
+- Done when: this constant is refused, and a `#run` that reads the clock still works.
 
 ### std.compiler.123 — Stop a script with a window on Ctrl+C on Linux
 

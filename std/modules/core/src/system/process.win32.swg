@@ -277,10 +277,11 @@ private func prepareChildStream(redirection: StreamRedirection, parentEnd, owned
 {
     func inheritableAttributes()->SECURITY_ATTRIBUTES
     {
-        with var result: #returntype
+        var result: #returntype
+        #[Swag.Trusted("The size is the one of the struct, and it shows no descriptor")]
         {
-            .nLength        = #sizeof(SECURITY_ATTRIBUTES)
-            .bInheritHandle = TRUE
+            result.nLength        = #sizeof(SECURITY_ATTRIBUTES)
+            result.bInheritHandle = TRUE
         }
 
         return result
@@ -462,13 +463,16 @@ internal func startProcessNative(info: StartInfo)->Process fail
     }
 
     var startup: STARTUPINFOW
-    startup.cb = #sizeof(startup)
-    if anyRedirection
+    #[Swag.Trusted("The size is the one of the struct, whose addresses stay null, and the flags name the fields that are set")]
     {
-        startup.dwFlags    = STARTF_USESTDHANDLES
-        startup.hStdInput  = cast(HANDLE, childInput)
-        startup.hStdOutput = cast(HANDLE, childOutput)
-        startup.hStdError  = cast(HANDLE, childError)
+        startup.cb = #sizeof(startup)
+        if anyRedirection
+        {
+            startup.dwFlags    = STARTF_USESTDHANDLES
+            startup.hStdInput  = cast(HANDLE, childInput)
+            startup.hStdOutput = cast(HANDLE, childOutput)
+            startup.hStdError  = cast(HANDLE, childError)
+        }
     }
 
     // Nothing here decides whether a window appears for a program that draws its own; the flag

@@ -51,12 +51,11 @@ private func lowerAlone(body: *Body, node: NodeId)
 
     case .IfVarDecl:
         let tree = body.tree()
-        lowerBinding(
-            body,
-            tree.child(node, Slot.IfVarDecl.Var),
-            tree.child(node, Slot.IfVarDecl.Where),
-            tree.child(node, Slot.IfVarDecl.Then),
-            tree.child(node, Slot.IfVarDecl.Else))
+        lowerBinding(body,
+                     tree.child(node, Slot.IfVarDecl.Var),
+                     tree.child(node, Slot.IfVarDecl.Where),
+                     tree.child(node, Slot.IfVarDecl.Then),
+                     tree.child(node, Slot.IfVarDecl.Else))
 
     case .WhileStmt:
         lowerWhile(body, node)
@@ -448,9 +447,12 @@ private func lowerAttributed(body: *Body, node: NodeId)
 
     let first = body.builder.target.code.count
     let uses  = body.localUses
+    let trust = body.isTrusted
+    body.isTrusted = trust or read.flags & .Trusted != .Zero
     body.localUses = isLocal and body.builder.isStrict ? read.uses : 0
     lowerStatement(body, tree.child(node, Slot.AttributeList.Body))
     body.localUses = uses
+    body.isTrusted = trust
     if isRounded
     {
         roundFloats(body.builder.target.code.toSlice()[first until body.builder.target.code.count])

@@ -766,6 +766,19 @@ func tableOf(program: *Program, type, goal: TypeId, isQuiet = false)->u64
         resolveSignature(program, i)
         let method = methodFor(program, type, goal, i, ref isWrong)
         found.add(method)
+        if method != NoValue and
+           program.rareOf(ref program.function(method).attributes).danger != 0 and
+           program.rareOf(ref program.function(i).attributes).danger == 0
+        {
+            // A call through the interface would not say it.
+            isWrong = true
+            let info = deref program.function(method)
+            let name = deref ref program.symbols[info.symbol]
+            program.reportToken(info.unit, .SemaErrNeedsTrustPlace, name.token, {"sym", program.names.get(name.name)}, {"value", program.typeName(goal)})
+            noteMethod(program, i, info.unit)
+            continue
+        }
+
         if method != NoValue or isWrong
         {
             continue

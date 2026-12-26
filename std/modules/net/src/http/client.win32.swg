@@ -231,7 +231,12 @@ private func writeRequestBody(request: HINTERNET, options: PostOptions) fail
         try checkCancellation(options)
         let requested = Math.min(remaining, chunk.count)
         let reader    = unwrap options.bodyReader
-        let read      = reader(options.requestContext, chunk[until requested])
+        var read: u64
+        #[Swag.Trusted("The caller gives this reader with the context that it expects")]
+        {
+            read = reader(options.requestContext, chunk[until requested])
+        }
+
         if read == 0 or read > requested
         {
             fail NetworkError{"HTTP request body reader did not provide its declared length", code: 0}
@@ -278,8 +283,16 @@ private func readResponseBody(request: HINTERNET, options: GetOptions, response:
         if not options.bodyHandler
         {
             response.body.add(bytes)
+            continue
         }
-        else if not options.bodyHandler(options.bodyContext, bytes)
+
+        var isTaken: bool
+        #[Swag.Trusted("The caller gives this handler with the context that it expects")]
+        {
+            isTaken = options.bodyHandler(options.bodyContext, bytes)
+        }
+
+        if not isTaken
         {
             fail NetworkError{"HTTP response body handler stopped the transfer", code: ERROR_OPERATION_ABORTED}
         }

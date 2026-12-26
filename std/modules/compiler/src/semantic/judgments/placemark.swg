@@ -208,6 +208,30 @@ func isBareAddress(types: *const TypeTable, type: TypeId)->bool
     return (record.kind == .Pointer or record.kind == .BlockPointer) and types.plainOf(record.element) == Native.Void
 }
 
+// Tells the same of a function that says why its callers answer for the call.
+func markDanger(body: *Body, function: u32, node: NodeId)
+{
+    let program = body.program
+    if program.rareOf(ref program.function(function).attributes).danger != 0
+    {
+        markRaw(body, .Danger, node, function)
+    }
+}
+
+// Returns whether the code of a function is in a library that no source describes. The sources of a library that the compiler made describe it.
+func isForeignCode(program: *const Program, info: *const FunctionInfo)->bool
+{
+    if info.kind == .Foreign
+    {
+        return true
+    }
+
+    let module = program.units[info.unit].module
+    return info.kind == .Normal and
+           program.rareOf(ref info.attributes).foreign != 0 and
+           (module == NoModule or not program.modules[module].isLibrary)
+}
+
 // Tells that a call wrote its result in `place`: a structure ends with the statement that built it, and an
 // array stays as long as the variables of the block.
 func nameResult(body: *Body, place: Operand)

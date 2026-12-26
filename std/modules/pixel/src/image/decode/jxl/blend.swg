@@ -1,6 +1,7 @@
 //! Format: JPEG XL layers and patches.
 //! Role: Combines frames and reference rectangles with the declared blend rules.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 #global #[Swag.Safety(.NaN, false)]
@@ -44,13 +45,17 @@ internal struct MixRule
 
 struct MixRows
 {
-    behind, front: Array!{[*] const f32}
-    target:        Array!{[*] f32}
+    // Rows of each channel: the existing samples, which receive the result, and the new ones.
+    #[Swag.View]
+    behind: Array!{[..] f32}
+
+    #[Swag.View]
+    front: Array!{[..] const f32}
 }
 
 func mixAlpha(behind, front: f32)->f32 => 1 - (1 - front) * (1 - behind)
 
-// Combines one run of samples. The target can be one of the sources.
+// Combines one run of samples over the existing ones.
 func mixRow(extras: [..] const ExtraChannel, rules: [..] const MixRule, rows: *const MixRows, width: u32)
 {
     var hasAlpha = false
@@ -76,8 +81,8 @@ func mixRow(extras: [..] const ExtraChannel, rules: [..] const MixRule, rows: *c
             let rule  = rules[color ? 0 : step + 1]
             let first = color ? 0_u64 : 3 + step
             let end   = color ? 3_u64 : first + 1
-            let below = rule.below ? front.buffer : behind.buffer
-            let above = rule.below ? behind.buffer : front.buffer
+            let below = rule.below ? front[0 to] : behind[0 to]
+            let above = rule.below ? behind[0 to] : front[0 to]
             let alpha = 3 + cast(u64, rule.rule.alpha)
             for c in first until end
             {
@@ -144,13 +149,40 @@ func mixRow(extras: [..] const ExtraChannel, rules: [..] const MixRule, rows: *c
 
         for c in channels
         {
-            rows.target[c][x] = output[c]
+            rows.behind[c][x] = output[c]
+        }
+    }
+}
+
+// Combines the visible part of a frame with the background that `result` holds.
+func mixFrame(image: *const ImageHeader, frame: *const FrameHeader, rules: [..] const MixRule, result: *Canvas, canvas: *const Canvas)
+{
+    let left   = cast(s64, Math.max(frame.x, 0_s32))
+    let top    = cast(s64, Math.max(frame.y, 0_s32))
+    let right  = Math.min(cast(s64, frame.x) + frame.width, cast(s64, image.width))
+    let bottom = Math.min(cast(s64, frame.y) + frame.height, cast(s64, image.height))
+    if left < right
+    {
+        var y = top
+        while y < bottom
+        {
+            var rows: MixRows
+            for c in 3 + image.extras.count
+            {
+                let plane = c < 3 ? ref result.colors[c] : ref result.extras[c - 3]
+                rows.behind.add(plane.row(cast(u32, y))[cast(u64, left) to])
+                rows.front.add(canvas.plane(c).row(cast(u32, y - frame.y))[cast(u64, left - frame.x) to])
+            }
+
+            mixRow(image.extras.toSlice(), rules, ref rows, cast(u32, right - left))
+            y += 1
         }
     }
 }
 
 // Draws a frame over its saved background.
 internal func blendFrame(image: *const ImageHeader, frame: *const FrameHeader, slots: *const ([4] Canvas), canvas: *Canvas) fail
+    where ends canvas
 {
     let count = 3 + image.extras.count
     var rules: Array!{MixRule}
@@ -161,7 +193,6 @@ internal func blendFrame(image: *const ImageHeader, frame: *const FrameHeader, s
     }
 
     var result = Canvas{present: true}
-    result.extras.resize(image.extras.count)
     for c in count
     {
         let source = ref (deref slots)[rules[c < 3 ? 0 : c - 2].rule.source]
@@ -193,34 +224,11 @@ internal func blendFrame(image: *const ImageHeader, frame: *const FrameHeader, s
         }
         else
         {
-            result.extras[c - 3] = #move plane
+            result.extras.add(#move plane)
         }
     }
 
-    let left   = cast(s64, Math.max(frame.x, 0_s32))
-    let top    = cast(s64, Math.max(frame.y, 0_s32))
-    let right  = Math.min(cast(s64, frame.x) + frame.width, cast(s64, image.width))
-    let bottom = Math.min(cast(s64, frame.y) + frame.height, cast(s64, image.height))
-    if left < right
-    {
-        var y = top
-        while y < bottom
-        {
-            var rows: MixRows
-            for c in count
-            {
-                let plane = c < 3 ? ref result.colors[c] : ref result.extras[c - 3]
-                let line  = plane.row(cast(u32, y)) + left
-                rows.behind.add(line)
-                rows.target.add(line)
-                rows.front.add(canvas.plane(c).row(cast(u32, y - frame.y)) + (left - frame.x))
-            }
-
-            mixRow(image.extras.toSlice(), rules.toSlice(), ref rows, cast(u32, right - left))
-            y += 1
-        }
-    }
-
+    mixFrame(image, frame, rules.toSlice(), ref result, canvas)
     deref canvas = #move result
 }
 
@@ -257,6 +265,7 @@ enum PatchContext: u32
 
 struct PatchReader
 {
+    #[Swag.View]
     input:  *BitInput
     coding: EntropyCode
     run:    ResidualRun
@@ -403,10 +412,8 @@ impl PatchSet
                         fail InvalidFormatError{"JPEG XL patch exceeds one of its planes"}
                     }
 
-                    let line = plane.row(place.y + y) + place.x
-                    rows.behind.add(line)
-                    rows.target.add(line)
-                    rows.front.add(saved.row(source.y + y) + source.x)
+                    rows.behind.add(plane.row(place.y + y)[place.x to])
+                    rows.front.add(saved.row(source.y + y)[source.x to])
                 }
 
                 mixRow(image.extras.toSlice(), rules, ref rows, width)

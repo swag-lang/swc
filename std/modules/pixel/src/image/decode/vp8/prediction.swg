@@ -199,7 +199,7 @@ impl Prediction
 
         const TagSize = 3_u32
         let partition = ref state.firstPart
-        partition.init((unwrap state.source) + TagSize, state.header.firstPartSize)
+        partition.init(state.source[TagSize until TagSize + state.header.firstPartSize])
         Webp.vp8ParseSegmentHeader(state)
         Webp.vp8ParseFilterHeader(state)
         try Webp.vp8ParseOtherPartitions(state, TagSize + state.header.firstPartSize)

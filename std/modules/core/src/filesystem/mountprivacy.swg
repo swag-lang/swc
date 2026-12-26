@@ -33,10 +33,10 @@ struct MountPrivacyPublisher
     internal
     {
         channel: String
-        handle:  maybe [*] const void
+        handle:  maybe *const void
         #[Swag.Owns]
-        data:    maybe *MountPrivacyData
-        mutex:   Swag.Mutex
+        data:  maybe *MountPrivacyData
+        mutex: Swag.Mutex
     }
 }
 
@@ -44,9 +44,9 @@ struct MountPrivacyPublisher
 #[Swag.NoCopy]
 internal struct MountPrivacyReader
 {
-    handle: maybe [*] const void
+    handle: maybe *const void
     #[Swag.Owns]
-    data:   maybe *MountPrivacyData
+    data: maybe *MountPrivacyData
 }
 
 private impl MountPrivacyReader

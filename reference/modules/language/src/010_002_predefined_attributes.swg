@@ -221,6 +221,7 @@ struct AttrCounterWidget
 | 'Sanity(what: SafetyWhat, value: bool)' | Enable or disable static proven-fault checks |
 | 'Warning(what: string, level: WarningLevel)' | Disable, restore, or promote named warnings |
 | 'Trusted(reason: string)' | Say why a function or a block is right, where the compiler cannot know it |
+| 'NeedsTrust(reason: string)' | Say why a function is dangerous to call, for what no clause can say |
 | 'StrictSafety()' | Ask for the strict safety rules in a file |
 | 'NeverLocks()' | Give 'never locks' to each function of a file that says nothing about locks |
 | 'EndsGroup()' | Give a name to a list of clauses 'ends any', for the clauses 'ends' of other functions |
@@ -235,6 +236,11 @@ It also checks the tasks: what a task can write is for it alone until its 'join'
 guarded by a lock. What 'BoundTo' names is only used by the work submitted to this executor, and by the
 functions 'where on' it, and none of these waits for its own executor. What a lock guards is not written from a value that an earlier scope of this lock
 showed, unless the code says 'Swag.stale(value)', nor an atomic from its own 'load'.
+
+'NeedsTrust' is for a function whose callers answer for something that its signature cannot say, such as the number of
+elements behind a '[*]' pointer. In a file with 'StrictSafety', only trusted code calls the function or takes its address,
+and the error gives the reason. The mark says nothing of the body, which is checked as any other one. An operator cannot
+have the mark, and a method that implements one of an interface has it only when the interface says it too.
 
 'NeverLocks' is for a file whose functions take no lock, or few of them: it writes the clause 'never locks' for
 each function that has neither 'locks', 'waits' nor 'never waits'. The clause is checked as if the function had it,

@@ -92,8 +92,7 @@ impl Guid128
     mtd const toString()->String
     {
         var result: #returntype
-        result.reserve(36)
-        result.length = 36
+        result.resizeUninitialized(36)
         .toString(result.toSlice())
         return result
     }

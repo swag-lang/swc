@@ -121,7 +121,7 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
             try fault(.InvalidPost)
         }
 
-        names.postOffsets.allocator = Swag.getContext().allocator
+        names.postOffsets.setAllocator(Swag.getContext().allocator)
         if customCount
         {
             names.postOffsets.reserve(customCount)
@@ -187,7 +187,7 @@ func parsePostGlyphNames(names: *GlyphNames, glyphCount: u32, postTable: [..] co
                 offset         += cast(u32, length) + 1
             }
 
-            names.postOffsets.count = customCount
+            names.postOffsets.resizeUninitialized(customCount)
         }
 
         names.postStrings = postTable

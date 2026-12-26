@@ -1,6 +1,7 @@
 //! Format: JPEG XL modular reversible color and explicit palette transforms.
 //! Role: Selects prediction trees, reconstructs integer planes, and reverses the component transform.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 
@@ -14,6 +15,7 @@ internal const DeltaSizes:      [4] Tier = [{0, 0}, {8, 1}, {10, 257}, {16, 1281
 
 internal func selectGroupTree(input: *BitInput, shared: *const ResidualPlan, local: *ResidualPlan, usesShared: bool, samples: u64)->*const ResidualPlan fail
     where result from shared or local
+    where ends local
 {
     if usesShared
     {
@@ -30,7 +32,7 @@ internal func selectGroupTree(input: *BitInput, shared: *const ResidualPlan, loc
 }
 
 // Preceding planes of the same size, nearest first.
-internal alias ReferencePlanes = [(PropertyCount - 16) / 4] maybe [*] const s32
+internal alias ReferencePlanes = [(PropertyCount - 16) / 4] [..] const s32
 
 // `T` holds the sums that the samples of the plane can reach.
 internal struct Neighbors!{T}
@@ -64,13 +66,12 @@ internal func predict!{T}(n: *const Neighbors!{T}, mode: u32)->T
     }
 }
 
-func readGradientPlane!{Fused: bool}(input: *BitInput, coding: *const EntropyCode, run: *ResidualRun, samples: [..] s32, width, height, context, capacity: u32, table: [*] const u32) fail
+func readGradientPlane!{Fused: bool}(input: *BitInput, coding: *const EntropyCode, run: *ResidualRun, samples: [..] s32, width, height, context, capacity: u32, table: [..] const u32) fail
 {
-    let pixels = samples.buffer
     for y in height
     {
-        let row      = pixels + y * width
-        let previous = y ? row - width : row
+        let row      = samples[y * width until (y + 1) * width]
+        let previous = y ? samples[(y - 1) * width until y * width] : row
         var left     = y ? previous[0] : 0_s32
         var diagonal = left
         for x in width
@@ -123,11 +124,10 @@ func readGradientContexts(input: *BitInput, plan: *const ResidualPlan, run: *Res
         contexts[i] = predictionFor(plan, properties).context
     }
 
-    let pixels = samples.buffer
     for y in height
     {
-        let row      = pixels + y * width
-        let previous = y ? row - width : row
+        let row      = samples[y * width until (y + 1) * width]
+        let previous = y ? samples[(y - 1) * width until y * width] : row
         var left     = y ? previous[0] : 0_s32
         var diagonal = left
         for x in width
@@ -175,20 +175,19 @@ func readWeightedContexts(input: *BitInput, plan: *const ResidualPlan, run: *Res
 
     var state: WeightedRows
     state.reset(width)
-    let pixels   = samples.buffer
     let useAbove = weights.coefficients[5] != 0
     var error: s32
     for y in height
     {
-        let row      = pixels + y * width
-        let previous = y ? row - width : row
+        let row      = samples[y * width until (y + 1) * width]
+        let previous = y ? samples[(y - 1) * width until y * width] : row
         var left     = y ? previous[0] : 0_s32
         var diagonal = left
         for x in width
         {
             let top    = y ? previous[x] : left
             let ahead  = y and x + 1 < width ? previous[x + 1] : top
-            let above  = useAbove and y > 1 ? (previous - width)[x] : top
+            let above  = useAbove and y > 1 ? samples[(y - 2) * width + x] : top
             let nearby = Neighbors!{s32}{left: left, top: top, diagonal: y ? diagonal : left, ahead: ahead, above: above}
             let guess  = try state.predict(weights, ref nearby, x, width, ref error)
             var context: u32
@@ -271,12 +270,12 @@ internal func readPlane(input: *BitInput, plan: *const ResidualPlan, run: *Resid
         {
             let cluster = plan.coding.contexts[defaultNode.context]
             try readGradientPlane!{true}(input, ref plan.coding, run, samples, width, height, defaultNode.context,
-                                         capacity, plan.fused[cluster].storage())
+                                         capacity, plan.fused[cluster].toSlice())
         }
         else
         {
             const Empty: [1] u32 = [0]
-            try readGradientPlane!{false}(input, ref plan.coding, run, samples, width, height, defaultNode.context, capacity, Empty.buffer)
+            try readGradientPlane!{false}(input, ref plan.coding, run, samples, width, height, defaultNode.context, capacity, Empty)
         }
 
         return
@@ -321,15 +320,13 @@ func readTreePlane!{Weighted: bool, Rows, T}(input: *BitInput, plan: *const Resi
         state.reset(width)
     }
 
-    let nodes  = plan.nodes.storage()
     let flat   = tree.nodes.toSlice()
     let single = predictionFor(plan, properties)
-    let pixels = samples.buffer
-    let values = (deref properties).buffer
+    let values = (deref properties)[0 to]
     for y in height
     {
-        let row      = pixels + y * width
-        let previous = y ? row - width : row
+        let row      = samples[y * width until (y + 1) * width]
+        let previous = y ? samples[(y - 1) * width until y * width] : row
         values[2] = cast(s32, y)
         values[9] = 0
         for x in width
@@ -340,7 +337,7 @@ func readTreePlane!{Weighted: bool, Rows, T}(input: *BitInput, plan: *const Resi
             let ahead        = x + 1 < width and y ? cast(T, previous[x + 1]) : top
             let behind       = x > 1 ? cast(T, row[x - 2]) : left
             let nextAhead    = x + 2 < width and y ? cast(T, previous[x + 2]) : ahead
-            let above        = y > 1 ? cast(T, (previous - width)[x]) : top
+            let above        = y > 1 ? cast(T, samples[(y - 2) * width + x]) : top
             let neighborhood = Neighbors!{T}{left, top, diagonal, ahead, behind, nextAhead, above}
             var weighted: T
             #static if Weighted
@@ -366,7 +363,7 @@ func readTreePlane!{Weighted: bool, Rows, T}(input: *BitInput, plan: *const Resi
                 for c in tree.references
                 {
                     let reference = (deref references)[c]
-                    if reference
+                    if reference.count
                     {
                         let offset    = 16 + 4 * c
                         let position  = y * width + x
@@ -383,7 +380,7 @@ func readTreePlane!{Weighted: bool, Rows, T}(input: *BitInput, plan: *const Resi
                     }
                 }
 
-                node = tree.nodes.count ? nodes + predictionIn(flat, properties) : predictionFor(plan, properties)
+                node = tree.nodes.count ? ref plan.nodes[predictionIn(flat, properties)] : predictionFor(plan, properties)
             }
 
             let delta  = try run.read(input, ref plan.coding, node.context, capacity)
@@ -411,18 +408,13 @@ func readTreePlane!{Weighted: bool, Rows, T}(input: *BitInput, plan: *const Resi
     }
 }
 
-// Reverses one component transform. Damaged chains of transforms can leave the sample range, so the sums wrap.
-internal func reverseColor(first, second, third: *Array!{s32}, value: u32, area: u64)
-    where first keeps second
-    where first keeps third
-    where second keeps first
-    where second keeps third
-    where third keeps first
-    where third keeps second
+// Reverses the sums of one component transform, without its permutation. Damaged chains of transforms can leave the sample range, so the sums wrap.
+internal func reverseColor(first, second, third: [..] s32, value: u32)
 {
-    let a    = first.storage()
-    let b    = second.storage()
-    let c    = third.storage()
+    let area = first.count
+    let a    = first
+    let b    = second[until area]
+    let c    = third[until area]
     let mode = value % 7
     if mode == 6
     {
@@ -453,17 +445,5 @@ internal func reverseColor(first, second, third: *Array!{s32}, value: u32, area:
                 b[i] = b[i] + #wrap (addsSecond == 1 ? sample : (sample + #wrap c[i]) >> 1)
             }
         }
-    }
-
-    let permutation = value / 7
-    if permutation
-    {
-        var channels: [3] Array!{s32}
-        channels[permutation % 3]                         = #move deref first
-        channels[(permutation + 1 + permutation / 3) % 3] = #move deref second
-        channels[(permutation + 2 - permutation / 3) % 3] = #move deref third
-        deref first                                       = #move channels[0]
-        deref second                                      = #move channels[1]
-        deref third                                       = #move channels[2]
     }
 }

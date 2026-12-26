@@ -218,6 +218,7 @@ private func gatherCaptures(body: *Body, children: [..] const NodeId, isPartitio
                     not item.isLent and
                     value.flags & .Parameter != .Zero and
                     not body.isAggregate(value.type)
+
         // What a closure holds without 'var' is read-only as a whole, like a 'let'. What it only points at is not.
         item.flags = isOwn or flags & (NodeFlag.CaptureVar | NodeFlag.CaptureMove) != 0
                      ? .Mutable
@@ -691,6 +692,7 @@ private func lambdaFor(body: *Body, node: NodeId, params: [..] const Parameter, 
         isLambda: true,
         isClosure: isClosure,
         canCapture: canCapture,
+        isInTrusted: body.isTrusted,
         firstCapture: cast(u32, program.closureCaptures.count),
         captureCount: cast(u32, captures.count),
         symbol: symbol,

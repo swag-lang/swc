@@ -805,13 +805,30 @@ each way to make something of it again is one of these operations: a cast to ano
 a function of a source that is not strict. The trusted code answers for what is there. A variable of this type still tells the end
 of what it was given.
 
+Trusted code believes the fields of its type: `Array` reads as many elements as its `count` says. In a structure with a field `[*] T`, strict code
+therefore writes this field, a field that holds a whole number, and an interface, which can say who releases the block, only in the source of the
+type or in trusted code. A whole number in a structure or an array that the field holds counts too, and each field of a union that has the address.
+The rule holds for each way to write them: an assignment, a literal, a mutable address, a loop, a capture, a lent field. The type
+can say the same of any other field with `readonly`, for all code. A structure that converts to another one with the same fields does not write
+what the other one keeps for itself.
+
+This holds for a structure that something in its module can believe: a source of the module that names the field with the address, or a source with
+trusted code, or without the rules of strict code, that names the structure and has a function with a body. Any other one, such as `iovec` in the module of the system, is a
+request that strict code fills, and the trusted block that gives it to a foreign function answers for it. The answer comes from the sources of
+the module of the structure alone, so it is the same for each program that uses it.
+
+A function that is dangerous to call for a reason that no clause says has `#[Swag.NeedsTrust("reason")]`. Strict code calls it, or takes its address, only in
+trusted code. A constant, a default value and the first value of a field or of a variable of the program cannot name it, since no code is around
+them. An operator cannot have the mark, and a method of an implementation has it only with the one of the interface.
+
 - The copies of the values of a slice are safe code: `Slice.copy`, `copyOverlapping`, `fill` and `clear` compare the counts, and take only values
   that hold numbers, with no address and no owner.
 - A slice of several values made from a `*T` is refused in this block too (`strict_err_one_value`): the callers only know that it shows one value, so
   the parameter has to be a `[*] T`.
 - An application refuses these blocks unless its `module.swg` accepts them.
-- `swc audit` lists them for a module, or for each module of a workspace, with the files that are strict, the clauses and
-  the pointer fields without a mark. It reads the syntax only, so `build --show-checks` counts the tests that stay. Two runs can be compared, so that a change that adds one is seen.
+- `swc audit` lists them for a module, or for each module of a workspace, with the functions that have `Swag.NeedsTrust`, and counts the files that are
+  strict, the clauses, the pointer fields without a mark, and the calls in strict files of a name that such a function has. It reads the syntax only, so
+  `build --show-checks` counts the tests that stay. Two runs can be compared, so that a change that adds one is seen.
 - `swc audit` also lists each allocator of a source that is not strict, since nothing checks what this one locks.
 - A module that is not strict counts as one trusted block.
 - An agent that meets an error must not answer it with this block. The message never proposes it.

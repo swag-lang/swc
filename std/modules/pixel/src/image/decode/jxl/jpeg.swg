@@ -32,7 +32,7 @@ impl JpegCoefficients
     // Stores the block averages of a part of a row.
     internal mtd storeLow(channel, x, y: u32, averages: [..] const s32)
     {
-        let target = .values[channel].storage() + (cast(u64, y) * .columns[channel] + x) * 64
+        let target = .values[channel].toSlice()[(cast(u64, y) * .columns[channel] + x) * 64 to]
         for value, i in averages
         {
             target[i * 64] = cast(s16, Math.clamp(value, -CoefficientLimit, CoefficientLimit))
@@ -64,39 +64,40 @@ impl JpegCoefficients
             }
         }
     }
+}
 
-    // Stores the high frequencies of the block at a position in full-resolution blocks.
-    internal mtd storeBlock(frame: *const FrameHeader, x, y: u32, ratios: [2] s32, source: [*] const s32) fail
+// Stores the high frequencies of a block. `targets` holds the blocks of its group, and `x` and `y` are its position there in full-resolution blocks.
+internal func storeJpegBlock(frame: *const FrameHeader, scales: *const ([3] Array!{s32}), targets: [3] Swag.Tile!{s16}, x, y: u32, ratios: [2] s32, source: [..] const s32) fail
+{
+    const DefaultFactor = 84_s32
+    const Half = 1_s32 << (RatioBits - 1)
+    for c in 3_u32
     {
-        const DefaultFactor = 84_s32
-        const Half = 1_s32 << (RatioBits - 1)
-        for c in 3_u32
+        let shift = frame.chroma[c]
+        if (x & ((1_u32 << shift[0]) - 1)) or (y & ((1_u32 << shift[1]) - 1))
         {
-            let shift = frame.chroma[c]
-            if (x & ((1_u32 << shift[0]) - 1)) or (y & ((1_u32 << shift[1]) - 1))
+            continue
+        }
+
+        // Subsampled pictures have no correlation.
+        let ratio  = c == 1 or not frame.usesFullChroma() ? 0_s32 : ratios[c / 2] * (1_s32 << RatioBits) / DefaultFactor
+        let first  = (x >> shift[0]) * 64
+        let target = targets[c][y >> shift[1]][first until first + 64]
+        for i in 1 until 64
+        {
+            var value = cast(s64, source[c * 64 + i])
+            if ratio
             {
-                continue
+                let scale = (cast(s64, (deref scales)[c][i]) * ratio + Half) >> RatioBits
+                value += (cast(s64, source[64 + i]) * scale + Half) >> RatioBits
             }
 
-            // Subsampled pictures have no correlation.
-            let ratio  = c == 1 or not frame.usesFullChroma() ? 0_s32 : ratios[c / 2] * (1_s32 << RatioBits) / DefaultFactor
-            let target = .values[c].storage() + (cast(u64, y >> shift[1]) * .columns[c] + (x >> shift[0])) * 64
-            for i in 1 until 64
+            if value < -CoefficientLimit or value > CoefficientLimit
             {
-                var value = cast(s64, source[c * 64 + i])
-                if ratio
-                {
-                    let scale = (cast(s64, .scales[c][i]) * ratio + Half) >> RatioBits
-                    value += (cast(s64, source[64 + i]) * scale + Half) >> RatioBits
-                }
-
-                if value < -CoefficientLimit or value > CoefficientLimit
-                {
-                    fail InvalidFormatError{"JPEG XL coefficient exceeds the range of a JPEG"}
-                }
-
-                target[i] = cast(s16, value)
+                fail InvalidFormatError{"JPEG XL coefficient exceeds the range of a JPEG"}
             }
+
+            target[i] = cast(s16, value)
         }
     }
 }
@@ -844,8 +845,8 @@ public func reconstructJpeg(buffer: [..] const u8, options: DecodeOptions = {})-
     try options.checkImage(cast(s32, frame.blockWidth * 8), cast(s32, frame.blockHeight * 8), .RGB16)
     var coefficients: JpegCoefficients
     coefficients.allocate(frame)
-    var work = FrameWork{image: header, playback: ref stream.playback, entry: ref entry, header: frame, jpeg: ref coefficients}
-    try work.read()
+    var work: FrameWork
+    try work.read(header, frame, view.bytes, entry.sections.toSlice(), ref stream.playback, ref coefficients)
     let steps = work.blocks.matrices.steps.toSlice()
     if frame.color == .Direct
     {

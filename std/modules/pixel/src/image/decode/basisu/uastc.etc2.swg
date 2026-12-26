@@ -11,6 +11,7 @@
 // bit, the intensity table of each subblock and a bias on the averaged subblock colors, and for
 // alpha modes the EAC table and multiplier. With those, the transcoder averages each subblock,
 // applies the bias, and picks each texel's selector by luminance, without searching.
+#global #[Swag.StrictSafety]
 #global namespace Uastc
 
 using Core, Core.Errors, Core.Math, Pixel.Jp2Tier1
@@ -49,9 +50,9 @@ struct EtcHints
 
 // Reads the ETC hints of a block checked with [[isValidBlock]]. They all lie in its first 64 bits.
 #[Swag.Inline]
-func readEtcHints(block: [*] const u8, mode: u32)->EtcHints
+func readEtcHints(block: [..] const u8, mode: u32)->EtcHints
 {
-    let low = deref cast(*const u64, block)
+    let low = Slice.loadAt!{u64}(block, 0)
     var result: #returntype
     if mode == SolidMode
     {
@@ -243,8 +244,8 @@ func rowLuma(left, right: Simd.U16x8)->Simd.S32x4
 }
 
 // Writes the 8-byte ETC1 block of `pixels`, 16 RGBA8 texels row by row, guided by `hints`.
-#[Swag.Safety(.Overflow | .BoundCheck, false)]
-func encodeEtc1(pixels: [*] const u32, mode: u32, hints: EtcHints, target: [*] u8)
+#[Swag.Safety(.Overflow, false)]
+func encodeEtc1(pixels: *const ([16] u32), mode: u32, hints: EtcHints, target: [..] u8)
 {
     if mode == SolidMode
     {
@@ -272,10 +273,10 @@ func encodeEtc1(pixels: [*] const u32, mode: u32, hints: EtcHints, target: [*] u
 
     // Sum each subblock: every row widens its left and right texel pairs to 16-bit lanes, and a
     // subblock gathers the left or right pairs of all rows, or both pairs of its two rows.
-    let row0   = Simd.load(pixels)
-    let row1   = Simd.load(pixels + 4)
-    let row2   = Simd.load(pixels + 8)
-    let row3   = Simd.load(pixels + 12)
+    let row0   = Slice.loadAt!{Simd.U32x4}(deref pixels, 0)
+    let row1   = Slice.loadAt!{Simd.U32x4}(deref pixels, 4)
+    let row2   = Slice.loadAt!{Simd.U32x4}(deref pixels, 8)
+    let row3   = Slice.loadAt!{Simd.U32x4}(deref pixels, 12)
     let left0  = Simd.widenLow(cast #bit(Simd.U8x16, row0))
     let left1  = Simd.widenLow(cast #bit(Simd.U8x16, row1))
     let left2  = Simd.widenLow(cast #bit(Simd.U8x16, row2))
@@ -309,9 +310,9 @@ func encodeEtc1(pixels: [*] const u32, mode: u32, hints: EtcHints, target: [*] u
     var colors1  = cast #bit(Simd.S32x4, Simd.widenHigh(averages))
     if HasEtc1Bias[mode]
     {
-        let deltas = Etc1BiasDeltas.buffer + hints.bias * 8
-        colors0 = applyBias(colors0, Simd.load(deltas), top)
-        colors1 = applyBias(colors1, Simd.load(deltas + 4), top)
+        let deltas = Etc1BiasDeltas[hints.bias * 8 until (hints.bias + 1) * 8]
+        colors0 = applyBias(colors0, Slice.loadAt!{Simd.S32x4}(deltas, 0), top)
+        colors1 = applyBias(colors1, Slice.loadAt!{Simd.S32x4}(deltas, 4), top)
     }
 
     // The base colors as stored, and as each subblock decodes them.
@@ -332,13 +333,13 @@ func encodeEtc1(pixels: [*] const u32, mode: u32, hints: EtcHints, target: [*] u
     }
 
     let storedWords = cast #bit(Simd.S16x8, Simd.packUnsigned(stored, stored))
-    Simd.storeLow4(target, Simd.packUnsigned(storedWords, storedWords))
+    Slice.storeAt(target, 0, cast #bit(Simd.U32x4, Simd.packUnsigned(storedWords, storedWords))[0])
     target[3] = cast(u8, cast(u32, flip) | (cast(u32, diff) << 1) | (hints.intensity0 << 5) | (hints.intensity1 << 2))
 
     // Each texel takes the modifier its luminance falls closest to, by the midpoints between the
     // luminances of the subblock's four colors.
-    let modifiers0  = cast([*] const u64, Etc1Intensities.buffer + hints.intensity0 * 4)[0]
-    let modifiers1  = cast([*] const u64, Etc1Intensities.buffer + hints.intensity1 * 4)[0]
+    let modifiers0  = Slice.loadAt!{u64}(Etc1Intensities, hints.intensity0 * 4)
+    let modifiers1  = Slice.loadAt!{u64}(Etc1Intensities, hints.intensity1 * 4)
     let modifiers   = cast #bit(Simd.S16x8, cast(Simd.U64x2, [modifiers0, modifiers1]))
     let thresholds  = subblockThresholds(Simd.packSigned(base0, base1), modifiers)
     let thresholds0 = thresholds[0]
@@ -387,11 +388,11 @@ const EacPairWeights = cast(Simd.S8x16, [8_s8, 1, 8, 1, 8, 1, 8, 1, 8, 1, 8, 1, 
 const EacQuadWeights = cast(Simd.S16x8, [64_s16, 1, 64, 1, 64, 1, 64, 1])
 
 // Writes the 8-byte EAC alpha block of `pixels`, guided by the EAC hint of `hints`.
-#[Swag.Safety(.Overflow | .BoundCheck, false)]
-func encodeEacAlpha(pixels: [*] const u32, mode: u32, color: u32, hints: EtcHints, target: [*] u8)
+#[Swag.Safety(.Overflow, false)]
+func encodeEacAlpha(pixels: *const ([16] u32), mode: u32, color: u32, hints: EtcHints, target: [..] u8)
 {
     // A block whose alpha is constant: table 13 with multiplier 1 has a zero modifier.
-    func flat(target: [*] u8, alpha: u32)
+    func flat(target: [..] u8, alpha: u32)
     {
         target[0] = cast(u8, alpha)
         target[1] = (1 << 4) | 13
@@ -408,10 +409,10 @@ func encodeEacAlpha(pixels: [*] const u32, mode: u32, color: u32, hints: EtcHint
     }
 
     // The alphas column by column: texel `i` is at row `i & 3` and column `i >> 2`.
-    let alpha0 = cast #bit(Simd.S32x4, Simd.load(pixels) >> 24)
-    let alpha1 = cast #bit(Simd.S32x4, Simd.load(pixels + 4) >> 24)
-    let alpha2 = cast #bit(Simd.S32x4, Simd.load(pixels + 8) >> 24)
-    let alpha3 = cast #bit(Simd.S32x4, Simd.load(pixels + 12) >> 24)
+    let alpha0 = cast #bit(Simd.S32x4, Slice.loadAt!{Simd.U32x4}(deref pixels, 0) >> 24)
+    let alpha1 = cast #bit(Simd.S32x4, Slice.loadAt!{Simd.U32x4}(deref pixels, 4) >> 24)
+    let alpha2 = cast #bit(Simd.S32x4, Slice.loadAt!{Simd.U32x4}(deref pixels, 8) >> 24)
+    let alpha3 = cast #bit(Simd.S32x4, Slice.loadAt!{Simd.U32x4}(deref pixels, 12) >> 24)
     let rows   = Simd.packUnsigned(Simd.packSigned(alpha0, alpha1), Simd.packSigned(alpha2, alpha3))
     let alphas = Simd.shuffle(rows, ColumnOrder)
 
@@ -425,7 +426,7 @@ func encodeEacAlpha(pixels: [*] const u32, mode: u32, color: u32, hints: EtcHint
 
     let table      = hints.alpha & 15
     let multiplier = Math.max(1_u32, hints.alpha >> 4)
-    let modifiers  = EacModifiers.buffer + table * 8
+    let modifiers  = EacModifiers[table * 8 until (table + 1) * 8]
 
     // The base sits where the table's zero lands between the extremes. This repeats the
     // reference's single-precision arithmetic, each operation rounded once.
@@ -465,8 +466,8 @@ func encodeEacAlpha(pixels: [*] const u32, mode: u32, color: u32, hints: EtcHint
 
 // Transcodes one UASTC block, checked with [[isValidBlock]], to ETC2: an 8-byte ETC1 color block,
 // or with `withAlpha` a 16-byte block of EAC alpha followed by that color block.
-#[Swag.Safety(.Overflow | .BoundCheck, false)]
-func transcodeEtc2(source: [*] const u8, target: [*] u8, withAlpha: bool)
+#[Swag.Safety(.Overflow, false)]
+func transcodeEtc2(source: [..] const u8, target: [..] u8, withAlpha: bool)
 {
     var pixels: [16] u32
     decodeBlock(source, ref pixels)
@@ -475,12 +476,12 @@ func transcodeEtc2(source: [*] const u8, target: [*] u8, withAlpha: bool)
     let color = pixels[0]
     if withAlpha
     {
-        encodeEacAlpha(pixels.buffer, mode, color, hints, target)
-        encodeEtc1(pixels.buffer, mode, hints, target + 8)
+        encodeEacAlpha(ref pixels, mode, color, hints, target)
+        encodeEtc1(ref pixels, mode, hints, target[8 to])
         return
     }
 
-    encodeEtc1(pixels.buffer, mode, hints, target)
+    encodeEtc1(ref pixels, mode, hints, target)
 }
 
 // Transcodes `count` UASTC blocks of `source` to as many ETC2 RGB blocks, or with `withAlpha` ETC2 RGBA blocks.
@@ -494,16 +495,16 @@ func transcodeBlocksEtc2(source: [..] const u8, count: u64, withAlpha: bool)->Ar
     let size = withAlpha ? 16_u64 : 8
     var result: #returntype
     result.resize(count * size)
-    let target = result.storage()
+    let target = result.toSlice()
     for block in count
     {
-        let blockSource = source.buffer + block * BlockBytes
+        let blockSource = source[block * BlockBytes until (block + 1) * BlockBytes]
         if not isValidBlock(blockSource)
         {
             fail InvalidFormatError{"UASTC block has an undefined mode or partition pattern"}
         }
 
-        transcodeEtc2(blockSource, target + block * size, withAlpha)
+        transcodeEtc2(blockSource, target[block * size until (block + 1) * size], withAlpha)
     }
 
     return result

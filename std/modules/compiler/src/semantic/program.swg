@@ -248,6 +248,7 @@ struct Program
     openLifetimes:   u32                                // Number of times the lifetime of a type could not be known yet
     unions:          HashTable!{u64, u32}               // Last symbol made for each tagged union without a name
     implementers:    HashTable!{u64, bool}              // Sources that implement each type
+    believers:       HashTable!{SymbolId, bool}         // Whether the module of each struct with a block believes its fields, for strict code
     sharedPlaces:    HashTable!{u64, u64}               // Place of the variables that functions declare `global`, by function and name
     refusals:        Array!{DeviceRefusal}              // What the functions of a device do that it cannot, which only matters when it runs them
     unchecked:       Array!{UncheckedForm}              // Inline functions written again without checks that their callers do not make

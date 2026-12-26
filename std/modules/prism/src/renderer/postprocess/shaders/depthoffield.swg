@@ -1,0 +1,542 @@
+#global internal
+#global namespace Shading
+
+// Constants and descriptors of the depth-of-field stages.
+struct DepthOfFieldPush
+{
+    size:          S32x4     // Output and half-resolution sizes.
+    optics:        F32x4     // Radius at infinity, inverse-depth scale, projection Z and W.
+    mapping:       F32x4     // Render size and jitter in UV.
+    color:         u32
+    depth:         u32
+    linearSampler: u32
+    samples:       u32
+    nearColor:     u32
+    farColor:      u32
+    circles:       u32
+    tiles:         u32
+    nearBlur:      u32
+    farBlur:       u32
+    outputColor:   u32
+    fullCircles:   u32
+    wideNearColor: u32
+    wideNearGuide: u32
+    wideFarColor:  u32
+    wideFarGuide:  u32
+}
+
+private const MaxDefocusRadius = 12.0_f32
+const ApertureBlock = 8_s32
+
+private const WideStart       = 8.0_f32
+private const WideFull        = 10.0_f32
+private const MinApertureEdge = 1.25_f32
+private const MaxApertureEdge = 5.0_f32
+
+private func wideAperture(radius: f32)->f32 => smoothstep(WideStart, WideFull, radius)
+
+// Returns a signed circle of confusion in half-resolution pixels. Positive is behind the focus plane.
+private func defocusCircle!{Multisampled: bool}(push: *const DepthOfFieldPush, pixel: S32x2)->f32
+{
+    let uv    = (cast(F32x2, pixel) + 0.5) / cast(F32x2, push.size.xy) + push.mapping.zw
+    let at    = Swag.min(Swag.max(cast(S32x2, Swag.floor(uv * push.mapping.xy)), 0), cast(S32x2, push.mapping.xy) - 1)
+    var depth = 1.0_f32
+    if Multisampled
+    {
+        let samples = Swag.Gpu.texture2DMultisampled(TableSet, TextureTable, push.depth)
+        for i in cast(s32, push.samples)
+        {
+            depth = Swag.min(depth, Swag.Gpu.fetch(samples, at, i).x)
+        }
+    }
+    else
+    {
+        depth = fetchTexel(push.depth, at).x
+    }
+
+    let inverseZ = depth < 1 ? (2 * depth - 1 + push.optics.z) / push.optics.w : 0
+    return clamp(push.optics.x - push.optics.y * inverseZ, -MaxDefocusRadius, MaxDefocusRadius)
+}
+
+private groupshared var ApertureNear:   [64] F32x4
+private groupshared var ApertureFar:    [64] F32x4
+private groupshared var ApertureGuides: [64] F32x4
+
+private struct ApertureFootprint
+{
+    color:            F32x4
+    moment:           F32x2
+    luminanceSquared: f32
+    secondMoment:     f32
+    radius:           f32
+    area:             f32
+}
+
+private groupshared var NearApertureRows: [ApertureBlock] ApertureFootprint
+private groupshared var FarApertureRows:  [ApertureBlock] ApertureFootprint
+private groupshared var ApertureRanges:   [ApertureBlock] F32x4
+
+private impl ApertureFootprint
+{
+    mtd add(color: F32x4, at: F32x2, radius, area: f32)
+    {
+        // The luminance moment locates a small light within the block. The coverage moment
+        // keeps the area and radius independent of how bright that light is.
+        let luminance = Swag.max(Swag.vecDot(color.xyz, Luminance), 0.015)
+        let weight    = luminance * luminance * area
+        .color            += color * area
+        .moment           += at * weight
+        .luminanceSquared += weight
+        .secondMoment     += Swag.vecDot(at, at) * weight
+        .radius           += radius * area
+        .area             += area
+    }
+
+    mtd merge(row: ApertureFootprint)
+    {
+        .color            += row.color
+        .moment           += row.moment
+        .luminanceSquared += row.luminanceSquared
+        .secondMoment     += row.secondMoment
+        .radius           += row.radius
+        .area             += row.area
+    }
+
+    mtd const store(cell: S32x2, color, guide: u32)->f32
+    {
+        let inverse = 1 / Swag.max(.area, 0.0001)
+        let inverseLuminance = 1 / Swag.max(.luminanceSquared, 1e-10)
+        let center  = .moment * inverseLuminance
+        Swag.Gpu.store(imageAt!{.Rgba16F}(color), cell, .color * inverse)
+        Swag.Gpu.store(imageAt!{.Rgba16F}(guide), cell, [.radius * inverse, .area, center.x, center.y])
+
+        // Extended emitters cover more of their block than highlights do. Their second
+        // moment integrates that footprint at the aperture edge, smoothing the block grid.
+        let variance = Swag.max(.secondMoment * inverseLuminance - Swag.vecDot(center, center), 0)
+        return clamp(Swag.sqrt(variance) * 1.7, MinApertureEdge, MaxApertureEdge)
+    }
+}
+
+private func sumApertureRow(row: s32)
+{
+    var front, back: ApertureFootprint
+    var ranges:      F32x4
+    for x in ApertureBlock
+    {
+        let lane            = row * ApertureBlock + x
+        let guide           = ApertureGuides[lane]
+        let nearArea        = guide.z * wideAperture(guide.x)
+        let background      = guide.w - guide.z
+        let farArea         = background * clamp(guide.y - (WideStart - 2), 0.0_f32, 1.0_f32)
+        let position: F32x2 = [cast(f32, x), cast(f32, row)]
+        if nearArea > 0
+        {
+            front.add(ApertureNear[lane], position, guide.x, nearArea)
+        }
+
+        if farArea > 0
+        {
+            back.add(ApertureFar[lane], position, guide.y, farArea)
+        }
+
+        ranges.x = Swag.max(ranges.x, guide.x < WideFull ? guide.x : 0)
+        ranges.y = Swag.max(ranges.y, guide.x > WideStart ? guide.x : 0)
+        ranges.z = Swag.max(ranges.z, background)
+        ranges.w = Swag.max(ranges.w, guide.y)
+    }
+
+    NearApertureRows[row] = front
+    FarApertureRows[row]  = back
+    ApertureRanges[row]   = ranges
+}
+
+private func storeAperture(push: *const DepthOfFieldPush)
+{
+    var front  = NearApertureRows[0]
+    var back   = FarApertureRows[0]
+    var ranges = ApertureRanges[0]
+    for i in 1 until ApertureBlock
+    {
+        front.merge(NearApertureRows[i])
+        back.merge(FarApertureRows[i])
+        ranges = Swag.max(ranges, ApertureRanges[i])
+    }
+
+    let tile     = cast(S32x2, Swag.Gpu.workgroupId().xy)
+    let nearEdge = front.store(tile, push.wideNearColor, push.wideNearGuide)
+    let farEdge  = back.store(tile, push.wideFarColor, push.wideFarGuide)
+
+    // The sign marks tiles that need wide far gathering. Its magnitude is zero only
+    // when the tile has no background to uncover.
+    let farTile = ranges.z > 0 ? (ranges.w > WideStart ? farEdge : -farEdge) : 0
+    Swag.Gpu.store(imageAt!{.Rgba16F}(push.tiles), tile, [ranges.x, ranges.y, nearEdge, farTile])
+}
+
+// Separates the two layers before filtering. Keep each layer's premultiplied scene alpha.
+#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+func prepareDefocus!{Multisampled: bool}(push: DepthOfFieldPush)
+{
+    let lane = cast(s32, Swag.Gpu.localInvocationIndex())
+    let cell = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+    var nearValue, farValue, tileGuide: F32x4
+    if Swag.vecAll(cell < push.size.zw)
+    {
+        var foreground, background: F32x4
+        var fullRadius: F32x4
+        var coverage, count, nearRadius, farRadius: f32
+        for i in 4_s32
+        {
+            let at = cell * 2 + cast(S32x2, [i & 1, i / 2])
+            if Swag.vecAny(at >= push.size.xy)
+            {
+                continue
+            }
+
+            let radius = defocusCircle!{Multisampled}(ref push, at)
+            fullRadius[i] = radius
+            let weight = smoothstep(0.35, 1.1, -radius)
+            let source = Swag.min(fetchTexel(push.color, at), 65504)
+            foreground += source * weight
+            background += source * (1 - weight)
+            coverage   += weight
+            count      += 1
+            nearRadius = Swag.max(nearRadius, weight > 0 ? -radius : 0)
+            farRadius  = Swag.max(farRadius, radius)
+        }
+
+        nearValue = foreground / Swag.max(coverage, 0.0001)
+        farValue  = background / Swag.max(count - coverage, 0.0001)
+        tileGuide = [nearRadius, farRadius, coverage * 0.25, count * 0.25]
+        Swag.Gpu.store(imageAt!{.Rgba16F}(push.nearColor), cell, nearValue)
+        Swag.Gpu.store(imageAt!{.Rgba16F}(push.farColor), cell, farValue)
+        Swag.Gpu.store(imageAt!{.Rgba16F}(push.circles), cell, [nearRadius, farRadius, coverage / count, 0])
+        Swag.Gpu.store(imageAt!{.Rgba16F}(push.fullCircles), cell, fullRadius)
+    }
+
+    ApertureNear[lane]   = nearValue
+    ApertureFar[lane]    = farValue
+    ApertureGuides[lane] = tileGuide
+    Swag.Gpu.workgroupBarrier()
+    if lane < ApertureBlock
+    {
+        sumApertureRow(lane)
+    }
+
+    Swag.Gpu.workgroupBarrier()
+    if lane == 0
+    {
+        storeAperture(ref push)
+    }
+}
+
+// A fixed golden-angle disk avoids frame-to-frame noise. Subsets retain the disk's full extent.
+private const DefocusDisk: [24] F32x2 = [
+    [0.1443376, 0.0000000],
+    [-0.1843422, 0.1688726],
+    [0.0282165, -0.3215128],
+    [0.2323514, 0.3030613],
+    [-0.4263934, -0.0754230],
+    [0.4039171, -0.2569390],
+    [-0.1351024, 0.5025741],
+    [-0.2576549, -0.4960988],
+    [0.5590080, 0.2041488],
+    [-0.5815547, 0.2400573],
+    [0.2803478, -0.5990869],
+    [0.2071699, 0.6604902],
+    [-0.6244124, -0.3618598],
+    [0.7325068, -0.1610396],
+    [-0.4470375, 0.6358649],
+    [-0.1032760, -0.7969739],
+    [0.6340135, 0.5343472],
+    [-0.8531834, 0.0352818],
+    [0.6223318, -0.6193032],
+    [-0.0416364, 0.9004257],
+    [-0.5921507, -0.7095944],
+    [0.9380321, 0.1262109],
+    [-0.7947927, 0.5529960],
+    [0.2171831, -0.9654005]]
+
+private groupshared var ReachableNearCircle:     u32
+private groupshared var ReachableWideNearCircle: u32
+private groupshared var ReachableBackground:     u32
+private groupshared var NeedsBackground:         u32
+private groupshared var NeedsWideFar:            u32
+private groupshared var WideFrontGuides:         [25] F32x4
+private groupshared var WideFrontColors:         [25] F32x4
+private groupshared var WideBackGuides:          [25] F32x4
+private groupshared var WideBackColors:          [25] F32x4
+private groupshared var WideEdges:               [25] F32x2
+
+private struct ApertureSum
+{
+    color:  F32x4
+    weight: f32
+}
+
+// Integrate coarse footprints over a disk. Every footprint has a continuous radial
+// response, so a small bright source fills its aperture rather than lighting just a few taps.
+private func gatherWide!{Foreground: bool}(push: *const DepthOfFieldPush, cell: S32x2, reach, centerRadius: f32)->ApertureSum
+{
+    let pad   = cast(s32, Swag.ceil(reach + MaxApertureEdge))
+    let tile  = cast(S32x2, Swag.Gpu.workgroupId().xy)
+    let first = Swag.max(Swag.max(cell - pad, 0) / ApertureBlock, tile - 2)
+    let last  = Swag.min(Swag.min(cell + pad, push.size.zw - 1) / ApertureBlock, tile + 2)
+    var sum: ApertureSum
+    for y in first.y to last.y
+    {
+        for x in first.x to last.x
+        {
+            let at       = cast(S32x2, [x, y])
+            let relative = at - tile + 2
+            let index    = relative.y * 5 + relative.x
+            let guide    = Foreground ? WideFrontGuides[index] : WideBackGuides[index]
+            let order    = clamp(guide.x - centerRadius + (Foreground ? 1 : 2), 0.0_f32, 1.0_f32)
+            if guide.y <= 0 or order <= 0
+            {
+                continue
+            }
+
+            let radius = Foreground ? guide.x : Swag.min(centerRadius, guide.x)
+            let edges  = WideEdges[index]
+            let edge   = Swag.min(Foreground ? edges.x : edges.y, radius * 0.75)
+            let offset = cast(F32x2, cell - at * ApertureBlock) - guide.zw
+            let inner  = radius - edge
+            let outer  = radius + edge
+            let disk   = 1 - smoothstep(inner * inner, outer * outer, Swag.vecDot(offset, offset))
+            let weight = guide.y * order * disk / (Pi * (radius * radius + edge * edge))
+            if weight > 0
+            {
+                sum.color  += (Foreground ? WideFrontColors[index] : WideBackColors[index]) * weight
+                sum.weight += weight
+            }
+        }
+    }
+
+    return sum
+}
+
+private func diskStride(radius: f32)->s32 => radius < 3 ? 3 : radius < 6 ? 2 : 1
+
+private func diskTexel(cell: S32x2, offset: F32x2, last: S32x2)->S32x2
+{
+    return Swag.min(Swag.max(cell + cast(S32x2, Swag.floor(offset + 0.5)), 0), last)
+}
+
+// Gathers a disk of each layer and finds how much of the background its foreground covers.
+#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+func gatherDefocus(push: DepthOfFieldPush)
+{
+    let lane = cast(s32, Swag.Gpu.localInvocationIndex())
+    let tile = cast(S32x2, Swag.Gpu.workgroupId().xy)
+    if lane == 0
+    {
+        ReachableNearCircle     = 0
+        ReachableWideNearCircle = 0
+        ReachableBackground     = 0
+        let range = fetchTexel(push.tiles, tile)
+        NeedsBackground = Swag.max(range.x, range.y) > 0 ? 1 : 0
+        NeedsWideFar    = range.w > 0 ? 1 : 0
+    }
+
+    Swag.Gpu.workgroupBarrier()
+
+    // A tile whose aperture cannot reach this group cannot contribute foreground bokeh.
+    if lane < 25
+    {
+        WideFrontGuides[lane] = [0, 0, 0, 0]
+        WideFrontColors[lane] = [0, 0, 0, 0]
+        WideBackGuides[lane]  = [0, 0, 0, 0]
+        WideBackColors[lane]  = [0, 0, 0, 0]
+        let offset = cast(S32x2, [lane % 5, lane / 5]) - 2
+        let at     = tile + offset
+        if Swag.vecAll(at >= 0) and Swag.vecAll(at < (push.size.zw + 7) / 8)
+        {
+            let range      = fetchTexel(push.tiles, at)
+            let separation = Swag.max(Swag.abs(offset) * 8 - 7, 0)
+            let distance   = Swag.vecLength(cast(F32x2, separation))
+            if range.x + 1 >= distance
+            {
+                discard Swag.Gpu.atomicMax(ref ReachableNearCircle, cast #bit (u32, range.x))
+            }
+
+            // Share the coarse aperture samples across all 64 receivers of this workgroup.
+            if range.y > 0 and range.y + range.z >= distance
+            {
+                discard Swag.Gpu.atomicMax(ref ReachableWideNearCircle, cast #bit (u32, range.y))
+                WideFrontGuides[lane] = fetchTexel(push.wideNearGuide, at)
+                WideFrontColors[lane] = fetchTexel(push.wideNearColor, at)
+            }
+
+            if NeedsWideFar != 0 and range.w != 0
+            {
+                WideBackGuides[lane] = fetchTexel(push.wideFarGuide, at)
+                WideBackColors[lane] = fetchTexel(push.wideFarColor, at)
+            }
+
+            WideEdges[lane] = [range.z, Swag.abs(range.w)]
+            if NeedsBackground != 0 and range.w != 0 and MaxDefocusRadius + 1 >= distance
+            {
+                discard Swag.Gpu.atomicOr(ref ReachableBackground, 1_u32)
+            }
+        }
+    }
+
+    Swag.Gpu.workgroupBarrier()
+    let cell = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+    if Swag.vecAny(cell >= push.size.zw)
+    {
+        return
+    }
+
+    let center           = fetchTexel(push.circles, cell).xyz
+    let nearReach        = cast #bit (f32, ReachableNearCircle)
+    let wideNearReach    = cast #bit (f32, ReachableWideNearCircle)
+    let behindForeground = center.z > 0.5
+    let farReach         = behindForeground ? Swag.max(center.x, center.y) : center.y
+    var nearSum:   ApertureSum
+    var farResult: F32x4 = [0, 0, 0, -1]
+    if nearReach >= 0.5
+    {
+        let stride     = diskStride(nearReach)
+        let areaPerTap = nearReach * nearReach / cast(f32, 24 / stride)
+        var foreground: F32x4
+        var nearWeight: f32
+        var i          = 0_s32
+        while i < 24
+        {
+            let offset = DefocusDisk[i] * nearReach
+            let at     = diskTexel(cell, offset, push.size.zw - 1)
+            let donor  = fetchTexel(push.circles, at).xyz
+
+            // A foreground sample contributes only inside its own aperture. Normalize by its
+            // disk area so wide blurs do not add energy or dark halos.
+            let nearDisk  = clamp(donor.x - Swag.vecLength(offset) + 0.5, 0.0_f32, 1.0_f32)
+            let nearOrder = clamp(donor.x - center.x + 1, 0.0_f32, 1.0_f32)
+            let front     = nearDisk * nearOrder * donor.z * (1 - wideAperture(donor.x)) / Swag.max(donor.x * donor.x, 0.5)
+            if front > 0
+            {
+                foreground += fetchTexel(push.nearColor, at) * front
+                nearWeight += front
+            }
+
+            i += stride
+        }
+
+        nearSum = {foreground * areaPerTap, nearWeight * areaPerTap}
+    }
+
+    if wideNearReach > 0
+    {
+        let wide = gatherWide!{true}(ref push, cell, wideNearReach, center.x)
+        nearSum.color  += wide.color
+        nearSum.weight += wide.weight
+    }
+
+    // Sample the far disk at its own radius even beside much wider foreground bokeh.
+    let useWideFar = behindForeground ? 0 : wideAperture(farReach)
+    if farReach >= 0.5 and useWideFar < 1 and (not behindForeground or ReachableBackground != 0)
+    {
+        let stride = diskStride(farReach)
+        var background: F32x4
+        var farWeight:  f32
+        var i      = 0_s32
+        while i < 24
+        {
+            let offset = DefocusDisk[i] * farReach
+            let at     = diskTexel(cell, offset, push.size.zw - 1)
+            let donor  = fetchTexel(push.circles, at).xyz
+
+            // Focused donors cannot bleed into a defocused background. Under blurred foreground,
+            // gather visible background to fill in the part of its silhouette the lens uncovers.
+            let farDisk  = clamp(Swag.min(center.y, donor.y) - Swag.vecLength(offset) + 0.5, 0.0_f32, 1.0_f32)
+            let farOrder = clamp(donor.y - center.y + 1, 0.0_f32, 1.0_f32)
+            let back     = (1 - donor.z) * (behindForeground ? 1 : farDisk * farOrder)
+            if back > 0
+            {
+                background += fetchTexel(push.farColor, at) * back
+                farWeight  += back
+            }
+
+            i += stride
+        }
+
+        if farWeight > 0.0001
+        {
+            farResult = background / farWeight
+        }
+    }
+
+    if useWideFar > 0
+    {
+        let wide = gatherWide!{false}(ref push, cell, farReach, center.y)
+        if wide.weight > 0.0001
+        {
+            let value = wide.color / wide.weight
+            farResult = farResult.w < 0 ? value : mix(farResult, value, useWideFar)
+        }
+    }
+
+    let opaqueForeground = wideNearReach > 0 and center.z >= 0.99 and ReachableBackground == 0
+    let normalization    = Swag.max(nearSum.weight, opaqueForeground ? 0.0001_f32 : 1.0_f32)
+    Swag.Gpu.store(imageAt!{.Rgba16F}(push.nearBlur), cell, nearSum.color / normalization)
+    Swag.Gpu.store(imageAt!{.Rgba16F}(push.farBlur), cell, farResult)
+}
+
+// Upsamples the layers, limiting background filtering by full-resolution depth.
+#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+func composeDefocus(push: DepthOfFieldPush)
+{
+    let cell = cast(S32x2, Swag.Gpu.globalInvocationId().xy)
+    if Swag.vecAny(cell >= push.size.xy)
+    {
+        return
+    }
+
+    var base       = Swag.min(fetchTexel(push.color, cell), 65504)
+    let fullRadius = fetchTexel(push.fullCircles, cell / 2)
+    let circle     = fullRadius[(cell.x & 1) + (cell.y & 1) * 2]
+    let halfAt     = (cast(F32x2, cell) + 0.5) * 0.5
+    let foreground = sampleTexture(push.nearBlur, push.linearSampler, halfAt / cast(F32x2, push.size.zw))
+    let blur       = smoothstep(0.35, 1.1, Swag.abs(circle))
+    if blur > 0
+    {
+        let lower = Swag.floor(halfAt - 0.5)
+        let ratio = halfAt - 0.5 - lower
+        var sum:   F32x4
+        var total: f32
+        for i in 4_s32
+        {
+            let offset = cast(S32x2, [i & 1, i / 2])
+            let at     = Swag.min(Swag.max(cast(S32x2, lower) + offset, 0), push.size.zw - 1)
+            let tap    = fetchTexel(push.farBlur, at)
+            if tap.w < 0
+            {
+                continue
+            }
+
+            let bilinear = Swag.vecSelect(offset != 0, ratio, 1 - ratio)
+            var weight   = bilinear.x * bilinear.y
+            if circle > 0
+            {
+                weight *= clamp(fetchTexel(push.circles, at).y - circle + 1, 0.0_f32, 1.0_f32)
+            }
+
+            sum   += tap * weight
+            total += weight
+        }
+
+        if total > 0.0001
+        {
+            base = mix(base, sum / total, blur)
+        }
+        else if circle < -WideStart and foreground.w > 0.01
+        {
+            // Hidden background cannot be restored here. Use the filtered foreground
+            // rather than leaking detail from the sharp sample beneath it.
+            base.xyz = mix(base.xyz, foreground.xyz * (base.w / foreground.w), blur * wideAperture(-circle))
+        }
+    }
+
+    let result = foreground + base * (1 - clamp(foreground.w, 0.0_f32, 1.0_f32))
+    Swag.Gpu.store(imageAt!{.Rgba16F}(push.outputColor), cell, result)
+}

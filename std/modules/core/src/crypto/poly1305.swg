@@ -1,4 +1,5 @@
 #global namespace Crypto
+#global #[Swag.StrictSafety]
 #global #[Swag.Safety(.Overflow, false)]
 
 using Math
@@ -71,10 +72,10 @@ private func poly1305Carry(h: *[5] u64, products: *const ([5] u64))
 }
 
 #[Swag.Inline]
-private func poly1305LoadPair(words: [*] const u64)->[5] Simd.U64x2
+private func poly1305LoadPair(bytes: [..] const u8, offset: u64)->[5] Simd.U64x2
 {
-    let first  = Simd.load(words)
-    let second = Simd.load(words + 2)
+    let first  = Slice.loadAt!{Simd.U64x2}(bytes, offset)
+    let second = Slice.loadAt!{Simd.U64x2}(bytes, offset + 16)
     let low    = Simd.interleaveLow(first, second)
     let high   = Simd.interleaveHigh(first, second)
     return [
@@ -138,10 +139,10 @@ private func poly44ToLimbs(limbs: [3] u64)->[5] u64
 }
 
 #[Swag.Inline]
-private func poly44LoadPair(words: [*] const u64)->Poly44Lanes
+private func poly44LoadPair(bytes: [..] const u8, offset: u64)->Poly44Lanes
 {
-    let first  = Simd.load(words)
-    let second = Simd.load(words + 2)
+    let first  = Slice.loadAt!{Simd.U64x2}(bytes, offset)
+    let second = Slice.loadAt!{Simd.U64x2}(bytes, offset + 16)
     let low    = Simd.interleaveLow(first, second)
     let high   = Simd.interleaveHigh(first, second)
     return [low & Limb44Mask, ((low >> 44) | (high << 20)) & Limb44Mask, (high >> 24) | (1_u64 << 40)]
@@ -207,7 +208,7 @@ private func poly44Dot!{High: bool}(a0, b0, a1, b1, a2, b2: Simd.U64x2)->Simd.U6
 }
 
 #[Swag.Inline]
-private func poly44Pairs(words: [*] const u64, count: u64, state: *Poly44Lanes, factor: Poly44Lanes, scaled: [2] Simd.U64x2)
+private func poly44Pairs(bytes: [..] const u8, count: u64, state: *Poly44Lanes, factor: Poly44Lanes, scaled: [2] Simd.U64x2)
 {
     var first  = (deref state)[0]
     var middle = (deref state)[1]
@@ -219,8 +220,8 @@ private func poly44Pairs(words: [*] const u64, count: u64, state: *Poly44Lanes, 
     let s2     = scaled[1]
     for pair in count
     {
-        let left  = Simd.load(words + pair * 4)
-        let right = Simd.load(words + pair * 4 + 2)
+        let left  = Slice.loadAt!{Simd.U64x2}(bytes, pair * 32)
+        let right = Slice.loadAt!{Simd.U64x2}(bytes, pair * 32 + 16)
         let low   = Simd.interleaveLow(left, right)
         let high  = Simd.interleaveHigh(left, right)
         let a0    = first + (low & Limb44Mask)
@@ -256,14 +257,13 @@ private const QuadLowWords   = cast(Poly44WideWords, [0_u32, 1, 8, 9, 4, 5, 12, 
 private const QuadHighWords  = cast(Poly44WideWords, [2_u32, 3, 10, 11, 6, 7, 14, 15])
 
 #[Swag.Inline]
-private func poly44LoadQuad(words: [*] const u64, result: *Poly44WideLimbs)
+private func poly44LoadQuad(bytes: [..] const u8, offset: u64, result: *Poly44WideLimbs)
 {
     // Interleave the low and high words in block order 0, 2, 1, 3.
-    let vectors = cast([*] const Poly44WideWords, words)
-    let first   = vectors[0]
-    let second  = vectors[1]
-    let low     = cast #bit(Poly44Wide, Swag.vecShuffle2(first, second, QuadLowWords))
-    let high    = cast #bit(Poly44Wide, Swag.vecShuffle2(first, second, QuadHighWords))
+    let first  = Slice.loadAt!{Poly44WideWords}(bytes, offset)
+    let second = Slice.loadAt!{Poly44WideWords}(bytes, offset + 32)
+    let low    = cast #bit(Poly44Wide, Swag.vecShuffle2(first, second, QuadLowWords))
+    let high   = cast #bit(Poly44Wide, Swag.vecShuffle2(first, second, QuadHighWords))
     (deref result)[0] = low & WideLimb44Mask
     (deref result)[1] = ((low >> 44) | (high << 20)) & WideLimb44Mask
     (deref result)[2] = (high >> 24) | WideBlockBit
@@ -294,7 +294,7 @@ private func poly44WideDot!{High: bool}(a0, b0, a1, b1, a2, b2: Poly44Wide)->Pol
 
 // Isolate the recurrence so all four accumulators and their key can stay in registers.
 #[Swag.NoInline]
-private func poly44Quads(words: [*] const u64, count: u64, state: *Poly44WideLimbs, factor: *const Poly44WideLimbs, scaled: *const ([2] Poly44Wide))
+private func poly44Quads(bytes: [..] const u8, count: u64, state: *Poly44WideLimbs, factor: *const Poly44WideLimbs, scaled: *const ([2] Poly44Wide))
 {
     var first  = (deref state)[0]
     var middle = (deref state)[1]
@@ -306,9 +306,8 @@ private func poly44Quads(words: [*] const u64, count: u64, state: *Poly44WideLim
     let s2     = (deref scaled)[1]
     for group in count
     {
-        let input  = cast([*] const Poly44WideWords, words + group * 8)
-        let block0 = input[0]
-        let block1 = input[1]
+        let block0 = Slice.loadAt!{Poly44WideWords}(bytes, group * 64)
+        let block1 = Slice.loadAt!{Poly44WideWords}(bytes, group * 64 + 32)
         let low    = cast #bit(Poly44Wide, Swag.vecShuffle2(block0, block1, QuadLowWords))
         let high   = cast #bit(Poly44Wide, Swag.vecShuffle2(block0, block1, QuadHighWords))
         let a0     = first + (low & WideLimb44Mask)
@@ -365,14 +364,14 @@ private func poly44QuadStep(state: *Poly44WideLimbs, message: *const Poly44WideL
 }
 
 #[Swag.NoInline]
-private func poly44DualOctets(words: [*] const u64, count: u64, first, second: *Poly44WideLimbs, factor: *const Poly44WideLimbs, scaled: *const ([2] Poly44Wide))
+private func poly44DualOctets(bytes: [..] const u8, count: u64, first, second: *Poly44WideLimbs, factor: *const Poly44WideLimbs, scaled: *const ([2] Poly44Wide))
 {
     for group in count
     {
         var firstMessage, secondMessage: Poly44WideLimbs
-        let offset = group * 16
-        poly44LoadQuad(words + offset, ref firstMessage)
-        poly44LoadQuad(words + offset + 8, ref secondMessage)
+        let offset = group * 128
+        poly44LoadQuad(bytes, offset, ref firstMessage)
+        poly44LoadQuad(bytes, offset + 64, ref secondMessage)
         poly44QuadStep(first, ref firstMessage, factor, scaled)
         poly44QuadStep(second, ref secondMessage, factor, scaled)
     }
@@ -420,10 +419,10 @@ private struct Poly1305WordState
 }
 
 #[Swag.Inline]
-private func poly64Absorb(state: *Poly1305WordState, data: [*] const u64, highBit: u64)
+private func poly64Absorb(state: *Poly1305WordState, data: [..] const u8, offset, highBit: u64)
 {
-    let low  = Math.littleEndianToNative(data[0])
-    let high = Math.littleEndianToNative(data[1])
+    let low  = Math.readLittleEndian!{u64}(data, offset)
+    let high = Math.readLittleEndian!{u64}(data, offset + 8)
     let a0   = state.accumulator[0] + low
     let mid  = state.accumulator[1] + high
     let a1   = mid + cast(u64, a0 < state.accumulator[0])
@@ -448,16 +447,15 @@ private func poly64Absorb(state: *Poly1305WordState, data: [*] const u64, highBi
 #[Swag.Inline]
 private func poly64Tag(reduced: [3] u64, padLow, padHigh: u64)->Poly1305Tag
 {
-    let low   = reduced[0] + padLow
-    let high  = reduced[1] + padHigh + cast(u64, low < reduced[0])
+    let low  = reduced[0] + padLow
+    let high = reduced[1] + padHigh + cast(u64, low < reduced[0])
     var result: #returntype
-    let words = cast([*] u64, result.buffer)
-    words[0] = Math.nativeToLittleEndian(low)
-    words[1] = Math.nativeToLittleEndian(high)
+    Math.writeLittleEndian(result, 0, low)
+    Math.writeLittleEndian(result, 8, high)
     return result
 }
 
-private func computeSmallPoly1305(key: [*] const u8, data: [..] const u8)->Poly1305Tag
+private func computeSmallPoly1305(key: [..] const u8, data: [..] const u8)->Poly1305Tag
 {
     var scratch: struct
     {
@@ -469,29 +467,27 @@ private func computeSmallPoly1305(key: [*] const u8, data: [..] const u8)->Poly1
     defer secureClear(ref scratch)
     with scratch
     {
-        let keyWords = cast([*] const u64, key)
-        .state.key[0]  = Math.littleEndianToNative(keyWords[0]) & 0x0FFF_FFFC_0FFF_FFFF
-        .state.key[1]  = Math.littleEndianToNative(keyWords[1]) & 0x0FFF_FFFC_0FFF_FFFC
+        .state.key[0]  = Math.readLittleEndian!{u64}(key, 0) & 0x0FFF_FFFC_0FFF_FFFF
+        .state.key[1]  = Math.readLittleEndian!{u64}(key, 8) & 0x0FFF_FFFC_0FFF_FFFC
         .state.wrapped = .state.key[1] + (.state.key[1] >> 2)
 
         let blocks = data.count / Poly1305BlockSize
-        let words  = cast([*] const u64, data.buffer)
         for block in blocks
         {
-            poly64Absorb(ref .state, words + block * 2, 1)
+            poly64Absorb(ref .state, data, block * Poly1305BlockSize, 1)
         }
 
         let remaining = data.count % Poly1305BlockSize
         if remaining
         {
-            Swag.memcpy(.partial.buffer, data.buffer + blocks * Poly1305BlockSize, remaining)
+            Slice.copy(.partial[until remaining], data[blocks * Poly1305BlockSize until])
             .partial[remaining] = 1
-            poly64Absorb(ref .state, cast([*] const u64, .partial.buffer), 0)
+            poly64Absorb(ref .state, .partial, 0, 0)
         }
 
         .reduced = poly64Reduce(.state.accumulator)
-        .pad[0]  = Math.littleEndianToNative(keyWords[2])
-        .pad[1]  = Math.littleEndianToNative(keyWords[3])
+        .pad[0]  = Math.readLittleEndian!{u64}(key, 16)
+        .pad[1]  = Math.readLittleEndian!{u64}(key, 24)
         return poly64Tag(.reduced, .pad[0], .pad[1])
     }
 }
@@ -523,7 +519,7 @@ public struct Poly1305
 
 internal struct ChaCha20SealTiles
 {
-    key, nonce, source: [*] const u8
+    key, nonce, source: [..] const u8
 }
 
 public impl Poly1305
@@ -550,10 +546,10 @@ public impl Poly1305
 
         // The first half of the key is clamped: the masks are what keep every
         // partial product inside the range the limb arithmetic below assumes.
-        let t0 = cast(u64, Math.readLittleEndian!{u32}(key.buffer))
-        let t1 = cast(u64, Math.readLittleEndian!{u32}(key.buffer + 4))
-        let t2 = cast(u64, Math.readLittleEndian!{u32}(key.buffer + 8))
-        let t3 = cast(u64, Math.readLittleEndian!{u32}(key.buffer + 12))
+        let t0 = cast(u64, Math.readLittleEndian!{u32}(key, 0))
+        let t1 = cast(u64, Math.readLittleEndian!{u32}(key, 4))
+        let t2 = cast(u64, Math.readLittleEndian!{u32}(key, 8))
+        let t3 = cast(u64, Math.readLittleEndian!{u32}(key, 12))
         .r[0] = t0 & 0x3FF_FFFF
         .r[1] = ((t0 >> 26) | (t1 << 6)) & 0x3FF_FF03
         .r[2] = ((t1 >> 20) | (t2 << 12)) & 0x3FF_C0FF
@@ -563,7 +559,7 @@ public impl Poly1305
         // The second half is added once, at finalization.
         for i in 4
         {
-            .pad[i] = Math.readLittleEndian!{u32}(key.buffer + Poly1305BlockSize + i * 4)
+            .pad[i] = Math.readLittleEndian!{u32}(key, Poly1305BlockSize + i * 4)
         }
 
         .initialized = true
@@ -585,14 +581,14 @@ public impl Poly1305
         if .bufferCount
         {
             offset = Math.min(data.count, Poly1305BlockSize - .bufferCount)
-            Swag.memcpy(ref .buffer[.bufferCount], data.buffer, offset)
+            Slice.copy(.buffer[.bufferCount until .bufferCount + offset], data[until offset])
             .bufferCount += offset
             if .bufferCount < Poly1305BlockSize
             {
                 return
             }
 
-            .absorbBlocks(.buffer.buffer, 1, 1 << 24)
+            .absorbBlocks(.buffer, 1 << 24)
             .bufferCount = 0
         }
 
@@ -603,7 +599,7 @@ public impl Poly1305
             if blocks >= 2 * TileBlocks and Swag.workerCount() > 1
             {
                 let tiles = blocks / TileBlocks
-                .absorbTiles!{false}(data.buffer + offset, tiles, useIfma)
+                .absorbTiles!{false}(data[offset until offset + tiles * Poly1305TileSize], useIfma)
                 offset += tiles * Poly1305TileSize
                 blocks %= TileBlocks
             }
@@ -614,28 +610,28 @@ public impl Poly1305
             if useIfma and blocks >= IfmaOctetBlockThreshold
             {
                 let octets = blocks / 8
-                .absorbIfmaOctets(data.buffer + offset, octets)
+                .absorbIfmaOctets(data[offset until], octets)
                 offset += octets * 8 * Poly1305BlockSize
                 blocks &= 7
             }
             else if useIfma and blocks >= IfmaQuadBlockThreshold
             {
                 let quads = blocks / 4
-                .absorbIfmaQuads(data.buffer + offset, quads)
+                .absorbIfmaQuads(data[offset until], quads)
                 offset += quads * 4 * Poly1305BlockSize
                 blocks &= 3
             }
             else if useIfma and blocks >= IfmaBlockThreshold
             {
                 let pairs = blocks / 2
-                .absorbIfmaPairs(data.buffer + offset, pairs)
+                .absorbIfmaPairs(data[offset until], pairs)
                 offset += pairs * 2 * Poly1305BlockSize
                 blocks &= 1
             }
             else if blocks >= QuadBlockThreshold
             {
                 let quads = blocks / 4
-                .absorbQuads(data.buffer + offset, quads)
+                .absorbQuads(data[offset until], quads)
                 offset += quads * 4 * Poly1305BlockSize
                 blocks &= 3
             }
@@ -643,14 +639,14 @@ public impl Poly1305
 
         if blocks
         {
-            .absorbBlocks(data.buffer + offset, blocks, 1 << 24)
+            .absorbBlocks(data[offset until offset + blocks * Poly1305BlockSize], 1 << 24)
             offset += blocks * Poly1305BlockSize
         }
 
         if offset < data.count
         {
             .bufferCount = data.count - offset
-            Swag.memcpy(.buffer.buffer, data.buffer + offset, .bufferCount)
+            Slice.copy(.buffer[until .bufferCount], data[offset until])
         }
     }
 
@@ -666,8 +662,8 @@ public impl Poly1305
         if .bufferCount
         {
             .buffer[.bufferCount] = 1
-            Swag.memset(.buffer.buffer + .bufferCount + 1, 0, Poly1305BlockSize - .bufferCount - 1)
-            .absorbBlocks(.buffer.buffer, 1, 0)
+            Slice.clear(.buffer[.bufferCount + 1 until])
+            .absorbBlocks(.buffer, 0)
             .bufferCount = 0
         }
 
@@ -703,7 +699,7 @@ public impl Poly1305
         if data.count < IfmaBlockThreshold * Poly1305BlockSize
         {
             try checkPoly1305Key(key)
-            return computeSmallPoly1305(key.buffer, data)
+            return computeSmallPoly1305(key, data)
         }
 
         var mac = try Poly1305.create(key)
@@ -711,17 +707,16 @@ public impl Poly1305
         return mac.finalize()
     }
 
-    private mtd absorbScalar64(blocks: [*] const u8, count: u64)
+    private mtd absorbScalar64(blocks: [..] const u8)
     {
         var state: Poly1305WordState
         state.accumulator = poly64FromLimbs(.accumulator)
         state.key         = poly64FromLimbs(.r)
         state.wrapped     = state.key[1] + (state.key[1] >> 2)
 
-        let words = cast([*] const u64, blocks)
-        for block in count
+        for block in blocks.count / Poly1305BlockSize
         {
-            poly64Absorb(ref state, words + block * 2, 1)
+            poly64Absorb(ref state, blocks, block * Poly1305BlockSize, 1)
         }
 
         .accumulator = poly64ToLimbs(state.accumulator)
@@ -730,11 +725,12 @@ public impl Poly1305
 
     // The implicit high bit belongs to each full block. Finalization supplies a
     // zero high bit because the padded final block already contains its terminator.
-    private mtd absorbBlocks(blocks: [*] const u8, count, highBit: u64)
+    private mtd absorbBlocks(blocks: [..] const u8, highBit: u64)
     {
+        let count = blocks.count / Poly1305BlockSize
         if count >= ScalarWideBlockThreshold
         {
-            .absorbScalar64(blocks, count)
+            .absorbScalar64(blocks)
             return
         }
 
@@ -753,9 +749,8 @@ public impl Poly1305
             .h = me.accumulator
             for block in count
             {
-                let data = cast([*] const u64, blocks + block * Poly1305BlockSize)
-                let low  = Math.littleEndianToNative(data[0])
-                let high = Math.littleEndianToNative(data[1])
+                let low  = Math.readLittleEndian!{u64}(blocks, block * Poly1305BlockSize)
+                let high = Math.readLittleEndian!{u64}(blocks, block * Poly1305BlockSize + 8)
                 .h[0] += low & LimbMask
                 .h[1] += (low >> 26) & LimbMask
                 .h[2] += ((low >> 52) | (high << 12)) & LimbMask
@@ -777,7 +772,7 @@ public impl Poly1305
         secureClear(ref scratch)
     }
 
-    private mtd absorbQuads(blocks: [*] const u8, count: u64)
+    private mtd absorbQuads(blocks: [..] const u8, count: u64)
     {
         // Expand four successive blocks into two products per lane. Every
         // fourth block shares the same carry across the four contributions.
@@ -805,9 +800,9 @@ public impl Poly1305
             .h = me.accumulator
             for group in count
             {
-                let words = cast([*] const u64, blocks + group * 4 * Poly1305BlockSize)
-                .first  = poly1305LoadPair(words)
-                .second = poly1305LoadPair(words + 4)
+                let offset = group * 4 * Poly1305BlockSize
+                .first  = poly1305LoadPair(blocks, offset)
+                .second = poly1305LoadPair(blocks, offset + 32)
                 for i in 5
                 {
                     .first[i] += cast(Simd.U64x2, [.h[i], 0_u64])
@@ -829,7 +824,7 @@ public impl Poly1305
         secureClear(ref scratch)
     }
 
-    private mtd absorbIfmaPairs(blocks: [*] const u8, count: u64)
+    private mtd absorbIfmaPairs(blocks: [..] const u8, count: u64)
     {
         // Accumulate alternate blocks independently with r^2. The final
         // multiplication advances the two lanes by r^2 and r respectively.
@@ -861,9 +856,8 @@ public impl Poly1305
             .uniformScaled = poly44Scale(.uniform)
             .finalScaled   = poly44Scale(.final)
 
-            let words = cast([*] const u64, blocks)
-            poly44Pairs(words, count - 1, ref .state, .uniform, .uniformScaled)
-            .message = poly44LoadPair(words + (count - 1) * 4)
+            poly44Pairs(blocks, count - 1, ref .state, .uniform, .uniformScaled)
+            .message = poly44LoadPair(blocks, (count - 1) * 32)
             for limb in 3
             {
                 .state[limb] += .message[limb]
@@ -883,7 +877,7 @@ public impl Poly1305
         secureClear(ref scratch)
     }
 
-    private mtd absorbIfmaQuads(blocks: [*] const u8, count: u64)
+    private mtd absorbIfmaQuads(blocks: [..] const u8, count: u64)
     {
         var scratch: struct
         {
@@ -916,28 +910,16 @@ public impl Poly1305
             // Lanes hold blocks 0, 2, 1, 3 and finish with r^4, r^2, r^3, r.
             for limb in 3
             {
-                let r4      = cast([*] const u64, ref .fourth[limb])[0]
-                let r2      = cast([*] const u64, ref .square[limb])[0]
-                let r3      = cast([*] const u64, ref .cube[limb])[0]
-                let uniform = cast([*] u64, ref .uniform[limb])
-                let final   = cast([*] u64, ref .final[limb])
-                for lane in 4
-                {
-                    uniform[lane] = r4
-                }
-
-                final[0] = r4
-                final[1] = r2
-                final[2] = r3
-                final[3] = .keyWords[limb]
-                cast([*] u64, ref .state[limb])[0] = .initial[limb]
+                let r4 = .fourth[limb][0]
+                .uniform[limb] = cast(Poly44Wide, [r4, r4, r4, r4])
+                .final[limb]   = cast(Poly44Wide, [r4, .square[limb][0], .cube[limb][0], .keyWords[limb]])
+                .state[limb]   = cast(Poly44Wide, [.initial[limb], 0_u64, 0, 0])
             }
 
             poly44ScaleWide(ref .uniform, ref .uniformScaled)
             poly44ScaleWide(ref .final, ref .finalScaled)
-            let words = cast([*] const u64, blocks)
-            poly44Quads(words, count - 1, ref .state, ref .uniform, ref .uniformScaled)
-            poly44LoadQuad(words + (count - 1) * 8, ref .message)
+            poly44Quads(blocks, count - 1, ref .state, ref .uniform, ref .uniformScaled)
+            poly44LoadQuad(blocks, (count - 1) * 64, ref .message)
             for limb in 3
             {
                 .state[limb] += .message[limb]
@@ -950,7 +932,7 @@ public impl Poly1305
         }
     }
 
-    private mtd absorbIfmaOctets(blocks: [*] const u8, count: u64)
+    private mtd absorbIfmaOctets(blocks: [..] const u8, count: u64)
     {
         // Keep both four-lane streams independent across eight-block groups.
         var scratch: struct
@@ -992,10 +974,9 @@ public impl Poly1305
             poly44ScaleWide(ref .uniform, ref .uniformScaled)
             poly44ScaleWide(ref .firstFinal, ref .firstScaled)
             poly44ScaleWide(ref .secondFinal, ref .secondScaled)
-            let words = cast([*] const u64, blocks)
-            poly44DualOctets(words, count - 1, ref .firstState, ref .secondState, ref .uniform, ref .uniformScaled)
-            poly44LoadQuad(words + (count - 1) * 16, ref .firstMessage)
-            poly44LoadQuad(words + (count - 1) * 16 + 8, ref .secondMessage)
+            poly44DualOctets(blocks, count - 1, ref .firstState, ref .secondState, ref .uniform, ref .uniformScaled)
+            poly44LoadQuad(blocks, (count - 1) * 128, ref .firstMessage)
+            poly44LoadQuad(blocks, (count - 1) * 128 + 64, ref .secondMessage)
             for limb in 3
             {
                 .firstState[limb]  += .firstMessage[limb]
@@ -1015,16 +996,17 @@ public impl Poly1305
         }
     }
 
-    internal mtd absorbSealedTiles(inputs: *const ChaCha20SealTiles, destination: [..] u8, tileCount: u64)
+    internal mtd absorbSealedTiles(inputs: *const ChaCha20SealTiles, destination: [..] u8)
+        where lends destination
     {
-        me.absorbTiles!{true}(destination.buffer, tileCount, true, inputs, destination)
+        me.absorbTiles!{true}([], true, inputs, destination)
     }
 
     // Returns the accumulator of one tile that starts with zero.
-    private func tileSum(key: [5] u64, tile: [*] const u8, useIfma: bool)->[5] u64
+    private func tileSum(key: [..] const u64, tile: [..] const u8, useIfma: bool)->[5] u64
     {
         var state: Poly1305
-        state.r = key
+        Slice.copy(state.r, key)
         if useIfma
         {
             state.absorbIfmaQuads(tile, TileBlocks / 4)
@@ -1039,11 +1021,12 @@ public impl Poly1305
         return sum
     }
 
-    private mtd absorbTiles!{Seal: bool}(bytes: [*] const u8, tileCount: u64, useIfma: bool, inputs: maybe *const ChaCha20SealTiles = null, destination: [..] u8 = [])
+    private mtd absorbTiles!{Seal: bool}(bytes: [..] const u8, useIfma: bool, inputs: maybe *const ChaCha20SealTiles = null, destination: [..] u8 = [])
+        where lends destination
     {
         // A tile can start with zero and run independently. Concatenation
         // advances the running accumulator by r^TileBlocks, then adds the tile.
-        let key     = ref .r
+        let key: [..] const u64 = .r
         var advance = .r
         for TileBlockBits
         {
@@ -1053,33 +1036,37 @@ public impl Poly1305
         var results: [Poly1305TilesPerGroup][5] u64
         var sum:     [5] u64
         var processed = 0_u64
+        let tileCount = (Seal ? destination.count : bytes.count) / Poly1305TileSize
         while processed < tileCount
         {
             let count = Math.min(tileCount - processed, Poly1305TilesPerGroup)
             let begin = processed * Poly1305TileSize
+            var sums  = Swag.partsOf(results[until count], 1)
             #static if Seal
             {
                 // Each turn encrypts its own tile, then authenticates it while it is in the cache.
                 discard bytes, useIfma
-                let tiles = Swag.partsOf(destination[begin until begin + count * Poly1305TileSize], Poly1305TileSize)
-                parallel for |tiles, key, ref results, begin, inputs| tile in tiles.count()
+                var tiles = Swag.partsOf(destination[begin until begin + count * Poly1305TileSize], Poly1305TileSize)
+                parallel for |ref tiles, key, ref sums, begin, inputs| tile in tiles.count()
                 {
                     const Batches = Poly1305TileSize / (8 * ChaCha20BlockSize)
                     let output  = tiles[tile]
                     let cipher  = unwrap inputs
                     let start   = begin + tile * Poly1305TileSize
                     let counter = 1 + cast(u32, start / ChaCha20BlockSize)
-                    chacha20XorWideBatches(cipher.key, cipher.nonce, cipher.source + start, output.buffer, counter, Batches, packedRotate: true)
-                    results[tile] = tileSum(deref key, output.buffer, true)
+                    chacha20XorWideBatches(cipher.key, cipher.nonce, cipher.source[start until], output, counter, Batches, packedRotate: true)
+                    let sum = sums[tile]
+                    sum[0] = tileSum(key, output, true)
                 }
             }
             else
             {
                 discard inputs, destination
-                let source = bytes + begin
-                parallel for |source, key, ref results, useIfma| tile in count
+                let source = bytes[begin until]
+                parallel for |source, key, ref sums, useIfma| tile in sums.count()
                 {
-                    results[tile] = tileSum(deref key, source + tile * Poly1305TileSize, useIfma)
+                    let sum = sums[tile]
+                    sum[0] = tileSum(key, source[tile * Poly1305TileSize until (tile + 1) * Poly1305TileSize], useIfma)
                 }
             }
 

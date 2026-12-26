@@ -1,5 +1,6 @@
 #global public
 #global namespace Crypto
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global #[Swag.Safety(.Overflow, false)]
 
 using Core.Math, Math.Simd
@@ -29,28 +30,27 @@ private const AesSoftwareShiftRows = cast(U8x16, [0_u8, 5, 10, 15, 4, 9, 14, 3, 
 #[Swag.NoInline]
 internal func aesDoubleBigEndianBlock(value: *[AesBlockSize] u8)
 {
-    let words     = cast([*] u64, (deref value).buffer)
-    let high      = Math.bigEndianToNative(words[0])
-    let low       = Math.bigEndianToNative(words[1])
+    let high      = Math.readBigEndian!{u64}(deref value, 0)
+    let low       = Math.readBigEndian!{u64}(deref value, 8)
     let reduction = 0x87_u64 & (0_u64 - (high >> 63))
-    words[0] = Math.nativeToBigEndian((high << 1) | (low >> 63))
-    words[1] = Math.nativeToBigEndian((low << 1) ^ reduction)
+    Math.writeBigEndian(deref value, 0, (high << 1) | (low >> 63))
+    Math.writeBigEndian(deref value, 8, (low << 1) ^ reduction)
 }
 
 #[Swag.Inline]
-internal func aesRoundKeyPair!{LastScheduleKey: bool}(schedule: [*] const u32, round: u32)->#simd [8] u32
+internal func aesRoundKeyPair!{LastScheduleKey: bool}(schedule: [..] const u32, round: u32)->#simd [8] u32
 {
     alias KeyPair = #simd [8] u32
     #static if LastScheduleKey
     {
         const Broadcast: KeyPair = [4, 5, 6, 7, 4, 5, 6, 7]
-        let keys = cast([*] const KeyPair, schedule + (round - 1) * 4)[0]
+        let keys = Slice.loadAt!{KeyPair}(schedule, (round - 1) * 4)
         return Swag.vecShuffle(keys, Broadcast)
     }
     else
     {
         const Broadcast: KeyPair = [0, 1, 2, 3, 0, 1, 2, 3]
-        let keys = cast([*] const KeyPair, schedule + round * 4)[0]
+        let keys = Slice.loadAt!{KeyPair}(schedule, round * 4)
         return Swag.vecShuffle(keys, Broadcast)
     }
 }
@@ -205,7 +205,7 @@ public impl Aes
         }
 
         var expanded: [60] u32
-        Swag.memcpy(ref expanded[0], key.buffer, key.count)
+        Slice.copy(Slice.asMutableBytes(expanded)[until key.count], key)
         #static if BIG_ENDIAN
         {
             for index in keyWords
@@ -250,12 +250,12 @@ public impl Aes
         }
 
         // Software rounds stay in the tower basis, including AddRoundKey and MixColumns.
-        let source = cast([*] const u8, ref expanded[0])
-        let output = cast([*] u8, ref .roundKeys[0])
+        let source = Slice.asBytes(expanded)
+        let output = Slice.asMutableBytes(.roundKeys)
         for round in rounds + 1
         {
             let offset = round * AesBlockSize
-            store(output + offset, aesTowerEncode(load(source + offset)))
+            Slice.storeAt(output, offset, aesTowerEncode(Slice.loadAt!{U8x16}(source, offset)))
         }
 
         .rounds = rounds
@@ -269,8 +269,8 @@ public impl Aes
     mtd encryptBlock(source: [..] const u8, destination: [..] u8) fail
     {
         try .validateBlockRanges(source, destination)
-        let block = load(source.buffer)
-        store(destination.buffer, .useHardware ? .encryptBlockHardware(block) : .encryptBlockSoftware(block))
+        let block = Slice.loadAt!{U8x16}(source)
+        Slice.storeAt(destination, 0, .useHardware ? .encryptBlockHardware(block) : .encryptBlockSoftware(block))
     }
 
     // Decrypts exactly one 16-byte block. Source and destination may be the same range.
@@ -279,8 +279,8 @@ public impl Aes
     mtd decryptBlock(source: [..] const u8, destination: [..] u8) fail
     {
         try .validateBlockRanges(source, destination)
-        let block = load(source.buffer)
-        store(destination.buffer, .useHardware ? .decryptBlockHardware!{false}(block) : .decryptBlockSoftware(block))
+        let block = Slice.loadAt!{U8x16}(source)
+        Slice.storeAt(destination, 0, .useHardware ? .decryptBlockHardware!{false}(block) : .decryptBlockSoftware(block))
     }
 
     // Clears the expanded key schedule.
@@ -313,17 +313,17 @@ public impl Aes
         const RotatedWord = cast(U8x16, [13_u8, 14, 15, 12, 13, 14, 15, 12, 13, 14, 15, 12, 13, 14, 15, 12])
         const LastWord    = cast(U8x16, [12_u8, 13, 14, 15, 12, 13, 14, 15, 12, 13, 14, 15, 12, 13, 14, 15])
 
-        var left   = load(key.buffer)
-        let output = cast([*] u8, ref .roundKeys[0])
+        var left   = Slice.loadAt!{U8x16}(key)
+        let output = Slice.asMutableBytes(.roundKeys)
         if key.count == 16
         {
-            store(output, left)
+            Slice.storeAt(output, 0, left)
             for round in 1 until 11
             {
                 let roundConstant = cast #bit (U8x16, splat(RoundConstants[round - 1]))
                 let substituted   = Swag.vecAesEncryptLastRound(shuffle(left, RotatedWord), roundConstant)
                 left = aesAdvanceHardwareKey(left, substituted)
-                store(output + round * AesBlockSize, left)
+                Slice.storeAt(output, round * AesBlockSize, left)
             }
 
             return
@@ -332,11 +332,11 @@ public impl Aes
         if key.count == 24
         {
             const RotateLast192Word = cast(U8x16, [5_u8, 6, 7, 4, 5, 6, 7, 4, 5, 6, 7, 4, 5, 6, 7, 4])
-            let tail = cast([*] const u64, key.buffer + AesBlockSize)[0]
+            let tail = Slice.loadAt!{u64}(key, AesBlockSize)
             const LowerWord: U64x2 = [Swag.U64.Max, 0]
             var right = cast #bit (U8x16, Swag.vecSplat(tail) & LowerWord)
-            store(output, left)
-            cast([*] u64, output + AesBlockSize)[0] = tail
+            Slice.storeAt(output, 0, left)
+            Slice.storeAt(output, AesBlockSize, tail)
 
             // An AES-192 step emits six words. The last step needs only the first four.
             for group in 1 until 9
@@ -344,44 +344,44 @@ public impl Aes
                 let roundConstant = cast #bit (U8x16, splat(RoundConstants[group - 1]))
                 let substituted   = Swag.vecAesEncryptLastRound(shuffle(right, RotateLast192Word), roundConstant)
                 left = aesAdvanceHardwareKey(left, substituted)
-                let block = output + group * 24
-                store(block, left)
+                let block = group * 24
+                Slice.storeAt(output, block, left)
                 if group == 8
                 {
                     break
                 }
 
                 right ^= align(Zero, right, 12) ^ shuffle(left, LastWord)
-                cast([*] u64, block + AesBlockSize)[0] = cast #bit (U64x2, right)[0]
+                Slice.storeAt(output, block + AesBlockSize, cast #bit (U64x2, right)[0])
             }
 
             return
         }
 
-        var right = load(key.buffer + AesBlockSize)
-        store(output, left)
-        store(output + AesBlockSize, right)
+        var right = Slice.loadAt!{U8x16}(key, AesBlockSize)
+        Slice.storeAt(output, 0, left)
+        Slice.storeAt(output, AesBlockSize, right)
         for pair in 1 until 8
         {
             let round         = pair * 2
             let roundConstant = cast #bit (U8x16, splat(RoundConstants[pair - 1]))
             let substituted   = Swag.vecAesEncryptLastRound(shuffle(right, RotatedWord), roundConstant)
             left = aesAdvanceHardwareKey(left, substituted)
-            store(output + round * AesBlockSize, left)
+            Slice.storeAt(output, round * AesBlockSize, left)
             if pair == 7
             {
                 break
             }
 
             right = aesAdvanceHardwareKey(right, Swag.vecAesEncryptLastRound(shuffle(left, LastWord), Zero))
-            store(output + (round + 1) * AesBlockSize, right)
+            Slice.storeAt(output, (round + 1) * AesBlockSize, right)
         }
     }
 
     #[Swag.Inline]
     internal mtd const roundKey(round: u32)->U8x16
     {
-        return load(cast([*] const u8, ref .roundKeys[round * 4]))
+        return Slice.loadAt!{U8x16}(.roundKeys, round * 4)
     }
 
     #[Swag.Inline]
@@ -403,15 +403,15 @@ public impl Aes
     }
 
     #[Swag.NoInline]
-    internal mtd const encryptCbcMacBlocksHardware(state: *[AesBlockSize] u8, data: [*] const u8, blocks: u64)
+    internal mtd const encryptCbcMacBlocksHardware(state: *[AesBlockSize] u8, data: [..] const u8)
     {
-        var chained = load(ref (deref state)[0])
-        for block in blocks
+        var chained = Slice.loadAt!{U8x16}(deref state)
+        for block in data.count / AesBlockSize
         {
-            chained = .encryptBlockHardware(chained ^ load(data + block * AesBlockSize))
+            chained = .encryptBlockHardware(chained ^ Slice.loadAt!{U8x16}(data, block * AesBlockSize))
         }
 
-        store(ref (deref state)[0], chained)
+        Slice.storeAt(deref state, 0, chained)
     }
 
     #[Swag.Inline]
@@ -423,17 +423,17 @@ public impl Aes
     // Converts the intermediate hardware round keys for use by the decryption rounds.
     internal mtd prepareHardwareDecryption()
     {
-        let bytes = cast([*] u8, ref .roundKeys[0])
+        let bytes = Slice.asMutableBytes(.roundKeys)
         for round in 1 until .rounds
         {
-            store(bytes + round * AesBlockSize, Swag.vecAesInverseMixColumns(.roundKey(round)))
+            Slice.storeAt(bytes, round * AesBlockSize, Swag.vecAesInverseMixColumns(.roundKey(round)))
         }
     }
 
     // The caller provides four complete blocks and has selected the hardware rounds.
     // Decryption uses a schedule prepared by prepareHardwareDecryption.
     #[Swag.Inline]
-    internal mtd const xorFourHardware!{Xts: bool, Decrypt: bool}(first, second, third, fourth: U8x16, source: [*] const u8, destination: [*] u8)
+    internal mtd const xorFourHardware!{Xts: bool, Decrypt: bool}(first, second, third, fourth: U8x16, source: [..] const u8, destination: [..] u8)
     {
         #[Swag.Inline]
         func round(value, key: U8x16)->U8x16
@@ -468,10 +468,10 @@ public impl Aes
         var fourthState = fourth ^ initial
         #static if Xts
         {
-            firstState  ^= load(source)
-            secondState ^= load(source + AesBlockSize)
-            thirdState  ^= load(source + 2 * AesBlockSize)
-            fourthState ^= load(source + 3 * AesBlockSize)
+            firstState  ^= Slice.loadAt!{U8x16}(source)
+            secondState ^= Slice.loadAt!{U8x16}(source, AesBlockSize)
+            thirdState  ^= Slice.loadAt!{U8x16}(source, 2 * AesBlockSize)
+            fourthState ^= Slice.loadAt!{U8x16}(source, 3 * AesBlockSize)
         }
 
         for index in 1 until .rounds
@@ -486,23 +486,23 @@ public impl Aes
         let final = .roundKey(Decrypt ? 0 : .rounds)
         #static if Xts
         {
-            store(destination, finalRound(firstState, final) ^ first)
-            store(destination + AesBlockSize, finalRound(secondState, final) ^ second)
-            store(destination + 2 * AesBlockSize, finalRound(thirdState, final) ^ third)
-            store(destination + 3 * AesBlockSize, finalRound(fourthState, final) ^ fourth)
+            Slice.storeAt(destination, 0, finalRound(firstState, final) ^ first)
+            Slice.storeAt(destination, AesBlockSize, finalRound(secondState, final) ^ second)
+            Slice.storeAt(destination, 2 * AesBlockSize, finalRound(thirdState, final) ^ third)
+            Slice.storeAt(destination, 3 * AesBlockSize, finalRound(fourthState, final) ^ fourth)
         }
         else
         {
-            store(destination, finalRound(firstState, final) ^ load(source))
-            store(destination + AesBlockSize, finalRound(secondState, final) ^ load(source + AesBlockSize))
-            store(destination + 2 * AesBlockSize, finalRound(thirdState, final) ^ load(source + 2 * AesBlockSize))
-            store(destination + 3 * AesBlockSize, finalRound(fourthState, final) ^ load(source + 3 * AesBlockSize))
+            Slice.storeAt(destination, 0, finalRound(firstState, final) ^ Slice.loadAt!{U8x16}(source))
+            Slice.storeAt(destination, AesBlockSize, finalRound(secondState, final) ^ Slice.loadAt!{U8x16}(source, AesBlockSize))
+            Slice.storeAt(destination, 2 * AesBlockSize, finalRound(thirdState, final) ^ Slice.loadAt!{U8x16}(source, 2 * AesBlockSize))
+            Slice.storeAt(destination, 3 * AesBlockSize, finalRound(fourthState, final) ^ Slice.loadAt!{U8x16}(source, 3 * AesBlockSize))
         }
     }
 
     // The caller provides a complete batch of independent counter blocks.
     #[Swag.Inline]
-    internal mtd const xorEightCountersHardware(first, second, third, fourth, fifth, sixth, seventh, eighth: U8x16, source: [*] const u8, destination: [*] u8)
+    internal mtd const xorEightCountersHardware(first, second, third, fourth, fifth, sixth, seventh, eighth: U8x16, source: [..] const u8, destination: [..] u8)
     {
         let initial      = .roundKey(0)
         var firstState   = first ^ initial
@@ -528,14 +528,14 @@ public impl Aes
         }
 
         let final = .roundKey(.rounds)
-        store(destination, Swag.vecAesEncryptLastRound(firstState, final) ^ load(source))
-        store(destination + AesBlockSize, Swag.vecAesEncryptLastRound(secondState, final) ^ load(source + AesBlockSize))
-        store(destination + 2 * AesBlockSize, Swag.vecAesEncryptLastRound(thirdState, final) ^ load(source + 2 * AesBlockSize))
-        store(destination + 3 * AesBlockSize, Swag.vecAesEncryptLastRound(fourthState, final) ^ load(source + 3 * AesBlockSize))
-        store(destination + 4 * AesBlockSize, Swag.vecAesEncryptLastRound(fifthState, final) ^ load(source + 4 * AesBlockSize))
-        store(destination + 5 * AesBlockSize, Swag.vecAesEncryptLastRound(sixthState, final) ^ load(source + 5 * AesBlockSize))
-        store(destination + 6 * AesBlockSize, Swag.vecAesEncryptLastRound(seventhState, final) ^ load(source + 6 * AesBlockSize))
-        store(destination + 7 * AesBlockSize, Swag.vecAesEncryptLastRound(eighthState, final) ^ load(source + 7 * AesBlockSize))
+        Slice.storeAt(destination, 0, Swag.vecAesEncryptLastRound(firstState, final) ^ Slice.loadAt!{U8x16}(source))
+        Slice.storeAt(destination, AesBlockSize, Swag.vecAesEncryptLastRound(secondState, final) ^ Slice.loadAt!{U8x16}(source, AesBlockSize))
+        Slice.storeAt(destination, 2 * AesBlockSize, Swag.vecAesEncryptLastRound(thirdState, final) ^ Slice.loadAt!{U8x16}(source, 2 * AesBlockSize))
+        Slice.storeAt(destination, 3 * AesBlockSize, Swag.vecAesEncryptLastRound(fourthState, final) ^ Slice.loadAt!{U8x16}(source, 3 * AesBlockSize))
+        Slice.storeAt(destination, 4 * AesBlockSize, Swag.vecAesEncryptLastRound(fifthState, final) ^ Slice.loadAt!{U8x16}(source, 4 * AesBlockSize))
+        Slice.storeAt(destination, 5 * AesBlockSize, Swag.vecAesEncryptLastRound(sixthState, final) ^ Slice.loadAt!{U8x16}(source, 5 * AesBlockSize))
+        Slice.storeAt(destination, 6 * AesBlockSize, Swag.vecAesEncryptLastRound(seventhState, final) ^ Slice.loadAt!{U8x16}(source, 6 * AesBlockSize))
+        Slice.storeAt(destination, 7 * AesBlockSize, Swag.vecAesEncryptLastRound(eighthState, final) ^ Slice.loadAt!{U8x16}(source, 7 * AesBlockSize))
     }
 
     #[Swag.Inline]
@@ -578,7 +578,7 @@ public impl Aes
 
     // Encrypts two complete counters with the software key schedule.
     #[Swag.Inline]
-    internal mtd const xorTwoCountersSoftware(first, second: U8x16, source: [*] const u8, destination: [*] u8)
+    internal mtd const xorTwoCountersSoftware(first, second: U8x16, source: [..] const u8, destination: [..] u8)
     {
         let initial = .roundKey(0)
         var state   = [aesTowerEncode(first) ^ initial, aesTowerEncode(second) ^ initial]
@@ -590,8 +590,8 @@ public impl Aes
             state[1] = .encryptSoftwareRound(state[1], key)
         }
 
-        store(destination, .encryptLastSoftwareRound(state[0]) ^ load(source))
-        store(destination + AesBlockSize, .encryptLastSoftwareRound(state[1]) ^ load(source + AesBlockSize))
+        Slice.storeAt(destination, 0, .encryptLastSoftwareRound(state[0]) ^ Slice.loadAt!{U8x16}(source))
+        Slice.storeAt(destination, AesBlockSize, .encryptLastSoftwareRound(state[1]) ^ Slice.loadAt!{U8x16}(source, AesBlockSize))
     }
 
     #[Swag.Inline]

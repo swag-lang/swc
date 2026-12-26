@@ -113,17 +113,17 @@ private impl GlyphDetails
         try face.setPixelSize(face.unitsPerEm, face.unitsPerEm)
         try face.loadGlyph(.index)
         let outline = ref face.glyph.outline
-        .contourCount = cast(u32, outline.contourCount)
+        .contourCount = cast(u32, outline.contours.count)
         .commands     = outline.decompose()
         .ink          = bounds(outline.inkBounds())
         .control      = bounds(outline.bounds())
-        let count = cast(u32, outline.pointCount)
+        let count = cast(u32, outline.points.count)
         .points.reserve(count)
         for at in count
         {
             // The low bit of a tag marks a point on the curve.
-            let point = outline.points![at]
-            .points.add({cast(f32, point.x) / 64, cast(f32, point.y) / 64, (outline.tags![at] & 1) != 0})
+            let point = outline.points[at]
+            .points.add({cast(f32, point.x) / 64, cast(f32, point.y) / 64, (outline.tags[at] & 1) != 0})
         }
 
         .readable = true

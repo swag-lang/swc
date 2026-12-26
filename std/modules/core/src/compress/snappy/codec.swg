@@ -179,7 +179,7 @@ private func encodeTags!{Finder}(result: *Array!{u8}, buffer: [..] const u8)
         let lastStart = buffer.count - 4
         while literalStart <= lastStart
         {
-            let match = finder.find(buffer.buffer, literalStart, lastStart, buffer.count)
+            let match = finder.find(buffer, literalStart, lastStart, buffer.count)
             if not match.length
             {
                 break
@@ -214,7 +214,10 @@ func decompress(buffer: [..] const u8, maxOutputSize: u64 = Swag.U32.Max)->Array
     if header.size
     {
         result.reserve(header.size)
-        result.count = header.size
+        #[Swag.Trusted("The decoder writes every byte or fails, and the array goes no further when it fails")]
+        {
+            result.resizeUninitialized(header.size)
+        }
     }
 
     try decode(result.toSlice(), buffer, header.end)
@@ -307,10 +310,8 @@ internal func decode(output: [..] u8, buffer: [..] const u8, start: u64) fail
             // A short literal fits in one vector when both slices have room.
             if tag < 64 and buffer.count - offset >= 16 and output.count - written >= 16
             {
-                let length      = cast(u64, tag >> 2) + 1
-                let destination = output.buffer + written
-                let source      = buffer.buffer + offset
-                Math.Simd.store(destination, Math.Simd.load(source))
+                let length = cast(u64, tag >> 2) + 1
+                Slice.storeAt(output, written, Slice.loadAt!{Math.Simd.U8x16}(buffer, offset))
                 offset  += length
                 written += length
                 continue
@@ -339,7 +340,7 @@ internal func decode(output: [..] u8, buffer: [..] const u8, start: u64) fail
                 fail InvalidFormatError{"Snappy literals exceed the input or output size"}
             }
 
-            Memory.copy(output.buffer + written, buffer.buffer + offset, length)
+            Slice.copy(output[written until written + length], buffer[offset until offset + length])
             offset  += length
             written += length
             continue
@@ -352,20 +353,19 @@ internal func decode(output: [..] u8, buffer: [..] const u8, start: u64) fail
             fail InvalidFormatError{"Snappy block ends inside a copy offset"}
         }
 
-        let encoded = buffer.buffer + offset
-        let length  = (entry >> 8) & 255
+        let length = (entry >> 8) & 255
         var word: u64
         if buffer.count - offset >= 4
         {
-            word = Math.readLittleEndian!{u32}(encoded)
+            word = Math.readLittleEndian!{u32}(buffer, offset)
         }
         else if width == 1
         {
-            word = encoded[0]
+            word = buffer[offset]
         }
         else
         {
-            word = Math.littleEndianToNative(cast([*] const u16, encoded)[0])
+            word = Math.readLittleEndian!{u16}(buffer, offset)
         }
 
         let distance = (word & (entry >> 32)) | ((entry >> 16) & 0xFFFF)
@@ -377,15 +377,14 @@ internal func decode(output: [..] u8, buffer: [..] const u8, start: u64) fail
             fail InvalidFormatError{"Snappy copy exceeds the available history or output size, or has a zero offset"}
         }
 
-        let destination = output.buffer + written
         if length <= 16 and distance >= 16 and remaining >= 16
         {
             // The source is already decoded. Later tags overwrite any bytes past this match.
-            Math.Simd.store(destination, Math.Simd.load(destination - distance))
+            Slice.storeAt(output, written, Slice.loadAt!{Math.Simd.U8x16}(output, written - distance))
         }
         else
         {
-            copyLzMatch(destination, distance, length, written)
+            copyLzMatch(output, written, distance, length)
         }
 
         written += length
@@ -408,8 +407,13 @@ private func writeLiterals(result: *Array!{u8}, literals: [..] const u8)
     let lengthField = cast(u32, literals.count - 1)
     let width       = lengthField < 60 ? 0_u32 : (39 - Math.leadingZeros(lengthField)) / 8
     let size        = 1 + width + literals.count
-    result.grow(result.count + size)
-    let output = result.storage() + result.count
+    let start       = result.count
+    #[Swag.Trusted("The lines below write the tag, the bytes of the length and the literals, which are all the bytes")]
+    {
+        discard result.emplaceSlice(size)
+    }
+
+    let output = result.toSlice()[start until]
     if not width
     {
         output[0] = cast(u8, lengthField << 2)
@@ -423,59 +427,58 @@ private func writeLiterals(result: *Array!{u8}, literals: [..] const u8)
         }
     }
 
-    Memory.copy(output + 1 + width, literals.buffer, literals.count)
-    result.count += size
+    Slice.copy(output[1 + width until], literals)
 }
 
 #[Swag.Inline]
 private func writeCopies(result: *Array!{u8}, distance, length: u64)
 {
     // Each group of up to 64 bytes uses at most three bytes on the wire.
-    result.grow(result.count + ((length + 63) / 64) * 3)
-    var output    = result.storage() + result.count
-    let start     = output
+    let start = result.count
+    #[Swag.Trusted("The loop below writes the bytes from the start, and 'truncate' cuts what it did not write")]
+    {
+        discard result.emplaceSlice(((length + 63) / 64) * 3)
+    }
+
+    let output    = result.toSlice()
     let low       = Math.byteAt(distance, 0)
     let high      = Math.byteAt(distance, 1)
+    var at        = start
     var remaining = length
     while remaining
     {
         let amount = Math.min(remaining, 64_u64)
         if distance < 2048 and amount >= 4 and amount <= 11
         {
-            output[0] = cast(u8, ((distance >> 8) << 5) | ((amount - 4) << 2) | 1)
-            output[1] = low
-            output    += 2
+            output[at]     = cast(u8, ((distance >> 8) << 5) | ((amount - 4) << 2) | 1)
+            output[at + 1] = low
+            at             += 2
         }
         else
         {
-            output[0] = cast(u8, ((amount - 1) << 2) | 2)
-            output[1] = low
-            output[2] = high
-            output    += 3
+            output[at]     = cast(u8, ((amount - 1) << 2) | 2)
+            output[at + 1] = low
+            output[at + 2] = high
+            at             += 3
         }
 
         remaining -= amount
     }
 
-    result.count += cast(u64, output - start)
+    result.truncate(at)
 }
 
 private func writeFarCopies(result: *Array!{u8}, distance, length: u64)
 {
     // The full-width offset form takes five bytes for each group of up to 64 decoded bytes.
-    result.grow(result.count + ((length + 63) / 64) * 5)
-    var output    = result.storage() + result.count
-    let start     = output
-    let offset    = Math.nativeToLittleEndian(cast(u32, distance))
     var remaining = length
     while remaining
     {
         let amount = Math.min(remaining, 64_u64)
-        output[0] = cast(u8, ((amount - 1) << 2) | 3)
-        cast([*] u32, output + 1)[0] = offset
-        output    += 5
+        var tag: [5] u8
+        tag[0] = cast(u8, ((amount - 1) << 2) | 3)
+        Math.writeLittleEndian!{u32}(tag, 1, cast(u32, distance))
+        result.add(tag)
         remaining -= amount
     }
-
-    result.count += cast(u64, output - start)
 }

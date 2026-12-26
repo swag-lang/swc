@@ -1,10 +1,18 @@
 #global public
 #global namespace Crypto
+#global #[Swag.StrictSafety]
 #global #[Swag.Safety(.Overflow, false)]
 
 private alias SalsaVector = Math.Simd.U32x4
 private alias SalsaBlock  = [4] SalsaVector
 private const SalsaChunkSize = #sizeof(SalsaBlock)
+
+// One Salsa chunk, which stays within its own cache line.
+#[Swag.Align(64)]
+private struct SalsaLine
+{
+    rows: SalsaBlock
+}
 
 private const SalsaShiftOne:   SalsaVector = [1, 2, 3, 0]
 private const SalsaShiftTwo:   SalsaVector = [2, 3, 0, 1]
@@ -13,31 +21,34 @@ private const SalsaShiftThree: SalsaVector = [3, 0, 1, 2]
 // The packed layout makes each vector lane one row, starting at its diagonal
 // word. Integerify can still read the first word of the final chunk in place.
 #[Swag.Inline]
-private func scryptPack(block: *SalsaBlock)
+private func scryptPack(bytes: [..] const u8)->SalsaBlock
 {
-    let words = cast([*] u32, ref (deref block)[0])
-    for word in SalsaChunkSize / #sizeof(u32)
+    var words: [SalsaChunkSize / #sizeof(u32)] u32
+    for word in words.count
     {
-        words[word] = Math.littleEndianToNative(words[word])
+        words[word] = Math.readLittleEndian!{u32}(bytes, word * #sizeof(u32))
     }
 
-    (deref block)[1] = Swag.vecShuffle((deref block)[1], SalsaShiftOne)
-    (deref block)[2] = Swag.vecShuffle((deref block)[2], SalsaShiftTwo)
-    (deref block)[3] = Swag.vecShuffle((deref block)[3], SalsaShiftThree)
-    Math.Simd.transpose4x4(block)
+    var block = Slice.loadAt!{SalsaBlock}(words)
+    block[1] = Swag.vecShuffle(block[1], SalsaShiftOne)
+    block[2] = Swag.vecShuffle(block[2], SalsaShiftTwo)
+    block[3] = Swag.vecShuffle(block[3], SalsaShiftThree)
+    Math.Simd.transpose4x4(ref block)
+    Crypto.secureClear(words)
+    return block
 }
 
 #[Swag.Inline]
-private func scryptUnpack(block: *SalsaBlock)
+private func scryptUnpack(packed: SalsaBlock, bytes: [..] u8)
 {
-    Math.Simd.transpose4x4(block)
-    (deref block)[1] = Swag.vecShuffle((deref block)[1], SalsaShiftThree)
-    (deref block)[2] = Swag.vecShuffle((deref block)[2], SalsaShiftTwo)
-    (deref block)[3] = Swag.vecShuffle((deref block)[3], SalsaShiftOne)
-    let words = cast([*] u32, ref (deref block)[0])
-    for word in SalsaChunkSize / #sizeof(u32)
+    var block = packed
+    Math.Simd.transpose4x4(ref block)
+    block[1] = Swag.vecShuffle(block[1], SalsaShiftThree)
+    block[2] = Swag.vecShuffle(block[2], SalsaShiftTwo)
+    block[3] = Swag.vecShuffle(block[3], SalsaShiftOne)
+    for row, index in block
     {
-        words[word] = Math.nativeToLittleEndian(words[word])
+        Slice.storeAt(bytes, index * #sizeof(SalsaVector), Math.nativeToLittleEndian(row))
     }
 }
 
@@ -95,63 +106,69 @@ private func scryptSalsa208!{Packed: bool}(target: *SalsaBlock, previous, source
 }
 
 #[Swag.Inline]
-private func scryptBlockMix!{Packed: bool}(source: [*] const SalsaBlock, target: [*] SalsaBlock, r: u32)
+private func scryptBlockMix!{Packed: bool}(source: [..] const SalsaLine, target: [..] SalsaLine, r: u32)
 {
     let blockCount = cast(u64, r) * 2
-    var previous   = ref source[blockCount - 1]
-    for chunk in blockCount
+    scryptSalsa208!{Packed}(ref target[0].rows, ref source[blockCount - 1].rows, ref source[0].rows)
+
+    var previous = 0_u64
+    for chunk in 1 until blockCount
     {
         // BlockMix groups the even chunks before the odd chunks.
-        let result = ref target[chunk / 2 + (chunk % 2) * r]
-        scryptSalsa208!{Packed}(result, previous, ref source[chunk])
+        let result = chunk / 2 + (chunk % 2) * r
+        scryptSalsa208!{Packed}(ref target[result].rows, ref target[previous].rows, ref source[chunk].rows)
 
         // The output block becomes the input state for the next chunk.
         previous = result
     }
 }
 
-private func scryptRomix!{Packed: bool}(block: [..] u8, costN: u32, blockR: u32, blockSize: u64)
+private func scryptRomix!{Packed: bool}(block: [..] u8, costN: u32, blockR: u32)
 {
-    let vectorSize  = blockSize * costN
-    let scratchSize = vectorSize + blockSize
-
-    // Keep each Salsa chunk within its own cache line.
-    let storage = cast([*] u8, Memory.alloc(scratchSize, alignment: 64))
-    defer
+    // N blocks, then the two blocks that each step reads and writes in turn.
+    let chunks       = block.count / SalsaChunkSize
+    let vectorChunks = chunks * costN
+    var storage: Array!{SalsaLine}
+    storage.reserve(vectorChunks + 2 * chunks)
+    #[Swag.Trusted("The two first loops write every line before anything reads it")]
     {
-        Crypto.secureClear(Swag.makeSlice(storage, scratchSize))
-        Memory.free(storage, scratchSize)
+        discard storage.emplaceSlice(vectorChunks + 2 * chunks)
     }
 
-    let chunks = blockSize / SalsaChunkSize
-    let blocks = cast([*] SalsaBlock, block.buffer)
+    let lines = storage.toSlice()
+    defer Crypto.secureClear(lines)
+
+    let vector  = lines[until vectorChunks]
+    var current = lines[vectorChunks until vectorChunks + chunks]
+    var next    = lines[vectorChunks + chunks until]
     for chunk in chunks
     {
-        scryptPack(ref blocks[chunk])
+        current[chunk].rows = scryptPack(block[chunk * SalsaChunkSize until (chunk + 1) * SalsaChunkSize])
     }
 
-    var current = blocks
-    var next    = cast([*] SalsaBlock, storage + vectorSize)
     for index in costN
     {
-        Swag.memcpy(storage + (cast(u64, index) * blockSize), current, blockSize)
+        let first = cast(u64, index) * chunks
+        Slice.copy(vector[first until first + chunks], current)
         scryptBlockMix!{Packed}(current, next, blockR)
         let completed = next
         next    = current
         current = completed
     }
 
-    const VectorSize = #sizeof(SalsaVector)
     let mask = costN - 1
     for costN
     {
         // N fits in 32 bits, so Integerify needs only the low word.
-        let integer  = current[chunks - 1][0][0]
-        let selected = cast([*] const SalsaVector, storage + (cast(u64, integer & mask) * blockSize))
-        let active   = cast([*] SalsaVector, current)
-        for group in blockSize / VectorSize
+        let integer  = current[chunks - 1].rows[0][0]
+        let first    = cast(u64, integer & mask) * chunks
+        let selected = vector[first until first + chunks]
+        for ref line, index in selected
         {
-            active[group] ^= selected[group]
+            for row in 4
+            {
+                current[index].rows[row] ^= line.rows[row]
+            }
         }
 
         scryptBlockMix!{Packed}(current, next, blockR)
@@ -160,22 +177,21 @@ private func scryptRomix!{Packed: bool}(block: [..] u8, costN: u32, blockR: u32,
         current = completed
     }
 
-    // The two N-step loops leave the final block in the caller's buffer.
-    for chunk in chunks
+    for ref line, index in current
     {
-        scryptUnpack(ref blocks[chunk])
+        scryptUnpack(line.rows, block[index * SalsaChunkSize until (index + 1) * SalsaChunkSize])
     }
 }
 
-private func scryptRomixDispatch(block: [..] u8, costN: u32, blockR: u32, blockSize: u64)
+private func scryptRomixDispatch(block: [..] u8, costN: u32, blockR: u32)
 {
     if Swag.hasCpuFeature(.PackedRotate)
     {
-        scryptRomix!{true}(block, costN, blockR, blockSize)
+        scryptRomix!{true}(block, costN, blockR)
     }
     else
     {
-        scryptRomix!{false}(block, costN, blockR, blockSize)
+        scryptRomix!{false}(block, costN, blockR)
     }
 }
 
@@ -229,9 +245,9 @@ func scrypt(password, salt: [..] const u8, costN, blockR, parallelP: u32, maxMem
 
     // ROMix lanes are independent; each worker owns its block and its N-block vector.
     let lanes = Swag.partsOf(blocks.toSlice(), blockSize)
-    parallel for |lanes, costN, blockR, blockSize| lane in lanes.count()
+    parallel for |lanes, costN, blockR| lane in lanes.count()
     {
-        scryptRomixDispatch(lanes[lane], costN, blockR, blockSize)
+        scryptRomixDispatch(lanes[lane], costN, blockR)
     }
 
     try pbkdf2HmacSha256(password, blocks.toSlice(), 1, destination)

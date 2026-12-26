@@ -186,7 +186,7 @@ func buildEdges(outline: *const Outline)->Array!{Edge}
 // The piece runs from (xa, ya) to (xb, yb) in pixel space with ya < yb; 's' is the
 // winding sign (+1 for an upward edge, -1 for a downward one). Final per-pixel
 // coverage is reconstructed as: running_cover + cover[x] - area[x].
-func accumulateSpan(cells: [*] RasterCell, width: s32, xa, ya, xb, yb, s: f64)
+func accumulateSpan(cells: [..] RasterCell, width: s32, xa, ya, xb, yb, s: f64)
 {
     let dyTotal = yb - ya
 
@@ -258,7 +258,7 @@ func beginOutlineRender(slot: *GlyphSlot, padding: s32)->PixelFrame fail
         try fault(.CannotRender)
     }
 
-    if slot.outline.pointCount <= 0
+    if not slot.outline.points.count
     {
         return {}
     }
@@ -277,7 +277,7 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
     let frame    = try beginOutlineRender(slot, 0)
     if frame.isEmpty()
     {
-        let acceptsBitmap = allowEmbeddedBitmap and slot.outline.pointCount <= 0
+        let acceptsBitmap = allowEmbeddedBitmap and not slot.outline.points.count
         if acceptsBitmap and
            not faceData.embeddedBitmapTables.disabled and
            faceData.outlineSource == .Glyf
@@ -297,12 +297,11 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
     }
 
     faceData.bitmapPixels.resize(frame.pixelCount())
-    let bitmapBuffer = faceData.bitmapPixels.storage()
-    var dst = bitmapBuffer
+    let pixels = faceData.bitmapPixels.toSlice()
 
     // Per-row signed-area accumulation buffers (analytic anti-aliasing).
     faceData.rasterCells.resize(cast(u64, width))
-    let cellBuffer = faceData.rasterCells.storage()
+    let cells = faceData.rasterCells.toSlice()
 
     let leftF = cast(f64, left)
     let topF  = cast(f64, top)
@@ -311,11 +310,11 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
     // every edge for every row while retaining the original accumulation order.
     faceData.rasterRowOffsets.resize(cast(u64, rows) + 1)
     faceData.rasterRowCursors.resize(cast(u64, rows))
-    let rowOffsets = faceData.rasterRowOffsets.storage()
-    let rowCursors = faceData.rasterRowCursors.storage()
-    Memory.clear(rowOffsets, faceData.rasterRowOffsets.count * #sizeof(u64))
+    let rowOffsets = faceData.rasterRowOffsets.toSlice()
+    let rowCursors = faceData.rasterRowCursors.toSlice()
+    Slice.clear(rowOffsets)
 
-    for ref edge in faceData.rasterEdges where edge.y0 != edge.y1
+    for ref edge in edges where edge.y0 != edge.y1
     {
         edge.firstRow = Math.max(0, Math.floorS32(topF - edge.maxY))
         edge.lastRow  = Math.min(rows, Math.ceilS32(topF - edge.minY))
@@ -332,7 +331,7 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
     }
 
     faceData.rasterRowEdgeIndices.resize(rowOffsets[rows])
-    let rowEdgeIndices = faceData.rasterRowEdgeIndices.storage()
+    let rowEdgeIndices = faceData.rasterRowEdgeIndices.toSlice()
     for ref edge, edgeIndex in edges where edge.y0 != edge.y1
     {
         for py in edge.firstRow until edge.lastRow
@@ -344,7 +343,7 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
 
     for py in rows
     {
-        Memory.clear(cellBuffer, faceData.rasterCells.count * #sizeof(RasterCell))
+        Slice.clear(cells)
 
         for spanIndex in rowOffsets[py] until rowOffsets[py + 1]
         {
@@ -358,18 +357,18 @@ func renderCurrentOutline(slot: *GlyphSlot, allowEmbeddedBitmap = false) fail
             let s      = edge.inverseY > 0.0 ? 1.0 : -1.0
 
             // The cached row interval guarantees ehi > elo.
-            accumulateSpan(cellBuffer, width, xAtLo - leftF, elo, xAtHi - leftF, ehi, s)
+            accumulateSpan(cells, width, xAtLo - leftF, elo, xAtHi - leftF, ehi, s)
         }
 
+        let row          = cast(u64, py) * cast(u64, width)
         var running: f64 = 0.0
         for px in width
         {
-            running += cellBuffer[px].cover
-            let coverage = Math.min(1.0, Math.abs(running - cellBuffer[px].area))
-            deref dst = cast(u8, coverage * 255.0 + 0.5)
-            dst       += 1
+            running += cells[px].cover
+            let coverage = Math.min(1.0, Math.abs(running - cells[px].area))
+            pixels[row + cast(u64, px)] = cast(u8, coverage * 255.0 + 0.5)
         }
     }
 
-    slot.setBitmap(rows, width, cast(s32, width), bitmapBuffer, .Gray, left, top)
+    slot.setBitmap(rows, width, cast(s32, width), pixels, .Gray, left, top)
 }

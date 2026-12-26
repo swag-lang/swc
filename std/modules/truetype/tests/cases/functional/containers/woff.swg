@@ -66,10 +66,10 @@ using Swag, Core
     expect originalFace.loadChar('A')
     expect restoredFace.loadChar('A')
     Swag.require(restoredFace.glyph.advance.x == originalFace.glyph.advance.x)
-    let originalPoints = unwrap originalFace.glyph.outline.points
-    let restoredPoints = unwrap restoredFace.glyph.outline.points
-    Swag.require(restoredFace.glyph.outline.pointCount == originalFace.glyph.outline.pointCount)
-    for index in originalFace.glyph.outline.pointCount
+    let originalPoints = originalFace.glyph.outline.points
+    let restoredPoints = restoredFace.glyph.outline.points
+    Swag.require(restoredFace.glyph.outline.points.count == originalFace.glyph.outline.points.count)
+    for index in originalFace.glyph.outline.points.count
     {
         Swag.require(restoredPoints[index].x == originalPoints[index].x)
         Swag.require(restoredPoints[index].y == originalPoints[index].y)

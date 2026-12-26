@@ -59,16 +59,19 @@ public func compress(buffer: [..] const u8)->Array!{u8} fail
 }
 
 private func appendChunk(result: *Array!{u8}, plain, packed: [..] const u8, crc: u32)
+    where ends result
 {
     let stored = packed.count >= plain.count
     let body   = stored ? plain : packed
-    let header = cast([*] u32, result.emplaceAddress(8))
-    header[0] = Math.nativeToLittleEndian((cast(u32, body.count + 4) << 8) | (stored ? 1_u32 : 0_u32))
-    header[1] = Math.nativeToLittleEndian(crc)
+    var header: [8] u8
+    Math.writeLittleEndian!{u32}(header, 0, (cast(u32, body.count + 4) << 8) | (stored ? 1_u32 : 0_u32))
+    Math.writeLittleEndian!{u32}(header, 4, crc)
+    result.add(header)
     result.add(body)
 }
 
 private func compressBatches(result: *Array!{u8}, buffer: [..] const u8) fail
+    where ends result
 {
     let allocator = unwrap Swag.getContext().allocator
     let chunks    = (buffer.count - 1) / ChunkBytes + 1
@@ -110,7 +113,7 @@ private func compressBatches(result: *Array!{u8}, buffer: [..] const u8) fail
 public func decompress(buffer: [..] const u8, maxOutputSize: u64)->Array!{u8} fail
 {
     var result: #returntype
-    try decodeStream!{true}(ref result, buffer, maxOutputSize)
+    try decodeStream(ref result, buffer, maxOutputSize)
     return result
 }
 
@@ -126,20 +129,20 @@ public func decompressInto(output: [..] u8, buffer: [..] const u8)->u64 fail
         fail BadParameterError{}
     }
 
-    var result = Array!{u8}{buffer: output.buffer, capacity: output.count}
-    defer result.buffer = null
-    try decodeStream!{false}(ref result, buffer, output.count)
+    var result = FixedOutput{bytes: output}
+    try decodeStream(ref result, buffer, output.count)
     return result.count
 }
 
-private func decodeStream!{Owned: bool}(result: *Array!{u8}, buffer: [..] const u8, limit: u64) fail
+private func decodeStream!{Output}(result: *Output, buffer: [..] const u8, limit: u64) fail
+    where ends result
 {
     if buffer.count < StreamId.count or not Slice.equals(buffer[until StreamId.count], StreamId)
     {
         fail InvalidFormatError{"missing Snappy stream identifier"}
     }
 
-    #static if Owned
+    #static if Output == Array!{u8}
     {
         if limit >= 8 * ChunkBytes
         {
@@ -203,13 +206,13 @@ private func decodeStream!{Owned: bool}(result: *Array!{u8}, buffer: [..] const 
             break
         }
 
-        var output = Swag.makeSlice(result.buffer, 0_u64)
-        if decoded
+        let first = result.count
+        #[Swag.Trusted("The chunks write all the bytes or fail, and nothing reads the output after a failure")]
         {
-            result.grow(result.count + decoded)
-            output = Swag.makeSlice(result.storage() + result.count, decoded)
+            discard result.emplaceSlice(decoded)
         }
 
+        let output = result.toSlice()[first until]
         if decoded >= 4 * ChunkBytes and count > 1
         {
             try parallel for |ref chunks, output, buffer| index in count
@@ -224,8 +227,6 @@ private func decodeStream!{Owned: bool}(result: *Array!{u8}, buffer: [..] const 
                 try decodeChunk(output, buffer, chunk)
             }
         }
-
-        result.count += decoded
     }
 }
 
@@ -238,7 +239,7 @@ private func readChunk(buffer: [..] const u8, offset: *u64)->Chunk fail
             fail InvalidFormatError{"truncated Snappy chunk header"}
         }
 
-        let header = Math.readLittleEndian!{u32}(buffer.buffer + deref offset)
+        let header = Math.readLittleEndian!{u32}(buffer, deref offset)
         let kind   = header & 255
         let size   = cast(u64, header >> 8)
         let start  = deref offset + 4
@@ -286,7 +287,7 @@ private func readChunk(buffer: [..] const u8, offset: *u64)->Chunk fail
         }
 
         return {start: body, end: end, size: decoded, preamble: preamble,
-                checksum: Math.readLittleEndian!{u32}(buffer.buffer + start), stored: kind == 1}
+                checksum: Math.readLittleEndian!{u32}(buffer, start), stored: kind == 1}
     }
 
     return {}
@@ -300,7 +301,7 @@ private func decodeChunk(output: [..] u8, buffer: [..] const u8, chunk: Chunk) f
     {
         if chunk.size
         {
-            Memory.copy(plain.buffer, packed.buffer, chunk.size)
+            Slice.copy(plain, packed)
         }
     }
     else

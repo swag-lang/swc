@@ -81,8 +81,8 @@ impl OutlineBuilder
             return
         }
 
-        let points = .face.outlinePoints.emplaceAddress(3)
-        let tags   = .face.outlineTags.emplaceAddress(3)
+        let points = .face.outlinePoints.emplaceSlice(3)
+        let tags   = .face.outlineTags.emplaceSlice(3)
         points[0] = .scaledPoint(c1x, c1y)
         points[1] = .scaledPoint(c2x, c2y)
         points[2] = .scaledPoint(x, y)

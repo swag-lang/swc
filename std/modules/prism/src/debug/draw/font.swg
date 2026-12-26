@@ -96,7 +96,7 @@ private func buildFont(atlas: *FontAtlas) fail
         let extent = cast(u16, IconBitmapSize)
         packer.add(atlas,
                    iconGlyph(icon),
-                   cast([*] const u8, ref pixels[0]),
+                   pixels,
                    cast(s32, IconBitmapSize * 4),
                    {width: extent, height: extent, left: -cast(f32, AtlasSpread), top: cast(f32, AtlasSpread)})
     }
@@ -135,7 +135,7 @@ private impl AtlasPacker
             try face.renderGlyphMsdf(AtlasSpread)
 
             let bitmap = face.glyph.bitmap
-            if not bitmap.width or not bitmap.rows or not bitmap.buffer
+            if not bitmap.width or not bitmap.rows
             {
                 continue
             }
@@ -146,7 +146,7 @@ private impl AtlasPacker
     }
 
     // Copies a glyph to the next free part of the row, leaving a texel between glyphs.
-    mtd add(atlas: *FontAtlas, index: u32, source: [*] const u8, pitch: s32, glyph: FontGlyph)
+    mtd add(atlas: *FontAtlas, index: u32, source: [..] const u8, pitch: s32, glyph: FontGlyph)
     {
         if .x + glyph.width > AtlasWidth
         {
@@ -164,8 +164,10 @@ private impl AtlasPacker
 
         for row in cast(u32, glyph.height)
         {
-            let from = source + cast(s64, row) * pitch
-            Memory.copy(unwrap atlas.pixels.buffer + (cast(u64, .y + row) * AtlasWidth + .x) * 4, from, cast(u64, glyph.width) * 4)
+            let from  = cast(u64, row) * cast(u64, pitch)
+            let start = (cast(u64, .y + row) * AtlasWidth + .x) * 4
+            let bytes = cast(u64, glyph.width) * 4
+            Slice.copy(atlas.pixels.toSlice()[start until start + bytes], source[from until from + bytes])
         }
 
         atlas.glyphs[index]   = glyph

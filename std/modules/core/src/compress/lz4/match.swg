@@ -1,4 +1,5 @@
 #global namespace Compress.Lz4
+#global #[Swag.StrictSafety]
 #global internal
 
 struct ChainMatchFinder
@@ -18,9 +19,14 @@ impl ChainMatchFinder
         where ends .links
     {
         let slots = Math.roundUpToPowerOf2(cast(u32, Math.clamp(size, 256_u64, 262144_u64)))
-        let heads = .heads.emplaceAddress(slots)
-        Memory.clear(heads, cast(u64, slots) * #sizeof(u32))
-        discard .links.emplaceAddress(cast(u32, Math.min(size, HistorySize)))
+        .heads.clear()
+        .heads.resize(slots)
+        .links.clear()
+        #[Swag.Trusted("'insert' writes the link of a position with its head, and 'probe' only reaches a link through a head")]
+        {
+            discard .links.emplaceSlice(Math.min(size, HistorySize))
+        }
+
         .shift = Math.leadingZeros(slots) + 1
     }
 
@@ -29,23 +35,23 @@ impl ChainMatchFinder
     #[Swag.Inline, Swag.Safety(.Overflow, false)]
     mtd insert(at: u64, word: u32)->u64
     {
-        let heads = .heads.storage()
+        let heads = .heads.toSlice()
         let slot  = (word * 0x9E3779B1_u32) >> .shift
         let prior = cast(u64, heads[slot])
         let delta = at + 1 - prior
         let link  = prior and delta <= Swag.U16.Max ? cast(u16, delta) : 0_u16
         heads[slot] = cast(u32, at + 1)
-        .links.storage()[at & (HistorySize - 1)] = link
+        .links[at & (HistorySize - 1)] = link
         return link
     }
 
-    mtd find(source: [*] const u8, start, lastStart, matchEnd: u64)->{at: u64, distance: u64, length: u64}
+    mtd find(source: [..] const u8, start, lastStart, matchEnd: u64)->{at: u64, distance: u64, length: u64}
     {
         // Index bytes consumed by the previous match so they remain available to later matches.
         var indexed = .indexedTo
         while indexed < start
         {
-            discard .insert(indexed, cast([*] const u32, source + indexed)[0])
+            discard .insert(indexed, Slice.loadAt!{u32}(source, indexed))
             indexed += 1
         }
 
@@ -74,13 +80,12 @@ impl ChainMatchFinder
     }
 
     #[Swag.Inline]
-    mtd probe(source: [*] const u8, at, matchEnd: u64)->{at: u64, distance: u64, length: u64}
+    mtd probe(source: [..] const u8, at, matchEnd: u64)->{at: u64, distance: u64, length: u64}
     {
         const Probes     = 3
         const NiceLength = 64
-        let links    = .links.storage()
-        let current  = source + at
-        let word     = cast([*] const u32, current)[0]
+        let links    = .links.toSlice()
+        let word     = Slice.loadAt!{u32}(source, at)
         let limit    = matchEnd - at
         var distance = .insert(at, word)
         var best     = 3_u64
@@ -94,15 +99,14 @@ impl ChainMatchFinder
                 break
             }
 
-            let previous  = at - distance
-            let link      = links[previous & (HistorySize - 1)]
-            let candidate = source + previous
+            let previous = at - distance
+            let link     = links[previous & (HistorySize - 1)]
 
             // A longer match must agree through the byte after the current best.
-            if cast([*] const u32, candidate + best - 3)[0] == tail and
-               (best == 3 or cast([*] const u32, candidate)[0] == word)
+            if Slice.loadAt!{u32}(source, previous + best - 3) == tail and
+               (best == 3 or Slice.loadAt!{u32}(source, previous) == word)
             {
-                let length = matchLengthUnrolled(current, candidate, limit)
+                let length = matchLengthUnrolled(source[at until matchEnd], source[previous until matchEnd])
                 if length > best
                 {
                     best         = length
@@ -112,7 +116,7 @@ impl ChainMatchFinder
                         break
                     }
 
-                    tail = cast([*] const u32, current + best - 3)[0]
+                    tail = Slice.loadAt!{u32}(source, at + best - 3)
                 }
             }
 

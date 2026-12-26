@@ -1018,7 +1018,7 @@ private func runCff2Charstring(state: *Type2State, code: [..] const u8, vsIndex:
         if points.count > 1
         {
             // The points can fit individually while the slot's width or height cannot.
-            let outline = Outline.borrowed(points.buffer, null, null, cast(s16, points.count), 0)
+            let outline = Outline.borrowed(points.toSlice(), [], [])
             let bounds  = computeOutlineBounds(ref outline)
             if cast(s64, bounds.maxX) - bounds.minX > Swag.S32.Max or
                cast(s64, bounds.maxY) - bounds.minY > Swag.S32.Max

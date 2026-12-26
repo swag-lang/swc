@@ -84,10 +84,10 @@ impl CffIndex
             return ""
         }
 
-        let entry = .offsets.buffer + cast(u64, index) * .offsetSize
-        let from  = readPackedOffset(entry, .offsetSize)
-        let stop  = readPackedOffset(entry + .offsetSize, .offsetSize)
-        return Swag.makeSlice(.data.buffer + (from - 1), stop - from)
+        let entry = cast(u64, index) * .offsetSize
+        let from  = readPackedOffset(.offsets, entry, .offsetSize)
+        let stop  = readPackedOffset(.offsets, entry + .offsetSize, .offsetSize)
+        return .data[from - 1 until stop - 1]
     }
 }
 
@@ -359,7 +359,7 @@ impl CffFont
             return 0
         }
 
-        let table = .fdSelect.buffer
+        let table = .fdSelect
         switch table[0]
         {
         case 0:  return table[1 + gid]
@@ -435,12 +435,12 @@ impl CffFont
 
         let target     = .denseCidToGid.storage()
         let glyphCount = .charStrings.count()
-        var entry      = charset.buffer
+        var entry      = 0_u64
         if .cidFormat == 0
         {
             for glyph in 1_u32 until glyphCount
             {
-                let cid = readPackedOffset(entry, 2)
+                let cid = readPackedOffset(charset, entry, 2)
                 #static if dense
                 {
                     target[cid] = cast(u16, glyph)
@@ -460,8 +460,8 @@ impl CffFont
             var glyph      = 1_u32
             while glyph < glyphCount
             {
-                let first = readPackedOffset(entry, 2)
-                let left  = shortRange ? cast(u32, entry[2]) : readPackedOffset(entry + 2, 2)
+                let first = readPackedOffset(charset, entry, 2)
+                let left  = shortRange ? cast(u32, charset[entry + 2]) : readPackedOffset(charset, entry + 2, 2)
                 let count = left + 1
                 #static if dense
                 {
@@ -558,15 +558,15 @@ private impl FdSelectRanges
     const RangeBytes = cast(u64, glyphBytes) + dictionaryBytes
 
     // Finds the last range that starts at or before the glyph.
-    func dictionaryOf(table: [*] const u8, gid: u32)->u32
+    func dictionaryOf(table: [..] const u8, gid: u32)->u32
     {
-        let ranges = table + 1 + glyphBytes
+        let ranges = table[1 + glyphBytes to]
         var first  = 0_u32
-        var end    = readPackedOffset(table + 1, glyphBytes)
+        var end    = readPackedOffset(table, 1, glyphBytes)
         while end - first > 1
         {
             let middle = first + (end - first) / 2
-            if readPackedOffset(ranges + middle * RangeBytes, glyphBytes) <= gid
+            if readPackedOffset(ranges, middle * RangeBytes, glyphBytes) <= gid
             {
                 first = middle
             }
@@ -576,22 +576,22 @@ private impl FdSelectRanges
             }
         }
 
-        return readPackedOffset(ranges + first * RangeBytes + glyphBytes, dictionaryBytes)
+        return readPackedOffset(ranges, first * RangeBytes + glyphBytes, dictionaryBytes)
     }
 
     // Requires ranges that cover every glyph in order and name an existing dictionary.
     func validate(block: [..] const u8, offset: u64, glyphCount: u32, dictionaryCount: u64)->[..] const u8 fail
     {
         let head  = try getSlice(block, offset, 1_u64 + glyphBytes)
-        let count = readPackedOffset(head.buffer + 1, glyphBytes)
+        let count = readPackedOffset(head, 1, glyphBytes)
         if not count or count > glyphCount
         {
             try fault(.BrokenTable)
         }
 
         let table = try getSlice(block, offset, head.count + count * RangeBytes + glyphBytes)
-        var range = table.buffer + head.count
-        var start = readPackedOffset(range, glyphBytes)
+        var range = head.count
+        var start = readPackedOffset(table, range, glyphBytes)
         if start
         {
             try fault(.BrokenTable)
@@ -599,8 +599,8 @@ private impl FdSelectRanges
 
         for count
         {
-            let end        = readPackedOffset(range + RangeBytes, glyphBytes)
-            let dictionary = readPackedOffset(range + glyphBytes, dictionaryBytes)
+            let end        = readPackedOffset(table, range + RangeBytes, glyphBytes)
+            let dictionary = readPackedOffset(table, range + glyphBytes, dictionaryBytes)
             if end <= start or end > glyphCount or dictionary >= dictionaryCount
             {
                 try fault(.BrokenTable)
@@ -683,7 +683,7 @@ func readCffIndexWithCount!{countSize: u64}(block: [..] const u8, offset: u64)->
     let table     = offset + countSize + 1
     let offsets   = try getSlice(block, table, (cast(u64, count) + 1) * offSize)
     let dataStart = table + offsets.count
-    if readPackedOffset(offsets.buffer, offSize) != 1
+    if readPackedOffset(offsets, 0, offSize) != 1
     {
         try fault(.BrokenTable)
     }
@@ -691,10 +691,10 @@ func readCffIndexWithCount!{countSize: u64}(block: [..] const u8, offset: u64)->
     var lastOffset: u32
     switch offSize
     {
-    case 1:  lastOffset = try validatePackedOffsets!{1}(offsets.buffer, count)
-    case 2:  lastOffset = try validatePackedOffsets!{2}(offsets.buffer, count)
-    case 3:  lastOffset = try validatePackedOffsets!{3}(offsets.buffer, count)
-    default: lastOffset = try validatePackedOffsets!{4}(offsets.buffer, count)
+    case 1:  lastOffset = try validatePackedOffsets!{1}(offsets, count)
+    case 2:  lastOffset = try validatePackedOffsets!{2}(offsets, count)
+    case 3:  lastOffset = try validatePackedOffsets!{3}(offsets, count)
+    default: lastOffset = try validatePackedOffsets!{4}(offsets, count)
     }
 
     let dataLength = cast(u64, lastOffset) - 1
@@ -704,7 +704,7 @@ func readCffIndexWithCount!{countSize: u64}(block: [..] const u8, offset: u64)->
     }
 
     result.offsets    = offsets
-    result.data       = Swag.makeSlice(block.buffer + dataStart, dataLength)
+    result.data       = block[dataStart until dataStart + dataLength]
     result.itemCount  = count
     result.offsetSize = offSize
     result.end        = dataStart + dataLength
@@ -907,10 +907,10 @@ func readCidCharset(font: *CffFont, offset: u64, glyphCount: u32) fail
     {
         let byteCount = cast(u64, glyphCount - 1) * 2
         let records   = try getSlice(font.block, start, byteCount)
-        var entry     = records.buffer
+        var entry     = 0_u64
         for glyph in 1_u32 until glyphCount
         {
-            let cid = readPackedOffset(entry, 2)
+            let cid = readPackedOffset(records, entry, 2)
             largest     = Math.max(largest, cid)
             differences |= cid ^ glyph
             entry       += 2
@@ -933,7 +933,7 @@ func readCidCharset(font: *CffFont, offset: u64, glyphCount: u32) fail
                 var maxima, different: Math.Simd.U32x4
                 while glyphCount - glyph >= 4 and font.block.count - pos >= 16
                 {
-                    let bytes = Math.Simd.load(font.block.buffer + pos)
+                    let bytes = Slice.loadAt!{Math.Simd.U8x16}(font.block, pos)
                     let cids  = cast #bit(Math.Simd.U32x4, Math.Simd.shuffle(bytes, FirstIds))
                     let left  = cast #bit(Math.Simd.U32x4, Math.Simd.shuffle(bytes, Rest))
                     let sizes = left + 1_u32
@@ -963,9 +963,8 @@ func readCidCharset(font: *CffFont, offset: u64, glyphCount: u32) fail
                 try fault(.BrokenFile)
             }
 
-            let entry = font.block.buffer + pos
-            let first = readPackedOffset(entry, 2)
-            let left  = shortRange ? cast(u32, entry[2]) : readPackedOffset(entry + 2, 2)
+            let first = readPackedOffset(font.block, pos, 2)
+            let left  = shortRange ? cast(u32, font.block[pos + 2]) : readPackedOffset(font.block, pos + 2, 2)
             let count = left + 1
             if count > glyphCount - glyph
             {
@@ -1052,10 +1051,10 @@ private func readCffCharset(font: *CffFont, offset: u64) fail
         if format == 0
         {
             let values = try getSlice(font.block, pos, cast(u64, glyphCount - 1) * 2)
-            var entry  = values.buffer
+            var entry  = 0_u64
             for gid in 1_u32 until glyphCount
             {
-                sids[gid] = Math.readBigEndian!{u16}(entry)
+                sids[gid] = Math.readBigEndian!{u16}(values, entry)
                 entry     += 2
             }
         }
@@ -1072,9 +1071,8 @@ private func readCffCharset(font: *CffFont, offset: u64) fail
                     try fault(.BrokenFile)
                 }
 
-                let range = source.buffer + pos
-                let first = readPackedOffset(range, 2)
-                let left  = format == 1 ? cast(u32, range[2]) : readPackedOffset(range + 2, 2)
+                let first = readPackedOffset(source, pos, 2)
+                let left  = format == 1 ? cast(u32, source[pos + 2]) : readPackedOffset(source, pos + 2, 2)
                 let count = left + 1
                 if count > glyphCount - gid
                 {

@@ -81,12 +81,9 @@ func countBitmapCoverage(bitmap: *const Bitmap)->u32
 {
     let pixels = bitmap.buffer
     var count: u32
-    if pixels
+    for index in cast(u64, bitmap.width) * bitmap.rows where pixels[index]
     {
-        for index in cast(u64, bitmap.width) * bitmap.rows where pixels[index]
-        {
-            count += 1
-        }
+        count += 1
     }
 
     return count
@@ -95,8 +92,8 @@ func countBitmapCoverage(bitmap: *const Bitmap)->u32
 func findPointWithNonZeroY(outline: *const Outline)->u32
 {
     Swag.require(outline != null)
-    let pts = unwrap outline.points
-    for index in cast(u32, outline.pointCount)
+    let pts = outline.points
+    for index in cast(u32, outline.points.count)
     {
         if pts[index].y != 0
         {

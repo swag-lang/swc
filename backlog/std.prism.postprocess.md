@@ -84,14 +84,18 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 ### std.prism.postprocess.003 — Render camera effects like a physical camera
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: the frame ends with bloom, exposure and a tone curve; depth of field, motion blur and
-  lens artifacts are missing, though the G-buffer already holds depth and motion.
-- Next: gather-based depth of field with a physical aperture and focus distance (near and far
-  fields at half resolution, bokeh by scatter-as-gather), reconstruction-filter motion blur
-  (McGuire 2012) from the motion vectors and tiles of maximum motion, then optional chromatic
-  aberration, vignetting and film grain, all after the anti-aliasing and before tone mapping.
-- Done when: a moving camera and moving objects show depth of field and motion blur that match
-  an offline camera reference at matching settings, without halos at depth edges.
+- Evidence: depth of field uses the opaque depth of the resolved view, a thin-lens circle of
+  confusion, and separate half-resolution aperture gathers for the near and far fields. Its
+  pixel tests exercise focus and aperture. On the center row of a 1552 × 1040 three-plane chart,
+  the mean absolute error against a sampled thin lens is below three sRGB codes for the near
+  chart, far chart and near edge. Fine silhouettes and HDR highlights still need a reference.
+- Next: compare fine silhouettes and isolated HDR highlights against a thin-lens reference, and
+  measure the three passes on hardware at full HD and 4K. Add reconstruction-filter motion blur (McGuire 2012) from
+  the motion vectors and tiles of maximum motion, then optional chromatic aberration, vignetting
+  and film grain after anti-aliasing and before tone mapping.
+- Done when: a moving camera and moving objects match an offline camera at matching focus,
+  aperture and shutter settings, including at depth edges, and each optical effect can be
+  toggled independently.
 - Related: std.prism.gi.001, std.prism.postprocess.001
 
 ### std.prism.postprocess.004 — Present to HDR displays through a wide-gamut color pipeline

@@ -74,6 +74,9 @@ const CURL_HTTP_VERSION_1_1 = 2_s64
 const CURLPROTO_HTTP        = 1_s64
 const CURLPROTO_HTTPS       = 2_s64
 
+// A transfer handle, whose content only the library knows.
+struct CURL {}
+
 struct curl_slist
 {
     public
@@ -119,17 +122,17 @@ alias curl_global_cleanup_fn = func()
 #[Swag.CallingConvention(.C)]
 alias curl_version_info_fn   = func(s32)->*const curl_version_info_data
 #[Swag.CallingConvention(.C)]
-alias curl_easy_init_fn      = func()->maybe *void
+alias curl_easy_init_fn      = func()->maybe *CURL
 #[Swag.CallingConvention(.C)]
-alias curl_easy_cleanup_fn   = func(*void)
+alias curl_easy_cleanup_fn   = func(*CURL)
 #[Swag.CallingConvention(.C)]
-alias curl_easy_reset_fn     = func(*void)
+alias curl_easy_reset_fn     = func(*CURL)
 #[Swag.CallingConvention(.C)]
-alias curl_easy_setopt_fn    = func(*void, s32, ...)->s32
+alias curl_easy_setopt_fn    = func(*CURL, s32, ...)->s32
 #[Swag.CallingConvention(.C)]
-alias curl_easy_getinfo_fn   = func(*void, s32, ...)->s32
+alias curl_easy_getinfo_fn   = func(*CURL, s32, ...)->s32
 #[Swag.CallingConvention(.C)]
-alias curl_easy_perform_fn   = func(*void)->s32
+alias curl_easy_perform_fn   = func(*CURL)->s32
 #[Swag.CallingConvention(.C)]
 alias curl_slist_append_fn   = func(maybe *curl_slist, [*] const u8)->maybe *curl_slist
 #[Swag.CallingConvention(.C)]

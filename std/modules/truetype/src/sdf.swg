@@ -75,7 +75,7 @@ private func buildSdfRow(edges: [..] const Edge, geometry: *Array!{SdfRowEdge}, 
     let lowY  = y - limit
     let highY = y + limit
     geometry.clear()
-    Memory.clear(changes.buffer, changes.count * #sizeof(s32))
+    Slice.clear(changes)
     for edge in edges where edge.maxY >= lowY and edge.minY <= highY
     {
         let vx = edge.x1 - edge.x0
@@ -127,9 +127,9 @@ func renderCurrentOutlineSdf(slot: *GlyphSlot, spread: u32) fail
     }
 
     faceData.bitmapPixels.resize(frame.pixelCount())
-    let bitmapBuffer = faceData.bitmapPixels.storage()
-    var dst          = bitmapBuffer
-    let scale        = 127.0 / cast(f64, safeSpread)
+    let pixels = faceData.bitmapPixels.toSlice()
+    var target = 0_u64
+    let scale  = 127.0 / cast(f64, safeSpread)
 
     // Beyond this vertical distance both signs saturate after conversion
     // to bytes. All edges that cross the row remain available for winding.
@@ -185,8 +185,8 @@ func renderCurrentOutlineSdf(slot: *GlyphSlot, spread: u32) fail
                 for lane in 2
                 {
                     winding   += windingChanges[px + lane]
-                    deref dst = distanceByte(winding ? distances[lane] : -distances[lane], scale)
-                    dst       += 1
+                    pixels[target] = distanceByte(winding ? distances[lane] : -distances[lane], scale)
+                    target         += 1
                 }
 
                 px += 2
@@ -197,13 +197,13 @@ func renderCurrentOutlineSdf(slot: *GlyphSlot, spread: u32) fail
                 let sampleX  = left + cast(f64, px) + 0.5
                 let distance = closestRowDistances(candidates, Math.Simd.splat(sampleX), sampleY)[0]
                 winding   += windingChanges[px]
-                deref dst = distanceByte(winding ? distance : -distance, scale)
-                dst       += 1
+                pixels[target] = distanceByte(winding ? distance : -distance, scale)
+                target         += 1
             }
 
             start = stop
         }
     }
 
-    slot.setBitmap(rows, width, cast(s32, width), bitmapBuffer, .Gray, left, top)
+    slot.setBitmap(rows, width, cast(s32, width), pixels, .Gray, left, top)
 }

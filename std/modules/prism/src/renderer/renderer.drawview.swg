@@ -46,6 +46,7 @@ internal struct ViewDraw
     transmits:              bool                   // Whether the frame has transmissive draws.
     opaqueCopy:             bool                   // Whether the reactive mask needs a copy of the opaque color.
     sharpness:              f32                    // Sharpening of the resolved scene.
+    defocus:                Shading.F32x4          // Thin-lens constants, with a zero scale when the frame omits defocus.
 
     slot:        u32                                // Frame slot the view draws in.
     declaring:   ProfileJob                         // The profiler job that times the declaration of the passes.
@@ -199,6 +200,20 @@ internal impl Renderer
             try .upscaler.prepareUpscale(.device, d.temporalUpscaling)
         }
 
+        if .settings.depthOfField.enabled and not d.neutral and
+           not d.camera.isOrthographic() and d.probeDebug == .None
+        {
+            let samples = d.screenSpace ? 1 : Math.max(.settings.samples, 1)
+            if DepthOfField.supports(.device.features(), samples)
+            {
+                d.defocus = DepthOfField.optics(.settings.depthOfField, d.cameraFrame.projection, d.outputHeight)
+                if d.defocus.x > 0 and not try .depthOfField.prepare(.device, samples, .deferredPipelines)
+                {
+                    d.defocus = [0, 0, 0, 0]
+                }
+            }
+        }
+
         // Temporal upscaling samples the material textures at the levels of the output size.
         d.frame.viewport = {cast(f32, d.width), cast(f32, d.height), d.transmits ? Math.sqrt(cast(f32, d.width) * d.height) : 0, mipBias}
     }
@@ -335,7 +350,8 @@ internal impl Renderer
                                                       .gpuCulling.occludes or
                                                       .meshOcclusionFor(d.screenSpace)) and
                                                      not d.screenSpace) or
-                                                    d.virtualSlot != VirtualShadowMaps.NoSlot or waterDepth,
+                                                    d.virtualSlot != VirtualShadowMaps.NoSlot or waterDepth or
+                                                    (d.defocus.x > 0 and not d.screenSpace),
                                       resolve: samples > 1 ? .resolvePipeline : PipelineHandle{}}
         overlayContext.sceneAttachments = {color: d.sceneColorDesc.format, samples: d.sceneColorDesc.samples}
 
@@ -2107,6 +2123,13 @@ internal impl Renderer
                     lit = me.upscaler.declareSpatial(graph, lit, d.outputWidth, d.outputHeight)
                     recorders.add(ref me.upscaler.upscale)
                 }
+            }
+
+            if d.defocus.x > 0
+            {
+                let depth   = d.gbuffer.isValid() ? d.gbuffer : d.sceneColor
+                let samples = d.gbuffer.isValid() ? 1 : d.sceneColorDesc.samples
+                lit = me.depthOfField.declare(graph, lit, depth, d.cameraFrame, d.defocus, samples, me.clampEntry.index, recorders)
             }
 
             // The output stage: the passes after the upscale, at the output size. Sharpening

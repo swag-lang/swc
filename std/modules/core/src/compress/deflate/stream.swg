@@ -14,8 +14,8 @@ private const OutputCapacity = 2 * cast(u64, Inflate.MaxDistance) + 32
 
 internal struct InflatePump
 {
-    read:      InflateRead
-    write:     InflateWrite
+    #[Swag.View] read:  InflateRead
+    #[Swag.View] write: InflateWrite
     input:     Array!{u8}
     inputBase: u64
     inputSize: u64
@@ -29,6 +29,7 @@ internal impl InflatePump
     mtd const outputEnd(limit: u64)->u64 => .history + Math.min(limit - .emitted, Swag.U64.Max - .history)
 
     mtd emit(bytes: *Array!{u8}, retain = true) fail
+        where ends bytes
     {
         let chunk = bytes.toSlice()[.history to]
         if chunk.count
@@ -40,9 +41,9 @@ internal impl InflatePump
         if retain
         {
             .history = Math.min(bytes.count, Inflate.MaxDistance)
-            let base = unwrap bytes.buffer
-            Memory.copyOverlapping(base, base + bytes.count - .history, .history)
-            bytes.count = .history
+            let all = bytes.toSlice()
+            Slice.copyOverlapping(all[until .history], all[all.count - .history until])
+            bytes.truncate(.history)
         }
     }
 }
@@ -77,6 +78,7 @@ impl Inflate
 
     // Buffers at least `count` bits, or fails at the end of the input.
     private mtd requireBits!{Streamed: bool}(pump: maybe *InflatePump, count: u8) fail
+        where .stream.stream keeps pump
     {
         #static if Streamed
         {
@@ -94,6 +96,7 @@ impl Inflate
     }
 
     private mtd refillStreamed(pump: *InflatePump, width: u8) fail
+        where .stream.stream keeps pump
     {
         if .stream.size() - .stream.curByte < 8 and not pump.eof
         {
@@ -104,6 +107,7 @@ impl Inflate
     }
 
     private mtd loadInput(pump: *InflatePump) fail
+        where .stream.stream keeps pump
     {
         // A byte-aligned stored block may give back up to eight already buffered bytes.
         let retained = Math.min(.stream.curByte, 8)
@@ -111,8 +115,8 @@ impl Inflate
         let reused   = pump.inputSize - start
         if reused
         {
-            let base = unwrap pump.input.buffer
-            Memory.copyOverlapping(base, base + start, reused)
+            let input = pump.input.toSlice()
+            Slice.copyOverlapping(input[until reused], input[start until start + reused])
         }
 
         pump.inputBase += start
@@ -135,12 +139,14 @@ impl Inflate
             pump.inputSize += count
         }
 
-        .stream.stream  = Swag.makeSlice(pump.input.buffer, pump.inputSize)
+        .stream.stream  = pump.input.toSlice()[until pump.inputSize]
         .stream.curByte = retained
         .stream.eof     = false
     }
 
     private mtd readStoredStreamed(pump: *InflatePump, output: *Array!{u8}, size: u64) fail
+        where .stream.stream keeps pump
+        where ends output
     {
         if size > pump.outputEnd(.outputLimit) - output.count
         {
@@ -167,7 +173,7 @@ impl Inflate
             }
 
             let count = Math.min(remaining, Math.min(available, output.capacity - output.count))
-            output.add(Swag.makeSlice(.stream.currentPointer(), count))
+            output.add(.stream.remaining()[until count])
             .stream.advanceBytes(count)
             remaining -= count
         }

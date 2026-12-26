@@ -215,7 +215,7 @@ func renderEmbeddedBitmap(faceData: *FaceImpl, slot: *GlyphSlot)
     }
 
     faceData.bitmapPixels.resize(pixelCount)
-    let pixels = faceData.bitmapPixels.storage()
+    let pixels = faceData.bitmapPixels.toSlice()
     var hasInk = false
     for pixel in pixelCount
     {

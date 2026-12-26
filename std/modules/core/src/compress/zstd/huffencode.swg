@@ -1,4 +1,5 @@
 #global namespace Compress.Zstd
+#global #[Swag.StrictSafety]
 #global internal
 
 private const MaxBits  = 11_u32
@@ -16,7 +17,7 @@ struct HuffmanEncoder
 }
 
 #[Swag.Inline]
-private func takeNode(nodes: [*] const u32, leaves, count: u32, leafAt, branchAt: *u32)->u32
+private func takeNode(nodes: [..] const u32, leaves, count: u32, leafAt, branchAt: *u32)->u32
 {
     if deref leafAt < leaves and (deref branchAt == count or nodes[deref leafAt] <= nodes[deref branchAt])
     {
@@ -30,7 +31,7 @@ private func takeNode(nodes: [*] const u32, leaves, count: u32, leafAt, branchAt
     return index
 }
 
-private func countLiterals(counts: [*] u32, input: [..] const u8)
+private func countLiterals(counts: [..] u32, input: [..] const u8)
 {
     var cursor = 0_u64
     if input.count >= 2048
@@ -64,7 +65,7 @@ impl HuffmanEncoder
     private mtd makeCodes(input: [..] const u8)->{ width: u32, lastSymbol: u32 }
     {
         var counts: [256] u32
-        countLiterals(counts.buffer, input)
+        countLiterals(counts, input)
 
         var nodes: [511] u32
         var leaves     = 0_u32
@@ -96,8 +97,8 @@ impl HuffmanEncoder
         var count    = leaves
         while count < leaves * 2 - 1
         {
-            let left  = takeNode(ref nodes[0], leaves, count, ref leafAt, ref branchAt)
-            let right = takeNode(ref nodes[0], leaves, count, ref leafAt, ref branchAt)
+            let left  = takeNode(nodes, leaves, count, ref leafAt, ref branchAt)
+            let right = takeNode(nodes, leaves, count, ref leafAt, ref branchAt)
             nodes[count]   = nodes[left] + nodes[right]
             parents[left]  = cast(u16, count)
             parents[right] = cast(u16, count)
@@ -139,7 +140,7 @@ impl HuffmanEncoder
             used -= 1
         }
 
-        Memory.clear(ref .lengths[0], #sizeof(.lengths))
+        Slice.clear(.lengths)
         var bits = 0_u32
         var leaf = 0_u32
         for index in width

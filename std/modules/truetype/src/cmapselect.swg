@@ -6,7 +6,7 @@ private func validateCMapGroups!{sequential: bool}(subTable: [..] const u8, glyp
     let groupCount = try readU32(subTable, 12)
     try checkCMapRecords(subTable, 16, groupCount, 12)
 
-    var record          = cast([*] const u32, subTable.buffer + 16)
+    var record          = 16_u64
     var previousEndCode = 0_u32
     var checked         = 0_u32
     #static if Math.nativeToBigEndian(1_u32) != 1
@@ -19,10 +19,10 @@ private func validateCMapGroups!{sequential: bool}(subTable: [..] const u8, glyp
         // first word of the next group, so reserve it for the scalar tail.
         while groupCount - checked >= 5
         {
-            let row0      = Math.Simd.load(record)
-            let row1      = Math.Simd.load(record + 3)
-            let row2      = Math.Simd.load(record + 6)
-            let row3      = Math.Simd.load(record + 9)
+            let row0      = Slice.loadAt!{Math.Simd.U32x4}(subTable, record)
+            let row1      = Slice.loadAt!{Math.Simd.U32x4}(subTable, record + 12)
+            let row2      = Slice.loadAt!{Math.Simd.U32x4}(subTable, record + 24)
+            let row3      = Slice.loadAt!{Math.Simd.U32x4}(subTable, record + 36)
             let low0      = cast #bit(Math.Simd.U64x2, Swag.vecInterleaveLo(row0, row1))
             let low1      = cast #bit(Math.Simd.U64x2, Swag.vecInterleaveLo(row2, row3))
             let high0     = cast #bit(Math.Simd.U64x2, Swag.vecInterleaveHi(row0, row1))
@@ -53,16 +53,16 @@ private func validateCMapGroups!{sequential: bool}(subTable: [..] const u8, glyp
             }
 
             previousEndCode = ends[3]
-            record          += 12
+            record          += 48
             checked         += 4
         }
     }
 
     for index in checked until groupCount
     {
-        let startCode  = Math.bigEndianToNative(record[0])
-        let endCode    = Math.bigEndianToNative(record[1])
-        let startGlyph = Math.bigEndianToNative(record[2])
+        let startCode  = Math.readBigEndian!{u32}(subTable, record)
+        let endCode    = Math.readBigEndian!{u32}(subTable, record + 4)
+        let startGlyph = Math.readBigEndian!{u32}(subTable, record + 8)
         if startCode > endCode or endCode > 0x10FFFF or (index and startCode <= previousEndCode)
         {
             try fault(.BrokenFile)
@@ -84,7 +84,7 @@ private func validateCMapGroups!{sequential: bool}(subTable: [..] const u8, glyp
         }
 
         previousEndCode = endCode
-        record += 3
+        record          += 12
     }
 }
 

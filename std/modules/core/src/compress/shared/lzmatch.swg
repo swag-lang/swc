@@ -1,4 +1,5 @@
 #global namespace Compress
+#global #[Swag.StrictSafety]
 #global internal
 
 alias LzMatchFinder      = LzBlockMatchFinder!{32, true}
@@ -58,11 +59,11 @@ func hasRepeatedSparseWordSample(buffer: [..] const u8)->bool
 private func isRepeatedWord(seen: [..] u32, buffer: [..] const u8, at: u64)->bool
 {
     let mask = cast(u32, seen.count - 1)
-    let word = cast([*] const u32, buffer.buffer + at)[0]
+    let word = Slice.loadAt!{u32}(buffer, at)
     var slot = (word * #wrap 0x9E3779B1_u32) >> (Math.leadingZeros(mask))
     while seen[slot]
     {
-        if cast([*] const u32, buffer.buffer + seen[slot] - 1)[0] == word
+        if Slice.loadAt!{u32}(buffer, seen[slot] - 1) == word
         {
             return true
         }
@@ -88,8 +89,12 @@ impl LzBlockMatchFinder
         Swag.assert(size <= (1_u64 << PositionBits))
         let slots = Math.roundUpToPowerOf2(cast(u32, Math.clamp(size, 256_u64, cast(u64, MaxSlots))))
         .positions.clear()
-        let table = .positions.emplaceAddress(slots)
-        Memory.set(table, Swag.U8.Max, cast(u64, slots) * #sizeof(u32))
+        #[Swag.Trusted("The next line writes all the slots, and it writes nothing else")]
+        {
+            discard .positions.emplaceSlice(slots)
+        }
+
+        Slice.fill(Slice.asMutableBytes(.positions.toSlice()), Swag.U8.Max)
         .shift = Math.leadingZeros(slots) + 1
     }
 
@@ -98,17 +103,17 @@ impl LzBlockMatchFinder
 
     // The block bounds every returned match field to 32 bits.
     #[Swag.Inline]
-    mtd find(source: [*] const u8, start, lastStart, matchEnd: u64)->{at: u32, distance: u32, length: u32}
+    mtd find(source: [..] const u8, start, lastStart, matchEnd: u64)->{at: u32, distance: u32, length: u32}
     {
         // A bounded block leaves high bits in each position for a hash tag.
         const PositionMask = cast(u32, (1_u64 << PositionBits) - 1)
         const TagMask      = ~PositionMask
-        let positions = .positions.storage()
+        let positions = .positions.toSlice()
         var at        = start
         var misses    = 32_u64
         while at <= lastStart
         {
-            let word     = cast([*] const u32, source + at)[0]
+            let word     = Slice.loadAt!{u32}(source, at)
             let slot     = .hash(word)
             let entry    = positions[slot]
             let previous = cast(u64, entry & PositionMask)
@@ -120,22 +125,22 @@ impl LzBlockMatchFinder
             let distance = at - #wrap previous
             if (entry & TagMask) == tag and
                distance <= Swag.U16.Max and
-               cast([*] const u32, source + previous)[0] == word
+               Slice.loadAt!{u32}(source, previous) == word
             {
                 var matchBytes: u64
                 #static if UnrollMatchLength
                 {
-                    matchBytes = matchLengthUnrolled(source + at, source + previous, matchEnd - at)
+                    matchBytes = matchLengthUnrolled(source[at until matchEnd], source[previous until matchEnd])
                 }
                 else
                 {
-                    matchBytes = matchLength(source + at, source + previous, matchEnd - at)
+                    matchBytes = matchLength(source[at until matchEnd], source[previous until matchEnd])
                 }
 
                 let end = at + matchBytes
                 if end <= lastStart
                 {
-                    let preceding = cast([*] const u32, source + end - 1)[0]
+                    let preceding = Slice.loadAt!{u32}(source, end - 1)
                     positions[.hash(preceding)] = (preceding & TagMask) | cast(u32, end - 1)
                 }
 
@@ -151,12 +156,14 @@ impl LzBlockMatchFinder
     }
 }
 
-func matchLength(current, previous: [*] const u8, limit: u64)->u64
+// Returns the number of bytes that begin both `current` and `previous`, which holds at least as many. Their first four are known to agree.
+func matchLength(current, previous: [..] const u8)->u64
 {
+    let limit  = current.count
     var length = 4_u64
     while limit - length >= 8
     {
-        let different = cast([*] const u64, current + length)[0] ^ cast([*] const u64, previous + length)[0]
+        let different = Slice.loadAt!{u64}(current, length) ^ Slice.loadAt!{u64}(previous, length)
         if different
         {
             return length + (Math.trailingZeros(Math.littleEndianToNative(different)) >> 3)
@@ -173,19 +180,21 @@ func matchLength(current, previous: [*] const u8, limit: u64)->u64
     return length
 }
 
+// Like [[matchLength]], for matches that are often short.
 #[Swag.Inline]
-func matchLengthUnrolled(current, previous: [*] const u8, limit: u64)->u64
+func matchLengthUnrolled(current, previous: [..] const u8)->u64
 {
+    let limit  = current.count
     var length = 4_u64
     if limit - length >= 16
     {
-        let first = cast([*] const u64, current + length)[0] ^ cast([*] const u64, previous + length)[0]
+        let first = Slice.loadAt!{u64}(current, length) ^ Slice.loadAt!{u64}(previous, length)
         if first
         {
             return length + (Math.trailingZeros(Math.littleEndianToNative(first)) >> 3)
         }
 
-        let second = cast([*] const u64, current + length + 8)[0] ^ cast([*] const u64, previous + length + 8)[0]
+        let second = Slice.loadAt!{u64}(current, length + 8) ^ Slice.loadAt!{u64}(previous, length + 8)
         if second
         {
             return length + 8 + (Math.trailingZeros(Math.littleEndianToNative(second)) >> 3)
@@ -196,7 +205,7 @@ func matchLengthUnrolled(current, previous: [*] const u8, limit: u64)->u64
 
     while limit - length >= 16
     {
-        let equal = Math.Simd.bitmask(Math.Simd.load(current + length) == Math.Simd.load(previous + length))
+        let equal = Math.Simd.bitmask(Slice.loadAt!{Math.Simd.U8x16}(current, length) == Slice.loadAt!{Math.Simd.U8x16}(previous, length))
         if equal != 0xFFFF
         {
             return length + cast(u64, Math.trailingZeros((~equal) & 0xFFFF))
@@ -207,7 +216,7 @@ func matchLengthUnrolled(current, previous: [*] const u8, limit: u64)->u64
 
     while limit - length >= 8
     {
-        let different = cast([*] const u64, current + length)[0] ^ cast([*] const u64, previous + length)[0]
+        let different = Slice.loadAt!{u64}(current, length) ^ Slice.loadAt!{u64}(previous, length)
         if different
         {
             return length + (Math.trailingZeros(Math.littleEndianToNative(different)) >> 3)
@@ -246,15 +255,17 @@ const ShortMatchMasks = #run
 // Largest number of whole repetitions that one vector can contain.
 const ShortMatchSteps = [16_u64, 15, 16, 15, 12, 14]
 
-// Copies a validated LZ back-reference, extending a repeated prefix when it overlaps the output.
+// Copies a validated LZ back-reference of `length` bytes to `written`, extending a repeated prefix when it overlaps the output.
+//
+// `distance` is at least one, and at most the `written` bytes of `output` that are already decoded.
 #[Swag.Inline]
-func copyLzMatch!{BulkLongMatches: bool = false}(output: [*] u8, distance, length: u64, history = 0_u64)
+func copyLzMatch!{BulkLongMatches: bool = false}(output: [..] u8, written, distance, length: u64)
 {
-    let from = output - distance
+    let from = written - distance
 
     if length >= 64 and distance >= length
     {
-        Memory.copy(output, from, length)
+        Slice.copy(output[written until written + length], output[from until from + length])
         return
     }
 
@@ -263,13 +274,13 @@ func copyLzMatch!{BulkLongMatches: bool = false}(output: [*] u8, distance, lengt
         var copied = 0_u64
         while length - copied >= 16
         {
-            Math.Simd.store(output + copied, Math.Simd.load(from + copied))
+            Slice.storeAt(output, written + copied, Slice.loadAt!{Math.Simd.U8x16}(output, from + copied))
             copied += 16
         }
 
         if copied < length
         {
-            Math.Simd.store(output + length - 16, Math.Simd.load(from + length - 16))
+            Slice.storeAt(output, written + length - 16, Slice.loadAt!{Math.Simd.U8x16}(output, from + length - 16))
         }
 
         return
@@ -281,7 +292,7 @@ func copyLzMatch!{BulkLongMatches: bool = false}(output: [*] u8, distance, lengt
         var copied = 0_u64
         while length - copied >= 8
         {
-            cast([*] u64, output + copied)[0] = cast([*] const u64, from + copied)[0]
+            Slice.storeAt(output, written + copied, Slice.loadAt!{u64}(output, from + copied))
             copied += 8
         }
 
@@ -289,7 +300,7 @@ func copyLzMatch!{BulkLongMatches: bool = false}(output: [*] u8, distance, lengt
         // already been produced because the distance is at least a word.
         if copied < length
         {
-            cast([*] u64, output + length - 8)[0] = cast([*] const u64, from + length - 8)[0]
+            Slice.storeAt(output, written + length - 8, Slice.loadAt!{u64}(output, from + length - 8))
         }
 
         return
@@ -297,65 +308,80 @@ func copyLzMatch!{BulkLongMatches: bool = false}(output: [*] u8, distance, lengt
 
     if distance >= 4 and length >= 4 and length <= 8
     {
-        cast([*] u32, output)[0] = cast([*] const u32, from)[0]
-        cast([*] u32, output + length - 4)[0] = cast([*] const u32, from + length - 4)[0]
+        Slice.storeAt(output, written, Slice.loadAt!{u32}(output, from))
+        Slice.storeAt(output, written + length - 4, Slice.loadAt!{u32}(output, from + length - 4))
         return
     }
 
     if distance == 1
     {
-        Memory.set(output, from[0], length)
+        Slice.fill(output[written until written + length], output[from])
         return
     }
 
     #static if not BulkLongMatches
     {
-        if distance < 8 and length >= 16 and history >= 8
+        if distance < 8 and length >= 16 and written >= 8
         {
-            let seed    = cast([*] const u64, output - 8)[0]
+            let seed    = Slice.loadAt!{u64}(output, written - 8)
             let bytes   = cast #bit(Math.Simd.U8x16, Math.Simd.splat(seed))
             let pattern = Math.Simd.shuffle(bytes, ShortMatchMasks[distance - 2])
             let step    = ShortMatchSteps[distance - 2]
             var cursor  = 0_u64
             while length - cursor >= 16
             {
-                Math.Simd.store(output + cursor, pattern)
+                Slice.storeAt(output, written + cursor, pattern)
                 cursor += step
             }
 
             // Both positions have the same phase of the repeated byte pattern.
             let overlap = 16 - step
             let decoded = cursor + overlap
-            Memory.copy(output + decoded, output + overlap, length - decoded)
+            Slice.copy(output[written + decoded until written + length], output[written + overlap until written + overlap + length - decoded])
             return
         }
     }
 
     var copied = Math.min(distance, length)
-    Memory.copy(output, from, copied)
+    Slice.copy(output[written until written + copied], output[from until from + copied])
     while copied < length
     {
         let amount = Math.min(copied, length - copied)
-        Memory.copy(output + copied, output, amount)
+        Slice.copy(output[written + copied until written + copied + amount], output[written until written + amount])
         copied += amount
     }
+}
+
+// Appends a validated LZ back-reference, whose `distance` is at least one and at most the count of `result`.
+#[Swag.Inline]
+func appendLzMatch(result: *Array!{u8}, distance, length: u64)
+    where ends result
+{
+    let written = result.count
+    #[Swag.Trusted("The copy below writes all the new bytes")]
+    {
+        discard result.emplaceSlice(length)
+    }
+
+    copyLzMatch(result.toSlice(), written, distance, length)
 }
 
 // Returns whether `input` shares bytes with the storage of `result`, spare capacity included.
 #[Swag.Inline]
 func overlapsStorage(result: *const Array!{u8}, input: [..] const u8)->bool
 {
-    let storage = result.buffer
-    return storage != null and
-           result.capacity != 0 and
-           lzBuffersOverlap(Swag.makeSlice(storage, result.capacity), input)
+    #[Swag.Trusted("The storage of the array has this capacity, and the test only compares addresses")]
+    {
+        let storage: [..] const u8 = Swag.makeSlice(result.storage(), result.capacity)
+        return lzBuffersOverlap(storage, input)
+    }
 }
 
 // Returns whether tasks on the runtime workers can share the current allocator and are worth starting.
 func canUseWorkers()->bool => Swag.workerCount() > 1 and Memory.workerAllocator() != null
 
 #[Swag.Inline]
-func lzBuffersOverlap(output: [..] u8, input: [..] const u8)->bool
+func lzBuffersOverlap(output, input: [..] const u8)->bool
 {
     return output.count != 0 and
            input.count != 0 and

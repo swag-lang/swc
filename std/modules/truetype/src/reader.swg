@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 func assertRange(buffer: [..] const u8, offset, length: u64) fail
@@ -11,7 +12,7 @@ func assertRange(buffer: [..] const u8, offset, length: u64) fail
 func getSlice(buffer: [..] const u8, offset, length: u64)->[..] const u8 fail
 {
     try assertRange(buffer, offset, length)
-    return Swag.makeSlice(buffer.buffer + offset, length)
+    return buffer[offset until offset + length]
 }
 
 // Reads that answer zero past the end of the table instead of raising.
@@ -30,7 +31,7 @@ private func peekInteger!{T}(buffer: [..] const u8, offset: u64)->T
         return 0
     }
 
-    return Math.readBigEndian!{T}(buffer.buffer + offset)
+    return Math.readBigEndian!{T}(buffer, offset)
 }
 
 func peekU8(buffer: [..] const u8, offset: u64)->u8 => offset < buffer.count ? buffer[offset] : 0
@@ -46,7 +47,7 @@ func peekU24(buffer: [..] const u8, offset: u64)->u32
         return 0
     }
 
-    return readPackedOffset(buffer.buffer + offset, 3)
+    return readPackedOffset(buffer, offset, 3)
 }
 
 func peekU32(buffer: [..] const u8, offset: u64)->u32 => peekInteger!{u32}(buffer, offset)
@@ -57,7 +58,7 @@ func peekF2Dot14(buffer: [..] const u8, offset: u64)->f64 => peekS16(buffer, off
 private func readInteger!{T}(buffer: [..] const u8, offset: u64)->T fail
 {
     try assertRange(buffer, offset, #sizeof(T))
-    return Math.readBigEndian!{T}(buffer.buffer + offset)
+    return Math.readBigEndian!{T}(buffer, offset)
 }
 
 func readU8(buffer: [..] const u8, offset: u64)->u8 fail   => try readInteger!{u8}(buffer, offset)
@@ -72,7 +73,7 @@ func readF2Dot14(buffer: [..] const u8, offset: u64)->f64 fail => try readS16(bu
 func readU24(buffer: [..] const u8, offset: u64)->u32 fail
 {
     try assertRange(buffer, offset, 3)
-    return readPackedOffset(buffer.buffer + offset, 3)
+    return readPackedOffset(buffer, offset, 3)
 }
 
 // Divides and rounds to the nearest integer, an exact half going away from zero.
@@ -190,20 +191,20 @@ impl PointScale
 }
 
 #[Swag.Inline]
-func readPackedOffset(entry: [*] const u8, width: u8)->u32
+func readPackedOffset(table: [..] const u8, at: u64, width: u8)->u32
 {
     switch width
     {
-    case 1:  return entry[0]
-    case 2:  return Math.make16(entry[0], entry[1])
-    case 3:  return Math.make32(0, entry[0], entry[1], entry[2])
-    default: return Math.make32(entry[0], entry[1], entry[2], entry[3])
+    case 1:  return table[at]
+    case 2:  return Math.make16(table[at], table[at + 1])
+    case 3:  return Math.make32(0, table[at], table[at + 1], table[at + 2])
+    default: return Math.make32(table[at], table[at + 1], table[at + 2], table[at + 3])
     }
 }
 
 // Validates `count` adjacent pairs in a bounded sequence of `count + 1` offsets.
 // The last offset bounds all earlier values once the sequence is known to be monotonic.
-func validatePackedOffsets!{width: u8}(offsets: [*] const u8, count: u32)->u32 fail
+func validatePackedOffsets!{width: u8}(offsets: [..] const u8, count: u32)->u32 fail
 {
     var checked = 0_u32
 
@@ -212,11 +213,11 @@ func validatePackedOffsets!{width: u8}(offsets: [*] const u8, count: u32)->u32 f
     {
         #static if width == 2
         {
-            var previousValues = Math.Simd.splat(cast(u16, readPackedOffset(offsets, width)))
-            var entry = offsets + width
+            var previousValues = Math.Simd.splat(cast(u16, readPackedOffset(offsets, 0, width)))
+            var entry          = cast(u64, width)
             while count - checked >= 8
             {
-                let following = Math.byteSwap(cast #bit(Math.Simd.U16x8, Math.Simd.load(entry)))
+                let following = Math.byteSwap(Slice.loadAt!{Math.Simd.U16x8}(offsets, entry))
                 let previous  = Math.Simd.align(previousValues, following, 14)
                 if Swag.vecMask(previous > following)
                 {
@@ -234,11 +235,11 @@ func validatePackedOffsets!{width: u8}(offsets: [*] const u8, count: u32)->u32 f
 
             // Three-byte offsets need six entries for a full 16-byte load.
             const LoadEntries = width == 3 ? 6 : 4
-            var previousValues = Math.Simd.splat(readPackedOffset(offsets, width))
-            var entry = offsets + width
+            var previousValues = Math.Simd.splat(readPackedOffset(offsets, 0, width))
+            var entry          = cast(u64, width)
             while count - checked >= LoadEntries
             {
-                let packed = Math.Simd.load(entry)
+                let packed = Slice.loadAt!{Math.Simd.U8x16}(offsets, entry)
                 #static if width == 3
                 {
                     let following = cast #bit(Math.Simd.U32x4, Math.Simd.shuffle(packed, ExpandOffsets))
@@ -261,12 +262,12 @@ func validatePackedOffsets!{width: u8}(offsets: [*] const u8, count: u32)->u32 f
         }
     }
 
-    var scalarEntry = offsets + cast(u64, checked) * width
-    var lastOffset  = readPackedOffset(scalarEntry, width)
+    var scalarEntry = cast(u64, checked) * width
+    var lastOffset  = readPackedOffset(offsets, scalarEntry, width)
     scalarEntry += width
     for checked until count
     {
-        let offset = readPackedOffset(scalarEntry, width)
+        let offset = readPackedOffset(offsets, scalarEntry, width)
         if offset < lastOffset
         {
             try fault(.BrokenTable)

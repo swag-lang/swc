@@ -4,7 +4,7 @@ using Swag, Core
 {
     var grayPixels: [10] u8 = [1, 2, 3, 99, 99, 4, 5, 6, 99, 99]
     var gray:       Bitmap
-    gray.set(2, 3, 5, ref grayPixels[0], .Gray)
+    gray.set(2, 3, 5, grayPixels, .Gray)
 
     let grayRow = expect gray.row(1)
     Swag.require(grayRow.count == 3)
@@ -17,7 +17,7 @@ using Swag, Core
     }
 
     var rgba: Bitmap
-    rgba.set(2, 2, 12, ref rgbaPixels[0], .Rgba)
+    rgba.set(2, 2, 12, rgbaPixels, .Rgba)
 
     let rgbaRow = expect rgba.row(1)
     Swag.require(rgbaRow.count == 8)
@@ -26,7 +26,7 @@ using Swag, Core
     requireError(try gray.row(2))
 
     var badPitch: Bitmap
-    badPitch.set(1, 3, 2, ref grayPixels[0], .Gray)
+    badPitch.set(1, 3, 2, grayPixels, .Gray)
     requireError(try badPitch.row(0))
 }
 
@@ -73,7 +73,7 @@ using Swag, Core
 
     var hasOutside = false
     var hasInside  = false
-    let sdfBuf     = unwrap sdf.buffer
+    let sdfBuf     = sdf.buffer
     for index in cast(u64, sdf.width) * sdf.rows
     {
         let value = sdfBuf[index]
@@ -169,7 +169,7 @@ func referenceSdfInside(edges: [..] const Edge, x, y: f64)->bool
                     let signedDistance = referenceSdfInside(edges.toSlice(), sampleX, sampleY) ? distance : -distance
                     let value          = Math.max(0.0, Math.min(255.0, 128.0 + signedDistance * scale))
                     let expected       = cast(u8, Math.round(value))
-                    Swag.require(bitmap.buffer![cast(u64, py) * bitmap.width + cast(u64, px)] == expected)
+                    Swag.require(bitmap.buffer[cast(u64, py) * bitmap.width + cast(u64, px)] == expected)
                 }
             }
         }
@@ -196,7 +196,7 @@ func referenceSdfInside(edges: [..] const Edge, x, y: f64)->bool
     var hasZero    = false
     var hasFull    = false
     var hasPartial = false
-    let bmpBuf     = unwrap bmp.buffer
+    let bmpBuf     = bmp.buffer
     for index in cast(u64, bmp.width) * bmp.rows
     {
         let v = bmpBuf[index]
@@ -272,7 +272,7 @@ func referenceSdfInside(edges: [..] const Edge, x, y: f64)->bool
     var channelsDiffer = false
     var hasInsideA     = false
     var hasOutsideA    = false
-    let msdfBuf        = unwrap msdf.buffer
+    let msdfBuf        = msdf.buffer
     for y in msdf.rows
     {
         for x in msdf.width
@@ -334,7 +334,7 @@ func referenceSdfInside(edges: [..] const Edge, x, y: f64)->bool
     Memory.set(ref tags[0], CURVE_TAG_ON, tags.count)
     var contours: [2] s16 = [3, 7]
     face.glyph.beginLoad(0)
-    face.glyph.outline.setView(ref points[0], ref tags[0], ref contours[0], 8, 2)
+    face.glyph.outline.setView(points, tags, contours)
 
     expect face.renderGlyph()
     let bitmap = ref face.glyph.bitmap

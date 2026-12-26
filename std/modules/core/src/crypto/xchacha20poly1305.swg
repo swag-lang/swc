@@ -1,5 +1,6 @@
 #global public
 #global namespace Crypto
+#global #[Swag.StrictSafety]
 
 // Size in bytes of an XChaCha20-Poly1305 key.
 public const XChaCha20Poly1305KeySize = ChaCha20KeySize
@@ -14,7 +15,7 @@ public const XChaCha20Poly1305TagSize = Poly1305TagSize
 private func xchacha20ShortNonce(nonce: [..] const u8)->[ChaCha20NonceSize] u8
 {
     var result: #returntype
-    Swag.memcpy(ref result[4], nonce.buffer + 16, 8)
+    Slice.copy(result[4 until], nonce[16 until 24])
     return result
 }
 
@@ -27,6 +28,7 @@ private func xchacha20ShortNonce(nonce: [..] const u8)->[ChaCha20NonceSize] u8
 // extended nonce reduces accidental reuse risk but does not make reuse safe.
 // Fails with [[Core.Errors.BadParameterError]] when a buffer has the wrong size.
 public func xchacha20Poly1305Seal(key, nonce, plaintext, associatedData: [..] const u8, ciphertext: [..] u8, tag: [..] u8) fail
+    where lends ciphertext
 {
     if key.count != XChaCha20Poly1305KeySize or
        nonce.count != XChaCha20Poly1305NonceSize
@@ -68,6 +70,7 @@ public func xchacha20Poly1305Seal(key, nonce, plaintext, associatedData: [..] co
 // as ciphertext or disjoint; partial overlap is unsupported. Fails with
 // [[Core.Errors.BadParameterError]] when `key` does not hold 32 bytes or `nonce` 24.
 public func xchacha20Poly1305Open(key, nonce, ciphertext, tag, associatedData: [..] const u8, plaintext: [..] u8)->bool fail
+    where lends plaintext
 {
     if key.count != XChaCha20Poly1305KeySize or
        nonce.count != XChaCha20Poly1305NonceSize

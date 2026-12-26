@@ -65,7 +65,8 @@ private func stringContent(field: [..] const u8)->[..] const u8
     where result from field
 {
     var value: NativeStringView = {buffer: null, count: 0}
-    Memory.copy(cast([*] void, ref value), cast([*] const void, field.buffer), #sizeof(value))
+    let header = field[until #sizeof(value)]
+    Memory.copy(cast([*] void, ref value), cast([*] const void, header.buffer), header.count)
     return value.count ? Swag.makeSlice(unwrap value.buffer, value.count) : field[until 0]
 }
 

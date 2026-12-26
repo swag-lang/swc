@@ -38,10 +38,13 @@ private alias Argon2Quad  = #simd [4] u64
 private alias Argon2Order = #simd [8] u32
 private const Argon2Quads = Argon2Words / 4
 
-// The shape of the memory, shared by every lane.
+// One block of the memory, with its words in the byte order of the target.
+private alias Argon2Block = [Argon2Words] u64
+
+// The shape of the memory, which holds the four slices one after the other, and in each slice one segment for each lane. A slice that the
+// lanes fill together is then one range, apart from what they read of the other slices.
 private struct Argon2Layout
 {
-    blocks:        [*] u64
     lanes:         u64
     passes:        u64
     segmentLength: u64
@@ -50,7 +53,46 @@ private struct Argon2Layout
 
 private impl Argon2Layout
 {
-    mtd const block(lane, index: u64)->[*] u64 => .blocks + (lane * .laneLength + index) * Argon2Words
+    // Returns the position of the block `index` of a lane.
+    mtd const position(lane, index: u64)->u64
+    {
+        // The memory cost fits in 32 bits, and so does every index of a lane.
+        let slice = cast(u64, cast(u32, index) / cast(u32, .segmentLength))
+        return (slice * .lanes + lane) * .segmentLength + (index - slice * .segmentLength)
+    }
+}
+
+// What the lanes read together while they fill a slice: the slices before it and after it.
+private struct Argon2Turn
+{
+    layout:        Argon2Layout
+    pass, slice:   u64
+    before, after: [..] const Argon2Block
+}
+
+private impl Argon2Turn
+{
+    // Returns the block `index` of `lane`, which `segment` holds when it is in the slice that this lane fills.
+    #[Swag.Inline]
+    mtd const block(segment: [..] const Argon2Block, lane, index: u64)->*const Argon2Block
+        where result from .before
+        where result from .after
+        where result from segment
+    {
+        let position = .layout.position(lane, index)
+        if position < .before.count
+        {
+            return ref .before[position]
+        }
+
+        let next = .before.count + .layout.lanes * .layout.segmentLength
+        if position >= next
+        {
+            return ref .after[position - next]
+        }
+
+        return ref segment[index - .slice * .layout.segmentLength]
+    }
 }
 
 // Each pair of dword indices selects one complete qword.
@@ -110,7 +152,7 @@ private func permuteQuad(a, b, c, d: *Argon2Quad)
 }
 
 #[Swag.Inline]
-private func permuteQuadRow(block: [*] Argon2Quad)
+private func permuteQuadRow(block: [..] Argon2Quad)
 {
     var a = block[0]
     var b = block[1]
@@ -124,16 +166,16 @@ private func permuteQuadRow(block: [*] Argon2Quad)
 }
 
 #[Swag.Inline]
-private func permuteQuadColumns(block, left, right: [*] const Argon2Quad, target: [*] Argon2Quad, accumulate: bool)
+private func permuteQuadColumns(block: [..] const Argon2Quad, left, right: *const Argon2Block, target: *Argon2Block, first: u64, accumulate: bool)
 {
-    var a0 = joinHalves!{false}(block[0], block[4])
-    var b0 = joinHalves!{false}(block[8], block[12])
-    var c0 = joinHalves!{false}(block[16], block[20])
-    var d0 = joinHalves!{false}(block[24], block[28])
-    var a1 = joinHalves!{true}(block[0], block[4])
-    var b1 = joinHalves!{true}(block[8], block[12])
-    var c1 = joinHalves!{true}(block[16], block[20])
-    var d1 = joinHalves!{true}(block[24], block[28])
+    var a0 = joinHalves!{false}(block[first], block[first + 4])
+    var b0 = joinHalves!{false}(block[first + 8], block[first + 12])
+    var c0 = joinHalves!{false}(block[first + 16], block[first + 20])
+    var d0 = joinHalves!{false}(block[first + 24], block[first + 28])
+    var a1 = joinHalves!{true}(block[first], block[first + 4])
+    var b1 = joinHalves!{true}(block[first + 8], block[first + 12])
+    var c1 = joinHalves!{true}(block[first + 16], block[first + 20])
+    var d1 = joinHalves!{true}(block[first + 24], block[first + 28])
 
     permuteQuad(ref a0, ref b0, ref c0, ref d0)
     permuteQuad(ref a1, ref b1, ref c1, ref d1)
@@ -145,40 +187,39 @@ private func permuteQuadColumns(block, left, right: [*] const Argon2Quad, target
         joinHalves!{false}(d0, d1), joinHalves!{true}(d0, d1)]
     for row in rows.count
     {
-        let mixed = rows[row] ^ left[4 * row] ^ right[4 * row]
-        target[4 * row] = accumulate ? target[4 * row] ^ mixed : mixed
+        let word  = (4 * row + first) * 4
+        let mixed = rows[row] ^
+                    Slice.loadAt!{Argon2Quad}(deref left, word) ^
+                    Slice.loadAt!{Argon2Quad}(deref right, word)
+        Slice.storeAt(deref target, word, accumulate ? Slice.loadAt!{Argon2Quad}(deref target, word) ^ mixed : mixed)
     }
 }
 
 // The segment scratch is replaced on every call. Address generation can alias
 // the right input with the destination, so each output reads its matching inputs first.
-private func compress(destination: [*] u64, x, y: [*] const u64, scratch: [*] Argon2Quad, accumulate: bool)
+private func compress(destination: *Argon2Block, left, right: *const Argon2Block, state: *[Argon2Quads] Argon2Quad, accumulate: bool)
 {
-    let left   = cast([*] const Argon2Quad, x)
-    let right  = cast([*] const Argon2Quad, y)
-    let target = cast([*] Argon2Quad, destination)
-    let state  = scratch
-
     for i in Argon2Quads
     {
-        state[i] = left[i] ^ right[i]
+        (deref state)[i] = Slice.loadAt!{Argon2Quad}(deref left, i * 4) ^ Slice.loadAt!{Argon2Quad}(deref right, i * 4)
     }
 
     for row in 8
     {
-        permuteQuadRow(ref state[4 * row])
+        permuteQuadRow((deref state)[4 * row until 4 * row + 4])
     }
 
     for columnPair in 4
     {
-        permuteQuadColumns(state + columnPair, left + columnPair, right + columnPair, target + columnPair, accumulate)
+        permuteQuadColumns(deref state, left, right, destination, columnPair, accumulate)
     }
 }
 
 private func hashNumber(hash: *Hash.Blake2b, value: u32)
 {
-    let bytes = Math.nativeToLittleEndian(value)
-    hash.update(Swag.makeSlice(cast([*] const u8, ref bytes), #sizeof(u32)))
+    var bytes: [#sizeof(u32)] u8
+    Math.writeLittleEndian(bytes, 0, value)
+    hash.update(bytes)
 }
 
 // Hashes the size of `data`, then its bytes.
@@ -212,7 +253,7 @@ private func variableHash(input: [..] const u8, destination: [..] u8) fail
     var remaining = destination
     while true
     {
-        Swag.memcpy(remaining.buffer, current.buffer, StrideSize)
+        Slice.copy(remaining[until StrideSize], current[until StrideSize])
         remaining = remaining[StrideSize to]
         if remaining.count <= Hash.Blake2bMaxDigestSize
         {
@@ -228,21 +269,23 @@ private func variableHash(input: [..] const u8, destination: [..] u8) fail
 // Regenerates the block of pseudo-random addresses used by the data-independent passes.
 //
 // The address counter in `input` advances first, so each call yields the next block of addresses.
-private func nextAddresses(addresses, input: [*] u64, zero: [*] const u64, scratch: [*] Argon2Quad)
+private func nextAddresses(addresses, input: *Argon2Block, zero: *const Argon2Block, scratch: *[Argon2Quads] Argon2Quad)
 {
-    input[6] += 1
+    (deref input)[6] += 1
     compress(addresses, zero, input, scratch, false)
     compress(addresses, zero, addresses, scratch, false)
 }
 
 // A segment owns its destination blocks and scratch. References into other lanes only
 // reach completed slices, so joining each slice makes those reads safe.
-private func fillSegment(layout: *const Argon2Layout, pass, slice, lane: u64)
+private func fillSegment(turn: *const Argon2Turn, segment: [..] Argon2Block, lane: u64)
 {
-    let {lanes, passes, segmentLength, laneLength} = deref layout
-    var zero:      [Argon2Words] u64
-    var input:     [Argon2Words] u64
-    var addresses: [Argon2Words] u64
+    let {lanes, passes, segmentLength, laneLength} = turn.layout
+    let pass  = turn.pass
+    let slice = turn.slice
+    var zero:      Argon2Block
+    var input:     Argon2Block
+    var addresses: Argon2Block
     var scratch:   [Argon2Quads] Argon2Quad
     defer secureClear(input)
     defer secureClear(addresses)
@@ -266,7 +309,7 @@ private func fillSegment(layout: *const Argon2Layout, pass, slice, lane: u64)
     let firstStep  = firstSlice ? 2_u64 : 0_u64
     if firstSlice
     {
-        nextAddresses(addresses.buffer, input.buffer, zero.buffer, scratch.buffer)
+        nextAddresses(ref addresses, ref input, ref zero, ref scratch)
     }
 
     // During the first pass only earlier slices are visible in other lanes.
@@ -277,8 +320,7 @@ private func fillSegment(layout: *const Argon2Layout, pass, slice, lane: u64)
     let powerOfTwo  = (lanes & laneMask) == 0
 
     let firstIndex = sliceStart + firstStep
-    var current    = layout.block(lane, firstIndex)
-    var previous   = layout.block(lane, (firstIndex ? firstIndex : laneLength) - 1)
+    var previous   = (firstIndex ? firstIndex : laneLength) - 1
     for step in firstStep until segmentLength
     {
         var random: u64
@@ -287,14 +329,14 @@ private func fillSegment(layout: *const Argon2Layout, pass, slice, lane: u64)
             let address = step % Argon2Words
             if address == 0
             {
-                nextAddresses(addresses.buffer, input.buffer, zero.buffer, scratch.buffer)
+                nextAddresses(ref addresses, ref input, ref zero, ref scratch)
             }
 
             random = addresses[address]
         }
         else
         {
-            random = previous[0]
+            random = (deref turn.block(segment, lane, previous))[0]
         }
 
         var referenceLane = lane
@@ -316,9 +358,8 @@ private func fillSegment(layout: *const Argon2Layout, pass, slice, lane: u64)
             offset -= laneLength
         }
 
-        compress(current, previous, layout.block(referenceLane, offset), scratch.buffer, pass != 0)
-        previous = current
-        current  += Argon2Words
+        compress(ref segment[step], turn.block(segment, lane, previous), turn.block(segment, referenceLane, offset), ref scratch, pass != 0)
+        previous = sliceStart + step
     }
 }
 
@@ -423,24 +464,26 @@ public func argon2id(password, salt, secret, associatedData: [..] const u8, para
     try initial.finalize(origin[until SeedSize])
 
     // Each block is written before it can be referenced in the first pass.
-    let memorySize = blockCount * Argon2BlockSize
-    let blocks     = cast([*] u64, Memory.alloc(memorySize))
-    defer
+    var memory: Array!{Argon2Block}
+    memory.reserve(blockCount)
+    #[Swag.Trusted("The first pass writes every block before the reference to it that follows")]
     {
-        secureClear(Swag.makeSlice(blocks, blockCount * Argon2Words))
-        Memory.free(blocks, memorySize)
+        discard memory.emplaceSlice(blockCount)
     }
+
+    let blocks = memory.toSlice()
+    defer secureClear(blocks)
 
     // The first two blocks of every lane come straight from the seed; everything
     // else is produced by the compression function.
-    let layout = Argon2Layout{blocks, lanes, parameters.iterations, segmentLength, laneLength}
+    let layout = Argon2Layout{lanes, parameters.iterations, segmentLength, laneLength}
     for lane in lanes
     {
         for slot in 2
         {
-            Math.writeLittleEndian!{u32}(origin.buffer + SeedSize, cast(u32, slot))
-            Math.writeLittleEndian!{u32}(origin.buffer + SeedSize + 4, cast(u32, lane))
-            try variableHash(origin, Swag.makeSlice(cast([*] u8, layout.block(lane, slot)), Argon2BlockSize))
+            Math.writeLittleEndian!{u32}(origin, SeedSize, cast(u32, slot))
+            Math.writeLittleEndian!{u32}(origin, SeedSize + 4, cast(u32, lane))
+            try variableHash(origin, Slice.asMutableBytes(blocks[layout.position(lane, slot)]))
         }
     }
 
@@ -450,9 +493,14 @@ public func argon2id(password, salt, secret, associatedData: [..] const u8, para
         {
             // The structured join is Argon2's slice boundary. No worker waits on a
             // sibling, and the owning memory stays alive until every lane is finished.
-            parallel for |layout, pass, slice| lane in lanes
+            let sliceSize = lanes * segmentLength
+            let first     = cast(u64, slice) * sliceSize
+            let segments  = Swag.partsOf(blocks[first until first + sliceSize], segmentLength)
+            var turn      = Argon2Turn{layout, pass, slice, blocks[until first], blocks[first + sliceSize until]}
+            parallel for |ref turn, const segments| lane in segments.count()
             {
-                fillSegment(ref layout, pass, slice, lane)
+                let segment = segments[lane]
+                fillSegment(ref turn, segment, lane)
             }
         }
     }
@@ -462,12 +510,12 @@ public func argon2id(password, salt, secret, associatedData: [..] const u8, para
     defer secureClear(final)
     for lane in lanes
     {
-        let last = layout.block(lane, laneLength - 1)
+        let last = layout.position(lane, laneLength - 1)
         for i in Argon2Words
         {
-            final[i] ^= last[i]
+            final[i] ^= blocks[last][i]
         }
     }
 
-    try variableHash(Swag.makeSlice(cast([*] const u8, final.buffer), Argon2BlockSize), destination)
+    try variableHash(Slice.asBytes(final), destination)
 }

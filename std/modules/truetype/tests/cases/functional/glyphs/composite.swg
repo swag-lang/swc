@@ -140,8 +140,8 @@ private func setCompositeTestGlyphs(faceData: *FaceImpl, first, second: [..] con
     discard expect face.setPixelSize(0, 20)
     discard expect face.loadChar(0x00E9)
     Swag.require(face.glyph.index == glyphIndex)
-    Swag.require(face.glyph.outline.pointCount > 0)
-    Swag.require(face.glyph.outline.contourCount > 0)
+    Swag.require(face.glyph.outline.points.count > 0)
+    Swag.require(face.glyph.outline.contours.count > 0)
 
     discard expect face.renderGlyph()
     Swag.require(countBitmapCoverage(ref face.glyph.bitmap) > 0)

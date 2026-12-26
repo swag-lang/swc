@@ -1,9 +1,11 @@
 #global namespace Compress.Zstd
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global internal
 
 using Core.Errors
 
-func readLittle(source: [*] const u8, count: u32)->u64
+// Returns the little-endian number that the first `count` bytes of `source` hold.
+func readLittle(source: [..] const u8, count: u32)->u64
 {
     var value = 0_u64
     for index in count
@@ -32,7 +34,7 @@ impl ForwardBits
 
         let shift = .position & 7
         let count = (shift + width + 7) >> 3
-        let word  = readLittle(bytes.buffer + (.position >> 3), count)
+        let word  = readLittle(bytes[.position >> 3 until], count)
         return cast(u32, (word >> shift) & ((1_u64 << width) - 1))
     }
 
@@ -46,7 +48,7 @@ impl ForwardBits
 
 struct ReverseBits
 {
-    source:    maybe [*] const u8
+    source:    maybe [..] const u8
     remaining: u32
     start:     u32
     word:      u64
@@ -63,18 +65,18 @@ impl ReverseBits
         }
 
         let end = cast(u32, bytes[bytes.count - 1])
-        .source    = bytes.buffer
+        .source    = bytes
         .remaining = cast(u32, (bytes.count - 1) * 8) + 31 - Math.leadingZeros(end)
         if bytes.count >= 8
         {
             let offset = bytes.count - 8
             .start = cast(u32, offset * 8)
-            .word  = Math.readLittleEndian!{u64}(bytes.buffer + offset)
+            .word  = Math.readLittleEndian!{u64}(bytes, offset)
         }
         else
         {
             .start = 0
-            .word  = readLittle(bytes.buffer, cast(u32, bytes.count))
+            .word  = readLittle(bytes, cast(u32, bytes.count))
         }
     }
 
@@ -86,7 +88,7 @@ impl ReverseBits
             let endByte = (.remaining + 7) >> 3
             let offset  = Math.max(endByte, 8_u32) - 8
             .start = offset << 3
-            .word  = Math.readLittleEndian!{u64}((unwrap .source) + offset)
+            .word  = Math.readLittleEndian!{u64}(unwrap .source, offset)
         }
 
         return .word >> (position - .start)
@@ -131,7 +133,7 @@ impl ReverseBits
         let position = .remaining - width
 
         // Earlier positions have eight source bytes available. The final word is cached.
-        let word = position < .start ? Math.readLittleEndian!{u64}((unwrap .source) + (position >> 3)) >> (position & 7) :
+        let word = position < .start ? Math.readLittleEndian!{u64}(unwrap .source, position >> 3) >> (position & 7) :
                    .word >> (position - .start)
         .remaining = position
         return word & ((1_u64 << width) - 1)

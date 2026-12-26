@@ -70,21 +70,19 @@ public func murmur3(buffer: [..] const u8, seed: u64)->u64
     let len = buffer.count
     var h   = seed ^ (len * m)
 
-    let whole = len & ~7_u64
-    var index = 0_u64
-    while index != whole
+    var tail = buffer
+    while tail.count >= 8
     {
-        var k = Math.readLittleEndian!{u64}(buffer, index)
-        k     *= m
-        k     ^= k >> r
-        k     *= m
-        h     ^= k
-        h     *= m
-        index += 8
+        var k = Math.readLittleEndian!{u64}(tail, 0)
+        k    *= m
+        k    ^= k >> r
+        k    *= m
+        h    ^= k
+        h    *= m
+        tail = tail[8 until]
     }
 
-    let tail = buffer[whole until]
-    switch len & 7
+    switch tail.count
     {
     case 7:
         h ^= cast(u64, tail[6]) << 48

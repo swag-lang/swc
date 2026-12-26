@@ -1,6 +1,6 @@
 #global public
 #global namespace Percent
-#global #[Swag.StrictSafety, Swag.NeverLocks]
+#global #[Swag.StrictSafety]
 
 using Core.Errors
 

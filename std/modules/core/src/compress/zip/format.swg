@@ -1,5 +1,5 @@
 #global namespace Compress.Zip
-#global #[Swag.StrictSafety, Swag.NeverLocks]
+#global #[Swag.StrictSafety]
 
 using Core.Errors
 

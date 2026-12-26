@@ -29,7 +29,7 @@ private func changeMode(name: *const String, mode: u32)->s32
 func makeExecutable(fullName: string) fail
 {
     try Env.guardWrite(fullName)
-    let name = String.from(fullName)
+    let name = try Path.nativePath(fullName)
     var status: Linux.stat
     try Errors.callLinux(fullName, readStatus(ref name, ref status))
 
@@ -41,13 +41,13 @@ func makeExecutable(fullName: string) fail
 internal func keepPermissions(target, staged: string) fail
 {
     var status: Linux.stat
-    let previous = String.from(target)
+    let previous = try Path.nativePath(target)
     if readStatus(ref previous, ref status) != 0
     {
         return
     }
 
     try Env.guardWrite(staged)
-    let name = String.from(staged)
+    let name = try Path.nativePath(staged)
     try Errors.callLinux(staged, changeMode(ref name, status.st_mode & 0xFFF))
 }

@@ -1,4 +1,4 @@
-#global #[Swag.StrictSafety, Swag.NeverLocks]
+#global #[Swag.StrictSafety]
 
 //! Role: The static dictionary of Brotli and the transforms of its words (RFC 7932, appendices A and B).
 #global namespace Compress.Brotli

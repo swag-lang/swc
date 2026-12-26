@@ -123,7 +123,6 @@ impl CheckButton
     // Advances to the next state and emits the same notifications as a user action.
     mtd toggle()
         where ends .id
-        where ends any Application.animator.animations
         where ends any Application.postedEvents
         where ends me
     {
@@ -141,7 +140,6 @@ impl CheckButton
 
     // Changes the displayed state without emitting a change signal or command.
     mtd setState(newState: CheckState)
-        where ends any Application.animator.animations
     {
         if .state == newState
         {

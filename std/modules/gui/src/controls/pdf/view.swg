@@ -2944,7 +2944,6 @@ impl PdfView
     }
 
     internal mtd stopDocumentText()
-        where ends any Application.retiredPdfWorkers
     {
         if .documentText.isStarted()
         {

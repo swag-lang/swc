@@ -398,7 +398,6 @@ impl View
 
     // Closes the sheet and ends its modal loop.
     mtd close()
-        where ends any Application.timersToDelete
     {
         .removePendingTimer()
         .ended = true
@@ -415,7 +414,6 @@ impl View
     // Call it when something other than the sheet changed what the page shows. The focus stays on
     // the same row when the page still has it.
     mtd refresh()
-        where ends any Application.animator.animations
     {
         .rebuild()
         .fitHeight(animate: .isVisible())

@@ -717,8 +717,6 @@ private impl Tab
 
     // Measures the bounded name of a tab, without its icon, count or padding.
     public func measureLabel(owner: *Wnd, name: string, font: *Font)->f32
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches
     {
         return Math.min(Painter.measureStringSnapped(name, font, deviceScale: owner.deviceScale()),
                         owner.themeMetrics().tabItem_MaxLabelWidth)
@@ -726,8 +724,6 @@ private impl Tab
 
     // Fits a plain tab name to its available width and the theme's name limit, keeping its ends.
     public func fitLabel(owner: *Wnd, name: string, font: *Font, available: f32)->String
-        where ends any FontCache.fonts
-        where ends any FontCache.glyphCaches
     {
         let width = Math.min(available, owner.themeMetrics().tabItem_MaxLabelWidth)
         return Painter.elideStringMiddle(name, font, width, owner.deviceScale())

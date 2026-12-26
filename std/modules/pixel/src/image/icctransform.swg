@@ -2,6 +2,7 @@
 //! Supported: Version 2 to 4 profiles with tone curves and a matrix, or with lut8, lut16 and lutAToB transforms.
 //! Not supported: Other device spaces, black point compensation, and the transforms to a device.
 //! Role: Converts device colors to linear sRGB light with the relative colorimetric transform of a profile.
+#global #[Swag.StrictSafety]
 
 #global namespace Icc
 
@@ -115,13 +116,7 @@ internal struct Transform
 }
 
 #[Swag.Inline]
-internal func readProfileWord(data: [*] const u8, offset: u64)->u32
-{
-    return cast(u32, data[offset]) << 24 |
-           cast(u32, data[offset + 1]) << 16 |
-           cast(u32, data[offset + 2]) << 8 |
-           cast(u32, data[offset + 3])
-}
+internal func readProfileWord(data: [..] const u8, offset: u64)->u32 => Math.readBigEndian!{u32}(data, offset)
 
 // Converts CIE L*a*b* over the D50 white point, which the ICC connection space uses, to linear sRGB.
 #[Swag.Inline]
@@ -135,14 +130,15 @@ internal func labToLinearSrgb(lightness, a, b: f32)->Math.Vector3
     return XyzD50ToSrgb.transformVector(color)
 }
 
-private func readNumber(data: [*] const u8, offset: u64)->f32 => cast(f32, cast #bit(s32, readProfileWord(data, offset))) * (1.0 / 65536)
+private func readNumber(data: [..] const u8, offset: u64)->f32 => cast(f32, cast #bit(s32, readProfileWord(data, offset))) * (1.0 / 65536)
 
-private func readSamples(target: *Array!{f32}, source: [*] const u8, count: u64, wide: bool)
+private func readSamples(target: *Array!{f32}, source: [..] const u8, count: u64, wide: bool)
+    where ends target
 {
     target.reserve(count)
     for i in count
     {
-        target.add(wide ? cast(f32, Math.readBigEndian!{u16}(source + 2 * i)) / 65535 : cast(f32, source[i]) / 255)
+        target.add(wide ? cast(f32, Math.readBigEndian!{u16}(source, 2 * i)) / 65535 : cast(f32, source[i]) / 255)
     }
 }
 
@@ -155,7 +151,7 @@ private func readCurve(target: *ToneCurve, tag: [..] const u8, offset: *u64) fai
         fail InvalidFormatError{"ICC curve is truncated"}
     }
 
-    let data = tag.buffer + start
+    let data = tag[start to]
     let left = tag.count - start
     var size = 12_u64
     switch readProfileWord(data, 0)
@@ -170,17 +166,17 @@ private func readCurve(target: *ToneCurve, tag: [..] const u8, offset: *u64) fai
 
         if count == 1
         {
-            target.formula    = {gamma: cast(f32, Math.readBigEndian!{u16}(data + 12)) / 256}
+            target.formula    = {gamma: cast(f32, Math.readBigEndian!{u16}(data, 12)) / 256}
             target.hasFormula = true
         }
         else
         {
-            readSamples(ref target.samples, data + 12, count, wide: true)
+            readSamples(ref target.samples, data[12 to], count, wide: true)
         }
 
     case TypeParametric:
         const Counts: [5] u64 = [1, 3, 4, 5, 7]
-        let kind = Math.readBigEndian!{u16}(data + 8)
+        let kind = Math.readBigEndian!{u16}(data, 8)
         if kind >= Counts.count
         {
             fail UnsupportedFormatError{"ICC parametric curve has an unknown function"}
@@ -229,7 +225,7 @@ private impl ProfileTags
 {
     mtd const find(code: u32)->[..] const u8 fail
     {
-        let data = .bytes.buffer
+        let data = .bytes
         for index in .count
         {
             let entry = 132 + index * 12
@@ -268,7 +264,7 @@ internal impl Transform
             fail InvalidFormatError{"ICC profile header is truncated"}
         }
 
-        let data  = bytes.buffer
+        let data  = bytes
         let size  = cast(u64, readProfileWord(data, 0))
         let count = cast(u64, readProfileWord(data, 128))
         if size > bytes.count or
@@ -428,14 +424,14 @@ internal impl Transform
                 fail UnsupportedFormatError{"ICC RGB profile needs three colorants and tone curves"}
             }
 
-            if colorant.count < 20 or readProfileWord(colorant.buffer, 0) != TypeXyz
+            if colorant.count < 20 or readProfileWord(colorant, 0) != TypeXyz
             {
                 fail InvalidFormatError{"ICC profile colorant is invalid"}
             }
 
             for component in 3_u64
             {
-                let value = readNumber(colorant.buffer, 8 + component * 4)
+                let value = readNumber(colorant, 8 + component * 4)
                 if Math.abs(value) > 2.0
                 {
                     fail InvalidFormatError{"ICC profile colorant is out of range"}
@@ -463,7 +459,7 @@ internal impl Transform
             fail InvalidFormatError{"ICC lookup transform is truncated"}
         }
 
-        let data = tag.buffer
+        let data = tag
         let kind = readProfileWord(data, 0)
         if kind != TypeLut8 and kind != TypeLut16 and kind != TypeLutAToB
         {
@@ -488,8 +484,8 @@ internal impl Transform
         let sampleSize  = wide ? 2_u64 : 1
         let points      = cast(u64, data[10])
         let start       = wide ? 52_u64 : 48
-        let inputCount  = wide and tag.count >= 52 ? cast(u64, Math.readBigEndian!{u16}(data + 48)) : 256
-        let outputCount = wide and tag.count >= 52 ? cast(u64, Math.readBigEndian!{u16}(data + 50)) : 256
+        let inputCount  = wide and tag.count >= 52 ? cast(u64, Math.readBigEndian!{u16}(data, 48)) : 256
+        let outputCount = wide and tag.count >= 52 ? cast(u64, Math.readBigEndian!{u16}(data, 50)) : 256
         var tableCount  = ColorCount
         for .inputCount
         {
@@ -506,21 +502,21 @@ internal impl Transform
             fail InvalidFormatError{"ICC lookup transform is truncated"}
         }
 
-        var source = data + start
+        var source = data[start to]
         .hasTable = true
         for index in .inputCount
         {
             readSamples(ref .inputs[index].samples, source, inputCount, wide)
             .grid[index] = points
-            source       += inputCount * sampleSize
+            source       = source[inputCount * sampleSize to]
         }
 
         readSamples(ref .table, source, tableCount, wide)
-        source += tableCount * sampleSize
+        source = source[tableCount * sampleSize to]
         for ref curve in .outputs
         {
             readSamples(ref curve.samples, source, outputCount, wide)
-            source += outputCount * sampleSize
+            source = source[outputCount * sampleSize to]
         }
 
         if wide and .isLab
@@ -533,7 +529,7 @@ internal impl Transform
 
     private mtd readStages(tag: [..] const u8) fail
     {
-        let data     = tag.buffer
+        let data     = tag
         var outputAt = cast(u64, readProfileWord(data, 12))
         let matrixAt = cast(u64, readProfileWord(data, 16))
         var middleAt = cast(u64, readProfileWord(data, 20))
@@ -578,7 +574,7 @@ internal impl Transform
                 fail InvalidFormatError{"ICC lookup transform is truncated"}
             }
 
-            readSamples(ref .table, data + tableAt + 20, tableCount, precision == 2)
+            readSamples(ref .table, data[tableAt + 20 to], tableCount, precision == 2)
             .hasTable = true
         }
 
@@ -686,19 +682,19 @@ internal impl Transform
             }
         }
 
-        let table = .table.storage()
+        let table = .table.toSlice()
         var color: [3] f32
         for side in isBlended ? 2_u64 : 1
         {
             let weight = not isBlended ? 1 : side ? share[0] : 1 - share[0]
-            var corner = table + cell[0] + cell[1] + cell[2] + cell[3] + side * step[0]
+            var corner = cell[0] + cell[1] + cell[2] + cell[3] + side * step[0]
             var before = 1_f32
             for axis in axes + 1
             {
                 let after = axis < axes ? share[order[axis]] : 0_f32
                 for channel in ColorCount
                 {
-                    color[channel] += weight * (before - after) * corner[channel]
+                    color[channel] += weight * (before - after) * table[corner + channel]
                 }
 
                 if axis < axes

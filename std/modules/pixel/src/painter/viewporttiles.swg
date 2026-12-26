@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -128,16 +129,15 @@ impl ViewportTileCache
     //
     // The bounds must be absent. A structural change to the cache invalidates the pointer.
     mtd add(bounds: Math.Rectangle, value: #move T)->*T
+        where ends .entries
     {
-        let entry = .entries.emplaceInitAddress()
-        entry.bounds = bounds
-        entry.value  = #move value
-        entry.used   = .frame
-        return ref entry.value
+        .entries.add({bounds: bounds, value: #move value, used: .frame})
+        return ref .entries[.entries.count - 1].value
     }
 
     // Drops the least recently used tiles until at most `limit` remain.
     mtd trim(limit: u64)
+        where ends .entries
     {
         while .entries.count > limit
         {
@@ -152,5 +152,9 @@ impl ViewportTileCache
     }
 
     // Drops all retained tiles.
-    mtd clear() => .entries.clear()
+    mtd clear()
+        where ends .entries
+    {
+        .entries.clear()
+    }
 }

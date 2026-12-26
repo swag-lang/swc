@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global internal
 #global namespace Svg
 
@@ -61,16 +62,17 @@ impl ContourIndex
         // original search when coordinates or edge differences make this bound unreliable.
         const Limit = 1e30_f32
         .bounds.resize(count)
-        for path, index in paths.paths
+        for shape, index in paths.paths
         {
-            let points = ref path.polygon.points
-            if points.isEmpty()
+            let path: *const LinePath = shape
+            let points = path.polygon.points[0 to]
+            if not points.count
             {
                 continue
             }
 
             var box   = ContourBounds{points[0], points[0]}
-            var prevY = points.back().y
+            var prevY = points[points.count - 1].y
             for i in points.count
             {
                 let point = points[i]
@@ -148,8 +150,9 @@ impl ContourIndex
     }
 
     private mtd appendOverlaps(index: u64, query: ContourBounds)
+        where ends .matches
     {
-        let node = ref .nodes[index]
+        let node = .nodes[index]
         if not node.bounds.overlaps(query)
         {
             return

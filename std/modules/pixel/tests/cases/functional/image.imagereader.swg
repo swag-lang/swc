@@ -558,7 +558,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
         behind[x] = Behind
     }
 
-    ImageReader.blendRgba8Row(cast([*] const u8, source.buffer), cast([*] u8, behind.buffer), Width)
+    ImageReader.blendRgba8Row(Slice.asBytes(source[0 to]), Slice.asMutableBytes(behind[0 to]), Width)
     for x in Width
     {
         Swag.require(behind[x] == Result)
@@ -610,7 +610,7 @@ impl IAllocator for ImageReaderDecoderAllocatorProbe
                 }
             }
 
-            ImageReader.blendRgba8Row(input, canvas, Width)
+            ImageReader.blendRgba8Row(Swag.makeSlice(input, Width * 4), Swag.makeSlice(canvas, Width * 4), Width)
             Swag.require(Memory.compare(output, canvas, Width * 4) == 0)
         }
     }

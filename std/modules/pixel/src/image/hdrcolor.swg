@@ -1,5 +1,6 @@
 //! Converts high dynamic range samples to linear light.
 //! Role: Owns the PQ and HLG curves and the color primaries that the picture decoders share.
+#global #[Swag.StrictSafety]
 
 #global #[Swag.Safety(.NaN, false)]
 
@@ -184,7 +185,7 @@ public impl HdrColor
     //
     // Each plane holds the image width. The image is `RGBF16` or `GrayF16`, whose samples use `red` only.
     // The caller marks the image as [[Pixel.ColorEncoding.Linear]].
-    mtd const storeRow(image: *Image, y: s32, red, green, blue: [*] const f32)
+    mtd const storeRow(image: *Image, y: s32, red, green, blue: [..] const f32)
     {
         Swag.assert(y >= 0 and y < image.height, "HDR row is outside the image")
         let layout = image.layout()
@@ -200,27 +201,27 @@ public impl HdrColor
     //
     // Panics when the format is not .RGBF16 or .GrayF16, or when `output` is shorter than a row.
     #[Swag.NoInline]
-    mtd const writeRow(output: [..] u8, image: *const ImageLayout, red, green, blue: [*] const f32)
+    mtd const writeRow(output: [..] u8, image: *const ImageLayout, red, green, blue: [..] const f32)
     {
         Swag.assert(image.pixelFormat == .RGBF16 or image.pixelFormat == .GrayF16, "HDR rows need a binary16 image without alpha")
         Swag.assert(output.count >= cast(u64, image.rowStride), "HDR row is shorter than one of the image")
-        let target = cast([*] u16, output.buffer)
+        let width = cast(u64, image.width)
         if image.pixelFormat == .GrayF16
         {
-            for x in cast(u64, image.width)
+            for x in width
             {
-                target[x] = floatToHalf(.toLinear({red[x], red[x], red[x]}).y)
+                Slice.storeAt(output, 2 * x, floatToHalf(.toLinear({red[x], red[x], red[x]}).y))
             }
 
             return
         }
 
-        for x in cast(u64, image.width)
+        for x in width
         {
             let light = .toLinear({red[x], green[x], blue[x]})
-            target[3 * x]     = floatToHalf(light.x)
-            target[3 * x + 1] = floatToHalf(light.y)
-            target[3 * x + 2] = floatToHalf(light.z)
+            Slice.storeAt(output, 6 * x, floatToHalf(light.x))
+            Slice.storeAt(output, 6 * x + 2, floatToHalf(light.y))
+            Slice.storeAt(output, 6 * x + 4, floatToHalf(light.z))
         }
     }
 
@@ -244,19 +245,27 @@ public impl HdrColor
             let gray     = image.pixelFormat == .Gray16
             let width    = cast(u64, image.width)
             let channels = gray ? 1_u64 : 3_u64
-            let source   = cast([*] const u16, image.pixels.storage() + row * cast(u64, image.rowStride))
+            let source   = image.pixels.toSlice()[row * cast(u64, image.rowStride) to][until 2 * width * channels]
             var planes: Array!{f32}
             planes.resize(width * channels)
             for x in width
             {
                 for channel in channels
                 {
-                    planes[channel * width + x] = cast(f32, source[x * channels + channel]) / 65535
+                    planes[channel * width + x] = cast(f32, Slice.loadAt!{u16}(source, 2 * (x * channels + channel))) / 65535
                 }
             }
 
-            let first = planes.storage()
-            color.writeRow(rows[row], ref output, first, first + (gray ? 0 : width), first + (gray ? 0 : 2 * width))
+            let samples = planes.toSlice()
+            let red     = samples[until width]
+            if gray
+            {
+                color.writeRow(rows[row], ref output, red, red, red)
+            }
+            else
+            {
+                color.writeRow(rows[row], ref output, red, samples[width until 2 * width], samples[2 * width to])
+            }
         }
 
         result.setColorEncoding(.Linear)

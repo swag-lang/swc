@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core, Core.Math
 
 // Identifies the segment encoded by one [[Pixel.Element]].
@@ -85,9 +87,9 @@ public struct LinePath
 // A revision identifies one state of one flattened contour, so a cache keyed by it can never
 // read a stale entry: the counter only moves forward, and a rebuilt contour always takes a
 // value no contour has carried before — a path cleared and rebuilt identically included.
-private var g_ContourRevision: u64
+private var g_ContourRevision: Swag.AtomicValue!{u64}
 
-private func nextContourRevision()->u64 => Swag.atomicAdd(ref g_ContourRevision, 1) + 1
+private func nextContourRevision()->u64 => g_ContourRevision.add(1) + 1
 
 // Returns how much two corner radii sharing one side must shrink to fit inside it.
 private func sideScale(side, first, second: f32)->f32
@@ -124,12 +126,17 @@ public impl LinePath
 
     // Releases cached tessellation when the path leaves scope.
     mtd opDrop()
+        where ends .polygon.points
+        where ends .triangleInsetVertices
+        where ends .triangleOffsets
     {
         .clearCache()
     }
 
     // Detaches cached tessellation after copying the path.
     mtd opPostCopy()
+        where ends .triangleOffsets
+        where ends .triangleInsetVertices
     {
         .triangles.clear()
         .triangleOffsets.clear()
@@ -138,6 +145,9 @@ public impl LinePath
 
     // Releases all cached polygon and tessellation data.
     internal mtd clearCache()
+        where ends .polygon.points
+        where ends .triangleOffsets
+        where ends .triangleInsetVertices
     {
         .triangles.clear()
         .triangleOffsets.clear()
@@ -150,6 +160,7 @@ public impl LinePath
     }
 
     internal mtd clearTriangleInsetCache()
+        where ends .triangleInsetVertices
     {
         .triangleInsetVertices.clear()
         .triangleInsetScale = -1
@@ -179,6 +190,10 @@ public impl LinePath
     // Builds an authored contour known to contain only straight segments. The points are
     // already flat, but winding and other polygon metrics can wait for the first paint.
     internal mtd startLinear(start: Vector2)
+        where ends .elements
+        where ends .polygon.points
+        where ends .triangleInsetVertices
+        where ends .triangleOffsets
     {
         .clearCache()
         .start(start.x, start.y)
@@ -773,6 +788,8 @@ public impl LinePath
     // later path edit may replace the contour completely.
     mtd flattenedPolygon(quality = PaintQuality.Normal)->*Polygon
         where ends .polygon.points
+        where ends .triangleOffsets
+        where ends .triangleInsetVertices
     {
         .flatten(quality)
         return ref .polygon
@@ -780,6 +797,8 @@ public impl LinePath
 
     // Refreshes bounds and polygon properties after editing the flattened contour.
     mtd recomputeFlattenedPolygon()
+        where ends .triangleOffsets
+        where ends .triangleInsetVertices
     {
         .polygon.recompute()
         .hasPolygonMetrics = true
@@ -800,6 +819,8 @@ public impl LinePath
     // and scale asked for it.
     mtd flatten(quality = PaintQuality.Normal, scale = 1.0_f32)
         where ends .polygon.points
+        where ends .triangleOffsets
+        where ends .triangleInsetVertices
     {
         .flattenPoints(quality, scale)
         if not .hasPolygonMetrics and .polygon.points.count
@@ -823,6 +844,8 @@ public impl LinePath
     // Builds the contour points without measuring properties needed only by triangulation.
     internal mtd flattenPoints(quality: PaintQuality, scale: f32)
         where ends .polygon.points
+        where ends .triangleOffsets
+        where ends .triangleInsetVertices
     {
         // A path adopted from a polygon has no segments to flatten.
         if .isPolyOnly

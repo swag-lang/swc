@@ -194,8 +194,8 @@ const PackedFormats: [18] PixelFormat = [
         for i in 256 * 256
         {
             var expected: [4] u8
-            let logical = readLogicalPixelValue(pixels + i * 4, format, .Premultiplied)
-            writePixelValue(ref expected[0], format, logical)
+            let logical = readLogicalPixelValue(Swag.makeSlice(pixels + i * 4, 4), format, .Premultiplied)
+            writePixelValue(expected[0 to], format, logical)
             Swag.require(Memory.compare(converted + i * 4, ref expected[0], 4) == 0)
         }
     }

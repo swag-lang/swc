@@ -930,6 +930,7 @@ public impl Image
     // uses whole pixels, so an extreme aspect ratio keeps at least one pixel on its narrow side.
     mtd smartCrop(rect: Math.Rectangle, opts: SmartCropSearchOpts = {})
         where ends .pixels
+        where ends .workingBuffer
     {
         Swag.assert(rect.width > 0 and rect.height > 0)
 

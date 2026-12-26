@@ -1,4 +1,5 @@
 #global #[Swag.StrictSafety]
+
 using Core
 
 impl Image
@@ -13,6 +14,7 @@ impl Image
     public mtd orient(orientation: u32, keepWorkingBuffer = true)
         where ends .pixels
         where lends me
+        where ends .workingBuffer
     {
         switch orientation
         {

@@ -3,6 +3,7 @@
 //! Not supported: Three-dimensional ASTC, or encoder-side compression.
 //! Role: This file turns independently stored GPU blocks into packed raster samples.
 //
+#global #[Swag.StrictSafety]
 #global namespace TextureBlocks
 
 using Core, Core.Errors, Core.Math
@@ -84,14 +85,10 @@ internal func encodedBytes(format: Format, width, height: u32, footprint: Footpr
 }
 
 #[Swag.Inline]
-func readBlockWord(source: [*] const u8)->u32
-{
-    let word = deref cast(*const u32, source)
-    return Core.BIG_ENDIAN ? Swag.byteSwap(word) : word
-}
+func readBlockWord(source: [..] const u8)->u32 => Math.readLittleEndian!{u32}(source, 0)
 
 #[Swag.Inline]
-func colorPalette(source: [*] const u8, forceFourColors: bool)->Simd.U32x4
+func colorPalette(source: [..] const u8, forceFourColors: bool)->Simd.U32x4
 {
     const EndpointWords = cast(Simd.U8x16, [0_u8, 1, 0, 1, 0, 1, 0, 1, 2, 3, 2, 3, 2, 3, 2, 3])
     const HighShift     = cast(Simd.U16x8, [1_u16, 32, 2048, 0, 1, 32, 2048, 0])
@@ -125,7 +122,7 @@ func colorPalette(source: [*] const u8, forceFourColors: bool)->Simd.U32x4
 }
 
 #[Swag.Inline]
-func alphaPalette(result: *[8] u8, source: [*] const u8)
+func alphaPalette(source: [..] const u8)->u64
 {
     const WeightsA7 = cast(Simd.U16x8, [7_u16, 0, 6, 5, 4, 3, 2, 1])
     const WeightsB7 = cast(Simd.U16x8, [0_u16, 7, 1, 2, 3, 4, 5, 6])
@@ -140,15 +137,11 @@ func alphaPalette(result: *[8] u8, source: [*] const u8)
                 ? Simd.mulHigh(a * WeightsA7 + b * WeightsB7, Simd.splat(9363_u16))
                 : Simd.mulHigh(a * WeightsA5 + b * WeightsB5, Simd.splat(13108_u16)) | LastValue
     let values = cast #bit(Simd.S16x8, words)
-    deref cast(*u64, result) = cast #bit(Simd.U64x2, Simd.packUnsigned(values, values))[0]
+    return cast #bit(Simd.U64x2, Simd.packUnsigned(values, values))[0]
 }
 
 #[Swag.Inline]
-func loadAlphaBits(source: [*] const u8)->u64
-{
-    let indices = deref cast(*const u64, source)
-    return Core.BIG_ENDIAN ? Swag.byteSwap(indices) : indices
-}
+func loadAlphaBits(source: [..] const u8)->u64 => Math.readLittleEndian!{u64}(source, 0)
 
 // Map the four two-bit color indices in each encoded row to RGBA byte offsets.
 #[Swag.ConstExpr]
@@ -173,17 +166,17 @@ func bc1RowShuffles()->[256] Simd.U8x16
 const ColorRowShuffles = bc1RowShuffles()
 
 #[Swag.Inline]
-func alphaRow(palette: *[8] u8, indices: u16)->Simd.U32x4
+func alphaRow(palette: u64, indices: u16)->Simd.U32x4
 {
     // Bring each three-bit index to bit 9 in two lanes and replicate the key over RGBA.
     const Shift = cast(Simd.U16x8, [512_u16, 512, 64, 64, 8, 8, 1, 1])
     let keys   = ((Simd.splat(indices) * Shift) >> 9) & 7_u16
-    let lookup = cast #bit(Simd.U8x16, Simd.splat(deref cast(*u64, palette)))
+    let lookup = cast #bit(Simd.U8x16, Simd.splat(palette))
     return cast #bit(Simd.U32x4, Simd.shuffle(lookup, cast #bit(Simd.U8x16, (keys * 257_u16))))
 }
 
 #[Swag.Inline]
-private func alphaBlock(palette: *const ([8] u8), indices: u64)->Simd.U8x16
+private func alphaBlock(palette: u64, indices: u64)->Simd.U8x16
 {
     // Each group uses the same three source bytes, laid out as eight little-endian words.
     const FirstWords  = cast(Simd.U8x16, [0_u8, 1, 0, 1, 0, 1, 1, 2, 1, 2, 1, 2, 2, 3, 2, 3])
@@ -194,12 +187,12 @@ private func alphaBlock(palette: *const ([8] u8), indices: u64)->Simd.U8x16
     let second = cast #bit(Simd.U16x8, Simd.shuffle(packed, SecondWords))
     let low    = cast #bit(Simd.S16x8, ((first * Shifts) >> 13))
     let high   = cast #bit(Simd.S16x8, ((second * Shifts) >> 13))
-    let lookup = cast #bit(Simd.U8x16, Simd.splat(deref cast(*const u64, palette)))
+    let lookup = cast #bit(Simd.U8x16, Simd.splat(palette))
     return Simd.shuffle(lookup, Simd.packUnsigned(low, high))
 }
 
 #[Swag.Inline]
-private func storeChannelBlock!{FMT: Format}(target: [*] u32, rowStep: s64, red, green: Simd.U8x16)
+private func storeChannelBlock!{FMT: Format}(target: [..] u8, first, rowStep: s64, red, green: Simd.U8x16)
 {
     let opaque = Simd.splat(255_u8)
     let blue   = FMT == .BC4 ? red : Simd.splat(0_u8)
@@ -207,10 +200,10 @@ private func storeChannelBlock!{FMT: Format}(target: [*] u32, rowStep: s64, red,
     let highRG = cast #bit(Simd.U16x8, Simd.interleaveHigh(red, green))
     let lowBA  = cast #bit(Simd.U16x8, Simd.interleaveLow(blue, opaque))
     let highBA = cast #bit(Simd.U16x8, Simd.interleaveHigh(blue, opaque))
-    Simd.store(target, cast #bit(Simd.U32x4, Simd.interleaveLow(lowRG, lowBA)))
-    Simd.store(target + rowStep, cast #bit(Simd.U32x4, Simd.interleaveHigh(lowRG, lowBA)))
-    Simd.store(target + 2 * rowStep, cast #bit(Simd.U32x4, Simd.interleaveLow(highRG, highBA)))
-    Simd.store(target + 3 * rowStep, cast #bit(Simd.U32x4, Simd.interleaveHigh(highRG, highBA)))
+    Slice.storeAt(target, cast(u64, first), cast #bit(Simd.U32x4, Simd.interleaveLow(lowRG, lowBA)))
+    Slice.storeAt(target, cast(u64, first + rowStep), cast #bit(Simd.U32x4, Simd.interleaveHigh(lowRG, lowBA)))
+    Slice.storeAt(target, cast(u64, first + 2 * rowStep), cast #bit(Simd.U32x4, Simd.interleaveLow(highRG, highBA)))
+    Slice.storeAt(target, cast(u64, first + 3 * rowStep), cast #bit(Simd.U32x4, Simd.interleaveHigh(highRG, highBA)))
 }
 
 #[Swag.Inline]
@@ -223,25 +216,42 @@ private func explicitAlphaBlock(indices: u64)->Simd.U8x16
     return nibbles | cast #bit(Simd.U8x16, (cast #bit(Simd.U16x8, nibbles) << 4))
 }
 
-private func decodeRgbaBlockRange!{FMT: Format}(image: *Image, source: [*] const u8, columns, first, end, oneBlock: u64, sourceTopDown: bool)
+// Returns the entry of an alpha palette that the three low bits of `code` select.
+#[Swag.Inline]
+private func paletteValue(palette, code: u64)->u32 => cast(u32, (palette >> ((code & 7) * 8)) & 255)
+
+// How the blocks of a picture lie in the rows of pixels that a function decodes.
+struct BlockShape
 {
-    let width     = cast(u64, image.width)
-    let height    = cast(u64, image.height)
-    let pixels    = cast([*] u32, image.pixels.storage())
-    let rowStride = cast(s64, (image.rowStride / 4))
-    let rowStep   = sourceTopDown ? -rowStride : rowStride
-    for blockY in first until end
+    width:     u64      // Pixels of a row.
+    stride:    u64      // Bytes of a row.
+    columns:   u64      // Blocks of a row of blocks.
+    oneBlock:  u64      // Bytes of a block.
+    topDown:   bool     // The first block belongs to the last rows of pixels.
+    footprint: Footprint
+}
+
+private func decodeRgbaBlockRange!{FMT: Format}(pixels: [..] u8, shape: *const BlockShape, source: [..] const u8)
+{
+    let width     = shape.width
+    let columns   = shape.columns
+    let oneBlock  = shape.oneBlock
+    let rowStride = cast(s64, shape.stride)
+    let height    = pixels.count / shape.stride
+    let rowStep   = shape.topDown ? -rowStride : rowStride
+    for blockY in (height + 3) / 4
     {
         let firstY    = blockY * 4
         let countY    = Math.min(4_u64, height - firstY)
-        let sourceRow = source + blockY * columns * oneBlock
-        let targetY   = sourceTopDown ? height - firstY - 1 : firstY
-        let targetRow = pixels + cast(s64, targetY) * rowStride
+        let sourceRow = source[blockY * columns * oneBlock to][until columns * oneBlock]
+        let targetY   = shape.topDown ? height - firstY - 1 : firstY
+        let targetRow = cast(s64, targetY) * rowStride
         for blockX in columns
         {
             let firstX = blockX * 4
             let countX = Math.min(4_u64, width - firstX)
-            let block  = sourceRow + blockX * oneBlock
+            let block  = sourceRow[blockX * oneBlock to][until oneBlock]
+            let corner = targetRow + cast(s64, firstX) * 4
 
             #static if FMT == .BC7 or
                        FMT == .UASTC or
@@ -256,7 +266,7 @@ private func decodeRgbaBlockRange!{FMT: Format}(image: *Image, source: [*] const
                 }
                 else if FMT == .UASTC
                 {
-                    Uastc.decodeBlock(Swag.makeSlice(block, Uastc.BlockBytes), ref rgba)
+                    Uastc.decodeBlock(block, ref rgba)
                 }
                 else if FMT == .ETC2RGB or FMT == .ETC2PunchThrough
                 {
@@ -265,28 +275,28 @@ private func decodeRgbaBlockRange!{FMT: Format}(image: *Image, source: [*] const
                 else
                 {
                     // The EAC alpha block precedes the color block.
-                    decodeEtc2Block(block + 8, ref rgba)
+                    decodeEtc2Block(block[8 to], ref rgba)
                     decodeEacAlpha(block, ref rgba)
                 }
 
                 for row in countY
                 {
-                    let target = targetRow + cast(s64, row) * rowStep + firstX
-                    Memory.copy(target, ref rgba[row * 4], countX * 4)
+                    let target = pixels[cast(u64, corner + cast(s64, row) * rowStep) to][until countX * 4]
+                    Slice.copy(target, Slice.asBytes(rgba[row * 4 to][until countX]))
                 }
 
                 continue
             }
 
             var colors:                      Simd.U32x4
-            var firstPalette, secondPalette: [8] u8
+            var firstPalette, secondPalette: u64
             var firstIndices, secondIndices: u64
             var colorIndices:                u32
             #static if FMT == .BC1 or FMT == .BC2 or FMT == .BC3
             {
-                let colorBlock = FMT == .BC1 ? block : block + 8
+                let colorBlock = FMT == .BC1 ? block : block[8 to]
                 colors       = colorPalette(colorBlock, FMT != .BC1)
-                colorIndices = readBlockWord(colorBlock + 4)
+                colorIndices = readBlockWord(colorBlock[4 to])
             }
 
             #static if FMT == .BC2
@@ -295,29 +305,29 @@ private func decodeRgbaBlockRange!{FMT: Format}(image: *Image, source: [*] const
             }
             else if FMT == .BC3 or FMT == .BC4 or FMT == .BC5
             {
-                alphaPalette(ref firstPalette, block)
+                firstPalette = alphaPalette(block)
                 firstIndices = loadAlphaBits(block) >> 16
             }
 
             #static if FMT == .BC5
             {
-                alphaPalette(ref secondPalette, block + 8)
-                secondIndices = loadAlphaBits(block + 8) >> 16
+                secondPalette = alphaPalette(block[8 to])
+                secondIndices = loadAlphaBits(block[8 to ]) >> 16
             }
 
             #static if FMT == .BC4 or FMT == .BC5
             {
                 if countX == 4 and countY == 4
                 {
-                    let red = alphaBlock(ref firstPalette, firstIndices)
+                    let red = alphaBlock(firstPalette, firstIndices)
                     #static if FMT == .BC4
                     {
-                        storeChannelBlock!{Format.BC4}(targetRow + firstX, rowStep, red, red)
+                        storeChannelBlock!{Format.BC4}(pixels, corner, rowStep, red, red)
                     }
                     else
                     {
-                        let green = alphaBlock(ref secondPalette, secondIndices)
-                        storeChannelBlock!{Format.BC5}(targetRow + firstX, rowStep, red, green)
+                        let green = alphaBlock(secondPalette, secondIndices)
+                        storeChannelBlock!{Format.BC5}(pixels, corner, rowStep, red, green)
                     }
 
                     continue
@@ -335,7 +345,7 @@ private func decodeRgbaBlockRange!{FMT: Format}(image: *Image, source: [*] const
                     }
                     else
                     {
-                        blockAlpha = alphaBlock(ref firstPalette, firstIndices)
+                        blockAlpha = alphaBlock(firstPalette, firstIndices)
                     }
                 }
             }
@@ -343,20 +353,20 @@ private func decodeRgbaBlockRange!{FMT: Format}(image: *Image, source: [*] const
             // Clip partial blocks once and write each visible row as packed RGBA words.
             for row in countY
             {
-                let target = targetRow + cast(s64, row) * rowStep + firstX
+                let target = pixels[cast(u64, corner + cast(s64, row) * rowStep) to][until countX * 4]
                 if countX == 4
                 {
                     var rgba: Simd.U32x4
                     #static if FMT == .BC4 or FMT == .BC5
                     {
-                        let red = alphaRow(ref firstPalette, cast(u16, ((firstIndices >> (row * 12)) & 0xFFF)))
+                        let red = alphaRow(firstPalette, cast(u16, ((firstIndices >> (row * 12)) & 0xFFF)))
                         #static if FMT == .BC4
                         {
                             rgba = red | 0xFF000000_u32
                         }
                         else
                         {
-                            let green = alphaRow(ref secondPalette, cast(u16, ((secondIndices >> (row * 12)) & 0xFFF)))
+                            let green = alphaRow(secondPalette, cast(u16, ((secondIndices >> (row * 12)) & 0xFFF)))
                             rgba = (red & 255_u32) | (green & 0xFF00_u32) | 0xFF000000_u32
                         }
                     }
@@ -374,7 +384,7 @@ private func decodeRgbaBlockRange!{FMT: Format}(image: *Image, source: [*] const
                         }
                     }
 
-                    Simd.store(target, rgba)
+                    Slice.storeAt(target, 0, rgba)
                     continue
                 }
 
@@ -383,14 +393,14 @@ private func decodeRgbaBlockRange!{FMT: Format}(image: *Image, source: [*] const
                     let pixel = row * 4 + column
                     #static if FMT == .BC4
                     {
-                        let value = cast(u32, firstPalette[(firstIndices >> (pixel * 3)) & 7])
-                        target[column] = 0xFF000000 | (value * 0x010101)
+                        let value = paletteValue(firstPalette, firstIndices >> (pixel * 3))
+                        Slice.storeAt(target, column * 4, 0xFF000000 | (value * 0x010101))
                     }
                     else if FMT == .BC5
                     {
-                        let red   = cast(u32, firstPalette[(firstIndices >> (pixel * 3)) & 7])
-                        let green = cast(u32, secondPalette[(secondIndices >> (pixel * 3)) & 7])
-                        target[column] = 0xFF000000 | red | (green << 8)
+                        let red   = paletteValue(firstPalette, firstIndices >> (pixel * 3))
+                        let green = paletteValue(secondPalette, secondIndices >> (pixel * 3))
+                        Slice.storeAt(target, column * 4, 0xFF000000 | red | (green << 8))
                     }
                     else
                     {
@@ -399,16 +409,16 @@ private func decodeRgbaBlockRange!{FMT: Format}(image: *Image, source: [*] const
                         #static if FMT == .BC2
                         {
                             let alpha = cast(u32, ((firstIndices >> (pixel * 4)) & 15)) * 17
-                            target[column] = (rgb & 0x00FFFFFF) | (alpha << 24)
+                            Slice.storeAt(target, column * 4, (rgb & 0x00FFFFFF) | (alpha << 24))
                         }
                         else if FMT == .BC3
                         {
-                            let alpha = cast(u32, firstPalette[(firstIndices >> (pixel * 3)) & 7])
-                            target[column] = (rgb & 0x00FFFFFF) | (alpha << 24)
+                            let alpha = paletteValue(firstPalette, firstIndices >> (pixel * 3))
+                            Slice.storeAt(target, column * 4, (rgb & 0x00FFFFFF) | (alpha << 24))
                         }
                         else
                         {
-                            target[column] = rgb
+                            Slice.storeAt(target, column * 4, rgb)
                         }
                     }
                 }
@@ -431,22 +441,22 @@ private func parallelBlocks(format: Format)->u64
     }
 }
 
-private func repeatedTextureBlock(source: [*] const u8, blockCount, blockSize: u64)->bool
+private func repeatedTextureBlock(source: [..] const u8, blockSize: u64)->bool
 {
-    let size    = blockCount * blockSize
-    let last    = source + size - blockSize
-    var pattern = Simd.load(source)
+    let size    = source.count
+    let last    = source[size - blockSize to]
+    var pattern = blockSize == 8 ? Simd.splat(0_u8) : Slice.loadAt!{Simd.U8x16}(source, 0)
     if blockSize == 8
     {
-        let word = deref cast(*const u64, source)
-        if deref cast(*const u64, last) != word
+        let word = Slice.loadAt!{u64}(source, 0)
+        if Slice.loadAt!{u64}(last, 0) != word
         {
             return false
         }
 
         pattern = cast #bit(Simd.U8x16, Simd.splat(word))
     }
-    else if not Simd.allTrue(Simd.load(last) == pattern)
+    else if not Simd.allTrue(Slice.loadAt!{Simd.U8x16}(last, 0) == pattern)
     {
         return false
     }
@@ -454,7 +464,7 @@ private func repeatedTextureBlock(source: [*] const u8, blockCount, blockSize: u
     var offset = blockSize == 8 ? 0_u64 : 16_u64
     while size - offset >= 16
     {
-        if not Simd.allTrue(Simd.load(source + offset) == pattern)
+        if not Simd.allTrue(Slice.loadAt!{Simd.U8x16}(source, offset) == pattern)
         {
             return false
         }
@@ -466,29 +476,31 @@ private func repeatedTextureBlock(source: [*] const u8, blockCount, blockSize: u
     return true
 }
 
-private func fillRepeatedTexture!{FMT: Format}(image: *Image, source: [*] const u8, blockSize: u64, sourceTopDown: bool)
+private func fillRepeatedTexture!{FMT: Format}(image: *Image, source: [..] const u8, blockSize: u64, sourceTopDown: bool)
+    where lends image
 {
-    var tile = Image.create(4, 4, .RGBA8)
-    decodeRgbaBlockRange!{FMT}(ref tile, source, 1, 0, 1, blockSize, false)
+    var tile  = Image.create(4, 4, .RGBA8)
+    let shape = BlockShape{width: 4, stride: 16, columns: 1, oneBlock: blockSize}
+    decodeRgbaBlockRange!{FMT}(tile.pixels.toSlice(), ref shape, source[until blockSize])
     let width     = cast(u64, image.width)
     let height    = cast(u64, image.height)
     let rowBytes  = cast(u64, image.rowStride)
-    let pixels    = image.pixels.storage()
+    let pixels    = image.pixels.toSlice()
     let firstRows = Math.min(height, 4_u64)
     for y in firstRows
     {
         let tileRow = sourceTopDown ? (height - y - 1) & 3 : y
-        let sample  = tile.pixels.storage() + tileRow * 16
-        let pattern = Simd.load(sample)
-        let target  = pixels + y * rowBytes
+        let sample  = tile.pixels.toSlice()[tileRow * 16 to][until 16]
+        let pattern = Slice.loadAt!{Simd.U8x16}(sample, 0)
+        let target  = pixels[y * rowBytes to][until rowBytes]
         for i in width / 4
         {
-            Simd.store(target + i * 16, pattern)
+            Slice.storeAt(target, i * 16, pattern)
         }
 
         if width & 3
         {
-            Memory.copy(target + (width & ~3_u64) * 4, sample, (width & 3) * 4)
+            Slice.copy(target[(width & ~3_u64) * 4 to][until (width & 3) * 4], sample[until (width & 3) * 4])
         }
     }
 
@@ -507,7 +519,7 @@ private func fillRepeatedTexture!{FMT: Format}(image: *Image, source: [*] const 
             {
                 // Four rows come before the first batch.
                 let y = batch * batchRows + index
-                Memory.copy(rows.buffer + index * rowBytes, first.storage() + (y & 3) * rowBytes, rowBytes)
+                Slice.copy(rows[index * rowBytes to][until rowBytes], first.toSlice()[(y & 3) * rowBytes to][until rowBytes])
             }
         }
     }
@@ -515,67 +527,90 @@ private func fillRepeatedTexture!{FMT: Format}(image: *Image, source: [*] const 
     {
         for y in firstRows until height
         {
-            Memory.copy(pixels + y * rowBytes, pixels + (y & 3) * rowBytes, rowBytes)
+            Slice.copy(pixels[y * rowBytes to][until rowBytes], pixels[(y & 3) * rowBytes to][until rowBytes])
         }
     }
 }
 
-private func decodeBlockRange!{FMT: Format}(image: *Image, source: [*] const u8, columns, first, end, oneBlock: u64, sourceTopDown: bool, footprint: Footprint)
+private func decodeBlockRange!{FMT: Format}(pixels: [..] u8, shape: *const BlockShape, source: [..] const u8)
 {
     #static if FMT == .BC6HUnsigned or FMT == .BC6HSigned
     {
-        decodeBc6hRange!{FMT == .BC6HSigned}(image, Swag.makeSlice(source, end * columns * 16), columns, first, end, sourceTopDown)
+        decodeBc6hRange!{FMT == .BC6HSigned}(pixels, shape, source)
     }
     else if FMT == .ASTC or FMT == .AstcHdr
     {
-        decodeAstcRange!{FMT == .AstcHdr}(image, Swag.makeSlice(source, end * columns * 16), columns, first, end, sourceTopDown, footprint)
+        decodeAstcRange!{FMT == .AstcHdr}(pixels, shape, source)
     }
     else if isSampleFormat(FMT)
     {
-        decodeSampleRange!{FMT}(image, source, columns, first, end, sourceTopDown)
+        decodeSampleRange!{FMT}(pixels, shape, source)
     }
     else
     {
-        decodeRgbaBlockRange!{FMT}(image, source, columns, first, end, oneBlock, sourceTopDown)
+        decodeRgbaBlockRange!{FMT}(pixels, shape, source)
     }
 }
 
-private func decodeBlocks!{FMT: Format}(image: *Image, source: [*] const u8, columns, rows, oneBlock: u64, sourceTopDown: bool, footprint: Footprint = {})
+private func decodeBlocks!{FMT: Format}(image: *Image, source: [..] const u8, columns, rows, oneBlock: u64, sourceTopDown: bool, footprint: Footprint = {})
+    where lends image
 {
     #static if decodedFormat(FMT) == .RGBA8 and FMT != .ASTC
     {
-        // Scanning encoded blocks costs much less than reconstructing identical rows.
-        if image.byteCount >= 1024 * 1024 and repeatedTextureBlock(source, columns * rows, oneBlock)
+        if image.byteCount >= 1024 * 1024 and repeatedTextureBlock(source, oneBlock)
         {
             fillRepeatedTexture!{FMT}(image, source, oneBlock, sourceTopDown)
             return
         }
     }
 
+    let shape: BlockShape = {
+        width: cast(u64, image.width),
+        stride: cast(u64, image.rowStride),
+        columns: columns,
+        oneBlock: oneBlock,
+        topDown: sourceTopDown,
+        footprint: footprint}
+    let pixels = image.pixels.toSlice()[until cast(u64, image.height) * shape.stride]
     if columns * rows >= parallelBlocks(FMT) and rows >= 8
     {
         let workers = cast(u64, Swag.workerCount())
         if workers > 1
         {
-            // Each batch writes separate rows in either storage orientation. The calling thread
-            // takes part, and smaller batches balance the uneven cost of the block modes.
+            // A last row of blocks that the picture cuts is decoded apart, so that each batch has whole blocks.
+            let blockRow     = footprint.height * shape.stride
+            let cutBytes     = pixels.count % blockRow
+            let wholeRows    = pixels.count / blockRow
+            let whole        = sourceTopDown ? pixels[cutBytes to] : pixels[until wholeRows * blockRow]
             let rowsPerBatch = Math.max(1_u64, rows / (4 * (workers + 1)))
-            let batches      = (rows + rowsPerBatch - 1) / rowsPerBatch
-            parallel for |image, source, columns, rows, oneBlock, sourceTopDown, footprint, rowsPerBatch| batch in batches
+            let plan         = {shape: shape, wholeRows: wholeRows, rowsPerBatch: rowsPerBatch}
+            let batches      = Swag.partsOf(whole, rowsPerBatch * blockRow)
+            parallel for |batches, source, const plan| batch in batches.count()
             {
-                let first = batch * rowsPerBatch
-                let end   = Math.min(first + rowsPerBatch, rows)
-                decodeBlockRange!{FMT}(image, source, columns, first, end, oneBlock, sourceTopDown, footprint)
+                let shape     = ref plan.shape
+                let part      = batches[batch]
+                let count     = part.count / (shape.footprint.height * shape.stride)
+                let lower     = batch * plan.rowsPerBatch
+                let first     = shape.topDown ? plan.wholeRows - lower - count : lower
+                let sourceRow = shape.columns * shape.oneBlock
+                decodeBlockRange!{FMT}(part, shape, source[first * sourceRow to][until count * sourceRow])
+            }
+
+            if cutBytes
+            {
+                let cut = sourceTopDown ? pixels[until cutBytes] : pixels[wholeRows * blockRow to]
+                decodeBlockRange!{FMT}(cut, ref shape, source[wholeRows * columns * oneBlock to])
             }
 
             return
         }
     }
 
-    decodeBlockRange!{FMT}(image, source, columns, 0, rows, oneBlock, sourceTopDown, footprint)
+    decodeBlockRange!{FMT}(pixels, ref shape, source)
 }
 
 internal func decode(image: *Image, source: [..] const u8, format: Format, sourceTopDown = true, footprint: Footprint = {}) fail
+    where lends image
 {
     if isPvrtc(format)
     {
@@ -600,28 +635,29 @@ internal func decode(image: *Image, source: [..] const u8, format: Format, sourc
         }
     }
 
+    let blocks = source[until columns * rows * oneBlock]
     switch #complete format
     {
     case .None, .PVRTC2RGB, .PVRTC2RGBA, .PVRTC4RGB, .PVRTC4RGBA: unreachable
-    case .BC1:              decodeBlocks!{.BC1}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC2:              decodeBlocks!{.BC2}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC3:              decodeBlocks!{.BC3}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC4:              decodeBlocks!{.BC4}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC5:              decodeBlocks!{.BC5}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC6HUnsigned:     decodeBlocks!{.BC6HUnsigned}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC6HSigned:       decodeBlocks!{.BC6HSigned}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC7:              decodeBlocks!{.BC7}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .UASTC:            decodeBlocks!{.UASTC}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .ETC2RGB:          decodeBlocks!{.ETC2RGB}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .ETC2RGBA:         decodeBlocks!{.ETC2RGBA}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC4Signed:        decodeBlocks!{.BC4Signed}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .BC5Signed:        decodeBlocks!{.BC5Signed}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .ETC2PunchThrough: decodeBlocks!{.ETC2PunchThrough}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .EacR11:           decodeBlocks!{.EacR11}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .EacR11Signed:     decodeBlocks!{.EacR11Signed}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .EacRg11:          decodeBlocks!{.EacRg11}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .EacRg11Signed:    decodeBlocks!{.EacRg11Signed}(image, source.buffer, columns, rows, oneBlock, sourceTopDown)
-    case .ASTC, .ASTC4x4:   decodeBlocks!{.ASTC}(image, source.buffer, columns, rows, oneBlock, sourceTopDown, footprint)
-    case .AstcHdr:          decodeBlocks!{.AstcHdr}(image, source.buffer, columns, rows, oneBlock, sourceTopDown, footprint)
+    case .BC1:              decodeBlocks!{.BC1}(image, blocks, columns, rows, oneBlock, sourceTopDown)
+    case .BC2:              decodeBlocks!{.BC2}(image, blocks, columns, rows, oneBlock, sourceTopDown)
+    case .BC3:              decodeBlocks!{.BC3}(image, blocks, columns, rows, oneBlock, sourceTopDown)
+    case .BC4:              decodeBlocks!{.BC4}(image, blocks, columns, rows, oneBlock, sourceTopDown)
+    case .BC5:              decodeBlocks!{.BC5}(image, blocks, columns, rows, oneBlock, sourceTopDown)
+    case .BC6HUnsigned:     decodeBlocks!{.BC6HUnsigned}(image, blocks, columns, rows, oneBlock, sourceTopDown)
+    case .BC6HSigned:       decodeBlocks!{.BC6HSigned}(image, blocks, columns, rows, oneBlock, sourceTopDown)
+    case .BC7:              decodeBlocks!{.BC7}(image, blocks, columns, rows, oneBlock, sourceTopDown)
+    case .UASTC:            decodeBlocks!{.UASTC}(image, blocks, columns, rows, oneBlock, sourceTopDown)
+    case .ETC2RGB:          decodeBlocks!{.ETC2RGB}(image, blocks, columns, rows, oneBlock, sourceTopDown)
+    case .ETC2RGBA:         decodeBlocks!{.ETC2RGBA}(image, blocks, columns, rows, oneBlock, sourceTopDown)
+    case .BC4Signed:        decodeBlocks!{.BC4Signed}(image, blocks, columns, rows, oneBlock, sourceTopDown)
+    case .BC5Signed:        decodeBlocks!{.BC5Signed}(image, blocks, columns, rows, oneBlock, sourceTopDown)
+    case .ETC2PunchThrough: decodeBlocks!{.ETC2PunchThrough}(image, blocks, columns, rows, oneBlock, sourceTopDown)
+    case .EacR11:           decodeBlocks!{.EacR11}(image, blocks, columns, rows, oneBlock, sourceTopDown)
+    case .EacR11Signed:     decodeBlocks!{.EacR11Signed}(image, blocks, columns, rows, oneBlock, sourceTopDown)
+    case .EacRg11:          decodeBlocks!{.EacRg11}(image, blocks, columns, rows, oneBlock, sourceTopDown)
+    case .EacRg11Signed:    decodeBlocks!{.EacRg11Signed}(image, blocks, columns, rows, oneBlock, sourceTopDown)
+    case .ASTC, .ASTC4x4:   decodeBlocks!{.ASTC}(image, blocks, columns, rows, oneBlock, sourceTopDown, footprint)
+    case .AstcHdr:          decodeBlocks!{.AstcHdr}(image, blocks, columns, rows, oneBlock, sourceTopDown, footprint)
     }
 }

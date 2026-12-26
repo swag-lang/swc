@@ -1,3 +1,3 @@
-updated: 20261226T064950Z
-doing: Compiler clean-up: one walk of strongly connected groups (std.compiler.116), then the small duplicates (.119); compile time and memory
-files: ir/groupwalk.swg (new), ir/optimizer/inliner.swg (CallOrder), analysis/borrowsummary.swg (CallGroups), semantic/strict/memory/held.swg (walkNear only)
+updated: 20261226T070431Z
+doing: Compiler: smaller Symbol and FunctionInfo, for the cache and the memory
+files: semantic/attribute.swg, symbol.swg, program.swg, and one-line uses of attributes.foreign/asked/align/pack/commutes/usage

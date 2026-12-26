@@ -22,7 +22,7 @@ struct ByteSink
         buffer:       maybe *ConcatBuffer     // Borrowed destination, when the sink writes to memory.
         origin:       u64            // Count of bytes that the borrowed buffer held when the sink took it.
         fileName:     String         // File the sink writes, empty for a memory sink.
-        pending:      Array!{u8}     // Storage for bytes not yet handed to the file. `pendingCount` tracks the bytes written here.
+        pending:      Array!{u8}     // Window of the bytes not yet handed to the file, whole from the first write on.
         pendingCount: u64            // Number of valid bytes in the write window.
         written:      u64            // Total number of bytes accepted by this sink.
         isFile:       bool           // Whether the sink writes to `stream`.
@@ -134,30 +134,34 @@ impl ByteSink
             return
         }
 
-        let destination = try .prepareFileWrite(count)
-        Slice.copy(destination, bytes)
+        try .prepareFileWrite(count)
+        Slice.copy(.nextBytes(count), bytes)
         .pendingCount += count
         .written      += count
     }
 
     // Returns the bytes that the file does not have yet.
-    private mtd pendingBytes()->[..] u8 => Slice.reservedBytes(ref .pending)[until .pendingCount]
+    private mtd pendingBytes()->[..] u8 => .pending.toSlice()[until .pendingCount]
 
-    // Returns the next `count` bytes of the window, which is written first when it has no room for them.
+    // Returns the next `count` bytes of the window, which 'prepareFileWrite' made ready.
     #[Swag.Inline]
-    private mtd prepareFileWrite(count: u64)->[..] u8 fail
+    private mtd nextBytes(count: u64)->[..] u8 => .pending.toSlice()[.pendingCount until .pendingCount + count]
+
+    // Makes room for `count` bytes in the window, which is written first when it has none.
+    #[Swag.Inline]
+    private mtd prepareFileWrite(count: u64) fail
+        where ends .pending
+        where ends .stream
     {
         if .pendingCount + count > WindowSize
         {
             try .flush()
         }
 
-        if .pending.capacity < WindowSize
+        if .pending.count < WindowSize
         {
-            .pending.reserve(WindowSize)
+            .pending.resize(WindowSize)
         }
-
-        return Slice.reservedBytes(ref .pending)[.pendingCount until .pendingCount + count]
     }
 
     // Appends space for `count` bytes and returns it in a memory sink.
@@ -227,8 +231,8 @@ impl ByteSink
 
             if .isFile
             {
-                let destination = try .prepareFileWrite(Size)
-                Slice.storeAt(destination, 0, value)
+                try .prepareFileWrite(Size)
+                Slice.storeAt(.nextBytes(Size), 0, value)
                 .pendingCount += Size
             }
             else
@@ -329,6 +333,7 @@ impl ByteSink
     // A file I/O failure can leave a partial destination. The sink closes itself, and later
     // writes, patches, and flushes fail with [[Core.Errors.BadParameterError]].
     mtd flush() fail
+        where ends .pending
         where ends .stream
     {
         try .requireOpen()
@@ -417,6 +422,7 @@ impl ByteSink
     // releases the already-poisoned stream: pending bytes are abandoned and the destination may
     // contain a partial stream. Repeated calls do nothing.
     mtd close() fail
+        where ends .pending
         where ends .stream
     {
         if .isFile

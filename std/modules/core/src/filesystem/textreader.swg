@@ -31,12 +31,13 @@ impl TextReader
 {
     // Refills the buffer from the stream and skips a byte-order mark on the first refill.
     mtd readBuffer() fail
+        where locks Core
         where ends .buffer
     {
         .byteSeek = 0
         .buffer.clear()
-        .buffer.count = try .stream.read(Slice.reservedBytes(ref .buffer))
-        .sizeHint     = .buffer.count ? .sizeHint - Math.min(.sizeHint, .buffer.count) : 0
+        discard try .stream.appendTo(ref .buffer, .buffer.capacity)
+        .sizeHint = .buffer.count ? .sizeHint - Math.min(.sizeHint, .buffer.count) : 0
         if not .checkPreamble
         {
             return
@@ -48,15 +49,14 @@ impl TextReader
               .buffer.count < Bom.count and
               Slice.equals(.buffer.toSlice(), Bom[until .buffer.count])
         {
-            let count = try .stream.read(Slice.reservedBytes(ref .buffer)[.buffer.count until Bom.count])
+            let count = try .stream.appendTo(ref .buffer, Bom.count - .buffer.count)
             if not count
             {
                 .sizeHint = 0
                 break
             }
 
-            .buffer.count += count
-            .sizeHint     -= Math.min(.sizeHint, count)
+            .sizeHint -= Math.min(.sizeHint, count)
         }
 
         .checkPreamble = false
@@ -77,6 +77,7 @@ public impl TextReader
     //
     // The reader must be closed. A leading UTF-8 byte-order mark is skipped.
     mtd open(fullName: string) fail
+        where locks Core
         where ends .buffer
         where ends .stream
     {
@@ -107,6 +108,7 @@ public impl TextReader
     // [[Core.Errors.InvalidFormatError]].
     #[Swag.Safety(.Overflow, false)]
     mtd readLine(result: *String)->bool fail
+        where locks Core
         where ends .buffer
         where ends result
     {
@@ -163,7 +165,7 @@ public impl TextReader
                 cursor += 1
             }
 
-            deref result += cast(string, content[segmentBegin until cursor])
+            result.append(cast(string, content[segmentBegin until cursor]))
 
             // The line continues in the next refill; at end of file it ends here.
             if cursor == content.count

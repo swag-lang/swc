@@ -1,4 +1,5 @@
 #global namespace Globalization
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 using Swag
 
@@ -33,9 +34,10 @@ public struct CurrencyFormatInfo
 
 public impl CurrencyFormatInfo
 {
-    internal mtd const appendPositive(result: *String, number: string)
-        where ends result
+    // Returns `number` with the symbol where a positive amount has it.
+    internal mtd const withSymbol(number: string)->String
     {
+        var result: #returntype
         switch #complete .positivePattern
         {
         case .SymbolBefore:
@@ -56,6 +58,8 @@ public impl CurrencyFormatInfo
             result.append(' '_u8)
             result.append(.symbol)
         }
+
+        return result
     }
 
     // Formats an amount with this currency convention and the supplied numeric convention.
@@ -64,28 +68,28 @@ public impl CurrencyFormatInfo
         let negative = value < 0 and not numberFormat.roundsToZero(value, .decimalDigits)
         let number   = numberFormat.format(Math.abs(value), decimals: .decimalDigits, grouped: true)
 
-        var result: #returntype
         if not negative
         {
-            .appendPositive(ref result, number)
-            return result
+            return .withSymbol(number)
         }
+
+        var result: #returntype
 
         switch #complete .negativePattern
         {
         case .SignBeforeSymbol:
             result.append(numberFormat.negativeSign)
-            .appendPositive(ref result, number)
+            result.append(.withSymbol(number))
 
         case .SignBeforeNumber:
             var signed: String
             signed.append(numberFormat.negativeSign)
             signed.append(number)
-            .appendPositive(ref result, signed)
+            result.append(.withSymbol(signed))
 
         case .Parentheses:
             result.append('('_u8)
-            .appendPositive(ref result, number)
+            result.append(.withSymbol(number))
             result.append(')'_u8)
         }
 

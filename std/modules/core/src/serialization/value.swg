@@ -621,7 +621,9 @@ public impl Value
             fail SerializationError{"serialization array index is out of range"}
         }
 
-        .payload.items[index] = value
+        // `value` can be this array.
+        var copy = value
+        .payload.items[index] = #move copy
         .legacyArrayEncoding  = false
         .recomputeArrayKindState()
     }
@@ -816,7 +818,9 @@ public impl Value
         }
         else
         {
-            .payload.record.fields[index].value = value
+            // `value` can be this record.
+            var copy = value
+            .payload.record.fields[index].value = #move copy
         }
     }
 

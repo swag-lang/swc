@@ -1,5 +1,6 @@
 #global public
 #global namespace File
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Identifies a file and its observed revision on the local host.
 //
@@ -105,6 +106,7 @@ impl Version
 // Missing targets report [[Core.Errors.FileNotFoundError]]. Non-regular files report
 // [[Core.Errors.BadParameterError]]. Other host or filesystem errors are propagated.
 func version(fileName: string)->Version fail
+    where locks Core
 {
     let memory = memoryFileData(fileName)
     if memory.version.host == .Memory

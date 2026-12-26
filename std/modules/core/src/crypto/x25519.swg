@@ -244,13 +244,12 @@ internal func x25519Pow252Minus3(value: X25519Field)->X25519Field => x25519Power
 
 internal func x25519Decode(data: [..] const u8)->X25519Field
 {
-    let bytes = data.buffer
     return {limbs: [
-        Math.readLittleEndian!{u64}(bytes) & FieldLimbMask,
-        (Math.readLittleEndian!{u64}(bytes + 6) >> 3) & FieldLimbMask,
-        (Math.readLittleEndian!{u64}(bytes + 12) >> 6) & FieldLimbMask,
-        (Math.readLittleEndian!{u64}(bytes + 19) >> 1) & FieldLimbMask,
-        (Math.readLittleEndian!{u64}(bytes + 24) >> 12) & FieldLimbMask]}
+        Math.readLittleEndian!{u64}(data, 0) & FieldLimbMask,
+        (Math.readLittleEndian!{u64}(data, 6) >> 3) & FieldLimbMask,
+        (Math.readLittleEndian!{u64}(data, 12) >> 6) & FieldLimbMask,
+        (Math.readLittleEndian!{u64}(data, 19) >> 1) & FieldLimbMask,
+        (Math.readLittleEndian!{u64}(data, 24) >> 12) & FieldLimbMask]}
 }
 
 internal func x25519Encode(value: X25519Field, destination: [..] u8)

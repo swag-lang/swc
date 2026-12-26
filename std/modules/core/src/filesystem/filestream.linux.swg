@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace File
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Encode fd + 1 so descriptor zero is distinct from the closed handle sentinel.
 internal func nativeFileHandle(descriptor: s32)->FileHandle
@@ -220,6 +221,7 @@ internal impl FileStream
 
     // A discontinuous read can leave the actual native cursor where it was.
     mtd readFileRangeTrackingPosition(offset: u64, buffer: [..] u8, position: *u64)->bool fail
+        where locks Core
     {
         if deref position == offset
         {
@@ -231,6 +233,7 @@ internal impl FileStream
 
     // Leaves a zero-filled hole between writes to a new regular file.
     mtd padNewFile(start, end: u64, final: bool) fail
+        where locks Core
     {
         let count = end - start
         if count < 4096

@@ -8,6 +8,31 @@ internal struct LinuxProcessState
     next: maybe *LinuxProcessState
 }
 
+// Returns a state that has no process, which 'freeProcessState' or 'releaseProcessNative' ends.
+internal func createProcessState()->*LinuxProcessState fail
+    where result from nothing
+{
+    let memory = Linux.calloc(1, #sizeof(LinuxProcessState))
+    if not memory
+    {
+        try Errors.failLinuxError(Linux.ENOMEM)
+    }
+
+    return cast(*LinuxProcessState, unwrap memory)
+}
+
+// Gives back the memory of a state.
+internal func freeProcessState(state: *LinuxProcessState) => Linux.free(state)
+
+// Asks for the end of a child, and gives the native result.
+internal func waitChild(pid: s32, status: *s32, options: s32)->s32
+{
+    #[Swag.Trusted("The system writes one number")]
+    {
+        return Linux.waitpid(pid, status, options)
+    }
+}
+
 // Returns whether a status that `waitpid` reported ends the process rather than stopping it.
 internal func hasProcessEnded(status: s32)->bool => Linux.WIFEXITED(status) or Linux.WIFSIGNALED(status)
 
@@ -48,7 +73,7 @@ private func processReaperEntry(_: maybe *void)->maybe *void
             }
 
             var status: s32
-            let reaped = Linux.waitpid(state.pid, ref status, Linux.WNOHANG)
+            let reaped = waitChild(state.pid, ref status, Linux.WNOHANG)
             if (reaped > 0 and hasProcessEnded(status)) or
                (reaped < 0 and Linux.errno() == Linux.ECHILD)
             {
@@ -122,7 +147,7 @@ internal func releaseProcessNative(state: *LinuxProcessState)
         for
         {
             var status: s32
-            let result = Linux.waitpid(state.pid, ref status, 0)
+            let result = waitChild(state.pid, ref status, 0)
             if result > 0 and hasProcessEnded(status)
             {
                 break

@@ -1,5 +1,6 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace Input
+#global #[Swag.StrictSafety]
 
 public impl Keyboard
 {
@@ -210,7 +211,14 @@ public impl Keyboard
                 return false
             }
 
-            defer Linux.free(pointer)
+            defer
+            {
+                #[Swag.Trusted("The server library gave this reply, and nothing uses it after this scope")]
+                {
+                    Linux.free(pointer)
+                }
+            }
+
             return (pointer.mask & button) != 0
         }
 

@@ -144,15 +144,16 @@ internal
         maxProbes:     [2] u32     // Probe limits before and after finding a 32-byte match.
         greedyParsing: bool        // Takes a match immediately instead of checking the next position.
 
-        lookaheadPos:     u32              // Source position of the first byte not yet coded.
-        dictSize:         u32              // Number of already coded bytes a match can reach back into.
-        lzCodeBufAddr:    maybe [*] u8     // Next free byte of 'lzCodeBuf'.
-        lzFlags:          maybe *u8        // Flag byte of the current group of eight records, one bit per match.
-        outputBufAddr:    maybe [*] u8     // Next output byte of the block being coded.
-        outputBufEndAddr: maybe [*] u8     // Limit past which a block no longer fits the output buffer.
-        numFlagsLeft:     u32              // Records left before 'lzFlags' is full.
-        totalLzBytes:     u32              // Input bytes covered by the pending records.
-        lzCodeBufDictPos: u32              // Source position of the first byte covered by the pending records.
+        lookaheadPos:     u32     // Source position of the first byte not yet coded.
+        dictSize:         u32     // Number of already coded bytes a match can reach back into.
+        recordsEnd:       u32     // Index of the next free byte of 'lzCodeBuf'.
+        flagIndex:        u32     // Index in 'lzCodeBuf' of the flag byte of the current group of eight records, written once the group is full.
+        flags:            u32     // The flags of this group, one bit per match, from the high bit of the byte.
+        outputEnd:        u32     // Index of the next free byte of 'outputBuf'.
+        outputLimit:      u32     // Limit past which a block no longer fits the output buffer.
+        numFlagsLeft:     u32     // Records left before the flag byte is full.
+        totalLzBytes:     u32     // Input bytes covered by the pending records.
+        lzCodeBufDictPos: u32     // Source position of the first byte covered by the pending records.
 
         bitsIn:    u32     // Number of valid bits in 'bitBuffer'.
         bitBuffer: u32     // Output bits not yet written as a whole byte.
@@ -168,7 +169,7 @@ internal
 
         lzCodeBuf: [LzCodeBufSize] u8     // Pending literal and match records of the current block.
 
-        outputBuf: [OutBufSize] u8     // Staging buffer used when the destination lacks room for a whole block.
+        outputBuf: [OutBufSize] u8     // The block being coded, before it goes to the destination.
 
         // Inserted links are overwritten before each valid search. The bucket
         // heads and the final unindexed position are reset for every stream.
@@ -298,6 +299,7 @@ public struct Deflate
 
     private
     {
+        #[Swag.Owns]
         state:     maybe *Compressor     // Compressor state, allocated on first compressed stream.
         stored:    bool     // Writes stored blocks directly when no compression is requested.
         initFlags: CompressionFlags = CompressionFlags.Default     // Flags 'init' was given.
@@ -335,40 +337,37 @@ impl Deflate
     {
         with let state = unwrap .state
         {
-            .compressFlags    = flags
-            .maxProbes[0]     = 1 + ((flags & 0xFFF) + 2) / 3
-            .greedyParsing    = (flags & GreedyParsing) != 0
-            .maxProbes[1]     = 1 + (((flags & 0xFFF) >> 2) + 2) / 3
-            .lzCodeBufAddr    = ref .lzCodeBuf[1]
-            .lzFlags          = ref .lzCodeBuf[0]
-            .numFlagsLeft     = 8
-            .outputBufAddr    = .outputBuf
-            .outputBufEndAddr = .outputBuf
+            .compressFlags = flags
+            .maxProbes[0]  = 1 + ((flags & 0xFFF) + 2) / 3
+            .greedyParsing = (flags & GreedyParsing) != 0
+            .maxProbes[1]  = 1 + (((flags & 0xFFF) >> 2) + 2) / 3
+            .recordsEnd    = 1
+            .flagIndex     = 0
+            .numFlagsLeft  = 8
         }
     }
 
     mtd recordLiteral(literal: u8)
     {
-        let d       = unwrap .state
-        let records = unwrap d.lzCodeBufAddr
-        records[0]              = literal
-        d.lzCodeBufAddr         += 1
-        d.totalLzBytes          += 1
-        d.huffCount[0, literal] += 1
+        let d = unwrap .state
+        d.lzCodeBuf[d.recordsEnd] = literal
+        d.recordsEnd              += 1
+        d.totalLzBytes            += 1
+        d.huffCount[0, literal]   += 1
         .endRecord(0)
     }
 
     mtd recordMatch(length, distance: u32)
     {
         let d         = unwrap .state
-        let records   = unwrap d.lzCodeBufAddr
+        let records   = d.lzCodeBuf[d.recordsEnd until d.recordsEnd + 3]
         let matchLen  = length - MinMatchLen
         let matchDist = distance - 1
-        records[0]      = cast(u8, matchLen)
-        records[1]      = Math.byteAt(matchDist, 0)
-        records[2]      = Math.byteAt(matchDist, 1)
-        d.lzCodeBufAddr += 3
-        d.totalLzBytes  += length
+        records[0]     = cast(u8, matchLen)
+        records[1]     = Math.byteAt(matchDist, 0)
+        records[2]     = Math.byteAt(matchDist, 1)
+        d.recordsEnd   += 3
+        d.totalLzBytes += length
 
         let small = SmallDistSym[matchDist & 511]
         let large = LargeDistSym[(matchDist >> 8) & 127]
@@ -380,24 +379,26 @@ impl Deflate
     // Shifts the kind of the record just written into the current flag byte, and reserves the next
     // flag byte after each group of eight records.
     #[Swag.Inline]
-    mtd endRecord(flag: u8)
+    mtd endRecord(flag: u32)
     {
-        let d     = unwrap .state
-        let flags = unwrap d.lzFlags
-        deref flags    = (deref flags >> 1) | flag
+        let d = unwrap .state
+        d.flags        = (d.flags >> 1) | flag
         d.numFlagsLeft -= 1
         if d.numFlagsLeft == 0
         {
-            d.numFlagsLeft  = 8
-            d.lzFlags       = d.lzCodeBufAddr
-            d.lzCodeBufAddr += 1
+            d.lzCodeBuf[d.flagIndex] = cast(u8, d.flags)
+            d.numFlagsLeft = 8
+            d.flagIndex    = d.recordsEnd
+            d.recordsEnd   += 1
         }
     }
 
     // Fifteen consecutive chain entries can be checked together once their links are
     // known to be contiguous. The caller charges five groups of three probes.
-    #[Swag.Inline, Swag.Safety(.All, false)]
-    mtd canSkipConsecutiveProbes(current: [*] const u8, pos, origin, maxDist, length: u32, boundary: u16)->bool
+    //
+    // `source` ends where the next match can, and `length` is less than its part after `origin`.
+    #[Swag.Inline]
+    mtd canSkipConsecutiveProbes(source: [..] const u8, pos, origin, maxDist, length: u32, boundary: u16)->bool
     {
         if pos < 16
         {
@@ -418,8 +419,13 @@ impl Deflate
         }
 
         const Offsets = cast(Simd.U16x8, [0_u16, 1, 2, 3, 4, 5, 6, 7])
-        let nearer  = Simd.load(ref d.next[pos - 7])
-        let farther = Simd.load(ref d.next[pos - 15])
+        var nearer, farther: Simd.U16x8
+        #[Swag.Trusted("'pos' is at least 16 and is the index of a link above, so the sixteen links that end there are in the array")]
+        {
+            nearer  = Simd.load(ref d.next[pos - 7])
+            farther = Simd.load(ref d.next[pos - 15])
+        }
+
         if not Simd.allTrue(nearer == Simd.splat(cast(u16, (next - 7))) + Offsets) or
            not Simd.allTrue(farther == Simd.splat(cast(u16, (next - 15))) + Offsets)
         {
@@ -427,9 +433,9 @@ impl Deflate
         }
 
         // The sixteen-byte loads include one leading byte before the first candidate.
-        let oldest     = current - distance
-        let ending     = Simd.load(oldest + length - 1)
-        let before     = Simd.load(oldest + length - 2)
+        let oldest     = origin - distance + length
+        let ending     = Slice.loadAt!{Simd.U8x16}(source, oldest - 1)
+        let before     = Slice.loadAt!{Simd.U8x16}(source, oldest - 2)
         let pair       = Math.littleEndianToNative(boundary)
         let last       = cast(u8, pair & 255)
         let nextBeyond = cast(u8, pair >> 8)
@@ -437,13 +443,12 @@ impl Deflate
         return (Simd.bitmask(matches) & 0xFFFE) == 0
     }
 
-    #[Swag.Safety(.All, false)]
-    mtd findMatch!{DETECT_RUNS: bool}(current: [*] const u8, laPos, maxDist, maxMatchLen: u32, matchDistAddr, matchLenAddr: *u32)
+    mtd findMatch!{DETECT_RUNS: bool}(source: [..] const u8, laPos, maxDist, maxMatchLen: u32, matchDistAddr, matchLenAddr: *u32)
     {
         let d = unwrap .state
 
         var matchLen = deref matchLenAddr
-        if maxMatchLen <= matchLen
+        if not matchLen or maxMatchLen <= matchLen
         {
             return
         }
@@ -461,9 +466,12 @@ impl Deflate
         let goodMatch     = matchLen >= 32 or (matchLen >= 6 and laPos >= LzDictSize)
         var numProbesLeft = d.maxProbes[goodMatch ? 1 : 0]
 
+        // The candidates start in the first 'maxDist' bytes of this window, and the current position follows them.
+        let window = source[laPos - maxDist until laPos + maxMatchLen]
+
         // An improving match must include both bytes at the current boundary.
-        var boundarySource = current + matchLen - 1
-        var boundary       = cast([*] const u16, boundarySource)[0]
+        var boundaryAt = maxDist + matchLen - 1
+        var boundary   = Slice.loadAt!{u16}(window, boundaryAt)
 
         for
         {
@@ -481,7 +489,7 @@ impl Deflate
                 #[Swag.Mixin, Swag.CalleeReturn]
                 func probe()
                 {
-                    nextProbePos = d.next[probePos]
+                    nextProbePos = d.next[cast(u16, probePos)]
                     if not nextProbePos
                     {
                         return
@@ -494,9 +502,12 @@ impl Deflate
                     }
 
                     probePos = DETECT_RUNS ? nextProbePos & LzDictSizeMask : nextProbePos
-                    if cast([*] const u16, boundarySource - dist)[0] == boundary
+                    #[Swag.Trusted("'dist' is at most 'maxDist', the length of the match is not zero, and the load of the boundary read the two bytes 'dist' later")]
                     {
-                        break
+                        if cast([*] const u16, window.buffer + boundaryAt - dist)[0] == boundary
+                        {
+                            break
+                        }
                     }
                 }
 
@@ -508,7 +519,7 @@ impl Deflate
                 // chains of failures can advance several groups at once.
                 while DETECT_RUNS and
                       numProbesLeft > 5 and
-                      .canSkipConsecutiveProbes(current, probePos, laPos, maxDist, matchLen, boundary)
+                      .canSkipConsecutiveProbes(source, probePos, laPos, maxDist, matchLen, boundary)
                 {
                     probePos      -= 15
                     numProbesLeft -= 5
@@ -520,8 +531,7 @@ impl Deflate
                 break
             }
 
-            let candidate = current - dist
-            let probeLen  = commonPrefixLength(current, candidate, 0, maxMatchLen)
+            let probeLen = commonPrefixLength(window, maxDist, maxDist - dist, 0, maxMatchLen)
             if probeLen > matchLen
             {
                 deref matchDistAddr = dist
@@ -532,8 +542,8 @@ impl Deflate
                     return
                 }
 
-                boundarySource = current + matchLen - 1
-                boundary       = cast([*] const u16, boundarySource)[0]
+                boundaryAt = maxDist + matchLen - 1
+                boundary   = Slice.loadAt!{u16}(window, boundaryAt)
             }
         }
     }
@@ -544,8 +554,7 @@ impl Deflate
     // sequence before the current one, so there is nothing to walk. It runs only where the
     // chain came back with nothing, which is exactly where three bytes are worth the pair of
     // codes they cost. The caller guarantees three bytes remain at the current position.
-    #[Swag.Safety(.All, false)]
-    mtd findShortMatch(current: [*] const u8, origin, history: u32, matchDistAddr, matchLenAddr: *u32)
+    mtd findShortMatch(source: [..] const u8, origin, history: u32, matchDistAddr, matchLenAddr: *u32)
     {
         let d    = unwrap .state
         let head = cast(u32, d.prev3[origin & LzDictSizeMask])
@@ -560,7 +569,8 @@ impl Deflate
             return
         }
 
-        let candidate = current - dist
+        let current   = source[origin until origin + MinMatchLen]
+        let candidate = source[origin - dist until origin - dist + MinMatchLen]
         if candidate[0] != current[0] or candidate[1] != current[1] or candidate[2] != current[2]
         {
             return
@@ -578,11 +588,10 @@ impl Deflate
         d.bitsIn    += bitCount
         while d.bitsIn >= 8
         {
-            if d.outputBufAddr < d.outputBufEndAddr
+            if d.outputEnd < d.outputLimit
             {
-                let outputBufAddr = unwrap d.outputBufAddr
-                deref outputBufAddr = cast(u8, d.bitBuffer)
-                d.outputBufAddr     += 1
+                d.outputBuf[d.outputEnd] = cast(u8, d.bitBuffer)
+                d.outputEnd += 1
             }
 
             d.bitBuffer >>= 8
@@ -590,9 +599,11 @@ impl Deflate
         }
     }
 
-    func radixSortSyms(numSyms: u32, sym0, sym1: [*] SymFreq)->[*] SymFreq
+    // Sorts the symbols of `sym0` by frequency, with `sym1` of the same size as scratch, and returns the one that has the result.
+    func radixSortSyms(sym0, sym1: [..] SymFreq)->[..] SymFreq
         where result from sym0 or sym1
     {
+        let numSyms = cast(u32, sym0.count)
         var hist: [256 * 2] u32
         for i in numSyms
         {
@@ -612,14 +623,14 @@ impl Deflate
         var passShift = 0_u16
         for pass in totalPasses
         {
-            let pHist  = cast([*] u32, ref hist[pass << 8])
+            let counts = hist[pass << 8 until (pass + 1) << 8]
             var curOfs = 0
 
             var offsets: [256] u32
             for i in 256
             {
                 offsets[i] = curOfs
-                curOfs     += pHist[i]
+                curOfs     += counts[i]
             }
 
             for i in numSyms
@@ -636,8 +647,9 @@ impl Deflate
         return curSym
     }
 
-    func calculateMinimumRedundancy(symFreq: [*] SymFreq, n: u32)
+    func calculateMinimumRedundancy(symFreq: [..] SymFreq)
     {
+        let n = cast(u32, symFreq.count)
         if n == 0
         {
             return
@@ -714,7 +726,7 @@ impl Deflate
         }
     }
 
-    func huffmanEnforceMaxCodeSize(numCodes: [*] s32, codeListLen, maxCodeSize: u32)
+    func huffmanEnforceMaxCodeSize(numCodes: [..] s32, codeListLen, maxCodeSize: u32)
     {
         if codeListLen <= 1
         {
@@ -776,8 +788,8 @@ impl Deflate
                 numUsedSyms += 1
             }
 
-            let syms = radixSortSyms(numUsedSyms, syms0, syms1)
-            calculateMinimumRedundancy(syms, numUsedSyms)
+            let syms = radixSortSyms(syms0[until numUsedSyms], syms1[until numUsedSyms])
+            calculateMinimumRedundancy(syms)
 
             for i in numUsedSyms
             {
@@ -786,8 +798,8 @@ impl Deflate
 
             huffmanEnforceMaxCodeSize(numCodes, numUsedSyms, codeSizeLimit)
 
-            Memory.clear(ref d.huffCodeSizes[tableNum], #sizeof(d.huffCodeSizes[tableNum]))
-            Memory.clear(ref d.huffCodes[tableNum], #sizeof(d.huffCodes[tableNum]))
+            Slice.clear(d.huffCodeSizes[tableNum][0 until])
+            Slice.clear(d.huffCodes[tableNum][0 until])
 
             for var i = 1, j = numUsedSyms; i <= codeSizeLimit; i += 1
             {
@@ -819,8 +831,8 @@ impl Deflate
     {
         let d = unwrap .state
 
-        Memory.copy(ref d.huffCodeSizes[0, 0], FixedLength, #sizeof(FixedLength))
-        Memory.copy(ref d.huffCodeSizes[1, 0], FixedDist, #sizeof(FixedDist))
+        Slice.copy(d.huffCodeSizes[0][until FixedLength.count], FixedLength)
+        Slice.copy(d.huffCodeSizes[1][until FixedDist.count], FixedDist)
         .optimizeHuffmanTable(0, 288, 15, true)
         .optimizeHuffmanTable(1, 32, 15, true)
 
@@ -849,7 +861,7 @@ impl Deflate
         }
 
         packer.finish()
-        Memory.copy(ref d.huffCount[2, 0], packer.counts, #sizeof(packer.counts))
+        Slice.copy(d.huffCount[2][until packer.counts.count], packer.counts)
         .optimizeHuffmanTable(2, MaxHuffSymbols2, 7, false)
 
         var numBitLengths = MaxHuffSymbols2
@@ -896,8 +908,8 @@ impl Deflate
     mtd compressLzCodes()->bool
     {
         let d           = unwrap .state
-        var output      = unwrap d.outputBufAddr
-        let limit       = unwrap d.outputBufEndAddr
+        var output      = d.outputEnd
+        let limit       = d.outputLimit
         var pending     = cast(u64, d.bitBuffer)
         var pendingBits = d.bitsIn
 
@@ -908,8 +920,8 @@ impl Deflate
             if count and output < limit
             {
                 // The block buffer has sixteen bytes past this logical limit.
-                cast([*] u64, output)[0] = Math.littleEndianToNative(pending)
-                output += Math.min(cast(u64, limit - output), cast(u64, count))
+                Slice.storeAt(d.outputBuf, output, Math.littleEndianToNative(pending))
+                output += Math.min(limit - output, count)
             }
 
             pending     >>= count * 8
@@ -928,20 +940,23 @@ impl Deflate
             pendingBits += count
         }
 
-        var flags = 1_u32
-        for var lzCodes = cast([*] u8, ref d.lzCodeBuf[0]); lzCodes < d.lzCodeBufAddr; flags >>= 1
+        let recordsEnd = d.recordsEnd
+        var flags      = 1_u32
+        for var next = 0_u32; next < recordsEnd; flags >>= 1
         {
             if flags == 1
             {
-                flags   = cast(u32, deref lzCodes) | 0x100
-                lzCodes += 1
+                flags = cast(u32, d.lzCodeBuf[next]) | 0x100
+                next  += 1
             }
 
+            // The buffer has room for these four bytes after any record.
+            let record = Math.littleEndianToNative(Slice.loadAt!{u32}(d.lzCodeBuf, next))
             if flags & 1
             {
-                let matchLen  = cast(u32, lzCodes[0])
-                let matchDist = cast(u32, Math.make16(lzCodes[2], lzCodes[1]))
-                lzCodes += 3
+                let matchLen  = record & 0xFF
+                let matchDist = (record >> 8) & 0xFFFF
+                next += 3
 
                 let lenSymbol = LenSym[matchLen]
                 let lenBits   = cast(u32, d.huffCodeSizes[0, lenSymbol])
@@ -969,17 +984,17 @@ impl Deflate
             }
             else
             {
-                let literal = deref lzCodes
-                lzCodes += 1
+                let literal = record & 0xFF
+                next += 1
                 append(cast(u64, d.huffCodes[0, literal]), cast(u32, d.huffCodeSizes[0, literal]))
             }
         }
 
         append(cast(u64, d.huffCodes[0, 256]), cast(u32, d.huffCodeSizes[0, 256]))
         drainBytes()
-        d.outputBufAddr = output
-        d.bitBuffer     = cast(u32, pending)
-        d.bitsIn        = pendingBits
+        d.outputEnd = output
+        d.bitBuffer = cast(u32, pending)
+        d.bitsIn    = pendingBits
         return output < limit
     }
 
@@ -1019,37 +1034,35 @@ impl Deflate
     // Codes the pending records as one block, or stores the bytes they cover when that is smaller,
     // and appends it to `result`.
     mtd flushBlock(result: *Array!{u8}, source: [..] const u8, finish: bool, continued = false)
+        where ends result
     {
         let d = unwrap .state
 
         // The aligned continuation can need two bytes for its header plus LEN/NLEN.
         const ContinuationBytes = 6
-        let staged = result.capacity - result.count < OutBufSize
-        let start  = staged ? cast([*] u8, ref d.outputBuf[0]) : result.storage() + result.count
-        d.outputBufAddr    = start
-        d.outputBufEndAddr = start + OutBufSize - 16 - (continued ? ContinuationBytes : 0)
+        d.outputEnd   = 0
+        d.outputLimit = OutBufSize - 16 - (continued ? ContinuationBytes : 0)
 
         // Complete the last flag byte, or drop it when no record uses it.
-        let flags = unwrap d.lzFlags
-        deref flags     = cast(u8, (deref flags >> cast(u8, d.numFlagsLeft)))
-        d.lzCodeBufAddr -= d.numFlagsLeft == 8 ? 1 : 0
+        d.lzCodeBuf[d.flagIndex] = cast(u8, d.flags >> d.numFlagsLeft)
+        d.recordsEnd -= d.numFlagsLeft == 8 ? 1 : 0
 
         .putBits(finish and not continued ? 1 : 0, 1)
-        let blockStart = d.outputBufAddr
+        let blockStart = d.outputEnd
         let savedBits  = d.bitBuffer
         let savedCount = d.bitsIn
 
         #[Swag.Mixin]
         func rewind()
         {
-            d.outputBufAddr = blockStart
-            d.bitBuffer     = savedBits
-            d.bitsIn        = savedCount
+            d.outputEnd = blockStart
+            d.bitBuffer = savedBits
+            d.bitsIn    = savedCount
         }
 
         let fits = .compressBlock((d.compressFlags & ForceAllStaticBlocks) or (d.totalLzBytes < 48))
         if d.totalLzBytes and
-           (d.outputBufAddr - blockStart + 1) >= d.totalLzBytes and
+           (d.outputEnd - blockStart + 1) >= d.totalLzBytes and
            (d.lookaheadPos - d.lzCodeBufDictPos) <= d.dictSize
         {
             rewind()
@@ -1057,10 +1070,10 @@ impl Deflate
 
             // Stored bytes are already aligned. The logical limit also applies
             // to the direct copy, just as it does to each call to putBits.
-            let destination = unwrap d.outputBufAddr
-            let count       = Math.min(cast(u64, d.totalLzBytes), cast(u64, (d.outputBufEndAddr - destination)))
-            Memory.copy(destination, source.buffer + d.lzCodeBufDictPos, count)
-            d.outputBufAddr += count
+            let count = Math.min(d.totalLzBytes, d.outputLimit - d.outputEnd)
+            let from  = d.lzCodeBufDictPos
+            Slice.copy(d.outputBuf[d.outputEnd until d.outputEnd + count], source[from until from + count])
+            d.outputEnd += count
         }
         else if not fits
         {
@@ -1071,7 +1084,7 @@ impl Deflate
         if continued
         {
             // An empty stored block ends this fragment on a byte boundary.
-            d.outputBufEndAddr += ContinuationBytes
+            d.outputLimit += ContinuationBytes
             .putBits(0, 1)
             .putStoredHeader(0)
         }
@@ -1080,34 +1093,21 @@ impl Deflate
             .alignBits()
         }
 
-        Memory.clear(ref d.huffCount[0, 0], cast(u64, #sizeof(d.huffCount[0, 0])) * MaxHuffSymbols0)
-        Memory.clear(ref d.huffCount[1, 0], cast(u64, #sizeof(d.huffCount[1, 0])) * MaxHuffSymbols1)
-        d.lzCodeBufAddr    = cast([*] u8, ref d.lzCodeBuf[0]) + 1
-        d.lzFlags          = ref d.lzCodeBuf[0]
+        Slice.clear(d.huffCount[0][until MaxHuffSymbols0])
+        Slice.clear(d.huffCount[1][until MaxHuffSymbols1])
+        d.recordsEnd       = 1
+        d.flagIndex        = 0
         d.numFlagsLeft     = 8
         d.lzCodeBufDictPos += d.totalLzBytes
         d.totalLzBytes     = 0
 
-        let written = cast(u64, (d.outputBufAddr - start))
-
-        // The destination belongs to the caller, and can end before the next block.
-        d.outputBufAddr    = d.outputBuf
-        d.outputBufEndAddr = d.outputBuf
-        if staged
-        {
-            result.add(Swag.makeSlice(start, written))
-        }
-        else
-        {
-            result.count += written
-        }
+        result.add(d.outputBuf[until d.outputEnd])
     }
 
     mtd const shouldFlushBlock()->bool
     {
         let d = unwrap .state
-        let recordsEnd = cast([*] u8, ref d.lzCodeBuf[LzCodeBufSize - 8])
-        if d.lzCodeBufAddr > recordsEnd
+        if d.recordsEnd > LzCodeBufSize - 8
         {
             return true
         }
@@ -1118,8 +1118,7 @@ impl Deflate
         }
 
         // Flush a large block when its records no longer promise useful compression.
-        let recordBytes    = cast(u32, (d.lzCodeBufAddr - cast([*] u8, ref d.lzCodeBuf[0])))
-        let estimatedBytes = (recordBytes * 115) >> 7
+        let estimatedBytes = (d.recordsEnd * 115) >> 7
         return estimatedBytes >= d.totalLzBytes
     }
 
@@ -1129,32 +1128,26 @@ impl Deflate
         const HeaderBytes = 5
         let blockCount = source.count / StoredBlockBytes + 1
         result.reserve(result.count + source.count + blockCount * HeaderBytes)
-        var output = result.storage() + result.count
         var offset = 0_u64
         for
         {
             let remaining = source.count - offset
             let final     = remaining < StoredBlockBytes
             let bytes     = Math.min(remaining, cast(u64, StoredBlockBytes))
-            output[0] = final and not continued ? 1 : 0
-            output[1] = cast(u8, (bytes & 255))
-            output[2] = cast(u8, (bytes >> 8))
-            output[3] = ~output[1]
-            output[4] = ~output[2]
-            if bytes
-            {
-                Memory.copy(output + HeaderBytes, source.buffer + offset, bytes)
-            }
-
-            output += HeaderBytes + bytes
+            var header: [HeaderBytes] u8
+            header[0] = final and not continued ? 1 : 0
+            header[1] = cast(u8, (bytes & 255))
+            header[2] = cast(u8, (bytes >> 8))
+            header[3] = ~header[1]
+            header[4] = ~header[2]
+            result.add(header)
+            result.add(source[offset until offset + bytes])
             offset += bytes
             if final
             {
                 break
             }
         }
-
-        result.count += source.count + blockCount * HeaderBytes
     }
 
     // Sample the input before selecting the loop that detects uniform runs.
@@ -1167,12 +1160,13 @@ impl Deflate
             return false
         }
 
-        let sample  = source.buffer + (source.count - SampleBytes) / 2
+        let start   = (source.count - SampleBytes) / 2
+        let sample  = source[start until start + SampleBytes]
         var matches = 0
         for index in SampleBytes / MinBulkRunBytes
         {
-            let block = sample + index * MinBulkRunBytes
-            if Deflate.allBytesMatch(block, MinBulkRunBytes, block[0])
+            let block = sample[index * MinBulkRunBytes until (index + 1) * MinBulkRunBytes]
+            if Deflate.allBytesMatch(block, block[0])
             {
                 matches += 1
                 if matches == 4
@@ -1186,13 +1180,14 @@ impl Deflate
     }
 
     #[Swag.NoInline]
-    func allBytesMatch(source: [*] const u8, count: u32, value: u8)->bool
+    func allBytesMatch(source: [..] const u8, value: u8)->bool
     {
+        let count   = source.count
         let pattern = Simd.splat(value)
-        var offset  = 0_u32
+        var offset  = 0_u64
         while count - offset >= 16
         {
-            if Simd.anyTrue(Simd.load(source + offset) != pattern)
+            if Simd.anyTrue(Slice.loadAt!{Simd.U8x16}(source, offset) != pattern)
             {
                 return false
             }
@@ -1231,8 +1226,8 @@ impl Deflate
             }
 
             let previous = Simd.splat(cast(u16, (insPos + index - 1))) + Sequence
-            Simd.store(ref d.next[pos], previous)
-            Simd.store(ref d.prev3[pos], previous)
+            Slice.storeAt(d.next, pos, previous)
+            Slice.storeAt(d.prev3, pos, previous)
             index += 8
         }
 
@@ -1265,15 +1260,15 @@ impl Deflate
             // Small streams only visit buckets named by their four-byte windows.
             for offset in Math.max(source.count, 3_u64) - 3
             {
-                let window = Math.bigEndianToNative(cast([*] const u32, source.buffer + offset)[0])
+                let window = Math.bigEndianToNative(Slice.loadAt!{u32}(source, offset))
                 d.hash[windowHash(window)] = 0
                 d.hash3[shortHash(window)] = 0
             }
         }
         else
         {
-            Memory.clear(ref d.hash[0], #sizeof(d.hash))
-            Memory.clear(ref d.hash3[0], #sizeof(d.hash3))
+            Slice.clear(d.hash)
+            Slice.clear(d.hash3)
         }
 
         if source.count >= 3 and source.count - 3 < LzDictSize
@@ -1287,43 +1282,40 @@ impl Deflate
     }
 
     mtd compressLiterals(result: *Array!{u8}, source: [..] const u8)
+        where ends result
     {
         let d      = unwrap .state
-        let input  = source.buffer
         let size   = cast(u32, source.count)
         var origin = 0_u32
         while origin < size
         {
             let count   = Math.min(size - origin, cast(u32, StoredBlockBytes))
-            let current = input + origin
+            let current = source[origin until origin + count]
             let groups  = count >> 3
             let tail    = count & 7
-            var target  = cast([*] u8, ref d.lzCodeBuf[0])
-            for index in count
+            var target  = 0_u32
+            for byte in current
             {
-                d.huffCount[0, current[index]] += 1
+                d.huffCount[0, byte] += 1
             }
 
             // Each group starts with a zero flag byte and holds eight literal bytes.
             for index in groups
             {
-                let word = cast([*] const u64, current + index * 8)[0]
-                target[0] = 0
-                cast([*] u64, target + 1)[0] = word
-                target    += 9
+                let word = Slice.loadAt!{u64}(current, index * 8)
+                d.lzCodeBuf[target] = 0
+                Slice.storeAt(d.lzCodeBuf, target + 1, word)
+                target += 9
             }
 
-            target[0] = 0
-            if tail
-            {
-                Memory.copy(target + 1, current + groups * 8, tail)
-            }
-
-            d.lzCodeBufAddr = target + 1 + tail
-            d.lzFlags       = target
-            d.numFlagsLeft  = 8 - tail
-            d.totalLzBytes  = count
-            origin          += count
+            d.lzCodeBuf[target] = 0
+            Slice.copy(d.lzCodeBuf[target + 1 until target + 1 + tail], current[groups * 8 to])
+            d.recordsEnd   = target + 1 + tail
+            d.flagIndex    = target
+            d.flags        = 0
+            d.numFlagsLeft = 8 - tail
+            d.totalLzBytes = count
+            origin         += count
             if count == StoredBlockBytes
             {
                 let lookahead = Math.min(size - (origin - 1), cast(u32, MaxMatchLen))
@@ -1336,9 +1328,9 @@ impl Deflate
 
     // Distance-one parsing needs no match index.
     mtd compressRuns(result: *Array!{u8}, source: [..] const u8)
+        where ends result
     {
         let d      = unwrap .state
-        let input  = source.buffer
         let size   = cast(u32, source.count)
         var origin = 0_u32
         while origin < size
@@ -1347,8 +1339,8 @@ impl Deflate
             var run       = 0_u32
             if origin and (origin & LzDictSizeMask) != 1 and lookahead >= MinMatchLen
             {
-                let current = input + origin
-                let pattern = cast([*] const u32, current - 1)[0]
+                let current = source[origin until origin + lookahead]
+                let pattern = Slice.loadAt!{u32}(source, origin - 1)
                 if pattern == (pattern & 255) * 0x01010101
                 {
                     let value    = cast(u8, (pattern & 255))
@@ -1356,7 +1348,7 @@ impl Deflate
                     run = MinMatchLen
                     while lookahead - run >= 16
                     {
-                        let mask = Simd.bitmask(Simd.load(current + run) == repeated)
+                        let mask = Simd.bitmask(Slice.loadAt!{Simd.U8x16}(current, run) == repeated)
                         if mask != 0xFFFF
                         {
                             run += Math.trailingZeros((~mask) & 0xFFFF)
@@ -1381,7 +1373,7 @@ impl Deflate
             }
             else
             {
-                .recordLiteral(input[origin])
+                .recordLiteral(source[origin])
             }
 
             origin += length
@@ -1394,14 +1386,21 @@ impl Deflate
         }
     }
 
-    // Returns how many of the first `limit` bytes are equal, given that the first `known` are.
-    #[Swag.Inline, Swag.Safety(.All, false)]
-    func commonPrefixLength(current, previous: [*] const u8, known, limit: u32)->u32
+    // Returns how many of the first `limit` bytes from `current` equal the ones from `previous`, given that the first `known` are.
+    #[Swag.Inline]
+    func commonPrefixLength(source: [..] const u8, current, previous, known, limit: u32)->u32
     {
+        let first  = source[current until current + limit]
+        let second = source[previous until previous + limit]
         var length = known
         while limit - length >= #sizeof(Simd.U8x16)
         {
-            let equal = Simd.bitmask(Simd.load(current + length) == Simd.load(previous + length))
+            var equal: u32
+            #[Swag.Trusted("The two slices have 'limit' bytes, and sixteen of them are left at 'length'")]
+            {
+                equal = Simd.bitmask(Simd.load(first.buffer + length) == Simd.load(second.buffer + length))
+            }
+
             if equal != 0xFFFF
             {
                 return length + Math.trailingZeros((~equal) & 0xFFFF)
@@ -1410,7 +1409,7 @@ impl Deflate
             length += #sizeof(Simd.U8x16)
         }
 
-        while length < limit and current[length] == previous[length]
+        while length < limit and first[length] == second[length]
         {
             length += 1
         }
@@ -1418,45 +1417,42 @@ impl Deflate
         return length
     }
 
-    #[Swag.Safety(.All, false)]
     mtd compressFastMatches!{Tagged: bool}(result: *Array!{u8}, source: [..] const u8)
+        where ends result
     {
         let d         = unwrap .state
-        let input     = source.buffer
         let inputSize = cast(u32, source.count)
 
-        // Reuse the chain storage for the two recent positions and any hash tags.
+        // Reuse the chain storage for the two recent positions, which are read together, and any hash tags.
         const TagBits = 8_u32
         const TagMask = (1_u32 << TagBits) - 1
         #assert(LzHashSize * #sizeof(u32) <= LzDictSize * 2 * #sizeof(u16))
-        let matchHeads = cast([*] u32, ref d.next[0])
-        Memory.clear(matchHeads, LzHashSize * #sizeof(u32))
+        Slice.clear(d.next[until LzHashSize * 2])
         #static if Tagged
         {
-            Memory.clear(ref d.hash[0], #sizeof(d.hash))
+            Slice.clear(d.hash)
         }
 
-        Memory.clear(ref d.hash3[0], #sizeof(d.hash3))
+        Slice.clear(d.hash3)
         var origin = 0_u32
         while origin < inputSize
         {
-            let current         = input + origin
             let lookahead       = Math.min(inputSize - origin, cast(u32, MaxMatchLen))
             let history         = Math.min(origin, LzDictSize - lookahead)
             var length          = 1_u32
             var matchedDistance = 0_u32
             if lookahead >= 4
             {
-                let word   = cast([*] const u32, current)[0]
+                let word   = Slice.loadAt!{u32}(source, origin)
                 let window = Math.bigEndianToNative(word)
                 let mixed  = window * LzHashMultiplier
                 let key    = mixed >> LzHashDiscard
                 let tag    = (mixed >> (LzHashDiscard - TagBits)) & TagMask
                 let key3   = shortHash(window)
-                var heads  = matchHeads[key]
+                var heads  = Slice.loadAt!{u32}(d.next, key * 2)
                 var tags   = Tagged ? cast(u32, d.hash[key]) : 0_u32
                 let head3  = d.hash3[key3]
-                matchHeads[key] = (heads << 16) | cast(u32, cast(u16, origin))
+                Slice.storeAt(d.next, key * 2, (heads << 16) | cast(u32, cast(u16, origin)))
                 #static if Tagged
                 {
                     d.hash[key] = cast #wrap (u16, (tags << TagBits) | tag)
@@ -1478,10 +1474,9 @@ impl Deflate
                        distance and
                        distance <= history
                     {
-                        let candidate = current - distance
-                        if cast([*] const u32, candidate)[0] == word
+                        if Slice.loadAt!{u32}(source, origin - distance) == word
                         {
-                            let count = commonPrefixLength(current, candidate, 4, lookahead)
+                            let count = commonPrefixLength(source, origin, origin - distance, 4, lookahead)
                             if count > length
                             {
                                 length = count
@@ -1503,11 +1498,11 @@ impl Deflate
                        shortDistance <= history and
                        shortDistance < ShortMatchLimit
                     {
-                        let candidate  = current - shortDistance
-                        let difference = Math.bigEndianToNative(cast([*] const u32, candidate)[0]) ^ window
+                        let candidate  = origin - shortDistance
+                        let difference = Math.bigEndianToNative(Slice.loadAt!{u32}(source, candidate)) ^ window
                         if (difference >> 8) == 0
                         {
-                            length = difference ? 3 : commonPrefixLength(current, candidate, 4, lookahead)
+                            length = difference ? 3 : commonPrefixLength(source, origin, candidate, 4, lookahead)
                             matchedDistance = shortDistance
                         }
                     }
@@ -1520,7 +1515,7 @@ impl Deflate
             }
             else
             {
-                .recordLiteral(current[0])
+                .recordLiteral(source[origin])
             }
 
             origin += length
@@ -1544,9 +1539,9 @@ impl Deflate
     }
 
     mtd compress!{DETECT_RUNS: bool}(result: *Array!{u8}, source: [..] const u8)
+        where ends result
     {
         let d         = unwrap .state
-        let input     = source.buffer
         let inputSize = cast(u32, source.count)
         var origin:   u32
         var position: u32
@@ -1559,15 +1554,15 @@ impl Deflate
             let limit     = Math.max(origin + lookahead, 3_u32) - 3
             if DETECT_RUNS and
                limit - position >= MinBulkRunBytes and
-               Deflate.allBytesMatch(input + position, limit - position + 3, input[position])
+               Deflate.allBytesMatch(source[position until limit + 3], source[position])
             {
-                .linkRepeatedWindows(position, limit - position, input[position])
+                .linkRepeatedWindows(position, limit - position, source[position])
                 position = limit
             }
 
             while position < limit
             {
-                let window = Math.bigEndianToNative(cast([*] const u32, input + position)[0])
+                let window = Math.bigEndianToNative(Slice.loadAt!{u32}(source, position))
                 let hash   = windowHash(window)
                 let hash3  = shortHash(window)
                 let slot   = position & LzDictSizeMask
@@ -1587,12 +1582,11 @@ impl Deflate
             var curMatchDist = 0_u32
             var curMatchLen  = d.savedMatchLen ? d.savedMatchLen : cast(u32, (MinMatchLen - 1))
 
-            let current = input + origin
-            let curPos  = origin & LzDictSizeMask
-            .findMatch!{DETECT_RUNS}(current, origin, history, lookahead, ref curMatchDist, ref curMatchLen)
+            let curPos = origin & LzDictSizeMask
+            .findMatch!{DETECT_RUNS}(source, origin, history, lookahead, ref curMatchDist, ref curMatchLen)
             if not curMatchDist and history and lookahead >= MinMatchLen
             {
-                .findShortMatch(current, origin, history, ref curMatchDist, ref curMatchLen)
+                .findShortMatch(source, origin, history, ref curMatchDist, ref curMatchLen)
             }
 
             if ((curMatchLen == MinMatchLen) and (curMatchDist >= ShortMatchLimit)) or
@@ -1616,7 +1610,7 @@ impl Deflate
                     }
                     else
                     {
-                        .deferMatch(current[0], curMatchLen, curMatchDist)
+                        .deferMatch(source[origin], curMatchLen, curMatchDist)
                     }
                 }
                 else
@@ -1628,7 +1622,7 @@ impl Deflate
             }
             else if not curMatchDist
             {
-                .recordLiteral(current[0])
+                .recordLiteral(source[origin])
             }
             else if d.greedyParsing or (curMatchLen >= 128)
             {
@@ -1637,7 +1631,7 @@ impl Deflate
             }
             else
             {
-                .deferMatch(current[0], curMatchLen, curMatchDist)
+                .deferMatch(source[origin], curMatchLen, curMatchDist)
             }
 
             Swag.assert(lookahead >= lenToMove)
@@ -1653,6 +1647,7 @@ impl Deflate
 
     // Codes `source` with the match search that suits its contents.
     mtd compressMatches(result: *Array!{u8}, source: [..] const u8)
+        where ends result
     {
         let fast     = ((unwrap .state).compressFlags & FastMatching) != 0
         let repeated = hasRepeatedRuns(source)
@@ -1721,8 +1716,15 @@ public impl Deflate
 
     // Releases the compressor state.
     mtd opDrop()
+        where ends .state
     {
-        Memory.delete(.state)
+        if .state
+        {
+            #[Swag.Trusted("The compressor comes from 'init', and nothing uses it after this")]
+            {
+                Memory.free(.state, #sizeof(Compressor))
+            }
+        }
     }
 
     // Prepares the compressor for `level` and `strategy`.
@@ -1740,12 +1742,18 @@ public impl Deflate
 
         if not .state
         {
-            .state = cast(*Compressor, Memory.alloc(#sizeof(Compressor), alignment: #alignof(Compressor), hint: #stringof(Compressor)))
+            #[Swag.Trusted("The block has the size and the alignment of the compressor, whose fields are all numbers")]
+            {
+                .state = cast(*Compressor, Memory.alloc(#sizeof(Compressor), alignment: #alignof(Compressor), hint: #stringof(Compressor)))
+            }
         }
 
-        let d     = .state
-        let bytes = cast([*] u8, ref d.next[0]) - cast([*] u8, d)
-        Memory.clear(d, cast(u64, bytes))
+        let d = .state
+        #[Swag.Trusted("The field is in the compressor, and only numbers come before it. The indexes after it are written before a search reads them")]
+        {
+            Memory.clear(d, cast(u64, cast([*] u8, ref d.next[0]) - cast([*] u8, d)))
+        }
+
         .setup(createCompFlagsFromZipParams(level, strategy))
     }
 

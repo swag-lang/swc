@@ -1,6 +1,7 @@
 //! Format: JPEG XL splines.
 //! Role: Reads the curves of a frame and draws their Gaussian strokes over its color planes.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 #global #[Swag.Safety(.NaN, false)]
@@ -153,7 +154,9 @@ func placeDots(points: [..] const SplinePoint, limit: u64)->Array!{SplineDot} fa
 
 struct SplineReader
 {
-    input:  *BitInput
+    #[Swag.View]
+    input: *BitInput
+
     coding: EntropyCode
     run:    ResidualRun
 }

@@ -1,6 +1,7 @@
 //! Format: JPEG XL modular reversible palette writing.
 //! Role: Packs exact indexed rasters for images with a small number of colors.
 
+#global #[Swag.StrictSafety]
 #global namespace Jxl
 #global private
 
@@ -22,7 +23,7 @@ struct PaletteMap
 }
 
 #[Swag.Inline]
-func colorKey(source: [*] const u8, channels, red, blue: u32)->u32
+func colorKey(source: [..] const u8, channels, red, blue: u32)->u32
 {
     let rgb = cast(u32, source[red]) | (cast(u32, source[1]) << 8) | (cast(u32, source[blue]) << 16)
     return rgb | (channels == 4 ? cast(u32, source[3]) << 24 : 0_u32)
@@ -41,22 +42,29 @@ func paletteSlot(table: *const PaletteMap, palette: *const PaletteImage, key: u3
 }
 
 func writeIndices!{T}(result: *PaletteImage, table: *const PaletteMap, image: *const Image, width, height, channels, red, blue: u32)
+    where ends result.indices
 {
-    let source            = image.pixels.storage()
-    let sourceStride      = cast(u64, image.rowStride)
-    let destination       = cast([*] T, result.indices.pixels.storage())
-    let destinationStride = cast(u64, result.indices.rowStride) / #sizeof(T)
-    for y in height
+    let source       = image.pixels.toSlice()
+    let sourceStride = cast(u64, image.rowStride)
+    var target       = Image.create(cast(s32, width), cast(s32, height), #sizeof(T) == 2 ? .Gray16 : .Gray8)
+    let targetStride = cast(u64, target.rowStride)
+    var indices: Array!{T}
+    indices.resizeUninitialized(width)
+    for y in cast(u64, height)
     {
-        let row     = source + y * sourceStride
-        let indices = destination + y * destinationStride
-        for x in width
+        let row = source[y * sourceStride to][until cast(u64, width) * channels]
+        for x in indices.count
         {
-            let key  = colorKey(row + x * channels, channels, red, blue)
+            let key  = colorKey(row[x * channels to], channels, red, blue)
             let slot = paletteSlot(table, result, key)
             indices[x] = cast(T, table.slots[slot] - 1)
         }
+
+        let bytes = Slice.asBytes(indices.toSlice())
+        Slice.copy(target.pixels.toSlice()[y * targetStride to][until bytes.count], bytes)
     }
+
+    result.indices = #move target
 }
 
 internal func makePalette(image: *const Image, width, height, channels: u32, swapped: bool)->PaletteImage
@@ -69,15 +77,15 @@ internal func makePalette(image: *const Image, width, height, channels: u32, swa
 
     var table: PaletteMap
     let stride = cast(u64, image.rowStride)
-    let source = image.pixels.storage()
+    let source = image.pixels.toSlice()
     let red    = swapped ? 2_u32 : 0_u32
     let blue   = 2 - red
     for y in height
     {
-        let row = source + y * stride
+        let row = source[y * stride to][until cast(u64, width) * channels]
         for x in width
         {
-            let key  = colorKey(row + x * channels, channels, red, blue)
+            let key  = colorKey(row[cast(u64, x) * channels to], channels, red, blue)
             let slot = paletteSlot(ref table, ref result, key)
             if not table.slots[slot]
             {
@@ -102,7 +110,6 @@ internal func makePalette(image: *const Image, width, height, channels: u32, swa
         return #move result
     }
 
-    result.indices = Image.create(cast(s32, width), cast(s32, height), wide ? .Gray16 : .Gray8)
     if wide
     {
         writeIndices!{u16}(ref result, ref table, image, width, height, channels, red, blue)
@@ -128,10 +135,10 @@ func writePaletteSamples!{Sample, Runs: bool}(output: *BitOutput, model: *const 
     }
 
     var run: OutputRun
-    writeRow!{u8, Sample, Runs, true}(output, model, ref run, colors[0].buffer, colors[0].buffer, palette.count, 1)
+    writeRow!{u8, Sample, Runs, true}(output, model, ref run, colors[0][until palette.count], colors[0][until palette.count], 1)
     for c in 1 until channels
     {
-        writeRow!{u8, Sample, Runs, false}(output, model, ref run, colors[c].buffer, colors[c - 1].buffer, palette.count, 1)
+        writeRow!{u8, Sample, Runs, false}(output, model, ref run, colors[c][until palette.count], colors[c - 1][until palette.count], 1)
     }
 
     if Runs
@@ -141,6 +148,7 @@ func writePaletteSamples!{Sample, Runs: bool}(output: *BitOutput, model: *const 
 }
 
 internal func writePalette!{Sample}(output: *BitOutput, model: *const EncodeModel, palette: *const PaletteImage, channels: u32) fail
+    where ends output.bytes
 {
     output.put(2, 3)     // Shared prediction tree and default weighted settings.
     output.put(2, 1)     // One transform.

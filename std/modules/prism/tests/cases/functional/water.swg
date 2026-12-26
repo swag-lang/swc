@@ -93,7 +93,7 @@ func waterTestFrames()->[9] Pixel.Image
     expect texture.update(ref calm)
     bodies[0] = {halfSize: {3, 3}, simulation: texture.surface(), waveHeight: 0, foam: 0}
     expect renderer.renderViews(ref world, views)
-    result[6] = expect gpu.readTarget(target)
+    result[6]      = expect gpu.readTarget(target)
     bodies[0].foam = 2.5
     expect renderer.renderViews(ref world, views)
     result[7] = expect gpu.readTarget(target)
@@ -116,9 +116,9 @@ func waterWetnessFrames()->[4] Pixel.Image
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}, brdfTableSize: 16, brdfTableSamples: 16})
-    var scene    = waterTestBeach()
-    scene.materials[0].unlit           = false
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false}, brdfTableSize: 16, brdfTableSamples: 16})
+    var scene        = waterTestBeach()
+    scene.materials[0].unlit = false
     scene.materials[0].wetnessResponse = 1
     expect renderer.upload(ref scene)
     Swag.require((renderer.materials[0].key & ShaderKey.SurfaceLayersBit) != 0)
@@ -129,7 +129,7 @@ func waterWetnessFrames()->[4] Pixel.Image
     let target = expect gpu.createTarget({width: WaterWidth, height: WaterHeight})
     defer gpu.destroyTarget(target)
     let camera = OrbitCamera{target: {0, -0.3, 2.1}, pitch: Angle.fromDegrees(27), distance: 9, sceneRadius: 16}
-    var views: [1] RenderView = [{view: renderer.createView(), camera: camera, target: target, settings: cpuRenderSettings(), background: {0.32, 0.48, 0.7, 1}}]
+    var views:  [1] RenderView = [{view: renderer.createView(), camera: camera, target: target, settings: cpuRenderSettings(), background: {0.32, 0.48, 0.7, 1}}]
     var result: #returntype
     expect renderer.renderViews(ref world, views)
     result[0] = expect gpu.readTarget(target)
@@ -141,9 +141,10 @@ func waterWetnessFrames()->[4] Pixel.Image
     }
 
     var simulation = expect ShallowWater.create({width: 20, height: 20, origin: {-5, -3}, cellSize: 0.5,
-                                                 level: 0.75, dryingTime: 0.5}, bed)
+                                                 level: 0.75, dryingTime: 0.5},
+                                                bed)
     var texture = expect ShallowWaterTexture.create(gpu, ref simulation)
-    let fields = [texture.surfaceWetness()]
+    let fields  = [texture.surfaceWetness()]
     views[0].wetnessFields = fields
     expect renderer.renderViews(ref world, views)
     Swag.require(livePasses(ref renderer, "water surface") == 0)
@@ -167,8 +168,8 @@ func waterWetnessFrames()->[4] Pixel.Image
 
 #test
 {
-    let frames = waterWetnessFrames()
-    var changed = 0_u32
+    let frames   = waterWetnessFrames()
+    var changed  = 0_u32
     var keptPost = 0_u32
     for y in WaterHeight
     {
@@ -193,9 +194,9 @@ func waterWetnessFrames()->[4] Pixel.Image
 #test
 {
     let frames = waterTestFrames()
-    var waterPixels, animatedPixels, retainedPost = 0_u32
+    var waterPixels, animatedPixels, retainedPost     = 0_u32
     var changedOcean, changedSimulation, changedCrest = 0_u32
-    var changedTurbidity, retainedTurbidPost = 0_u32
+    var changedTurbidity, retainedTurbidPost          = 0_u32
     for y in WaterHeight
     {
         for x in WaterWidth
@@ -236,8 +237,8 @@ func waterWetnessFrames()->[4] Pixel.Image
     let device = expect openCpuTestDevice()
     defer closeCpuTestDevice(device)
     let gpu: IDevice = device
-    var renderer = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
-                                                 brdfTableSize: 16, brdfTableSamples: 16})
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                    brdfTableSize: 16, brdfTableSamples: 16})
     var scene = waterTestBeach()
     expect renderer.upload(ref scene)
     var world: RenderWorld
@@ -251,8 +252,8 @@ func waterWetnessFrames()->[4] Pixel.Image
     let camera = OrbitCamera{target: {0, -0.3, 2.1}, pitch: Angle.fromDegrees(52),
                              distance: 5, sceneRadius: 16}
     let bodies: [1] WaterSurface = [{halfSize: {8, 8}, waveHeight: 0, rippleStrength: 0, foam: 0}]
-    var views: [1] RenderView = [{view: renderer.createView(), camera: camera, target: target,
-                                  settings: cpuRenderSettings(), waterBodies: bodies}]
+    var views:  [1] RenderView   = [{view: renderer.createView(), camera: camera, target: target,
+                                     settings: cpuRenderSettings(), waterBodies: bodies}]
     expect renderer.renderViews(ref world, views)
     let first = expect gpu.readTarget(target)
     views[0].waterTime = 1.65
@@ -291,7 +292,7 @@ func waterWetnessFrames()->[4] Pixel.Image
     water[0].turbidityTint = {0.3, 1.1, 0.2}
     requireError(try renderer.renderViews(ref world, views), Errors.BadParameterError)
     water[0].turbidityTint = {0.3, 0.6, 0.2}
-    views[0].waterTime = Swag.F64.Inf
+    views[0].waterTime     = Swag.F64.Inf
     requireError(try renderer.renderViews(ref world, views), Errors.BadParameterError)
     Swag.require(renderer.frames.frameCount() == 0 and not renderer.water.indexBuffer.isValid())
 }
@@ -347,12 +348,12 @@ func waterWetnessFrames()->[4] Pixel.Image
         deref cell = -1.6
     }
 
-    var grid = ShallowWaterDesc{width: 24, height: 24, cellSize: 0.5, origin: {-6, -2}, level: -0.95}
-    var low = expect ShallowWater.create(grid, bed)
-    var texture = expect ShallowWaterTexture.create(gpu, ref low)
+    var grid      = ShallowWaterDesc{width: 24, height: 24, cellSize: 0.5, origin: {-6, -2}, level: -0.95}
+    var low       = expect ShallowWater.create(grid, bed)
+    var texture   = expect ShallowWaterTexture.create(gpu, ref low)
     var simulated = body
     simulated[0].simulation = texture.surface()
-    views[0].waterBodies = simulated
+    views[0].waterBodies    = simulated
     expect renderer.renderViews(ref world, views)
     Swag.require(livePasses(ref renderer, "water camera medium") == 0)
 
@@ -366,14 +367,18 @@ func waterWetnessFrames()->[4] Pixel.Image
     expect renderer.renderViews(ref world, views)
     Swag.require(livePasses(ref renderer, "water camera medium") == 0)
 
-    views[0].camera = {target: {0, 0.008, 0.2}, distance: 4.8, nearClip: 0.060, sceneRadius: 16}
+    views[0].camera      = {target: {0, 0.008, 0.2}, distance: 4.8, nearClip: 0.060, sceneRadius: 16}
     views[0].waterBodies = []
     expect renderer.renderViews(ref world, views)
     let bare = expect gpu.readTarget(target)
-    views[0].waterBodies = body
+    var flat = body
+    flat[0].reflectionDistance = 0
+    flat[0].rippleStrength     = 0
+    views[0].waterBodies       = flat
     expect renderer.renderViews(ref world, views)
     let split = expect gpu.readTarget(target)
     Swag.require(livePasses(ref renderer, "water camera medium") == 1)
+    Swag.require(livePasses(ref renderer, "waterline mask") == 1)
     var air, underwater = 0_u32
     for y in WaterHeight / 4
     {
@@ -382,6 +387,26 @@ func waterWetnessFrames()->[4] Pixel.Image
             air += waterPixelDelta(bare.pixelColor(x, y), split.pixelColor(x, y)) <= 1 ? 1 : 0
             let bottom = WaterHeight - 1 - y
             underwater += waterPixelDelta(bare.pixelColor(x, bottom), split.pixelColor(x, bottom)) > 8 ? 1 : 0
+        }
+    }
+
+    Swag.require(air > WaterWidth * WaterHeight / 5)
+    Swag.require(underwater > WaterWidth * WaterHeight / 8)
+
+    // Keep the fill ratio while moving the camera port back from the eye.
+    views[0].camera.target.y = 0.032
+    views[0].camera.nearClip = 0.24
+    expect renderer.renderViews(ref world, views)
+    let fartherNear = expect gpu.readTarget(target)
+    air        = 0
+    underwater = 0
+    for y in WaterHeight / 4
+    {
+        for x in WaterWidth
+        {
+            air += waterPixelDelta(bare.pixelColor(x, y), fartherNear.pixelColor(x, y)) <= 1 ? 1 : 0
+            let bottom = WaterHeight - 1 - y
+            underwater += waterPixelDelta(bare.pixelColor(x, bottom), fartherNear.pixelColor(x, bottom)) > 8 ? 1 : 0
         }
     }
 

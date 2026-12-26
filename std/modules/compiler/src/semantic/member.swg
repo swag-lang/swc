@@ -421,6 +421,15 @@ func fieldOf(body: *Body, subject: Operand, name: NameId, node: NodeId)->Operand
             return Operand.error()
         }
 
+        // The bytes of a union come from any of its fields, and only a number takes all of them.
+        if body.builder.isStrict and
+           layout.tag == Native.Invalid and
+           body.typeOf(layout.type).flags & .Union and
+           not acceptsAnyBytes(ref program.types, field.type)
+        {
+            markRaw(body, .Union, node)
+        }
+
         if body.isConstant and
            subject.kind == .Data and
            not requireWholeAddresses(body, field.type, subject.bits + field.offset, body.sizeOf(field.type), node)

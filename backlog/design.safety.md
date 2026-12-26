@@ -628,6 +628,16 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   structs, the code and the data.
 - Next: `resolveEnds` (`strict/values/end.swg`) and `endOf` still resolve the end of types that nothing ends, which adds at most 20 types
   to `gui` and 2 to `clock.swgs`. Once they only read what is known, the assert also takes the types and their fields.
+- Decided: an allocator only takes locks of the level "Swag", the one of the runtime, and nothing is taken under such a lock
+  (`threads.allocator_lock.swg`, `driver.strictallocator.swg`). A request had the level of the locks of each allocator of the program. So a
+  function of `core` that never locks was refused as soon as the workspace had `heldmemory.swg` of the compiler, and accepted alone.
+- Limit: an allocator of a source that is not strict answers for itself. `swc audit` lists them.
+- For step 3: these locks of the runtime do not fit, because something else runs under them. `TaskGroup.failureLock` and `ParallelFailure.mutex` cover
+  the copy of an error, which allocates and runs its `opPostCopy`: the copy can be made before the lock. `Once.lock` covers the closure
+  that makes the value, and has its own level for that. `waitUntilWork` calls its condition under the lock of the scheduler.
+- For step 3: these locks of the runtime are taken one under the other, and need an order of levels there: the diagnostic lock of the allocator, then the
+  one of its segments or of its lists of blocks, then the one of the arenas. The one of the scheduler comes before those of its lists of
+  tasks. The one of the debug symbols comes before the one of their files on Linux.
 - Limit: `Condition.wait` without a limit in `thread.linux.swg`, `process.reaper` and `taskgraph.swg` is trusted code of step 3.
 - Next: `wait`, `waitFor`, `join` and `run` of `Core.TaskGraph` get `where waits` in step 3. The compiler that `swc-base.json` starts from
   refuses this clause alone, and `core` has to be read by it. Their bodies tell it to a strict caller meanwhile.

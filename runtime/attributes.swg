@@ -292,6 +292,9 @@ namespace Swag
     // All the locks with the same name have the same level: only [[Swag.lockAll]] takes two of them. A lock without a
     // level is taken alone, or under a lock of a module that imports this one.
     //
+    // The level "Swag" is the one of the locks of the runtime, above all the others. An allocator can only take a lock that has it, since
+    // memory is asked for under any lock. Nothing is taken under this lock: no other one, no memory, and no wait.
+    //
     // On what holds an end of a [[Swag.channel]], it gives the level of the channel. A task that receives from one and sends to another
     // needs the second one above the first one. Both ends of a channel have the same level wherever they go.
     #[AttrUsage(AttributeUsage.StructVariable |

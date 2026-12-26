@@ -130,7 +130,6 @@ struct ThreadEffects
         opened:     Array!{u32}                 // Those whose effect is not known yet
         sites:      Array!{u32}                 // Instructions that matter, together for each function
         readers:    Array!{u32}                 // For each function, the last one whose code calls it, plus one
-        request:    u32                         // Lowest level that an allocator takes
         ofMethod:   HashTable!{u32, u32}        // For a method that implements one of an interface, the declaration of this one
         tasks:      Array!{u32}                 // Functions that tasks run, for each one that starts them
         places:     ThreadPlaces                // Those of `readCode`
@@ -166,7 +165,6 @@ impl ThreadEffects
     {
         .readOwners(program)
         .readErrors(program, functions)
-        var allocators: Array!{u32}
         .levels.read(program)
         .executors.read(program, ref .levels)
         .owner = program.names.intern("Up")
@@ -199,11 +197,6 @@ impl ThreadEffects
             {
                 .ofMethod.add(i, method)
             }
-
-            if method != NoValue and isOfAllocator(program, method)
-            {
-                allocators.add(i)
-            }
         }
 
         // A variable `tls` has its place in other data.
@@ -226,14 +219,6 @@ impl ThreadEffects
         }
 
         .closures.readParams(program, signatures, me)
-
-        // An allocator that the program brings runs in each request, and can take a lock of the program.
-        .request = .levels.bottomOf(RuntimeModule)
-        for function in allocators
-        {
-            .search(program, function)
-            .request = .levels.lowest(.request, .of(program, function).level)
-        }
 
         // What a strict function calls is all that its checks ask for.
         for function in functions
@@ -620,11 +605,11 @@ impl ThreadEffects
     // Returns what a call through an address does, at instruction `at` of a function.
     mtd const ofIndirect(program: *const Program, function, at: u32)->ThreadEffect
     {
-        // The allocators belong to the runtime, whoever writes them.
+        // An allocator takes no other lock than those at the level of the runtime, whoever writes it: its own body is judged for that.
         let marks = program.marksOf(program.functions[function].target)
         if marks.requestAt(at)
         {
-            return {level: .request}
+            return {level: .levels.bottomOf(RuntimeModule)}
         }
 
         for ref mark in marks.methods where mark.at == at
@@ -1289,7 +1274,7 @@ private impl ThreadEffects
         if let owner = .owners.tryFind(step.function)
         {
             // It releases its memory after what its object does.
-            item.level = .levels.lowest(item.level, .request)
+            item.level = .levels.lowest(item.level, .levels.bottomOf(RuntimeModule))
             while .ends[owner.value - 1 + step.at] != NoValue
             {
                 let callee = .ends[owner.value - 1 + step.at]
@@ -1344,7 +1329,7 @@ private impl ThreadEffects
                 break
 
             case .Request:
-                item.level = .levels.lowest(item.level, .request)
+                item.level = .levels.lowest(item.level, .levels.bottomOf(RuntimeModule))
 
             case .Release:
                 let ended = .releaseOf(program, .placesOf(program, step.function, code), code.arguments[inst.b])

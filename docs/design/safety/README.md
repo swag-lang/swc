@@ -617,8 +617,14 @@ The proof needs that a task that has started owes each thing that is waited for:
   only what runs under a lock says what it locks: at most 13% of the functions, and not all the ones that lead to a
   lock. What is not said is refused, so that a forgotten clause cannot hide a circle.
 - `never locks` leaves out the locks of the runtime, such as the one of the memory: the runtime calls nothing of the program
-  while it holds them, so that they are above all the others. When the program brings its own allocator, what this one
-  locks counts at each request. `never waits` leaves out nothing.
+  while it holds them, so that they are above all the others. `never waits` leaves out nothing.
+- A request for memory counts as one of these locks, whichever allocator is there: nothing in a function tells what the program installed,
+  and the verdict on a body does not depend on who imports it. So an allocator only takes locks of this level, which
+  `#[Swag.Level("Swag")]` gives, and does not wait. It is refused in its own body.
+- Under a lock of the level "Swag", nothing is taken: no other lock, no memory, and no wait. This belongs to the lock and not to the
+  allocator. A task that has this lock and waits for `cache.lock`, beside one that has `cache.lock` and asks for memory, would
+  stop both. An allocator that asks another one gives its own lock back before. Only a lock can have this level, since a channel or an
+  executor waits for what a task does.
 - The name after `waits` is a level or an executor: the lowest one that the function waits for. `where waits` alone says that it can
   wait for something without a level: a task, a promise, a group. Its caller has no lock, and says it too. A name that is neither a
   level nor an executor says the same.
@@ -756,6 +762,7 @@ of what it was given.
 - An application refuses these blocks unless its `module.swg` accepts them.
 - `swc audit` lists them for a module, or for each module of a workspace, with the files that are strict, the clauses and
   the pointer fields without a mark. It reads the syntax only, so `build --show-checks` counts the tests that stay. Two runs can be compared, so that a change that adds one is seen.
+- `swc audit` also lists each allocator of a source that is not strict, since nothing checks what this one locks.
 - A module that is not strict counts as one trusted block.
 - An agent that meets an error must not answer it with this block. The message never proposes it.
 

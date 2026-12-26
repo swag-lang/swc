@@ -177,7 +177,7 @@ private impl PromiseChecker
         findGivers(function.program, type, 0, ref .offsets, uses: uses)
         for ref item in .offsets
         {
-            item.level = function.effects.levels.statedIn(function.program, item.uses)
+            item.level = function.effects.levels.statedForWait(function.program, item.uses)
         }
     }
 
@@ -235,7 +235,7 @@ private impl PromiseChecker
         for ref mark in function.marks.strict where mark.kind == .Level and place.root == .Slot
         {
             let start = .places.placeOf(mark.first).at(mark.position)
-            let level = function.effects.levels.statedIn(function.program, mark.what)
+            let level = function.effects.levels.statedForWait(function.program, mark.what)
             if level != NoLevel and start.isSame(place)
             {
                 discard .requireLevel(index, level)

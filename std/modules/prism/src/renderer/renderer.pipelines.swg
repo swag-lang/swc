@@ -14,11 +14,6 @@ impl Renderer
         where ends any DebugDraw.Hud.groups
         where ends device
     {
-        func compute(device: *VulkanDevice, name, text: string)
-        {
-            device.prepareComputePipeline({shaders: {glslCompute: text, name: name}})
-        }
-
         let features   = device.caps
         let background = backgroundShader()
         device.preparePipeline(toneMapDesc())
@@ -113,16 +108,16 @@ internal impl Renderer
     // Returns the description of the output pass, which tone maps the scene color.
     func toneMapDesc()->PipelineDesc
     {
-        return {shaders: {FullScreenShader, ToneMapShader, name: "tonemap.frag"},
+        return {shaders: {FullScreenShader, ToneMapShader, swagVertex: CoverScreenSwag, swagFragment: ToneMapSwag, name: "tonemap.frag"},
                 cullMode: .None,
                 depthTest: false,
-                pushConstantBytes: cast(u32, #sizeof(OutputConstants))}
+                pushConstantBytes: cast(u32, #sizeof(Shading.TonemapPush))}
     }
 
     // Returns the description of the tone-mapped resolve of the multisampled scene color.
     func resolveDesc()->PipelineDesc
     {
-        return {shaders: {FullScreenShader, ResolveShader, name: "sceneresolve.frag"},
+        return {shaders: {FullScreenShader, ResolveShader, swagVertex: CoverScreenSwag, swagFragment: ResolveSwag, name: "sceneresolve.frag"},
                 cullMode: .None,
                 depthTest: false,
                 depthWrite: false,
@@ -133,17 +128,17 @@ internal impl Renderer
     // Returns the description of the pass that copies the opaque scene for transmission.
     func copyDesc()->PipelineDesc
     {
-        return {shaders: {FullScreenShader, CopyShader, name: "copy.frag"},
+        return {shaders: {FullScreenShader, CopyShader, swagVertex: CoverScreenSwag, swagFragment: CopySwag, name: "copy.frag"},
                 cullMode: .None,
                 depthTest: false,
-                pushConstantBytes: cast(u32, #sizeof(CopyConstants))}
+                pushConstantBytes: cast(u32, #sizeof(Shading.CopyPush))}
     }
 
     // Returns the description of the environment drawn behind the scene, of fragment stage
     // `fragment`.
     func backgroundDesc(fragment: string)->PipelineDesc
     {
-        return {shaders: {BackgroundVertex, fragment, name: "background.frag"},
+        return {shaders: {BackgroundVertex, fragment, swagVertex: CoverFarPlaneSwag, swagFragment: BackgroundSwag, name: "background.frag"},
                 pushConstantBytes: cast(u32, #sizeof(ForwardConstants)),
                 cullMode: .None,
                 depthCompare: .LessEqual,
@@ -153,8 +148,8 @@ internal impl Renderer
     // Returns the description of the pass that composes views into a destination.
     func compositionDesc()->PipelineDesc
     {
-        return {shaders: {ComposeVertex, ComposeShader, name: "compose.frag"},
-                cullMode: .None, depthTest: false, depthWrite: false, pushConstantBytes: cast(u32, #sizeof(CompositionConstants))}
+        return {shaders: {ComposeVertex, ComposeShader, swagVertex: PlaceViewSwag, swagFragment: ComposeViewSwag, name: "compose.frag"},
+                cullMode: .None, depthTest: false, depthWrite: false, pushConstantBytes: cast(u32, #sizeof(Shading.ComposePush))}
     }
 
     // Returns the pipeline cache index that draws `gpu` in `pass`, compiling it on first use.
@@ -361,33 +356,15 @@ internal impl Renderer
             neutral = .forwardShaders(key.fallback())
         }
 
-        var attributes: [8] VertexAttribute = [
-            {location: 0, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.position))},
-            {location: 1, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.normal))},
-            {location: 2, format: .Float2, slot: 0, offset: cast(u32, #offsetof(Vertex.texCoord))},
-            {location: 3, format: .Float4, slot: 0, offset: cast(u32, #offsetof(Vertex.tangent))}]
-        var attributeCount = 4_u64
-        var offset         = 0_u32
-        for set in key.extraTexCoords()
-        {
-            attributes[attributeCount] = {location: 4 + set, format: .Float2, slot: 1, offset: offset}
-            attributeCount += 1
-            offset         += 8
-        }
-
-        if key.has(ShaderKey.VertexColorBit)
-        {
-            attributes[attributeCount] = {location: 7, format: .Float4, slot: 1, offset: offset}
-            attributeCount += 1
-        }
+        let attributes = forwardAttributes(key)
 
         // Shadow maps keep both faces unless the material requests front faces only.
         let shadow    = pass == .Shadow
         let paneDepth = pass == .TransmissionDepth
         let gbuffer   = pass == .GBuffer
-        var desc      = PipelineDesc{shaders: {shaders.vertex, shaders.fragment, name: MaterialPipelineNames[cast(u64, pass)]},
-                                     fallback: {neutral.vertex, neutral.fragment},
-                                     attributes: attributes[0 until attributeCount],
+        var desc      = PipelineDesc{shaders: {shaders.vertex, shaders.fragment, swagVertex: shaders.swagVertex, swagFragment: shaders.swagFragment, name: MaterialPipelineNames[cast(u64, pass)]},
+                                     fallback: {neutral.vertex, neutral.fragment, swagVertex: neutral.swagVertex, swagFragment: neutral.swagFragment},
+                                     attributes: attributes.toSlice(),
                                      cullMode: key.has(ShaderKey.DoubleSidedBit) ? .None : .Back,
                                      frontFace: key.has(ShaderKey.MirroredBit) ? .Clockwise : .CounterClockwise,
                                      depthCompare: pass == .Opaque ? .Equal : .Less,
@@ -479,7 +456,8 @@ internal impl Renderer
         // (shaders/meshclusters.glsl). Indexed draws cover its preparation.
         if mesh
         {
-            desc.shaders           = {glslTask: shaders.task, glslMesh: shaders.mesh, glslFragment: shaders.fragment, name: MaterialPipelineNames[cast(u64, pass)]}
+            desc.shaders = {glslTask: shaders.task, glslMesh: shaders.mesh, glslFragment: shaders.fragment, name: MaterialPipelineNames[cast(u64, pass)],
+                            swagTask: shaders.swagTask, swagMesh: shaders.swagMesh, swagFragment: shaders.swagFragment}
             desc.fallback          = {}
             desc.attributes        = []
             desc.pushConstantBytes = #sizeof(MeshForwardConstants)
@@ -544,23 +522,15 @@ impl Renderer
         return result
     }
 
-    // Returns the stage that empties the exact alpha layers, from its GLSL text.
-    func alphaClearShaders(glsl: string)->ShaderSources
-    {
-        const Clear = #run swagShader("clearAlphaLayers", "alphaclear.swg", #include("shaders/alphaclear.swg"))
-        return {glslCompute: glsl, swagCompute: Clear, name: "alphaclear.comp"}
-    }
-}
+    private const SwagAlphaLayers = #run swagFile("alphalayers.swg", #include("shaders/alphalayers.swg"))
 
-private impl Renderer
-{
     // Returns the description of the resolve of the exact alpha layers.
     func alphaResolveDesc(vertex, fragment: string)->PipelineDesc
     {
-        return {shaders: {vertex, fragment, name: "alpharesolve.frag"},
+        return {shaders: {vertex, fragment, swagVertex: CoverAlphaSwag, swagFragment: ResolveAlphaSwag, name: "alpharesolve.frag"},
                 cullMode: .None, depthTest: false, depthWrite: false, blend: .Alpha,
                 attachments: {color: .Rgba16Float, samples: 1},
-                pushConstantBytes: cast(u32, #sizeof(AlphaResolveConstants))}
+                pushConstantBytes: cast(u32, #sizeof(Shading.AlphaResolvePush))}
     }
 
     // Returns the stages of the exact alpha layers: the compute stage that clears them, then the
@@ -570,13 +540,27 @@ private impl Renderer
         var header = String.from(AlphaShaderHeader)
         header += AlphaLayerSource
         var resolveVertex = String.from("#version 450\n")
-        resolveVertex += AlphaResolveConstants.ShaderLayout
+        resolveVertex += AlphaResolvePass.ShaderLayout
         resolveVertex += #run shaderText(#include("shaders/alpharesolve.vert"))
         var resolveFragment = #move header
-        resolveFragment += AlphaResolveConstants.ShaderLayout
+        resolveFragment += AlphaResolvePass.ShaderLayout
         resolveFragment += #run shaderText(#include("shaders/alpharesolve.frag"))
         return {alphaClearSource(), #move resolveVertex, #move resolveFragment}
     }
+
+    // Returns the stage that empties the exact alpha layers, from its GLSL text.
+    func alphaClearShaders(glsl: string)->ShaderSources
+    {
+        const Clear = #run kept(swagStage("clearAlphaLayers", [SwagCommon, SwagAlphaLayers, swagFile("alphaclear.swg", #include("shaders/alphaclear.swg"))]))
+        return {glslCompute: glsl, swagCompute: Clear, name: "alphaclear.comp"}
+    }
+}
+
+private impl Renderer
+{
+    const SwagAlphaResolve = #run swagFile("alpharesolve.swg", #include("shaders/alpharesolve.swg"))
+    const CoverAlphaSwag   = #run kept(swagStage("coverAlphaRegion", [SwagCommon, SwagFullScreen, SwagAlphaLayers, SwagAlphaResolve]))
+    const ResolveAlphaSwag = #run kept(swagStage("resolveAlphaLayers", [SwagCommon, SwagFullScreen, SwagAlphaLayers, SwagAlphaResolve]))
 
     const VertexShader = #run shaderText(#include("shaders/forward.vert"))
 
@@ -591,12 +575,16 @@ private impl Renderer
     const BackgroundVertex = #run shaderText(#include("shaders/background.vert"))
 
     const BackgroundShader = #run shaderText(#include("shaders/background.frag"))
+    const BackgroundSwag   = #run kept(swagStage("paintBackground", [SwagCommon, SwagIbl, SwagFrame, swagFile("background.swg", #include("shaders/background.swg"))]))
 
     const CopyShader = #run shaderText(#include("shaders/copy.frag"))
+    const CopySwag   = #run swagShader("copyScene", "copy.swg", #include("shaders/copy.swg"))
 
     const ToneMapShader = #run shaderText(#include("shaders/tonemap.frag"))
+    const ToneMapSwag   = #run swagShader("presentScene", "tonemap.swg", #include("shaders/tonemap.swg"))
 
     const ResolveShader = #run shaderText(#include("shaders/sceneresolve.frag"))
+    const ResolveSwag   = #run swagShader("resolveScene", "sceneresolve.swg", #include("shaders/sceneresolve.swg"))
 
     const ProbesSource = #run shaderText(#include("../lighting/shaders/probes.glsl"))
 
@@ -609,6 +597,10 @@ private impl Renderer
     const ComposeVertex = #run shaderText(#include("shaders/compose.vert"))
 
     const ComposeShader = #run shaderText(#include("shaders/compose.frag"))
+
+    const SwagCompose     = #run swagFile("compose.swg", #include("shaders/compose.swg"))
+    const PlaceViewSwag   = #run kept(swagStage("placeView", [SwagCommon, SwagFullScreen, SwagCompose]))
+    const ComposeViewSwag = #run kept(swagStage("composeView", [SwagCommon, SwagFullScreen, SwagCompose]))
 
     const VisibilitySource = #run shaderText(#include("shaders/visibility.glsl"))
 
@@ -673,6 +665,12 @@ internal impl Renderer
         }
 
         var result: #returntype
+        var stages = swagSurfaceStages(key, .device.features().maxColorImages >= 3, lights, mesh, doubleSidedTask or key.has(ShaderKey.DoubleSidedBit))
+        result.swagVertex   = #move stages.vertex
+        result.swagFragment = #move stages.fragment
+        result.swagTask     = #move stages.task
+        result.swagMesh     = #move stages.mesh
+
         if pass == .VisibilityResolve
         {
             // A resolve covers the tiles of its permutation and fetches the surface of each pixel
@@ -914,6 +912,30 @@ private func shaderDefines(key: ShaderKey)->String
     if key.has(ShaderKey.PagedBit)
     {
         result += "#define CLUSTER_PAGES\n"
+    }
+
+    return result
+}
+
+// Returns the streams of the vertices of a forward pass: the one that every primitive has, then the one of its other coordinates and of
+// its color.
+internal func forwardAttributes(key: ShaderKey)->Array!{VertexAttribute}
+{
+    var result: #returntype
+    result.add([{location: 0, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.position))},
+                {location: 1, format: .Float3, slot: 0, offset: cast(u32, #offsetof(Vertex.normal))},
+                {location: 2, format: .Float2, slot: 0, offset: cast(u32, #offsetof(Vertex.texCoord))},
+                {location: 3, format: .Float4, slot: 0, offset: cast(u32, #offsetof(Vertex.tangent))}])
+    var offset = 0_u32
+    for set in key.extraTexCoords()
+    {
+        result.add({location: 4 + set, format: .Float2, slot: 1, offset: offset})
+        offset += 8
+    }
+
+    if key.has(ShaderKey.VertexColorBit)
+    {
+        result.add({location: 7, format: .Float4, slot: 1, offset: offset})
     }
 
     return result

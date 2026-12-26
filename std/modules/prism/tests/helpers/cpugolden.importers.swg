@@ -13,10 +13,10 @@ struct GoldenRig
 
 impl GoldenRig
 {
-    func open(checked: bool = false)->GoldenRig fail
+    func open(checked: bool = false, language: ShaderLanguage = .Default)->GoldenRig fail
     {
         var result: #returntype
-        result.device            = checked ? try openCpuTestDevice() : try openCpuGoldenDevice()
+        result.device            = checked ? try openCpuTestDevice(language: language) : try openCpuGoldenDevice(language: language)
         result.gpu               = result.device
         result.renderer          = cast(*Prism.Renderer, Memory.alloc(#sizeof(Prism.Renderer), alignment: #alignof(Prism.Renderer)))
         deref result.renderer    = #nodrop try Prism.Renderer.create(result.gpu, {brdfTableSize: 64, brdfTableSamples: 128})
@@ -82,6 +82,24 @@ func countDifferent(a, b: Pixel.Image)->u32
             {
                 result += 1
             }
+        }
+    }
+
+    return result
+}
+
+// Returns how far apart the farthest channel of two images is.
+func largestDifference(a, b: Pixel.Image)->s32
+{
+    Swag.require(a.width == b.width and a.height == b.height)
+    var result: s32
+    for y in a.height
+    {
+        for x in a.width
+        {
+            let p = a.pixelColor(x, y)
+            let q = b.pixelColor(x, y)
+            result = Math.max(result, Math.abs(cast(s32, p.r) - cast(s32, q.r)), Math.abs(cast(s32, p.g) - cast(s32, q.g)), Math.abs(cast(s32, p.b) - cast(s32, q.b)))
         }
     }
 

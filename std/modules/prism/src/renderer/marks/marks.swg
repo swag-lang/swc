@@ -40,21 +40,6 @@ struct MarkVertex
 
 #assert(#sizeof(MarkVertex) == 16)
 
-// The push constants of the mark shaders.
-struct MarkConstants
-{
-    toClip:    Matrix4x4
-    baseColor: Vector4
-    emission:  Vector4     // In W, the alpha below which a masked mark is cut.
-    view:      Vector4     // Width and height in pixels, view depth where segments are clipped, depth added toward the camera.
-    size:      f32
-    vertices:  u32
-    flags:     u32
-    instance:  u32
-}
-
-#assert(#sizeof(MarkConstants) == 128)
-
 // How a view turns marks into pixels.
 struct MarkView
 {
@@ -146,14 +131,10 @@ impl SceneMarks
     // Vertices of a run: large clouds are culled run by run, and no buffer gets too large to bind.
     const RunVertices = 1_u64 << 20
 
-    const LinesFlag   = 1_u32
-    const SceneFlag   = 2_u32
-    const OpaqueFlag  = 4_u32
-    const EdgeFlag    = 8_u32
-    const PickingFlag = 16_u32
-
     const VertexShader   = #run shaderText(#include("shaders/marks.vert"))
     const FragmentShader = #run shaderText(#include("shaders/marks.frag"))
+    const PlaceMarkSwag  = #run swagShader("placeMark", "marks.swg", #include("shaders/marks.swg"))
+    const PaintMarkSwag  = #run swagShader("paintMark", "marks.swg", #include("shaders/marks.swg"))
 
     mtd const isEmpty()->bool => .sets.isEmpty()
 
@@ -360,13 +341,13 @@ impl SceneMarks
 
     private func pipelineDesc(attachments: AttachmentLayout, blend: BlendMode, depthWrite: bool)->PipelineDesc
     {
-        return {shaders: {VertexShader, FragmentShader, name: "marks.frag"},
+        return {shaders: {VertexShader, FragmentShader, swagVertex: PlaceMarkSwag, swagFragment: PaintMarkSwag, name: "marks.frag"},
                 cullMode: .None,
                 depthWrite: depthWrite,
                 depthCompare: .LessEqual,
                 blend: blend,
                 attachments: attachments,
-                pushConstantBytes: cast(u32, #sizeof(MarkConstants))}
+                pushConstantBytes: cast(u32, #sizeof(Shading.MarkPush))}
     }
 
     private func sampleKind(samples: u32)->u32 => samples >= 8 ? 3 : samples >= 4 ? 2 : samples >= 2 ? 1 : 0
@@ -404,34 +385,35 @@ impl SceneMarks
             }
 
             var size  = set.size * view.pixelScale
-            var flags = set.kind == .Lines ? LinesFlag : 0_u32
+            var flags = set.kind == .Lines ? Shading.MarkPush.Lines : 0_u32
             if set.unit == .Scene
             {
-                flags |= SceneFlag
+                flags |= Shading.MarkPush.Scene
                 size  = set.size * view.scenePixels
             }
 
             if opaque
             {
-                flags |= pass == .Blended ? OpaqueFlag | EdgeFlag : OpaqueFlag
+                flags |= pass == .Blended ? Shading.MarkPush.Opaque | Shading.MarkPush.Edge : Shading.MarkPush.Opaque
             }
 
             let color    = material.baseColor
             let emission = material.emissive
             let scale    = view.exposure
-            var push     = MarkConstants{toClip: world.transforms[draw.instance].multiplied(view.viewProjection),
-                                         baseColor: {color.x * scale, color.y * scale, color.z * scale, color.w},
-                                         view: {view.width, view.height, view.clipDepth, view.pull},
-                                         size: size, vertices: set.vertices.index, flags: flags, instance: draw.instance}
+            let toClip   = world.transforms[draw.instance].multiplied(view.viewProjection)
+            var push     = Shading.MarkPush{toClip: deref cast(*const Shading.Columns4x4, ref toClip),
+                                            baseColor: [color.x * scale, color.y * scale, color.z * scale, color.w],
+                                            view: [view.width, view.height, view.clipDepth, view.pull],
+                                            size: size, vertices: set.vertices.index, flags: flags, instance: draw.instance}
             if not (key.features() & .Unlit)
             {
-                push.emission = {emission.x * scale, emission.y * scale, emission.z * scale, 0}
+                push.emission = [emission.x * scale, emission.y * scale, emission.z * scale, 0]
             }
 
             push.emission.w = mode == .Mask ? material.dielectric.z : 0
             if pass == .Picking
             {
-                push.flags |= PickingFlag
+                push.flags |= Shading.MarkPush.Picking
             }
 
             commands.setPushConstants(push)

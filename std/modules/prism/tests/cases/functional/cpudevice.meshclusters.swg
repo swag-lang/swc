@@ -16,6 +16,7 @@ struct ClusterPath
     shadows:     bool     // A low sun casts the shadows of the waves on themselves, from clusters too.
     screenSpace: bool     // The frame goes through the G-buffer, whose normals are compared too.
     levelError:  f32      // Largest error of the levels, in pixels; zero draws full detail.
+    language:    ShaderLanguage     // Language of the shaders.
 }
 
 // Returns a renderer of the deferred waves of `scene` that cooks into `directory` and draws them
@@ -133,7 +134,7 @@ func requireShadows(gpu: IDevice, renderer: *Renderer, world: *const RenderWorld
 // view of `size` pixels that `camera` sees.
 func compareClusters(path: ClusterPath, size: u32, camera: OrbitCamera)
 {
-    let device = expect openCpuTestDevice(meshShaders: true)
+    let device = expect openCpuTestDevice(meshShaders: true, language: path.language)
     defer CpuDevice.close(device)
     let gpu: IDevice = device
     let target       = expect gpu.createTarget({width: size, height: size})
@@ -252,4 +253,19 @@ const WavesCamera = OrbitCamera{target: {0, 0, 0}, distance: 0.68, sceneRadius: 
     camera.sceneRadius = 2
     camera.orbit(Angle.fromDegrees(20), Angle.fromDegrees(60))
     compareClusters({name: "shadows", cells: 48, samples: 1, gpuCut: true, shadows: true, levelError: 1}, 48, camera)
+}
+
+// The stages in Swag, which find the same pixels in the same way.
+#test
+{
+    compareClusters({name: "gpu cut, visibility in the g-buffer, in Swag", cells: 64, samples: 1, gpuCut: true, visibility: true, screenSpace: true, language: .Swag}, 48, WavesCamera)
+}
+
+#test
+{
+    var camera: OrbitCamera
+    camera.distance    = 1.5
+    camera.sceneRadius = 2
+    camera.orbit(Angle.fromDegrees(20), Angle.fromDegrees(60))
+    compareClusters({name: "shadows in Swag", cells: 48, samples: 1, gpuCut: true, shadows: true, levelError: 1, language: .Swag}, 48, camera)
 }

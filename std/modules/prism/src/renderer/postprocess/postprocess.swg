@@ -2,9 +2,9 @@
 
 using Core, Core.Math, Swag
 
-private func packPair(a, b: f32)->u32
+func packPair(a, b: f32)->u32
     => cast(u32, CpuTexel.floatToHalf(Math.clamp(a, 0, 65504))) |
-       (cast(u32, CpuTexel.floatToHalf(Math.clamp(b, 0, 65504))) << 16)
+(cast(u32, CpuTexel.floatToHalf(Math.clamp(b, 0, 65504))) << 16)
 
 // One level of the bloom chain: its size and its first texel in the chain buffer.
 struct BloomLevel
@@ -59,6 +59,7 @@ struct PostProcess
 impl PostProcess
 {
     const SourceShader     = #run shaderText(#include("shaders/postsource.frag"))
+    const SourceSwag       = #run swagShader("halveScene", "postsource.swg", #include("shaders/postsource.swg"))
     const FullScreenShader = #run shaderText(#include("../shaders/fullscreen.vert"))
 
     // The compute shaders, in both languages.
@@ -103,13 +104,13 @@ impl PostProcess
     mtd const isCreated()->bool => .sourcePipeline.isValid()
 
     // Returns the description of the pass that halves the scene color into the source.
-    private func sourceDesc()->PipelineDesc
+    func sourceDesc()->PipelineDesc
     {
-        return {shaders: {FullScreenShader, SourceShader, name: "postsource.frag"},
+        return {shaders: {FullScreenShader, SourceShader, swagVertex: CoverScreenSwag, swagFragment: SourceSwag, name: "postsource.frag"},
                 cullMode: .None,
                 depthTest: false,
                 attachments: {color: .Rgba16Float, samples: 1},
-                pushConstantBytes: cast(u32, #sizeof(ColorSource))}
+                pushConstantBytes: cast(u32, #sizeof(Shading.PostSourcePush))}
     }
 
     // Starts building the pipelines of the passes on the shared task pool of `device`.
@@ -237,7 +238,7 @@ impl PostProcess
                                       packPair(dark.x, curve.x), packPair(dark.y, curve.y), packPair(dark.z, curve.z),
                                       packPair(film.x, film.y), packPair(film.z, auto.localContrast.z)]
             output.exposure = graph.importBuffer("exposure", .exposure)
-            output.constants.resources[2] = .exposureEntry.index
+            output.constants.exposure = .exposureEntry.index
         }
         else
         {
@@ -273,9 +274,9 @@ impl PostProcess
             recorders.add(ref .bloomPass)
 
             output.bloom = chain
-            output.constants.bloomLevels  = cast(s32, .levels.count)
-            output.constants.resources[1] = .bloomOffset
-            output.constants.post         = {settings.bloom.intensity, cast(f32, .levels[0].width), cast(f32, .levels[0].height), 0}
+            output.constants.bloomLevels = cast(s32, .levels.count)
+            output.constants.bloomTexel  = .bloomOffset
+            output.constants.post        = [settings.bloom.intensity, cast(f32, .levels[0].width), cast(f32, .levels[0].height), 0]
         }
 
         if metering
@@ -309,11 +310,13 @@ impl PostProcess
                 graph.write(mapped, local)
                 recorders.add(ref .localPass)
 
-                output.localExposure       = local
-                output.constants.localGrid = [cast(s32, width), cast(s32, height)]
-                output.constants.local = {cast(f32, level.width), cast(f32, level.height), cast(f32, LocalMapStep)}
-                output.constants.contrast = auto.localContrast.z > 0 ?
-                    packPair(auto.localContrast.x, auto.localContrast.y) : packPair(Math.clamp(auto.localStrength, 0, 1), 0)
+                output.localExposure          = local
+                output.constants.localGrid    = [cast(s32, width), cast(s32, height)]
+                output.constants.sourceWidth  = cast(f32, level.width)
+                output.constants.sourceHeight = cast(f32, level.height)
+                output.constants.spacing      = cast(f32, LocalMapStep)
+                output.constants.contrast     = auto.localContrast.z > 0 ?
+                                                packPair(auto.localContrast.x, auto.localContrast.y) : packPair(Math.clamp(auto.localStrength, 0, 1), 0)
             }
         }
     }
@@ -447,7 +450,8 @@ impl IRenderPass for PostSourcePass
     {
         commands.beginTexturePass({graph.texture(.source)}, {})
         commands.setPipeline(.pipeline)
-        commands.setPushConstants(ColorSource.of(graph, .sceneColor, .sampler))
+        let color = ColorSource.of(graph, .sceneColor, .sampler)
+        commands.setPushConstants(Shading.PostSourcePush{color.texture, color.sampler})
         commands.draw(3)
         commands.endPass()
     }

@@ -85,6 +85,6 @@ void main()
 #endif
     vec3 vertex = visibilityCornerPosition(draw, firstIndex, corner);
     mat4 model  = prismBuffer(prismDrawTables, push.drawTable).records[instance].model;
-    vec4 world  = model * vec4(vertex, 1.0);
-    gl_Position = prismBuffer(prismVisibilityFrames, push.frameRecord).viewProjection * world;
+    vec4 world  = visibilityTransform(model, vec4(vertex, 1.0));
+    gl_Position = visibilityTransform(prismBuffer(prismVisibilityFrames, push.frameRecord).viewProjection, world);
 }

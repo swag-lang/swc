@@ -66,6 +66,52 @@ using Core, Core.Math
     }
 }
 
+// Marks the pages that the surfaces of a frame read, over the marks of an earlier pass.
+#test
+{
+    for isOrthographic in [false, true]
+    {
+        var scene = ScreenScene.create(isOrthographic)
+        var pages = LightPages.create(ref scene.view)
+        var marks: Array!{u32}
+        marks.resize(LightPages.MarkWords)
+        marks.fill(0)
+        marks[5] = 0xF0
+        var twins: ShaderTwins
+        twins.add(pages.texels.toSlice())
+        twins.add(marks.toSlice())
+        twins.addTexture(ScreenScene.Width, ScreenScene.Height, .R32Float, scene.depth.toSlice())
+        let glsl = VirtualShadowMaps.markSource()
+        let push = Shading.VirtualMarkPush{size: [ScreenScene.Width, ScreenScene.Height], samples: 1, toWorld: scene.view.inverseViewProjection}
+        twins.compare!{Shading.VirtualMarkPush}(VirtualShadowMaps.markShaders(glsl), push, func(push: *Shading.VirtualMarkPush, tables: [..] const u32)
+        {
+            push.lights  = tables[0]
+            push.marks   = tables[1]
+            push.depth   = tables[2]
+            push.sampler = tables[3]
+        }, [ScreenScene.Width / 8, ScreenScene.Height / 8, 1])
+
+        // Each light marks pages of several levels.
+        let words = cast([*] const u32, twins.swag[1].toSlice().buffer)
+        for light in LightPages.Lights
+        {
+            var levels: u32
+            for level in LightPages.Levels[light]
+            {
+                var count: u32
+                for word in 512_u32
+                {
+                    count += Swag.countOnes(words[(light * 16 + level) * 512 + word])
+                }
+
+                levels += count > 3 ? 1 : 0
+            }
+
+            Swag.require(levels >= 2, Format.toString("light % marks % levels", light, levels))
+        }
+    }
+}
+
 private const Instances   = 64_u32
 private const Buckets     = 5_u32
 private const BucketRoom  = 40_u32     // More than the 32 tests that stay in a register.

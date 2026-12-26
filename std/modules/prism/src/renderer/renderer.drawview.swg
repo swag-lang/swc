@@ -284,15 +284,15 @@ internal impl Renderer
         deref forwardPass               = ForwardPass{renderer: me, world: d.world, frame: d.frame}
         deref visibilityPass            = VisibilityPass{renderer: me, world: d.world, frame: d.frame}
         deref copyPass                  = TransmissionCopyPass{pipeline: .copyPipeline, downsample: .downsamplePipeline, sampler: .clampEntry}
-        copyPass.constants.background   = backgroundRadiance(d.background, .settings.background == .Environment)
-        deref transparentPass           = TransparentPass{renderer: me, world: d.world, frame: d.frame, background: copyPass.constants.background}
+        copyPass.background             = backgroundRadiance(d.background, .settings.background == .Environment)
+        deref transparentPass           = TransparentPass{renderer: me, world: d.world, frame: d.frame, background: copyPass.background}
         deref overlappingBack           = deref transparentPass
         deref overlappingFront          = deref transparentPass
         deref betweenPanes              = deref transparentPass
         deref rearPane                  = deref transparentPass
         deref paneDepthPass             = TransmissionDepthPass{renderer: me, world: d.world, frame: d.frame}
         deref outputPass                = ToneMapPass{pipeline: .toneMapPipeline, sampler: .clampEntry.index}
-        outputPass.constants.background = d.background
+        outputPass.background           = d.background
         outputPass.constants.toneMapper = cast(s32, .settings.toneMapper)
         outputPass.constants.dither     = displayStep(try .device.targetDesc(d.target).format)
         if d.overlays.count
@@ -2202,8 +2202,8 @@ internal impl Renderer
         {
             let passes  = unwrap d.passes
             let litCopy = .screenSpace.declareLitCopy(ref .graph, .copyPipeline, d.sceneColor)
-            litCopy.constants = passes.copyPass.constants
-            litCopy.sampler   = passes.copyPass.sampler
+            litCopy.background = passes.copyPass.background
+            litCopy.sampler    = passes.copyPass.sampler
             passes.recorders.add(litCopy)
         }
 

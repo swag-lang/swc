@@ -824,13 +824,42 @@ the base reads, or `tools/compiler/swc-base.json` needs a new `step`.
 | `virtualpages`, records | 13235 for 15233 | 827 for 952 | Yes |
 | `virtualpages`, culling | 58158 for 89904 | 9693 for 14984 | Yes, with 87 reads for 159 |
 | `virtualpages`, tables | 1453 for 1877 | 91 for 117 | Yes |
+| `visibilityraster`, clear | 4036 for 4031 | 252 for 252 | Yes, with 14 reads and writes for 18 |
+| `visibilityraster`, merge | 1913 for 1913 | 120 for 120 | Yes |
+| `visibilityraster`, opaque | 16308 for 17164 | 2718 for 2861 | Yes, with 3447 instructions for 3961, 100 reads for 220, and on `navi21` 80 registers for 128 |
+| `visibilityraster`, masked | 39207 for 40968 | 13069 for 13656 | Yes, with 133 reads for 273. RADV unrolls the loop of a quad here and not in the reference: this is against the reference with that loop unrolled too. As it is, the reference counts 27351 and 9117 |
 | `virtualcopy`, vertex | 458 for 474 | 92 for 102 | Yes |
+| `virtualmark` | 46814 for 83292 | 3237 for 5991 | Yes, with 20 reads for 46: the marks copy the record of the light at once |
+| `volumetricfog`, depth of the columns | 12825 for 12832 | 802 for 802 | Yes |
+| `volumetricfog`, dilation of the columns | 8614 for 8609 | 538 for 538 | Yes |
+| `volumetricfog`, cells | 29641 for 39595 | 3172 for 7919 | Yes, with 51 reads for 106 and 72 registers for 144 |
+| `volumetricfog`, cells of dilated columns | 25109 for 34449 | 2555 for 6890 | Yes, with 55 reads for 110 and 72 registers for 144. It has 10 % more instructions on `navi21` |
+| `volumetricfog`, marks | 11547 for 16985 | 1175 for 1551 | Yes, with 8 reads for 30 |
+| `volumetricfog`, marks of dilated columns | 7295 for 12436 | 649 for 871 | Yes, with 8 reads for 30 |
+| `volumetricfog`, integration | 11326 for 11283 | 708 for 705 | Yes |
+| `volumetricfog`, integration of dilated columns | 4064 for 4234 | 304 for 380 | Yes |
 | `texturecook.bc7` | 9689 for 9681 | 6328 for 6319 | Yes |
 | `probecache` | 7666 for 8322 | 737 for 762 | Yes |
 | `probeschedule` | 59741 for 89652 | 15533 for 15863 | Yes |
 | `proberelocate` | 4856 for 5696 | 607 for 712 | Yes |
 | `probeupdate`, for the irradiance | 4120 for 5109 | 1373 for 1703 | Yes, with 72 registers for 60 |
 | `probeupdate`, for the distances | 4031 for 4098 | 504 for 512 | Yes |
+| `visibilitytail`, vertices | 7099 for 8389 | 469 for 542 | Yes, with 38 reads for 40 |
+| `visibilitytail`, vertices of masked materials | 9323 for 11578 | 639 for 750 | Yes, with 44 reads for 49 and 48 registers for 36 |
+| `visibilitytail`, fragments of masked materials | 2105 for 2764 | 132 for 173 | Yes, with 10 reads for 12 |
+| Vertices of a mesh, opaque pass | 1240 for 1287 | 77 for 80 | Yes |
+| Vertices of packed pages, opaque pass | 5422 for 5739 | 339 for 359 | Yes |
+| Vertices of packed pages, four sets of coordinates and colors | 11600 for 17694 | 967 for 1769 | Yes, with 67 reads for 88 |
+| Deformed vertices, opaque pass | 12996 for 14229 | 812 for 889 | Yes |
+| Deformed vertices, G-buffer | 43539 for 46128 | 2721 for 2883 | Yes |
+| `forward.task`, opaque pass | 2615 for 7806 | 391 for 976 | Yes. The GLSL reads each level of the pyramid in a branch of its own |
+| `forward.task`, depth pass | 2450 for 3104 | 370 for 476 | Yes, with 16 reads for 30 |
+| `forward.task`, shadows | 5398 for 5543 | 675 for 693 | Yes, with 22 reads for 32 |
+| `forward.mesh`, opaque pass | 9141 for 13700 | 1143 for 1713 | Yes, with 10 reads for 11 |
+| `forward.mesh`, visibility pass | 9466 for 13935 | 1183 for 1742 | Yes, with 11 reads for 12 |
+| `forward.mesh`, shadows | 7873 for 10646 | 984 for 1331 | Yes, with 2 % less throughput on `navi21` |
+| `forward.mesh` of packed pages, opaque pass | 37582 for 41053 | 4698 for 5132 | Yes |
+| `forward.mesh` of packed pages, shadows | 18434 for 21223 | 2304 for 2653 | Yes, with 4 % less throughput on `navi21` |
 
 These are estimates of the driver, which counts a loop that it keeps for a fixed number of turns, whatever the real one. `bloom` has fewer such loops, so its
 real gain is smaller.
@@ -859,6 +888,9 @@ whether the higher estimate is real. `bench/render-benchmark/languages.py` measu
 **The images of both versions differ by one level at most, except where a ray grazes an edge.** Such a ray hits or misses for
 a difference in the last digit of its origin. With `trace` in Swag, 13 and 24 pixels of two images of 96 by 96 change, by
 16 levels at most. A change of the last digit of the origin in the GLSL version moves 27 and 28 pixels of the same images.
+The accumulation over time has such an edge too: the history of a very bright pixel beside a dark one is kept or limited.
+With the G-buffer in Swag, 6 pixels of an image of a mirror that moves change by 28 levels at most, and so do they when the
+GLSL version moves its motion vectors by one last digit.
 
 ## Risks
 

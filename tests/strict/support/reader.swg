@@ -31,6 +31,7 @@ impl LentReader
 
     // Right: 'saved' does not show 'bytes' either.
     mtd goBack()
+        where .input keeps .saved
     {
         .input = .saved
     }
@@ -55,6 +56,7 @@ impl OwnReader
 
     // 'input' shows what 'saved' does.
     mtd goBack()
+        where .input keeps .saved
     {
         .input = .saved
     }

@@ -249,6 +249,19 @@ These rules make a call safe without its body:
   A signature that takes a generic type says when it means more. In `Array.add`, `value` has the type `T` of the list, whose fields the signature
   cannot name: `.buffer keeps value` says that the list then has a copy of the value, with all that the views of the value show. A
   parameter `value: *T` of a generic function means both, the object and what its views show.
+- A view that goes from one part of a parameter to another part of the same one is kept there, and the clause names both parts. The caller can end
+  what the first one showed, and clear only this one. A field that shows again what it showed needs no clause.
+
+  ```swag
+  func pass(ways: *Ways)
+      where ways.far keeps ways.near      // The other field shows it now
+  func swapFirst(values: [..] Record)
+      where values keeps values           // The elements change places
+  func takeTimer(win: *Win)
+      where win.timer keeps win           // Something that the window leads to, however far
+  ```
+
+  The last form names the parameter itself again: the place can show anything that this parameter leads to.
 - `result keeps leaf` says that the function made the object that it returns, and that this object, or what it owns, shows `leaf`. The body is
   followed by its values, from the `return` to the call that made the object, then for each address that goes in it: an object that can be an
   old one is refused, even when it is in the same list. What cannot be followed is refused too. The caller then ties the result to `leaf`

@@ -154,6 +154,103 @@ impl MemoryChecker
         return .rootsOf[2 * region] & MadeBit != 0
     }
 
+    // Returns whether a store in a parameter gives it a view that another part of the same parameter shows. The word that is written can show
+    // the same thing again, by itself or by a new object, and the callers know enough then: once the thing ends, they refuse this word.
+    //
+    // The caller has one place for this word when it is in the parameter itself, or in what one field of it shows. Behind that, one region can
+    // stand for several objects.
+    private mtd bringsView(store: *const MemoryStore, param: u32)->bool
+    {
+        if store.isOfGlobal
+        {
+            return false
+        }
+
+        let isInside = store.wordRegion == NoValue
+        let written  = .graph.find(isInside ? store.target.region : store.wordRegion)
+        let first    = isInside ? store.target.first : store.wordFirst
+        let size     = isInside ? store.target.size : 8_u64
+        if first == AnyOffset or size == WholeSize or not .isOnePlace(written)
+        {
+            return true
+        }
+
+        .waysSeen.start(2 * .graph.regions.count)
+        .waysList.clear()
+        let source = .graph.find(store.source)
+        discard .waysSeen.add(2 * source)
+        .waysList.add(2 * source)
+        var k = 0_u64
+        while k < .waysList.count
+        {
+            let way  = .waysList[k]
+            let item = ref .graph.regions[way / 2]
+            k += 1
+            if item.isOutline or
+               item.firstAlias != NoValue or
+               (item.isMixed or way % 2 != 0) and
+               item.flags & .Param and
+               item.root == param
+            {
+                return true
+            }
+
+            var at = item.firstLink
+            while at != NoValue
+            {
+                let link   = .graph.links[at]
+                let holder = .graph.find(link.region)
+                at            = link.next
+                .graph.steps += 1
+                if link.kind != .Inside and link.kind != .Shown
+                {
+                    return true
+                }
+
+                // The word shows it itself, or by an object that the function made: another object in between was there before, and the callers know this one.
+                let isNear = way % 2 == 0 or not item.isMixed and .isMade(way / 2)
+                let isSame = link.kind == .Shown and isNear and holder == written and (link.first == first or meets(link.first, link.size, first, size))
+                let next   = 2 * holder + (link.kind == .Shown ? 1_u32 : way % 2)
+                if not isSame and .waysSeen.add(next)
+                {
+                    .waysList.add(next)
+                }
+            }
+        }
+
+        return false
+    }
+
+    // Returns whether a region is one object for the callers: the one that a parameter shows, or that one field of a parameter shows. The
+    // elements of a block are several, and a caller can tell those of a small array apart.
+    private mtd const isOnePlace(region: u32)->bool
+    {
+        let types = ref .program!.types
+        let item  = ref .graph.regions[region]
+        if item.isMixed or item.isLoose or item.firstAlias != NoValue
+        {
+            return false
+        }
+
+        if item.flags != .Zero
+        {
+            return item.flags == .Param and
+                   item.root < .info!.paramCount and
+                   types.kindOf(types.plainOf(.program.params[.info!.firstParam + item.root].type)) == .Pointer
+        }
+
+        let link = item.firstLink != NoValue ? .graph.links[item.firstLink] : RegionLink{}
+        if item.firstLink == NoValue or link.next != NoValue or link.kind != .Shown
+        {
+            return false
+        }
+
+        let holder = ref .graph.regions[.graph.find(link.region)]
+        return holder.flags == .Param and
+               .isOnePlace(.graph.find(link.region)) and
+               types.kindOf(types.plainOf(.typeAt(holder.type, link.first, link.size))) == .Pointer
+    }
+
     // Returns whether a value that a parameter received was handed over: it goes with what it shows.
     private mtd isHandedOver(index: u32)->bool
     {
@@ -178,9 +275,9 @@ impl MemoryChecker
             return .Right
         }
 
-        if goal.flags & .Param and goal.index == index
+        if goal.flags & .Param and goal.index == index and not isShown
         {
-            return isShown or .selfAccepted.contains(selfKeyOf(store, .graph.find(store.target.region), .graph.find(store.source))) ? .Right : .Escapes
+            return .selfAccepted.contains(selfKeyOf(store, .graph.find(store.target.region), .graph.find(store.source))) ? .Right : .Escapes
         }
 
         if .isHandedOver(index)
@@ -219,7 +316,9 @@ impl MemoryChecker
             for ref written in rangeOf(ref .program.clausePlaces, clause.firstPlace, clause.placeCount) where written.root == .Param and written.index == index
             {
                 let known = placeOf(.program, info, written)
-                if .isKnownAt(store, goal, ref place, [.typedPlace(ref known)]) and .isWhatItNames(store, ref known, isShown)
+                // A clause that names the parameter itself again is about all that it leads to.
+                let isWhole = known.count == 0 and goal.flags & .Param and goal.index == index
+                if .isKnownAt(store, goal, ref place, [.typedPlace(ref known)]) and (isWhole or .isWhatItNames(store, ref known, isShown))
                 {
                     return .Right
                 }
@@ -582,11 +681,12 @@ impl MemoryChecker
     {
         let source = .graph.find(store.source)
         var behind: Array!{u32}
+        .behindSeen.start(.graph.regions.count)
         var at = .graph.regions[.graph.find(found.region)].firstWord
         while at != NoValue
         {
             let word = .graph.words[at]
-            if word.use != .None and meets(word.offset, 8, found.first, size)
+            if word.use != .None and meets(word.offset, 8, found.first, size) and .behindSeen.add(.graph.find(word.target))
             {
                 behind.add(.graph.find(word.target))
             }
@@ -594,7 +694,7 @@ impl MemoryChecker
             at = word.next
         }
 
-        if behind.contains(source)
+        if .behindSeen.contains(source)
         {
             return true
         }
@@ -610,7 +710,7 @@ impl MemoryChecker
                 let next = .graph.find(word.target)
                 at = word.next
                 .graph.steps += 1
-                if word.use != .None and not behind.contains(next)
+                if word.use != .None and .behindSeen.add(next)
                 {
                     behind.add(next)
                 }
@@ -687,14 +787,28 @@ impl MemoryChecker
 
         let bit = 1_u64 << Math.min(index, LastParam)
         var isFound: bool
+        .startsSeen.start(.graph.regions.count)
+        for start in starts
+        {
+            discard .startsSeen.add(start)
+        }
+
+        .holdersSeen.start(.graph.regions.count)
+        for holder in holders
+        {
+            discard .holdersSeen.add(holder)
+        }
+
         var seen: Array!{u32}
+        .partsSeen.start(.graph.regions.count)
+        discard .partsSeen.add(region)
         seen.add(region)
         var k = 0_u64
         while k < seen.count
         {
             // What is inside the place is what the clause names, whatever holds the place. The place can still be something behind it too,
             // when a variable had the one or the other.
-            let isStart = starts.contains(seen[k])
+            let isStart = .startsSeen.contains(seen[k])
             isFound = isFound or isStart
             if not isStart and .graph.regions[seen[k]].flags & .Param and .graph.regions[seen[k]].root == index
             {
@@ -710,7 +824,7 @@ impl MemoryChecker
                 .graph.steps += 1
                 if link.kind != .Inside
                 {
-                    if not (isStart and holders.contains(next)) and
+                    if not (isStart and .holdersSeen.contains(next)) and
                        (.rootsOf[2 * next] | .rootsOf[2 * next + 1]) & bit != 0 and
                        not .showsNothing(next) and
                        not .isOutOf(next, index)
@@ -719,7 +833,7 @@ impl MemoryChecker
                         return false
                     }
                 }
-                else if not isStart and not seen.contains(next)
+                else if not isStart and .partsSeen.add(next)
                 {
                     seen.add(next)
                 }

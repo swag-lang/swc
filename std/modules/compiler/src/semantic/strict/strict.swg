@@ -36,6 +36,7 @@ struct StrictFinding
     id:     DiagnosticId
     args:   [3] StrictArgument     // Values of the message
     owner:  u32 = NoValue          // Function whose signature lacks a clause `ends any`
+    body:   u32 = NoValue          // Function whose body it is in
 }
 
 // Returns the text of an instruction of a function, which has no finding yet. In a macro of another source, it is the call.
@@ -700,10 +701,22 @@ impl StrictWorker
     private mtd judge(program: *const Program, signatures: *StrictSignatures, index: u32, effects: *const ThreadEffects, findings: *Array!{StrictFinding})
     {
         let function = functionOf(program, signatures, index, effects)
+        let first    = findings.count
+        let silent   = .memory.silentFindings.count
         .memory.startFunction()
         .memory.check(ref function, findings)
         .threads.check(ref function, findings)
         .values.check(ref function, findings)
+        for i in first until findings.count
+        {
+            findings[i].body = index
+        }
+
+        for i in silent until .memory.silentFindings.count
+        {
+            .memory.silentFindings[i].finding.body = index
+        }
+
         .memory.tell(signatures.change(index))
     }
 
@@ -893,6 +906,78 @@ private func nameGroups(program: *Program, findings: *Array!{StrictFinding})
     }
 }
 
+// Returns whether a body is an instance for a type that leads to a struct of another module whose source is not strict.
+//
+// The fields of this struct say nothing of who owns what they show, and the source of the generic cannot answer for them. The program that asks for the
+// instance chose to have no checker.
+private func isOfPlainType(program: *const Program, function: u32)->bool
+{
+    let info  = ref program.functions[function]
+    let owner = moduleOf(program, info.unit)
+    var next  = instanceOf(program, info.container)
+    while next != 0
+    {
+        let item = ref program.instances[next - 1]
+        let decl = ref program.generics[item.generic]
+        for i in decl.paramCount where not program.genericParams[decl.firstParam + i].isValue and
+                                       leadsToPlain(program, program.genericArgs[item.firstArg + i].type, owner)
+        {
+            return true
+        }
+
+        // A method of a generic struct can be generic too.
+        next = instanceOf(program, program.symbols[item.place].parent)
+    }
+
+    return false
+}
+
+// Returns whether a type has, or shows, a struct of a source that is not strict and belongs to another module than `owner`.
+private func leadsToPlain(program: *const Program, type: TypeId, owner: u32)->bool
+{
+    let types = ref program.types
+    var seen: Array!{TypeId}
+    seen.add(types.plainOf(type))
+    var at = 0_u64
+    while at < seen.count
+    {
+        let record = types.get(seen[at])
+        at += 1
+        switch record.kind
+        {
+        case .Pointer, .BlockPointer, .Slice, .Array:
+            let element = types.plainOf(record.element)
+            if not seen.contains(element)
+            {
+                seen.add(element)
+            }
+
+        case .Struct, .Record:
+            let layout = types.structs[record.index]
+            let unit   = layout.symbol != 0 ? program.symbols[layout.symbol].unit : NoValue
+            let module = unit != NoValue ? moduleOf(program, unit) : owner
+            if module != owner and module != RuntimeModule and not program.units[unit].isStrict
+            {
+                return true
+            }
+
+            for i in layout.firstField until layout.firstField + layout.fieldCount
+            {
+                let field = types.plainOf(types.fields[i].type)
+                if not seen.contains(field)
+                {
+                    seen.add(field)
+                }
+            }
+
+        default:
+            break
+        }
+    }
+
+    return false
+}
+
 // Reports the findings in the order of the sources, each one once: the instances of a generic function have the same.
 private func report(program: *Program, all: #move Array!{StrictFinding})
 {
@@ -924,28 +1009,30 @@ private func report(program: *Program, all: #move Array!{StrictFinding})
             }
         }
 
-        return 0
+        return first.body <=> second.body
     })
 
     var trusted: TrustedCode
     trusted.read(program)
-    for index, i in order
+    let outer = program.instance
+    defer program.instance = outer
+    var last: maybe *const StrictFinding
+    for index in order
     {
         let item = ref all[index]
-        if trusted.accepts(item)
+        if trusted.accepts(item) or item.body != NoValue and isOfPlainType(program, item.body)
         {
             continue
         }
 
-        if i != 0
+        if last != null and last.unit == item.unit and last.start == item.start and last.id == item.id
         {
-            let last = ref all[order[i - 1]]
-            if last.unit == item.unit and last.start == item.start and last.id == item.id
-            {
-                continue
-            }
+            continue
         }
 
+        // The error says for which types the body is wrong.
+        last             = item
+        program.instance = item.body != NoValue ? instanceOf(program, program.functions[item.body].container) : 0_u32
         program.reportAt(item.unit, item.id, item.start, item.length, {item.args[0].name, item.args[0].value.toString()}, {item.args[1].name, item.args[1].value.toString()}, {item.args[2].name, item.args[2].value.toString()})
     }
 }

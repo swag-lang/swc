@@ -8,7 +8,7 @@ using Core, Core.Math
 // marks of those that are only measured or that seed the cut.
 struct CullScene
 {
-    records: Array!{Shading.F32x4}     // Draw record of each slot, of which the culling reads the transform.
+    records: Array!{Shading.DrawConstants}     // The frame draw record of each slot.
     slots:   Array!{Shading.F32x4}
     boxes:   Array!{Shading.F32x4}
     meshes:  Array!{u32}
@@ -59,14 +59,10 @@ impl CullScene
                         (kind == 2 ? 4 : 0)
             result.slots.add([center.x, center.y, center.z, bits(kind == 0 ? None : mesh)])
             result.slots.add([0.3 * scale, 0.35 * scale, 0.3 * scale, bits(flags)])
-            result.records.add([scale, 0.1, 0, 0])
-            result.records.add([-0.1, scale, 0, 0])
-            result.records.add([0, 0.05, scale * 0.9, 0])
-            result.records.add([center.x, center.y, center.z, 1])
-            for 4
-            {
-                result.records.add([0, 0, 0, 0])
-            }
+            // The wind moves one in five past its box.
+            result.records.add({model: [[scale, 0.1, 0, 0], [-0.1, scale, 0, 0],
+                                        [0, 0.05, scale * 0.9, 0], [center.x, center.y, center.z, 1]],
+                                wind: slot % 5 == 0 ? cast(Shading.F32x4, [0, 0, 0.3, 0.1]) : Shading.splat4(0)})
         }
 
         // The planes of the frustum from the rows of the transform.

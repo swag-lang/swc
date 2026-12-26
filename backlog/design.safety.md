@@ -148,6 +148,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a call that receives an object also reads each region that a call found in it, and a call that receives such a region reads the part of
   the object that it is (`readReachable` of `memory/flow.swg`, `memory.stored_in_owned.swg`). Nothing is tied for it, and it costs nothing in `gui`. With
   every source strict, five more functions are refused in the compiler, `pixel` and `gui`, and none is accepted that was not.
+- Evidence: a view that goes from one part of a parameter to another one was not looked at, so that `way.far = way.near` was accepted without a clause
+  and its callers missed the end of `near`. It is a `keeps` now, as between two parameters, and a private function says it by its body
+  (`memory.kept_same_parameter.swg`, `memory.kept_same_list.swg`, `memory.kept_same_made.swg`). No strict source needed a clause.
+- Next: a fact of a private function names the first and the last step of a way only. `.program.added keeps .program.libraries` is read as all that
+  `.program` shows keeps `.program`, which joins the fields that have a text. This makes `swagvault` 18% slower with every source strict, and
+  refuses right code in sources that are not strict yet: some of the 29 more ended views in the compiler and of the 179 in `gui`. The way has to be
+  kept step by step in the search (`MemoryRoot`), and in the fact (`StrictPlace.steps`). This is a debt, paid right after the instances of
+  types that are not strict: `swagvault` comes under 5% of what it was, and `importOf`, `lexer.run()` in `tokenize`, and two setters of a painter in a
+  row are right cases.
+- Next: `fix --clauses` reads a clause that names two parts of one parameter, and writes none: it takes what it writes from the analyses of the sources
+  that are not strict.
 - Evidence: the bytes of numbers leave a function only when its signature names the view of the numbers (`lostBytes` of `memory/event.swg`,
   `memory.result_bytes.swg`, `memory.copied_bytes.swg`). A region keeps the type of each address that it received, so a copy hides nothing.
   A number read from a union is no view, whatever another case has at its place (`memory.union_element.swg`).

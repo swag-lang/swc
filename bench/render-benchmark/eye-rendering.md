@@ -9,8 +9,8 @@ with view angle, so a photograph of the iris observed through the cornea
 cannot serve directly as its diffuse color. Its follow-up, *Lightweight Eye
 Capture Using a Parametric Model* (2016), describes fitting a reusable eye
 model from a simpler capture setup. These projects are references for
-construction and validation. The Prism benchmark generates its own geometry
-and colors and redistributes no capture assets.
+construction and validation. The Prism benchmark uses procedural geometry
+and colors.
 
 - [High-Quality Capture of Eyes](https://disneyresearch.com/publication/high-quality-capture-of-eyes/)
 - [Lightweight Eye Capture Using a Parametric Model](https://disneyresearch.com/publication/lightweight-eye-capture-using-a-parametric-model/)
@@ -23,7 +23,7 @@ plane. A lower-cost approximation is also implemented. The digital human
 package separately treats the tear line at the lids and the localized eye
 occlusion. Those are visible in a face shot even with a good isolated lens.
 The digital human package uses the Unity Companion License for
-Unity-dependent projects. The benchmark does not include that package.
+Unity-dependent projects.
 
 - [HDRP Eye shader](https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.high-definition/Runtime/Material/Eye/Eye.hlsl)
 - [HDRP caustic lookup](https://github.com/Unity-Technologies/Graphics/blob/master/Packages/com.unity.render-pipelines.high-definition/Runtime/Material/Eye/EyeCausticLUT.hlsl)
@@ -42,10 +42,9 @@ independent of a material renderer comparison.
 The existing Prism material projects a refracted camera ray onto an authored
 local receiving plane. It then samples scene color, which already includes
 the lighting of the opaque iris visible to the original camera. This
-approximates pupil displacement and magnification. Direct light incident
-on the iris has not traveled through the cornea in that source image. Also,
-color already hidden by the eyelid or sclera cannot be recovered from it.
-These are distinct from the roughness of the corneal reflection.
+approximates pupil displacement and magnification. The source image lights the iris directly in air. Its visibility is limited
+to the geometry the camera sees past the eyelids and sclera. Corneal
+reflection roughness is a separate property.
 
 The close-up fixture uses a 9,696-triangle eye with a shallow iris relief,
 reproducible radial stroma and collarette, colored limbal pigment, and two
@@ -54,9 +53,8 @@ light placement in the OpenUSD and Mitsuba scenes. The compact eyes in
 multi-character fixtures stay at 2,928 triangles each. Mitsuba models one
 dielectric surface over the iris and pupil and uses the independent halves
 of its path samples to show reference variance. Tears, eyelids and a
-participating sclera are outside this isolated scene. The image is a paired
-optics benchmark rather than an anatomical capture or a caustic ground
-truth for configurations the path sampler cannot resolve.
+participating sclera are outside this isolated scene. The image is a paired optics benchmark. A configuration with strong
+caustics needs its own convergence check for the reference.
 
 ```sh
 python3 bench/render-benchmark/eye_reference.py --output "$bench/eyes" \
@@ -84,6 +82,11 @@ around the corneal edge that are weaker in the screen-space image. A trial
 that removed reflection anti-aliasing from the refraction blur on the
 compact eye changed the mean error by less than 0.0002 at either angle and
 was discarded.
+
+The native Swag shader path reproduced the GLSL comparison with Vulkan
+validation on lavapipe. The maximum difference is one 8-bit RGB level
+face-on and three levels obliquely. The cornea MAE changes by at most
+0.000003 between the two shader languages.
 
 A dedicated eye path can be checked in three independent tests before
 integration. A camera sweep on the receiving plane measures pupil position

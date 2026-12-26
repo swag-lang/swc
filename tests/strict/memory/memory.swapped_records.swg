@@ -22,6 +22,7 @@ func swap!{T}(left, right: *T)
 }
 
 public func swapsItems(values: [..] Item)
+    where values keeps values
 {
     swap(ref values[0], ref values[1])
 }
@@ -35,6 +36,7 @@ struct Inline
 
 // The bytes of a field can be the ones of a text.
 public func swapsInline(values: [..] Inline)
+    where values keeps values
 {
     swap(ref values[0], ref values[1])     // swc-expected-error {{strict_err_escaping_view}}
 }

@@ -393,7 +393,6 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd setExpectedRootType(type: typeinfo) fail
-        where .expectedRoot keeps type
     {
         if not Reflection.isStruct(type)
         {
@@ -462,7 +461,6 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd beginStruct(type: *const Swag.TypeInfoStruct, data: maybe [*]u8)->bool fail
-        where .cachedPlanType keeps type
         where .records keeps data
         where ends .fieldRanges
         where ends .records

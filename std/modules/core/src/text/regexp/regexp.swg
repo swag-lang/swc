@@ -209,7 +209,6 @@ public impl RegExp
         where .subject keeps str
         where ends .forwardDfa
         where ends .backtracker
-        where ends .forwardDfa
         where ends .innerDfa
         where ends .reverseDfa
         where ends .vm => .search(str orelse "", 0, true, true)
@@ -358,10 +357,6 @@ public impl RegExp
     mtd find(str: maybe string, start: u64, budget: *RegExpSearchBudget)->{ status: RegExpFindStatus, span: Span }
         where .subject keeps str
         where ends .backtracker
-        where ends .forwardDfa
-        where ends .innerDfa
-        where ends .reverseDfa
-        where ends .vm
     {
         var result: #returntype
         let subject = str orelse ""

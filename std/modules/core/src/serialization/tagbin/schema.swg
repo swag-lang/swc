@@ -1,6 +1,6 @@
 #global public
 #global namespace Serialization
-#global #[Swag.StrictSafety, Swag.NeverLocks]
+#global #[Swag.StrictSafety]
 
 using Swag, Core.Errors
 

@@ -23,6 +23,11 @@ using Swag
 
     requireError(try reader.readNative!{String}(), Errors.BadParameterError)
     Swag.require(reader.position() == 1 and not reader.isEof())
+
+    // Chosen bytes would make an address.
+    requireError(try reader.readNative!{maybe *u8}(), Errors.BadParameterError)
+    requireError(try reader.readNative!{maybe [..] u8}(), Errors.BadParameterError)
+    Swag.require(reader.position() == 1 and not reader.isEof())
 }
 
 #test

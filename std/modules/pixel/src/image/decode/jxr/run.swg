@@ -1,4 +1,4 @@
-#global #[Swag.StrictSafety, Swag.NeverLocks]
+#global #[Swag.StrictSafety]
 
 //! Run/level variable-length coding shared by lowpass and highpass bands.
 #global namespace Jxr

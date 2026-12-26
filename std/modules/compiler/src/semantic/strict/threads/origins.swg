@@ -181,9 +181,9 @@ impl ThreadOrigins
                 let first = result.count
                 discard .followSlot(program, signatures, place, Whole, result)
 
-                // What the splitter shows belongs to the lane that it gave, unless the elements show something: it can be the same for two
-                // lanes.
-                let isOfLane = holder.lane != 0 and holder.index == holder.lanes and .givesValues(program, signatures, holder.lane - 1)
+                // What the splitter shows belongs to the lane that it gave, as what a variable between them shows, unless the elements show
+                // something: it can be the same for two lanes.
+                let isOfLane = holder.lane != 0 and .givesValues(program, signatures, holder.lane - 1)
                 for ref item in result.toSlice()[first until result.count] where isOfLane
                 {
                     item.lanes = holder.lanes
@@ -851,7 +851,7 @@ private impl ThreadOrigins
                 let first = returnsInMemory(program, info.returnType) ? 1_u32 : 0
                 for j in first until cast(u32, inst.imm) where isInSlot(.places.placeOf(code.arguments[inst.b + j]), place)
                 {
-                    let isOwn = j == first and isLaneMethod(program, info)
+                    let isOwn = j == first and (isLaneMethod(program, info) or isMethodOf(program, info, "Rects") or isDropOfRects(program, info))
                     if not isOwn and not readsArgument(program, inst, j)
                     {
                         return true
@@ -1077,8 +1077,25 @@ func isConstView(program: *const Program, type: TypeId)->bool
     return (record.kind == .Pointer or record.kind == .BlockPointer or record.kind == .Slice) and record.flags & .Const != .Zero
 }
 
-// Returns whether a function belongs to a splitter that has a `take`: `Swag.Lanes` or `Swag.TileRuns`.
-func isLaneMethod(program: *const Program, info: *const FunctionInfo)->bool => isMethodOf(program, info, "Lanes") or isMethodOf(program, info, "TileRuns")
+// Returns whether a function belongs to a splitter that has a `take`: `Swag.Lanes`, `Swag.TileRuns` or `Swag.RectRuns`.
+func isLaneMethod(program: *const Program, info: *const FunctionInfo)->bool
+{
+    return isMethodOf(program, info, "Lanes") or isMethodOf(program, info, "TileRuns") or isMethodOf(program, info, "RectRuns")
+}
+
+// Returns whether a function ends a `Swag.Rects`, or the table that it owns. No lane can come from there.
+private func isDropOfRects(program: *const Program, info: *const FunctionInfo)->bool
+{
+    if info.kind != .Hook or info.hook & .Drop == .Zero
+    {
+        return isMethodOf(program, info, "RectTable")
+    }
+
+    let holder = program.types.kindOf(info.receiver) == .Struct ? program.types.structOf(info.receiver).symbol : 0_u32
+    return holder != 0 and
+           moduleOf(program, program.symbols[holder].unit) == RuntimeModule and
+           program.names.get(program.symbols[holder].name) == "Rects"
+}
 
 // Returns whether a function is the `take` of a splitter.
 func isTakeOf(program: *const Program, info: *const FunctionInfo)->bool
@@ -1086,12 +1103,12 @@ func isTakeOf(program: *const Program, info: *const FunctionInfo)->bool
     return isLaneMethod(program, info) and program.names.get(program.symbols[info.symbol].name) == "take"
 }
 
-// Returns whether a function gives a new splitter that has a `take`: `Swag.lanesOf` or `Swag.Tiles.runs`.
+// Returns whether a function gives a new splitter that has a `take`: `Swag.lanesOf`, or `runs` of `Swag.Tiles` or `Swag.Rects`.
 private func isLanesOf(program: *const Program, info: *const FunctionInfo)->bool
 {
     let name = info.symbol == 0 ? "" : program.names.get(program.symbols[info.symbol].name)
     return name == "runs" and
-           isMethodOf(program, info, "Tiles") or
+           (isMethodOf(program, info, "Tiles") or isMethodOf(program, info, "Rects")) or
            name == "lanesOf" and
            info.receiver == Native.Invalid and
            moduleOf(program, info.unit) == RuntimeModule

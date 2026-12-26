@@ -531,11 +531,28 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   `pixel` are the same, and so are the instructions, but for 370 more in each TIFF.
 - Evidence: a structure that holds a lane, and is given to a function while a task has another lane, was refused, because the test of
   borrows that some configurations add receives its address. `threads.lanes.swg` has the case.
+- Evidence: `Swag.rectsOf(values, stride, rects)` gives rectangles from a table that comes from a file (`threads.rects.swg`). It copies the
+  table, and fails with `Swag.PartsMeet` when a rectangle leaves the rows or meets another one, as `Swag.Partition.from` does now when an
+  index comes twice. One sweep finds it, in n log n, with sums that cannot wrap. The tiles of Panasonic C8 and of the DNG previews, and
+  the restart intervals and the rows of JPEG, use it: a damaged file gives the error of its format. The three form one type, and not one
+  for the grids with uneven steps and one for the rows of uneven height.
+- Limit: `rectsOf` was read against these loops, and does not fit them. `exr` 1805 cuts its chunks in batches with uneven ends, by their
+  packed size. `exr/channels` 379 and `jxr/low` 878 write several planes for each chunk or tile, so a number of splitters that is not known.
+  `exr/deep` 582 has pixels with any number of samples. The code blocks of `jp2` are rectangles, but a lane takes the next one when it is
+  free: more runs than lanes could do the same, to be measured.
+- Evidence: a turn could take a tile of a run, or a row of a tile, that another turn has, and give it to a function: the write was not seen
+  (`threads.tile_runs.swg`, `threads.tiles.swg`).
+- Evidence: a structure that a condition gives, as `isFirst ? tiles[0] : tiles[index]`, was not followed, and two turns could write one
+  tile (`threads.tiles.swg`). The same variable is named in both branches, and a pointer that can lead to several variables is followed now.
+- Question: a structure with an `opDrop` is trusted to own all that it shows (`isView` of `signature.swg`). When it also borrows a slice, two
+  tasks can write this slice, one through the structure and one through the slice, and the checker accepts it. Proposal: when a
+  function that gives such a structure says `where result from` a parameter, the type counts as a view, since its own signature says that
+  it borrows. `Swag.Rects` keeps its table in a type of its own, and is a view.
 - Decided: no queue of elements in the runtime. Only `encodeTiles` of `jp2writer.swg` could use one, and a `parallel for` over a batch gives
   its turns one by one already. It does so now: the bytes are the same, and the peak memory of a picture of 6,000 by 4,100 pixels is
   the same or lower with 8 tiles at the same time instead of 4 (between 469 and 535 MB before and after). `jp2.swg` takes jobs that it only reads, and its problem is the rectangles that they write.
 - Limit: these loops get their places from the bytes of the file, so that only a test of the program knows that they are apart: the
-  chunks of `exr` (3), and the restart rows of `jpg/parallel.swg`.
+  chunks of `exr` (3).
 - Decided: what is left in `av1/decoder`, `vp9/decoder`, `jpg/scans` and `hevc/stream` (the lanes of pictures) becomes trusted when these
   sources become strict, in step 5: one function for each, with its reason.
 - Limit: these tasks write rectangles in many ranges, and need decoders that write a `Swag.Tile` row by row: `fits/tiles`, `tiff`,

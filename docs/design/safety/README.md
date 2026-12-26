@@ -513,8 +513,12 @@ to storage that others can reach, so only what the element owns belongs to the p
 can share only this part.
 
 A partition that the form does not show, such as `values[order[index]]`, goes through `Swag.Partition`: with
-`let order = Swag.Partition.from(indices)`, a turn writes `values[order[index]]`. It copies the indices, so that nothing changes them
+`let order = try Swag.Partition.from(indices)`, a turn writes `values[order[index]]`. It copies the indices, so that nothing changes them
 later, and tests at run time that none comes twice. The test stays in the program.
+
+Rectangles that a file places go through `Swag.rectsOf(values, stride, rects)`, with the same copy and the same test: a turn writes the
+rows of `rects[index]`, and `rects.runs(count)` gives ranges of them, as for tiles. Both functions fail when the table is wrong, so that
+the reader of a damaged file answers with its own error.
 
 ### Guarded storage
 

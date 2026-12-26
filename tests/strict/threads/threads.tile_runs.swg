@@ -113,6 +113,26 @@ func sharesOneElement()
     catch group.join()
 }
 
+func choosesTheRun(pixels: [..] u32, isFirst: bool)
+{
+    let runs = Swag.tilesOf(pixels, 16, 4, 4).runs(4)
+    parallel for |runs, isFirst| index in runs.count()
+    {
+        let run = isFirst ? runs[0] : runs[index]
+        fills(run[0])     // swc-expected-error {{strict_err_shared_write}}
+    }
+}
+
+func givesATileOfOneRun(pixels: [..] u32)
+{
+    var runs = Swag.tilesOf(pixels, 16, 4, 4).runs(4)
+    let run  = runs.take()
+    parallel for |run| 4
+    {
+        fills(run[0])     // swc-expected-error {{strict_err_shared_write}}
+    }
+}
+
 // Right. Each turn has a run.
 func fillsEach(pixels: [..] u32)
 {

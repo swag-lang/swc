@@ -280,8 +280,10 @@ smaller size of its own.
 'Swag.tilesOf' does the same with tiles or columns of rows, whose rows are
 'tile[y]', and 'tiles.runs(count)' cuts these tiles in a given number of runs.
 'Swag.lanesOf' cuts whole rows in a given number of lanes, which the
-tasks of a group can also take one by one. 'Swag.Partition' copies a table of indices and panics when one of them comes
+tasks of a group can also take one by one. 'Swag.Partition' copies a table of indices and fails when one of them comes
 twice, so that each index of the loop has an element of its own in any order.
+'Swag.rectsOf' does the same with a table of rectangles, and gives the rows of
+each one.
 In a file with 'Swag.StrictSafety', the compiler accepts both, where it refuses
 an index that it cannot tell from the one of another partition.
 */
@@ -340,7 +342,7 @@ an index that it cannot tell from the one of another partition.
     Swag.require(pixels[0] == 8 and pixels[8] == 4)
 
     var places: [3] u32
-    let order = Swag.Partition.from([2, 0, 1])
+    let order = try Swag.Partition.from([2, 0, 1])
     parallel for |ref places, const order| index in order.count()
     {
         places[order[index]] = cast(u32, index)

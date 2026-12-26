@@ -36,7 +36,7 @@
     }
 
     var values: [1000] u32
-    let parts = Swag.Partition.from(order)
+    let parts = expect Swag.Partition.from(order)
     Swag.require(parts.count() == 1000)
     parallel for |ref values, const parts| index in parts.count()
     {
@@ -48,13 +48,14 @@
         Swag.require(values[value] == cast(u32, i))
     }
 
-    Swag.require(Swag.Partition.from([]).count() == 0)
+    Swag.require((expect Swag.Partition.from([])).count() == 0)
 }
 
 #test
 {
-    let isTwice = Swag.catchPanic(func() { discard Swag.Partition.from([4, 1, 4]); })
-    Swag.require(isTwice.message() == "an index comes twice in a partition")
+    var isTwice = false
+    catch { discard try Swag.Partition.from([4, 1, 4]) } as e { isTwice = e is Swag.PartsMeet; }
+    Swag.require(isTwice)
     let isEmpty = Swag.catchPanic(func() { var values: [2] u32; discard Swag.partsOf(values, 0); })
     Swag.require(isEmpty.raised)
     let isOutside = Swag.catchPanic(func() { var values: [2] u32; let parts = Swag.partsOf(values, 1); discard parts[2]; })

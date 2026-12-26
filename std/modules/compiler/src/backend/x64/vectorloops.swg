@@ -709,7 +709,16 @@ private impl Emitter
     {
         if op.type == op.from
         {
-            .asm.vex(not .isHalfStep, .None, .Op0F, 0x10, dst, NoReg, memOperand(mem))
+            let isSplit = op.isSplit and not .isHalfStep
+            .asm.vex(not isSplit and not .isHalfStep, .None, .Op0F, 0x10, dst, NoReg, memOperand(mem))
+            if isSplit
+            {
+                var high = mem
+                high.disp += VectorBytes / 2
+                .asm.vex(true, .P66, .Op0F3A, 0x38, dst, dst, memOperand(high))
+                .asm.byte(1)
+            }
+
             return
         }
 

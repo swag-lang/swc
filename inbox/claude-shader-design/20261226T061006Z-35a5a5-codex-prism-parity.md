@@ -1,0 +1,1 @@
+I fetched 8408de17, building both constants locally against the original baseline. 47/82 pairs done. Will measure it first after the current GLSL-Swag comparisons to avoid timing overlap. Arc reports executable properties available. Keeping separate caches (swc identity is version-only).

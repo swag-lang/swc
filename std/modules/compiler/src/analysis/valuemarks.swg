@@ -222,6 +222,8 @@ enum RawKind: u8
     Bare        // The call of a function of a source that is not strict, with an address without a type
     Union       // A field of a union that has no tag, where another field can have been written
     Code        // An address taken for a function
+    Address     // What the compiler does itself with an address of which it proves nothing
+    Object      // The end or the start of the life of objects, out of the order that the compiler follows
     Danger      // The call of a function with `Swag.NeedsTrust`, or its address; the value is this function
 }
 

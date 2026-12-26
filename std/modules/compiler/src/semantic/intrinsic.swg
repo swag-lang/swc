@@ -126,6 +126,12 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     }
 
     body.locate(node)
+    if kind == .SetContext
+    {
+        // Every later call reads it.
+        markRaw(body, .Address, node)
+    }
+
     if isOnNumbers(kind)
     {
         return isVector(body.program, values[0].type)

@@ -6,6 +6,7 @@
 
 // Resolves post-OpenGL-1.1 entry points for the current context.
 // Call this again after switching to a context with different capabilities.
+#[Swag.Trusted("The driver gives the address of each function under its name, whose type is the one of its specification")]
 public func glInitExtensions()
 {
     // swc-format off

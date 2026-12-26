@@ -436,10 +436,11 @@ private impl GuardProver
                     }
                 }
 
-                if .isNeverNegative(name, block)
+                if inst.detail or .isNeverNegative(name, block)
                 {
-                    inst.op    = .ExtendU
-                    hasChanged = true
+                    inst.op     = .ExtendU
+                    inst.detail = 0
+                    hasChanged  = true
                 }
             }
         }

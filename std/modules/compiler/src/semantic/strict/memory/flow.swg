@@ -447,6 +447,7 @@ impl MemoryChecker
                 continue
             }
 
+            let endsContent = .endsContent(event)
             for r in event.firstRegion until event.firstRegion + event.regionCount
             {
                 let region = .ended[r]
@@ -455,6 +456,7 @@ impl MemoryChecker
                     let holder = .flow.holders[h]
                     if .isEndedWith(event, holder) and
                        not .flow.fresh.isFresh(holder) and
+                       not (endsContent and .flow.fresh.isPlaced(holder)) and
                        not .isRenewed(event, holder)
                     {
                         .flow.set(holder)

@@ -5,6 +5,10 @@ Interfaces in Swag are virtual tables (lists of function pointers) that can be a
 
 Unlike C++, the virtual table is not embedded in the struct; it is a separate object.
 This lets you implement an interface for a struct without changing the struct.
+
+The implementation is in the module of the interface, or in the module of the struct. Another module
+cannot implement one for the other: whoever knows both of them then knows whether the struct has the
+interface. Give the interface to a struct of your own that has the other one as a field.
 */
 
 struct Point2

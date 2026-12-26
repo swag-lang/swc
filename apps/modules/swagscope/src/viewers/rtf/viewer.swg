@@ -52,7 +52,7 @@ func readingStyle(doc: *const Document)->HtmlStyle
 
 func createViewer(host: Viewer.Host)
 {
-    let view = Panel.create(host, "scope.rtf", ref texts().ui_Preparing, ref readingStyle)
+    let view = Panel.create(host, "scope.rtf", func()->string => texts().ui_Preparing, ref readingStyle)
     view.openLinks = true
     host.setInformation(func|view|(sheet)
     {

@@ -53,7 +53,7 @@ private const ReviewCommands = ChangeCommands{"scope.docx.setMarkup", "scope.doc
 
 func createViewer(host: Viewer.Host)
 {
-    let view = Panel.create(host, "scope.docx", ref texts().ui_Preparing, ref readingStyle, loadOpening: ref Document.loadOpening)
+    let view = Panel.create(host, "scope.docx", func()->string => texts().ui_Preparing, ref readingStyle, loadOpening: ref Document.loadOpening)
     view.openLinks     = true
     view.commandPrefix = "scope.docx."
     view.lensSource    = func(page, entries) { describeChangeReview(page, entries, ReviewCommands) }

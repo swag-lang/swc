@@ -75,10 +75,10 @@ struct Texts
 private const FrenchStringsName = "lang/fr/scope.midi.tweak"
 private const FrenchStrings     = #include("../../../datas/lang/fr/scope.midi.tweak")
 
-private var g_Texts: Texts
+private var g_Texts: Gui.TextTable!{Texts}
 
 // Returns the visible strings of the MIDI viewer in the active language.
-func texts()->*const Texts => ref g_Texts
+func texts()->*const Texts => g_Texts.values()
 
 // Counts tracks and notes in the active language, singular for one.
 func trackCountText(count: u64)->String  => count == 1 ? String.from(texts().ui_OneTrack) : Format.toString(texts().ui_Tracks, count)

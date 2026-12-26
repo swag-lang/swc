@@ -1,3 +1,5 @@
+#global #[Swag.StrictSafety]
+
 using Core, Gui
 
 const OpenVaultMessage = 2_u32
@@ -66,13 +68,12 @@ impl LaunchRequest
 
         if not launch
         {
-            let code = cast(u32, kind)
-            Memory.copy(.bytes.buffer, ref code, offset)
+            Crypto.store32(.bytes[until offset], cast(u32, kind))
         }
 
         if payload.count != 0
         {
-            Memory.copy(.bytes.buffer + offset, payload.buffer, payload.count)
+            Slice.copy(.bytes[offset until offset + payload.count], payload)
         }
 
         Atomic.exchange(ref .size, cast(u32, offset + payload.count))
@@ -103,6 +104,10 @@ impl LaunchRequest
     }
 
     mtd receive(window: *MainWindow, launch: bool)
+        where waits
+        where ends window.mcpOperation
+        where ends any Application.timersToDelete
+        where ends any ConcatBuffer.firstBucket
     {
         let size = Atomic.get(ref .size)
         if size == 0 or size > .bytes.count or Atomic.get(ref .accepted) != 0
@@ -128,8 +133,7 @@ impl LaunchRequest
             return
         }
 
-        var code: u32
-        Memory.copy(ref code, .bytes.buffer, HeaderSize)
+        let code = Crypto.load32(.bytes[until HeaderSize])
         if code == cast(u32, VaultRequestKind.Open) or code >= VaultRequestKinds.count
         {
             return
@@ -144,7 +148,7 @@ impl LaunchRequest
 
         if not reply.isEmpty()
         {
-            Memory.copy(.bytes.buffer, unwrap reply.buffer, reply.count)
+            Slice.copy(.bytes[until reply.count], reply.toSlice())
         }
 
         .size = cast(u32, reply.count)

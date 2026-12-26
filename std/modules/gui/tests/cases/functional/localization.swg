@@ -8,9 +8,9 @@ struct TestStrings
     quoted: string = "Plain"
 }
 
-var g_TestStrings: TestStrings
+var g_TestStrings: TextTable!{TestStrings}
 
-// Reads a menu caption from the same live table used by the label-binding test.
+// Gives the text of a menu and of a label in the active language.
 func localizedCancelMenuLabel()->string => strings().dlg_Cancel
 
 // A second table, registered only once a language is already active, the way a plugin library
@@ -20,8 +20,10 @@ struct LateStrings
     hello: string = "Hello"
 }
 
-var g_LateStrings: LateStrings
+var g_LateStrings:   TextTable!{LateStrings}
+var g_BrokenStrings: TextTable!{LateStrings}
 
+const LateFrench = "hello Bonjour\n"
 const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
 
 // An application-wide notification visits each window exactly once. It is a broadcast over the
@@ -75,7 +77,7 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
 
     expect host.app.setLanguage(ReferenceLanguage)
     let label = Label.create(ref host.root, null, {10, 10, 180, 28})
-    label.setLocalizedText(ref strings().dlg_Cancel)
+    label.setLocalizedText(ref localizedCancelMenuLabel)
     Swag.require(label.text() == "Cancel")
 
     let popup = MenuCtrl.createPopup(ref host.root)
@@ -109,9 +111,9 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
 
     expect applyLanguage(ref res, "fr")
     Swag.require(activeLanguage() == "fr")
-    Swag.require(g_TestStrings.hello == "Bonjour")
-    Swag.require(g_TestStrings.stay == "Stay")
-    Swag.require(g_TestStrings.quoted == "  Salut")
+    Swag.require(g_TestStrings.values().hello == "Bonjour")
+    Swag.require(g_TestStrings.values().stay == "Stay")
+    Swag.require(g_TestStrings.values().quoted == "  Salut")
 
     // The GUI table follows the same switch through its embedded translation.
     Swag.require(strings().dlg_Cancel == "Annuler")
@@ -119,7 +121,7 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
 
     expect applyLanguage(ref res, "en")
     Swag.require(activeLanguage() == "en")
-    Swag.require(g_TestStrings.hello == "Hello")
+    Swag.require(g_TestStrings.values().hello == "Hello")
     Swag.require(strings().dlg_Cancel == "Cancel")
 }
 
@@ -130,18 +132,64 @@ const TestFrench = "# comment\nhello Bonjour\nquoted \"  Salut\"\n"
 {
     var res: Resources.Bundle
     registerDefaultStrings(ref res)
-    res.addEmbedded("lang/fr/latetable.tweak", cast([..] const u8, TestFrench))
+    res.addEmbedded("lang/fr/latetable.tweak", cast([..] const u8, LateFrench))
     defer discard catch applyLanguage(ref res, "en")
 
     expect applyLanguage(ref res, "fr")
-    Swag.require(g_LateStrings.hello == "Hello")
+    Swag.require(g_LateStrings.values().hello == "Hello")
 
     registerStrings!{LateStrings}(ref g_LateStrings, "latetable")
-    Swag.require(g_LateStrings.hello == "Bonjour")
+    Swag.require(g_LateStrings.values().hello == "Bonjour")
 
     // And it follows every later switch like any other table.
     expect applyLanguage(ref res, "en")
-    Swag.require(g_LateStrings.hello == "Hello")
+    Swag.require(g_LateStrings.values().hello == "Hello")
+}
+
+// A table that arrives with a file that has a mistake keeps all its reference strings.
+#test
+{
+    var res: Resources.Bundle
+    registerDefaultStrings(ref res)
+    res.addEmbedded("lang/fr/brokentable.tweak", cast([..] const u8, TestFrench))
+    defer discard catch applyLanguage(ref res, ReferenceLanguage)
+
+    // `LateStrings` has no field for the last line of this file.
+    expect applyLanguage(ref res, "fr")
+    registerStrings!{LateStrings}(ref g_BrokenStrings, "brokentable")
+    Swag.require(g_BrokenStrings.values().hello == "Hello")
+
+    // The next change of language reads the file again, fails, and changes no table.
+    let before = strings()
+    requireError(try applyLanguage(ref res, "fr"), Core.Errors.SyntaxError)
+    Swag.require(strings() == before)
+    Swag.require(g_BrokenStrings.values().hello == "Hello")
+}
+
+// Strings read before a change of language stay as they were, and a text in an open window follows the change.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(320, 120)
+    defer discard catch host.app.setLanguage(ReferenceLanguage)
+
+    expect host.app.setLanguage(ReferenceLanguage)
+    let box   = Wnd.create!{Wnd}(ref host.root, null, {0, 0, 300, 100})
+    let first = Label.create(ref host.root, null, {10, 10, 180, 28})
+    let inner = Label.create(box, null, {10, 50, 180, 28})
+    first.setLocalizedText(func()->string => strings().dlg_Cancel)
+    inner.setLocalizedText(func()->string => strings().dlg_ConfirmTitle)
+
+    let english     = strings()
+    let englishText = english.dlg_Cancel
+    expect host.app.setLanguage("fr")
+    let french = strings()
+    Swag.require(first.text() == "Annuler" and inner.text() == "Veuillez confirmer")
+    Swag.require(english.dlg_Cancel == "Cancel" and englishText == "Cancel")
+
+    expect host.app.setLanguage(ReferenceLanguage)
+    Swag.require(first.text() == "Cancel" and inner.text() == english.dlg_ConfirmTitle)
+    Swag.require(french.dlg_Cancel == "Annuler" and strings() == english)
 }
 
 // An unregistered tag fails without touching the tables.

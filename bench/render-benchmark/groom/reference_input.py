@@ -27,7 +27,7 @@ def extract(stage, time):
     arrays = {}
     objects = []
     xforms = UsdGeom.XformCache(time)
-    for prim in stage.GetPseudoRoot().GetChildren():
+    for prim in stage.Traverse():
         kind = prim.GetTypeName()
         if kind not in ("Mesh", "BasisCurves", "Sphere", "SphereLight"):
             continue

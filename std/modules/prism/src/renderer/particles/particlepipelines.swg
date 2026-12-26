@@ -22,7 +22,7 @@ impl ParticlePipelines
         if not pipeline.isValid()
         {
             let shaders = Renderer.particleShaders(capture)
-            var desc    = PipelineDesc{shaders: {shaders.vertex, shaders.fragment, name: "particle"},
+            var desc    = PipelineDesc{shaders: {shaders.vertex.toString(), shaders.fragment.toString(), name: "particle"},
                                        cullMode: .None,
                                        depthWrite: false, blend: .Alpha, pushConstantBytes: #sizeof(Shading.ForwardPush),
                                        attachments: {color: .Rgba16Float, samples: samples}}

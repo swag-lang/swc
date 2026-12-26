@@ -76,9 +76,9 @@ impl TraceStage
         case .Panes:  wanted |= panes
         }
 
-        return {text: stageWith(shaders.compute, [cast(u64, wanted)]), name: shaders.name}
+        return {text: stageWith(shaders.compute.text, [cast(u64, wanted)]), name: shaders.name}
     }
 
     // Returns the stage for a pipeline. It borrows the text.
-    mtd const sources()->ShaderSources => {compute: .text, name: .name}
+    mtd const sources()->ShaderSources => {compute: .text.toString(), name: .name}
 }

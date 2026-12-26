@@ -97,6 +97,14 @@ The program names the functions, not their text:
 let sources = ShaderSources{name: "points", vertex: Swag.shaderOf(pointVertex), fragment: Swag.shaderOf(pointFragment)}
 ```
 
+A stage of Prism is a `StageSource`, to which such a function and a text both convert. A function brings its SPIR-V, so
+the device neither compiles it nor looks it up in a tier, and it does not copy the words. The stage, the workgroup and
+the size of the push constants come with it: the pipeline checks the first, `CommandList.dispatchInvocations` rounds by
+the second, and the third is the default of `pushConstantBytes`. The devices read the name of the entry point in the
+module. A pipeline prepared ahead is found again by the content of the words, not by their address. A program or a
+script writes its shaders this way. Prism itself keeps its texts, because a scene decides their variants: see
+[Permutations](#permutations).
+
 ### Rules of the surface
 
 - **Entry points.** `Swag.Shader` marks a function that a GPU starts. Any other function is usable from a shader when

@@ -500,11 +500,53 @@ struct VertexAttribute
     }
 }
 
-// Carries the shader stages of a pipeline in Swag, compiled to SPIR-V by the device.
+// Gives the code of one shader stage: a function of the program, or a text that the device compiles.
 //
-// The text of a stage names a function with `Swag.Shader` and the bits of its generic arguments, then
-// holds the files that declare it (see the device contract). A stage whose SPIR-V a cook tier holds,
-// such as the baked set a program ships, loads without the compiler.
+// `Swag.shaderOf(f)` and a `string` convert to it, so the value goes straight in [[Prism.ShaderSources]].
+//
+// - `code` is a function with `Swag.Shader` that was compiled with the program. Its mistakes are errors
+//   of the build, it needs neither the compiler of the device nor a cook tier, and it knows its stage,
+//   its workgroup and the size of its push constants. Nothing copies the words: they stay valid as long
+//   as the device, as what `Swag.shaderOf` returns does. Its specialization constants are zero.
+// - `text` names a function with `Swag.Shader` and the bits of its generic arguments, then holds the
+//   files that declare it (see the device contract). A text whose SPIR-V a cook tier holds, such as the
+//   baked set a program ships, loads without the compiler. It is borrowed during a call.
+struct StageSource
+{
+    public
+    {
+        text: string = ""     // Text of the stage, empty for none.
+        code: maybe *const Swag.ShaderCode     // Function of the program, which `text` does not replace.
+    }
+}
+
+impl StageSource
+{
+    // Uses the text of a stage.
+    #[Swag.ConstExpr, Swag.Implicit]
+    mtd opSet(value: string)
+    {
+        .text = value
+        .code = null
+    }
+
+    // Uses the code of a function, as `Swag.shaderOf` returns it.
+    #[Swag.ConstExpr, Swag.Implicit]
+    mtd opSet(value: *const Swag.ShaderCode)
+    {
+        .text = ""
+        .code = value
+    }
+
+    // Returns whether the pipeline has no such stage.
+    mtd const isEmpty()->bool => .code == null and .text.count == 0
+}
+
+// Carries the shader stages of a pipeline, each as a function of the program or as a text.
+//
+// ```swag
+// let blur = expect device.createComputePipeline({shaders: {compute: Swag.shaderOf(blurRows)}})
+// ```
 //
 // A graphics pipeline draws either from a vertex stage or, on a device with
 // [[Prism.DeviceFeatures.meshShaders]], from a mesh stage and an optional task stage before it.
@@ -515,29 +557,107 @@ struct VertexAttribute
 // debugger shows it, and the Khronos validation layer instruments only the shaders whose name
 // matches its `gpuav_shaders_to_instrument` patterns when `gpuav_select_instrumented_shaders` is
 // on, which keeps GPU-assisted validation fast enough to reach a failing frame. Prism names its
-// pipelines after their main shader file, such as `visibilityclassify.swg`.
+// pipelines after their main shader file, such as `visibilityclassify.swg`. An empty name takes the one
+// of the function of the mesh, vertex or compute stage, when the program gives it as code.
 struct ShaderSources
 {
     public
     {
-        vertex:   string = ""     // Vertex stage.
-        fragment: string = ""     // Fragment stage.
-        compute:  string = ""     // Compute stage of a compute pipeline.
-        task:     string = ""     // Task stage of a mesh pipeline, empty for none.
-        mesh:     string = ""     // Mesh stage of a mesh pipeline, which then has no vertex stage.
-        name:     string = ""     // Name given to every stage of the pipeline, for debuggers and validation. Required when creating a pipeline.
+        vertex:   StageSource     // Vertex stage.
+        fragment: StageSource     // Fragment stage.
+        compute:  StageSource     // Compute stage of a compute pipeline.
+        task:     StageSource     // Task stage of a mesh pipeline, empty for none.
+        mesh:     StageSource     // Mesh stage of a mesh pipeline, which then has no vertex stage.
+        name:     string = ""     // Name given to every stage of the pipeline, for debuggers and validation. Required when the stages are texts.
     }
 }
 
 internal impl ShaderSources
 {
-    mtd const checkName() fail
+    // Returns the name of a pipeline whose main stage is `main`.
+    mtd const nameFor(main: StageSource)->string fail
     {
-        if not .name.count
+        if .name.count
         {
-            fail Errors.BadParameterError{"a pipeline requires a shader name"}
+            return .name
         }
+
+        if let code = main.code where code.name.count
+        {
+            return code.name
+        }
+
+        fail Errors.BadParameterError{"a pipeline requires a shader name"}
     }
+
+    // Checks the stages of a graphics pipeline that the program gives as code, and returns the most push
+    // constants they read, in bytes.
+    mtd const checkGraphics(name: string)->u32 fail
+    {
+        let vertex   = try .vertex.checkCode(.Vertex, name)
+        let fragment = try .fragment.checkCode(.Fragment, name)
+        let task     = try .task.checkCode(.Task, name)
+        let mesh     = try .mesh.checkCode(.Mesh, name)
+        return Math.max(Math.max(vertex, fragment), Math.max(task, mesh))
+    }
+}
+
+internal impl StageSource
+{
+    // Checks that code of the program is for `stage`, and returns the size of its push constants. A text is
+    // checked once it is compiled, and gives zero.
+    mtd const checkCode(stage: Swag.ShaderStage, name: string)->u32 fail
+    {
+        func nameOf(stage: Swag.ShaderStage)->string
+        {
+            switch stage
+            {
+            case .Compute:  return "compute"
+            case .Vertex:   return "vertex"
+            case .Fragment: return "fragment"
+            case .Task:     return "task"
+            case .Mesh:     return "mesh"
+            }
+        }
+
+        let code = .code
+        if not code
+        {
+            return 0
+        }
+
+        if code.stage != stage
+        {
+            let message = Format.toString("shader '%': the function '%' is a % shader, given as the % stage", name, code.name, nameOf(code.stage), nameOf(stage))
+            fail Errors.BadParameterError{Errors.mkString(message)}
+        }
+
+        if not code.words.count
+        {
+            let message = Format.toString("shader '%': the function '%' has no SPIR-V, which what runs at compile time cannot read", name, code.name)
+            fail Errors.BadParameterError{Errors.mkString(message)}
+        }
+
+        return code.constantSize
+    }
+}
+
+// Returns the size of the push constants of a pipeline: `stated`, or `read`, what its stages read, when it is zero.
+private func pushConstantsOf(stated, read: u32, name: string)->u32 fail
+{
+    let result = stated ? stated : read
+    if result < read
+    {
+        let message = Format.toString("shader '%': the pipeline states % bytes of push constants, and its stages read %", name, stated, read)
+        fail Errors.BadParameterError{Errors.mkString(message)}
+    }
+
+    if result > MaxPushConstantBytes
+    {
+        fail Errors.BadParameterError{"the push constants of the pipeline exceed the largest block the device takes"}
+    }
+
+    return result
 }
 
 // Formats of the images a graphics pipeline draws into.
@@ -605,11 +725,26 @@ struct PipelineDesc
         depthBias:         f32                                 // Constant added to drawn depths, in units of the smallest depth step.
         slopeBias:         f32                                 // Factor of the depth slope of a triangle added to its depths.
         attachments:       AttachmentLayout                    // Formats of the images drawn into.
-        pushConstantBytes: u32                                 // Size of the push constants, at most [[Prism.DeviceFeatures.maxPushConstantBytes]].
+        pushConstantBytes: u32                                 // Size of the push constants, at most [[Prism.DeviceFeatures.maxPushConstantBytes]]; zero for what the stages given as code read.
     }
 
     dynamicDepthBias: bool     // The Vulkan shadow passes supply the bias when recording.
     dynamicFrontFace: bool     // Vulkan material draws select the winding when binding.
+}
+
+internal impl PipelineDesc
+{
+    // Checks the stages given as code and returns the description with what they tell in the fields left empty.
+    mtd const resolved()->PipelineDesc fail
+        where result from me
+    {
+        var result = deref me
+        let name   = try .shaders.nameFor(.shaders.mesh.isEmpty() ? .shaders.vertex : .shaders.mesh)
+        let read   = try .shaders.checkGraphics(name)
+        result.shaders.name      = name
+        result.pushConstantBytes = try pushConstantsOf(.pushConstantBytes, Math.max(read, try .fallback.checkGraphics(name)), name)
+        return result
+    }
 }
 
 // Describes a compute pipeline created by [[Prism.IDevice.createComputePipeline]].
@@ -622,7 +757,22 @@ struct ComputePipelineDesc
     public
     {
         shaders: ShaderSources     // Only the compute stages are read.
-        pushConstantBytes: u32     // Size of the push constants.
+        pushConstantBytes: u32     // Size of the push constants; zero for what a stage given as code reads.
+    }
+}
+
+internal impl ComputePipelineDesc
+{
+    // Checks a stage given as code and returns the description with what it tells in the fields left empty.
+    mtd const resolved()->ComputePipelineDesc fail
+        where result from me
+    {
+        var result = deref me
+        let name   = try .shaders.nameFor(.shaders.compute)
+        let read   = try .shaders.compute.checkCode(.Compute, name)
+        result.shaders.name      = name
+        result.pushConstantBytes = try pushConstantsOf(.pushConstantBytes, read, name)
+        return result
     }
 }
 

@@ -1,0 +1,106 @@
+// Draws the Mandelbrot set with a compute shader that is a function of this script, on the CPU device of Prism, reads
+// the picture back and prints it.
+//   swc run -f tools/std/prism/shader-function.swgs -bc release
+#import("core", location: "swag@std")
+#import("prism", location: "swag@std")
+
+using Core, Prism
+
+// What the shader reads: the program fills the same structure.
+struct SetPush
+{
+    target: u32     // Place of the buffer in the table of the device.
+    width:  u32
+    height: u32
+}
+
+// Most steps before a point is taken as a part of the set.
+const MaxSteps = 60_u32
+
+// Returns how many steps the point (`x`, `y`) takes to leave the set. The shader and the script both call it.
+func stepsOf(x, y: f32)->u32
+{
+    var re = 0.0_f32
+    var im = 0.0_f32
+    for step in MaxSteps
+    {
+        let next = re * re - im * im + x
+        im = 2 * re * im + y
+        re = next
+        if re * re + im * im > 4
+        {
+            return step
+        }
+    }
+
+    return MaxSteps
+}
+
+// Writes the steps of each cell of the picture in a storage buffer.
+#[Swag.Shader(.Compute), Swag.Workgroup(8, 8)]
+func traceSet(push: SetPush)
+{
+    let at = Swag.Gpu.globalInvocationId()
+    if at.x >= push.width or at.y >= push.height
+    {
+        return
+    }
+
+    let x = cast(f32, at.x) / cast(f32, push.width) * 3 - 2.2
+    let y = cast(f32, at.y) / cast(f32, push.height) * 2.4 - 1.2
+
+    // Set zero, binding two is the table of storage buffers of Prism.
+    Swag.Gpu.buffer!{u32}(0, 2, push.target)[at.y * push.width + at.x] = stepsOf(x, y)
+}
+
+const Width  = 78_u32
+const Height = 28_u32
+
+#[Swag.Propagate]
+func draw(gpu: IDevice) fail
+{
+    // Memory that the CPU reads where it is: the CPU device runs the shader in it.
+    let size  = cast(u64, Width) * Height * #sizeof(u32)
+    let steps = gpu.createBuffer({size: size, usage: .Storage, memory: .Upload}, [])
+    defer gpu.destroyBuffer(steps)
+    let entry = gpu.createBufferDescriptor(steps, 0, 0)
+    defer gpu.destroyDescriptor(entry)
+
+    // The stage gives the pipeline its name and the size of its push constants.
+    let shader   = Swag.shaderOf(traceSet)
+    let pipeline = gpu.createComputePipeline({shaders: {compute: shader}})
+    defer gpu.destroyPipeline(pipeline)
+
+    var commands: CommandList
+    commands.barrier(Barrier.ofBuffer(steps, .AnyRead, .ShaderWrite))
+    commands.setPipeline(pipeline)
+    commands.setPushConstants(SetPush{target: entry.index, width: Width, height: Height})
+    commands.dispatchInvocations(shader, Width, Height)
+    commands.barrier(Barrier.ofBuffer(steps, .ShaderWrite, .AnyRead))
+    let lists: [1] *const CommandList = [ref commands]
+    gpu.wait(gpu.submit({lists: lists}))
+
+    let counts = cast([*] const u32, gpu.mapBuffer(steps).buffer)
+    for row in Height
+    {
+        var line: String
+        for column in Width
+        {
+            const Shades = " .:-=+*#%@"
+            let count = counts[row * Width + column]
+            line.append(Shades[count * (Shades.count - 1) / MaxSteps])
+        }
+
+        Console.println(line)
+    }
+
+    Swag.require(counts[Height / 2 * Width + Width / 2] == MaxSteps, "the middle of the picture is in the set")
+}
+
+#main
+{
+    // The stage was compiled with the script: the device needs no compiler.
+    let device = expect CpuDevice.open({compileShaders: false})
+    defer CpuDevice.close(device)
+    expect draw(device)
+}

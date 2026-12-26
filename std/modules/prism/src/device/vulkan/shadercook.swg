@@ -40,10 +40,10 @@ struct VulkanCookJob
 {
     device:     maybe *VulkanDevice
     pipeline:   u32     // Handle of the pipeline the result replaces.
-    task:       String
-    mesh:       String
-    vertex:     String     // The stages, as the device compiles them.
-    fragment:   String
+    task:       KeptStage
+    mesh:       KeptStage
+    vertex:     KeptStage     // The stages, as the device compiles them.
+    fragment:   KeptStage
     fallback:   VulkanShaderText     // Baked stages for a program that cannot compile shaders.
     state:      VulkanPipelineState
     result:     VulkanPipeline     // The pipeline built from the cooked shaders.
@@ -60,7 +60,7 @@ struct VulkanCookJob
 
 struct VulkanShaderText
 {
-    vertex, fragment: String
+    vertex, fragment: KeptStage
 }
 
 // A pipeline built on the pipeline lanes ahead of its creation: its stages are found in a tier
@@ -74,9 +74,9 @@ struct VulkanPreparedPipeline
 {
     device:   maybe *VulkanDevice
     compute:  bool
-    key:      u64        // Hash of the stages, as the device compiles them.
-    vertex:   String     // The vertex stage, or the compute stage; released once built.
-    fragment: String
+    key:      u64           // Hash of the stages, as the device compiles them.
+    vertex:   KeptStage     // The vertex stage, or the compute stage; released once built.
+    fragment: KeptStage
     state:    VulkanPipelineState     // What a graphics pipeline is built from besides its shaders.
     result:   VulkanPipeline
     built:    bool
@@ -104,7 +104,7 @@ impl VulkanPreparedPipeline
 
         if .compute
         {
-            let words = catch device.loadStage(stageSource(.vertex, .Compute, "compute"), .state.name, blocking: false) orelse Array!{u32}{}
+            let words = catch device.loadStage(stageRequest(.vertex.source(), .Compute, "compute"), .state.name, blocking: false) orelse StageWords{}
             if words.isEmpty()
             {
                 return
@@ -115,8 +115,8 @@ impl VulkanPreparedPipeline
             return
         }
 
-        var vertex   = catch device.loadStage(stageSource(.vertex, .Vertex, "vertex"), .state.name, blocking: false) orelse Array!{u32}{}
-        var fragment = catch device.loadStage(stageSource(.fragment, .Fragment, "fragment"), .state.name, blocking: false) orelse Array!{u32}{}
+        var vertex   = catch device.loadStage(stageRequest(.vertex.source(), .Vertex, "vertex"), .state.name, blocking: false) orelse StageWords{}
+        var fragment = catch device.loadStage(stageRequest(.fragment.source(), .Fragment, "fragment"), .state.name, blocking: false) orelse StageWords{}
         if vertex.isEmpty() or fragment.isEmpty()
         {
             return
@@ -176,7 +176,7 @@ impl VulkanCookJob
 
             catch
             {
-                if .mesh.count
+                if not .mesh.isEmpty()
                 {
                     .result = try device.buildMeshPipeline(ref .state, ref stages.task, ref stages.mesh, ref stages.fragment)
                 }
@@ -209,34 +209,34 @@ impl VulkanCookJob
         }
     }
 
-    private mtd loadStages(device: *VulkanDevice)->{vertex, fragment, task, mesh: Array!{u32}} fail
+    private mtd loadStages(device: *VulkanDevice)->{vertex, fragment, task, mesh: StageWords} fail
     {
-        if .mesh.count
+        if not .mesh.isEmpty()
         {
             var stages: #returntype
-            if .task.count
+            if not .task.isEmpty()
             {
-                stages.task = try device.loadStage(stageSource(.task, .Task, "task"), .state.name, blocking: false)
+                stages.task = try device.loadStage(stageRequest(.task.source(), .Task, "task"), .state.name, blocking: false)
             }
 
-            stages.mesh     = try device.loadStage(stageSource(.mesh, .Mesh, "mesh"), .state.name, blocking: false)
-            stages.fragment = try device.loadStage(stageSource(.fragment, .Fragment, "fragment"), .state.name, blocking: false)
+            stages.mesh     = try device.loadStage(stageRequest(.mesh.source(), .Mesh, "mesh"), .state.name, blocking: false)
+            stages.fragment = try device.loadStage(stageRequest(.fragment.source(), .Fragment, "fragment"), .state.name, blocking: false)
             return stages
         }
 
-        let vertex   = stageSource(.vertex, .Vertex, "vertex")
-        let fragment = stageSource(.fragment, .Fragment, "fragment")
-        if .fallback.vertex.count
+        let vertex   = stageRequest(.vertex.source(), .Vertex, "vertex")
+        let fragment = stageRequest(.fragment.source(), .Fragment, "fragment")
+        if not .fallback.vertex.isEmpty()
         {
-            var knownVertex   = device.shaderCache.find(vertex)
-            var knownFragment = device.shaderCache.find(fragment)
-            if knownVertex.origin != .Missing and knownFragment.origin != .Missing
+            var knownVertex   = device.findStage(vertex)
+            var knownFragment = device.findStage(fragment)
+            if knownVertex.found and knownFragment.found
             {
                 return {#move knownVertex.words, #move knownFragment.words, {}, {}}
             }
 
-            return {try device.loadStage(stageSource(.fallback.vertex, .Vertex, "fallback-vertex"), .state.name, blocking: false),
-                    try device.loadStage(stageSource(.fallback.fragment, .Fragment, "fallback-fragment"), .state.name, blocking: false), {}, {}}
+            return {try device.loadStage(stageRequest(.fallback.vertex.source(), .Vertex, "fallback-vertex"), .state.name, blocking: false),
+                    try device.loadStage(stageRequest(.fallback.fragment.source(), .Fragment, "fallback-fragment"), .state.name, blocking: false), {}, {}}
         }
 
         return {try device.loadStage(vertex, .state.name, blocking: false), try device.loadStage(fragment, .state.name, blocking: false), {}, {}}
@@ -362,11 +362,14 @@ public impl VulkanDevice
         discard .queueGraphicsPipeline(desc)
     }
 
-    private mtd queueGraphicsPipeline(desc: PipelineDesc)->maybe *VulkanPreparedPipeline
+    private mtd queueGraphicsPipeline(given: PipelineDesc)->maybe *VulkanPreparedPipeline
     {
-        if not desc.shaders.name.count or
-           not desc.shaders.vertex.count or
-           not desc.shaders.fragment.count
+        let desc = catch given.resolved()
+        {
+            return null
+        }
+
+        if desc.shaders.vertex.isEmpty() or desc.shaders.fragment.isEmpty()
         {
             return null
         }
@@ -376,9 +379,9 @@ public impl VulkanDevice
             return null
         }
 
-        var vertex   = String.from(desc.shaders.vertex)
-        var fragment = String.from(desc.shaders.fragment)
-        let key      = preparedKey(vertex, fragment, desc.shaders.name)
+        var vertex   = KeptStage.of(desc.shaders.vertex)
+        var fragment = KeptStage.of(desc.shaders.fragment)
+        let key      = preparedKey(desc.shaders.vertex, desc.shaders.fragment, desc.shaders.name)
         if let existing = .findPrepared(false, key, state)
         {
             return existing
@@ -405,17 +408,22 @@ public impl VulkanDevice
 
 impl VulkanDevice
 {
-    mtd queueComputePipeline(desc: ComputePipelineDesc)->maybe *VulkanPreparedPipeline
+    mtd queueComputePipeline(given: ComputePipelineDesc)->maybe *VulkanPreparedPipeline
         where ends .preparedJobs
         where ends any DebugDraw.Hud.groups
     {
-        if not desc.shaders.name.count or not desc.shaders.compute.count or not .caps.compute
+        let desc = catch given.resolved()
         {
             return null
         }
 
-        var compute = RayVertexStorage.stageOf(desc.shaders.compute, .caps.maxStorageBufferBytes)
-        let key     = preparedKey(compute, "", desc.shaders.name)
+        if desc.shaders.compute.isEmpty() or not .caps.compute
+        {
+            return null
+        }
+
+        var compute = .computeStage(desc.shaders.compute)
+        let key     = preparedKey(compute.source(), {}, desc.shaders.name)
         if let job = .findPrepared(true, key, null)
         {
             return job
@@ -487,7 +495,7 @@ impl VulkanDevice
     //
     // Reads only what the device fixed when it opened, so that the pipeline lanes build
     // pipelines while the device thread records and submits.
-    mtd buildComputePipeline(words: Array!{u32}, name: string)->VulkanPipeline fail
+    mtd buildComputePipeline(words: StageWords, name: string)->VulkanPipeline fail
     {
         let stages: [1] Vulkan.Shader.Reflection = [try Vulkan.Shader.Reflection.parse(words.toSlice())]
 
@@ -499,7 +507,7 @@ impl VulkanDevice
         result.vertex  = try .createModule(words.toSlice(), name)
         with var info: VkComputePipelineCreateInfo
         {
-            .stage  = {stage: .VK_SHADER_STAGE_COMPUTE_BIT, module: result.vertex, pName: "main".buffer}
+            .stage  = {stage: .VK_SHADER_STAGE_COMPUTE_BIT, module: result.vertex, pName: stages[0].entryPoint.buffer}
             .layout = result.layout
         }
 
@@ -517,8 +525,32 @@ impl VulkanDevice
         return result
     }
 
-    // Returns the key of prepared stages: a hash of their text, as the device compiles it.
-    func preparedKey(first, second, name: string)->u64 => Hash.xxHash64(name, Hash.xxHash64(second, Hash.xxHash64(first)))
+    // Returns a compute stage as the device compiles it: a text depends on the size of its storage buffers.
+    mtd const computeStage(stage: StageSource)->KeptStage
+    {
+        if stage.code
+        {
+            return KeptStage.of(stage)
+        }
+
+        return {text: RayVertexStorage.stageOf(stage.text, .caps.maxStorageBufferBytes)}
+    }
+
+    // Returns the key of prepared stages: a hash of their text, as the device compiles it, or of their SPIR-V.
+    func preparedKey(first, second: StageSource, name: string)->u64
+    {
+        func hashOf(stage: StageSource, seed: u64)->u64
+        {
+            if let code = stage.code
+            {
+                return Hash.xxHash64(Slice.asBytes(code.words), seed)
+            }
+
+            return Hash.xxHash64(stage.text, seed)
+        }
+
+        return Hash.xxHash64(name, hashOf(second, hashOf(first, 0)))
+    }
 
     // Returns a new prepared pipeline, which the caller fills before it queues it.
     mtd newPrepared(compute: bool, key: u64)->*VulkanPreparedPipeline
@@ -680,7 +712,7 @@ impl VulkanDevice
     //
     // Reads only what the device fixed when it opened, so that the lanes build pipelines
     // while the device thread records and submits.
-    mtd buildPipeline(state: *const VulkanPipelineState, vertex, fragment: *Array!{u32})->VulkanPipeline fail
+    mtd buildPipeline(state: *const VulkanPipelineState, vertex, fragment: *StageWords)->VulkanPipeline fail
     {
         let stages: [2] Vulkan.Shader.Reflection = [try Vulkan.Shader.Reflection.parse(vertex.toSlice()), try Vulkan.Shader.Reflection.parse(fragment.toSlice())]
 
@@ -690,16 +722,17 @@ impl VulkanDevice
         result.layout   = .bindless.layout
         result.vertex   = try .createModule(vertex.toSlice(), state.name)
         result.fragment = try .createModule(fragment.toSlice(), state.name)
+        result.entries  = {vertex: stages[0].entryPoint, fragment: stages[1].entryPoint}
         try .finishPipeline(ref result, state)
         return result
     }
 
     // Builds a mesh pipeline from the SPIR-V of its task stage (empty for none), its mesh stage
     // and its fragment stage, and the variants `state` lists.
-    mtd buildMeshPipeline(state: *const VulkanPipelineState, task, mesh, fragment: *Array!{u32})->VulkanPipeline fail
+    mtd buildMeshPipeline(state: *const VulkanPipelineState, task, mesh, fragment: *StageWords)->VulkanPipeline fail
     {
         var stages: Array!{Vulkan.Shader.Reflection}
-        if task.count
+        if not task.isEmpty()
         {
             stages.add(try Vulkan.Shader.Reflection.parse(task.toSlice()))
         }
@@ -711,13 +744,16 @@ impl VulkanDevice
         defer #fail .destroyPipelineNow(ref result)
         try checkBindings(stages.toSlice())
         result.layout = .bindless.layout
-        if task.count
+        if not task.isEmpty()
         {
-            result.task = try .createModule(task.toSlice(), state.name)
+            result.task         = try .createModule(task.toSlice(), state.name)
+            result.entries.task = stages[0].entryPoint
         }
 
-        result.mesh     = try .createModule(mesh.toSlice(), state.name)
-        result.fragment = try .createModule(fragment.toSlice(), state.name)
+        result.mesh             = try .createModule(mesh.toSlice(), state.name)
+        result.fragment         = try .createModule(fragment.toSlice(), state.name)
+        result.entries.mesh     = stages[stages.count - 2].entryPoint
+        result.entries.fragment = stages[stages.count - 1].entryPoint
         try .finishPipeline(ref result, state)
         return result
     }
@@ -753,15 +789,15 @@ impl VulkanDevice
 
     // Starts cooking the shaders of pipeline `pipeline`, created from its fallback, on a
     // pipeline lane.
-    mtd queueCook(pipeline: u32, state: #move VulkanPipelineState, vertex, fragment: string, deferred = false, fallback: VulkanShaderText = {}, task: string = "", mesh: string = "", essential = false)
+    mtd queueCook(pipeline: u32, state: #move VulkanPipelineState, vertex, fragment: StageSource, deferred = false, fallback: VulkanShaderText = {}, task: StageSource = {}, mesh: StageSource = {}, essential = false)
     {
         let job = Memory.new!{VulkanCookJob}()
         job.device    = me
         job.pipeline  = pipeline
-        job.task      = task
-        job.mesh      = mesh
-        job.vertex    = vertex
-        job.fragment  = fragment
+        job.task      = KeptStage.of(task)
+        job.mesh      = KeptStage.of(mesh)
+        job.vertex    = KeptStage.of(vertex)
+        job.fragment  = KeptStage.of(fragment)
         job.state     = #move state
         job.deferred  = deferred
         job.essential = essential
@@ -859,35 +895,35 @@ impl VulkanDevice
     }
 
     // Reserves a handle whose shaders and stated attachment variant are built by a pipeline lane.
-    mtd queueMaterialPipeline(desc: PipelineDesc, essential = false)->PipelineHandle fail
+    mtd queueMaterialPipeline(given: PipelineDesc, essential = false)->PipelineHandle fail
         where ends .pipelines
     {
-        try desc.shaders.checkName()
+        let desc  = try given.resolved()
         var state = try .pipelineState(desc)
         Swag.assert(state.variants.count == 1)
-        var vertex, task, mesh: String
-        if desc.shaders.mesh.count
+        var vertex, task, mesh: StageSource
+        if not desc.shaders.mesh.isEmpty()
         {
-            if desc.shaders.task.count
+            if not desc.shaders.task.isEmpty()
             {
-                task = try .meshStageText(desc.shaders.task)
+                task = try .requiredMeshStage(desc.shaders.task)
             }
 
-            mesh = try .meshStageText(desc.shaders.mesh)
+            mesh = try .requiredMeshStage(desc.shaders.mesh)
         }
         else
         {
-            vertex = try stageText(desc.shaders.vertex)
+            vertex = try requiredStage(desc.shaders.vertex)
         }
 
-        let fragment = try stageText(desc.shaders.fragment)
+        let fragment = try requiredStage(desc.shaders.fragment)
         var fallback: VulkanShaderText
         if not .shaderCache.canCompile() and
-           desc.fallback.vertex.count and
-           desc.fallback.fragment.count
+           not desc.fallback.vertex.isEmpty() and
+           not desc.fallback.fragment.isEmpty()
         {
-            fallback.vertex   = try stageText(desc.fallback.vertex)
-            fallback.fragment = try stageText(desc.fallback.fragment)
+            fallback.vertex   = KeptStage.of(desc.fallback.vertex)
+            fallback.fragment = KeptStage.of(desc.fallback.fragment)
         }
 
         let id = allocate(ref .pipelines, func(p: *const VulkanPipeline)->bool => not p.live)

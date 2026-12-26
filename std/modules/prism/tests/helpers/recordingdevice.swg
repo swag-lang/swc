@@ -974,15 +974,15 @@ impl Prism.IDevice for RecordingDevice
         return .bufferDescs[buffer.id - 1].deviceAddress ? cast(u64, buffer.id) << 32 : 0
     }
 
-    mtd impl createComputePipeline(desc: Prism.ComputePipelineDesc)->Prism.PipelineHandle fail
+    mtd impl createComputePipeline(given: Prism.ComputePipelineDesc)->Prism.PipelineHandle fail
     {
-        try desc.shaders.checkName()
+        let desc = try given.resolved()
         if not .featureSet.compute
         {
             fail Swag.SystemError{"the recording device has no compute"}
         }
 
-        Swag.require(desc.shaders.compute.count > 0, "a compute pipeline has no shader")
+        Swag.require(not desc.shaders.compute.isEmpty(), "a compute pipeline has no shader")
         let id       = .add(.Pipeline)
         var recorded = RecordedPipeline{id: id, compute: true}
         .pipelines.add(#move recorded)
@@ -1423,12 +1423,12 @@ impl Prism.IDevice for RecordingDevice
         .remove(target.id, .Target)
     }
 
-    mtd impl createPipeline(desc: Prism.PipelineDesc)->Prism.PipelineHandle fail
+    mtd impl createPipeline(given: Prism.PipelineDesc)->Prism.PipelineHandle fail
     {
-        try desc.shaders.checkName()
-        let meshed = desc.shaders.mesh.count > 0
-        Swag.require((desc.shaders.vertex.count > 0 or meshed) and desc.shaders.fragment.count > 0, "a pipeline has no shader")
-        Swag.require(not meshed or (.featureSet.meshShaders and not desc.shaders.vertex.count and not desc.attributes.count), "a mesh pipeline is created without mesh shaders, or with a vertex stage")
+        let desc   = try given.resolved()
+        let meshed = not desc.shaders.mesh.isEmpty()
+        Swag.require((not desc.shaders.vertex.isEmpty() or meshed) and not desc.shaders.fragment.isEmpty(), "a pipeline has no shader")
+        Swag.require(not meshed or (.featureSet.meshShaders and desc.shaders.vertex.isEmpty() and not desc.attributes.count), "a mesh pipeline is created without mesh shaders, or with a vertex stage")
         Swag.require(desc.attachments.noColor or (desc.attachments.colorCount > 0 and desc.attachments.colorCount <= .featureSet.maxColorImages),
                      "a pipeline draws into more color images than the device has")
         Swag.require(desc.pushConstantBytes <= .featureSet.maxPushConstantBytes, "a pipeline has too many push constants")
@@ -1438,7 +1438,7 @@ impl Prism.IDevice for RecordingDevice
                                         depthWrite: desc.depthWrite, blend: desc.blend, depthCompare: desc.depthCompare,
                                         depthBias: desc.depthBias, slopeBias: desc.slopeBias,
                                         colorWrite: desc.colorWrite, alphaToCoverage: desc.alphaToCoverage,
-                                        fragment: String.from(desc.shaders.fragment), attachments: desc.attachments, mesh: meshed}
+                                        fragment: String.from(desc.shaders.fragment.text), attachments: desc.attachments, mesh: meshed}
         .pipelines.add(#move recorded)
         return {id}
     }

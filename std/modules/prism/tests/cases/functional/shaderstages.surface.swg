@@ -311,7 +311,7 @@ func drawSurfaces(keys: [..] const u64, passes: [..] const ShadingPass)->Array!{
             let texts = stand.renderer.forwardShaders(key)
             Swag.require(not texts.vertex.isEmpty() and not texts.fragment.isEmpty(), "the variant has no stage")
 
-            var desc = PipelineDesc{shaders: {texts.vertex, texts.fragment, name: "test.surface"}, cullMode: .None}
+            var desc = PipelineDesc{shaders: {texts.vertex.toString(), texts.fragment.toString(), name: "test.surface"}, cullMode: .None}
 
             let attributes = forwardAttributes(key)
             desc.attributes        = attributes.toSlice()

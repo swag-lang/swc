@@ -414,15 +414,10 @@ impl IDevice for VulkanDevice
         return try .createTargetImpl(desc, false, owner, offset)
     }
 
-    mtd impl createPipeline(desc: PipelineDesc)->PipelineHandle fail
+    mtd impl createPipeline(given: PipelineDesc)->PipelineHandle fail
     {
-        try desc.shaders.checkName()
-        if desc.pushConstantBytes > MaxPushConstantBytes
-        {
-            fail Errors.BadParameterError{"the push constants of the pipeline exceed the largest block the device takes"}
-        }
-
-        if desc.shaders.mesh.count
+        let desc = try given.resolved()
+        if not desc.shaders.mesh.isEmpty()
         {
             return try .createMeshPipeline(desc)
         }
@@ -433,13 +428,13 @@ impl IDevice for VulkanDevice
         }
 
         var state          = try .pipelineState(desc)
-        let vertexText     = try stageText(desc.shaders.vertex)
-        let fragmentText   = try stageText(desc.shaders.fragment)
-        let vertexSource   = stageSource(vertexText, .Vertex, "vertex")
-        let fragmentSource = stageSource(fragmentText, .Fragment, "fragment")
+        let vertexStage    = try requiredStage(desc.shaders.vertex)
+        let fragmentStage  = try requiredStage(desc.shaders.fragment)
+        let vertexSource   = stageRequest(vertexStage, .Vertex, "vertex")
+        let fragmentSource = stageRequest(fragmentStage, .Fragment, "fragment")
 
         // A pipeline prepared from the same stages and state was built off this thread.
-        var prepared = .takePrepared(false, preparedKey(vertexText, fragmentText, desc.shaders.name), ref state)
+        var prepared = .takePrepared(false, preparedKey(vertexStage, fragmentStage, desc.shaders.name), ref state)
         if prepared.found
         {
             return .trackShaders(.addPipeline(#move prepared.pipeline), desc.shaders)
@@ -449,21 +444,19 @@ impl IDevice for VulkanDevice
         defer cookingWork.finish(asset: desc.shaders.name)
 
         // The shaders as a tier holds them; else the fallback while they cook; else cooked now.
-        var vertex   = .shaderCache.find(vertexSource)
-        var fragment = .shaderCache.find(fragmentSource)
+        var vertex   = .findStage(vertexSource)
+        var fragment = .findStage(fragmentSource)
         var cooking  = false
-        if vertex.origin == .Missing or fragment.origin == .Missing
+        if not vertex.found or not fragment.found
         {
             var fallback = false
             if .options.shaderFallbacks and
-               desc.fallback.vertex.count and
-               desc.fallback.fragment.count
+               not desc.fallback.vertex.isEmpty() and
+               not desc.fallback.fragment.isEmpty()
             {
-                let baseVertexText   = try stageText(desc.fallback.vertex)
-                let baseFragmentText = try stageText(desc.fallback.fragment)
-                var baseVertex       = .shaderCache.find(stageSource(baseVertexText, .Vertex, "fallback-vertex"))
-                var baseFragment     = .shaderCache.find(stageSource(baseFragmentText, .Fragment, "fallback-fragment"))
-                if baseVertex.origin != .Missing and baseFragment.origin != .Missing
+                var baseVertex   = .findStage(stageRequest(desc.fallback.vertex, .Vertex, "fallback-vertex"))
+                var baseFragment = .findStage(stageRequest(desc.fallback.fragment, .Fragment, "fallback-fragment"))
+                if baseVertex.found and baseFragment.found
                 {
                     vertex   = #move baseVertex
                     fragment = #move baseFragment
@@ -475,12 +468,12 @@ impl IDevice for VulkanDevice
 
             if not fallback
             {
-                if vertex.origin == .Missing
+                if not vertex.found
                 {
                     vertex.words = try .loadStage(vertexSource, desc.shaders.name)
                 }
 
-                if fragment.origin == .Missing
+                if not fragment.found
                 {
                     fragment.words = try .loadStage(fragmentSource, desc.shaders.name)
                 }
@@ -491,23 +484,19 @@ impl IDevice for VulkanDevice
         let handle   = .addPipeline(#move pipeline)
         if cooking
         {
-            .queueCook(handle.id, #move state, vertexText, fragmentText)
+            .queueCook(handle.id, #move state, vertexStage, fragmentStage)
         }
 
         return .trackShaders(handle, desc.shaders)
     }
 
-    mtd impl createComputePipeline(desc: ComputePipelineDesc)->PipelineHandle fail
+    mtd impl createComputePipeline(given: ComputePipelineDesc)->PipelineHandle fail
     {
-        try desc.shaders.checkName()
-        if desc.pushConstantBytes > MaxPushConstantBytes
-        {
-            fail Errors.BadParameterError{"the push constants of the pipeline exceed the largest block the device takes"}
-        }
+        let desc = try given.resolved()
 
         // A pipeline prepared from the same stage was built off this thread.
-        let text     = RayVertexStorage.stageOf(try stageText(desc.shaders.compute), .caps.maxStorageBufferBytes)
-        var prepared = .takePrepared(true, preparedKey(text, "", desc.shaders.name), null)
+        let stage    = .computeStage(try requiredStage(desc.shaders.compute))
+        var prepared = .takePrepared(true, preparedKey(stage.source(), {}, desc.shaders.name), null)
         if prepared.found
         {
             return .trackShaders(.addPipeline(#move prepared.pipeline), desc.shaders)
@@ -515,7 +504,7 @@ impl IDevice for VulkanDevice
 
         let cookingWork = .beginPipelineWork("Create compute pipeline")
         defer cookingWork.finish(asset: desc.shaders.name)
-        let words = try .loadStage(stageSource(text, .Compute, "compute"), desc.shaders.name)
+        let words = try .loadStage(stageRequest(stage.source(), .Compute, "compute"), desc.shaders.name)
         return .trackShaders(.addPipeline(try .buildComputePipeline(words, desc.shaders.name)), desc.shaders)
     }
 
@@ -1218,14 +1207,14 @@ internal impl VulkanDevice
         let cookingWork = .beginPipelineWork("Create mesh pipeline")
         defer cookingWork.finish(asset: desc.shaders.name)
         let state = try .pipelineState(desc)
-        var task: Array!{u32}
-        if desc.shaders.task.count
+        var task: StageWords
+        if not desc.shaders.task.isEmpty()
         {
-            task = try .loadStage(stageSource(try .meshStageText(desc.shaders.task), .Task, "task"), desc.shaders.name)
+            task = try .loadStage(stageRequest(try .requiredMeshStage(desc.shaders.task), .Task, "task"), desc.shaders.name)
         }
 
-        var mesh     = try .loadStage(stageSource(try .meshStageText(desc.shaders.mesh), .Mesh, "mesh"), desc.shaders.name)
-        var fragment = try .loadStage(stageSource(try stageText(desc.shaders.fragment), .Fragment, "fragment"), desc.shaders.name)
+        var mesh     = try .loadStage(stageRequest(try .requiredMeshStage(desc.shaders.mesh), .Mesh, "mesh"), desc.shaders.name)
+        var fragment = try .loadStage(stageRequest(try requiredStage(desc.shaders.fragment), .Fragment, "fragment"), desc.shaders.name)
         var pipeline = try .buildMeshPipeline(state, ref task, ref mesh, ref fragment)
         return .trackShaders(.addPipeline(#move pipeline), desc.shaders)
     }

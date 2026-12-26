@@ -30,8 +30,8 @@ struct CpuPipeline
     pushBytes:       u32
 
     vertex:        SoftGpu.Spirv.Module
-    vertexEntry:   u32     // Index of the entry point `main` among those of the module.
-    vertexWords:   Array!{u32}
+    vertexEntry:   u32     // Index of the entry point of the stage among those of the module.
+    vertexWords:   StageWords
     vertexPure:    bool     // The vertex stage writes only its outputs and its private memory.
     vertexCopies:  Array!{SoftGpu.Spirv.Module}
     fragment:      SoftGpu.Spirv.Module
@@ -39,14 +39,14 @@ struct CpuPipeline
 
     // What a draw needs to shade bands of rows at the same time: the module runs one entry at a time,
     // so each band after the first has a module of its own, decoded from the same words.
-    fragmentWords:  Array!{u32}
+    fragmentWords:  StageWords
     fragmentPure:   bool     // The fragment stage writes only its outputs and its private memory.
     fragmentCopies: Array!{SoftGpu.Spirv.Module}
     compiled:       SoftGpu.Spirv.Module     // The compute stage of a compute pipeline.
     compiledEntry:  u32
 
     // The compute stage run in several modules, as the fragment stage is, when it has no atomic.
-    compiledWords:  Array!{u32}
+    compiledWords:  StageWords
     compiledSplits: bool
     compiledCopies: Array!{SoftGpu.Spirv.Module}
 
@@ -85,23 +85,29 @@ struct CpuStageTraits
 // file and `bindings.swg` are the only ones that know it.
 impl CpuDevice
 {
-    // Returns the SPIR-V of `source`: found in a tier, else compiled on the calling thread.
-    mtd loadStage(source: Vulkan.Shader.Source, name: string)->Array!{u32} fail
+    // Returns the SPIR-V of `request`: that of a function of the program, or found in a tier, else
+    // compiled on the calling thread.
+    mtd loadStage(request: StageRequest, name: string)->StageWords fail
     {
+        if request.code
+        {
+            return {code: request.code}
+        }
+
         var clock: Time.Stopwatch
         clock.start()
         defer .counters.loadMicros += clock.elapsedMicroseconds()
-        var cooked = .shaderCache.cook(source)
+        var cooked = .shaderCache.cook(request.source)
         if cooked.origin == .Missing
         {
-            fail shaderStageError(name, source.stage, cooked.error)
+            fail shaderStageError(name, request.source.stage, cooked.error)
         }
 
-        return #move cooked.words
+        return {owned: #move cooked.words}
     }
 
-    // Parses the words of a stage into a module and finds its entry point.
-    func parseStage(words: [..] const u32, module: *SoftGpu.Spirv.Module, entry: *u32, counters: *CpuDeviceStats, checked: bool) fail
+    // Parses the words of a stage into a module and finds its entry point, `name`.
+    func parseStage(words: [..] const u32, name: string, module: *SoftGpu.Spirv.Module, entry: *u32, counters: *CpuDeviceStats, checked: bool) fail
     {
         var clock: Time.Stopwatch
         clock.start()
@@ -109,14 +115,14 @@ impl CpuDevice
         deref module = try SoftGpu.Spirv.Module.parse(words, checked)
         for point, index in module.entryPoints
         {
-            if point.name == "main"
+            if point.name == name
             {
                 deref entry = cast(u32, index)
                 return
             }
         }
 
-        fail Errors.BadParameterError{"a shader stage has no entry point named main"}
+        fail Errors.BadParameterError{Errors.mkString(Format.toString("a shader stage has no entry point named %", name))}
     }
 
     // Fails when a shader did something undefined since the last call, with every fault it met.
@@ -297,29 +303,20 @@ impl CpuDevice
         pipeline.earlyTests  = entry.earlyFragmentTests
     }
 
-    // Checks the size of the push constants of a pipeline.
-    func checkPushConstants(bytes: u32) fail
-    {
-        if bytes > MaxPushConstantBytes
-        {
-            fail Errors.BadParameterError{"the push constants of the pipeline exceed the largest block the device takes"}
-        }
-    }
-
     // Returns the SPIR-V of the fragment stage of `desc`.
-    mtd loadFragment(desc: PipelineDesc)->Array!{u32} fail
+    mtd loadFragment(desc: PipelineDesc)->StageWords fail
     {
-        let text = try stageText(desc.shaders.fragment)
-        return try .loadStage(stageSource(text, .Fragment, "fragment"), desc.shaders.name)
+        let stage = try requiredStage(desc.shaders.fragment)
+        return try .loadStage(stageRequest(stage, .Fragment, "fragment"), desc.shaders.name)
     }
 
-    // Gives a pipeline its fragment stage.
-    mtd setFragment(pipeline: *CpuPipeline, words: [..] const u32) fail
+    // Gives a pipeline its fragment stage, which starts at the function `entryPoint`.
+    mtd setFragment(pipeline: *CpuPipeline, words: #move StageWords, entryPoint: string) fail
         where ends pipeline.fragmentWords
     {
-        try parseStage(words, ref pipeline.fragment, ref pipeline.fragmentEntry, ref .counters, .checkShaders)
-        pipeline.fragmentPure = not scanStage(words).stores
-        pipeline.fragmentWords.add(words)
+        try parseStage(words.toSlice(), entryPoint, ref pipeline.fragment, ref pipeline.fragmentEntry, ref .counters, .checkShaders)
+        pipeline.fragmentPure  = not scanStage(words.toSlice()).stores
+        pipeline.fragmentWords = #move words
         readFragmentTraits(pipeline)
     }
 
@@ -349,12 +346,10 @@ impl CpuDevice
     }
 
     // Compiles the stages of a graphics pipeline and creates it.
-    mtd createGraphics(desc: PipelineDesc)->PipelineHandle fail
+    mtd createGraphics(given: PipelineDesc)->PipelineHandle fail
     {
-        try desc.shaders.checkName()
-        try checkPushConstants(desc.pushConstantBytes)
-
-        if desc.shaders.mesh.count
+        let desc = try given.resolved()
+        if not desc.shaders.mesh.isEmpty()
         {
             if .caps.meshShaders
             {
@@ -377,41 +372,35 @@ impl CpuDevice
             }
         }
 
-        let text          = try stageText(desc.shaders.vertex)
-        let vertex        = try .loadStage(stageSource(text, .Vertex, "vertex"), desc.shaders.name)
-        let vertexWords   = vertex.toSlice()
-        let vertexStage   = try Vulkan.Shader.Reflection.parse(vertexWords)
-        let fragment      = try .loadFragment(desc)
-        let fragmentWords = fragment.toSlice()
-        let stages: [2] Vulkan.Shader.Reflection = [vertexStage, try Vulkan.Shader.Reflection.parse(fragmentWords)]
+        let vertexStage = try requiredStage(desc.shaders.vertex)
+        var vertex      = try .loadStage(stageRequest(vertexStage, .Vertex, "vertex"), desc.shaders.name)
+        var fragment    = try .loadFragment(desc)
+        let stages: [2] Vulkan.Shader.Reflection = [try Vulkan.Shader.Reflection.parse(vertex.toSlice()), try Vulkan.Shader.Reflection.parse(fragment.toSlice())]
         try VulkanDevice.checkBindings(stages)
 
         let result = try .makePipeline(desc)
         defer #fail .pipelines.release(result)
-        try parseStage(vertexWords, ref result.vertex, ref result.vertexEntry, ref .counters, .checkShaders)
-        result.vertexPure = not scanStage(vertexWords).stores
-        result.vertexWords.add(vertexWords)
-        try .setFragment(result, fragmentWords)
+        try parseStage(vertex.toSlice(), stages[0].entryPoint, ref result.vertex, ref result.vertexEntry, ref .counters, .checkShaders)
+        result.vertexPure  = not scanStage(vertex.toSlice()).stores
+        result.vertexWords = #move vertex
+        try .setFragment(result, #move fragment, stages[1].entryPoint)
         return {.pipelines.idOf(result)}
     }
 
     // Compiles the stage of a compute pipeline and creates it.
-    mtd createCompute(desc: ComputePipelineDesc)->PipelineHandle fail
+    mtd createCompute(given: ComputePipelineDesc)->PipelineHandle fail
         where ends .pipelines
     {
-        try desc.shaders.checkName()
-        try checkPushConstants(desc.pushConstantBytes)
-
-        let text  = try stageText(desc.shaders.compute)
-        let words = try .loadStage(stageSource(text, .Compute, "compute"), desc.shaders.name)
-        return try .createComputeOf(desc, words.toSlice())
+        let desc  = try given.resolved()
+        let stage = try requiredStage(desc.shaders.compute)
+        return try .createComputeOf(desc, try .loadStage(stageRequest(stage, .Compute, "compute"), desc.shaders.name))
     }
 
     // Creates a compute pipeline that runs the SPIR-V `stageWords`.
-    mtd createComputeOf(desc: ComputePipelineDesc, stageWords: [..] const u32)->PipelineHandle fail
+    mtd createComputeOf(desc: ComputePipelineDesc, stageWords: #move StageWords)->PipelineHandle fail
         where ends .pipelines
     {
-        let stage = try Vulkan.Shader.Reflection.parse(stageWords)
+        let stage = try Vulkan.Shader.Reflection.parse(stageWords.toSlice())
         let stages: [1] Vulkan.Shader.Reflection = [stage]
         try VulkanDevice.checkBindings(stages)
 
@@ -420,9 +409,9 @@ impl CpuDevice
         result.name      = desc.shaders.name
         result.compute   = true
         result.pushBytes = desc.pushConstantBytes
-        try parseStage(stageWords, ref result.compiled, ref result.compiledEntry, ref .counters, .checkShaders)
-        result.compiledSplits = not scanStage(stageWords).atomics
-        result.compiledWords.add(stageWords)
+        try parseStage(stageWords.toSlice(), stage.entryPoint, ref result.compiled, ref result.compiledEntry, ref .counters, .checkShaders)
+        result.compiledSplits = not scanStage(stageWords.toSlice()).atomics
+        result.compiledWords  = #move stageWords
         return {.pipelines.idOf(result)}
     }
 }

@@ -348,8 +348,8 @@ internal impl Renderer
         let shadow    = pass == .Shadow
         let paneDepth = pass == .TransmissionDepth
         let gbuffer   = pass == .GBuffer
-        var desc      = PipelineDesc{shaders: {vertex: shaders.vertex, fragment: shaders.fragment, name: MaterialPipelineNames[cast(u64, pass)]},
-                                     fallback: {vertex: neutral.vertex, fragment: neutral.fragment},
+        var desc      = PipelineDesc{shaders: {vertex: shaders.vertex.toString(), fragment: shaders.fragment.toString(), name: MaterialPipelineNames[cast(u64, pass)]},
+                                     fallback: {vertex: neutral.vertex.toString(), fragment: neutral.fragment.toString()},
                                      attributes: attributes.toSlice(),
                                      cullMode: key.has(ShaderKey.DoubleSidedBit) ? .None : .Back,
                                      frontFace: key.has(ShaderKey.MirroredBit) ? .Clockwise : .CounterClockwise,
@@ -443,7 +443,7 @@ internal impl Renderer
         if mesh
         {
             desc.shaders = {name: MaterialPipelineNames[cast(u64, pass)],
-                            task: shaders.task, mesh: shaders.mesh, fragment: shaders.fragment}
+                            task: shaders.task.toString(), mesh: shaders.mesh.toString(), fragment: shaders.fragment.toString()}
             desc.fallback          = {}
             desc.attributes        = []
             desc.pushConstantBytes = #sizeof(Shading.MeshletPush)

@@ -35,7 +35,7 @@ using Core, Core.Math
     // The ranges below are short, whatever the device can name.
     const RangeBytes = 256_u64
     let stage        = RayVertexStorage.stageOf(Stage, RangeBytes)
-    let pipeline     = expect gpu.createComputePipeline({shaders: {compute: stage, name: "test.tracedreflections"},
+    let pipeline     = expect gpu.createComputePipeline({shaders: {compute: stage.toString(), name: "test.tracedreflections"},
                                                      pushConstantBytes: cast(u32, #sizeof(TestTracePush))})
     defer gpu.destroyPipeline(pipeline)
     let output = expect gpu.createTexture({width: 4, height: 1, format: .Rgba32Float, storage: true}, [])

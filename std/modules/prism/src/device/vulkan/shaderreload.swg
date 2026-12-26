@@ -452,16 +452,16 @@ impl VulkanShaderReload
         return cast(u32, .embedded.count - 1)
     }
 
-    // Remembers the files of a new pipeline, whose stages are `shaders`. One with a stage that is no text is left alone.
+    // Remembers the files of a new pipeline, whose stages are `shaders`. One with a stage that is no text, as a function of the program, is left alone.
     mtd track(id: u32, shaders: ShaderSources)
     {
         var pipeline = ReloadablePipeline{name: shaders.name, built: HashSeed}
-        let stages: [5] {stage: Vulkan.Shader.Stage, text: string} = [{.Task, shaders.task}, {.Mesh, shaders.mesh}, {.Vertex, shaders.vertex}, {.Fragment, shaders.fragment}, {.Compute, shaders.compute}]
+        let stages: [5] {stage: Vulkan.Shader.Stage, source: StageSource} = [{.Task, shaders.task}, {.Mesh, shaders.mesh}, {.Vertex, shaders.vertex}, {.Fragment, shaders.fragment}, {.Compute, shaders.compute}]
 
         Sync.scopedLock(ref .lock)
-        for given in stages where given.text.count != 0
+        for given in stages where not given.source.isEmpty()
         {
-            let text = given.text
+            let text = given.source.text
             if not isSwagStage(text)
             {
                 pipeline.stages.clear()
@@ -832,13 +832,13 @@ impl VulkanDevice
     // Builds the pipeline of a job from the texts of the folder, on a pipeline lane.
     mtd buildReloaded(job: *VulkanCookJob)->VulkanPipeline fail
     {
-        var words:     [cast(u32, Vulkan.Shader.Stage.Mesh) + 1] Array!{u32}
+        var words:     [cast(u32, Vulkan.Shader.Stage.Mesh) + 1] StageWords
         var hosts:     Array!{Vulkan.Shader.Reflection}
         var hostBytes: u32
         for stage in job.reloaded
         {
-            words[cast(u32, stage.stage)] = try .reloadWords(stageSource(stage.text, stage.stage, stage.stage.name()))
-            let host = try .reloadWords(stageSource(stage.host, stage.stage, stage.stage.name()))
+            words[cast(u32, stage.stage)] = {owned: try .reloadWords({stage.text, stage.stage, stage.stage.name()})}
+            let host = try .reloadWords({stage.host, stage.stage, stage.stage.name()})
             hosts.add(try Vulkan.Shader.Reflection.parse(host.toSlice()))
             let range = hosts.back().pushConstants
             hostBytes = Math.max(hostBytes, range.offset + range.size)

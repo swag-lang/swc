@@ -50,19 +50,17 @@ impl CpuDevice
         }
 
         let name = desc.shaders.name
-        var task: Array!{u32}
-        if desc.shaders.task.count
+        var task: StageWords
+        if not desc.shaders.task.isEmpty()
         {
-            let taskText = try stageText(desc.shaders.task)
-            task = try .loadStage(stageSource(taskText, .Task, "task"), name)
+            task = try .loadStage(stageRequest(desc.shaders.task, .Task, "task"), name)
         }
 
-        let meshText  = try stageText(desc.shaders.mesh)
-        let mesh      = try .loadStage(stageSource(meshText, .Mesh, "mesh"), name)
+        let mesh      = try .loadStage(stageRequest(try requiredStage(desc.shaders.mesh), .Mesh, "mesh"), name)
         let meshStage = try Vulkan.Shader.Reflection.parse(mesh.toSlice())
-        let fragment  = try .loadFragment(desc)
+        var fragment  = try .loadFragment(desc)
         var stages: Array!{Vulkan.Shader.Reflection}
-        if task.count
+        if not task.isEmpty()
         {
             stages.add(try Vulkan.Shader.Reflection.parse(task.toSlice()))
         }
@@ -74,15 +72,15 @@ impl CpuDevice
         let result = try .makePipeline(desc)
         defer #fail .pipelines.release(result)
         result.meshed = true
-        if task.count
+        if not task.isEmpty()
         {
             result.tasked = true
-            try parseStage(task.toSlice(), ref result.task, ref result.taskEntry, ref .counters, .checkShaders)
+            try parseStage(task.toSlice(), stages[0].entryPoint, ref result.task, ref result.taskEntry, ref .counters, .checkShaders)
             try checkMeshGroup("task", ref result.task.entryPoints[result.taskEntry])
         }
 
-        try parseStage(mesh.toSlice(), ref result.mesh, ref result.meshEntry, ref .counters, .checkShaders)
-        try .setFragment(result, fragment.toSlice())
+        try parseStage(mesh.toSlice(), meshStage.entryPoint, ref result.mesh, ref result.meshEntry, ref .counters, .checkShaders)
+        try .setFragment(result, #move fragment, stages.back().entryPoint)
         let meshPoint = ref result.mesh.entryPoints[result.meshEntry]
         try checkMeshGroup("mesh", meshPoint)
         try checkMeshInterface(meshPoint, ref result.fragment.entryPoints[result.fragmentEntry])

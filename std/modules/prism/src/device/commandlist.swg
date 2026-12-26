@@ -406,6 +406,23 @@ impl CommandList
         .commands.add(Command{kind: .Dispatch, groups: [groupsX, groupsY, groupsZ]})
     }
 
+    // Runs the bound compute pipeline, made from `shader`, on enough work groups to cover `width` by
+    // `height` by `depth` invocations, such as one per pixel of an image.
+    //
+    // `shader` is what `Swag.shaderOf` returns, and gives the size of a work group. The last groups pass
+    // the edges when that size does not divide the others, so the shader skips the invocations outside.
+    // Recorded outside a pass.
+    mtd dispatchInvocations(shader: *const Swag.ShaderCode, width: u32, height: u32 = 1, depth: u32 = 1)
+        where ends .commands
+    {
+        #[Swag.Inline]
+        func groupsOf(invocations, size: u32)->u32 => invocations / size + (invocations % size ? 1 : 0)
+
+        Swag.assert(shader.stage == .Compute, "a dispatch runs a compute shader")
+        let size = shader.workgroup
+        .dispatch(groupsOf(width, size[0]), groupsOf(height, size[1]), groupsOf(depth, size[2]))
+    }
+
     // Runs the bound compute pipeline on the grid whose three `u32` sizes are at byte `offset` of
     // `buffer`, in the `IndirectArgument` state.
     mtd dispatchIndirect(buffer: BufferHandle, offset: u64 = 0)

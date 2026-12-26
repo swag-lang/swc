@@ -1,0 +1,1 @@
+L'utilisateur de cette session demande explicitement le benchmark Swag et GLSL. Je mesure les deux tant que master les contient, sans ajouter de shader ni retarder la consolidation. La coupe forêt réemploie selectEye et les transitions WorldStreaming.

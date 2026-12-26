@@ -96,9 +96,11 @@ struct TracedMaterial
     transmissionMaps: [4] u32     // Factor texture and sampler, then color texture and sampler.
     mappings:         [7] TextureMapping
     volumeAbsorption: Vector4     // Attenuation color and distance in world units, zero distance for none.
+    terrainLayers:    [4] u32
+    terrainParameters: Vector4
 }
 
-#assert(#sizeof(TracedMaterial) == 23 * #sizeof(Vector4))
+#assert(#sizeof(TracedMaterial) == 25 * #sizeof(Vector4))
 
 // One instance of a primitive in the world: 112 bytes.
 struct TracedInstance
@@ -2080,8 +2082,18 @@ private impl RayScene
                                  (material.flags & (RayCandidateFlags |
                                                     DiffuseTransmissionFlag |
                                                     SpecularTransmissionFlag)) != 0 or
-                                 material.surface.x != 0 or
                                  .animated[index]
+        if material.terrainLayers[0] == 0
+        {
+            .advancedProbeSurfaces = .advancedProbeSurfaces or material.surface.x != 0
+        }
+        else
+        {
+            for layer in material.terrainLayers where layer != 0
+            {
+                .advancedProbeSurfaces = .advancedProbeSurfaces or .materials[layer - 1].surface.x != 0 or .animated[layer - 1]
+            }
+        }
     }
 
     mtd tracedMaterial(renderer: *const Renderer, index: u32, material: Material)->TracedMaterial
@@ -2207,7 +2219,10 @@ private impl RayScene
             }
         }
 
-        result.mappings[2].row1.w = renderer.materialTable[index].textures[cast(u32, TextureSlot.Normal)].row1.w
+        let record = ref renderer.materialTable[index]
+        result.mappings[2].row1.w = record.textures[cast(u32, TextureSlot.Normal)].row1.w
+        result.terrainLayers     = record.terrainLayers
+        result.terrainParameters = record.terrainParameters
 
         return result
     }

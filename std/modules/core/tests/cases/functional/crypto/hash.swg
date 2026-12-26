@@ -82,7 +82,7 @@ const EXPECTED_BOTH_HASH64    = 0x0123_4567_DEAD_BEF6_u64
     let bothHash   = HashTestTypes.BothHash{value: 7}
 
     Swag.require(Hash.hash32(TEXT) == Hash.hashBytes32(TEXT))
-    Swag.require(Hash.hash64(TEXT) == Hash.murmur3(TEXT.buffer, TEXT.count, 0))
+    Swag.require(Hash.hash64(TEXT) == Hash.murmur3(TEXT, 0))
 
     Swag.require(Hash.hash32(onlyHash32) == EXPECTED_ONLY_HASH32_32)
     Swag.require(Hash.hash64(onlyHash32) == EXPECTED_ONLY_HASH32_64)

@@ -161,13 +161,13 @@ func io_uring_setup(entries: u32, params: *io_uring_params)->s32
 }
 
 // Submits `to_submit` entries and waits for `min_complete` completions with IORING_ENTER_GETEVENTS.
-func io_uring_enter(fd: s32, to_submit: u32, min_complete: u32, flags: u32, sig: maybe *const void, sigsz: u64)->s32
+func io_uring_enter(fd: s32, to_submit: u32, min_complete: u32, flags: u32, sig: maybe [*] const void, sigsz: u64)->s32
 {
     return cast(s32, syscall(SYS_io_uring_enter, fd, to_submit, min_complete, flags, sig, sigsz))
 }
 
 // Registers or unregisters resources of a ring.
-func io_uring_register(fd: s32, opcode: u32, arg: maybe *void, nr_args: u32)->s32
+func io_uring_register(fd: s32, opcode: u32, arg: maybe [*] void, nr_args: u32)->s32
 {
     return cast(s32, syscall(SYS_io_uring_register, fd, opcode, arg, nr_args))
 }

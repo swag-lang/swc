@@ -1,13 +1,21 @@
 #global export
 #global namespace Slice
-#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Returns whether a type holds only numbers, booleans, runes and enumerations of them, in structs, arrays and vectors too: no address of any
 // kind, whose owner or whose end a copy of bytes would hide.
 #[Swag.ConstExpr]
 internal func isPlainValue(type: maybe typeinfo)->bool
 {
-    if not type or not Reflection.isPod(type) or not Reflection.canCopy(type)
+    return type and Reflection.isPod(type) and Reflection.canCopy(type) and holdsOnlyNumbers(type)
+}
+
+// Returns whether a type holds only numbers, booleans, runes and enumerations of them, whatever its copies and its end do: writing zeros over
+// a value then loses nothing that it owns.
+#[Swag.ConstExpr]
+internal func holdsOnlyNumbers(type: maybe typeinfo)->bool
+{
+    if not type
     {
         return false
     }
@@ -25,13 +33,13 @@ internal func isPlainValue(type: maybe typeinfo)->bool
         return true
 
     case .Enum:
-        return isPlainValue((assume cast(*const Swag.TypeInfoEnum, concrete)).rawType)
+        return holdsOnlyNumbers((assume cast(*const Swag.TypeInfoEnum, concrete)).rawType)
 
     case .Array:
-        return isPlainValue((assume cast(*const Swag.TypeInfoArray, concrete)).finalType)
+        return holdsOnlyNumbers((assume cast(*const Swag.TypeInfoArray, concrete)).finalType)
 
     case .Struct, .TypeListTuple:
-        for ref field in (assume cast(*const Swag.TypeInfoStruct, concrete)).fields where not isPlainValue(field.pointedType())
+        for ref field in (assume cast(*const Swag.TypeInfoStruct, concrete)).fields where not holdsOnlyNumbers(field.pointedType())
         {
             return false
         }

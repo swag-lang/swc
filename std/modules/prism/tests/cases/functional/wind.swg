@@ -61,3 +61,50 @@ using Core, Core.Math, Core.Errors
     Swag.require(world.transforms[0].transformPoint(upright) + shift == point)
     Swag.require(stream.remove(cell.id()) and world.instanceCount() == 0)
 }
+
+// A GPU sample and the CPU field describe the same wind on either side of a grid rebase.
+#test
+{
+    let field  = WindField{velocity: {5, 0, 2}, gustSpeed: 3}
+    let first  = expect field.prepareSample(3_000_000_000, 0, 128, 2.5)
+    let second = expect field.prepareSample(3_000_000_032, 0, 96, 2.5)
+    let a      = first.sample({33, 2, 4})
+    let b      = second.sample({1, 2, 36})
+    let direct = expect field.sample(3_000_000_033, 2, 132, 2.5)
+    Swag.require(a.isEqualEpsilon(b, 1e-5) and a.isEqualEpsilon(direct, 1e-5))
+}
+
+// An uploaded wind profile expands bounds and marks a moving caster without changing the model.
+#test
+{
+    var scene:     Scene
+    var primitive: Primitive
+    primitive.positions.add([Vector3{0, 0, 0}, {1, 0, 0}, {0, 2, 0}])
+    primitive.indices.add([0_u32, 1, 2])
+    var mesh: Mesh
+    mesh.primitives.add(#move primitive)
+    scene.meshes.add(#move mesh)
+    var world: RenderWorld
+    world.extract(ref scene)
+    let rest   = Matrix4x4.createIdentity()
+    let handle = world.add(0, rest)
+    let before = world.boxes[handle.slot]
+    expect world.setWind({velocity: {3, 0, 0}, gustSpeed: 2})
+    expect world.setMeshWind(0, {0.5, 0.125})
+    Swag.require(world.boxes[handle.slot].extent == before.extent + Vector3{0.625, 0.625, 0.625})
+    Swag.require(world.isMoving(handle.slot) and world.transforms[handle.slot] == rest)
+    let revision = world.placementRevision
+    expect world.setWindTime(0.75)
+    Swag.require(world.placementRevision == revision and world.transforms[handle.slot] == rest)
+
+    var handoff: WorldHandoff
+    var mirror:  RenderWorld
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+    expect world.setWindTime(1.75)
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+    Swag.require(mirror.windSeconds == 1.75 and mirror.meshWindResponse(0).branchBend == 0.5)
+    Swag.require(mirror.isMoving(handle.slot))
+    expect world.setMeshWind(0, {})
+    Swag.require(handoff.publish(ref world) and handoff.receive(ref mirror) == 1)
+    Swag.require(not mirror.isMoving(handle.slot) and mirror.boxes[handle.slot].extent == before.extent)
+}

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 #global namespace FileStore
 
@@ -248,7 +249,7 @@ private func encodeReferenceStore(references: [..] const Reference,
     {
         let slot   = try encodeReferenceSlot(reference, 1, ReferenceSlotActive)
         let offset = ReferenceStoreHeaderSize + reference.slotIndex * ReferencePairSize
-        Swag.memcpy(ref bytes[offset], ref slot[0], ReferenceSlotSize)
+        Slice.copy(bytes.toSlice()[offset until offset + ReferenceSlotSize], slot[until ReferenceSlotSize])
     }
 
     return bytes
@@ -585,6 +586,9 @@ impl Writer
         where ends .info
         where ends .referenceItems
         where ends .writer
+        where ends .payloadIds
+        where ends .plainPayloadIds
+        where ends .mutablePayloadIds
     {
         .info = #move info
         if .info.id.isNull()
@@ -919,7 +923,8 @@ impl Reader
         where never writes => .nextReferenceIndex
 
     // Returns the chunk directory borrowed from the underlying SCC reader.
-    mtd const chunks()->[..] const Scc.ChunkInfo => .reader.chunks()
+    mtd const chunks()->[..] const Scc.ChunkInfo
+        where result from .reader => .reader.chunks()
 
     // Reads one complete uncompressed or registered-codec payload chunk.
     mtd readChunk(id: Guid128)->Array!{u8} fail => try .reader.readChunk(id)
@@ -936,7 +941,8 @@ impl Reader
         where ends .reader => .reader.close()
 
     // Releases the SCC file when this reader leaves scope.
-    mtd opDrop() => .close()
+    mtd opDrop()
+        where ends .reader => .close()
 }
 
 private func patchReferenceSlot(path: string,
@@ -1008,13 +1014,15 @@ private func rewriteReferenceStore(source: *Reader, references: [..] const Refer
     }
 
     let bytes = try encodeReferenceStore(expanded.toSlice(), capacity)
-    let referenceChunk = source.reader.findChunk(source.referenceChunkId)
-    if not referenceChunk
+    let found = source.reader.findChunk(source.referenceChunkId)
+    if not found
     {
         fail InvalidFormatError{"File Store reference chunk is missing"}
     }
 
-    try replaceChunk(source, referenceChunk, bytes.toSlice())
+    // The call closes the reader that shows the chunk.
+    let referenceChunk = #copy deref found
+    try replaceChunk(source, ref referenceChunk, bytes.toSlice())
 }
 
 // Adds a reference to an existing item by claiming a fixed slot; capacity growth is rare and
@@ -1093,14 +1101,17 @@ private func rewriteUserInfo(path: string, info: *const UserInfo) fail
         fail BadParameterError{"File Store user metadata cannot change the item GUID"}
     }
 
-    let userChunk = source.reader.findRole(storeId(UserInfoRoleId))
-    if not userChunk
+    let found = source.reader.findRole(storeId(UserInfoRoleId))
+    if not found
     {
         fail InvalidFormatError{"File Store item has no user-info chunk"}
     }
 
     let bytes = try storeEncodeUserInfo(info)
-    try replaceChunk(ref source, userChunk, bytes.toSlice(), info)
+
+    // The call closes the reader that shows the chunk.
+    let userChunk = #copy deref found
+    try replaceChunk(ref source, ref userChunk, bytes.toSlice(), info)
 }
 
 // Rewrites one item's display name and parent GUID without changing its GUID or references.

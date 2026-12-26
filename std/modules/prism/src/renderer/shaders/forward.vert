@@ -126,7 +126,8 @@ void main()
 #ifdef DEFORMED
     handedness *= deformVertex(range, position, normal, tangent);
 #endif
-    vec4 world = strictTransform(draw.model, vec4(position, 1.0));
+    WindBend bend = windBend(prismFrame.wind, draw.wind, draw.model, position);
+    vec4 world = strictTransform(draw.model, vec4(position + bend.offset, 1.0));
     vec4 clip  = strictTransform(viewProjection, world);
 #if defined(PASS_SHADOW) || defined(PASS_SHADOW_FILTER)
     // A caster drawn at a coarser level of detail than the camera's may lie in front of the
@@ -143,6 +144,11 @@ void main()
 #endif
 #ifndef PRISM_DEPTH_ONLY
     worldPosition = world.xyz;
+    if (draw.wind.z + draw.wind.w > 0.0)
+    {
+        normal = windNormal(bend, normal);
+        tangent = windTangent(bend, tangent);
+    }
     worldNormal   = drawNormal(draw, normal);
     // A reflection flips the handedness of the transformed tangent frame.
     worldTangent  = vec4(mat3(draw.model) * tangent, draw.normalMatrix[1].w < 0.0 ? -handedness : handedness);
@@ -166,6 +172,8 @@ void main()
 #endif
 #ifdef PASS_GBUFFER
     currentClip  = unjitteredViewProjection * world;
-    previousClip = previousViewProjection * (previousModel * vec4(previousPosition, 1.0));
+    mat4 older = previousModel;
+    previousPosition += windBend(prismFrame.previousWind, draw.wind, older, previousPosition).offset;
+    previousClip = previousViewProjection * (older * vec4(previousPosition, 1.0));
 #endif
 }

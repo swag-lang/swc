@@ -165,3 +165,52 @@ curl --fail --location --output "$bench/MakeHuman-base.obj" \
   -target 0 0 0 -distance 0.55 -radius 0.16 -yaw 18 -pitch 7 -fov 32 \
   -sky 0.18 0.23 0.32 -sun -0.57 0.58 0.57 3.2 2.9 2.55 -samples 4
 ```
+## Corneal refraction
+
+The head fixture uses a curved transmissive cornea, a matte pupil, a colored
+iris and a sclera joined around the limbus. Each eye uses 2,928 triangles.
+`prism:refractionPlane` places the receiving plane at the iris in the cornea's
+local coordinates. The renderer reuses the scene color it already captures for
+transmission. The plane changes the refracted path length in the shader.
+
+`eye_reference.py` isolates one eye with the same geometry. The fixed path and
+the planar path use the same scene, material properties and renderer. Mitsuba
+3.7.1 traces a curved rough dielectric boundary over the iris and pupil. The
+scores cover the complete image for SSIM and the projected cornea for mean
+absolute RGB error. Both cameras render 224 × 224 with 512 samples per pixel in the
+reference.
+
+| View | Cornea RGB MAE, fixed → plane | Full SSIM, fixed → plane |
+| --- | ---: | ---: |
+| Front | 0.0853 → 0.0644 | 0.873 → 0.903 |
+| Oblique, 30° | 0.0786 → 0.0626 | 0.909 → 0.931 |
+
+The full GLSL and Swag frames differ by at most one 8-bit level per RGB channel
+on lavapipe. With the sky disabled, the oblique image reaches a two-level
+maximum in three color channels.
+
+On lavapipe with LLVM 19.1.7 and two rasterizer threads, each mode ran four
+times in ABBA/BAAB order at 48 timed frames per run. The same Release executable
+used GLSL with the same render passes in both modes. These are medians of the
+run medians in milliseconds.
+
+| View | Frame, fixed → plane | Transparency, fixed → plane |
+| --- | ---: | ---: |
+| Front | 32.47 → 29.45 | 7.42 → 6.99 |
+| Oblique, 30° | 29.28 → 31.01 | 6.53 → 6.80 |
+
+The opaque pass varies in the same direction in each view. These software
+runs do not isolate the cost of the plane intersection on GPU hardware.
+
+```sh
+"$bench/organic-venv/bin/python" bench/render-benchmark/eye_reference.py \
+  --output "$bench/eyes" --driver "$bench/out/prismbench" --mode fixed --label fixed
+"$bench/organic-venv/bin/python" bench/render-benchmark/eye_reference.py \
+  --output "$bench/eyes" --driver "$bench/out/prismbench" --mode planar --label planar
+```
+
+## Stylized portrait
+
+The [woodland portrait](stylized-portrait.md) puts the skin, fibers and eye
+materials on two original stylized busts under the same rig in Prism and
+Mitsuba.

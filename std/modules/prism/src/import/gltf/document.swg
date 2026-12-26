@@ -209,11 +209,23 @@ struct PrimitiveEntry
     extensions: PrimitiveExtensions
 }
 
+struct MeshWindEntry
+{
+    branchBend:  f32
+    leafFlutter: f32
+}
+
+struct MeshExtensions
+{
+    PRISM_mesh_wind: MeshWindEntry
+}
+
 struct MeshEntry
 {
     name:       String
     primitives: Array!{PrimitiveEntry}
     weights:    Array!{f32}
+    extensions: MeshExtensions
 }
 
 struct SkinEntry

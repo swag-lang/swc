@@ -20,6 +20,7 @@ struct OrbitCamera
         sceneRadius: f32   = 1     // Radius of what is shown, which places the depth range.
         halfHeight:  f32           // Half the height an orthographic view shows, in world units, 0 for a perspective view.
         metering:    CameraMetering     // Exposure adjustments inherited by looking through a scene camera.
+        nearClip:    f32                // Optional near distance in world units. Zero derives it from the view's bounds.
     }
 }
 
@@ -263,11 +264,13 @@ impl OrbitCamera
     mtd const viewMatrix()->Matrix4x4 => Matrix4x4.createLookAt(.position(), .target, {0, 1, 0})
 
     // Returns the distances from the camera of the near and far clip planes, which enclose the
-    // scene radius around the target.
+    // scene radius around the target. A finite positive [[Prism.OrbitCamera.nearClip]] below the
+    // far distance overrides the automatic near plane.
     mtd const depthRange()->{nearPlane: f32, farPlane: f32}
     {
         let farPlane  = .distance + .sceneRadius * 2
-        let nearPlane = Math.max(.distance - .sceneRadius * 2, farPlane * 0.001)
+        let automatic = Math.max(.distance - .sceneRadius * 2, farPlane * 0.001)
+        let nearPlane = Math.isFinite(.nearClip) and .nearClip > 0 and .nearClip < farPlane ? .nearClip : automatic
         return {nearPlane, farPlane}
     }
 

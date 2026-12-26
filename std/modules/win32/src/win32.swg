@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global export
 
 // Raises a [[Swag.SystemError]] for an operation that has already reported failure.
@@ -15,36 +16,23 @@ func failWinError(errorMessageID: u32) fail
         fail err
     }
 
-    let cxt = Swag.getContext()
-
-    // We check that the contextual error allocator has been initialized.
-    // In case this is called at a very early stage (in #init)
-    if cxt.errorAllocator.capacity
+    // The error copies its message when it is raised.
+    var text: [128] u8
+    var count = readSystemMessage(errorMessageID, text)
+    while count and (text[count - 1] <= 32 or text[count - 1] == '.')
     {
-        const MaxLen = 128
-        let allocator = Swag.makeInterface(ref cxt.errorAllocator, Swag.ScratchAllocator, Swag.IAllocator)
-        var request: Swag.AllocatorRequest
-        request.size = MaxLen
-        allocator.alloc(ref request)
-        let errorMsg = cast([*] u8, unwrap request.address)
-        let lang     = cast(DWORD, MAKELANGID(LANG_ENGLISH, SUBLANG_DEFAULT))
-        var len      = FormatMessageA(FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS, null, errorMessageID, lang, cast(LPCSTR, errorMsg), cast(DWORD, MaxLen), null)
-        if len
-        {
-            // Trim right, remove trailing dots, remove trailing non printable characters
-            for var idx = len - 1; idx >= 0; idx -= 1
-            {
-                if errorMsg[idx] > 32 and errorMsg[idx] != '.'
-                {
-                    break
-                }
-
-                len -= 1
-            }
-
-            err.message = Swag.makeString(errorMsg, len)
-        }
+        count -= 1
     }
 
+    err.message = cast(string, text[until count])
     fail err
+}
+
+// Writes the English text of an error code of the system, and returns its length, or zero when there is none.
+#[Swag.Trusted("The system writes at most 'text.count' bytes, and nothing after an error")]
+private func readSystemMessage(errorCode: u32, text: [..] u8)->u32
+{
+    let lang  = cast(DWORD, MAKELANGID(LANG_ENGLISH, SUBLANG_DEFAULT))
+    let flags = FORMAT_MESSAGE_FROM_SYSTEM | FORMAT_MESSAGE_IGNORE_INSERTS
+    return FormatMessageA(flags, null, errorCode, lang, text.buffer, cast(DWORD, text.count), null)
 }

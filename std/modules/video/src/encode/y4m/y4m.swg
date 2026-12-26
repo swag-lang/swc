@@ -381,23 +381,22 @@ impl IEncoder for Encoder
         let pixelBytes   = lumaSize + chromaSize * 2
         let headerSize   = FrameMarker.count + 1
         let reserved     = try sink.reserveMemory(headerSize + pixelBytes)
-        var yPlane: [*] u8
+        var samples: [..] u8
         if reserved
         {
-            Memory.copy(reserved, FrameMarker.buffer, FrameMarker.count)
+            Slice.copy(reserved[until FrameMarker.count], FrameMarker)
             reserved[FrameMarker.count] = '\n'
-            yPlane = reserved + headerSize
+            samples = reserved[headerSize until]
         }
         else
         {
             .payload.resize(pixelBytes)
-            yPlane = .payload.storage()
+            samples = .payload.toSlice()
         }
 
-        let samples = Swag.makeSlice(yPlane, pixelBytes)
-        let luma    = samples[until lumaSize]
-        let cb      = samples[lumaSize until lumaSize + chromaSize]
-        let cr      = samples[lumaSize + chromaSize until]
+        let luma = samples[until lumaSize]
+        let cb   = samples[lumaSize until lumaSize + chromaSize]
+        let cr   = samples[lumaSize + chromaSize until]
         switch .options.chroma
         {
         case .Yuv411: convertPlanes411(ref image, width, height, chromaWidth, luma, cb, cr)

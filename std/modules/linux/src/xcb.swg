@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global if #os == Swag.TargetOs.Linux
 #global export
 
@@ -38,6 +39,7 @@ struct xcb_screen_iterator_t
 {
     public
     {
+        #[Swag.View]
         data:  maybe *xcb_screen_t
         rem:   s32
         index: s32
@@ -427,6 +429,7 @@ struct xcb_extension_t
 {
     public
     {
+        #[Swag.View]
         name:      maybe [*] const u8
         global_id: s32
     }

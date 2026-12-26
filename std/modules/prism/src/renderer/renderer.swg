@@ -100,6 +100,7 @@ struct Renderer
     glassRefractionPipeline:             PipelineHandle
     alphaClearPipeline:                  PipelineHandle
     alphaResolvePipeline:                PipelineHandle
+    particlePipelines: ParticlePipelines
     copyPipeline:                        PipelineHandle
     downsamplePipeline:                  PipelineHandle     // Builds the levels of the transmission copy; none without storage textures.
     water:                               WaterPipelines
@@ -477,6 +478,7 @@ impl Renderer
         .device.destroyPipeline(.glassRefractionPipeline)
         .device.destroyPipeline(.alphaClearPipeline)
         .device.destroyPipeline(.alphaResolvePipeline)
+        .particlePipelines.release(.device)
         if .downsamplePipeline.id
         {
             .device.destroyPipeline(.downsamplePipeline)

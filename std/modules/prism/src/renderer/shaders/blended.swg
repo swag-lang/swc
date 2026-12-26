@@ -251,7 +251,7 @@ func blendedLightAt!{Key: u64, Options: u64}(frame: *const FrameConstants, surfa
 }
 
 // Returns the light that a surface at `place` sends to the camera, through the fog in front of it. The scene behind already has its own.
-private func throughFog(frame: *const FrameConstants, color, place: F32x3, at: F32x4)->F32x3
+func throughFog(frame: *const FrameConstants, color, place: F32x3, at: F32x4)->F32x3
 {
     let near = frame.fogView.w
     if near <= 0
@@ -290,7 +290,7 @@ private func paneDepth(descriptor: u32, at: F32x4)->f32 => fetchTexel(descriptor
 
 // Reports whether a blended fragment belongs to the part of the scene that the pass draws: in front of the panes of glass, between the
 // nearest one and the next, or behind both.
-private func isInLayer(frame: *const FrameConstants, at: F32x4)->bool
+func isInLayer(frame: *const FrameConstants, at: F32x4)->bool
 {
     let clip = frame.transmissionDepth
     if clip.z == 0
@@ -416,15 +416,20 @@ func captureSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}
 
     let shaded = shadeSurface!{Key, Options}(ref input, push, frame, at)
     let color  = throughFog(frame, shaded.xyz, input.place, at)
+    return captureBlended(frame, at, withAlpha(color * frame.exposure.x, shaded.w))
+}
+
+// Captures pre-exposed straight color and opacity in the shared ordered layers.
+func captureBlended(frame: *const FrameConstants, at, shaded: F32x4)->CapturedTail
+{
     if shaded.w <= 0
     {
         Swag.Gpu.discardFragment()
-        return {}
     }
 
     let pixel  = cast(U32x2, at.xy)
     let layers = ref writableAt!{AlphaLayers}(frame.transparentLayers.x)[pixel.y * cast(u32, frame.viewport.x) + pixel.x]
-    var sample = packAlphaLayer(withAlpha(color * frame.exposure.x, shaded.w), at.z)
+    var sample = packAlphaLayer(shaded, at.z)
     sample = Swag.max(Swag.Gpu.atomicMin(ref layers.nearest, sample), sample)
     if sample != EmptyAlphaLayer
     {
@@ -434,7 +439,6 @@ func captureSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options}
     if sample == EmptyAlphaLayer
     {
         Swag.Gpu.discardFragment()
-        return {}
     }
 
     // Leave room for 64 layers of full brightness, even in a target of half floats.

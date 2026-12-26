@@ -6,8 +6,8 @@ struct MaterialRecord
     vec4  emissive;               // Emitted radiance, strength applied.
     vec4  surface;                // Metallic, roughness, normal scale, occlusion strength.
     vec4  dielectric;             // Index of refraction, specular factor, alpha cutoff, transmission.
-    vec4  specularColor;          // Specular color at normal incidence.
-    vec4  clearcoat;              // Clearcoat factor, roughness, normal scale.
+    vec4  specularColor;          // Dielectric specular color, parallax depth.
+    vec4  clearcoat;              // Clearcoat factor, roughness, normal scale, diffuse transmission directionality.
     vec4  sheen;                  // Sheen color, sheen roughness.
     vec4  volume;                 // Thickness, attenuation distance (zero for none), dispersion.
     vec4  attenuationColor;       // Color white light takes after the attenuation distance.

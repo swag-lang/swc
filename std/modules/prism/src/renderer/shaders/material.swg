@@ -6,12 +6,12 @@
 // The material of a draw, with the bytes of [[Prism.MaterialRecord]].
 struct MaterialConstants
 {
-    baseColor:           F32x4     // Linear color and opacity.
-    emissive:            F32x4     // Radiance, then the maps that show a view, a bit each.
-    surface:             F32x4     // Metallic, roughness, normal scale, occlusion strength.
-    dielectric:          F32x4     // Index of refraction, specular factor, alpha cutoff, transmission.
-    specularColor:       F32x4
-    clearcoat:           F32x4          // Factor, roughness, normal scale.
+    baseColor:           F32x4          // Linear color and opacity.
+    emissive:            F32x4          // Radiance, then the maps that show a view, a bit each.
+    surface:             F32x4          // Metallic, roughness, normal scale, occlusion strength.
+    dielectric:          F32x4          // Index of refraction, specular factor, alpha cutoff, transmission.
+    specularColor:       F32x4          // Dielectric specular color, parallax depth.
+    clearcoat:           F32x4          // Clearcoat factor, roughness, normal scale, diffuse transmission directionality.
     sheen:               F32x4          // Color, roughness.
     volume:              F32x4          // Thickness, attenuation distance (zero for none), dispersion.
     attenuationColor:    F32x4          // Color of white light after the attenuation distance, then the table of the decals.

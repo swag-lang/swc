@@ -1,5 +1,5 @@
 #global namespace Jbig2
-#global #[Swag.StrictSafety, Swag.NeverLocks]
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 

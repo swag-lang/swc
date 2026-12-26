@@ -76,6 +76,12 @@ func formOf(op: IrVector, type: IrType, selector: u8)->PackedForm
     case .Trunc:            return form(type == .F64 ? 0x09 : 0x08, .Op0F3A)
     case .Abs:              return form(0x1C + size, .Op0F38)
     case .TruncToInt:       return form(0x5B, .Op0F, .PF3)
+    case .IntToFloat:       return form(0x5B, .Op0F, .None)
+    case .WidenS, .WidenU:
+        // From half of the width: `vpmovsxbw` and `vpmovsxwd`. From a quarter: `vpmovsxbd`.
+        let opcode = size == 1 ? 0x20_u8 : selector == 4 ? 0x21 : 0x23
+        return form(op == .WidenS ? opcode : opcode + 0x10, .Op0F38)
+
     case .SignMask:         return size == 0 ? form(0xD7) : form(0x50, .Op0F, size == 3 ? .P66 : .None)
     case .Select:           return form(isFloat ? type == .F64 ? 0x4B : 0x4A : 0x4C, .Op0F3A)
     case .MulAdd:           return form(selector == NegatedProduct ? 0xAC : selector == NegatedAddend ? 0xAA : 0xA8, .Op0F38, .P66, type == .F64)

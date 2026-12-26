@@ -635,9 +635,15 @@ impl MemoryChecker
             return true
         }
 
+        // A list of numbers keeps no view, whatever the clause of its type says for all types.
+        let info = ref .program!.functions[callee]
         for ref clause in signature.clauses where clause.kind == .Keeps
         {
-            return true
+            let subject = placeOf(.program, info, ref clause.subject)
+            if not .isViewless(ref subject, info)
+            {
+                return true
+            }
         }
 
         for ref fact in signature.found where fact.kind == .Keeps
@@ -646,7 +652,6 @@ impl MemoryChecker
         }
 
         // A result in memory comes there as an argument does.
-        let info = ref .program!.functions[callee]
         if returnsInMemory(.program, info.returnType) and .types.hasView(info.returnType)
         {
             return true

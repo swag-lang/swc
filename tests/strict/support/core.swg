@@ -177,6 +177,7 @@ impl Array
 
     mtd reserve(capacity: u64)
         where ends .buffer
+        where drops T
     {
         if capacity <= .capacity
         {
@@ -199,7 +200,9 @@ impl Array
     }
 
     mtd add(value: #fwd T)
+        where .buffer keeps value
         where ends .buffer
+        where drops T
     {
         var staged: T = #fwd value
         watchEnd(.buffer, .capacity * #sizeof(T))
@@ -540,6 +543,8 @@ impl HandleTable
 {
     mtd add(object: *T)->Handle!{T}
         where result from nothing
+        where .slots.buffer keeps object
+        where ends .slots.buffer
     {
         .slots.add({object, 1})
         return {cast(u32, .slots.count - 1), 1}

@@ -1163,6 +1163,8 @@ private func textOfRaw(kind: RawKind)->string
     case .Memory:  return "what these bytes are, or how many,"
     case .Counted: return "how many bytes there are"
     case .Allocator: return "how long this allocator keeps what it gives"
+    case .Union:   return "that this field of the union was written last"
+    case .Code:    return "that a function of this type is at the address"
     case .Danger:  return "what this function asks of its callers"
     case .Bare:    return "what this function does with an address without a type"
     }

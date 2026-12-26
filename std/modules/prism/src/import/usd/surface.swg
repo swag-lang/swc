@@ -20,6 +20,7 @@ const IrisCorneaCenterAttribute  = "prism:irisCorneaCenterZ"
 const IrisApertureAttribute      = "prism:irisApertureRadius"
 const IrisCausticAttribute       = "prism:irisCaustic"
 const FiberCuticleAttribute     = "prism:fiberCuticleTilt"       // Inclination in degrees, present for the fiber model.
+const FiberReflectanceAttribute = "prism:fiberUsesReflectance"   // The base color describes the appearance of the groom.
 const SubsurfaceBaseAttribute   = "prism:subsurfaceUsesBase"     // The diffused light takes the sampled base color.
 
 // The look of a material as its shader network states it, before textures are placed in slots.

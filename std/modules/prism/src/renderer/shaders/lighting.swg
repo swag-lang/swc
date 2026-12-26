@@ -327,7 +327,8 @@ impl LitSurface
 
         // Convert from longitudinal angle to projected solid angle. A finite fiber footprint bounds
         // the concentration near its axis, and a share of the light spreads over the groom.
-        let single   = (reflected + tint * (transmitted + tint * bounced)) / Swag.max(innerSquare, 0.25)
+        let through  = layers.fiberTransmittance
+        let single   = (reflected + through * (transmitted + through * bounced)) / Swag.max(innerSquare, 0.25)
         let multiple = tint * tint * ((1 - f0) / (Pi * Pi))
         return light.intensity * cosLight * mix(single, multiple, 0.08)
     }

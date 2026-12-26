@@ -254,6 +254,7 @@ func centersOf(primitive: *const Primitive, count: u64, sides: u64 = 8)->Array!{
         def Material "Hair"
         {
             custom float prism:fiberCuticleTilt = 3
+            custom bool prism:fiberUsesReflectance = true
             token outputs:surface.connect = </Hair/P.outputs:surface>
             def Shader "P"
             {
@@ -265,6 +266,13 @@ func centersOf(primitive: *const Primitive, count: u64, sides: u64 = 8)->Array!{
     let primitive = ref scene.meshes[0].primitives[0]
     let material  = ref scene.materials[primitive.material]
     Swag.require(material.fiber.enabled and Math.abs(material.fiber.cuticleTilt.toDegrees() - 3) < 1e-5)
+    Swag.require(material.fiber.usesReflectance)
+    let bytes = expect Usd.encode(scene, .Crate)
+    var importer: Usd.Importer
+    let reader: ISceneImporter = ref importer
+    let restored = expect reader.load(bytes.toSlice(), null, {})
+    let restoredMaterial = restored.meshes[0].primitives[0].material
+    Swag.require(restored.materials[restoredMaterial].fiber.usesReflectance)
     Swag.require(primitive.tangents.count == primitive.positions.count)
     for ref tangent in primitive.tangents
     {

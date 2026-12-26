@@ -273,14 +273,16 @@ struct SubsurfaceParameters
 
 // Parameters of a hair or fur surface, with mesh tangents pointing from root to tip.
 //
-// [[Prism.Material.baseColor]] specifies the linear transmittance of one crossing, and
+// [[Prism.Material.baseColor]] specifies the linear transmittance of one crossing, or
+// the apparent reflectance of a groom when 'usesReflectance' is set.
 // [[Prism.Material.roughness]] controls the width of the fiber highlights.
 struct FiberParameters
 {
     public
     {
-        enabled:     bool     // Uses the fiber model on a mesh with tangents.
-        cuticleTilt: Angle = Angle.fromDegrees(2)     // Tilt toward the root. The renderer clamps it to 0 through 10 degrees.
+        enabled:         bool     // Uses the fiber model on a mesh with tangents.
+        cuticleTilt:     Angle = Angle.fromDegrees(2)     // Tilt toward the root. The renderer clamps it to 0 through 10 degrees.
+        usesReflectance: bool     // Estimates absorption from the sampled appearance color.
     }
 }
 

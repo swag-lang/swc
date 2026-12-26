@@ -340,6 +340,7 @@ private impl TaskChecker
                            sent.position != NoValue
             sent.isWrite = isBehind or sent.isWrite and (not isLoop or sent.position != NoValue)
             sent.isKnown = true
+            sent.isShown = not capture.isAddress and TypeTable.isAggregate(program.types.storageKind(capture.type))
             let offset = place.offset + #sizeof(u64) + capture.offset
             let write  = place.root != .Slot ? NoValue : .origins.writeBefore(at, place.index, offset)
             .found.clear()
@@ -378,6 +379,7 @@ private impl TaskChecker
                 }
 
                 sent.isWrite  = canWrite(program, capture.type) and (not isLoop or sent.position != NoValue)
+                sent.isShown  = TypeTable.isAggregate(program.types.storageKind(capture.type))
                 sent.isShared = false
                 sent.size     = Swag.U64.Max
                 sent.value    = NoValue
@@ -878,6 +880,12 @@ private impl TaskChecker
         {
             for ref origin in .others.toSlice()[first until .others.count] where meets(loan, origin, offset, size)
             {
+                // Two values of the same type take their first bytes from one constant.
+                if .isConstant(loan)
+                {
+                    break
+                }
+
                 .reportOnce(.StrictErrLentStorage, at, loan)
                 return
             }

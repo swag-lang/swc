@@ -577,13 +577,25 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   the tests give the same pictures with 1 and 4 workers, for 0.05% more instructions on the whole decoding. A test marks each area
   while others run, with random delays: a wait that is one cell too short makes it fail. Next: the same filter of `h264`, and the slabs
   of `lossless.rows` of `webp`.
-- Question: nothing says that a function calls a closure from several tasks at the same time. Strict code cannot write such a function, but trusted
-  code can, as `Wavefront.run`, and `lends work` only says that a task runs the closure. So a closure that adds to a captured variable is
-  accepted. Proposal: `lends work to many`, or an attribute of the runtime and `core` only, after which the closure is checked as the body
-  of a `parallel for`, and the cell that it receives gives the area of one turn, as an index gives a part. Until then, a strict
-  source cannot give such a closure outside of a trusted block when it writes something captured (`threads.many_tasks.swg`): the checker takes each
-  function that is not strict and that says `lends` of a closure for one that runs it in several tasks. The area of a cell can
-  also be kept after its cell, which nothing says yet.
+- Question for the owner: how does a signature say that a function calls a closure from several tasks at the same time?
+  - Today: `where lends work` says that a task runs the closure, and not that several do. `sum += 1` in the closure is right with one task and a
+    race with two. `Wavefront.run(lanes, work: func||(*const WaveCell)) where lends work` is the real case: the caller gives one closure, and each lane
+    calls it for its own cells.
+  - What a strict caller sees until then: a function that is not strict and says `lends` of a closure is taken for one that runs it in several tasks.
+    A closure that writes something captured is refused outside of a trusted block, and one that only reads is accepted
+    (`threads.many_tasks.swg`). Two limits stay: right calls of a function with one task are refused too, and a function that is not strict and has no
+    clause at all is believed, as for every other clause.
+  - Spelling 1: `where lends work to many`. It continues the clause that is there, and stands with the others. It is the proposal.
+  - Spelling 2: `work: shared func||(...)`, on the parameter. It is seen first, but it is a new kind of mark in the type of a parameter.
+  - Spelling 3: `#[Swag.ManyTasks] work: func||(...)`. It needs no syntax, but the promises on tasks are clauses everywhere else.
+  - With any of them the closure is checked as the body of a `parallel for`: it writes only atomic or guarded values, or its own part. A number that it
+    receives is not a part, since nothing proves that two calls get two numbers. A type that only its module makes, as `WaveCell`, can be one.
+    A strict function can then share the closure between its tasks, which is refused today.
+  - Who would write it in `std`: four functions, `Wavefront.run`, `forEachIndex` and `forEachGroup` of the compiler, and `runPieces` of
+    `fbx/numbers.swg`. The last three have no clause yet, and need one before a strict source calls them.
+  - A private function needs no clause: `runDeepBatches` of `exr/deep.swg` and `runPieces` of `mikktspace.swg`. The checker already follows a closure
+    parameter through the bodies of a file, and can note that a task or a turn of a loop calls it.
+  - The area of a cell of `Wavefront` can also be kept after its cell, which nothing says yet.
 - Decided: no queue of elements in the runtime. Only `encodeTiles` of `jp2writer.swg` could use one, and a `parallel for` over a batch gives
   its turns one by one already. It does so now: the bytes are the same, and the peak memory of a picture of 6,000 by 4,100 pixels is
   the same or lower with 8 tiles at the same time instead of 4 (between 469 and 535 MB before and after). `jp2.swg` takes jobs that it only reads, and its problem is the rectangles that they write.

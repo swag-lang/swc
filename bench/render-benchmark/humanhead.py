@@ -45,7 +45,7 @@ class FaceMesh:
     pivot: np.ndarray | None = None
 
 
-def load_head(source):
+def load_head(source, neck=False):
     raw = source.read_bytes()
     if hashlib.sha256(raw).hexdigest() != BASE_SHA256:
         raise ValueError(f"{source} is not the pinned MakeHuman base.obj")
@@ -67,10 +67,19 @@ def load_head(source):
 
     points = np.asarray(positions)
     triangles = np.asarray(body)
-    triangles = triangles[(points[triangles, 1] > 6.25).all(axis=1)]
-    used, remapped = np.unique(triangles, return_inverse=True)
+    cropped = triangles[(points[triangles, 1] > 6.25).all(axis=1)]
+    used, remapped = np.unique(cropped, return_inverse=True)
     head = points[used]
     center = (head.min(axis=0) + head.max(axis=0)) / 2
+    if neck:
+        triangles = triangles[(points[triangles, 1] > 5.93).all(axis=1)]
+        # Keep the original head vertices first so the authored eyelid indices still apply.
+        used = np.r_[used, np.setdiff1d(triangles, used)]
+        indices = np.empty(len(points), dtype=int)
+        indices[used] = np.arange(len(used))
+        remapped = indices[triangles]
+        head = points[used]
+
     head = (head - center) * 0.1
     eyes = [(points[sorted(ids)].mean(axis=0) - center) * 0.1 for ids in eyes.values()]
     return head, remapped.reshape(-1, 3), eyes

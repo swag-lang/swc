@@ -18,7 +18,7 @@ internal impl FileStream
     {
         for chunk in buffer where chunk.count
         {
-            try .writeAll(bucketBytes(chunk))
+            try .writeAll(chunk.bytes())
         }
     }
 

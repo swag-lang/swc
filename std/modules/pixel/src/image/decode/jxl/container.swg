@@ -216,6 +216,6 @@ internal func writeContainer(output: *ConcatBuffer, exif, xmp: [..] const u8, co
     appendBoxHeader(output, CompleteBox, codestream.count())
     for bucket in deref codestream where bucket.count
     {
-        output.addBytes(Swag.makeSlice(bucket.data, bucket.count), false)
+        output.addBytes(bucket.bytes(), false)
     }
 }

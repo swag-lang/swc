@@ -188,8 +188,8 @@ impl Encoder
             at += part.count
         }
 
-        .bufferToCompress.clear()
         finishChunk(stream, chunkCrc(TypeIDat, payload))
+        .bufferToCompress.clear()
     }
 
     // Filters the current row of an image whose rows are the ones of the file.

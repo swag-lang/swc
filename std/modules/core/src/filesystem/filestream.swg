@@ -8,15 +8,6 @@ alias FileHandle         = maybe *const void
 internal alias WriteSpan = maybe [..] const u8
 internal const WriteSpanBatchSize = 64
 
-// Returns the bytes that `bucket` holds.
-internal func bucketBytes(bucket: *const ConcatBufferBucket)->[..] const u8
-{
-    #[Swag.Trusted("A bucket has storage for its count of bytes")]
-    {
-        return Swag.makeSlice(bucket.data, bucket.count)
-    }
-}
-
 // Exposes byte-oriented reading, writing, and seeking over a file.
 //
 // Ordinary streams own a native handle. [[Core.File.openReadLive]] instead retains a path and

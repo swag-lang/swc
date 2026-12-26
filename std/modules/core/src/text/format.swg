@@ -61,7 +61,7 @@ func replaceString(dest: *String, fmt: string, values: ...)
     dest.grow(buf.count() + 1)
     for bucket in buf
     {
-        dest.append(Swag.makeString(bucket.data, bucket.count))
+        dest.append(cast(string, bucket.bytes()))
     }
 
     dest.storage()[dest.length] = 0

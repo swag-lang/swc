@@ -4,6 +4,7 @@
 //! Role: This file owns VP8 frame headers, entropy partitions, and macroblock traversal.
 //
 #global namespace Webp
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors
 
@@ -42,9 +43,8 @@ const VP8_DEQUANT_AC: [128] u16 = [
 
 struct Vp8Partition
 {
-    data:          maybe [*] const u8
-    size:          u32
-    offset:        u32
+    data:          [..] const u8 = []
+    offset:        u64
     rangeM1:       u32
     bits:          u64     // Valid bits start at the most significant bit.
     bitCount:      s32     // Available bits beyond the next decision byte.
@@ -56,8 +56,7 @@ impl Vp8Partition
     mtd init(data: [..] const u8)
         where .data keeps data
     {
-        .data          = data.buffer
-        .size          = cast(u32, data.count)
+        .data          = data
         .offset        = 0
         .rangeM1       = 254
         .bits          = 0
@@ -67,18 +66,18 @@ impl Vp8Partition
 
     mtd refill()->bool
     {
-        let remaining = .size - .offset
+        let remaining = .data.count - .offset
         if remaining >= 8
         {
             // Keep seven bytes so the refill fits even when the buffer has seven live bits.
-            let word = cast([*] const u64, (unwrap .data) + .offset)[0]
+            let word = Slice.loadAt!{u64}(.data, .offset)
             .bits     |= (Math.byteSwap(word) & 0xFFFFFFFFFFFFFF00_u64) >> (8 + .bitCount)
             .offset   += 7
             .bitCount += 56
         }
         else if remaining
         {
-            .bits     |= cast(u64, .data![.offset]) << (48 - .bitCount)
+            .bits     |= cast(u64, .data[.offset]) << (48 - .bitCount)
             .offset   += 1
             .bitCount += 8
         }
@@ -251,9 +250,21 @@ struct Vp8FilterParam
     inner:  bool
 }
 
-struct Vp8Decoder
+// The picture under construction, and the state kept for the row above.
+struct Vp8Planes
 {
-    source:         [..] const u8 = []
+    y:       Array!{u8}
+    cb:      Array!{u8}
+    cr:      Array!{u8}
+    yStride: s32
+    cStride: s32
+    perMbFilterParams: Array!{Vp8FilterParam}
+    upMb:    Array!{Vp8Macroblock}
+}
+
+// What a decoder keeps from one picture of a video to the next.
+struct Vp8State
+{
     header:         Vp8FrameHeader
     mbWidth:        s32
     mbHeight:       s32
@@ -262,19 +273,15 @@ struct Vp8Decoder
 
     segmentHeader:  Vp8SegmentHeader
     filterHeader:   Vp8FilterHeader
-    firstPart:      Vp8Partition
-    otherParts:     [8] Vp8Partition
     otherPartCount: s32
     quant:          [VP8_SEGMENTS] Vp8Quant
     tokenProb:      [VP8_TOKEN_PROB_COUNT] u8
     useSkipProb:    bool
     skipProb:       u8
 
-    filterParams:      [VP8_SEGMENTS][2] Vp8FilterParam
-    perMbFilterParams: Array!{Vp8FilterParam}
-    segment:           s32
-    leftMb:            Vp8Macroblock
-    upMb:              Array!{Vp8Macroblock}
+    filterParams: [VP8_SEGMENTS][2] Vp8FilterParam
+    segment:      s32
+    leftMb:       Vp8Macroblock
 
     nzDcMask:   u32
     nzAcMask:   u32
@@ -283,13 +290,17 @@ struct Vp8Decoder
     predC8:     u8
     predY4:     [4][4] u8
 
-    coeff:   [400] s16
-    ybr:     [26][32] u8
-    y:       Array!{u8}
-    cb:      Array!{u8}
-    cr:      Array!{u8}
-    yStride: s32
-    cStride: s32
+    coeff:        [400] s16
+    ybr:          [26][32] u8
+    using planes: Vp8Planes
+}
+
+struct Vp8Decoder
+{
+    source:      [..] const u8 = []
+    firstPart:   Vp8Partition
+    otherParts:  [8] Vp8Partition
+    using state: Vp8State
 }
 
 func vp8Clip(value, minimum, maximum: s32)->s32 => Math.min(Math.max(value, minimum), maximum)
@@ -303,7 +314,7 @@ func vp8DecodeFrameHeader(decoder: *Vp8Decoder, source: [..] const u8, displayed
     }
 
     decoder.source = source
-    let data = source
+    let data = source[0 until 10]
     if data[0] & 1
     {
         fail UnsupportedFormatError{"VP8 predicted pictures are unsupported"}
@@ -338,7 +349,7 @@ func vp8DecodeFrameHeader(decoder: *Vp8Decoder, source: [..] const u8, displayed
         fail UnsupportedFormatError{"VP8 picture needs more than 2 GiB of decoded pixel memory"}
     }
 
-    if decoder.header.firstPartSize > decoder.source.count - 10
+    if decoder.header.firstPartSize > source.count - 10
     {
         fail InvalidFormatError{"VP8 data ends inside the control partition"}
     }
@@ -416,6 +427,7 @@ func vp8ParseFilterHeader(decoder: *Vp8Decoder)
 }
 
 func vp8ParseOtherPartitions(decoder: *Vp8Decoder, offset: u32) fail
+    where decoder.otherParts keeps decoder.source
 {
     decoder.otherPartCount = 1 << decoder.firstPart.readUint(VP8_UNIFORM_PROB, 2)
     let lengthBytes = cast(u32, (3 * (decoder.otherPartCount - 1)))
@@ -425,10 +437,12 @@ func vp8ParseOtherPartitions(decoder: *Vp8Decoder, offset: u32) fail
     }
 
     var lengths: [8] u32
-    var remaining = cast(u32, decoder.source.count) - offset - lengthBytes
+    let source    = decoder.source
+    var start     = cast(u64, offset) + lengthBytes
+    var remaining = cast(u32, source.count - start)
     for i in decoder.otherPartCount - 1
     {
-        let length = readU24(decoder.source[offset + 3 * i to].buffer)
+        let length = readU24(source, offset + 3 * cast(u64, i))
         if length > remaining
         {
             fail InvalidFormatError{"VP8 partition length exceeds the image data"}
@@ -444,12 +458,14 @@ func vp8ParseOtherPartitions(decoder: *Vp8Decoder, offset: u32) fail
         fail UnsupportedFormatError{"VP8 coefficient partition is too large"}
     }
 
-    var start = offset + lengthBytes
+    var parts: [8] Vp8Partition
     for i in decoder.otherPartCount
     {
-        decoder.otherParts[i].init(decoder.source[start until start + lengths[i]])
+        parts[i].init(source[start until start + lengths[i]])
         start += lengths[i]
     }
+
+    decoder.otherParts = parts
 }
 
 func vp8ParseQuant(decoder: *Vp8Decoder)
@@ -499,6 +515,8 @@ func vp8ParseTokenProbabilities(decoder: *Vp8Decoder)
 }
 
 func vp8ParseHeaders(decoder: *Vp8Decoder) fail
+    where decoder.firstPart.data keeps decoder.source
+    where decoder.otherParts keeps decoder.source
 {
     let firstOffset = 10_u32
     decoder.firstPart.init(decoder.source[firstOffset until firstOffset + decoder.header.firstPartSize])
@@ -544,15 +562,18 @@ func vp8CheckPartitions(decoder: *const Vp8Decoder) fail
     }
 }
 
-func vp8AllocatePlanes(decoder: *Vp8Decoder, rows: s32)
-    where ends decoder.perMbFilterParams
-    where ends decoder.upMb
+impl Vp8Planes
 {
-    decoder.yStride = decoder.mbWidth * 16
-    decoder.cStride = decoder.mbWidth * 8
-    decoder.y.resize(cast(u64, decoder.yStride) * cast(u64, rows) * 16)
-    decoder.cb.resize(cast(u64, decoder.cStride) * cast(u64, rows) * 8)
-    decoder.cr.resize(cast(u64, decoder.cStride) * cast(u64, rows) * 8)
-    decoder.upMb.resize(decoder.mbWidth)
-    decoder.perMbFilterParams.resize(cast(u64, decoder.mbWidth) * cast(u64, rows))
+    // Makes room for `rows` rows of `width` macroblocks.
+    mtd allocate(width, rows: s32)
+        where ends me
+    {
+        .yStride = width * 16
+        .cStride = width * 8
+        .y.resize(cast(u64, .yStride) * cast(u64, rows) * 16)
+        .cb.resize(cast(u64, .cStride) * cast(u64, rows) * 8)
+        .cr.resize(cast(u64, .cStride) * cast(u64, rows) * 8)
+        .upMb.resize(width)
+        .perMbFilterParams.resize(cast(u64, width) * cast(u64, rows))
+    }
 }

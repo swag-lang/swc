@@ -978,7 +978,7 @@ func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool, TrackTokenCounts:
     var decoder: Vp8Decoder
     decoder.mbWidth  = (width + 15) >> 4
     decoder.mbHeight = (height + 15) >> 4
-    vp8AllocatePlanes(ref decoder, Math.min(2, decoder.mbHeight))
+    decoder.planes.allocate(decoder.mbWidth, Math.min(2, decoder.mbHeight))
     var tile: Vp8SourceMacroblock
     let gray    = image.bytesPerPixel <= 2
     let yStride = cast(u64, decoder.yStride)
@@ -1012,8 +1012,8 @@ func encodeLossyVp8Core!{FastPath: bool, TrackShortcuts: bool, TrackTokenCounts:
             tile.load(image, mbX, mbY)
             vp8PrepareYbr(ref decoder, mbX, storageRow)
             let chroma = vp8TopLeftPredictor(mbX, mbY, VP8_PRED_DC)
-            vp8PredictLarge(ref decoder, 18, 8, 8, chroma)
-            vp8PredictLarge(ref decoder, 18, 24, 8, chroma)
+            vp8PredictLarge!{8}(ref decoder, 18, 8, chroma)
+            vp8PredictLarge!{8}(ref decoder, 18, 24, chroma)
             encodeVp8Plane!{FastPath, TrackShortcuts, TrackTokenCounts, UseTokenProbabilities, AdaptivePrediction}(ref tokens, ref control, ref decoder, ref tile.y[0][0], yDc, ac, mbX, 1, 8, 4, 0, true)
             #static if AdaptivePrediction
             {

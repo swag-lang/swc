@@ -33,7 +33,7 @@ struct Vp8RowWriter
 {
     decoder:  *Vp8Decoder
     result:   *Image
-    alpha:    maybe [*] const u8
+    alpha:    [..] const u8
     factor:   s32     // Reduction of the picture for a preview.
     row:      s32
     storageY: s32     // Position of `row` in the window.
@@ -233,14 +233,14 @@ private impl Vp8Pipeline
 }
 
 // Decodes every row of the picture. Returns before the checks of the partition ends.
-func vp8DecodeRows(decoder: *Vp8Decoder, alpha: maybe [*] const u8, result: *Image, factor: s32) fail
-    where ends decoder.perMbFilterParams
-    where ends decoder.upMb
+func vp8DecodeRows(decoder: *Vp8Decoder, alpha: [..] const u8, result: *Image, factor: s32) fail
+    where ends decoder.planes
+    where waits
 {
     let windowRows = Math.min(decoder.mbHeight, WindowRows)
     if Swag.workerCount() < 2 or cast(u64, decoder.header.width) * cast(u64, decoder.header.height) < PipelinePixels
     {
-        vp8AllocatePlanes(decoder, windowRows)
+        decoder.planes.allocate(decoder.mbWidth, windowRows)
         var writer = Vp8RowWriter{decoder: decoder, result: result, alpha: alpha, factor: factor}
         for row in decoder.mbHeight
         {
@@ -263,7 +263,7 @@ func vp8DecodeRows(decoder: *Vp8Decoder, alpha: maybe [*] const u8, result: *Ima
     painter.mbHeight     = decoder.mbHeight
     painter.filterHeader = decoder.filterHeader
     painter.filterParams = decoder.filterParams
-    vp8AllocatePlanes(ref painter, windowRows)
+    painter.planes.allocate(painter.mbWidth, windowRows)
 
     var pipeline = Vp8Pipeline{writer: Vp8RowWriter{decoder: ref painter, result: result, alpha: alpha, factor: factor}}
     pipeline.blocks.resize(cast(u64, decoder.mbWidth) * PipelineRows)

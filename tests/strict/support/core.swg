@@ -557,9 +557,27 @@ impl HandleTable
     }
 }
 
+// The copies of `Core.Slice`, for the bytes of the cases.
+namespace Slice
+{
+    func copy(target: [..] u8, source: [..] const u8)
+    {
+        Swag.assert(target.count == source.count)
+        Swag.memcpy(target.buffer, source.buffer, target.count)
+    }
+
+    func clear(target: [..] u8) => Swag.memset(target.buffer, 0, target.count)
+}
+
 // The raw calls of `Core.Memory`, without their checks.
 namespace Memory
 {
+    func copy(destination: [*] void, source: [*] const void, size: u64) => Swag.memcpy(destination, source, size)
+    func copyOverlapping(destination: [*] void, source: [*] const void, size: u64) => Swag.memmove(destination, source, size)
+    func compare(left, right: [*] const void, size: u64)->s32 => Swag.memcmp(left, right, size)
+    func clear(dest: [*] void, size: u64) => Swag.memset(dest, 0, size)
+    func set(dest: [*] void, value: u8, size: u64) => Swag.memset(dest, value, size)
+
     // Runs `stmt` with `allocator` installed as the context allocator, then restores the previous one.
     //
     // The previous allocator also comes back when an error leaves `stmt`.

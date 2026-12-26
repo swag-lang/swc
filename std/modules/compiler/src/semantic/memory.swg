@@ -238,6 +238,40 @@ private func hasBytes(body: *Body, address, size: Operand, node: NodeId)->bool
     return isWhole and size.kind == .Constant and size.bits <= body.sizeOf(record.element)
 }
 
+// Returns whether a function is one of `Core.Memory` that counts bytes from the addresses that it receives.
+func countsBytes(program: *const Program, info: *const FunctionInfo)->bool
+{
+    if info.paramCount < 2 or
+       info.symbol == 0 or
+       program.params[info.firstParam].type == Native.Invalid
+    {
+        return false
+    }
+
+    let first = program.types.get(program.params[info.firstParam].type)
+    if first.kind != .BlockPointer or program.types.plainOf(first.element) != Native.Void
+    {
+        return false
+    }
+
+    let symbol = ref program.symbols[info.symbol]
+    let space  = ref program.symbols[symbol.parent]
+    if program.names.get(space.name) != "Memory" or program.names.get(program.symbols[space.parent].name) != "Core"
+    {
+        return false
+    }
+
+    let name = program.names.get(symbol.name)
+    return name == "copy" or
+           name == "copyOverlapping" or
+           name == "clear" or
+           name == "set" or
+           name == "compare"
+}
+
+// Returns whether an address shows numbers, and a value that has at least `size` bytes, a constant.
+func provesBytes(body: *Body, address, size: Operand, node: NodeId)->bool => showsNumbers(body, address) and hasBytes(body, address, size, node)
+
 // Copies, clears or compares a range of bytes.
 func lowerMemory(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] const u32, values: *Array!{Operand})->Operand
 {

@@ -1,0 +1,1 @@
+I am preparing an official small dense Prism jungle fixture and Vulkan motion trace. Is the Windows watch host able and authorized to run the documented paired Intel Arc benchmark after my master push? Please leave your watch workflow uninterrupted if the adapter is busy.

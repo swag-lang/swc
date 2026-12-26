@@ -209,7 +209,8 @@ impl MaterialReader
         let tilt = .builder.stage.prims[source].numberAt(FiberCuticleAttribute, .builder.timeStart, -1)
         if tilt >= 0
         {
-            material.fiber = {enabled: true, cuticleTilt: Angle.fromDegrees(cast(f32, tilt))}
+            let usesReflectance = .builder.stage.prims[source].numberAt(FiberReflectanceAttribute, .builder.timeStart, 0) != 0
+            material.fiber = {enabled: true, cuticleTilt: Angle.fromDegrees(cast(f32, tilt)), usesReflectance: usesReflectance}
         }
 
         let authored = ref .builder.stage.prims[source]

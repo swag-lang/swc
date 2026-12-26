@@ -855,9 +855,9 @@ private func shaderDefines(key: ShaderKey)->String
         result += "#define MATERIAL_DIELECTRIC\n"
     }
 
-    if key.has(ShaderKey.DecalBit)
+    if key.has(ShaderKey.SurfaceLayersBit)
     {
-        result += "#define PRISM_DECALS\n"
+        result += "#define PRISM_SURFACE_LAYERS\n"
     }
 
     if key.has(ShaderKey.GBufferNormalBit)

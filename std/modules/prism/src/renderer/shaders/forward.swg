@@ -208,7 +208,7 @@ func recordSurface!{Key: u64, Options: u64}(input: SurfaceVertex!{Key, Options},
     }
 
     let shape = surfaceFrame(normal, input.tangent, isFront)
-    var core  = reader.core(ref shape, baseColor.xyz, input.place)
+    var core  = reader.core(ref shape, baseColor.xyz, input.place, frame.wetnessSources)
     if key.has(SurfaceKey.Unlit)
     {
         core.roughness = 1

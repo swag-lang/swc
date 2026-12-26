@@ -1,9 +1,8 @@
 # Mounted eye and eyelid contact
 
 `humanhead.py` mounts the detailed refractive eye in both orbits of the
-pinned CC0 MakeHuman head. The existing upper and lower eyelids keep their
-original geometry. Their inner and outer margins provide the attachment
-rails for 29 upper and 15 lower lashes per eye. The lower tear meniscus
+pinned CC0 MakeHuman head. The inner and outer margins of the MakeHuman
+eyelids provide the attachment rails for 29 upper and 15 lower lashes per eye. The lower tear meniscus
 bridges the inner lid and the globe with a narrow concave dielectric ribbon.
 Both renderers use the same triangles for the eyes, skin, tapering lashes
 and tear surface.
@@ -42,3 +41,53 @@ inner lid rail. Red marks the limbus, green the upper contact, and blue the
 lower contact. The separate meniscus mask marks first hits on the wet
 surface. The comparison JSON reports display RGB MAE and independent
 Mitsuba sample split MAE in those regions for both camera angles.
+
+## Measured close-ups
+
+The fixture used 416 × 320 pixels, Prism 4× MSAA and 768 Mitsuba samples
+per pixel. Both Prism columns below use the full assembly at matching
+exposure. The planar variant keeps the projected cornea and disables
+only the separate illumination of the iris.
+
+| View | Region | Pixels | Planar | Separate iris | Reference halves |
+| --- | --- | ---: | ---: | ---: | ---: |
+| Front | Limbus | 988 | 0.1050 | 0.0586 | 0.0217 |
+| Front | Upper lid contact | 816 | 0.1542 | 0.1290 | 0.0081 |
+| Front | Lower lid contact | 946 | 0.1942 | 0.1861 | 0.0436 |
+| Front | Meniscus | 703 | 0.1813 | 0.1738 | 0.0533 |
+| 30° | Limbus | 948 | 0.0928 | 0.0624 | 0.0257 |
+| 30° | Upper lid contact | 784 | 0.1665 | 0.1443 | 0.0084 |
+| 30° | Lower lid contact | 823 | 0.1925 | 0.1876 | 0.0402 |
+| 30° | Meniscus | 581 | 0.1730 | 0.1679 | 0.0506 |
+
+The separated iris reduces the error in the limbus beyond the reference
+split in both views. The lower contact remains the brightest excess in
+Prism. The meniscus shares that excess and the iris illumination adjustment
+moves it only slightly. The underlying sclera and eyelid contact shading
+remain a separate issue from iris refraction. The lashes occupy 90 primary
+pixel centers from the front and 141 at 30°.
+
+GLSL and Swag both rendered the full assembly under Vulkan validation and
+agreed within one 8-bit RGB level in every channel at both views. The
+standalone 365 KiB crate also rendered through Prism's USD importer.
+
+## Cost of lashes and menisci
+
+Four alternating A/B pairs of 28 GLSL frames after warm-up used two
+rasterizer threads on Mesa lavapipe (LLVM 19.1.7), at the same
+416 × 320 resolution and 4× MSAA. The bare variant retains the detailed
+eyes and lids. Values below are medians of run medians in milliseconds.
+
+| View | Pass | Bare | Full | Median paired delta |
+| --- | --- | ---: | ---: | ---: |
+| Front | Vulkan timeline | 276.0 | 304.0 | +10.9 |
+| Front | Transparency | 35.1 | 38.5 | +1.7 |
+| Front | Transmissive shadows | 8.7 | 12.2 | +3.2 |
+| 30° | Vulkan timeline | 284.8 | 322.4 | +26.9 |
+| 30° | Transparency | 36.4 | 42.0 | +3.3 |
+| 30° | Transmissive shadows | 9.1 | 12.9 | +3.5 |
+
+The total paired deltas range from −33.9 to +66.9 ms from the front and
+from −40.2 to +72.3 ms at 30°. The transmissive shadow pass increased in
+every pair, with a range of +2.3 to +4.2 ms from the front and +2.8 to
++5.2 ms at 30°. These are software-renderer measurements.

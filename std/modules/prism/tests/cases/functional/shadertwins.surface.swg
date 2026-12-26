@@ -430,7 +430,7 @@ const Transformed = cast(u64, MaterialFeatures.TextureTransform) << ShaderKey.Fe
                      ofSlot(.Occlusion) |
                      ShaderKey.SharedOcclusionRoughnessBit |
                      ShaderKey.DielectricBit |
-                     ShaderKey.VisibilityBit, core | ShaderKey.DecalBit,
+                     ShaderKey.VisibilityBit, core | ShaderKey.SurfaceLayersBit,
                      ofFeature(.Unlit), ofFeature(.Specular) | ofSlot(.Specular) | ofSlot(.SpecularColor),
                      ofFeature(.Transmission) |
                      ofFeature(.DiffuseTransmission) |

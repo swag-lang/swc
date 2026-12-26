@@ -1,6 +1,7 @@
 //! GIMP XCF layers and visible raster projection.
 //! Supports integer and floating-point RGB and grayscale, indexed images, layer offsets and masks.
 #global namespace Xcf
+#global #[Swag.StrictSafety]
 
 using Swag, Core, Core.Errors
 
@@ -42,30 +43,30 @@ internal struct Layout
 
 internal struct Layer
 {
-    width, height:  s32
-    x, y:           s32
-    kind:           u32
-    mode:           u32
-    compSpace:      s32
-    blendSpace:     s32
-    compMode:       s32
-    opacity:        f32  = 1
-    visible:        bool = true
-    applyMask:      bool = true
-    showMask:       bool
-    hasFloatAlpha:  bool
-    hasEffects:     bool
-    lockPosition:   bool
-    lockAlpha:      bool
-    group:          bool
-    itemPath:       maybe [..] const u8
-    depth:          u64
-    sibling:        u32
-    subtreeEnd:     u64
-    fileOffset:     u64
-    floatingTarget: u64
+    width, height: s32
+    x, y:          s32
+    kind:          u32
+    mode:          u32
+    compSpace:     s32
+    blendSpace:    s32
+    compMode:      s32
+    opacity:       f32  = 1
+    visible:       bool = true
+    applyMask:     bool = true
+    showMask:      bool
+    hasFloatAlpha: bool
+    hasEffects:    bool
+    lockPosition:  bool
+    lockAlpha:     bool
+    group:         bool
     #[Swag.View]
-    floating:        maybe *const Layer
+    itemPath:        maybe [..] const u8
+    depth:           u64
+    sibling:         u32
+    subtreeEnd:      u64
+    fileOffset:      u64
+    floatingTarget:  u64
+    floating:        u64     // One more than the index of the floating selection on this layer, or zero.
     floatingMask:    bool
     selection:       u64
     selectionLinear: bool
@@ -454,8 +455,8 @@ private func linkLayerGroups(layers: *Array!{Layer}) fail
 
 private func linkFloatingSelection(directory: Input, layers: [..] Layer, layout: *const Layout) fail
 {
-    var floating: maybe *Layer
-    for ref layer in layers
+    var floating: u64     // One more than an index.
+    for ref layer, index in layers
     {
         if layer.floatingTarget
         {
@@ -464,7 +465,7 @@ private func linkFloatingSelection(directory: Input, layers: [..] Layer, layout:
                 fail InvalidFormatError{"invalid XCF floating selection layer"}
             }
 
-            floating = layer
+            floating = index + 1
         }
     }
 
@@ -473,8 +474,8 @@ private func linkFloatingSelection(directory: Input, layers: [..] Layer, layout:
         return
     }
 
-    let source: *Layer = floating
-    var channels       = directory
+    let source   = ref layers[floating - 1]
+    var channels = directory
     while true
     {
         let offset = try channels.offset(layout.offsetBytes)
@@ -507,11 +508,11 @@ private func linkFloatingSelection(directory: Input, layers: [..] Layer, layout:
         }
     }
 
-    for ref layer in layers
+    for ref layer, index in layers
     {
         if layer.fileOffset == source.floatingTarget
         {
-            if layer == source or layer.group
+            if index == floating - 1 or layer.group
             {
                 fail InvalidFormatError{"invalid XCF floating selection target"}
             }
@@ -521,7 +522,7 @@ private func linkFloatingSelection(directory: Input, layers: [..] Layer, layout:
                 fail UnsupportedFormatError{"floating XCF layers on locked alpha are unsupported"}
             }
 
-            layer.floating = source
+            layer.floating = floating
             return
         }
     }
@@ -535,7 +536,7 @@ private func linkFloatingSelection(directory: Input, layers: [..] Layer, layout:
                 fail InvalidFormatError{"a floating XCF mask requires grayscale and alpha"}
             }
 
-            layer.floating     = source
+            layer.floating     = floating
             layer.floatingMask = true
             return
         }

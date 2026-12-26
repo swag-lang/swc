@@ -2,6 +2,7 @@
 //! resolution of the luminance in both directions.
 //
 #global namespace Exr
+#global #[Swag.StrictSafety]
 
 using Core, Core.Math
 
@@ -50,6 +51,7 @@ func computeLuminanceWeights(chromaticities: [8] f32)->[3] f32
 impl ChromaPlanes
 {
     mtd init(width, height: u64, sampling: u64)
+        where ends me
     {
         for index in 3_u64
         {
@@ -63,20 +65,21 @@ impl ChromaPlanes
     {
         for row in plane.rows
         {
-            let input  = source.buffer + plane.offset + row * plane.stride
-            let output = .samples[index].storage() + (plane.firstRow + row) * .widths[index] + firstX
+            let input  = source[plane.offset + row * plane.stride to]
+            let first  = (plane.firstRow + row) * .widths[index] + firstX
+            let output = .samples[index].toSlice()[first until first + plane.width]
             for x in plane.width
             {
-                output[x] = readSample(input + x * plane.sampleBytes, plane.pixelType)
+                output[x] = readSample(input, x * plane.sampleBytes, plane.pixelType)
             }
         }
     }
 
     // Doubles the horizontal resolution of one row of color differences. Edges repeat.
-    private mtd const widenRow(index, row: u64, output: [*] f32)
+    private mtd const widenRow(index, row: u64, output: [..] f32)
     {
         let width = .widths[index]
-        let input = .samples[index].storage() + row * width
+        let input = .samples[index].toSlice()[row * width until (row + 1) * width]
         for x in width
         {
             var between: f32
@@ -92,43 +95,52 @@ impl ChromaPlanes
         }
     }
 
+    // Returns one row of a color difference at full width, whose edges repeat. Wide rows hold both
+    // color differences one after the other.
+    #[Swag.Inline]
+    private func wideRow(wide: [..] const f32, index: u64, row, rows: s64, width: u64)->[..] const f32
+    {
+        let start = cast(u64, Math.clamp(row, 0, rows - 1)) * 2 * width + index * width
+        return wide[start until start + width]
+    }
+
     // Produces one linear RGB row. `y` may lie one row outside the image, where edges repeat.
-    private mtd const colorRow(y: s64, wide: [..] const f32, chroma, output: *Array!{f32})
+    private mtd const colorRow(y: s64, wide: [..] const f32, chroma, output: [..] f32)
     {
         let width     = .widths[0]
         let height    = cast(s64, .heights[0])
         let lumaRow   = y < 0 ? 0_s64 : (y >= height ? Math.max(height - 2, 0) : y)
-        let luma      = .samples[0].storage() + cast(u64, lumaRow) * width
+        let luma      = .samples[0].toSlice()[cast(u64, lumaRow) * width until cast(u64, lumaRow + 1) * width]
         let subsample = .heights[1] != .heights[0]
         let rows      = cast(s64, .heights[1])
         for index in 2_u64
         {
-            let target = chroma.storage() + index * width
+            let target = chroma[index * width until (index + 1) * width]
             if not subsample
             {
-                Memory.copy(target, .samples[index + 1].storage() + cast(u64, lumaRow) * width, width * 4)
+                Slice.copy(target, .samples[index + 1].toSlice()[cast(u64, lumaRow) * width until cast(u64, lumaRow + 1) * width])
                 continue
             }
 
-            // Wide rows hold both color differences one after the other.
-            let base = wide.buffer + index * width
             if (y & 1) == 0
             {
-                Memory.copy(target, base + cast(u64, Math.clamp(y / 2, 0, rows - 1)) * 2 * width, width * 4)
+                Slice.copy(target, wideRow(wide, index, y / 2, rows, width))
                 continue
             }
 
             let center = (y - 1) / 2
-            Memory.clear(target, width * 4)
+            Slice.clear(target)
             for tap in 7_s64
             {
-                let above  = base + cast(u64, Math.clamp(center - 6 + tap, 0, rows - 1)) * 2 * width
-                let below  = base + cast(u64, Math.clamp(center + 7 - tap, 0, rows - 1)) * 2 * width
+                let above  = wideRow(wide, index, center - 6 + tap, rows, width)
+                let below  = wideRow(wide, index, center + 7 - tap, rows, width)
                 let weight = Simd.splat(ChromaTaps[cast(u64, tap)])
                 var x: u64
                 while width - x >= 4
                 {
-                    Simd.store(target + x, Simd.load(target + x) + (Simd.load(above + x) + Simd.load(below + x)) * weight)
+                    let output = target[x until x + 4]
+                    let sum    = Slice.loadAt!{Simd.F32x4}(above[x until x + 4]) + Slice.loadAt!{Simd.F32x4}(below[x until x + 4])
+                    Slice.storeAt(output, 0, Slice.loadAt!{Simd.F32x4}(output) + sum * weight)
                     x += 4
                 }
 
@@ -140,9 +152,8 @@ impl ChromaPlanes
             }
         }
 
-        let redRow  = chroma.storage()
-        let blueRow = redRow + width
-        let target  = output.storage()
+        let redRow  = chroma[until width]
+        let blueRow = chroma[width until 2 * width]
         for x in width
         {
             let brightness = luma[x]
@@ -156,14 +167,21 @@ impl ChromaPlanes
                 green = (brightness - red * .weights[0] - blue * .weights[2]) / .weights[1]
             }
 
-            target[x * 3]     = red
-            target[x * 3 + 1] = green
-            target[x * 3 + 2] = blue
+            output[x * 3]     = red
+            output[x * 3 + 1] = green
+            output[x * 3 + 2] = blue
         }
     }
 
     #[Swag.Inline]
-    private func saturation(pixel: [*] const f32)->f32
+    private func pixelAt(row: [..] const f32, index: u64)->[3] f32
+    {
+        let pixel = row[index until index + 3]
+        return [pixel[0], pixel[1], pixel[2]]
+    }
+
+    #[Swag.Inline]
+    private func saturation(pixel: [3] f32)->f32
     {
         let largest  = Math.max(pixel[0], Math.max(pixel[1], pixel[2]))
         let smallest = Math.min(pixel[0], Math.min(pixel[1], pixel[2]))
@@ -172,7 +190,7 @@ impl ChromaPlanes
 
     // Filtering can push a pixel far beyond the saturation of its neighbors. Pulls such a pixel
     // back while keeping its luminance.
-    private mtd const desaturate(pixel: [*] const f32, factor: f32)->[3] f32
+    private mtd const desaturate(pixel: [3] f32, factor: f32)->[3] f32
     {
         let largest = Math.max(pixel[0], Math.max(pixel[1], pixel[2]))
         var result:        #returntype
@@ -195,26 +213,25 @@ impl ChromaPlanes
         return result
     }
 
-    private mtd const writeRow(output: [..] u8, format: PixelFormat, above, current, below: [*] const f32)
+    private mtd const writeRow(output: [..] u8, format: PixelFormat, above, current, below: [..] const f32)
     {
-        let width  = .widths[0]
-        let step   = cast(u64, format.channels())
-        let half   = format.bitDepth() == 16
-        let target = output.buffer
+        let width = .widths[0]
+        let step  = cast(u64, format.channels())
+        let half  = format.bitDepth() == 16
         for x in width
         {
-            let left           = (x ? x - 1 : 0) * 3
-            let right          = Math.min(x + 1, width - 1) * 3
-            var pixel: [3] f32 = [current[x * 3], current[x * 3 + 1], current[x * 3 + 2]]
-            let own            = saturation(pixel.buffer)
-            let around         = saturation(above + left) + saturation(above + right) + saturation(below + left) + saturation(below + right)
-            let mean           = Math.min(1_f32, around * 0.25)
+            let left   = (x ? x - 1 : 0) * 3
+            let right  = Math.min(x + 1, width - 1) * 3
+            var pixel  = pixelAt(current, x * 3)
+            let own    = saturation(pixel)
+            let around = saturation(pixelAt(above, left)) + saturation(pixelAt(above, right)) + saturation(pixelAt(below, left)) + saturation(pixelAt(below, right))
+            let mean   = Math.min(1_f32, around * 0.25)
             if own > mean
             {
                 let limit = Math.min(1_f32, 1 - (1 - mean) * 0.25)
                 if own > limit
                 {
-                    pixel = .desaturate(pixel.buffer, limit / own)
+                    pixel = .desaturate(pixel, limit / own)
                 }
             }
 
@@ -222,11 +239,11 @@ impl ChromaPlanes
             {
                 if half
                 {
-                    cast([*] u16, target)[x * step + index] = floatToHalf(pixel[index])
+                    Slice.storeAt(output, (x * step + index) * 2, floatToHalf(pixel[index]))
                 }
                 else
                 {
-                    cast([*] f32, target)[x * step + index] = pixel[index]
+                    Slice.storeAt(output, (x * step + index) * 4, pixel[index])
                 }
             }
         }
@@ -234,6 +251,7 @@ impl ChromaPlanes
 
     // Writes the colors of the image; alpha is already in place.
     mtd const reconstruct(image: *Image)
+        where lends image
     {
         let planes = me
         let width  = .widths[0]
@@ -245,10 +263,10 @@ impl ChromaPlanes
             let targets = Swag.partsOf(wide.toSlice(), 2 * Math.max(width, 1))
             parallel for |planes, targets, width| row in targets.count()
             {
-                let target = targets[row].buffer
+                let target = targets[row]
                 for index in 2_u64
                 {
-                    planes.widenRow(index + 1, row, target + index * width)
+                    planes.widenRow(index + 1, row, target[index * width until (index + 1) * width])
                 }
             }
         }
@@ -272,7 +290,7 @@ impl ChromaPlanes
             for index in 3_u64
             {
                 rows[index].resize(width * 3)
-                planes.colorRow(cast(s64, first + index) - 1, samples, ref chroma, ref rows[index])
+                planes.colorRow(cast(s64, first + index) - 1, samples, chroma.toSlice(), rows[index].toSlice())
             }
 
             for y in first until end
@@ -280,10 +298,10 @@ impl ChromaPlanes
                 let offset = y - first
                 if offset
                 {
-                    planes.colorRow(cast(s64, y) + 1, samples, ref chroma, ref rows[(offset + 2) % 3])
+                    planes.colorRow(cast(s64, y) + 1, samples, chroma.toSlice(), rows[(offset + 2) % 3].toSlice())
                 }
 
-                planes.writeRow(pixels[(end - 1 - y) * stride until (end - y) * stride], format, rows[offset % 3].storage(), rows[(offset + 1) % 3].storage(), rows[(offset + 2) % 3].storage())
+                planes.writeRow(pixels[(end - 1 - y) * stride until (end - y) * stride], format, rows[offset % 3].toSlice(), rows[(offset + 1) % 3].toSlice(), rows[(offset + 2) % 3].toSlice())
             }
         }
     }

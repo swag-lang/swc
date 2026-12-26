@@ -5,21 +5,26 @@
 //! Role: This file writes fast, lossless HDR interchange from every packed Pixel image.
 //
 #global namespace Exr
+#global #[Swag.StrictSafety]
 
 using Core, Core.Errors, Core.Math
 
 internal struct Encoder {}
 
 #[Swag.Inline]
-func writeU32(result: *ConcatBuffer, value: u32) => result.addLittleEndian(value)
+func writeU32(result: *ConcatBuffer, value: u32)
+    where ends result
+        => result.addLittleEndian(value)
 
 func writeText(result: *ConcatBuffer, value: string)
+    where ends result
 {
     result.addBytes(value)
     result.addNative(0_u8)
 }
 
 func writeAttribute(result: *ConcatBuffer, name, type: string, payload: [..] const u8)
+    where ends result
 {
     writeText(result, name)
     writeText(result, type)
@@ -28,6 +33,7 @@ func writeAttribute(result: *ConcatBuffer, name, type: string, payload: [..] con
 }
 
 func channelEntry(result: *ConcatBuffer, name: string, pixelType: u32)
+    where ends result
 {
     writeText(result, name)
     writeU32(result, pixelType)
@@ -68,7 +74,11 @@ private func unpackPlane!{SAMPLE_BYTES: u64, CHANNELS: u64, CHANNEL: u64}(first,
 }
 
 #[Swag.Inline]
-private func unpackRgbaVectors!{T}(destination: [*] u8, planeBytes: u64, first, second, third, fourth: T)
+private func storePlane(destination: [..] u8, offset: u64, samples: Simd.U8x16)
+    => Slice.storeAt(destination[offset until offset + 16], 0, samples)
+
+#[Swag.Inline]
+private func unpackRgbaVectors!{T}(destination: [..] u8, offset, planeBytes: u64, first, second, third, fourth: T)
 {
     let low0  = Simd.interleaveLow(first, second)
     let high0 = Simd.interleaveHigh(first, second)
@@ -91,88 +101,82 @@ private func unpackRgbaVectors!{T}(destination: [*] u8, planeBytes: u64, first, 
         ba1 = cast #bit(Simd.U64x2, high1)
     }
 
-    Simd.store(destination, cast #bit(Simd.U8x16, Simd.interleaveHigh(ba0, ba1)))
-    Simd.store(destination + planeBytes, cast #bit(Simd.U8x16, Simd.interleaveLow(ba0, ba1)))
-    Simd.store(destination + 2 * planeBytes, cast #bit(Simd.U8x16, Simd.interleaveHigh(rg0, rg1)))
-    Simd.store(destination + 3 * planeBytes, cast #bit(Simd.U8x16, Simd.interleaveLow(rg0, rg1)))
+    storePlane(destination, offset, cast #bit(Simd.U8x16, Simd.interleaveHigh(ba0, ba1)))
+    storePlane(destination, offset + planeBytes, cast #bit(Simd.U8x16, Simd.interleaveLow(ba0, ba1)))
+    storePlane(destination, offset + 2 * planeBytes, cast #bit(Simd.U8x16, Simd.interleaveHigh(rg0, rg1)))
+    storePlane(destination, offset + 3 * planeBytes, cast #bit(Simd.U8x16, Simd.interleaveLow(rg0, rg1)))
 }
 
 #[Swag.Inline]
-func unpackRgba!{T}(destination: [*] u8, planeBytes: u64, source: [*] const u8)
+func unpackRgba!{T}(destination: [..] u8, offset, planeBytes: u64, source: [..] const u8)
 {
-    let first  = cast #bit(T, Simd.load(source))
-    let second = cast #bit(T, Simd.load(source + 16))
-    let third  = cast #bit(T, Simd.load(source + 32))
-    let fourth = cast #bit(T, Simd.load(source + 48))
-    unpackRgbaVectors!{T}(destination, planeBytes, first, second, third, fourth)
+    let first  = cast #bit(T, Slice.loadAt!{Simd.U8x16}(source, 0))
+    let second = cast #bit(T, Slice.loadAt!{Simd.U8x16}(source, 16))
+    let third  = cast #bit(T, Slice.loadAt!{Simd.U8x16}(source, 32))
+    let fourth = cast #bit(T, Slice.loadAt!{Simd.U8x16}(source, 48))
+    unpackRgbaVectors!{T}(destination, offset, planeBytes, first, second, third, fourth)
 }
 
+// Separates the pixels of `source` into the planes of `destination`. Both have exactly one row.
 #[Swag.Inline]
-func writeScanlinePlanes!{T, CHANNELS: u64}(destination: [*] u8, source: [*] const u8, width: u64)
+func writeScanlinePlanes!{T, CHANNELS: u64}(destination: [..] u8, source: [..] const u8, width: u64)
 {
     const SampleBytes = #sizeof(T)
     #static if CHANNELS == 1
     {
-        Memory.copy(destination, source, width * SampleBytes)
+        Slice.copy(destination, source)
     }
     else
     {
-        const Block = 16 / SampleBytes
+        const Block      = 16 / SampleBytes
+        const PixelBytes = CHANNELS * SampleBytes
         let planeBytes = width * SampleBytes
         var x: u64
         while width - x >= Block
         {
-            let input  = source + x * CHANNELS * SampleBytes
-            let output = destination + x * SampleBytes
+            let input  = source[x * PixelBytes until (x + Block) * PixelBytes]
+            let output = x * SampleBytes
             #static if CHANNELS == 4
             {
                 #static if T == u16
                 {
-                    unpackRgba!{Simd.U16x8}(output, planeBytes, input)
+                    unpackRgba!{Simd.U16x8}(destination, output, planeBytes, input)
                 }
                 else
                 {
-                    unpackRgba!{Simd.U32x4}(output, planeBytes, input)
+                    unpackRgba!{Simd.U32x4}(destination, output, planeBytes, input)
                 }
             }
             else if CHANNELS == 2 and T == u32
             {
-                let first  = cast #bit(Simd.U32x4, Simd.load(input))
-                let second = cast #bit(Simd.U32x4, Simd.load(input + 16))
-                Simd.store(output, cast #bit(Simd.U8x16, Simd.deinterleaveOdd(first, second)))
-                Simd.store(output + planeBytes, cast #bit(Simd.U8x16, Simd.deinterleaveEven(first, second)))
+                let first  = cast #bit(Simd.U32x4, Slice.loadAt!{Simd.U8x16}(input, 0))
+                let second = cast #bit(Simd.U32x4, Slice.loadAt!{Simd.U8x16}(input, 16))
+                storePlane(destination, output, cast #bit(Simd.U8x16, Simd.deinterleaveOdd(first, second)))
+                storePlane(destination, output + planeBytes, cast #bit(Simd.U8x16, Simd.deinterleaveEven(first, second)))
             }
             else
             {
-                let first  = Simd.load(input)
-                let second = Simd.load(input + 16)
-                let third  = CHANNELS == 3 ? Simd.load(input + 32) : Simd.splat(0_u8)
-                Simd.store(output, unpackPlane!{SampleBytes, CHANNELS, CHANNELS - 1}(first, second, third))
-                Simd.store(output + planeBytes, unpackPlane!{SampleBytes, CHANNELS, CHANNELS - 2}(first, second, third))
+                let first  = Slice.loadAt!{Simd.U8x16}(input, 0)
+                let second = Slice.loadAt!{Simd.U8x16}(input, 16)
+                let third  = CHANNELS == 3 ? Slice.loadAt!{Simd.U8x16}(input, 32) : Simd.splat(0_u8)
+                storePlane(destination, output, unpackPlane!{SampleBytes, CHANNELS, CHANNELS - 1}(first, second, third))
+                storePlane(destination, output + planeBytes, unpackPlane!{SampleBytes, CHANNELS, CHANNELS - 2}(first, second, third))
                 #static if CHANNELS == 3
                 {
-                    Simd.store(output + 2 * planeBytes, unpackPlane!{SampleBytes, CHANNELS, 0}(first, second, third))
+                    storePlane(destination, output + 2 * planeBytes, unpackPlane!{SampleBytes, CHANNELS, 0}(first, second, third))
                 }
             }
 
             x += Block
         }
 
-        let packed = cast([*] const T, source)
-        let planes = cast([*] T, destination)
         for tail in x until width
         {
-            let pixel = packed + tail * CHANNELS
-            planes[tail]         = pixel[CHANNELS - 1]
-            planes[width + tail] = pixel[CHANNELS - 2]
-            #static if CHANNELS >= 3
+            // Planes list the components of a pixel from the last one to the first one.
+            let pixel = source[tail * PixelBytes until (tail + 1) * PixelBytes]
+            for plane in CHANNELS
             {
-                planes[2 * width + tail] = pixel[CHANNELS - 3]
-            }
-
-            #static if CHANNELS == 4
-            {
-                planes[3 * width + tail] = pixel[0]
+                Slice.storeAt(destination, plane * planeBytes + tail * SampleBytes, Slice.loadAt!{T}(pixel, (CHANNELS - 1 - plane) * SampleBytes))
             }
         }
     }
@@ -185,22 +189,23 @@ private func writeScanlineRange!{T, CHANNELS: u64}(chunks: [..] u8, source: *con
     let rows       = cast(u64, source.height)
     let rowBytes   = width * #sizeof(T) * CHANNELS
     let chunkBytes = rowBytes + 8
-    let pixels     = source.pixels.storage()
+    let pixels     = source.pixels.toSlice()
     let stride     = cast(u64, source.rowStride)
 
     for index in chunks.count / chunkBytes
     {
-        let y      = first + index
-        let chunk  = chunks.buffer + index * chunkBytes
-        let header = cast([*] u32, chunk)
-        header[0] = Math.nativeToLittleEndian(cast(u32, y))
-        header[1] = Math.nativeToLittleEndian(cast(u32, rowBytes))
-        let row = pixels + (rows - y - 1) * stride
-        writeScanlinePlanes!{T, CHANNELS}(chunk + 8, row, width)
+        let y     = first + index
+        let chunk = chunks[index * chunkBytes until (index + 1) * chunkBytes]
+        let row   = (rows - y - 1) * stride
+        Math.writeLittleEndian(chunk, 0, cast(u32, y))
+        Math.writeLittleEndian(chunk, 4, cast(u32, rowBytes))
+        writeScanlinePlanes!{T, CHANNELS}(chunk[8 to], pixels[row until row + rowBytes], width)
     }
 }
 
-func writeChannelLayout!{T}(destination: [*] u8, source: *const Image, fileOffset: u64)
+func writeChannelLayout!{T}(destination: [..] u8, source: *const Image, fileOffset: u64)
+    where lends destination
+    where lends source
 {
     switch source.pixelFormat.channels()
     {
@@ -211,18 +216,19 @@ func writeChannelLayout!{T}(destination: [*] u8, source: *const Image, fileOffse
     }
 }
 
-func writeScanlines!{T, CHANNELS: u64}(destination: [*] u8, source: *const Image, fileOffset: u64)
+func writeScanlines!{T, CHANNELS: u64}(destination: [..] u8, source: *const Image, fileOffset: u64)
+    where lends destination
+    where lends source
 {
     const ParallelOutputBytes = 64_u64 * 1024 * 1024
     let rows     = cast(u64, source.height)
     let rowBytes = cast(u64, source.width) * #sizeof(T) * CHANNELS
-    let offsets  = cast([*] u64, destination)
     for y in rows
     {
-        offsets[y] = Math.nativeToLittleEndian(fileOffset + 8 * rows + y * (rowBytes + 8))
+        Math.writeLittleEndian(destination, y * 8, fileOffset + 8 * rows + y * (rowBytes + 8))
     }
 
-    let chunks = Swag.makeSlice(destination + 8 * rows, rows * (rowBytes + 8))
+    let chunks = destination[8 * rows until 8 * rows + rows * (rowBytes + 8)]
     if rows >= 8 and rowBytes * rows >= ParallelOutputBytes
     {
         let workers = Swag.workerCount()
@@ -242,7 +248,9 @@ func writeScanlines!{T, CHANNELS: u64}(destination: [*] u8, source: *const Image
 }
 
 // Writes the offset table and the rows, each after its row number and size.
-private func writeStoredScanlines(destination: [*] u8, source: *const Image, fileOffset: u64, fullFloat: bool)
+private func writeStoredScanlines(destination: [..] u8, source: *const Image, fileOffset: u64, fullFloat: bool)
+    where lends destination
+    where lends source
 {
     if fullFloat
     {
@@ -269,40 +277,36 @@ private struct BlockJob
     height:    u64
     blockRows: u64
     options:   EncodeOptions
-    dwa:       *const DwaPlan
+    channels:  [..] const Channel
+    #[Swag.View]
+    dwa: *const DwaPlan
 }
 
 private impl BlockJob
 {
-    // Compresses the blocks from `first` on, one for each element of `blocks`.
-    mtd const compress(blocks: [..] CompressedBlock, first: u64)
+    // Gathers the rows of a block, which follow the offset table and each start with their number and
+    // size, and compresses them.
+    mtd const compress(block: u64, scratch: *CompressScratch)->Array!{u8} fail
+        where result from nothing
+        where ends scratch
     {
-        var scratch: CompressScratch
-        for ref target, index in blocks
+        let firstRow = block * .blockRows
+        let rows     = Math.min(.blockRows, .height - firstRow)
+        var bytes: Array!{u8}
+        bytes.resizeUninitialized(rows * .rowBytes)
+        for row in rows
         {
-            let block = first + index
-
-            // Rows follow the offset table, and each one starts with its number and size.
-            let firstRow = block * .blockRows
-            let rows     = Math.min(.blockRows, .height - firstRow)
-            scratch.block.resizeUninitialized(rows * .rowBytes)
-            for row in rows
-            {
-                let input = .stored.buffer + .height * 8 + (firstRow + row) * (.rowBytes + 8) + 8
-                Memory.copy(scratch.block.storage() + row * .rowBytes, input, .rowBytes)
-            }
-
-            catch
-            {
-                let packed = try compressBlock(ref scratch, .planes, rows, .options, .dwa)
-                target.bytes.add(packed)
-            } into target.error
+            let start = .height * 8 + (firstRow + row) * (.rowBytes + 8) + 8
+            Slice.copy(bytes.toSlice()[row * .rowBytes until (row + 1) * .rowBytes], .stored[start until start + .rowBytes])
         }
+
+        return try compressBlock(bytes.toSlice(), .planes, rows, .options, .channels, .dwa, scratch)
     }
 }
 
 // Compresses stored rows in blocks, and writes their offset table and data in file order.
 private func writeCompressedBlocks(result: *ConcatBuffer, stored: [..] const u8, rowBytes, height: u64, names: [..] const string, pixelType: u32, options: EncodeOptions) fail
+    where ends result
 {
     let blockRows = scanlinesPerChunk(cast(u8, options.compression))
     let count     = (height + blockRows - 1) / blockRows
@@ -310,11 +314,12 @@ private func writeCompressedBlocks(result: *ConcatBuffer, stored: [..] const u8,
     blocks.resize(count)
     let sampleBytes = pixelType == HalfSamples ? 2_u64 : 4_u64
     let width       = rowBytes / names.count / sampleBytes
-    var planes: Array!{ChunkPlane}
-    var dwa:    DwaPlan
+    var planes:   Array!{ChunkPlane}
+    var channels: Array!{Channel}
+    var dwa:      DwaPlan
     for name, index in names
     {
-        dwa.channels.add({name: name, pixelType: pixelType})
+        channels.add({name: name, pixelType: pixelType})
         planes.add({pixelType: pixelType, ySampling: 1, sampleBytes: sampleBytes, width: width, rows: blockRows, firstRow: 0, offset: index * width * sampleBytes, stride: rowBytes})
     }
 
@@ -325,7 +330,7 @@ private func writeCompressedBlocks(result: *ConcatBuffer, stored: [..] const u8,
 
     const ParallelBytes = 128_u64 * 1024
     let workers        = Swag.workerCount()
-    let work: BlockJob = {stored, planes.toSlice(), rowBytes, height, blockRows, options, ref dwa}
+    let work: BlockJob = {stored, planes.toSlice(), rowBytes, height, blockRows, options, channels.toSlice(), ref dwa}
     if workers > 1 and count >= 2 and height * rowBytes >= ParallelBytes
     {
         // Several batches per worker balance blocks of unequal cost.
@@ -334,12 +339,20 @@ private func writeCompressedBlocks(result: *ConcatBuffer, stored: [..] const u8,
         let lanes   = Swag.lanesOf(blocks.toSlice(), 1, batches)
         parallel for |job, lanes| lane in lanes.count()
         {
-            job.compress(lanes[lane], lanes.firstRow(lane))
+            var scratch: CompressScratch
+            for ref block, index in lanes[lane]
+            {
+                catch { block.bytes = try job.compress(lanes.firstRow(lane) + index, ref scratch) } into block.error
+            }
         }
     }
     else
     {
-        work.compress(blocks.toSlice(), 0)
+        var scratch: CompressScratch
+        for ref block, index in blocks
+        {
+            catch { block.bytes = try work.compress(index, ref scratch) } into block.error
+        }
     }
 
     var offset = result.count() + count * 8
@@ -363,6 +376,8 @@ internal impl IImageEncoder for Encoder
     mtd impl format()->ImageFormat => {"EXR - OpenEXR", ".exr"}
 
     mtd impl encode(result: *ConcatBuffer, image: Image, options: maybe any) fail
+        where ends result
+        where lends result
     {
         var userOptions: EncodeOptions
         if options.buffer != null
@@ -372,7 +387,7 @@ internal impl IImageEncoder for Encoder
                 fail BadParameterError{"OpenEXR encoder options must be Exr.EncodeOptions"}
             }
 
-            userOptions = deref cast(*const EncodeOptions, unwrap options.buffer)
+            userOptions = assume cast(EncodeOptions, options)
         }
 
         if not image.isValid() or not image.pixelFormat.isPacked()
@@ -482,14 +497,14 @@ internal impl IImageEncoder for Encoder
         let fileOffset = result.count()
         if userOptions.compression == .None
         {
-            writeStoredScanlines(result.reserveInPlace(scanlineBytes).buffer, source, fileOffset, fullFloat)
+            writeStoredScanlines(result.reserveInPlace(scanlineBytes), source, fileOffset, fullFloat)
             return
         }
 
         // Compressed blocks start from the same rows, which are laid out in a temporary buffer.
         var stored: Array!{u8}
         stored.resizeUninitialized(scanlineBytes)
-        writeStoredScanlines(stored.storage(), source, 0, fullFloat)
+        writeStoredScanlines(stored.toSlice(), source, 0, fullFloat)
         try writeCompressedBlocks(result, stored.toSlice(), rowBytes, cast(u64, source.height), names, pixelType, userOptions)
     }
 }

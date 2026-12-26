@@ -9,8 +9,9 @@ using Core
 // has none: its own stand beside these namespaces.
 struct ModuleInfo
 {
-    space: SymbolId     // Namespace that holds its declarations
-    needs: [..] const u32 = []     // Modules whose names it can use, its own aside
+    space:     SymbolId     // Namespace that holds its declarations
+    needs:     [..] const u32 = []     // Modules whose names it can use, its own aside
+    isLibrary: bool         // Its functions without a body are in its own library
 }
 
 // Adds the modules of the program, and gives its sources their place.
@@ -22,7 +23,7 @@ func addModules(program: *Program, modules: [..] const LoweringModule)
 {
     for ref module in modules
     {
-        var info = ModuleInfo{space: RootSymbol, needs: module.needs}
+        var info = ModuleInfo{space: RootSymbol, needs: module.needs, isLibrary: module.isLibrary}
         if module.space.count
         {
             let name = program.names.intern(module.space)

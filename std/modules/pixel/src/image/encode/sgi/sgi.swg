@@ -313,8 +313,8 @@ private func writeImage!{Sample, Vector, Channels: u64}(result: *ConcatBuffer, i
     }
 
     let granularity = result.granularity
-    result.granularity = Math.max(granularity, 64_u64 * 1024)
-    defer { result.granularity = granularity }
+    result.setBucketSize(Math.max(granularity, 64_u64 * 1024))
+    defer { result.setBucketSize(granularity) }
 
     // The table of offsets, then the table of lengths, known once every row is written.
     var tables: Array!{u8}

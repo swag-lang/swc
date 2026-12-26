@@ -97,9 +97,8 @@ func webpMeanAbsoluteRgbError(source: *const Image, decoded: *const Image)->u64
 
     writer.finish()
 
-    let data = cast([*] const u8, writer.bytes.storage())
     var partition: Webp.Vp8Partition
-    partition.init(data, cast(u32, writer.bytes.count))
+    partition.init(writer.bytes.toSlice())
     let probabilities = cast([*] const u8, ref Webp.VP8_PRED_PROB[0])
     for mode, index in Modes
     {

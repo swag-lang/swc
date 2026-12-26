@@ -123,7 +123,7 @@ using Swag, Core
     for checkpoint in Checkpoints
     {
         var partition: Webp.Vp8Partition
-        partition.init(ref Data[0], checkpoint.bytes)
+        partition.init(Data[0 until checkpoint.bytes])
         var bits: s32
         var code: u64
         for i in 256
@@ -216,8 +216,8 @@ using Swag, Core
     for size in [1_u32, 7, 8, 9, 15, 16]
     {
         var reference, faster: Webp.Vp8Partition
-        reference.init(ref Data[0], size)
-        faster.init(ref Data[0], size)
+        reference.init(Data[0 until size])
+        faster.init(Data[0 until size])
         for index in 256
         {
             let magnitudeProbability = cast(u8, ((index * 29) & 0xFF))
@@ -245,7 +245,7 @@ using Swag, Core
 #test
 {
     var input   = [0_u8]
-    var decoder = Webp.Vp8Decoder{source: ref input[0]}
+    var decoder = Webp.Vp8Decoder{source: input[0 to]}
     for coefficient in [-32768_s32, -2048, -1025, -9, -4, 0, 3, 4, 9, 1024, 2048, 32767]
     {
         decoder.coeff[0] = cast(s16, coefficient)
@@ -350,7 +350,7 @@ func webpMultiplyHigh(value, coefficient: s32)->s32 => (value * coefficient) >> 
 #test
 {
     var input   = [0_u8]
-    var decoder = Webp.Vp8Decoder{source: ref input[0], header: {width: 16, height: 16}, mbWidth: 1, mbHeight: 1}
+    var decoder = Webp.Vp8Decoder{source: input[0 to], header: {width: 16, height: 16}, mbWidth: 1, mbHeight: 1}
     for i in 16
     {
         decoder.coeff[Webp.VP8_WHT_COEFF_BASE + i] = Swag.S16.Max
@@ -371,7 +371,7 @@ func webpMultiplyHigh(value, coefficient: s32)->s32 => (value * coefficient) >> 
     const Width  = 33_s32
     const Height = 3_s32
     var input   = [0_u8]
-    var decoder = Webp.Vp8Decoder{source: ref input[0], header: {width: Width, height: Height}, mbWidth: 3, mbHeight: 1}
+    var decoder = Webp.Vp8Decoder{source: input[0 to], header: {width: Width, height: Height}, mbWidth: 3, mbHeight: 1}
     Webp.vp8AllocatePlanes(ref decoder, 1)
 
     var alpha: Array!{u8}

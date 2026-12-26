@@ -116,6 +116,7 @@ struct RareAttributes
     commutes: u32                 // Operators of `Swag.Commutative`, one bit each, or zero for all
     foreign:  u32                 // Place of the origin in [[Compiler.Semantic.Program.origins]] plus one, or zero
     usage:    AttributeTarget     // What an attribute accepts, as `Swag.AttrUsage` states it
+    danger:   NameId              // Text of `Swag.NeedsTrust`, or zero
 }
 
 impl Program
@@ -248,6 +249,7 @@ const KnownAttributes: [?] KnownAttribute =
         {"Specialize", .Parameter, .None},
         {"EarlyDepthTest", .Function, .None},
         {"Trusted", .Function | .Block, .Text},
+        {"NeedsTrust", .Function, .Text},
         {"PrintMicro", .Function | .Struct | .File, .Text},
         {"PrintAst", .Function | .Struct | .File, .Text},
         {"AttrUsage", .Other, .Usage},
@@ -359,8 +361,8 @@ private func noteRuntime(program: *Program, name: string)
     }
 }
 
-// Checks that a trusted block says why it is right.
-private func checkReason(program: *Program, unit: u32, item: NodeId, list: [..] const u32)
+// Checks that a trusted block says why it is right, or a function why it is dangerous.
+private func checkReason(program: *Program, unit: u32, item: NodeId, list: [..] const u32, name: string)
 {
     let tree    = program.treeOf(unit)
     var isEmpty = list.count != 1
@@ -375,7 +377,15 @@ private func checkReason(program: *Program, unit: u32, item: NodeId, list: [..] 
 
     if isEmpty
     {
-        program.report(unit, .SemaErrTrustedNeedsReason, list.count == 1 ? list[0] : item)
+        let place = list.count == 1 ? list[0] : item
+        if name == "Trusted"
+        {
+            program.report(unit, .SemaErrTrustedNeedsReason, place)
+        }
+        else
+        {
+            program.report(unit, .SemaErrTrustedNeedsReason, place, {"sym", name})
+        }
     }
 }
 
@@ -476,15 +486,23 @@ private func readAttribute(program: *Program, unit: u32, item, name, call: NodeI
         {
             let isNull  = tree.kindOf(argument) == .NullLiteral and text == "Deprecated"
             let value   = isNull ? Operand.error() : evaluateValue(ref body, argument, Native.String)
-            let param   = text == "Deprecated" ? "msg" : text == "Trusted" ? "reason" : "stages"
+            let param   = text == "Deprecated" ? "msg" : text == "Trusted" or text == "NeedsTrust" ? "reason" : "stages"
             let context = CastContext{role: .Argument, name: program.names.intern(param), callee: program.names.intern(text), index: cast(u32, i) + 1}
-            discard value.isError() ? value : convert(ref body, value, Native.String, argument, context)
+            let known   = value.isError() ? value : convert(ref body, value, Native.String, argument, context)
+            if text == "NeedsTrust" and known.kind == .Data
+            {
+                program.changeRare(result).danger = program.names.intern(program.dataText(known))
+            }
         }
 
         if text == "Trusted"
         {
             result.flags |= .Trusted
-            checkReason(program, unit, item, list)
+        }
+
+        if text == "Trusted" or text == "NeedsTrust"
+        {
+            checkReason(program, unit, item, list, text)
         }
 
     case .Safety:

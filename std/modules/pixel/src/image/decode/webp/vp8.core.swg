@@ -53,11 +53,11 @@ struct Vp8Partition
 
 impl Vp8Partition
 {
-    mtd init(data: [*] const u8, size: u32)
+    mtd init(data: [..] const u8)
         where .data keeps data
     {
-        .data          = data
-        .size          = size
+        .data          = data.buffer
+        .size          = cast(u32, data.count)
         .offset        = 0
         .rangeM1       = 254
         .bits          = 0
@@ -253,8 +253,7 @@ struct Vp8FilterParam
 
 struct Vp8Decoder
 {
-    source:         maybe [*] const u8
-    size:           u32
+    source:         [..] const u8 = []
     header:         Vp8FrameHeader
     mbWidth:        s32
     mbHeight:       s32
@@ -303,9 +302,8 @@ func vp8DecodeFrameHeader(decoder: *Vp8Decoder, source: [..] const u8, displayed
         fail InvalidFormatError{"VP8 data ends before the frame header"}
     }
 
-    decoder.source = source.buffer
-    decoder.size   = cast(u32, source.count)
-    let data = unwrap decoder.source
+    decoder.source = source
+    let data = source
     if data[0] & 1
     {
         fail UnsupportedFormatError{"VP8 predicted pictures are unsupported"}
@@ -340,7 +338,7 @@ func vp8DecodeFrameHeader(decoder: *Vp8Decoder, source: [..] const u8, displayed
         fail UnsupportedFormatError{"VP8 picture needs more than 2 GiB of decoded pixel memory"}
     }
 
-    if decoder.header.firstPartSize > decoder.size - 10
+    if decoder.header.firstPartSize > decoder.source.count - 10
     {
         fail InvalidFormatError{"VP8 data ends inside the control partition"}
     }
@@ -421,17 +419,16 @@ func vp8ParseOtherPartitions(decoder: *Vp8Decoder, offset: u32) fail
 {
     decoder.otherPartCount = 1 << decoder.firstPart.readUint(VP8_UNIFORM_PROB, 2)
     let lengthBytes = cast(u32, (3 * (decoder.otherPartCount - 1)))
-    if offset + lengthBytes > decoder.size
+    if offset + lengthBytes > decoder.source.count
     {
         fail InvalidFormatError{"VP8 data ends inside the partition table"}
     }
 
     var lengths: [8] u32
-    var remaining  = decoder.size - offset - lengthBytes
-    let lengthData = (unwrap decoder.source) + offset
+    var remaining = cast(u32, decoder.source.count) - offset - lengthBytes
     for i in decoder.otherPartCount - 1
     {
-        let length = readU24(lengthData + 3 * i)
+        let length = readU24(decoder.source[offset + 3 * i to].buffer)
         if length > remaining
         {
             fail InvalidFormatError{"VP8 partition length exceeds the image data"}
@@ -447,11 +444,11 @@ func vp8ParseOtherPartitions(decoder: *Vp8Decoder, offset: u32) fail
         fail UnsupportedFormatError{"VP8 coefficient partition is too large"}
     }
 
-    var data = lengthData + lengthBytes
+    var start = offset + lengthBytes
     for i in decoder.otherPartCount
     {
-        decoder.otherParts[i].init(data, lengths[i])
-        data += lengths[i]
+        decoder.otherParts[i].init(decoder.source[start until start + lengths[i]])
+        start += lengths[i]
     }
 }
 
@@ -504,7 +501,7 @@ func vp8ParseTokenProbabilities(decoder: *Vp8Decoder)
 func vp8ParseHeaders(decoder: *Vp8Decoder) fail
 {
     let firstOffset = 10_u32
-    decoder.firstPart.init((unwrap decoder.source) + firstOffset, decoder.header.firstPartSize)
+    decoder.firstPart.init(decoder.source[firstOffset until firstOffset + decoder.header.firstPartSize])
     decoder.colorSpace = decoder.firstPart.readBit(VP8_UNIFORM_PROB)
     discard decoder.firstPart.readBit(VP8_UNIFORM_PROB)
     vp8ParseSegmentHeader(decoder)

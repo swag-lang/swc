@@ -435,13 +435,16 @@ func resolveAddresses(host: *const String, service: maybe *const String, filter:
     defer #fail discard callNative(.Cleanup)
 
     var hints: AddressInfo
-    hints.ai_socktype = Win32.SOCK_STREAM
-    hints.ai_protocol = Win32.IPPROTO_TCP
-    switch filter
+    #[Swag.Trusted("The request only holds these numbers: it gives no address and no size to the resolver")]
     {
-    case .Any:  hints.ai_family = Win32.AF_UNSPEC
-    case .IPv4: hints.ai_family = Win32.AF_INET
-    case .IPv6: hints.ai_family = Win32.AF_INET6
+        hints.ai_socktype = Win32.SOCK_STREAM
+        hints.ai_protocol = Win32.IPPROTO_TCP
+        switch filter
+        {
+        case .Any:  hints.ai_family = Win32.AF_UNSPEC
+        case .IPv4: hints.ai_family = Win32.AF_INET
+        case .IPv6: hints.ai_family = Win32.AF_INET6
+        }
     }
 
     var result: #returntype

@@ -238,7 +238,7 @@ Without a name it takes the modules listed at the top of `tools/clauses.py`, who
 reason; a line that no finding needs any more is an error too. A generic function is checked for the types that its module
 uses it with, and for those of `tests/cases/functional/clauses.swg` in the module, when this file exists: call there each new generic function. A function with `#[Swag.Trusted("reason")]` is believed: its callers follow its clauses, and its body is not
 compared with them. Prefer it to an exception when nothing that an importer can see ends or is kept: it says so once, at the
-place that does it, and `swc audit` lists it.
+place that does it, and `swc audit` lists it. It also lists the functions with `#[Swag.NeedsTrust("reason")]`, which strict code only calls there.
 
 ## Isolated Linux test campaigns
 

@@ -642,7 +642,7 @@ func vp8WriteReducedRgbaRow(decoder: *Vp8Decoder, alpha: maybe [*] const u8, res
 func decodeLossy(container: Container, options: DecodeOptions, previewFactor: u32 = 1)->Image fail
 {
     let imageData = Swag.makeSlice(cast([*] const u8, unwrap container.image.data), container.image.size)
-    var decoder: Vp8Decoder = Vp8Decoder{source: imageData.buffer}
+    var decoder: Vp8Decoder = Vp8Decoder{source: imageData}
     try vp8DecodeFrameHeader(ref decoder, imageData)
 
     if container.hasExtendedHeader and

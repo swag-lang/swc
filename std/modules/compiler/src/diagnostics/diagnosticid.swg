@@ -518,6 +518,7 @@ enum DiagnosticId: u16
     SemaErrViewNeedsReference
     SemaErrUpNeedsMaybePointer
     SemaErrTrustedNeedsReason
+    SemaErrNeedsTrustPlace
     SemaErrOperatorAttributeInvalidOperator
     SemaErrOperatorGenerationDuplicate
     SemaErrOperatorGenerationFieldUnsupported
@@ -1245,7 +1246,10 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.SemaErrOwnsNeedsRelease,                     "sema_err_owns_needs_release",                       .Error,   "'Swag.Owns' on '{sym}' needs a method in '{type}' that says 'drops {type}'; [help] declare in the interface the method that releases its object, with 'where ends me' and 'where drops {type}'"},
     {.SemaErrViewNeedsReference,                   "sema_err_view_needs_reference",                     .Error,   "'Swag.View' needs a field that can refer to something, but '{sym}' has type '{type}'; [help] remove the attribute"},
     {.SemaErrUpNeedsMaybePointer,                  "sema_err_up_needs_maybe_pointer",                   .Error,   "'Swag.Up' needs a 'maybe *T' field, but '{sym}' has type '{type}'; [help] declare it 'maybe': nothing owns the object at first"},
+    {.SemaErrTrustedNeedsReason,                   "sema_err_trusted_needs_reason",                     .Error,   "'Swag.{sym}' needs a text that says what its callers answer for"},
     {.SemaErrTrustedNeedsReason,                   "sema_err_trusted_needs_reason",                     .Error,   "'Swag.Trusted' needs a text that says why this code is right"},
+    {.SemaErrNeedsTrustPlace,                      "sema_err_needs_trust_place",                        .Error,   "'{tok}' cannot need trust, since the language calls it without its name; [help] put 'Swag.NeedsTrust' on a function that is called by its name"},
+    {.SemaErrNeedsTrustPlace,                      "sema_err_needs_trust_place",                        .Error,   "'{sym}' needs trust, and the method of '{value}' that it implements does not say so; [help] put 'Swag.NeedsTrust' on the method of the interface too"},
     {.SemaErrOperatorAttributeInvalidOperator,     "sema_err_operator_attribute_invalid_operator",      .Error,   "'Swag.Operators' cannot generate operator overload '{value}'; [help] generated operators are limited to 'opEquals' and 'opCompare'"},
     {.SemaErrOperatorGenerationDuplicate,          "sema_err_operator_generation_duplicate",            .Error,   "cannot generate operator overload '{spec-op}' for type '{decl-sym}' because an overload is already declared"},
     {.SemaErrOperatorGenerationFieldUnsupported,   "sema_err_operator_generation_field_unsupported",    .Error,   "cannot generate operator overload '{spec-op}' for type '{decl-sym}' because field '{sym}' does not support it"},
@@ -1400,6 +1404,8 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "{what} conflicts with clause 'never {value}'"},
     {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "this takes {sym} in a function that never locks; [help] remove the call, or the clause 'never locks'"},
     {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "the end of '{value}' can write what others see, and the owner that '{sym}' returns does not tell; [help] keep it in an owner of its own type"},
+    {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "field '{sym}' of '{type}' goes with the block '{value}', which has no bound, and only the functions of this type can write it here; [help] make it 'readonly', and write it by a method of '{type}'"},
+    {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "'{sym}' is dangerous to call: {reason}; [help] call a function that proves it, or that takes a type which knows its bounds"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "the bytes of '{type}' leave the function, and a caller cannot tell whose they are; [help] take the view of the numbers as a parameter"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "'{sym}' takes or releases a lock by hand; [help] use 'Swag.scopedLock', which releases it at the end of the scope"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "'{value}' counts bytes, and nothing proves that they are there; [help] use a function of 'Slice', which takes the counts from its slices"},

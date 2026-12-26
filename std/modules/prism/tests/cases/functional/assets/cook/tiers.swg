@@ -204,5 +204,10 @@ func bakerKey(seed: u64)->Cook.Key
     let state   = cache.stats()
     Swag.require(missing.tier == 1, Format.toString("tier % timeouts % damaged % published % evicted % shared files % local files %", missing.tier, state.sharedTimeouts, state.damaged, state.sharedPublished, state.evicted, countCookFiles(directory.file("nas"), Cook.Cache.PackExtension), countCookFiles(localPath, Cook.Cache.PackExtension)))
     cache.evict()
-    Swag.require(countCookFiles(directory.file("nas"), Cook.Cache.PackExtension) == 4)
+
+    // The shared tier is written in the background: the last result may still be on its way.
+    Threading.waitUntil("the shared tier holds the four results", func|path = ref nasPath|()->bool
+    {
+        return countCookFiles(deref path, Cook.Cache.PackExtension) == 4
+    })
 }

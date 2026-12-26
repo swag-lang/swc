@@ -296,6 +296,99 @@ func waterWetnessFrames()->[4] Pixel.Image
     Swag.require(renderer.frames.frameCount() == 0 and not renderer.water.indexBuffer.isValid())
 }
 
+// The camera medium also reaches opaque geometry that hides the water surface.
+#test
+{
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    let gpu: IDevice = device
+    var renderer     = expect Renderer.create(gpu, {quality: .Reference, cook: {enabled: false},
+                                                    brdfTableSize: 16, brdfTableSamples: 16})
+    var scene = waterTestBeach()
+    expect renderer.upload(ref scene)
+    var world: RenderWorld
+    world.extract(ref scene)
+
+    let target = expect gpu.createTarget({width: WaterWidth, height: WaterHeight})
+    defer gpu.destroyTarget(target)
+    let camera = OrbitCamera{target: {0, -1.60, 0.2}, distance: 4.8,
+                             pitch: Angle.fromDegrees(16), sceneRadius: 16}
+    let body:  [1] WaterSurface = [{halfSize: {8, 8}, waveHeight: 0, foam: 0, absorption: {1.3, 0.15, 0.05}}]
+    var views: [1] RenderView   = [{view: renderer.createView(), camera: camera, target: target,
+                                    settings: cpuRenderSettings(), background: {0.32, 0.48, 0.7, 1}}]
+    expect renderer.renderViews(ref world, views)
+    let dry = expect gpu.readTarget(target)
+    Swag.require(livePasses(ref renderer, "water camera medium") == 0)
+
+    views[0].waterBodies = body
+    expect renderer.renderViews(ref world, views)
+    let wet = expect gpu.readTarget(target)
+    Swag.require(livePasses(ref renderer, "water camera medium") == 1)
+    var reached = 0_u32
+    for y in WaterHeight / 2 until WaterHeight
+    {
+        for x in WaterWidth
+        {
+            let a = dry.pixelColor(x, y)
+            let b = wet.pixelColor(x, y)
+            if a.r > a.g and cast(s32, a.r) - b.r > 15 and cast(s32, b.b) >= cast(s32, a.b) - 12
+            {
+                reached += 1
+            }
+        }
+    }
+
+    Swag.require(reached > WaterWidth * WaterHeight / 4)
+
+    // The view may keep its borrowed frame while the texture is updated.
+    var bed: [24 * 24] f32
+    for ref cell in bed
+    {
+        deref cell = -1.6
+    }
+
+    var grid = ShallowWaterDesc{width: 24, height: 24, cellSize: 0.5, origin: {-6, -2}, level: -0.95}
+    var low = expect ShallowWater.create(grid, bed)
+    var texture = expect ShallowWaterTexture.create(gpu, ref low)
+    var simulated = body
+    simulated[0].simulation = texture.surface()
+    views[0].waterBodies = simulated
+    expect renderer.renderViews(ref world, views)
+    Swag.require(livePasses(ref renderer, "water camera medium") == 0)
+
+    grid.level = 0.1
+    var high = expect ShallowWater.create(grid, bed)
+    expect texture.update(ref high)
+    expect renderer.renderViews(ref world, views)
+    Swag.require(livePasses(ref renderer, "water camera medium") == 1)
+
+    views[0].camera.target.y += 2
+    expect renderer.renderViews(ref world, views)
+    Swag.require(livePasses(ref renderer, "water camera medium") == 0)
+
+    views[0].camera = {target: {0, 0.008, 0.2}, distance: 4.8, nearClip: 0.060, sceneRadius: 16}
+    views[0].waterBodies = []
+    expect renderer.renderViews(ref world, views)
+    let bare = expect gpu.readTarget(target)
+    views[0].waterBodies = body
+    expect renderer.renderViews(ref world, views)
+    let split = expect gpu.readTarget(target)
+    Swag.require(livePasses(ref renderer, "water camera medium") == 1)
+    var air, underwater = 0_u32
+    for y in WaterHeight / 4
+    {
+        for x in WaterWidth
+        {
+            air += waterPixelDelta(bare.pixelColor(x, y), split.pixelColor(x, y)) <= 1 ? 1 : 0
+            let bottom = WaterHeight - 1 - y
+            underwater += waterPixelDelta(bare.pixelColor(x, bottom), split.pixelColor(x, bottom)) > 8 ? 1 : 0
+        }
+    }
+
+    Swag.require(air > WaterWidth * WaterHeight / 5)
+    Swag.require(underwater > WaterWidth * WaterHeight / 8)
+}
+
 // The inlet fixture has a sloping seabed and banks on both sides of the water plane.
 #test
 {

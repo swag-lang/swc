@@ -146,6 +146,13 @@ func markRawCast(body: *Body, source, target: TypeId, isUnconst: bool, node: Nod
     let from   = deref types.get(types.plainOf(source))
     let into   = deref types.get(types.plainOf(target))
     let isView = into.kind == .Slice or into.kind == .CString
+    if (into.kind == .Function or into.kind == .Closure) and from.kind != into.kind and TypeTable.isAddress(from.kind)
+    {
+        // What is there runs with the arguments of this type.
+        markRaw(body, .Code, node)
+        return
+    }
+
     if into.kind != .Pointer and not isView
     {
         return
@@ -201,12 +208,43 @@ func isNumber(program: *const Program, type: TypeId)->bool
     return kind >= .Bool and kind <= .FloatLiteral
 }
 
+// Returns whether any bytes are a value of a type: a number, or a structure or an array of numbers. A boolean, a rune and an enumeration have fewer
+// values than their bytes, and a structure answers for the fields that only it can write.
+func acceptsAnyBytes(types: *const TypeTable, type: TypeId)->bool
+{
+    let plain = types.plainOf(type)
+    let kind  = types.kindOf(plain)
+    if kind == .Array
+    {
+        return acceptsAnyBytes(types, types.get(plain).element)
+    }
+
+    if kind != .Struct and kind != .Record
+    {
+        return TypeTable.isInteger(kind) or TypeTable.isFloat(kind)
+    }
+
+    let layout = types.structOf(plain)
+    for ref field in rangeOf(ref types.fields, layout.firstField, layout.fieldCount)
+    {
+        if field.isPrivate or field.isReadOnly or not acceptsAnyBytes(types, field.type)
+        {
+            return false
+        }
+    }
+
+    return true
+}
+
 // Returns whether a type is an address without a type, of which only trusted code makes something again.
 func isBareAddress(types: *const TypeTable, type: TypeId)->bool
 {
     let record = types.get(types.plainOf(type))
     return (record.kind == .Pointer or record.kind == .BlockPointer) and types.plainOf(record.element) == Native.Void
 }
+
+// Returns whether nothing tells how much is at an address of this type.
+func isOpenAddress(types: *const TypeTable, type: TypeId)->bool => types.storageKind(type) == .BlockPointer or isBareAddress(types, type)
 
 // Tells the same of a function that says why its callers answer for the call.
 func markDanger(body: *Body, function: u32, node: NodeId)

@@ -500,3 +500,15 @@ right programs for 7,597 accepted, in 1 min 37 s.
 The 1% of `core` is the search, in the sources of its module, of what believes the fields of a struct with a block. It is done once for each such struct that
 strict code writes. Time of two runs each, in ms: `gui` 16,420 and 14,663 before, 14,850 and 16,226 after. `strictwatch` with 25 seeds accepts no fault,
 and refuses 4,546 of the right programs for 7,597 accepted, in 1 min 32 s.
+
+**The addresses that the compiler uses itself, casts to functions, and unions without a tag.** Same commands, same switches, on the same sources as
+the measure before, in millions of instructions:
+
+| Module | Whole command | `checkStrict` alone |
+| --- | --- | --- |
+| `core` | 7,055 / 7,067 | 1,873 / 1,878 |
+| the compiler | 30,234 / 30,262 | 17,928 / 17,943 |
+| `swagvault` | 30,277 / 30,312 | 15,053 / 15,064 |
+
+Time of three runs each, in ms, on a machine that did other work: `gui` 23,201, 19,186 and 16,924 before, 22,627, 17,169 and 15,797 after.
+`strictwatch` with 25 seeds accepts no fault, and refuses 4,546 of the right programs for 7,597 accepted, in 1 min 24 s.

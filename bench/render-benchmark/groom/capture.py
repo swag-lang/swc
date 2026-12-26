@@ -29,9 +29,11 @@ def capture(args, style, environment):
     output.mkdir()
     metadata = json.loads((source / "fixture.json").read_text())
     target, distance = CAMERAS[style]
-    asset = source / "wind.usdc"
+    asset = source / f"{args.clip}.usdc"
     if not asset.is_file():
-        asset = source / "wind.usda"
+        asset = source / f"{args.clip}.usda"
+    if not asset.is_file():
+        raise FileNotFoundError(f"No {args.clip} clip in {source}")
     fps = args.fps or metadata["fps"]
     num_frames = ceil(metadata["frames"] * fps / metadata["fps"])
     cmd = [
@@ -116,6 +118,7 @@ def main():
     parser.add_argument("--width", type=int, default=512)
     parser.add_argument("--height", type=int, default=512)
     parser.add_argument("--samples", type=int, choices=[1, 4], default=4)
+    parser.add_argument("--clip", choices=["wind", "turn"], default="wind", help="USD clip file to capture")
     parser.add_argument("--fps", type=int, help="sample the USD clip at this video rate")
     args = parser.parse_args()
     if args.width < 2 or args.height < 2 or args.width % 2 or args.height % 2:

@@ -71,15 +71,16 @@ private enum WatchedCall: u8
 }
 
 private const WatchedNames: [..] const {name: string, kind: WatchedCall} = [
-    {"Core.allocateBytes",            .Allocate},
-    {"Core.freeBytes",                .Free},
-    {"Core.watchView",                .View},
-    {"Core.watchEnd",                 .End},
-    {"Swag.TaskGroup.spawn",          .Spawn},
-    {"Swag.TaskGroup.wait",           .Wait},
-    {"Swag.Mutex.lock",               .Lock},
-    {"Swag.Mutex.unlock",             .Unlock},
-    {"Swag.parallel.__parallelRange", .Loop}]
+    {"Core.allocateBytes",                    .Allocate},
+    {"Core.freeBytes",                        .Free},
+    {"Core.watchView",                        .View},
+    {"Core.watchEnd",                         .End},
+    {"Swag.TaskGroup.spawn",                  .Spawn},
+    {"Swag.TaskGroup.wait",                   .Wait},
+    {"Swag.Mutex.lock",                       .Lock},
+    {"Swag.Mutex.unlock",                     .Unlock},
+    {"Swag.parallel.__parallelRange",         .Loop},
+    {"Swag.parallel.__parallelRangeFallible", .Loop}]
 
 // Says that the program stopped as it must, for a test that failed.
 const StoppedByCheck = "a check of the program"

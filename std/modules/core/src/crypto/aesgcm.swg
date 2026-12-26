@@ -662,7 +662,7 @@ private func aesGcmCryptAndHashHardware(aes: *Aes, prefix: U64x2, source: [..] c
 }
 
 // Processes the `blockCount` blocks of `source`, a part of a message whose first block has the index `firstBlock`.
-private func aesGcmCryptBlocks(aes: *Aes, prefix: U64x2, source: [..] const u8, destination: [..] u8, firstBlock, blockCount: u64) fail
+private func aesGcmCryptBlocks(aes: *const Aes, prefix: U64x2, source: [..] const u8, destination: [..] u8, firstBlock, blockCount: u64) fail
 {
     if aes.usesHardwareRounds()
     {
@@ -691,7 +691,7 @@ private func aesGcmCryptBlocks(aes: *Aes, prefix: U64x2, source: [..] const u8, 
     }
 }
 
-private func aesGcmCrypt(aes: *Aes, prefix: U64x2, source: [..] const u8, destination: [..] u8) fail
+private func aesGcmCrypt(aes: *const Aes, prefix: U64x2, source: [..] const u8, destination: [..] u8) fail
     where lends destination
 {
     if source.count == 0
@@ -720,7 +720,7 @@ private func aesGcmCrypt(aes: *Aes, prefix: U64x2, source: [..] const u8, destin
     }
 
     let outputs = Swag.partsOf(destination, BatchBytes)
-    catch parallel for |ref aes, ref prefix, ref source, const outputs, blockCount| batch in outputs.count()
+    catch parallel for |aes, ref prefix, ref source, const outputs, blockCount| batch in outputs.count()
     {
         let firstBlock = batch * BatchBlocks
         let count      = Math.min(blockCount - firstBlock, BatchBlocks)
@@ -787,7 +787,7 @@ private func aesGcmCryptAndHashTiles(aes: *const Aes, prefix: U64x2, source: [..
         let begin      = firstTile * AesGcmTileBytes
         let tiles      = Swag.partsOf(destination[begin until begin + batchTiles * AesGcmTileBytes], AesGcmTileBytes)
         let slots      = Swag.partsOf(partials, 2)
-        parallel for |ref aes, ref prefix, ref source, const tiles, firstTile, const slots, ref powers| index in tiles.count()
+        parallel for |aes, ref prefix, ref source, const tiles, firstTile, const slots, ref powers| index in tiles.count()
         {
             let output = tiles[index]
             let start  = (firstTile + index) * AesGcmTileBytes

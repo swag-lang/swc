@@ -262,7 +262,7 @@ internal impl TerrainRefinement
             var bounds       = patch.request.bounds
             bounds.max.y    += relief
             gpu.drawBounds   = WorldBox.from(bounds)
-            .changed(cells, patch.request.tile, bounds)
+            terrainGeometryChanged(cells, patch.request.tile, bounds)
         }
     }
 
@@ -479,27 +479,27 @@ internal impl TerrainRefinement
             gpu.indexCount = patch.baseCount
             gpu.drawBounds = patch.baseBox
             gpu.occluder   = patch.baseOccluder
-            .changed(cells, patch.request.tile, patch.request.bounds)
+            terrainGeometryChanged(cells, patch.request.tile, patch.request.bounds)
         }
 
         renderer.meshStreaming!.wholeBytes -= patch.bytes
         patch.release(renderer.device)
         .patches.removeAt(index)
     }
+}
 
-    private mtd changed(cells: *WorldStreaming, tile: u64, bounds: Bounds)
+internal func terrainGeometryChanged(cells: *WorldStreaming, tile: u64, bounds: Bounds)
+{
+    let renderer = unwrap cells.renderer
+    let world    = unwrap cells.world
+    renderer.dropRetainedShadows = true
+    if let found = cells.cells.tryFind(tile)
     {
-        let renderer = unwrap cells.renderer
-        let world    = unwrap cells.world
-        renderer.dropRetainedShadows = true
-        if let found = cells.cells.tryFind(tile)
+        for instance in found.value.instances where world.contains(instance)
         {
-            for instance in found.value.instances where world.contains(instance)
-            {
-                world.setLocalBounds(instance, bounds)
-                world.noteMotion(instance.slot)
-                world.logChange(instance.slot)
-            }
+            world.setLocalBounds(instance, bounds)
+            world.noteMotion(instance.slot)
+            world.logChange(instance.slot)
         }
     }
 }

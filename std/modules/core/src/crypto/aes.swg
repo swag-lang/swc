@@ -266,7 +266,7 @@ public impl Aes
     // Encrypts exactly one 16-byte block. Source and destination may be the same range.
     //
     // Fails with [[Core.Errors.BadParameterError]] when no key is initialized or either slice is not 16 bytes.
-    mtd encryptBlock(source: [..] const u8, destination: [..] u8) fail
+    mtd const encryptBlock(source: [..] const u8, destination: [..] u8) fail
     {
         try .validateBlockRanges(source, destination)
         let block = Slice.loadAt!{U8x16}(source)
@@ -292,7 +292,7 @@ public impl Aes
         .useHardware = false
     }
 
-    private mtd validateBlockRanges(source: [..] const u8, destination: [..] u8) fail
+    private mtd const validateBlockRanges(source: [..] const u8, destination: [..] u8) fail
     {
         if not .ready
         {

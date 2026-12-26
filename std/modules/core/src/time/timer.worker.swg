@@ -1,12 +1,15 @@
 #global namespace Time
+#global #[Swag.StrictSafety]
 
-private struct TimerWorker
+internal struct TimerWorker
 {
-    nativeThread: maybe *const void
-    allocator:    maybe Swag.IAllocator
-    late timer:   *Timer
-    mutex:        Swag.Mutex
-    changed:      Swag.Condition
+    thread:    TimerThread
+    allocator: maybe Swag.IAllocator
+
+    late callback: func(*Timer)
+    context:       Swag.Context     // Settings and user values of the callbacks.
+    mutex:         Swag.Mutex
+    changed:       Swag.Condition
 
     #[Swag.GuardedBy("mutex")]
     stopped: bool
@@ -17,12 +20,25 @@ private struct TimerWorker
     periodic:             bool
 }
 
-#[Swag.CallingConvention(.C)]
-internal func timerWorkerEntry(param: maybe *void)->u32
+private func runTimerCallback(state: *TimerWorker)
+{
+    // Each callback gets fresh mutable runtime state; the stored context contains only settings and user values.
+    let previous = Swag.getContext()
+    defer Swag.setContext(previous)
+    var context = state.context
+    Swag.setContext(context)
+    defer context.tempAllocator.release()
+    defer context.releaseErrorStorage()
+    var shown: Timer     // What the callback receives, since the timer itself can move.
+    state.callback(ref shown)
+}
+
+// Runs the callbacks of a timer until its release. It is the body of the thread that this timer owns.
+internal func runTimerWorker(state: *TimerWorker)
+    where waits
 {
     Threading.enterFaultStack()
     defer Threading.leaveFaultStack()
-    let state = cast(*TimerWorker, unwrap param)
     defer Swag.releaseAllocatorThreadCache()
     for
     {
@@ -43,14 +59,14 @@ internal func timerWorkerEntry(param: maybe *void)->u32
 
             if state.stopped
             {
-                return 0
+                return
             }
         }
 
-        timerEntry(state.timer)
+        runTimerCallback(state)
         if not state.periodic
         {
-            return 0
+            return
         }
 
         // Preserve the original cadence, coalescing periods missed while the callback ran.
@@ -64,33 +80,43 @@ internal func timerWorkerEntry(param: maybe *void)->u32
     }
 }
 
-internal func createTimerWorker(timer: *Timer, delayMilliseconds: u32, periodic: bool)->TimerHandle fail
+internal func createTimerWorker(callback: func(*Timer), delayMilliseconds: u32, periodic: bool)->*TimerWorker fail
+    where result from nothing
 {
-    // The timer can last longer than the allocator of the block that creates it.
+    // The timer can last longer than the block that creates it, and than the allocator of this block.
     let context   = Swag.getContext()
     let allocator = unwrap (context.defaultAllocator orelse context.allocator)
-    let state     = cast(*TimerWorker, Memory.alloc(#sizeof(TimerWorker), allocator))
-    Swag.init(state, 1)
-    defer if state.nativeThread == null
-    {
-        Swag.drop(state, 1)
-        Memory.free(state, #sizeof(TimerWorker), allocator)
-    }
+    let state     = Memory.new!{TimerWorker}(allocator)
+    defer #fail Memory.delete(state, allocator)
 
     state.allocator            = allocator
-    state.timer                = timer
+    state.callback             = callback
+    state.context              = deref context
     state.intervalMilliseconds = delayMilliseconds
     state.deadlineMilliseconds = delayMilliseconds
     state.periodic             = periodic
     state.elapsed.start()
-    state.nativeThread = try createTimerThreadNative(state)
+
+    // Keep the settings, but give the callbacks independent mutable storage.
+    with state.context
+    {
+        let tempCapacity  = .tempAllocator.capacity
+        let errorCapacity = .errorAllocator.capacity
+
+        .resetThreadState()
+        .allocator = allocator
+        .tempAllocator.setCapacity(tempCapacity, allocator)
+        .errorAllocator.setCapacity(errorCapacity, allocator)
+    }
+
+    try startTimerThread(state)
     return state
 }
 
-internal func releaseTimerWorker(handle: TimerHandle)
-    where ends handle
+// Stops the worker, and returns when its thread has ended.
+internal func stopTimerWorker(state: *TimerWorker)
+    where waits
 {
-    let state = cast #unconst (*TimerWorker, unwrap handle)
     scope
     {
         Sync.scopedLock(ref state.mutex)
@@ -98,8 +124,5 @@ internal func releaseTimerWorker(handle: TimerHandle)
         state.changed.wake()
     }
 
-    joinTimerThreadNative(state.nativeThread)
-    let allocator = state.allocator
-    Swag.drop(state, 1)
-    Memory.free(state, #sizeof(TimerWorker), allocator)
+    joinTimerThread(state)
 }

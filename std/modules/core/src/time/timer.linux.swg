@@ -1,30 +1,40 @@
 #global if #os == Swag.TargetOs.Linux
 #global namespace Time
 
+internal alias TimerThread = Linux.pthread_t
+
 #[Swag.CallingConvention(.C)]
-private func timerThreadEntryNative(param: maybe *void)->maybe *void
+private func timerThreadEntry(param: maybe *void)->maybe *void
 {
-    discard timerWorkerEntry(param)
+    #[Swag.Trusted("'startTimerThread' gives the worker, and 'releaseTimerWorker' joins this thread before the worker ends")]
+    {
+        runTimerWorker(cast(*TimerWorker, unwrap param))
+    }
+
     return null
 }
 
-internal func createTimerThreadNative(param: *void)->*const void fail
+internal func startTimerThread(state: *TimerWorker) fail
 {
-    var thread: Linux.pthread_t
-    let error = Linux.pthread_create(ref thread, null, ref timerThreadEntryNative, param)
-    if error != 0
+    #[Swag.Trusted("The entry receives the type that it reads, and the worker lives until 'joinTimerThread' returns")]
     {
-        try Errors.failLinuxError(error)
+        let error = Linux.pthread_create(ref state.thread, null, ref timerThreadEntry, state)
+        if error != 0
+        {
+            try Errors.failLinuxError(error)
+        }
     }
-
-    return cast(*const void, thread)
 }
 
-internal func joinTimerThreadNative(handle: maybe *const void)
+internal func joinTimerThread(state: *TimerWorker)
+    where waits
 {
-    let error = Linux.pthread_join(cast(u64, unwrap handle), null)
-    if error != 0
+    #[Swag.Trusted("'startTimerThread' made the thread, and 'releaseTimerWorker' is the only one that joins it")]
     {
-        Swag.panic("cannot join the timer's worker", #curlocation)
+        let error = Linux.pthread_join(state.thread, null)
+        if error != 0
+        {
+            Swag.panic("cannot join the timer's worker", #curlocation)
+        }
     }
 }

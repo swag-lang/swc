@@ -15,7 +15,7 @@ impl Volume
             fail volumeError(.PasswordOrDamaged)
         }
 
-        Swag.memcpy(ref .slotSalt[0], ref area[0], Crypto.SaltSize)
+        Core.Slice.copy(.slotSalt, area[until Crypto.SaltSize])
         var slotKey = try Crypto.deriveSlotKey(password, .slotSalt)
         defer Core.Crypto.secureClear(slotKey)
         var candidate: [Crypto.MasterKeySize] u8
@@ -28,7 +28,7 @@ impl Volume
             defer slot.clear()
             if try slot.unwrapKey(slotKey, index, candidate)
             {
-                Swag.memcpy(ref .master[0], ref candidate[0], Crypto.MasterKeySize)
+                Core.Slice.copy(.master, candidate)
                 found = true
             }
         }

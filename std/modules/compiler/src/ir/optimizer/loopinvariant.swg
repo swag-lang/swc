@@ -42,7 +42,7 @@ struct LoopInvariantMover
 private const MaxWriters = 32
 
 // Operations of a loop that keeps its computations on a device.
-private const LongLoop = 512_u32
+private const LongLoop = 256_u32
 
 private struct MovedInst
 {

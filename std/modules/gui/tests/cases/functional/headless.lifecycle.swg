@@ -161,3 +161,86 @@ using Swag, Core
         Swag.require(ticks == (keep ? 1 : 0) and notifications == ticks)
     }
 }
+
+// A window that is told to go takes no new child: who makes one did not see that the window leaves.
+#test
+{
+    var host: Testing.HeadlessHost
+    host.setup(160, 80)
+    let parent = Wnd.create!{Wnd}(ref host.root)
+    let child  = Wnd.create!{Wnd}(ref host.root)
+    parent.destroy()
+    let refused = Swag.catchPanic(func|parent, child|() { child.setParent(parent) })
+    Swag.require(refused.raised and refused.message() == "a window that is being destroyed takes no new child" and child.parent == ref host.root and parent.children.isEmpty())
+    host.shutdown()
+}
+
+// A program without assertions takes such a child, which leaves with its parent, as all that it holds does.
+#test
+{
+    for isNow in [false, true]
+    {
+        var destroyed = 0_u32
+        var host: Testing.HeadlessHost
+        host.setup(160, 80)
+        let parent = Wnd.create!{Wnd}(ref host.root)
+        if not isNow
+        {
+            parent.destroy()
+            parent.addWhileLeaving(ref destroyed)
+            host.pump()
+        }
+        else
+        {
+            // The parent makes them while it is told that it goes.
+            parent.hookOnEvent = func|count = ref destroyed|(wnd, evt)->bool
+            {
+                if evt is DestroyEvent
+                {
+                    addLateChildren(wnd, count)
+                }
+
+                return false
+            }
+
+            parent.destroyNow()
+        }
+
+        Swag.require(destroyed == 4)
+        host.shutdown()
+        Swag.require(destroyed == 4)
+    }
+}
+
+impl Wnd
+{
+    // Hides that the window leaves, since the assertion stops this in a test.
+    private mtd addWhileLeaving(destroyed: *u32)
+    {
+        .isPendingDestroy = false
+        addLateChildren(me, destroyed)
+        .isPendingDestroy = true
+    }
+}
+
+// Makes two children, each with one of its own, which count the destroy events that they receive.
+func addLateChildren(parent: *Wnd, destroyed: *u32)
+{
+    for _ in 2
+    {
+        let child = Wnd.create!{Wnd}(parent)
+        let inner = Wnd.create!{Wnd}(child)
+        for wnd in [child, inner]
+        {
+            wnd.hookOnEvent = func|destroyed|(_, evt)->bool
+            {
+                if evt is DestroyEvent
+                {
+                    deref destroyed += 1
+                }
+
+                return false
+            }
+        }
+    }
+}

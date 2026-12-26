@@ -858,6 +858,7 @@ impl Wnd
         if who
         {
             Swag.assert(who != me)
+            Swag.assert(not who.isPendingDestroy, "a window that is being destroyed takes no new child")
             Swag.assert(not .isAncestorOf(who), "cannot parent a window to its descendant")
         }
 

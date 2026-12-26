@@ -2438,6 +2438,14 @@ private func slice(body: *Body, whole: Operand, range, node: NodeId)->Operand
 
     if isPointer
     {
+        // The callers of a function only know that a `*T` shows one value, so no reason of a trusted block is enough here.
+        if record.kind == .Pointer and
+           body.builder.isStrict and
+           (high.kind != .Constant or high.bits > 1)
+        {
+            return body.reject(.StrictErrOneValue, node, {"type", program.typeName(value.type)})
+        }
+
         markRaw(body, .Slice, node)
     }
 

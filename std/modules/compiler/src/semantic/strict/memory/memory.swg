@@ -532,10 +532,20 @@ impl MemoryChecker
     // Refuses the operations that nothing proves. Trusted code keeps them.
     private mtd judgeRaws()
     {
+        let program = unwrap .program
         for ref mark in .marks!.raws
         {
             var finding = StrictFinding{unit: mark.unit, start: mark.start, length: mark.length, id: .StrictErrUntrustedOperation}
-            finding.args[0] = {"what", String.from(textOfRaw(mark.kind))}
+            if mark.kind == .Counted
+            {
+                let name = program.names.get(program.symbols[program.functions[mark.value].symbol].name)
+                finding.args[0] = {"value", Format.toString("Memory.%", name)}
+            }
+            else
+            {
+                finding.args[0] = {"what", String.from(textOfRaw(mark.kind))}
+            }
+
             .findings!.add(#move finding)
         }
     }
@@ -1110,7 +1120,8 @@ private func textOfRaw(kind: RawKind)->string
     case .Const:   return "the write that '#unconst' opens"
     case .Slice:   return "the count of this view"
     case .Foreign: return "what a foreign function does"
-    case .Memory:  return "what these bytes are"
+    case .Memory:  return "what these bytes are, or how many,"
+    case .Counted: return "how many bytes there are"
     case .Allocator: return "how long this allocator keeps what it gives"
     case .Bare:    return "what this function does with an address without a type"
     }

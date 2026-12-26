@@ -261,6 +261,27 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
 - Evidence: a slice made from a pointer, as `p[0 until n]`, was accepted until 2026-12-25 without a trusted block, so that `n` could be larger
   than what is there. It is now refused as `Swag.makeSlice` is (`memory.raw_operations.swg`). In `core` this refuses two more places, in
   `cultureinfo.swg` and `json.swg`, for 2,040 `untrusted_operation`.
+- Evidence: until 2026-12-26 `Swag.memcpy`, `memset`, `memcmp` and `memmove` on numbers asked nothing of their size, so that strict code could write
+  past a variable. The size must now be a constant that fits in what each address shows, or the operation is a trusted one. `Slice.copy`,
+  `copyOverlapping`, `fill` and `clear` are the safe forms. Of the 29 calls that this refused in the sources that were strict, 23 use these forms or
+  `Slice.equals` without a trusted block, and 6 of `blake3.swg` keep one: 3 read words as bytes and 3 copy to an address. In `core`,
+  with every source strict, there are 113 `untrusted_operation` more, for 2,153. On messages of 20 to 120 bytes, a call
+  of AES-CCM runs 48 instructions more (2.5%) and one of BLAKE3 14 (1.6%): the comparison of the counts and the bounds of each slice.
+- Hole: a function that takes a `[*] T` counts on its caller for its length, and nothing asks the caller to prove it
+  (`tests/strict/open/memory.given_count.swg`). The rule is decided: this call needs a trusted block. Its
+  cost, with every source strict, as functions to trust in addition to those that hold an untrusted operation already:
+
+  | Module | Functions with one today | Calls that give a `[*] T` | Functions to trust in addition | Of these, for `Memory` only |
+  |---|---|---|---|---|
+  | `core` | 826 | 1,900 | 392 | 70 |
+  | `pixel` | 1,276 | 6,557 | 810 | 212 |
+  | `gui` | 263 | 324 | 68 | 20 |
+  | `compiler` | 291 | 285 | 81 | 36 |
+
+  `Memory.copy`, `copyOverlapping`, `set`, `clear` and `compare` have it since 2026-12-26 (`memory.counted_bytes.swg`), under the rule of `Swag.memcpy`
+  for a constant. The other `[*] T` wait until `pixel` becomes strict. About 650 of the 873 calls of these five functions can take a slice as they
+  are, and 130 more when a parameter becomes one: an estimate from 24 calls read among the 515 that have a computed size. A `*void` asks nothing of the call, since most of them are handles: a function that counts bytes takes a
+  `[*] void`. A `*T` becomes a `[*] T` by a written cast at 281 places: 116 in `core`, 114 in `pixel`, 24 in `gui`, 27 in the compiler.
 - Decision needed: what a view of one parameter shows is taken as perhaps the storage of another parameter that the function ends, so that
   `result.append(info.symbol)` is refused with `where ends result.buffer`. The callers already refuse to give both when they know that `info.symbol`
   shows `result`. To take them as apart removes 67 of these errors (34 `ended_view`, 33 `shared_argument`) and adds none in `core`. But a call then has to
@@ -323,6 +344,17 @@ These entries follow the [strict safety design](../docs/design/safety/README.md)
   says it. The way through the owner is not followed as a part of the new object.
 - Next: the events that are left, then `swagvault` as the pilot, and the measure of the instructions.
 - Done when: the gate of [step 2](../docs/design/safety/migration.md#step-2-the-checkers) holds, with `swagvault` as the pilot.
+- Evidence: wrong code is accepted: a closure in a field without `Swag.View` counts as no view when the whole object is copied or given
+  (`memory.closure_in_field.swg` in `tests/strict/open`). A program without any error reads a variable that ended. To count each such field as
+  a view, except in the runtime, refuses the case and keeps every other one right. It is not possible yet for large types: the errors of `swagvault`
+  go from 17,304 to 26,715, its time grows with them, and `gui` needs more than 12 GB. A rule for what a stored closure can
+  capture would close it without this cost.
+- Tried and left out: which part of its object a field shows. `Wnd.id` shows what `Wnd.idStorage` has, so the end of the storage of another
+  field could leave it alone. Every strict case passes with this rule, of 200 lines. With every source of `gui` strict it takes away 2,066
+  errors of 76,013, but only 4 of the 8,015 places that have one, because most of these places have another cause too. It takes away 91 errors
+  of 25,480 in `compiler`, 140 of 26,963 in `pixel`, and none in `core` and `swagvault`. The time is the same. On top of the three rules that
+  are still to be decided (a window that only its group ends, an interface that only its implementations end, a closure that only its group
+  ends), it takes away 71 places of 7,302. Without any field that shows its own object, 104 would go: no better rule of this kind can do more.
 - Related: design.safety.003, design.safety.007
 
 ### design.safety.005 — Check tasks, locks and waits in strict sources

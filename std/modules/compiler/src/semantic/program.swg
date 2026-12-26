@@ -1270,7 +1270,8 @@ impl Program
     {
         if size
         {
-            Memory.copy(ref .module.data[target], ref .module.data[source], size)
+            let data = .module.data.toSlice()
+            Slice.copy(data[target until target + size], data[source until source + size])
         }
 
         var place = .nextAddress(source, source + size)

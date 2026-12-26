@@ -69,8 +69,8 @@ func orbit(scene: *const Prism.Scene, yaw, pitch: f32, zoom: f32 = 1)->Prism.Orb
     return result
 }
 
-// Returns how many pixels of `a` and `b` differ.
-func countDifferent(a, b: Pixel.Image)->u32
+// Returns how many pixels of `a` and `b` differ by more than `level`.
+func countDifferent(a, b: Pixel.Image, level: s32 = 0)->u32
 {
     Swag.require(a.width == b.width and a.height == b.height)
     var result = 0_u32
@@ -78,10 +78,10 @@ func countDifferent(a, b: Pixel.Image)->u32
     {
         for x in a.width
         {
-            if a.pixelColor(x, y).argb != b.pixelColor(x, y).argb
-            {
-                result += 1
-            }
+            let p     = a.pixelColor(x, y)
+            let q     = b.pixelColor(x, y)
+            let color = Math.max(Math.abs(cast(s32, p.r) - q.r), Math.abs(cast(s32, p.g) - q.g), Math.abs(cast(s32, p.b) - q.b))
+            result += Math.max(color, Math.abs(cast(s32, p.a) - q.a)) > level ? 1 : 0
         }
     }
 

@@ -84,11 +84,11 @@ impl KeySlot
         try Core.Crypto.randomBytes(result)
 
         var offset = 0_u64
-        Swag.memcpy(ref result[offset], ref .nonce[0], Crypto.NonceSize)
+        Slice.copy(result[offset until offset + Crypto.NonceSize], .nonce)
         offset += Crypto.NonceSize
-        Swag.memcpy(ref result[offset], ref .wrapped[0], Crypto.MasterKeySize)
+        Slice.copy(result[offset until offset + Crypto.MasterKeySize], .wrapped)
         offset += Crypto.MasterKeySize
-        Swag.memcpy(ref result[offset], ref .tag[0], Crypto.TagSize)
+        Slice.copy(result[offset until offset + Crypto.TagSize], .tag)
         return result
     }
 
@@ -100,11 +100,11 @@ impl KeySlot
 
         var result: #returntype
         var offset = 0_u64
-        Swag.memcpy(ref result.nonce[0], record.buffer + offset, Crypto.NonceSize)
+        Slice.copy(result.nonce, record[offset until offset + Crypto.NonceSize])
         offset += Crypto.NonceSize
-        Swag.memcpy(ref result.wrapped[0], record.buffer + offset, Crypto.MasterKeySize)
+        Slice.copy(result.wrapped, record[offset until offset + Crypto.MasterKeySize])
         offset += Crypto.MasterKeySize
-        Swag.memcpy(ref result.tag[0], record.buffer + offset, Crypto.TagSize)
+        Slice.copy(result.tag, record[offset until offset + Crypto.TagSize])
         return result
     }
 

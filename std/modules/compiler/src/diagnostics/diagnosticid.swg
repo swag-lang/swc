@@ -609,6 +609,7 @@ enum DiagnosticId: u16
     StrictErrNotSendable
     StrictErrSharedWrite
     StrictErrStaleValue
+    StrictErrOneValue
 }
 
 // Holds the English text of one message.
@@ -1382,6 +1383,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrEffect,                             "strict_err_effect",                                 .Error,   "the end of '{value}' can write what others see, and the owner that '{sym}' returns does not tell; [help] keep it in an owner of its own type"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "the bytes of '{type}' leave the function, and a caller cannot tell whose they are; [help] take the view of the numbers as a parameter"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "'{sym}' takes or releases a lock by hand; [help] use 'Swag.scopedLock', which releases it at the end of the scope"},
+    {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "'{value}' counts bytes, and nothing proves that they are there; [help] use a function of 'Slice', which takes the counts from its slices"},
     {.StrictErrUntrustedOperation,                 "strict_err_untrusted_operation",                    .Error,   "the locks held here are not the same on each path; [help] take and release each lock in one scope"},
     {.StrictErrUnprovenCondition,                  "strict_err_unproven_condition",                     .Error,   "function '{sym}' needs '{value}', and nothing here proves it; [help] test it before the call, or ask the same with 'where'"},
     {.StrictErrUnprovenCondition,                  "strict_err_unproven_condition",                     .Error,   "function '{sym}' needs '{value}', and the call to '{what}' can change it; [help] add 'where never writes' to '{what}' if it writes nothing, or test it after this call"},
@@ -1394,6 +1396,7 @@ internal const DiagnosticTemplates: [?] DiagnosticTemplate = [
     {.StrictErrNotSendable,                        "strict_err_not_sendable",                           .Error,   "this task keeps '{name}' after the end of the closure that starts it, and nothing tells the function that made the closure; [help] start the task in this function"},
     {.StrictErrNotSendable,                        "strict_err_not_sendable",                           .Error,   "nobody would owe there what another task waits for from '{param}'; [help] keep an end of a promise or of a channel in a variable, a parameter handed over, a result or a capture"},
     {.StrictErrSharedWrite,                        "strict_err_shared_write",                           .Error,   "'{sym}' goes to two tasks, and one of them can write it; [help] give each task its own storage, or make it atomic"},
+    {.StrictErrOneValue,                           "strict_err_one_value",                              .Error,   "'{type}' shows one value, and this slice takes more; [help] make the type '[*]', which says that there are several"},
     {.StrictErrStaleValue,                         "strict_err_stale_value",                            .Error,   "'{sym}' is written from what an earlier lock showed of it, which another task can have changed; [help] test it again under this lock, or write 'Swag.stale(value)' where an old value is right"},
     {.StrictErrStaleValue,                         "strict_err_stale_value",                            .Error,   "an atomic is stored from its own 'load', and another task can write it between the two; [help] use 'add', 'exchange' or 'compareExchange'"},
     {.StrictErrSharedWrite,                        "strict_err_shared_write",                           .Error,   "'{what}' is not reached in the same way by each access of a turn, so that two turns can meet; [help] use only the element of the index, or 'index * step + k' with 'k' below 'step'"}]

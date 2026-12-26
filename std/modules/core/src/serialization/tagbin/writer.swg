@@ -49,7 +49,6 @@ impl TagBin
 {
     #[Swag.NoDoc]
     mtd planIfCached(type: *const Swag.TypeInfoStruct)->maybe *const Serialization.TagBinPlan
-        where .cachedPlanType keeps type
     {
         if .cachedPlanType == type and .cachedPlan
         {
@@ -68,7 +67,6 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd planFor(type: *const Swag.TypeInfoStruct)->*const Serialization.TagBinPlan fail
-        where .cachedPlanType keeps type
     {
         if .cachedPlanType == type and .cachedPlan
         {
@@ -248,7 +246,6 @@ impl TagBin
 
     #[Swag.NoDoc]
     mtd setRootType(type: typeinfo) fail
-        where .cachedPlanType keeps type
     {
         if not Reflection.isStruct(type)
         {
@@ -325,7 +322,6 @@ impl TagBin
     // carry their own type ID and version in a kind-11 value.
     #[Swag.NoDoc]
     mtd beginStruct(type: *const Swag.TypeInfoStruct, data: maybe [*] const u8)->bool fail
-        where .cachedPlanType keeps type
         where ends .bytes
         where ends .frames
     {

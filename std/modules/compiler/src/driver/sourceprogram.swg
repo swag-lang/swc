@@ -328,7 +328,7 @@ impl SourceProgram
     {
         for ref item, i in .imports
         {
-            .modules.add({space: item.space, needs: item.needs.toSlice(), isImported: true})
+            .modules.add({space: item.space, needs: item.needs.toSlice(), isImported: true, isLibrary: not item.library.isEmpty()})
             for j in item.sources().files.count
             {
                 // The messages of the program before this one are not its own.

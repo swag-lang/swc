@@ -88,6 +88,7 @@ struct LoweringModule
     public space:      string         = ""     // Namespace that holds its declarations, or nothing for a script
     public needs:      [..] const u32 = []     // Modules whose public declarations it can use, those behind them included
     public isImported: bool     // Another module needs it: only what the program uses is checked and written
+    public isLibrary:  bool     // Its code is in a library, and its sources are what [[Compiler.writeInterface]] gives
 }
 
 // Names what makes a function run without being called by name.

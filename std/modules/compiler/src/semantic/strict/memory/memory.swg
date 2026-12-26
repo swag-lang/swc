@@ -1158,5 +1158,6 @@ private func textOfRaw(kind: RawKind)->string
     case .Counted: return "how many bytes there are"
     case .Allocator: return "how long this allocator keeps what it gives"
     case .Bare:    return "what this function does with an address without a type"
+    case .Block:   return "how much this function reads of a block without a bound"
     }
 }

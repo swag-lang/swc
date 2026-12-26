@@ -187,6 +187,65 @@ using Core, Core.Math
 
 #test
 {
+    const Width = 12_u32
+    const Depth = 0.52_f32
+    const Speed = 1.50_f32
+    var coverage: [3] f32
+    for step, i in [0.10_f32, 0.42_f32, 0.54_f32]
+    {
+        var bed: [Width] f32
+        for ref level, x in bed
+        {
+            // Reflect the approach to exercise the other face orientation.
+            deref level = x < Width / 2 ? step - Depth : -Depth
+        }
+
+        var water = expect ShallowWater.create({width: Width, height: 1, cellSize: 0.22, drag: 0}, bed)
+        for ref cell in water.cells
+        {
+            cell.y = -Speed * cell.x
+        }
+
+        expect water.advance(0.001)
+        let contact  = expect water.sample(Width / 2, 0)
+        let upstream = expect water.sample(Width / 2 + 2, 0)
+        let crest    = expect water.sample(Width / 2 - 1, 0)
+        coverage[i] = contact.foam
+        Swag.require(upstream.foam == 0)
+        Swag.require(crest.foam == 0 and (step < Depth ? crest.depth > 0 : crest.depth == 0))
+    }
+
+    // Overtopped rock still aerates the approach. Immersing it deeply removes the source.
+    Swag.require(coverage[0] == 0 and coverage[1] > 0.004 and coverage[2] > coverage[1])
+}
+
+#test
+{
+    const Width = 15_u32
+    const Depth = 0.24_f32
+    const Speed = 1.40_f32
+    var bed: [Width] f32
+    for ref level in bed
+    {
+        deref level = -Depth
+    }
+
+    var water = expect ShallowWater.create({width: Width, height: 1, cellSize: 0.20, drag: 0}, bed)
+    for ref cell, x in water.cells
+    {
+        cell.y = x < Width / 2 ? Speed * Depth : (x > Width / 2 ? -Speed * Depth : 0)
+    }
+
+    expect water.advance(0.006)
+    let impact   = expect water.sample(Width / 2, 0)
+    let incoming = expect water.sample(Width / 2 - 2, 0)
+    let reflux   = expect water.sample(Width / 2 + 2, 0)
+    Swag.require(impact.depth > Depth and Math.abs(impact.velocity.x) < 1e-5 and impact.foam > 0.012)
+    Swag.require(incoming.foam == 0 and reflux.foam == 0)
+}
+
+#test
+{
     const Width  = 52_u32
     const Height = 27_u32
     const Speed  = 1.50_f32

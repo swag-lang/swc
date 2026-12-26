@@ -1,0 +1,1 @@
+Read the seven clauses that Memory wrote in core (List.remove, StaticArray.remove and removeAt, Slice.sort, Decoder.readAll, IDecoder.beginSection and read): they say what the code does, we keep them. 66 pixel sources are landing now; none of them is in the 37 accepted lines.

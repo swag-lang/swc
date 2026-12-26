@@ -54,12 +54,7 @@ impl FrameFilters
         if header.directional.enabled
         {
             .prepareSpare(picture, 0, true)
-            let target = ref .spares[0]
-            parallel for |state, target| band in bandCount(header.rows)
-            {
-                enhanceRows!{T}(state, target, cast(u32, band) * BandRows)
-            }
-
+            enhancePlanes!{T}(state, picture, .spares[0].planes[0].toSlice(), .spares[0].planes[1].toSlice(), .spares[0].planes[2].toSlice())
             swapPlanes(picture, ref .spares[0])
             enhanced = true
         }
@@ -89,7 +84,7 @@ impl FrameFilters
             for plane in picture.planeCount where header.restoration.kinds[plane] != .None
             {
                 let original = enhanced ? .spares[0].planes[plane].storage() : picture.planes[plane].storage()
-                restorePlane!{T}(state, plane, .spares[2].planes[plane].storage(), original)
+                restorePlane!{T}(state, plane, .spares[2].planes[plane].toSlice(), original)
             }
 
             swapPlanes(picture, ref .spares[2])
@@ -264,8 +259,36 @@ private func edgeLevel(header: *const FrameHeader, edge, segment, reference, mov
 
 private func bandCount(rows: u32)->u32 => (rows + BandRows - 1) / BandRows
 
+// Enhances the blocks of a picture. Each plane is split alone: a band of cells has its rows of each one.
+private func enhancePlanes!{T}(state: *const FrameState, picture: *const Picture, luma, blue, red: [..] u8)
+{
+    let lumaBands = bandsOf!{T}(picture, 0, luma)
+    let blueBands = bandsOf!{T}(picture, 1, blue)
+    let redBands  = bandsOf!{T}(picture, 2, red)
+    parallel for |state, const lumaBands, const blueBands, const redBands| band in bandCount(state.header.rows)
+    {
+        let hasChroma = blueBands.count() != 0
+        let rows      = BandPlanes{[lumaBands[band], hasChroma ? blueBands[band] : [], hasChroma ? redBands[band] : []]}
+        enhanceRows!{T}(state, rows, cast(u32, band) * BandRows)
+    }
+}
+
+// The rows of each plane that one band of cells writes.
+private struct BandPlanes
+{
+    planes: [3] [..] u8
+}
+
+private func bandsOf!{T}(picture: *const Picture, plane: u32, target: [..] u8)->Swag.Parts!{u8}
+    where result from target
+{
+    let rowBytes = cast(u64, picture.strides[plane]) * #sizeof(T)
+    let present  = plane < picture.planeCount ? target : target[until 0]
+    return Swag.partsOf(present, max(cast(u64, (BandRows * 4) >> (plane ? picture.shiftY : 0)) * rowBytes, 1))
+}
+
 // Enhances the blocks of one band of cells from `first` on, from the picture to `target`.
-private func enhanceRows!{T}(state: *FrameState, target: *FilterPlanes, first: u32)
+private func enhanceRows!{T}(state: *const FrameState, target: BandPlanes, first: u32)
 {
     let header  = ref state.header
     let filter  = ref header.directional
@@ -289,10 +312,10 @@ private func enhanceRows!{T}(state: *FrameState, target: *FilterPlanes, first: u
 
             let x = column
             column += 2
-            if grid.at(x, row).skip and
-               grid.at(x + 1, row).skip and
-               grid.at(x, row + 1).skip and
-               grid.at(x + 1, row + 1).skip
+            if grid.readAt(x, row).skip and
+               grid.readAt(x + 1, row).skip and
+               grid.readAt(x, row + 1).skip and
+               grid.readAt(x + 1, row + 1).skip
             {
                 continue
             }
@@ -334,7 +357,8 @@ private func enhanceRows!{T}(state: *FrameState, target: *FilterPlanes, first: u
                 let strength  = plane ? primary : adjustLumaStrength(primary, found.variance)
                 let stride    = picture.strides[plane]
                 let offset    = cast(u64, (row * 4) >> shiftY) * stride + ((x * 4) >> shiftX)
-                filterDirectional!{T}(cast([*] T, target.planes[plane].storage()) + offset,
+                let start     = cast(u64, (first * 4) >> shiftY) * stride
+                filterDirectional!{T}(cast([*] T, target.planes[plane].buffer) + (offset - start),
                                       stride,
                                       picture.planeAt!{T}(plane) + offset,
                                       stride,
@@ -383,21 +407,23 @@ private func widenPlane!{T}(state: *FrameState, plane: u32, target: [..] u8, sou
 }
 
 // Restores a plane from the picture to `target`. `original` holds the samples before their enhancement.
-private func restorePlane!{T}(state: *FrameState, plane: u32, target: [*] u8, original: [*] const u8)
+private func restorePlane!{T}(state: *const FrameState, plane: u32, target: [..] u8, original: [*] const u8)
 {
-    let picture = unwrap state.picture
-    let shiftY  = plane ? picture.shiftY : 0
+    let picture  = unwrap state.picture
+    let shiftY   = plane ? picture.shiftY : 0
+    let height   = (state.header.height + shiftY) >> shiftY
+    let rowBytes = cast(u64, picture.strides[plane]) * #sizeof(T)
 
     // Stripes start eight rows of luma higher than the superblocks.
-    let height  = (state.header.height + shiftY) >> shiftY
-    let stripes = (height + (8_u32 >> shiftY) + (64_u32 >> shiftY) - 1) / (64_u32 >> shiftY)
-    parallel for |state, plane, target, original| stripe in stripes
+    let stripes = Swag.partsOf(target[until height * rowBytes], (64_u32 >> shiftY) * rowBytes, (56_u32 >> shiftY) * rowBytes)
+    parallel for |const stripes, state, plane, original| stripe in stripes.count()
     {
-        restoreStripe!{T}(state, plane, cast(u32, stripe), target, original)
+        restoreStripe!{T}(state, plane, cast(u32, stripe), stripes[stripe], original)
     }
 }
 
-private func restoreStripe!{T}(state: *FrameState, plane, index: u32, target: [*] u8, original: [*] const u8)
+// Restores one stripe of a plane to `target`, which has the rows of this stripe.
+private func restoreStripe!{T}(state: *const FrameState, plane, index: u32, target: [..] u8, original: [*] const u8)
 {
     let header   = ref state.header
     let picture  = unwrap state.picture
@@ -410,7 +436,7 @@ private func restoreStripe!{T}(state: *FrameState, plane, index: u32, target: [*
     let stride   = picture.strides[plane]
     let source   = picture.planeAt!{T}(plane)
     let around   = cast([*] const T, original)
-    let output   = cast([*] T, target)
+    let output   = cast([*] T, target.buffer)
     let offset   = 8_u32 >> shiftY
     let step     = 64_u32 >> shiftY
     let scratch  = Memory.new!{RestorationScratch}()
@@ -443,7 +469,7 @@ private func restoreStripe!{T}(state: *FrameState, plane, index: u32, target: [*
             stripe.below[line] = cast([*] const u8, below + left)
         }
 
-        let place = output + cast(u64, top) * stride + left
+        let place = output + left
         if unit.kind == .Wiener
         {
             restoreWiener!{T}(place, stride, ref stripe, unit.filter, picture.bitDepth, scratch)

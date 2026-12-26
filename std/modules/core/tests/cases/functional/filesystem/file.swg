@@ -354,7 +354,7 @@ func requireWholeFileText(value: *const String, expected: string)
     scope
     {
         var stream = expect File.open(fileName, File.FileMode.Append, File.FileAccess.Write, File.FileShare.Zero)
-        discard expect stream.write(("cd").buffer, 2)
+        discard expect stream.write("cd")
         stream.close()
     }
 
@@ -550,7 +550,7 @@ func requireWholeFileText(value: *const String, expected: string)
     let fileName = CoreTests.makeFilesystemTestPath("core_file_append_create.tmp")
 
     var stream = expect File.open(fileName, File.FileMode.Append, File.FileAccess.Write, File.FileShare.Zero)
-    discard expect stream.write(("xy").buffer, 2)
+    discard expect stream.write("xy")
     stream.close()
 
     let content = expect File.readAllBytes(fileName)
@@ -686,10 +686,10 @@ func requireWholeFileText(value: *const String, expected: string)
     Swag.require(bytes.isEmpty())
 
     var stream   = expect File.open(fileName, .Open, .ReadWrite, .Read)
-    var byte: u8 = 0xA5
-    let read     = expect stream.read(ref byte, 0)
-    let write    = expect stream.write(ref byte, 0)
-    Swag.require(read == 0 and write == 0 and byte == 0xA5)
+    var guard    = [0xA5_u8]
+    let read     = expect stream.read(guard[until 0])
+    let write    = expect stream.write(guard[until 0])
+    Swag.require(read == 0 and write == 0 and guard[0] == 0xA5)
     Swag.require(expect stream.position() == 0)
 }
 

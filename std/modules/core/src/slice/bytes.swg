@@ -1,6 +1,6 @@
 #global export
 #global namespace Slice
-#global #[Swag.StrictSafety]
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 
 // Returns whether a type is a number, a vector of numbers or an array of them: any bytes are then a valid value, and no byte is left unused.
 #[Swag.ConstExpr]

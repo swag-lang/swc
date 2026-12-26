@@ -170,6 +170,7 @@ impl MappedFile
 
     // Releases this value's open file handle.
     mtd opDrop()
+        where ends .stream
     {
         .close()
     }
@@ -245,7 +246,6 @@ internal func mapStream(stream: *FileStream, offset, length: u64, access: MapAcc
                 if access == .CopyOnWrite
                 {
                     .privateBytes.add(bytes)
-                    .view = .privateBytes.storage()
                 }
                 else
                 {
@@ -281,8 +281,9 @@ struct MappedRegion
 
     internal
     {
-        view:         maybe [*] u8
-        nativeView:   maybe *void
+        #[Swag.Owns]
+        view:         maybe [*] u8     // First byte of the range that the host maps, or null when the bytes are in memory.
+        nativeView:   maybe *void      // Start of the mapped pages.
         mapHandle:    FileHandle
         fileHandle:   FileHandle
         valid:        bool
@@ -295,6 +296,7 @@ impl MappedRegion
 {
     // Releases this region's view and native handles; repeated calls do nothing.
     mtd close()
+        where ends .view
         where ends .memoryBytes
         where ends .privateBytes
     {
@@ -306,6 +308,9 @@ impl MappedRegion
 
     // Releases this region's view and native handles.
     mtd opDrop()
+        where ends .view
+        where ends .memoryBytes
+        where ends .privateBytes
     {
         .close()
     }
@@ -321,10 +326,15 @@ impl MappedRegion
         Swag.assert(.isOpen())
         if .length and not .view
         {
+            if .access == .CopyOnWrite
+            {
+                return .privateBytes.toSlice()
+            }
+
             return .memoryBytes.toSlice()[.offset until .offset + .length]
         }
 
-        return Swag.makeSlice(.view, .length)
+        return .mappedBytes()
     }
 
     // Returns a writable view of shared or copy-on-write bytes.
@@ -332,7 +342,21 @@ impl MappedRegion
     {
         Swag.assert(.isOpen())
         Swag.assert(.access != .Read)
-        return Swag.makeSlice(.view, .length)
+        if .length and not .view
+        {
+            return .privateBytes.toSlice()
+        }
+
+        return .mappedBytes()
+    }
+
+    // Returns the range that the host maps, or an empty one.
+    private mtd const mappedBytes()->[..] u8
+    {
+        #[Swag.Trusted("'mapNative' maps this count of bytes at this address, until the region closes")]
+        {
+            return Swag.makeSlice(.view, .length)
+        }
     }
 
     // Flushes shared writable pages and the duplicated file handle.

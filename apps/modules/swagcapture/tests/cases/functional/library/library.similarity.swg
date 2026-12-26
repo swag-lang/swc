@@ -159,19 +159,29 @@ func addShades(view: *LibraryView, count: u64)
     g_DirtyList.store(0)
     lib.setSortMethod(.Similar)
     Swag.require(view.rankThread.isValid() and view.isBusy())
+    Threading.waitUntil("the end of the ranking to ask for a refresh", func()->bool => g_DirtyList.load() != 0)
+
+    // The page learns from `rankDone` alone that the worker is over: without it, the worker still ranks for the page, whatever the
+    // speed of the machine.
+    Swag.require(view.rankDone.isRaised())
+    view.rankDone.reset()
     Swag.require(view.items[0] == before[0] and view.items[1] == before[1])
     lib.setSearch("shade-7")
+    Swag.require(view.rankThread.isValid() and view.isBusy())
     Swag.require(view.items.count == 11 and view.items[0] == before[7])
     lib.setSearch("")
-    view.selModel.clear()
-
-    // The worker can already be done, and the list refreshed in its new order.
-    for item, rank in view.items where item == selected
+    Swag.require(view.items.count == before.count)
+    for item, rank in view.items
     {
-        view.selModel.select(cast(u32, rank))
+        Swag.require(item == before[rank])
     }
 
-    Threading.waitUntil("the end of the ranking to ask for a refresh", func()->bool => g_DirtyList.load() != 0)
+    view.selModel.clear()
+    view.selModel.select(7)
+
+    // The worker ends as it does by itself.
+    view.rankDone.raise()
+    g_DirtyList.store(1)
 
     f.gui.pump()
     f.gui.paint(f.main)

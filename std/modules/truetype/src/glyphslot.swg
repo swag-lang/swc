@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Identifies which representation is active in a [[TrueType.GlyphSlot]].
@@ -63,6 +64,7 @@ public struct GlyphSlot
 
     public readonly
     {
+        #[Swag.View]
         late face:  *Face            // Borrowed pointer to the owning face.
         index:      u32              // Glyph index represented by this slot.
         metrics:    GlyphMetrics     // Scaled measurements for the glyph.
@@ -82,15 +84,14 @@ public impl GlyphSlot
     // the glyph again to recover the original geometry.
     mtd oblique()
     {
-        if .outline.pointCount <= 0
+        if not .outline.points.count
         {
             return
         }
 
-        let points = unwrap .outline.points
-        for index in cast(u32, .outline.pointCount)
+        for ref point in .outline.points
         {
-            points[index].x += cast(s32, Math.round(points[index].y * 0.21256))
+            point.x += cast(s32, Math.round(point.y * 0.21256))
         }
 
         updateSlotMetrics(me)
@@ -130,7 +131,7 @@ public impl GlyphSlot
         .bitmapTop  = 0
     }
 
-    internal mtd setBitmap(rows, width: u32, pitch: s32, buffer: maybe [*] u8, pixelMode: PixelMode, left, top: s32)
+    internal mtd setBitmap(rows, width: u32, pitch: s32, buffer: [..] u8, pixelMode: PixelMode, left, top: s32)
         where .bitmap.buffer keeps buffer
     {
         .bitmap.set(rows, width, pitch, buffer, pixelMode)
@@ -142,7 +143,7 @@ public impl GlyphSlot
 func computeOutlineBounds(outline: *const Outline)->{ minX: s32, minY: s32, maxX: s32, maxY: s32 }
 {
     var result: #returntype
-    if outline.pointCount <= 0
+    if not outline.points.count
     {
         return result
     }
@@ -152,18 +153,18 @@ func computeOutlineBounds(outline: *const Outline)->{ minX: s32, minY: s32, maxX
     result.maxX = Swag.S32.Min
     result.maxY = Swag.S32.Min
 
-    let points = cast([*] const Vector, unwrap outline.points)
-    let count  = cast(u32, outline.pointCount)
+    let points: [..] const Vector = outline.points
+    let count = cast(u32, points.count)
     var index: u32
     if count >= 8
     {
-        let coordinates  = cast([*] const s32, points)
+        let coordinates  = coordinatesOf(points)
         var low0, low1   = Math.Simd.splat(Swag.S32.Max)
         var high0, high1 = Math.Simd.splat(Swag.S32.Min)
         while count - index >= 4
         {
-            let first  = Math.Simd.load(coordinates + 2 * index)
-            let second = Math.Simd.load(coordinates + 2 * index + 4)
+            let first  = Slice.loadAt!{Math.Simd.S32x4}(coordinates, 2 * index)
+            let second = Slice.loadAt!{Math.Simd.S32x4}(coordinates, 2 * index + 4)
             low0  = Math.min(low0, first)
             low1  = Math.min(low1, second)
             high0 = Math.max(high0, first)
@@ -194,7 +195,7 @@ func computeOutlineBounds(outline: *const Outline)->{ minX: s32, minY: s32, maxX
 func updateSlotMetrics(slot: *GlyphSlot)
 {
     let bounds = computeOutlineBounds(ref slot.outline)
-    if slot.outline.pointCount <= 0
+    if not slot.outline.points.count
     {
         slot.metrics.clearBounds()
         return

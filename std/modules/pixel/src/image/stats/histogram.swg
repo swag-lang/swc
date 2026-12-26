@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 #global public
 
 using Core
@@ -229,7 +230,7 @@ impl ImageHistogram
             }
 
             channel.bins.resize(binCount)
-            Memory.clear(channel.bins.storage(), binCount * #sizeof(u64))
+            Slice.clear(channel.bins.toSlice())
         }
 
         return result

@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Format: JPEG XL variable-size transform blocks.
 //! Role: Describes every block shape and derives its coefficient orders.
 
@@ -185,6 +186,7 @@ internal struct NaturalOrders
 impl NaturalOrders
 {
     internal mtd prepare(kind: u32)
+        where ends .kinds
     {
         if not .kinds[kind].count
         {
@@ -198,6 +200,7 @@ impl NaturalOrders
 }
 
 internal func readPassOrders(input: *BitInput, natural: *NaturalOrders)->PassOrders fail
+    where ends natural.kinds
 {
     const MaskTiers: [4] Tier = [{0, 0x5F}, {0, 0x13}, {0, 0}, {13, 0}]
     var result: PassOrders

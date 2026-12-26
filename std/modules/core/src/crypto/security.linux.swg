@@ -33,6 +33,8 @@ internal func randomFillNative(buffer: [..] u8)->bool
 
 // Overwrites every byte occupied by `buffer` with zero.
 //
+// The type of its elements holds only numbers, booleans, runes, enumerations, and structs, arrays or vectors of them, and has a zero value.
+//
 // The platform routine it calls cannot be removed as a dead store, so the bytes are cleared even
 // when `buffer` is never read again.
 func secureClear!{T}(buffer: [..] T)

@@ -136,6 +136,33 @@ func renderTerrainPalette(device: IDevice, scene: *const Scene, visibility: bool
     requireError(try scene.validateTerrainMaterials())
 }
 
+// Whole terrain phase periods keep the same material after a tile or origin boundary.
+#test
+{
+    var files = documentFiles()
+    var scene = layeredPlate(ref files)
+    for ref uv in scene.meshes[0].primitives[0].texCoordSets[0]
+    {
+        deref uv *= 67
+    }
+
+    let swag = expect openCpuGoldenDevice(language: .Swag)
+    defer closeCpuTestDevice(swag)
+    let plain = renderTerrainPalette(swag, ref scene, true)
+    scene.materials[0].terrain.macroVariation = 0.5
+    let tinted = renderTerrainPalette(swag, ref scene, true)
+    Swag.require(countDifferent(plain, tinted, 4) > 100)
+    for ref uv in scene.meshes[0].primitives[0].texCoordSets[0]
+    {
+        deref uv += Vector2{-256, 256}
+    }
+
+    let glsl = expect openCpuGoldenDevice(language: .Glsl)
+    defer closeCpuTestDevice(glsl)
+    let wrapped = renderTerrainPalette(glsl, ref scene, true)
+    Swag.require(countDifferent(tinted, wrapped, 3) <= 8)
+}
+
 // A striped map follows both a horizontal patch and a wall with collapsed UV0 V coordinates.
 // The wall can only show the stripes when V is projected from the surface elevation.
 #test

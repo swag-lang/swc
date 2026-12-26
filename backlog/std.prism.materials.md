@@ -1035,20 +1035,18 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
   atlas lets the sheet's own back through.
 - Done when: the green curtain shows no pixel brighter than its lit neighborhood at rest.
 
-### std.prism.materials.008 — Render water surfaces
+### std.prism.materials.008 — Project wave caustics onto submerged surfaces
 
-- Tags: #feature #gpu #rendering #3d
-- Evidence: a view can draw a bounded surface or a three-band FFT ocean with advection,
-  localized shore wavelets, advected foam detail and scene-depth transmission. It reads the
-  opaque HDR scene and the environment.
-- Next: use a bathymetry and velocity field for curved shores and river reaches. Carry the
-  breaker state and foam density through that field with a depth-limited shallow-water solver.
-  Include off-screen geometry in reflection rays and add near-shore caustic projection that
-  contributes to the opaque lighting.
-- Done when: curved shorelines and currents preserve their motion under camera travel, water
-  and glass agree where transparent layers overlap, and hardware measurements report the
-  quality and time budgets of both shader languages on the water fixture.
-- Related: std.prism.gi.001, std.prism.materials.003, std.prism.032
+- Tags: #feature #optim #gpu #rendering #3d
+- Evidence: the water pass uses cached shallow-water curvature and filtered capillary
+  derivatives to focus the sun on the visible submerged bed. Thin depth, dry source cells
+  and suspended matter reduce the effect. The opaque lighting pass cannot see this estimate.
+- Next: project and reuse the refracted irradiance on receivers with sun visibility.
+  Compare against the water-pass estimate on the same shallow beach. Include a shadowing
+  boulder, a receiver seen from below the waterline and a second level of turbidity.
+- Done when: caustics follow moving slopes and respect flooded geometry, shadows and
+  attenuation in clear and turbid water, within a measured budget in the beach close-up.
+- Related: std.prism.materials.020, std.prism.032
 
 ### std.prism.materials.009 — Render dense vegetation that moves in the wind
 
@@ -1215,3 +1213,54 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 - Done when: both traversals preserve the mask and tint, including
   the distinction between a black F0 and zero specular weight at
   grazing incidence. A metal should remain unaffected.
+
+### std.prism.materials.018 — Resolve the crest and foam of a plunging breaker
+
+- Tags: #feature #gpu #rendering #3d
+- Evidence: the Tern Inlet solver transports foam with the water flux and tracks the
+  front. A folded surface gives the lip a regular silhouette, and dense coverage can
+  look like a sheet in the backwash.
+- Next: use front speed and turning phase to vary the lip's thickness and breakup along
+  its span. Preserve entrained foam in the reflux. Compare the same close-up with
+  and without the change before designing localized spray and bubble emission.
+- Done when: a beach sequence shows an irregular plunging lip, separable spray and
+  advected foam in the retreating water, and the river contact shot keeps aeration
+  confined to rapids and obstacles.
+- Related: std.prism.materials.006, std.prism.materials.020
+
+### std.prism.materials.019 — Stabilize water reflection and refraction across the waterline
+
+- Tags: #feature #gpu #rendering #3d
+- Evidence: the grazing camera pan in Tern Inlet exercises a clipped screen ray with
+  a world-space hit check and fades to the environment at the edges. Refraction reads
+  the shared opaque capture. Nearby off-screen objects can still disappear from reflections.
+- Next: use the grazing pan to match the sources across disocclusions and evaluate
+  temporal reuse with water velocities. Exercise water behind glass and establish a
+  separate camera waterline test for volumetric absorption, scattering and underwater depth.
+- Done when: the moving waterline and shallow foreground keep continuous reflections,
+  refraction and extinction as the camera moves past the rocks and through the surface.
+- Related: std.prism.gi.001, std.prism.materials.003, std.prism.materials.020
+
+### std.prism.materials.020 — Measure water quality and frame cost on matched views
+
+- Tags: #optim #test #validate #gpu #rendering #3d
+- Next: record fixed-camera ocean, beach, backwash, river contact and immersion views from
+  the fixtures. On one physical GPU, record the median and 95th-percentile frame times with
+  fixed resolution, lighting and wave forcing. Compare the same decor and camera paths in
+  a reference renderer. Include the shallow solver and upload separately from GPU waves,
+  reflections, caustics and surface time.
+- Done when: the captures and measurement commands reproduce both the comparison and the
+  frame budget, including the cost and footprint of the simulated patch at each resolution.
+- Related: std.prism.materials.008, std.prism.materials.018, std.prism.materials.019
+
+### std.prism.materials.021 — Scale the shoreline solve with active water
+
+- Tags: #optim #gpu #rendering #3d
+- Evidence: uniform CPU grids can spend substeps and upload bandwidth on ground outside
+  the active wave and river reach. The open-water spectrum blends into the solved region.
+- Next: profile grid sizes on Tern Inlet. Compare compact active patches and GPU execution
+  against the current conservative solve. Use the same incoming wave to check depth,
+  momentum, wetting and foam near a boundary.
+- Done when: a larger coastline stays within a measured per-frame budget and retains the
+  mass balance, runup and downstream foam of the reference grid at its active boundaries.
+- Related: std.prism.materials.018, std.prism.materials.020

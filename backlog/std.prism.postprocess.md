@@ -84,14 +84,34 @@ Exposure, tone mapping, camera effects, temporal upscaling, render scale and HDR
 ### std.prism.postprocess.003 — Render camera effects like a physical camera
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: the frame ends with bloom, exposure and a tone curve; depth of field, motion blur and
-  lens artifacts are missing, though the G-buffer already holds depth and motion.
-- Next: gather-based depth of field with a physical aperture and focus distance (near and far
-  fields at half resolution, bokeh by scatter-as-gather), reconstruction-filter motion blur
-  (McGuire 2012) from the motion vectors and tiles of maximum motion, then optional chromatic
-  aberration, vignetting and film grain, all after the anti-aliasing and before tone mapping.
-- Done when: a moving camera and moving objects show depth of field and motion blur that match
-  an offline camera reference at matching settings, without halos at depth edges.
+- Evidence: depth of field uses the opaque depth of the resolved view, a thin-lens circle of
+  confusion, and separate half-resolution aperture gathers for the near and far fields. Its
+  pixel tests exercise focus and aperture. On the center row of a 1552 × 1040 three-plane chart,
+  the mean absolute error against a sampled thin lens is below three sRGB codes for the near
+  chart, far chart and near edge. Fine silhouettes and HDR highlights still need a reference.
+- Evidence: motion blur bounds shutter travel per tile and samples the visible HDR frame with depth
+  rejection. The G-buffer supplies motion for opaque and masked draws; translucent draws share
+  the motion behind them. Crossing motions and translucent surfaces still need reference scenes.
+- Evidence: optional vignetting attenuates scene and bloom radiance by a cosine-fourth lens
+  profile, with corner loss in stops and circular falloff in sensor pixels. Both tone-map
+  shaders apply it in the existing output pass. A wide flat-field test checks the center,
+  corners, equal-radius points and coverage.
+- Evidence: on llvmpipe at 1001 × 561, the three-dial chart matches pixel for pixel in GLSL and
+  Swag, both at zero and at two stops. Over 80 frames per setting and language, the median
+  output pass on that chart goes from 4.68 to 5.00 ms in GLSL and from 5.30 to 5.23 ms in Swag.
+- Evidence: lateral chromatic aberration magnifies red and blue in opposite directions around
+  green. Both tone-map shaders take two bilinear taps in the existing output pass when enabled.
+  The displacement is given in output pixels at the corners. A ramp and a cutout check subpixel
+  sampling, radial direction and coverage on both backends.
+- Evidence: on llvmpipe at 1001 × 561, the three-dial chart matches pixel for pixel in both
+  languages at zero and at eight pixels of dispersion. Over 40 frames per setting and language,
+  median output time goes from 5.53 to 8.90 ms in GLSL and from 5.91 to 9.15 ms in Swag.
+- Next: compare fine silhouettes and HDR highlights against a thin-lens reference, compare the
+  shutter to integrated subframes at moving silhouettes, and measure both effects on hardware.
+  Add optional film grain before tone mapping.
+- Done when: a moving camera and moving objects match an offline camera at matching focus,
+  aperture and shutter settings, including at depth edges, and each optical effect can be
+  toggled independently.
 - Related: std.prism.gi.001, std.prism.postprocess.001
 
 ### std.prism.postprocess.004 — Present to HDR displays through a wide-gamut color pipeline

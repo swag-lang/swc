@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 //! Most-significant-bit first reader for JPEG XR code streams.
 #global namespace Jxr
 
@@ -21,8 +22,7 @@ internal impl BitInput
         let room = .data.count - .at
         if .bulk and room >= 4
         {
-            let bytes = cast([*] const u32, .data.buffer + .at)
-            .word    = (.word << 32) | Math.bigEndianToNative(bytes[0])
+            .word    = (.word << 32) | Math.bigEndianToNative(Slice.loadAt!{u32}(.data, .at))
             .at      += 4
             .pending += 32
             return true

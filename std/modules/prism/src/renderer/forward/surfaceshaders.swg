@@ -28,6 +28,7 @@ using Core
 
 // The files of the forward passes in Swag.
 const SwagSurface = #run surfaceFiles()
+const TerrainMacroSource = #run shaderText(#include("../shaders/terrainmacro.glsl"))
 
 private func surfaceFiles()->string
 {

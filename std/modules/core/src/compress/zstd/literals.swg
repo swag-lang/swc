@@ -141,24 +141,23 @@ impl HuffmanTable
                 continue
             }
 
-            let span   = 1_u32 << (weight - 1)
-            let slot   = positions[weight]
-            let entry  = cast(u16, symbol | ((log + 1 - weight) << 8))
-            let output = .entries.buffer + slot
+            let span  = 1_u32 << (weight - 1)
+            let slot  = positions[weight]
+            let entry = cast(u16, symbol | ((log + 1 - weight) << 8))
             if span == 1
             {
-                output[0] = entry
+                .entries[slot] = entry
             }
             else if span == 2
             {
-                cast([*] u32, output)[0] = cast(u32, entry) * 0x0001_0001_u32
+                Slice.storeAt(.entries, slot, cast(u32, entry) * 0x0001_0001_u32)
             }
             else
             {
                 let pattern = cast(u64, entry) * 0x0001_0001_0001_0001_u64
                 for index in span / 4
                 {
-                    cast([*] u64, output)[index] = pattern
+                    Slice.storeAt(.entries, slot + index * 4, pattern)
                 }
             }
 
@@ -215,8 +214,8 @@ impl HuffmanTable
         }
 
         // A prefix can decode two symbols if both fit within the lookup width.
-        let extra  = PairLog - .log
-        let output = .pairs.emplaceAddress(PairCount)
+        let extra = PairLog - .log
+        .pairs.resize(PairCount)
         for index in PairCount
         {
             let first      = cast(u32, .entries[index >> extra])
@@ -233,31 +232,32 @@ impl HuffmanTable
                 bytes = 2
             }
 
-            output[index] = word | (bits << 16) | (bytes << 24)
+            .pairs[index] = word | (bits << 16) | (bytes << 24)
         }
     }
 
     #[Swag.Inline]
-    private mtd const decodePair(bits: *ReverseBits, output: [*] u8)->u64
+    private mtd const decodePair(bits: *ReverseBits, output: [..] u8, at: u64)->u64
     {
-        let entry = .pairs.storage()[bits.peekFull(PairLog, PairMask)]
+        let entry = .pairs[bits.peekFull(PairLog, PairMask)]
 
         // The caller has room for two bytes even if this prefix produces one.
-        cast([*] u16, output)[0] = Math.nativeToLittleEndian(cast #wrap (u16, entry))
+        Math.writeLittleEndian!{u16}(output, at, cast #wrap (u16, entry))
         bits.remaining -= (entry >> 16) & 255
         return entry >> 24
     }
 
-    private mtd const decodePairs(bits: [*] ReverseBits, output: [*] u8, segment, common: u64)->[4] u64
+    private mtd const decodePairs(bits: *[4] ReverseBits, output: [..] u8, segment, common: u64)->[4] u64
     {
-        let output1 = output + segment
-        let output2 = output1 + segment
-        let output3 = output2 + segment
+        let output0 = output[until segment]
+        let output1 = output[segment until 2 * segment]
+        let output2 = output[2 * segment until 3 * segment]
+        let output3 = output[3 * segment until]
         var at0, at1, at2, at3: u64
         for
         {
-            let available = Math.min(Math.min(bits[0].remaining, bits[1].remaining),
-                                     Math.min(bits[2].remaining, bits[3].remaining))
+            let available = Math.min(Math.min((deref bits)[0].remaining, (deref bits)[1].remaining),
+                                     Math.min((deref bits)[2].remaining, (deref bits)[3].remaining))
             let first  = Math.min(segment - at0, segment - at1)
             let second = Math.min(segment - at2, common - at3)
             let groups = Math.min(Math.min(first, second) / 2, cast(u64, available / PairLog))
@@ -268,10 +268,10 @@ impl HuffmanTable
 
             for groups
             {
-                at0 += .decodePair(ref bits[0], output + at0)
-                at1 += .decodePair(ref bits[1], output1 + at1)
-                at2 += .decodePair(ref bits[2], output2 + at2)
-                at3 += .decodePair(ref bits[3], output3 + at3)
+                at0 += .decodePair(ref (deref bits)[0], output0, at0)
+                at1 += .decodePair(ref (deref bits)[1], output1, at1)
+                at2 += .decodePair(ref (deref bits)[2], output2, at2)
+                at3 += .decodePair(ref (deref bits)[3], output3, at3)
             }
         }
 
@@ -291,7 +291,7 @@ impl HuffmanTable
         var cursor = 6_u64
         for stream in 3
         {
-            let size = readLittle(source.buffer + stream * 2, 2)
+            let size = readLittle(source[stream * 2 until], 2)
             if size > source.count - cursor
             {
                 fail InvalidFormatError{"truncated Zstandard Huffman stream"}
@@ -310,14 +310,14 @@ impl HuffmanTable
         if output.count >= PairThreshold
         {
             .preparePairs()
-            decoded = .decodePairs(bits.buffer, output.buffer, segment, common)
+            decoded = .decodePairs(ref bits, output, segment, common)
         }
         else
         {
-            let output0  = output.buffer
-            let output1  = output0 + segment
-            let output2  = output1 + segment
-            let output3  = output2 + segment
+            let output0  = output[until segment]
+            let output1  = output[segment until 2 * segment]
+            let output2  = output[2 * segment until 3 * segment]
+            let output3  = output[3 * segment until]
             var position = 0_u64
             while position < common
             {
@@ -348,7 +348,7 @@ impl HuffmanTable
         for stream in 4
         {
             let end   = stream == 3 ? common : segment
-            let start = output.buffer + stream * segment
+            let start = output[stream * segment until]
             for index in decoded[stream] until end
             {
                 start[index] = try .decodeByte(ref bits[stream], mask)
@@ -390,7 +390,7 @@ impl LiteralDecoder
                 fail InvalidFormatError{"truncated Zstandard literal header"}
             }
 
-            let size   = readLittle(source.buffer, headerSize) >> (headerSize == 1 ? 3 : 4)
+            let size   = readLittle(source, headerSize) >> (headerSize == 1 ? 3 : 4)
             let stored = kind == 0 ? size : 1
             if size > limit or stored > source.count - headerSize
             {
@@ -402,13 +402,12 @@ impl LiteralDecoder
                 return {literals: source[headerSize until headerSize + size], consumed: headerSize + size}
             }
 
-            .buffer.grow(size)
-            .buffer.count = size
-            if size
+            #[Swag.Trusted("The next line writes all the bytes")]
             {
-                Memory.set(.buffer.storage(), source[headerSize], size)
+                .buffer.resizeUninitialized(size)
             }
 
+            Slice.fill(.buffer.toSlice(), source[headerSize])
             return {literals: .buffer.toSlice(), consumed: headerSize + 1}
         }
 
@@ -419,7 +418,7 @@ impl LiteralDecoder
         }
 
         let width  = 10 + (headerSize - 3) * 4
-        let header = readLittle(source.buffer, headerSize)
+        let header = readLittle(source, headerSize)
         let size   = (header >> 4) & ((1_u64 << width) - 1)
         let stored = header >> (4 + width)
         if size > limit or stored > source.count - headerSize
@@ -438,8 +437,11 @@ impl LiteralDecoder
             fail InvalidFormatError{"Zstandard literal section repeats a missing table"}
         }
 
-        .buffer.grow(size)
-        .buffer.count = size
+        #[Swag.Trusted("The table decodes every byte or fails, and nothing reads the literals after a failure")]
+        {
+            .buffer.resizeUninitialized(size)
+        }
+
         if format == 0
         {
             try .table.decode(.buffer.toSlice(), encoded[streams to])

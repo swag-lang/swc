@@ -53,10 +53,10 @@ func validateGlyphEnd(locations: [..] const u8, glyphCount: u32, longFormat: boo
 {
     if longFormat
     {
-        return cast(u64, try validatePackedOffsets!{4}(locations.buffer, glyphCount))
+        return cast(u64, try validatePackedOffsets!{4}(locations, glyphCount))
     }
 
-    return cast(u64, try validatePackedOffsets!{2}(locations.buffer, glyphCount)) * 2
+    return cast(u64, try validatePackedOffsets!{2}(locations, glyphCount)) * 2
 }
 
 func buildGlyphLocations(faceData: *FaceImpl) fail
@@ -214,15 +214,15 @@ func parseFace(faceData: *FaceImpl, faceIndex: u32, fallbackFamilyName: string =
 
     let numTables = readU16(data, faceOffset + 4)
     let directory = getSlice(data, faceOffset + 12, cast(u64, numTables) * 16)
-    var entry     = cast([*] const u32, directory.buffer)
+    var entry     = 0_u64
 
     // Widen the packed offsets and lengths before adding the extents.
     let limit     = Math.Simd.splat(data.count)
     var remaining = numTables
     while remaining >= 2
     {
-        let first  = Math.Simd.load(entry)
-        let second = Math.Simd.load(entry + 4)
+        let first  = Slice.loadAt!{Math.Simd.U32x4}(directory, entry)
+        let second = Slice.loadAt!{Math.Simd.U32x4}(directory, entry + 16)
         let fields = Math.bigEndianToNative(Math.Simd.interleaveHigh(first, second))
         let ends   = Math.Simd.widenLow(fields) + Math.Simd.widenHigh(fields)
         if Math.Simd.anyTrue(ends > limit)
@@ -231,12 +231,12 @@ func parseFace(faceData: *FaceImpl, faceIndex: u32, fallbackFamilyName: string =
         }
 
         remaining -= 2
-        entry     += 8
+        entry     += 32
     }
 
     if remaining
     {
-        let end = cast(u64, Math.bigEndianToNative(entry[2])) + Math.bigEndianToNative(entry[3])
+        let end = cast(u64, Math.readBigEndian!{u32}(directory, entry + 8)) + Math.readBigEndian!{u32}(directory, entry + 12)
         if end > data.count
         {
             fault(.BrokenFile)

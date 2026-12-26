@@ -243,3 +243,38 @@ using Core, Core.Math
     Swag.require(wave > 0.006)
     Swag.require(Math.abs(depth - cast(f64, Side * Side) * 1.1) < 0.0007)
 }
+
+#test
+{
+    const Size = 5_u32
+    var bed: [Size * Size] f32
+    for ref level in bed
+    {
+        deref level = -1
+    }
+
+    var simulation = expect ShallowWater.create({width: Size, height: Size, cellSize: 0.5}, bed)
+    for ref cell, i in simulation.cells
+    {
+        let x = cast(f32, i % Size) - 2
+        let z = cast(f32, i / Size) - 2
+        cell.x = 0.6 + 0.05 * x * x + 0.03 * x * z + 0.10 * z * z
+    }
+
+    let device = expect openCpuTestDevice()
+    defer closeCpuTestDevice(device)
+    var texture = expect ShallowWaterTexture.create(device, ref simulation)
+    const Center = (2 * Size + 2) * 4
+    let xx = SoftGpu.Image.halfToFloat(texture.texels[Center + 3])
+    let xz = SoftGpu.Image.halfToFloat(texture.flow[Center + 2])
+    let zz = SoftGpu.Image.halfToFloat(texture.flow[Center + 3])
+    Swag.require(Math.abs(xx + 0.40) < 0.001)
+    Swag.require(Math.abs(xz + 0.12) < 0.001)
+    Swag.require(Math.abs(zz + 0.80) < 0.001)
+
+    // A formerly wet neighbor must stop contributing to every derivative.
+    simulation.cells[2 * Size + 3].x = 0
+    expect texture.update(ref simulation)
+    Swag.require(texture.texels[Center + 3] == 0)
+    Swag.require(texture.flow[Center + 2] == 0 and texture.flow[Center + 3] == 0)
+}

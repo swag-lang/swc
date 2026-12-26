@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Swag, Core
 
 // Two full validation vectors plus the leading glyph.
@@ -25,22 +26,23 @@ func readColorGlyphLayers(faceData: *const FaceImpl, baseGlyph: u32, paletteInde
 
     let palette    = try openPalette(faceData, paletteIndex)
     let layerCount = cast(u32, records.count / 4)
-    let layers     = result.emplaceAddress(layerCount)
-    var record     = records.buffer
+    result.reserve(layerCount)
     for layerIndex in layerCount
     {
-        let glyph = Math.readBigEndian!{u16}(record)
-        let entry = Math.readBigEndian!{u16}(record + 2)
-        record += 4
+        let record = cast(u64, layerIndex) * 4
+        let glyph  = Math.readBigEndian!{u16}(records, record)
+        let entry  = Math.readBigEndian!{u16}(records, record + 2)
         if glyph >= faceData.face.glyphCount
         {
             try fault(.BrokenTable)
         }
 
+        var layer: ColorGlyphLayer
         // The last index stands for the color of the text rather than for a palette entry.
         if entry == 0xFFFF
         {
-            layers[layerIndex].init(glyph, entry, false, 0)
+            layer.init(glyph, entry, false, 0)
+            result.add(layer)
             continue
         }
 
@@ -50,8 +52,9 @@ func readColorGlyphLayers(faceData: *const FaceImpl, baseGlyph: u32, paletteInde
         }
 
         // A palette stores each color as blue, green, red and alpha bytes.
-        let argb = Math.readLittleEndian!{u32}(palette.buffer + cast(u64, entry) * 4)
-        layers[layerIndex].init(glyph, entry, true, argb)
+        let argb = Math.readLittleEndian!{u32}(palette, cast(u64, entry) * 4)
+        layer.init(glyph, entry, true, argb)
+        result.add(layer)
     }
 
     return result
@@ -83,11 +86,10 @@ private func findColorLayerRecords(faceData: *const FaceImpl, colr: [..] const u
         try fault(.BrokenTable)
     }
 
-    let records = bases.buffer
-    var selected: maybe [*] const u8
+    var selected: maybe [..] const u8
     if baseCount < PackedBaseMinimum
     {
-        selected = try scanColorBases(records, baseCount, faceData.face.glyphCount, baseGlyph)
+        selected = try scanColorBases(bases, baseCount, faceData.face.glyphCount, baseGlyph)
     }
     else
     {
@@ -95,11 +97,14 @@ private func findColorLayerRecords(faceData: *const FaceImpl, colr: [..] const u
         let validated = ref faceData.colorBaseGlyphsValidated
         if not validated.isRaised()
         {
-            try validateColorBases(records, baseCount, faceData.face.glyphCount)
-            cast #unconst (*Swag.AtomicFlag, validated).raise()
+            try validateColorBases(bases, baseCount, faceData.face.glyphCount)
+            #[Swag.Trusted("A face is allocated, never constant, and the flag is atomic")]
+            {
+                cast #unconst (*Swag.AtomicFlag, validated).raise()
+            }
         }
 
-        selected = findColorBaseGlyph(records, baseCount, baseGlyph)
+        selected = findColorBaseGlyph(bases, baseCount, baseGlyph)
     }
 
     if not selected
@@ -107,8 +112,8 @@ private func findColorLayerRecords(faceData: *const FaceImpl, colr: [..] const u
         return null
     }
 
-    let firstLayer = cast(u64, Math.readBigEndian!{u16}(selected + 2))
-    let usedLayers = cast(u64, Math.readBigEndian!{u16}(selected + 4))
+    let firstLayer = cast(u64, Math.readBigEndian!{u16}(selected, 2))
+    let usedLayers = cast(u64, Math.readBigEndian!{u16}(selected, 4))
     if firstLayer + usedLayers > layerCount
     {
         try fault(.BrokenTable)
@@ -177,14 +182,14 @@ private func openPalette(faceData: *const FaceImpl, paletteIndex: u16)->[..] con
     return try getSlice(colors, cast(u64, firstColor) * 4, cast(u64, entryCount) * 4)
 }
 
-private func scanColorBases(records: [*] const u8, count: u16, glyphCount, baseGlyph: u32)->maybe [*] const u8 fail
+private func scanColorBases(records: [..] const u8, count: u16, glyphCount, baseGlyph: u32)->maybe [..] const u8 fail
 {
-    var selected:      maybe [*] const u8
-    var entry = records
+    var selected:      maybe [..] const u8
     var previousGlyph: u16
     for index in count
     {
-        let glyph = Math.readBigEndian!{u16}(entry)
+        let entry = cast(u64, index) * 6
+        let glyph = Math.readBigEndian!{u16}(records, entry)
         if glyph >= glyphCount or (index and glyph <= previousGlyph)
         {
             try fault(.BrokenTable)
@@ -192,25 +197,24 @@ private func scanColorBases(records: [*] const u8, count: u16, glyphCount, baseG
 
         if glyph == baseGlyph
         {
-            selected = entry
+            selected = records[entry until entry + 6]
         }
 
         previousGlyph = glyph
-        entry         += 6
     }
 
     return selected
 }
 
-private func findColorBaseGlyph(records: [*] const u8, count: u16, baseGlyph: u32)->maybe [*] const u8
+private func findColorBaseGlyph(records: [..] const u8, count: u16, baseGlyph: u32)->maybe [..] const u8
 {
     var low  = 0_u64
     var high = cast(u64, count)
     while low < high
     {
         let index  = low + (high - low) / 2
-        let record = records + index * 6
-        let glyph  = Math.readBigEndian!{u16}(record)
+        let record = records[index * 6 until index * 6 + 6]
+        let glyph  = Math.readBigEndian!{u16}(record, 0)
         if glyph == baseGlyph
         {
             return record
@@ -229,10 +233,10 @@ private func findColorBaseGlyph(records: [*] const u8, count: u16, baseGlyph: u3
     return null
 }
 
-private func validateColorBases(records: [*] const u8, count: u16, glyphCount: u32) fail
+private func validateColorBases(records: [..] const u8, count: u16, glyphCount: u32) fail
 {
-    var previousGlyph = Math.readBigEndian!{u16}(records)
-    var entry         = records + 6
+    var previousGlyph = Math.readBigEndian!{u16}(records, 0)
+    var entry         = 6_u64
     var remaining     = count - 1
 
     #static if Math.nativeToBigEndian(1_u16) != 1
@@ -249,9 +253,9 @@ private func validateColorBases(records: [*] const u8, count: u16, glyphCount: u
         var unordered: Math.Simd.U16x8
         while remaining >= 8
         {
-            let first          = Math.Simd.shuffle(Math.Simd.load(entry), First)
-            let middle         = Math.Simd.shuffle(Math.Simd.load(entry + 16), Middle)
-            let last           = Math.Simd.shuffle(Math.Simd.load(entry + 32), Last)
+            let first          = Math.Simd.shuffle(Slice.loadAt!{Math.Simd.U8x16}(records, entry), First)
+            let middle         = Math.Simd.shuffle(Slice.loadAt!{Math.Simd.U8x16}(records, entry + 16), Middle)
+            let last           = Math.Simd.shuffle(Slice.loadAt!{Math.Simd.U8x16}(records, entry + 32), Last)
             let glyphs         = cast #bit(Math.Simd.U16x8, first | middle | last)
             let previousGlyphs = Math.Simd.align(previous, glyphs, 14)
             unordered |= glyphs <= previousGlyphs
@@ -270,7 +274,7 @@ private func validateColorBases(records: [*] const u8, count: u16, glyphCount: u
 
     for remaining
     {
-        let glyph = Math.readBigEndian!{u16}(entry)
+        let glyph = Math.readBigEndian!{u16}(records, entry)
         if glyph <= previousGlyph
         {
             try fault(.BrokenTable)

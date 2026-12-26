@@ -13,6 +13,8 @@ const DeadfallMesh            = UnderstoryMesh + 1
 internal const PrototypeCount = DeadfallMesh + 1
 const FirstEye                = 30_f32
 const LastEye                 = 186_f32
+internal const JungleSunHour  = 8.55_f32
+internal const JungleEnvironmentIntensity = 0.60_f32
 internal const Background     = Vector4{0.56, 0.68, 0.72, 1}
 
 // Positions are in world meters. Each buttress belongs to the cell containing its anchor.
@@ -55,6 +57,10 @@ internal struct Options
     shadows:        bool = true
     shaderCache:    String
     meshCache:      String
+
+    horizonImpostors: String
+    horizonForward:   bool
+    cookImpostors:    bool
 }
 
 func trail(x: f32)->f32 => 12 + 3.4 * Math.sin(x * 0.065) + 1.1 * Math.sin(x * 0.155)
@@ -415,11 +421,11 @@ func run(packPath, output: string, options: *const Options) fail
     renderer.settings.resolution.dynamic         = false
     renderer.settings.samples                    = 1
     renderer.settings.gpuCulling                 = true
-    renderer.settings.visibilityBuffer           = true
-    renderer.settings.softwareRaster             = true
+    renderer.settings.visibilityBuffer           = not options.horizonForward
+    renderer.settings.softwareRaster             = not options.horizonForward
     renderer.settings.background                 = .Environment
-    renderer.settings.solarSky                   = {hour: 8.55, atmosphere: .Clear}
-    renderer.settings.environmentIntensity       = 0.60
+    renderer.settings.solarSky                   = {hour: JungleSunHour, atmosphere: .Clear}
+    renderer.settings.environmentIntensity       = JungleEnvironmentIntensity
     renderer.settings.shadows.enabled            = options.shadows
     renderer.settings.tracedReflections.enabled  = false
     renderer.settings.globalIllumination.enabled = false
@@ -637,7 +643,11 @@ internal func reportFinish(vulkan: *VulkanDevice, renderer: *Renderer, motion: u
     Swag.require(args.count == 2, "Give the catalog and pack paths to cook, or the pack and image prefix to render")
     if options.cook
     {
-        if options.horizon
+        if options.cookImpostors
+        {
+            expect cookHorizonImpostors(args[0], args[1], ref options)
+        }
+        else if options.horizon
         {
             let glb = expect File.readAllBytes(args[0])
             expect WorldPack.write(args[1], glb.toSlice())

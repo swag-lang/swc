@@ -46,6 +46,8 @@ internal struct ViewDraw
     transmits:              bool                   // Whether the frame has transmissive draws.
     opaqueCopy:             bool                   // Whether the reactive mask needs a copy of the opaque color.
     sharpness:              f32                    // Sharpening of the resolved scene.
+    defocus:                Shading.F32x4          // Thin-lens constants, with a zero scale when the frame omits defocus.
+    blurMotion:             bool                   // Whether the shutter pipeline is available for this frame.
 
     slot:        u32                                // Frame slot the view draws in.
     declaring:   ProfileJob                         // The profiler job that times the declaration of the passes.
@@ -151,7 +153,7 @@ internal impl Renderer
 
             if d.contactDirectionalSlot != Swag.U32.Max and not d.tracesShadow
             {
-                try .contactShadows.prepare(.device)
+                try .contactShadows.prepare(.device, .settings.contactShadows.refineIntersections)
             }
         }
 
@@ -199,6 +201,25 @@ internal impl Renderer
             try .upscaler.prepareUpscale(.device, d.temporalUpscaling)
         }
 
+        if .settings.depthOfField.enabled and not d.neutral and
+           not d.camera.isOrthographic() and d.probeDebug == .None
+        {
+            let samples = d.cameraFrame.usesGBuffer() ? 1 : Math.max(.settings.samples, 1)
+            if DepthOfField.supports(.device.features(), samples)
+            {
+                d.defocus = DepthOfField.optics(.settings.depthOfField, d.cameraFrame.projection, d.outputHeight)
+                if d.defocus.x > 0 and not try .depthOfField.prepare(.device, samples, .deferredPipelines)
+                {
+                    d.defocus = [0, 0, 0, 0]
+                }
+            }
+        }
+
+        if d.cameraFrame.motionBlur
+        {
+            d.blurMotion = try .motionBlur.prepare(.device, .deferredPipelines)
+        }
+
         // Temporal upscaling samples the material textures at the levels of the output size.
         d.frame.viewport = {cast(f32, d.width), cast(f32, d.height), d.transmits ? Math.sqrt(cast(f32, d.width) * d.height) : 0, mipBias}
     }
@@ -217,7 +238,7 @@ internal impl Renderer
         let slotting = profiler.beginJob("draw slots")
         try .writeDrawSlots(d.slot, prepared.shadowViews)
         try .writeMeshClusters(d.slot)
-        try .prepareCulledDraws(d.world, d.cameraFrame, d.slot, d.screenSpace)
+        try .prepareCulledDraws(d.world, d.cameraFrame, d.slot, d.cameraFrame.usesGBuffer())
         try .prepareShadowCulledDraws(d.world, d.slot, d.shadowViews)
         profiler.endJob(slotting)
 
@@ -240,14 +261,14 @@ internal impl Renderer
             profiler.endJob(writing)
         }
 
-        if d.screenSpace
+        if d.cameraFrame.usesGBuffer()
         {
             try .previousTransforms.update(.device, d.world, ref .temporal)
         }
 
         if .visibilityFrame
         {
-            try .writeVisibilityDraws(d.screenSpace, d.width, d.height)
+            try .writeVisibilityDraws(d.cameraFrame.usesGBuffer(), d.width, d.height)
         }
     }
 
@@ -295,7 +316,7 @@ internal impl Renderer
         deref outputPass                = ToneMapPass{pipeline: .toneMapPipeline, sampler: .clampEntry.index}
         outputPass.background           = d.background
         outputPass.constants.toneMapper = cast(s32, .settings.toneMapper)
-        outputPass.constants.dither     = displayStep(try .device.targetDesc(d.target).format)
+        outputPass.constants.effects    = displayEffects(try .device.targetDesc(d.target).format, .settings.vignetteStops, .settings.chromaticAberration)
         if d.overlays.count
         {
             let range = d.camera.depthRange()
@@ -333,9 +354,10 @@ internal impl Renderer
                                       sampled: true,
                                       sampledDepth: ((d.depthSlot != null or
                                                       .gpuCulling.occludes or
-                                                      .meshOcclusionFor(d.screenSpace)) and
-                                                     not d.screenSpace) or
-                                                    d.virtualSlot != VirtualShadowMaps.NoSlot or waterDepth,
+                                                      .meshOcclusionFor(d.cameraFrame.usesGBuffer())) and
+                                                     not d.cameraFrame.usesGBuffer()) or
+                                                    d.virtualSlot != VirtualShadowMaps.NoSlot or waterDepth or
+                                                    (d.defocus.x > 0 and not d.cameraFrame.usesGBuffer()),
                                       resolve: samples > 1 ? .resolvePipeline : PipelineHandle{}}
         overlayContext.sceneAttachments = {color: d.sceneColorDesc.format, samples: d.sceneColorDesc.samples}
 
@@ -719,9 +741,8 @@ internal impl Renderer
             // The instances culled on the GPU, before any pass draws them.
             d.culled = me.declareInstanceCulling(graph, recorders)
 
-            // Screen-space lighting (std.prism.023) draws the G-buffer of the opaque and masked
-            // draws first.
-            if d.screenSpace
+            // Screen-space lighting and shutter blur use the G-buffer of the opaque and masked draws.
+            if d.cameraFrame.usesGBuffer()
             {
                 d.gbuffer = .createTarget("g-buffer", ScreenSpaceLighting.gbufferDesc(d.width, d.height, me.device.features().maxColorImages >= 3, me.visibilityInGBuffer), true)
                 gbufferPass.gbuffer = d.gbuffer
@@ -1228,6 +1249,7 @@ internal impl Renderer
             // it again.
             if d.gbuffer.isValid() and d.sceneColorDesc.samples == 1
             {
+                try me.screenSpace.prepareDepthCopy(me.device, FullScreenShader)
                 recorders.add(me.screenSpace.declareDepthCopy(graph, d.gbuffer, d.sceneColor))
             }
             else if d.raster.isValid()
@@ -1266,7 +1288,7 @@ internal impl Renderer
 
             // The depth pyramid the task stage of the opaque pass tests the clusters of the CPU cut
             // against, from the first depth that holds every opaque draw.
-            if me.meshOcclusionFor(d.screenSpace)
+            if me.meshOcclusionFor(d.cameraFrame.usesGBuffer())
             {
                 if d.gbuffer.isValid()
                 {
@@ -1405,7 +1427,7 @@ internal impl Renderer
                 // The early culling pyramid may omit second-phase draws.
                 // Only consume a chain reduced from the complete opaque depth.
                 var pyramid = forwardPass.screenLighting.depthPyramid
-                if not pyramid.isValid() and me.meshOcclusionFor(d.screenSpace)
+                if not pyramid.isValid() and me.meshOcclusionFor(d.cameraFrame.usesGBuffer())
                 {
                     pyramid = me.gpuCulling.depthPyramid
                 }
@@ -2109,6 +2131,20 @@ internal impl Renderer
                 }
             }
 
+            if d.blurMotion and me.temporal.outputValid
+            {
+                let cut = d.screenSpace ? me.screenSpace.cut : GraphResource{}
+                lit = me.motionBlur.declare(graph, lit, d.gbuffer, cut, d.cameraFrame, me.settings.motionBlur.shutterAngle,
+                                            me.screenSpace.viewDescriptor.index, me.clampEntry.index, recorders)
+            }
+
+            if d.defocus.x > 0
+            {
+                let depth   = d.gbuffer.isValid() ? d.gbuffer : d.sceneColor
+                let samples = d.gbuffer.isValid() ? 1 : d.sceneColorDesc.samples
+                lit = me.depthOfField.declare(graph, lit, depth, d.cameraFrame, d.defocus, samples, me.clampEntry.index, recorders)
+            }
+
             // The output stage: the passes after the upscale, at the output size. Sharpening
             // draws the frame into the output color, where output overlays draw over it.
             if d.sharpness > 0 or me.overlayOutput.draws.count
@@ -2243,12 +2279,12 @@ internal impl Renderer
         let recorders   = ref passes.recorders
         let depthSlot   = d.depthSlot
         let marks       = d.virtualSlot
-        let screenSpace = d.screenSpace
+        let keepsTemporal = d.cameraFrame.usesGBuffer()
         let tracing     = d.emissive or d.reflects or d.traces
         if not job.current().isValid()
         {
             try .executeViewGraph(recorders.toSlice(), profiler, depthSlot, marks)
-            .finishView(world, tracing, screenSpace)
+            .finishView(world, tracing, keepsTemporal)
             return
         }
 
@@ -2257,10 +2293,10 @@ internal impl Renderer
         let pieces   = try .beginViewExecution(recorders.toSlice(), profiler)
         let jobs     = FrameJobs{graph: job.graph(), parent: job, executor: .deviceThread}
         let renderer = me
-        let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, screenSpace|(_) fail
+        let submit   = jobs.device(func|renderer, world, passes, depthSlot, marks, tracing, keepsTemporal|(_) fail
         {
             try renderer.endViewExecution(passes.recorders.toSlice(), depthSlot, marks)
-            renderer.finishView(world, tracing, screenSpace)
+            renderer.finishView(world, tracing, keepsTemporal)
         })
         let renderGraph = ref .graph
         for index in pieces

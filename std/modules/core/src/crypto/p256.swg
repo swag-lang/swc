@@ -1,5 +1,6 @@
 #global public
 #global namespace Crypto
+#global #[Swag.StrictSafety, Swag.NeverLocks]
 #global #[Swag.Safety(.Overflow, false)]
 
 using Core.Math.Simd
@@ -263,9 +264,9 @@ private func p256FieldSelect(left, right: P256Field, selectRight: bool)->P256Fie
     for pair in 2
     {
         let index  = pair * 2
-        let first  = Math.Simd.load(left.limbs.buffer + index)
-        let second = Math.Simd.load(right.limbs.buffer + index)
-        Math.Simd.store(result.limbs.buffer + index, first ^ ((first ^ second) & mask))
+        let first  = Slice.loadAt!{Math.Simd.U64x2}(left.limbs, index)
+        let second = Slice.loadAt!{Math.Simd.U64x2}(right.limbs, index)
+        Slice.storeAt(result.limbs, index, first ^ ((first ^ second) & mask))
     }
 
     return result
@@ -450,10 +451,9 @@ private func p256OrderReduce(value: P256Field)->P256Field => p256Reduce(value, P
 
 private func p256WriteInteger(value: P256Field, destination: [..] u8)
 {
-    let words = cast([*] u64, destination.buffer)
     for index in 4
     {
-        words[3 - index] = Math.nativeToBigEndian(value.limbs[index])
+        Math.writeBigEndian!{u64}(destination, (3 - index) * 8, value.limbs[index])
     }
 }
 
@@ -487,14 +487,14 @@ internal func p256Rfc6979Nonce(privateKey: [..] const u8, digest: [32] u8)->[32]
         Crypto.secureClear(material)
     }
 
-    Memory.set(value.buffer, 1_u8, value.count)
-    Swag.memcpy(material.buffer + 33, privateKey.buffer, P256ScalarSize)
+    Slice.fill(value, 1_u8)
+    Slice.copy(material[33 until 33 + P256ScalarSize], privateKey)
 
     // RFC 6979 bits2octets reduces the SHA-256 digest modulo the group order.
     p256WriteInteger(p256OrderReduce(p256ReadInteger(digest)), material[65 to])
     for marker in [0_u8, 1]
     {
-        Swag.memcpy(material.buffer, value.buffer, value.count)
+        Slice.copy(material[until value.count], value)
         material[32] = marker
         key          = HmacSha256.compute(key, material)
         value        = HmacSha256.compute(key, value)
@@ -512,7 +512,7 @@ internal func p256Rfc6979Nonce(privateKey: [..] const u8, digest: [32] u8)->[32]
             return result
         }
 
-        Swag.memcpy(material.buffer, value.buffer, value.count)
+        Slice.copy(material[until value.count], value)
         material[32] = 0
         key          = HmacSha256.compute(key, material[until 33])
         value        = HmacSha256.compute(key, value)
@@ -521,11 +521,10 @@ internal func p256Rfc6979Nonce(privateKey: [..] const u8, digest: [32] u8)->[32]
 
 private func p256ReadInteger(bytes: [..] const u8)->P256Field
 {
-    let words = cast([*] const u64, bytes.buffer)
     var result: P256Field
     for index in 4
     {
-        result.limbs[index] = Math.bigEndianToNative(words[3 - index])
+        result.limbs[index] = Math.readBigEndian!{u64}(bytes, (3 - index) * 8)
     }
 
     return result
@@ -727,21 +726,21 @@ private func p256SelectWindow!{Count: u64}(multiples: *const ([Count] P256Homoge
     {
         let candidate = ref (deref multiples)[index]
         let mask      = splat(0_u64 - cast(u64, cast(u64, index) == magnitude))
-        xLow  |= load(candidate.x.limbs.buffer) & mask
-        xHigh |= load(candidate.x.limbs.buffer + 2) & mask
-        yLow  |= load(candidate.y.limbs.buffer) & mask
-        yHigh |= load(candidate.y.limbs.buffer + 2) & mask
-        zLow  |= load(candidate.z.limbs.buffer) & mask
-        zHigh |= load(candidate.z.limbs.buffer + 2) & mask
+        xLow  |= Slice.loadAt!{U64x2}(candidate.x.limbs) & mask
+        xHigh |= Slice.loadAt!{U64x2}(candidate.x.limbs, 2) & mask
+        yLow  |= Slice.loadAt!{U64x2}(candidate.y.limbs) & mask
+        yHigh |= Slice.loadAt!{U64x2}(candidate.y.limbs, 2) & mask
+        zLow  |= Slice.loadAt!{U64x2}(candidate.z.limbs) & mask
+        zHigh |= Slice.loadAt!{U64x2}(candidate.z.limbs, 2) & mask
     }
 
     var selected: #returntype
-    store(selected.x.limbs.buffer, xLow)
-    store(selected.x.limbs.buffer + 2, xHigh)
-    store(selected.y.limbs.buffer, yLow)
-    store(selected.y.limbs.buffer + 2, yHigh)
-    store(selected.z.limbs.buffer, zLow)
-    store(selected.z.limbs.buffer + 2, zHigh)
+    Slice.storeAt(selected.x.limbs, 0, xLow)
+    Slice.storeAt(selected.x.limbs, 2, xHigh)
+    Slice.storeAt(selected.y.limbs, 0, yLow)
+    Slice.storeAt(selected.y.limbs, 2, yHigh)
+    Slice.storeAt(selected.z.limbs, 0, zLow)
+    Slice.storeAt(selected.z.limbs, 2, zHigh)
     return selected
 }
 
@@ -1001,17 +1000,17 @@ private func p256MultiplyGenerator(scalar: *const P256Field)->P256Point
             {
                 let point = ref P256GeneratorComb[stripe][index]
                 let mask  = splat(0_u64 - cast(u64, index == entry))
-                xLow  |= load(point.x.limbs.buffer) & mask
-                xHigh |= load(point.x.limbs.buffer + 2) & mask
-                yLow  |= load(point.y.limbs.buffer) & mask
-                yHigh |= load(point.y.limbs.buffer + 2) & mask
+                xLow  |= Slice.loadAt!{U64x2}(point.x.limbs) & mask
+                xHigh |= Slice.loadAt!{U64x2}(point.x.limbs, 2) & mask
+                yLow  |= Slice.loadAt!{U64x2}(point.y.limbs) & mask
+                yHigh |= Slice.loadAt!{U64x2}(point.y.limbs, 2) & mask
             }
 
             var selection: P256AffinePoint
-            store(selection.x.limbs.buffer, xLow)
-            store(selection.x.limbs.buffer + 2, xHigh)
-            store(selection.y.limbs.buffer, yLow)
-            store(selection.y.limbs.buffer + 2, yHigh)
+            Slice.storeAt(selection.x.limbs, 0, xLow)
+            Slice.storeAt(selection.x.limbs, 2, xHigh)
+            Slice.storeAt(selection.y.limbs, 0, yLow)
+            Slice.storeAt(selection.y.limbs, 2, yHigh)
 
             // These finite table points have nonzero Y.
             var borrow = 0_u64

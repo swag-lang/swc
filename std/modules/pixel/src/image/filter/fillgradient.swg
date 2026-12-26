@@ -1,3 +1,4 @@
+#global #[Swag.StrictSafety]
 using Core
 
 struct FillGradient4Context

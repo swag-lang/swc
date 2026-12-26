@@ -38,6 +38,23 @@ func lowerNumber(body: *Body, kind: IntrinsicKind, node: NodeId, list: [..] cons
     }
 }
 
+// Returns whether what lowers an intrinsic says itself which addresses are proven. Any other one that gets an address without a bound, or without a
+// type, is for trusted code.
+private func judgesAddresses(kind: IntrinsicKind)->bool
+{
+    switch kind
+    {
+    case .MakeSlice, .MakeString, .MakeAny, .MakeInterface,
+         .MemCpy, .MemMove, .MemSet, .MemCmp, .MulWide, .X64CpuId,
+         .AtomicAdd, .AtomicAnd, .AtomicOr, .AtomicXor, .AtomicXchg, .AtomicCmpXchg, .AtomicGet, .AtomicSet:
+        return true
+
+    // The processor drops an address that it cannot follow.
+    case .Prefetch: return true
+    default:        return false
+    }
+}
+
 // Checks a call written `Swag.name(...)` and writes the code it stands for.
 func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
 {
@@ -126,6 +143,15 @@ func evaluateIntrinsic(body: *Body, node: NodeId, expected: TypeId)->Operand
     }
 
     body.locate(node)
+    if not judgesAddresses(kind)
+    {
+        for value, i in values where kind == .SetContext or isOpenAddress(ref body.program.types, value.type)
+        {
+            // Every later call reads a context.
+            markRaw(body, .Address, list[i])
+        }
+    }
+
     if isOnNumbers(kind)
     {
         return isVector(body.program, values[0].type)

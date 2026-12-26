@@ -1250,12 +1250,15 @@ PBR material models, decals, water, vegetation, transparent passes, refraction a
 ### std.prism.materials.019 — Stabilize water reflection and refraction across the waterline
 
 - Tags: #feature #gpu #rendering #3d
-- Evidence: the grazing camera pan in Tern Inlet exercises a clipped screen ray with
-  a world-space hit check and fades to the environment at the edges. Refraction reads
-  the shared opaque capture. Nearby off-screen objects can still disappear from reflections.
-- Next: use the grazing pan to match the sources across disocclusions and evaluate
-  temporal reuse with water velocities. Exercise water behind glass and establish a
-  separate camera waterline test for volumetric absorption, scattering and underwater depth.
+- Evidence: the Tern Inlet waterline replay passes the rocks, submerges and resurfaces.
+  The grazing trace filters its direction, verifies depth crossings in world space and
+  fades to the environment at disocclusions near the screen edge. Refraction blends
+  validated radiance samples. An underwater camera attenuates opaque receivers even
+  where they hide the surface. The surface shades the camera-to-interface segment.
+  The split replay and pixel test exercise sky and submerged terrain in one frame.
+- Next: match the reflection sources when nearby objects leave the viewport. Evaluate
+  temporal reuse with water velocities, exercise water seen through glass, and compare
+  the local surface approximation against a reference in steep waves.
 - Done when: the moving waterline and shallow foreground keep continuous reflections,
   refraction and extinction as the camera moves past the rocks and through the surface.
 - Related: std.prism.gi.001, std.prism.materials.003, std.prism.materials.020

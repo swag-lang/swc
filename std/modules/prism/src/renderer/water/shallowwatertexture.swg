@@ -16,6 +16,49 @@ struct ShallowWaterFrame
     domain:             Vector4     // Minimum world XZ followed by reciprocal extent.
     cells:              Vector2     // Reciprocal grid dimensions.
     wetness:            SurfaceWetnessField
+    elevationTexels:    [..] const u16 = [] // Borrows the fixed-size CPU upload buffer.
+}
+
+internal impl ShallowWaterFrame
+{
+    // Bounds bilinear heights over a small, fully simulated patch. A patch
+    // touching the spectral blend or spanning many cells is left to the GPU.
+    mtd const elevationCeiling(center: Vector2, radius: f32)->{height: f32, known: bool}
+    {
+        if not .elevationTexels.count
+        {
+            return {0, false}
+        }
+
+        let scale = Vector2{.domain.z / .cells.x, .domain.w / .cells.y}
+        let at    = (center - Vector2{.domain.x, .domain.y}) * scale
+        let reach = scale * radius
+        let lower = at - reach
+        let upper = at + reach
+        let size  = Vector2{Math.round(1 / .cells.x), Math.round(1 / .cells.y)}
+        if lower.x < 2.2 or lower.y < 2.2 or upper.x > size.x - 2.2 or upper.y > size.y - 2.2 or
+           reach.x > 5 or reach.y > 5
+        {
+            return {0, false}
+        }
+
+        let x0    = cast(u64, Math.floor(lower.x - 0.5))
+        let z0    = cast(u64, Math.floor(lower.y - 0.5))
+        let x1    = cast(u64, Math.ceil(upper.x - 0.5))
+        let z1    = cast(u64, Math.ceil(upper.y - 0.5))
+        let width = cast(u64, size.x)
+        var top   = -Swag.F32.Max
+        for z in z0 to z1
+        {
+            for x in x0 to x1
+            {
+                let height = .elevationTexels[(z * width + x) * 4]
+                top = Math.max(top, SoftGpu.Image.halfToFloat(cast(u32, height)))
+            }
+        }
+
+        return {top, true}
+    }
 }
 
 // Owns textures for the elevation, wet depth, foam, velocity and optional retained wetness of a
@@ -100,7 +143,12 @@ impl ShallowWaterTexture
     }
 
     // Borrows the latest uploaded surface for a [[Prism.WaterSurface]].
-    mtd const surface()->ShallowWaterFrame => .frame
+    mtd const surface()->ShallowWaterFrame
+    {
+        var result = .frame
+        result.elevationTexels = .texels.toSlice()
+        return result
+    }
 
     // Borrows the latest wetness field for a view that draws only the solid surfaces.
     // Returns a zero field when the texture was created without wetting.

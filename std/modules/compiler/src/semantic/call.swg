@@ -511,7 +511,7 @@ func callFunction(body: *Body, function: u32, site: *CallSite)->Operand
         if body.builder.isStrict and
            (isUnknown or not program.units[info.unit].isStrict and not isForeignCode(program, ref info))
         {
-            if isBareAddress(ref program.types, value.type)
+            if isBareAddress(ref program.types, value.type) or info.kind == .Host and body.kindOf(param.type) == .BlockPointer
             {
                 markRaw(body, .Bare, argument.node != 0 ? argument.node : site.node)
             }

@@ -7,13 +7,14 @@ struct ShallowWaterBoundary
 {
     public
     {
-        open:        bool        // Exchanges water and foam with the prescribed exterior state.
-        level:       f32         // Mean exterior water elevation in world Y, in meters.
-        inwardSpeed: f32         // Exterior current normal to this edge, in meters per second.
-        amplitude:   f32         // Incident wave amplitude in meters, nonnegative.
-        period:      f32 = 4     // Incident wave period in seconds, positive.
-        wavenumber:  f32         // Crest phase change in radians per meter along the edge.
-        foam:        f32         // Fraction of the inlet occupied by entrained foam, in [0, 1].
+        open:         bool        // Exchanges water and foam with the exterior.
+        level:        f32         // Mean exterior water elevation in world Y, in meters.
+        inwardSpeed:  f32         // Exterior current normal to this edge, in meters per second.
+        amplitude:    f32         // Incident wave amplitude in meters, nonnegative.
+        period:       f32 = 4     // Incident wave period in seconds, positive.
+        wavenumber:   f32         // Crest phase change in radians per meter along the edge.
+        foam:         f32         // Fraction of the inlet occupied by entrained foam, in [0, 1].
+        transmissive: bool        // On an open edge, extend the interior state so flow and waves can exit.
     }
 }
 
@@ -153,6 +154,11 @@ private impl ShallowWater
             return reflected
         }
 
+        if boundary.transmissive
+        {
+            return interior
+        }
+
         let rise      = boundary.amplitude * Math.sin(phase + boundary.wavenumber * along)
         let h         = Math.max(boundary.level + rise - bed, 0)
         let waveSpeed = Math.sqrt(Gravity / Math.max(boundary.level - bed, 0.15))
@@ -223,21 +229,22 @@ private impl ShallowWater
             cell.y *= friction
             cell.z *= friction
 
-            let x           = i % width
-            let left        = x > 0 ? i - 1 : i
-            let right       = x + 1 < width ? i + 1 : i
-            let near        = i >= width ? i - width : i
-            let far         = i + width < count ? i + width : i
-            let compression = (velocity(.cells[left]).x - velocity(.cells[right]).x +
-                               velocity(.cells[near]).y - velocity(.cells[far]).y) * (0.5 / .desc.cellSize)
-            let froude   = speed / Math.sqrt(Gravity * Math.max(h, Thin))
-            let front    = Math.smoothstep(0.10, 0.85, compression) * Math.smoothstep(0.32, 0.92, froude)
-            let shallow  = Math.smoothstep(0.012, 0.065, h) * (1 - Math.smoothstep(0.60, 1.8, h))
+            let x        = i % width
+            let left     = x > 0 ? i - 1 : i
+            let right    = x + 1 < width ? i + 1 : i
+            let near     = i >= width ? i - width : i
+            let far      = i + width < count ? i + width : i
+            let du       = (velocity(.cells[right]) - velocity(.cells[left])) * (0.5 / .desc.cellSize)
+            let dv       = (velocity(.cells[far]) - velocity(.cells[near])) * (0.5 / .desc.cellSize)
+            let wave     = Math.sqrt(Gravity * h)
+            let froude   = speed / Math.max(wave, Math.sqrt(Gravity * Thin))
+            let front    = Math.smoothstep(0.055, 0.64, -du.x - dv.y) * Math.smoothstep(0.25, 0.81, froude)
+            let shear    = Math.smoothstep(0.46, 1.8, Math.abs(du.y - dv.x)) * Math.smoothstep(0.58, 1.8, speed)
+            let aerated  = Math.smoothstep(0.014, 0.065, h) * (1 - Math.smoothstep(0.80, 2.0, h))
             let coverage = Math.clamp(cell.w / h, 0.0, 1.0) * decay
-            let source   = seconds * (3.4 * front * shallow)
+            let source   = seconds * aerated * (4.4 * front + 0.82 * shear)
             cell.w = Math.lerp(coverage, 1.0, source / (1 + source)) * h
-            let wave = Math.sqrt(Gravity * h)
-            rate = Math.max(rate, (Math.abs(flow.x) + Math.abs(flow.y)) * friction + 2 * wave)
+            rate   = Math.max(rate, (Math.abs(flow.x) + Math.abs(flow.y)) * friction + 2 * wave)
         }
 
         swap(ref .cells, ref .next)
@@ -247,7 +254,7 @@ private impl ShallowWater
 
     func boundaryRate(side: ShallowWaterBoundary, bed: f32)->f32
     {
-        if not side.open
+        if not side.open or side.transmissive
         {
             return 0
         }
@@ -324,6 +331,40 @@ impl ShallowWater
         }
 
         return result
+    }
+
+    // Adds a radial velocity impulse centered at `center` in world XZ. A positive
+    // `speed` pushes outward. The bell-shaped impulse is zero outside `radius` and
+    // changes momentum without adding water. Use a radius of several cells.
+    // Fails before changing momentum for an invalid position, radius or speed.
+    mtd disturb(center: Vector2, radius, speed: f32) fail
+    {
+        let limit = .rate + 2 * Math.abs(speed)
+        if not (radius > 0 and
+                Math.isFinite(radius) and
+                Math.isFinite(center.x) and
+                Math.isFinite(center.y) and
+                Math.isFinite(limit))
+        {
+            fail Errors.BadParameterError{"shallow-water impulse needs a finite center, radius and speed"}
+        }
+
+        let width = cast(u64, .desc.width)
+        for ref cell, i in .cells where cell.x > Dry
+        {
+            let p      = .desc.origin + Vector2{cast(f32, i % width) + 0.5, cast(f32, i / width) + 0.5} * .desc.cellSize
+            let radial = (p - center) / radius
+            let dist   = radial.lengthSquared()
+            if dist < 1
+            {
+                let falloff = 1 - dist
+                let push    = radial * (speed * falloff * falloff) * cell.x
+                cell.y += push.x
+                cell.z += push.y
+            }
+        }
+
+        .rate = limit
     }
 
     // Advances numerical time with as many stable substeps as needed.
